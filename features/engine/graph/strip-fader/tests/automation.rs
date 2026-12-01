@@ -38,7 +38,10 @@ fn play(settings: Settings, lanes: Lanes, size: u32, frames: usize, stopped_at: 
     let (controller, mut fader) = StripFader::new(settings, RATE);
     controller.play(lanes).expect("room for one set");
     let mut rig = Rig::new(&fader, &format);
-    let mut out = [Vec::with_capacity(frames + size as usize), Vec::with_capacity(frames + size as usize)];
+    let mut out = [
+        Vec::with_capacity(frames + size as usize),
+        Vec::with_capacity(frames + size as usize),
+    ];
     let mut block = Block::new(0, size, RATE);
     architect::rt::assert_no_alloc(|| {
         while out[0].len() < frames {
@@ -69,7 +72,13 @@ fn play(settings: Settings, lanes: Lanes, size: u32, frames: usize, stopped_at: 
 
 fn lane(points: &[(f64, f64, Shape)]) -> Option<Lane> {
     Some(Lane {
-        points: points.iter().map(|&(at, value, shape)| Point { shape, ..Point::new(at, value) }).collect(),
+        points: points
+            .iter()
+            .map(|&(at, value, shape)| Point {
+                shape,
+                ..Point::new(at, value)
+            })
+            .collect(),
     })
 }
 
@@ -169,7 +178,11 @@ fn stopped_the_value_at_the_playhead_plays() {
         ..Lanes::default()
     };
     let [left, _] = play(unity(), lanes, 512, 2_048, Some(12_000));
-    assert!(left.iter().all(|s| *s == LEVEL * (0.75_f64 as f32)), "a quarter of the way down: {}", left[0]);
+    assert!(
+        left.iter().all(|s| *s == LEVEL * (0.75_f64 as f32)),
+        "a quarter of the way down: {}",
+        left[0]
+    );
 }
 
 #[test]

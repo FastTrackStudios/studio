@@ -71,8 +71,11 @@ pub struct EffectSlotController {
     share: Arc<AtomicU32>,
     bypassed: Arc<AtomicBool>,
     /// Envelopes on their way to the slot, and those coming back.
-    lanes: Arc<Mutex<(rtrb::Producer<Box<Lanes>>, Collector<Box<Lanes>>)>>,
+    lanes: Arc<Mutex<LanesOut>>,
 }
+
+/// Where envelopes go to the slot, and where the ones it's done with come back.
+type LanesOut = (rtrb::Producer<Box<Lanes>>, Collector<Box<Lanes>>);
 
 /// An effect's envelopes as its slot plays them: each parameter's number
 /// and points, and the value last told.
@@ -87,7 +90,11 @@ impl Lanes {
     #[must_use]
     pub fn new(lanes: impl IntoIterator<Item = (u32, Vec<Point>)>) -> Lanes {
         Lanes {
-            lanes: lanes.into_iter().filter(|(_, points)| !points.is_empty()).map(|(index, points)| (index, points, None)).collect(),
+            lanes: lanes
+                .into_iter()
+                .filter(|(_, points)| !points.is_empty())
+                .map(|(index, points)| (index, points, None))
+                .collect(),
         }
     }
 
@@ -205,7 +212,11 @@ impl EffectSlot {
         let ports = effect.ports();
         let mut all: Vec<Port> = ports.to_vec();
         let inputs = ports.iter().filter(|port| port.direction == Direction::Input).count();
-        let timeline = match ports.iter().filter(|port| port.direction == Direction::Input).position(|port| port.name == "timeline") {
+        let timeline = match ports
+            .iter()
+            .filter(|port| port.direction == Direction::Input)
+            .position(|port| port.name == "timeline")
+        {
             Some(own) => own,
             None => {
                 all.push(Port::input::<Timeline>("timeline"));
@@ -331,7 +342,9 @@ impl EffectSlot {
             return;
         }
         self.runs.clear();
-        let Some(timeline) = inputs.get::<Timeline>(self.timeline) else { return };
+        let Some(timeline) = inputs.get::<Timeline>(self.timeline) else {
+            return;
+        };
         let runs = &mut self.runs;
         self.follow.block(timeline, block.frames, |run| {
             if runs.len() < runs.capacity() {
@@ -351,7 +364,9 @@ impl EffectSlot {
                 let at = runs[run];
                 let into = (k as i64 - i64::from(at.offset)).max(0);
                 let position = if at.playing { at.position.0 + into } else { at.position.0 };
-                let Some(value) = automation::value_at(points, position as f64 / rate) else { continue };
+                let Some(value) = automation::value_at(points, position as f64 / rate) else {
+                    continue;
+                };
                 if *told != Some(value) {
                     effect.automate(block.start + k as u64, *index, value);
                     *told = Some(value);
@@ -372,7 +387,12 @@ pub struct Unavailable {
 const TIMELINE: Port = Port::input::<Timeline>("timeline");
 const THROUGH: &[Port] = &[Port::input::<Audio>("in"), TIMELINE, Port::output::<Audio>("out")];
 const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
-const BOTH: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
+const BOTH: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Midi>("midi"),
+    TIMELINE,
+    Port::output::<Audio>("out"),
+];
 
 impl Unavailable {
     /// In place of an effect taking sound, MIDI, or both.

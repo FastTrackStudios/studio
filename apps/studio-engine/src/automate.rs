@@ -47,11 +47,23 @@ fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
     if envelope.mode == Mode::Off || envelope.points.is_empty() {
         return None;
     }
-    Some((Lane { points: envelope.points.clone() }, envelope.mode != Mode::TrimRead))
+    Some((
+        Lane {
+            points: envelope.points.clone(),
+        },
+        envelope.mode != Mode::TrimRead,
+    ))
 }
 
-fn lanes(project: &ProjectState, volume: Option<Target>, volume_pre_fx: Option<Target>, pan: Option<Target>, pan_pre_fx: Option<Target>, mute: Option<Target>) -> Lanes {
-    let mut get = |target: Option<Target>| target.and_then(|target| lane(project, target));
+fn lanes(
+    project: &ProjectState,
+    volume: Option<Target>,
+    volume_pre_fx: Option<Target>,
+    pan: Option<Target>,
+    pan_pre_fx: Option<Target>,
+    mute: Option<Target>,
+) -> Lanes {
+    let get = |target: Option<Target>| target.and_then(|target| lane(project, target));
     let (volume, pan) = (get(volume), get(pan));
     Lanes {
         volume_replaces: volume.as_ref().is_some_and(|(_, replaces)| *replaces),
@@ -89,7 +101,9 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
         gain: strip.gain,
         pan: strip.pan,
         inverted: strip.inverted,
-        silent: project.tracks.get(track).is_none() || strip.muted || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+        silent: project.tracks.get(track).is_none()
+            || strip.muted
+            || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
     }
 }
 
@@ -125,7 +139,9 @@ pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
 /// plays nothing under a solo (the old engine ran no sends of a track it
 /// skipped).
 pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
-    let Some(send) = project.routing.send(id) else { return Settings::SILENT };
+    let Some(send) = project.routing.send(id) else {
+        return Settings::SILENT;
+    };
     Settings {
         gain: send.gain,
         pan: send.pan,
@@ -135,5 +151,12 @@ pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
 }
 
 pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
-    lanes(project, Some(Target::SendVolume(id)), None, Some(Target::SendPan(id)), None, Some(Target::SendMute(id)))
+    lanes(
+        project,
+        Some(Target::SendVolume(id)),
+        None,
+        Some(Target::SendPan(id)),
+        None,
+        Some(Target::SendMute(id)),
+    )
 }

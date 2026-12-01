@@ -54,6 +54,9 @@ pub(crate) type Job = Box<dyn FnOnce(&mut State) + Send>;
 /// come back, between two blocks.
 const SWAPS: usize = 4;
 
+/// Why a swap wasn't sent: the last one hasn't reached the audio thread.
+const SWAP_WAITING: &str = "a swap is already waiting for the audio thread";
+
 /// The host's main thread, to hand jobs to.
 pub(crate) struct MainThread {
     jobs: Sender<Job>,
@@ -283,13 +286,14 @@ impl State {
         let swapped = crate::link::Swap {
             audio: PluginAudioProcessor::Stopped(stopped),
             tail,
+            latency: latency_of(&mut new),
         };
         let sent = lock(&hosted.link.swap).as_mut().map(|swap| swap.push(swapped));
         match sent {
             Some(Ok(())) => {}
             Some(Err(rtrb::PushError::Full(swapped))) => {
                 drop(swapped);
-                return Err("a swap is already waiting for the audio thread".into());
+                return Err(SWAP_WAITING.into());
             }
             None => return Err("it has no processor to swap under".into()),
         }
@@ -485,7 +489,8 @@ impl State {
     /// ones that asked, ask a new latency, fire timers, note a closed editor.
     pub fn answer_requests(&mut self) {
         let now = Instant::now();
-        for hosted in self.instances.values_mut().filter(|hosted| !hosted.released) {
+        let mut held_restarts = Vec::new();
+        for (id, hosted) in self.instances.iter_mut().filter(|(_, hosted)| !hosted.released) {
             let back: Vec<_> = hosted
                 .swapped_back
                 .as_mut()
@@ -507,7 +512,11 @@ impl State {
                 refresh_latency(hosted);
             }
             if Notices::take(&notices.restart) {
-                restart(hosted);
+                if hosted.out {
+                    held_restarts.push(*id);
+                } else {
+                    restart(hosted);
+                }
             }
             if Notices::take(&notices.rescan) {
                 hosted.link.set_parameters(parameters(&mut hosted.instance));
@@ -523,6 +532,31 @@ impl State {
                         timer.on_timer(&mut handle, id);
                     }
                 }
+            }
+        }
+        for instance in held_restarts {
+            self.restart_held(instance);
+        }
+    }
+
+    /// A restart asked for by an instance a processor holds (a new latency,
+    /// most often): a new instance of the same bundle, given this one's
+    /// state and activated as it was, swapped in under the processor
+    /// ([`Self::swap_in`]). The processor plays it from the block the graph
+    /// compensates its latency (`Processor::compensate`); the old one runs
+    /// until then. One that can't be made keeps the old one running, its
+    /// latency asked again; with a swap already waiting, it's tried again
+    /// at the next answer.
+    fn restart_held(&mut self, instance: InstanceId) {
+        let Ok(hosted) = self.hosted(instance) else { return };
+        let bundle = hosted.bundle.clone();
+        let state = self.save_state(instance).unwrap_or_default();
+        if let Err(why) = self.swap_in(instance, &bundle, &state) {
+            let Ok(hosted) = self.hosted(instance) else { return };
+            if why == SWAP_WAITING {
+                hosted.notices.restart.store(true, Ordering::Release);
+            } else {
+                refresh_latency(hosted);
             }
         }
     }
@@ -596,22 +630,25 @@ fn deactivate_now(hosted: &mut Hosted) {
     hosted.link.forget_sent();
 }
 
-/// Its latency now (`latency.get`, main thread, while active).
+/// An instance's latency now (`latency.get`, main thread, while active).
+fn latency_of(instance: &mut PluginInstance<Host>) -> u32 {
+    let mut handle = instance.plugin_handle();
+    handle
+        .get_extension::<PluginLatency>()
+        .map_or(0, |latency| latency.get(&mut handle))
+}
+
+/// Its latency now, for whoever reads the link.
 fn refresh_latency(hosted: &mut Hosted) {
-    let mut handle = hosted.instance.plugin_handle();
-    let latency = handle.get_extension::<PluginLatency>().map_or(0, |latency| latency.get(&mut handle));
+    let latency = latency_of(&mut hosted.instance);
     hosted.link.latency.store(latency, Ordering::Release);
 }
 
-/// A restart it asked for: deactivated and activated again at the same
-/// settings, when no processor holds it. One that does keeps running as it
-/// was; its latency is asked again (a graph rebuilds the node to take it).
+/// A restart it asked for, when no processor holds it: deactivated and
+/// activated again at the same settings. (One a processor holds is made
+/// again and swapped in under it: [`State::answer_requests`].)
 fn restart(hosted: &mut Hosted) {
     let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else { return };
-    if hosted.out {
-        refresh_latency(hosted);
-        return;
-    }
     deactivate_now(hosted);
     let notices = Arc::clone(&hosted.notices);
     let configuration = PluginAudioConfiguration {

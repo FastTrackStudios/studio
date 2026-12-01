@@ -374,9 +374,12 @@ struct EffectNode {
     /// Bypass and wet; none for an effect that couldn't be made.
     controller: Option<EffectSlotController>,
     parameters: effects::Parameters,
-    /// Its effect's latency (as its values last asked): what the graph
-    /// compensates while the slot is on; none while it's bypassed.
+    /// Its effect's latency (as its values last asked, or a hosted
+    /// instance's as its host reports it): what the graph compensates
+    /// while the slot is on; none while it's bypassed.
     latency: u32,
+    /// Whether its slot is on, as last followed.
+    on: bool,
     /// Frees what its audio side has finished with (on the report timer).
     collect: effects::Collect,
     /// The envelopes on its parameters, as last sent to its slot.
@@ -514,7 +517,13 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     };
     let (mut graph, mut player) = graph_engine::graph(format, config.capacity);
     let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
-    let (master, master_processor) = StripFader::new(strip_fader::Settings { gain: 1.0, ..strip_fader::Settings::default() }, config.rate);
+    let (master, master_processor) = StripFader::new(
+        strip_fader::Settings {
+            gain: 1.0,
+            ..strip_fader::Settings::default()
+        },
+        config.rate,
+    );
     let master = Fader::new(master);
     let meters = Meters::default();
     let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
@@ -658,6 +667,29 @@ fn wire(
 }
 
 impl Mix {
+    /// Hosted plug-ins' latencies as their host reports them now: one that
+    /// restarted for a new latency while it played (nothing in the project
+    /// changed) is compensated from the commit here, its new instance
+    /// playing from that block (`clap-host`'s swap waits for the grant).
+    fn follow_hosted_latencies(&mut self) {
+        let Some(hosting) = &self.hosting else { return };
+        for (id, node) in &mut self.effects {
+            let Some(instance) = node.instance else { continue };
+            let Ok(now) = hosting.host.instance(instance) else { continue };
+            node.latency = now.latency.0;
+            let compensated = if node.on { node.latency } else { 0 };
+            if let Some(at) = self.nodes.get(&Role::Effect(*id))
+                && self.graph.latency_of(*at) != Some(compensated)
+                && self.graph.set_latency(*at, compensated).is_ok()
+            {
+                self.uncommitted = true;
+            }
+        }
+        if self.uncommitted && self.graph.commit().is_ok() {
+            self.uncommitted = false;
+        }
+    }
+
     /// Follow the project: make the graph `project-graph` describes for it
     /// (only what changed), tell each fader its track's mix and each player
     /// its items.
@@ -715,7 +747,8 @@ impl Mix {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
-        self.master.follow(automate::master_settings(project), automate::master_lanes(project));
+        self.master
+            .follow(automate::master_settings(project), automate::master_lanes(project));
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
@@ -739,11 +772,19 @@ impl Mix {
                 }
                 node.made.params.clone_from(&slot.params);
             }
+            // A hosted plug-in's latency is its own: one that restarted
+            // for a new latency reports it here (and on the report timer).
+            if let (Some(instance), Some(hosting)) = (node.instance, &self.hosting)
+                && let Ok(now) = hosting.host.instance(instance)
+            {
+                node.latency = now.latency.0;
+            }
+            node.on = slot.enabled;
             // The latency compensated for the slot: its effect's while it's
             // on, none while it's bypassed (the old engine's rule). A change
             // is compensated from the commit below, the slot and the paths
             // around it moving on the same block.
-            let compensated = if slot.enabled { node.latency } else { 0 };
+            let compensated = if node.on { node.latency } else { 0 };
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
                 && self.graph.set_latency(*at, compensated).is_ok()
@@ -896,6 +937,7 @@ impl Mix {
                             controller: Some(controller),
                             parameters: made.parameters,
                             latency,
+                            on: slot.enabled,
                             collect: made.collect,
                             lanes: Vec::new(),
                             instance: made.instance,
@@ -909,6 +951,7 @@ impl Mix {
                             controller: None,
                             parameters: Box::new(|_| None),
                             latency: 0,
+                            on: slot.enabled,
                             collect: Box::new(|| {}),
                             lanes: Vec::new(),
                             instance: None,
@@ -1450,7 +1493,9 @@ impl Engine {
                             .enumerate()
                             .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
                             .map(|(index, parameter)| {
-                                let value = slot.param(index as u32).map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
+                                let value = slot
+                                    .param(index as u32)
+                                    .map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
                                 let text = parameter.text(parameter.plain(value));
                                 ParameterListing::of(index as u32, parameter, value, text, *choices)
                             })
@@ -1824,10 +1869,12 @@ impl Engine {
             .collect()
     }
 
-    /// Report every meter and the device's xruns as metrics, and free what
-    /// the real-time side has finished with. Call it every few seconds.
+    /// Report every meter and the device's xruns as metrics, free what the
+    /// real-time side has finished with, and compensate a hosted plug-in's
+    /// new latency. Call it every few seconds.
     pub fn report(&self) {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.follow_hosted_latencies();
         mix.graph.collect();
         for effect in mix.effects.values() {
             (effect.collect)();

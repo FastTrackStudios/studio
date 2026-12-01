@@ -53,6 +53,10 @@ const PORTS: &[Port] = &[Port::input::<Audio>("in")];
 impl StripMeter {
     /// A meter at rest.
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new() -> (StripMeterController, StripMeterProcessor) {
         StripMeter::pair(Pair::default(), 0)
     }
@@ -83,7 +87,11 @@ pub fn measure(input: &audio::AudioBuffer, frames: usize) -> (Pair, Pair) {
         let samples = &input.channel(channel.min(input.channels().saturating_sub(1)))[..frames.min(input.frames())];
         let peak = samples.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
         let squares: f64 = samples.iter().map(|sample| f64::from(*sample) * f64::from(*sample)).sum();
-        let rms = if samples.is_empty() { 0.0 } else { (squares / samples.len() as f64).sqrt() as f32 };
+        let rms = if samples.is_empty() {
+            0.0
+        } else {
+            (squares / samples.len() as f64).sqrt() as f32
+        };
         (peak, rms)
     };
     if input.channels() == 0 {
@@ -104,7 +112,9 @@ impl Processor for StripMeterProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, _outputs: &mut Outputs<'_>) {
-        let (peak, rms) = inputs.get::<Audio>(0).map_or((Pair::default(), Pair::default()), |input| measure(input, block.frames as usize));
+        let (peak, rms) = inputs
+            .get::<Audio>(0)
+            .map_or((Pair::default(), Pair::default()), |input| measure(input, block.frames as usize));
         self.holding = Pair((self.holding.0 * HOLD_DECAY).max(peak.0), (self.holding.1 * HOLD_DECAY).max(peak.1));
         if peak.0 > 1.0 || peak.1 > 1.0 {
             self.clipped += 1;

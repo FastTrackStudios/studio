@@ -50,7 +50,12 @@ const EVENTS_OUT: usize = 1024;
 // Each with the transport's `timeline`, for CLAP's transport (and the slot's automation).
 const TIMELINE: Port = Port::input::<Timeline>("timeline");
 const EFFECT: &[Port] = &[Port::input::<Audio>("in"), TIMELINE, Port::output::<Audio>("out")];
-const EFFECT_WITH_NOTES: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
+const EFFECT_WITH_NOTES: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Midi>("midi"),
+    TIMELINE,
+    Port::output::<Audio>("out"),
+];
 const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
 
 /// CLAP's transport for the block that starts with `run`: its tempo, its
@@ -148,7 +153,15 @@ pub struct HostedProcessor {
     clap_notes: bool,
     /// Frames processed since it started: CLAP's steady time.
     steady: u64,
+    /// The latency it plays: its instance's, as activated.
     latency: u32,
+    /// What the graph last compensated for it (`None`: run by hand, never
+    /// put in a graph).
+    granted: Option<u32>,
+    /// A rebuilt instance with another latency, waiting for the graph to
+    /// compensate that latency: swapped in on the block it does, so it and
+    /// every path around it move together.
+    pending: Option<Swap>,
     back: Sender<Job>,
 }
 
@@ -180,7 +193,12 @@ impl HostedProcessor {
         let ports = ports_for(&making.ports);
         let ins = Buffers::new(&making.ports.audio_in, frames);
         let outs = Buffers::new(&making.ports.audio_out, frames);
-        let input = |name: &str| ports.iter().filter(|port| port.direction == processor::Direction::Input).position(|port| port.name == name);
+        let input = |name: &str| {
+            ports
+                .iter()
+                .filter(|port| port.direction == processor::Direction::Input)
+                .position(|port| port.name == name)
+        };
         let inputs = (input("in"), input("midi"));
         let timeline = input("timeline");
         HostedProcessor {
@@ -208,7 +226,42 @@ impl HostedProcessor {
             tail: making.tail,
             clap_notes: making.clap_notes,
             steady: 0,
+            granted: None,
+            pending: None,
             back: making.back,
+        }
+    }
+
+    /// Rebuilt instances in from this block on: one at the latency it plays
+    /// (or with no graph compensating it) straight away, one with another
+    /// latency once the graph has granted that latency. The old audio half
+    /// is stopped here (its audio thread) and sent back to be deactivated.
+    fn take_swaps(&mut self) {
+        while let Ok(new) = self.swap_in.pop() {
+            if let Some(replaced) = self.pending.take() {
+                self.give_back(replaced.audio);
+            }
+            self.pending = Some(new);
+        }
+        let due = self
+            .pending
+            .as_ref()
+            .is_some_and(|new| new.latency == self.latency || self.granted.is_none_or(|granted| granted == new.latency));
+        if due && let Some(new) = self.pending.take() {
+            self.tail = new.tail;
+            self.latency = new.latency;
+            if let Some(old) = self.audio.replace(new.audio) {
+                self.give_back(old);
+            }
+        }
+    }
+
+    /// An audio half that's done here, stopped and sent back.
+    fn give_back(&mut self, mut old: PluginAudioProcessor<Host>) {
+        old.ensure_processing_stopped();
+        if let Err(rtrb::PushError::Full(old)) = self.swap_out.push(old) {
+            // Never: as many go back as came in. Kept, not freed here.
+            std::mem::forget(old);
         }
     }
 
@@ -302,11 +355,19 @@ impl Processor for HostedProcessor {
         self.latency
     }
 
+    /// The graph compensates `frames` from this block: a rebuilt instance
+    /// waiting at that latency plays from it.
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+    }
+
     /// Automation: the value on its frame, as `set_value_at` lands one
     /// (in time order among the values waiting; past ones on the next
     /// block's first frame). A full list drops it, counted.
     fn automate(&mut self, at: u64, index: u32, value: f64) {
-        let Some((id, described)) = self.parameters.get(index as usize) else { return };
+        let Some((id, described)) = self.parameters.get(index as usize) else {
+            return;
+        };
         let value = ParameterIn {
             id: *id,
             value: described.plain(parameters::Normalized::new(value)),
@@ -322,18 +383,7 @@ impl Processor for HostedProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         mark_audio_thread();
-        // A rebuilt instance from this block on: the old one stopped here
-        // (its audio thread) and sent back to be deactivated.
-        while let Ok(new) = self.swap_in.pop() {
-            self.tail = new.tail;
-            if let Some(mut old) = self.audio.replace(new.audio) {
-                old.ensure_processing_stopped();
-                if let Err(rtrb::PushError::Full(old)) = self.swap_out.push(old) {
-                    // Never: as many go back as came in. Kept, not freed here.
-                    std::mem::forget(old);
-                }
-            }
-        }
+        self.take_swaps();
         let frames = (block.frames as usize).min(self.max_frames);
         let Some(audio) = self.audio.as_mut() else { return };
         let wanted = self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
@@ -438,7 +488,11 @@ impl Drop for HostedProcessor {
     fn drop(&mut self) {
         let instance = self.instance;
         // A swap that never ran goes back as an old one would.
+        let pending = self.pending.take();
         while let Ok(waiting) = self.swap_in.pop() {
+            let _ = self.back.send(Box::new(move |state| state.returned(instance, waiting.audio)));
+        }
+        if let Some(waiting) = pending {
             let _ = self.back.send(Box::new(move |state| state.returned(instance, waiting.audio)));
         }
         let Some(mut audio) = self.audio.take() else { return };
@@ -477,8 +531,18 @@ mod transport_tests {
         assert_eq!(playing.tempo, 90.0);
         assert_eq!(playing.song_pos_seconds.to_float(), 2.0);
         assert_eq!(playing.song_pos_beats.to_float(), 3.0);
-        assert!(playing.flags.contains(TransportFlags::IS_PLAYING | TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE | TransportFlags::HAS_SECONDS_TIMELINE));
-        assert!(!playing.flags.intersects(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE), "the timeline carries neither");
+        assert!(playing.flags.contains(
+            TransportFlags::IS_PLAYING
+                | TransportFlags::HAS_TEMPO
+                | TransportFlags::HAS_BEATS_TIMELINE
+                | TransportFlags::HAS_SECONDS_TIMELINE
+        ));
+        assert!(
+            !playing
+                .flags
+                .intersects(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE),
+            "the timeline carries neither"
+        );
         let stopped = transport_of(&run(0, false, 120.0), 48_000.0);
         assert!(!stopped.flags.contains(TransportFlags::IS_PLAYING));
         assert_eq!(stopped.song_pos_beats.to_float(), 0.0);

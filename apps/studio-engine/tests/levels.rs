@@ -38,13 +38,26 @@ fn sine_track(dir: &Path, gain: f64) -> Engine {
     };
     let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
     for n in 0..RATE {
-        writer.write_sample((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() as f32).expect("write");
+        writer
+            .write_sample((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() as f32)
+            .expect("write");
     }
     writer.finalize().expect("finish the wav");
-    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
+    run(
+        &engine,
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Sine"),
+        }),
+    );
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
-    run(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain }));
+    run(
+        &engine,
+        ProjectAction::Mixer(MixerAction::SetVolume {
+            id: StripId::Track(TrackId(1)),
+            gain,
+        }),
+    );
     engine
 }
 
@@ -66,14 +79,21 @@ fn a_sine_at_minus_6_db_reads_its_level_on_its_strip_and_the_master() {
     // The fader's gain as it applies it (`mixer::Mix::of`, in f32).
     let g = mixer::Mix::of(gain, 0.0).left;
     let track = levels.track(TrackId(1)).expect("track 1 has a meter");
-    for (side, peak, rms) in [("left", track.peak_left, track.rms_left), ("right", track.peak_right, track.rms_right)] {
+    for (side, peak, rms) in [
+        ("left", track.peak_left, track.rms_left),
+        ("right", track.peak_right, track.rms_right),
+    ] {
         assert!((peak - g).abs() < 1e-6, "{side}: peak {peak} against {g}");
         assert!((rms - g / std::f32::consts::SQRT_2).abs() < 1e-5, "{side}: rms {rms}");
     }
     assert_eq!(track.clips, 0);
     let all = levels.levels();
     assert_eq!(all.tracks, [(TrackId(1), track)]);
-    assert!((all.master.peak_left - g).abs() < 1e-6, "the master hears the one track: {}", all.master.peak_left);
+    assert!(
+        (all.master.peak_left - g).abs() < 1e-6,
+        "the master hears the one track: {}",
+        all.master.peak_left
+    );
     assert_eq!(levels.track(TrackId(9)), None);
 }
 
@@ -81,7 +101,13 @@ fn a_sine_at_minus_6_db_reads_its_level_on_its_strip_and_the_master() {
 fn a_muted_strip_reads_nothing_after_its_fader() {
     let dir = tempfile::tempdir().expect("a folder");
     let engine = sine_track(dir.path(), 1.0);
-    run(&engine, ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(TrackId(1)), muted: true }));
+    run(
+        &engine,
+        ProjectAction::Mixer(MixerAction::SetMute {
+            id: StripId::Track(TrackId(1)),
+            muted: true,
+        }),
+    );
     play(&engine);
     let track = engine.levels().track(TrackId(1)).expect("a meter");
     assert_eq!((track.peak_left, track.rms_left), (0.0, 0.0));

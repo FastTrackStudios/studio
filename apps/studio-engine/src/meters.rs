@@ -46,13 +46,24 @@ impl Meters {
     /// Track `id`'s levels now; `None` for a track the engine hasn't (yet).
     #[must_use]
     pub fn track(&self, id: TrackId) -> Option<Levels> {
-        self.bank.read().unwrap_or_else(PoisonError::into_inner).tracks.get(&id).map(StripMeterController::levels)
+        self.bank
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tracks
+            .get(&id)
+            .map(StripMeterController::levels)
     }
 
     /// The master's levels now.
     #[must_use]
     pub fn master(&self) -> Levels {
-        self.bank.read().unwrap_or_else(PoisonError::into_inner).master.as_ref().map(StripMeterController::levels).unwrap_or_default()
+        self.bank
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .master
+            .as_ref()
+            .map(StripMeterController::levels)
+            .unwrap_or_default()
     }
 
     pub(crate) fn set_master(&self, meter: StripMeterController) {
@@ -60,7 +71,11 @@ impl Meters {
     }
 
     pub(crate) fn insert(&self, track: TrackId, meter: StripMeterController) {
-        self.bank.write().unwrap_or_else(PoisonError::into_inner).tracks.insert(track, meter);
+        self.bank
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tracks
+            .insert(track, meter);
     }
 
     pub(crate) fn remove(&self, track: TrackId) {

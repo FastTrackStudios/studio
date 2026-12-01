@@ -45,7 +45,12 @@ fn render(dir: &Path, block: u32, points: &[Point], frames: u64) -> Vec<f32> {
         }
         writer.finalize().expect("finish the wav");
     }
-    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    run(
+        &engine,
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Steady"),
+        }),
+    );
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     let envelope = Envelope {
@@ -67,7 +72,9 @@ fn a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_
     let low = 10_f64.powf(-12.0 / 20.0);
     let points = [Point::new(0.0, 1.0), Point::new(1.0, low)];
     // By hand: the contract's value at each frame, centred (1 a side), in f32.
-    let expected: Vec<f32> = (0..48_000).map(|n| LEVEL * (1.0 + (low - 1.0) * (f64::from(n) / 48_000.0)) as f32).collect();
+    let expected: Vec<f32> = (0..48_000)
+        .map(|n| LEVEL * (1.0 + (low - 1.0) * (f64::from(n) / 48_000.0)) as f32)
+        .collect();
     for block in [32, 64, 256, 333, 512, 1024] {
         let heard = render(dir.path(), block, &points, 48_000);
         if let Some(k) = heard.iter().zip(&expected).position(|(a, b)| a.to_bits() != b.to_bits()) {
@@ -79,7 +86,13 @@ fn a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_
 #[test]
 fn a_step_lands_on_its_frame() {
     let dir = tempfile::tempdir().expect("a folder");
-    let points = [Point { shape: Shape::Square, ..Point::new(0.0, 1.0) }, Point::new(0.5, 0.25)];
+    let points = [
+        Point {
+            shape: Shape::Square,
+            ..Point::new(0.0, 1.0)
+        },
+        Point::new(0.5, 0.25),
+    ];
     for block in [64, 333, 1024] {
         let heard = render(dir.path(), block, &points, 30_000);
         assert_eq!((heard[23_999], heard[24_000]), (LEVEL, LEVEL * 0.25), "blocks of {block}");

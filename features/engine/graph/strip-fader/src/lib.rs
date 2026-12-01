@@ -104,9 +104,17 @@ impl Lanes {
             return (0.0, 0.0);
         }
         let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds));
-        let fader = if self.volume_replaces && self.volume.is_some() { 1.0 } else { settings.gain };
+        let fader = if self.volume_replaces && self.volume.is_some() {
+            1.0
+        } else {
+            settings.gain
+        };
         let volume = fader * envelope(&self.volume).unwrap_or(1.0) * envelope(&self.volume_pre_fx).unwrap_or(1.0);
-        let knob = if self.pan_replaces && self.pan.is_some() { 0.0 } else { settings.pan };
+        let knob = if self.pan_replaces && self.pan.is_some() {
+            0.0
+        } else {
+            settings.pan
+        };
         let pan = (knob + envelope(&self.pan).unwrap_or(0.0) + envelope(&self.pan_pre_fx).unwrap_or(0.0)).clamp(-1.0, 1.0);
         let sign = if settings.inverted { -1.0 } else { 1.0 };
         let (left, right) = balance(pan);
@@ -139,18 +147,26 @@ pub struct StripFader {
     rate: f64,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 impl StripFader {
     /// A fader at `rate` set to `settings`, nothing automated.
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(settings: Settings, rate: SampleRate) -> (StripFaderController, StripFaderProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         StripFader::pair(
             settings,
             returns,
             collector,
-            Box::new(Lanes::default()),
+            Box::default(),
             Follow::default(),
             Vec::with_capacity(RUNS),
             f64::from(rate.hz()),

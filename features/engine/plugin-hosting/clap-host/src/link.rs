@@ -90,10 +90,13 @@ pub(crate) struct Link {
 }
 
 /// A rebuilt instance's audio half on its way to the running processor,
-/// with its own `tail` extension (an extension belongs to one instance).
+/// with its own `tail` extension (an extension belongs to one instance)
+/// and the latency it was activated with: one that differs from what the
+/// processor plays waits for the graph to compensate it.
 pub(crate) struct Swap {
     pub audio: clack_host::prelude::PluginAudioProcessor<crate::handlers::Host>,
     pub tail: Option<clack_extensions::tail::PluginTail>,
+    pub latency: u32,
 }
 
 #[derive(Default)]

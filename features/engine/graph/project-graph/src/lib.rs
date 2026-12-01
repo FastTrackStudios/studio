@@ -278,7 +278,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
     let mut midi: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let mut receivers: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let master_effects = in_graph(project, makes, Chain::Master);
-    chain(&mut description, &master_effects, makes, Role::Master);
+    chain(&mut description, &master_effects, Role::Master);
     let master_entry = entry(&master_effects, Role::Master);
 
     for track in project.tracks.all() {
@@ -333,7 +333,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 }
             }
         }
-        chain(&mut description, &effects, makes, fader);
+        chain(&mut description, &effects, fader);
         for (slot, _) in effects.iter().filter(|(slot, _)| (makes.midi_out)(slot)) {
             let effect = Role::Effect(slot.id);
             sources.push((effect, "midi"));
@@ -352,9 +352,9 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         let Some(to) = send.to_track_id() else { continue };
         let of = |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
         let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else { continue };
-        for (from, output) in &sources {
-            for (node, input) in &into {
-                description.connect(*from, *output, *node, *input);
+        for &(from, output) in &sources {
+            for &(node, input) in &into {
+                description.connect(from, output, node, input);
             }
         }
     }
@@ -457,7 +457,7 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
 /// an instrument takes no sound, so it adds its own to what goes on. One
 /// hears the transport's timeline: its automation plays at the
 /// transport's place, and an effect that follows the tempo reads it.
-fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], makes: &Makes<'_>, then: Role) {
+fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], then: Role) {
     let mut pending: Vec<Role> = Vec::new();
     for (slot, takes) in effects {
         let node = Role::Effect(slot.id);
