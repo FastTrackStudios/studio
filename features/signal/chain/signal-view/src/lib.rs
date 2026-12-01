@@ -21,6 +21,8 @@
 //! that moved (`face::Renders` counts them). Meters are read by a leaf of
 //! their own: a meter moving re-renders no face.
 
+pub mod builtin;
+
 use std::rc::Rc;
 
 use dioxus::prelude::*;

@@ -24,8 +24,14 @@ pub static FACES: ProcessorFaces = ProcessorFaces {
     faces: &[(FormFactor::Rack { units: 2 }, space), (FormFactor::Panel, space)],
 };
 
+/// The space, with the drag state its controls share: a face brings what
+/// it needs, so any host (a chain lane, a panel) can draw it.
 fn space(props: FaceProps) -> Element {
-    rsx! { Space { face: props } }
+    rsx! {
+        fts_audio_ui::drag::DragProvider { fill: true,
+            Space { face: props }
+        }
+    }
 }
 
 /// The drawn space, bound to `face`'s parameters: each a handle reading its

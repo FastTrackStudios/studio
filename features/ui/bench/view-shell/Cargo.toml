@@ -30,6 +30,15 @@ tracing.workspace = true
 media.workspace = true
 # The video panel, and the picture it shows.
 video-view.workspace = true
+# The chain editor, its faces and what it sends.
+signal-view.workspace = true
+signal-view-model.workspace = true
+signal.workspace = true
+effect-chains.workspace = true
+fx-chain.workspace = true
+track.workspace = true
+face.workspace = true
+face-form.workspace = true
 # The window on screen (`window`): dioxus-native (Blitz) with only what one
 # view needs: no HTML parser, no network loader, no accessibility tree, no
 # devtools; vello on the GPU. Declared here, not from the workspace line, so
