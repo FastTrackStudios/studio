@@ -84,7 +84,7 @@ fn the_tight_loud_take_ranks_first_for_its_phrase() {
     let (song, media) = song();
     let engine = EditingEngine::new(media);
     let ranked = engine
-        .analyse_comps(&song, None, &CompAnalysisAction::RankTakes {
+        .analyse_comps(&song, None, None, &CompAnalysisAction::RankTakes {
             stretches: vec![Stretch { start: 0.0, end: 8.0 }, Stretch { start: 8.0, end: 16.0 }],
         })
         .unwrap();
@@ -99,7 +99,7 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
     let (song, media) = song();
     let engine = EditingEngine::new(media.clone());
     let proposed = engine
-        .analyse_comps(&song, None, &CompAnalysisAction::ProposeBestComp {
+        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
             stretches: Vec::new(),
             phrase_bars: 4.0,
         })
@@ -132,7 +132,7 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
     let (mut song, media) = song();
     let engine = EditingEngine::new(media);
     let proposed = engine
-        .analyse_comps(&song, None, &CompAnalysisAction::ProposeBestComp {
+        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
             stretches: Vec::new(),
             phrase_bars: 4.0,
         })
@@ -142,7 +142,7 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
         comping = comping.apply(action).unwrap();
     }
     song.lanes.insert(TrackId(1), comping);
-    let surveyed = engine.analyse_comps(&song, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
+    let surveyed = engine.analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
     let CompAnalysisAnswer::Seams { seams } = surveyed.answer else { panic!("seams") };
     assert_eq!(seams.len(), 1, "{seams:#?}");
     assert_eq!((seams[0].before.0.as_str(), seams[0].after.0.as_str()), ("2", "3"));

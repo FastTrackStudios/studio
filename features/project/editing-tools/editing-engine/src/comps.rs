@@ -64,8 +64,26 @@ fn lane_name(comping: &Comping, lane: LaneId) -> String {
         .unwrap_or_default()
 }
 
-/// The group comped as one.
-fn members(song: &Song) -> Vec<Member> {
+/// The group comped as one: the tracks in `folder` (and it) with lanes;
+/// with none named, the song's first edit group, else every track with two
+/// lanes or more.
+fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
+    if let Some(folder) = folder {
+        return song
+            .tracks
+            .all()
+            .iter()
+            .filter(|t| t.id == folder || t.parent == Some(folder))
+            .filter_map(|t| {
+                let comping = song.lanes.get(&t.id).filter(|c| !c.lanes().is_empty())?;
+                Some(Member {
+                    track: t.id,
+                    class: t.name.clone(),
+                    lanes: comping.lanes().iter().map(|lane| (lane_name(comping, lane.id), lane.id)).collect(),
+                })
+            })
+            .collect();
+    }
     let tracks: Vec<(TrackId, String)> = match song.editing.groups().first() {
         Some(group) => group
             .tracks
@@ -243,13 +261,14 @@ impl EditingEngine {
         out
     }
 
-    /// Answer a comp analysis against `song` (and the group's holds).
+    /// Answer a comp analysis against `song`, for the group `folder` (none:
+/// see [`members`]) and its holds.
     ///
     /// # Errors
     ///
     /// Media that can't be read.
-    pub fn analyse_comps(&self, song: &Song, holds: Option<&CompHolds>, action: &CompAnalysisAction) -> Result<CompAnalysis, RequestError> {
-        let members = members(song);
+    pub fn analyse_comps(&self, song: &Song, folder: Option<TrackId>, holds: Option<&CompHolds>, action: &CompAnalysisAction) -> Result<CompAnalysis, RequestError> {
+        let members = members(song, folder);
         match action {
             CompAnalysisAction::RankTakes { stretches } => Ok(CompAnalysis {
                 answer: CompAnalysisAnswer::Ranking {
