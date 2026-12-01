@@ -103,7 +103,8 @@ impl Fast {
         let fixture = view_fixtures::named(fixture).ok_or_else(|| format!("no fixture named {fixture}"))?;
         let look = chrome::look(theme).ok_or_else(|| format!("no theme named {theme}"))?;
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
-        let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never);
+        let views = chrome::load(&look, chrome::themes_folder().as_deref())?;
+        let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never).with_look(views);
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
         let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone());

@@ -172,6 +172,18 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
 }
 
+/// The look a window opens in: its workspace's theme, else (none named,
+/// or a pack that won't read, which the log says) the default.
+fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
+    let Some(choice) = platform.studio.borrow().workspace().theme.clone() else {
+        return theme::Look::fts();
+    };
+    theme::Look::find(platform.themes.as_deref(), &choice.pack, choice.theme.as_deref()).unwrap_or_else(|why| {
+        tracing::info!(pack = %choice.pack, refusal = %why, "a theme that can't be shown");
+        theme::Look::fts()
+    })
+}
+
 impl Screen {
     fn new(platform: Platform) -> Screen {
         let (project, timeline, others) = {
@@ -205,7 +217,7 @@ impl Screen {
             dock: Rc::new(Cell::new(None)),
             peaks: Signal::new(0),
             picture: Signal::new(None),
-            look: Signal::new(theme::Look::fts()),
+            look: Signal::new(opening_look(&platform)),
             platform,
         }
     }

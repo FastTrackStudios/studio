@@ -124,6 +124,13 @@ impl ShowRoom {
         room.pump();
         for (n, (client, studio)) in clients.iter().zip(studios).enumerate() {
             let look = chrome::look(&client.theme).ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
+            // The window opens in the workspace's theme: the client's pack's,
+            // or the run stops and says the pack isn't here.
+            let themes = chrome::themes_folder();
+            chrome::load(&look, themes.as_deref())?;
+            let theme = workspace::ThemeChoice { pack: look.pack.into(), theme: Some(look.theme.into()) };
+            let author = studio.borrow().who().author;
+            studio.borrow_mut().execute(Request { by: author, action: workspace::WorkspaceAction::SetTheme { theme: Some(theme) }.into() }, 0.0).map_err(|why| why.to_string())?;
             let platform = Platform {
                 kind: "headless",
                 studio: studio.clone(),
@@ -134,6 +141,7 @@ impl ShowRoom {
                 screen: Rc::new(RefCell::new(None)),
                 screenset: client.screenset.clone(),
                 presents: false,
+                themes,
             };
             let slot = platform.screen.clone();
             let captions = CaptionSlot::default();
