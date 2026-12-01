@@ -25,6 +25,8 @@ timeline.workspace = true
 level-scale.workspace = true
 # A slot's box (the pages' geometry).
 kurbo.workspace = true
+# A slot's ink and fills (the pages' paint).
+peniko.workspace = true
 # The window's look, every colour the views draw.
 theme.workspace = true
 dioxus.workspace = true

@@ -136,7 +136,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let values = strip_values(&look, &track, height, levels, hover());
     let drawn: Rc<Drawn> = Rc::new(
         look.pages
-            .draw(STRIP, (f64::from(width), f64::from(height)), &values, &format!("mcp{}", track.guid), look.chrome.text, &mut |_, _| String::new())
+            .draw(STRIP, (f64::from(width), f64::from(height)), &values, &format!("mcp{}", track.guid), look.chrome.text, &mut |_, _| {})
             .unwrap_or_else(|| Drawn { svg: String::new(), targets: Vec::new(), slots: Vec::new(), inks: Vec::new() }),
     );
     let feel = DragSensitivity::DEFAULT;
@@ -250,7 +250,7 @@ mod tests {
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         let values = strip_values(&look, &track, 371.0, Levels::default(), None);
-        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| String::new()).expect("FTS draws the strip");
+        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| {}).expect("FTS draws the strip");
         for name in ["fader", "mute", "solo"] {
             assert!(drawn.target(name).is_some(), "FTS's strip places @{name}");
         }

@@ -17722,6 +17722,7 @@ dependencies = [
  "mixer",
  "mixer-store",
  "mixer-view-model",
+ "peniko 0.6.1",
  "project",
  "theme",
  "timeline",

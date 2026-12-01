@@ -34,11 +34,11 @@ const CACHED: usize = 8_192;
 /// A page drawn with the look's pages; an empty drawing when no pack draws
 /// it (never, for a page of the spec: FTS's is the base of every pack).
 pub(crate) fn draw(look: &Look, role: &str, size: (f32, f32), values: &Values, key: &str) -> Rc<Drawn> {
-    draw_with(look, role, size, values, key, Some(""), &mut |_, _| String::new())
+    draw_with(look, role, size, values, key, Some(""), &mut |_, _| {})
 }
 
-/// [`draw`], the view filling the page's slots: `fill` gets each slot's
-/// name and box and returns SVG drawn in `currentColor`. `content` names
+/// [`draw`], the view filling the page's slots: `fill` paints each one
+/// (`crate::slots`). `content` names
 /// what the slots will hold (so a drawing can be reused); `None` draws it
 /// every time.
 pub(crate) fn draw_with(
@@ -48,7 +48,7 @@ pub(crate) fn draw_with(
     values: &Values,
     key: &str,
     content: Option<&str>,
-    fill: &mut dyn FnMut(&str, kurbo::Rect) -> String,
+    fill: &mut ::theme::pages::SlotPaint<'_>,
 ) -> Rc<Drawn> {
     let cache = content.and_then(|content| {
         let cache = try_consume_context::<PageCache>()?;

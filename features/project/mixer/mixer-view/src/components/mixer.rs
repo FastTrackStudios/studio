@@ -200,7 +200,7 @@ pub fn ChannelStripPreview(
     let step = stepped.then(|| {
         let values = ::theme::pages::Values::new().color("folder.tint", look.track(own)).num("folder.level", f64::from(depth.max(1)));
         look.pages
-            .draw("mcp.step", (f64::from(width), f64::from(STEP_H)), &values, &format!("step{guid}"), look.chrome.text, &mut |_, _| String::new())
+            .draw("mcp.step", (f64::from(width), f64::from(STEP_H)), &values, &format!("step{guid}"), look.chrome.text, &mut |_, _| {})
             .map(|drawn| drawn.svg)
             .unwrap_or_default()
     });
