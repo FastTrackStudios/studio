@@ -59,9 +59,12 @@ carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
+chart = { path = "features/music/chord-charts/chart" }
 chart-apply = { path = "features/music/chord-charts/chart-apply" }
+chart-editing = { path = "features/music/chord-charts/chart-editing" }
 chart-midi = { path = "features/music/chord-charts/chart-midi" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
+chart-view = { path = "features/music/chord-charts/chart-view" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
