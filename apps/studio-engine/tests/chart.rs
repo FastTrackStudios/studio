@@ -216,3 +216,51 @@ fn two_charts_beside_a_song_lay_neither_and_none_is_no_chart() {
     assert_eq!(engine.prepare_with(PrepareOptions::beside(&file)).unwrap().chart, ChartNote::NoChart);
     assert_eq!(engine.prepare().unwrap().chart, ChartNote::NoChart, "prepare alone lays no chart");
 }
+
+/// Every file under `from` copied to `to` but the charts (`.kf`).
+fn copy_without_charts(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_without_charts(&path, &to.join(entry.file_name()));
+        } else if !path.extension().is_some_and(|e| e == "kf") {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_session_moved_elsewhere_keeps_its_chart_and_shows_it() {
+    // The chart laid is the session's own data (`song_chart`), not the
+    // `.kf` it came from: the folder moved without it still has it, and
+    // `read.get_chart` reads it.
+    let here = tempfile::tempdir().unwrap();
+    let file = repeats_song(here.path(), &[("chart-repeats.kf", REPEATS)]);
+    let engine = opened(&file);
+    engine.new_session(&here.path().join("Song")).unwrap();
+    engine.open(&file).unwrap();
+    engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    engine.save().unwrap();
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    copy_without_charts(here.path(), elsewhere.path());
+    let moved = studio_engine::start(Config {
+        output: Output::Offline,
+        rate: SampleRate::constant(RATE),
+        ..Config::default()
+    })
+    .unwrap();
+    moved.open(&elsewhere.path().join("Song")).unwrap();
+    assert_eq!(moved.project.state().chart.text.as_deref(), Some(REPEATS));
+    let chart = run(&moved, "read.get_chart", json!({})).unwrap().unwrap();
+    assert_eq!(chart["source"], json!("chart"), "{chart}");
+    assert_eq!(chart["text"], json!(REPEATS));
+    assert_eq!(chart["sections"], json!([{"name": "Verse", "first_bar": 1, "bars": 4}, {"name": "Chorus", "first_bar": 5, "bars": 2}]));
+    let place = run(&moved, "read.get_chart_at", json!({"at": 13.0})).unwrap().unwrap();
+    assert_eq!((place["bar"]["bar"].clone(), place["bar"]["written"].clone()), (json!(7), json!(5)), "the chorus, after the repeat: {place}");
+    // Prepared there, with no `.kf` beside it: nothing to lay, nothing lost.
+    let again = moved.prepare_with(PrepareOptions::beside(&elsewhere.path().join("Song"))).unwrap();
+    assert_eq!(again.chart, ChartNote::NoChart);
+    assert_eq!(moved.project.state().chart.text.as_deref(), Some(REPEATS));
+}
