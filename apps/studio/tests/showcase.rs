@@ -1,0 +1,71 @@
+//! The showcase as a test: a short script on three real windows in one
+//! session (`cargo test -p studio --features showcase --test showcase`).
+//! Every step finds its target and does what it says through the UI; the
+//! three copies of the project converge; the clip has the frames the clock
+//! says; the same script makes the same frames, bit for bit; and the
+//! element a step changed looks changed.
+
+#![cfg(feature = "showcase")]
+
+use showcase_kit::{
+    diff,
+    film,
+    runner::{self, Filming, Outcome, Still},
+    script::Script,
+};
+use project::Project as _;
+use studio::showcase::{ShowRoom, engine};
+
+const SCRIPT: &str = r#"
+name test
+seconds 2
+opens song
+clients (
+    {name Cody, theme studio, screenset Edit}
+    {name Ana, theme ableton, screenset Edit}
+    {name Sam, theme pro-tools, screenset Collaborate}
+)
+steps (
+    {at 0.2, who Sam, does drag, on "the fader of track Bass", by "0 -40"}
+    {at 0.5, who Cody, does click, on "the mute button of track Kick"}
+    {at 0.5, who Ana, does click, on "the solo button of track Snare"}
+    {at 1.0, who Cody, does drag, on "the item Bass Intro", by "60 0"}
+)
+"#;
+
+fn filmed(stills: Vec<Still>) -> (runner::Run, ShowRoom) {
+    let script = Script::parse(SCRIPT).expect("the script reads");
+    let opens = view_fixtures::named("song").expect("the song fixture").project;
+    let mut room = ShowRoom::open(engine(&opens).expect("an offline engine"), &script.clients).expect("three windows open");
+    let run = runner::run(&script, &mut room, &Filming { stills, ..Filming::default() }).expect("the script runs");
+    (run, room)
+}
+
+#[test]
+fn three_people_run_a_script_and_see_the_same_project() {
+    let strip = |name: &str, seconds: f64| Still { name: name.into(), client: 2, seconds, element: Some("the strip of track Bass".into()) };
+    let (run, room) = filmed(vec![strip("before", 0.0), strip("after", 1.9)]);
+    for report in &run.reports {
+        assert!(matches!(report.outcome, Outcome::Done(ref changed) if changed.contains(&"document")), "step {} ({}): {:?}", report.step.index, report.step.says, report.outcome);
+    }
+    assert_eq!(run.frames.len(), 20, "2 s at 10 frames a second");
+    let projects = room.projects();
+    assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "the three copies converged");
+    assert_eq!(projects[0], room.engine.project.state(), "and the engine has the same project");
+    let bass = projects[0].tracks.all().iter().find(|t| t.name == "Bass").expect("a bass track").id;
+    assert!(projects[0].mixer.strip(bass).gain > 1.0, "Sam's fader drag raised the bass for everyone");
+    // The bass strip in Sam's window looks different after the drag.
+    let still = |name: &str| run.stills.iter().find(|(n, _)| n == name).and_then(|(_, p)| p.clone().ok()).expect("the strip's still");
+    let moved = diff::changed_share(&still("before"), &still("after"));
+    assert!(moved > 0.005, "the fader moved on screen: {:.3}% of the strip changed", moved * 100.0);
+}
+
+#[test]
+fn the_same_script_makes_the_same_frames() {
+    let (first, _) = filmed(Vec::new());
+    let (second, _) = filmed(Vec::new());
+    assert_eq!(first.frames.len(), second.frames.len());
+    let differing: Vec<usize> = first.frames.iter().zip(&second.frames).enumerate().filter(|(_, (a, b))| a != b).map(|(n, _)| n).collect();
+    assert!(differing.is_empty(), "frames {differing:?} differ between two runs");
+    assert_eq!(film::gif(&first.frames, 10), film::gif(&second.frames, 10), "and so does the GIF");
+}

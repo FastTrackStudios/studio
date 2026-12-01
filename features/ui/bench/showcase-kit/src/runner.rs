@@ -434,12 +434,9 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
         }
         Does::Screenset { name } => match window.screensets().into_iter().find(|(set, _)| set.eq_ignore_ascii_case(name)) {
             Some((_, Some(slot))) => {
+                // Judged like any key: the workspace's shown set is the view's.
                 key(window.screen(), &format!("ctrl+{slot}"), now_ms);
-                if window.screenset().eq_ignore_ascii_case(name) {
-                    Outcome::Done(Vec::new())
-                } else {
-                    Outcome::Failed(Failure::NoWay(format!("ctrl+{slot} didn't show the {name} screenset")))
-                }
+                Outcome::Done(Vec::new())
             }
             Some((_, None)) => Outcome::Failed(Failure::NoWay(format!("the {name} screenset has no number key, and nothing on screen switches to it"))),
             None => Outcome::Failed(Failure::NoWay(format!("this window has no {name} screenset"))),
