@@ -19317,7 +19317,6 @@ version = "0.1.0"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
- "automation",
  "blitz-dom",
  "blitz-paint",
  "blitz-traits",

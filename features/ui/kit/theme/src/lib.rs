@@ -32,6 +32,7 @@ pub mod gallery;
 pub mod library;
 pub mod look;
 pub mod pack;
+pub mod readme;
 pub mod source;
 pub mod spec;
 pub mod tokens;
