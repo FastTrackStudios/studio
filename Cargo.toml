@@ -63,6 +63,7 @@ changes-fake = { path = "features/control/changes/changes-fake" }
 chart = { path = "features/music/chord-charts/chart" }
 chart-apply = { path = "features/music/chord-charts/chart-apply" }
 chart-editing = { path = "features/music/chord-charts/chart-editing" }
+chart-heard = { path = "features/music/chord-charts/chart-heard" }
 chart-midi = { path = "features/music/chord-charts/chart-midi" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chart-view = { path = "features/music/chord-charts/chart-view" }

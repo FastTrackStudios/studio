@@ -2375,6 +2375,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-heard"
+version = "0.1.0"
+dependencies = [
+ "chart-reader",
+ "item",
+ "midi-conventions",
+ "midi-item",
+ "project",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "chart-midi"
 version = "0.1.0"
 dependencies = [
@@ -16373,6 +16386,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chart-heard",
  "chart-reader",
  "clap-host",
  "click-instrument",

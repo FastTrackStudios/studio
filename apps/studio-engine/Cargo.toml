@@ -10,6 +10,8 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+# The notes a song sounds, for the chart derived from its MIDI (moved out of the engine).
+chart-heard.workspace = true
 # Each track coloured by its name, by the template's rules (moved out of the engine).
 track-colours.workspace = true
 track-template.workspace = true

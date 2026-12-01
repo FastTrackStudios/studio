@@ -33,7 +33,7 @@ use std::{
 mod automate;
 pub mod colours;
 mod effects;
-mod heard;
+use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod peaks;
