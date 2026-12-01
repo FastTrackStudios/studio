@@ -30,11 +30,12 @@
    6 changes
    2 changes-conformance
    0 changes-fake
-  10 chord-chart
+   0 chart-reader
+  11 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 click-instrument
-  12 color-palette
+  13 color-palette
   22 comp
    3 comp-engine
   83 comping
@@ -112,7 +113,7 @@
    1 key-profiles
    2 keyboard-focus
    5 keyflow-annotate
-   5 keyflow-lang
+   6 keyflow-lang
    0 keyflow-lsp
    0 kf
    4 level-scale
@@ -138,7 +139,7 @@
    0 lyrics-view
    0 mackie-control
    9 macro-modulation
-  38 marker
+  39 marker
   17 media
    1 media-conformance
    3 media-store
@@ -170,7 +171,7 @@
    0 modulation-view
    2 multiband
    0 multiband-dsp
-  11 music-catalog
+  12 music-catalog
    6 nam
    3 nam-engine
    0 nam-library
@@ -259,7 +260,7 @@
    4 slicing-dsp
    4 slip-dsp
    9 song
-  24 song-chart
+  25 song-chart
   29 song-key
   10 song-map
    3 sound-card
@@ -281,9 +282,9 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  85 tempo-map
+  86 tempo-map
   14 theme
- 137 time
+ 138 time
    2 time-conformance
   82 timebase
    0 timecode
@@ -292,7 +293,7 @@
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  97 track
+  98 track
    2 track-conformance
    3 track-fader
    4 track-template

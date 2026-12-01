@@ -2295,6 +2295,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-reader"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "keyflow-lang",
+ "marker",
+ "song-chart",
+ "tempo-map",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "chord-chart"
 version = "0.1.0"
 dependencies = [
