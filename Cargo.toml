@@ -167,6 +167,7 @@ lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-item = { path = "features/items/lighting-cues/lighting-item" }
 lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
+lighting-item-view = { path = "features/items/lighting-cues/lighting-item-view" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 live-tap = { path = "features/engine/graph/live-tap" }
@@ -321,6 +322,8 @@ sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 spelling = { path = "features/music/key/spelling" }
+stage-picture = { path = "features/lighting/stage/stage-picture" }
+stage-view = { path = "features/lighting/stage/stage-view" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }

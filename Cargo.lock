@@ -8842,6 +8842,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-item-view"
+version = "0.1.0"
+
+[[package]]
 name = "limiter"
 version = "0.1.0"
 dependencies = [
@@ -15897,6 +15901,24 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stage-picture"
+version = "0.1.0"
+dependencies = [
+ "dmx-encode",
+ "fixture",
+ "patch",
+]
+
+[[package]]
+name = "stage-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "stage-picture",
+]
 
 [[package]]
 name = "static_assertions"
