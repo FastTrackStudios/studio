@@ -1,18 +1,23 @@
 //! An audio device with no sound card: it renders when told, as fast as it
 //! can, on the caller's thread, into memory, and [`write_wav`] saves that.
 //! It's what tests and reference renders use. Its clock moves only while it
-//! renders, so it never wakes late and never glitches.
+//! renders, so it never wakes late and never glitches. Its inputs hear a
+//! [`Microphone`] (silence, unless made [`with_input`](OfflineDevice::with_input)):
+//! scripted samples, or its own output a known latency late, so recording
+//! is tested with no sound card.
 
 use std::{io, path::Path};
 
 use audio::AudioBuffer;
-use audio_device::{AudioDevice, Callback, Config, DeviceError, Status};
+pub use audio_device::fake::Microphone;
+use audio_device::{AudioDevice, Callback, Config, DeviceError, Latency, Status};
 use time::Block;
 
 /// Renders on demand. Open it, then [`render`](OfflineDevice::render).
 #[derive(Default)]
 pub struct OfflineDevice {
-    open: Option<(Box<dyn Callback>, AudioBuffer)>,
+    open: Option<(Box<dyn Callback>, AudioBuffer, AudioBuffer)>,
+    microphone: Microphone,
     status: Status,
 }
 
@@ -36,6 +41,16 @@ impl OfflineDevice {
         Self::default()
     }
 
+    /// Its inputs hear `microphone`, and it reports `latency` (what a
+    /// loopback's delay is, split between input and output as a test likes).
+    pub fn with_input(microphone: Microphone, latency: Latency) -> Self {
+        OfflineDevice {
+            microphone,
+            status: Status { latency, ..Status::default() },
+            ..Self::default()
+        }
+    }
+
     /// Run the callback for the next `frames` frames, in blocks as long as
     /// the config allows, and return what it played. Refused if it isn't
     /// open.
@@ -51,7 +66,7 @@ impl OfflineDevice {
     /// them already, it allocates nothing, so a test can count what the
     /// real-time side allocates while rendering.
     pub fn render_into(&mut self, frames: u64, samples: &mut Vec<f32>) -> Result<Config, DeviceError> {
-        let (Some((callback, out)), Some(config)) = (&mut self.open, self.status.config) else {
+        let (Some((callback, input, out)), Some(config)) = (&mut self.open, self.status.config) else {
             return Err(DeviceError::NotOpen);
         };
         let channels = usize::from(config.channels);
@@ -59,7 +74,9 @@ impl OfflineDevice {
         while self.status.frames < start + frames {
             let left = start + frames - self.status.frames;
             let length = u32::try_from(left).map_or(config.block_frames, |left| left.min(config.block_frames));
-            callback.block(&Block::new(self.status.frames, length, config.rate), 0, out);
+            self.microphone.hear(length, input);
+            callback.block(&Block::new(self.status.frames, length, config.rate), 0, input, out);
+            self.microphone.played(length, out);
             for frame in 0..length as usize {
                 samples.extend((0..channels).map(|channel| out.channel(channel).get(frame).copied().unwrap_or(0.0)));
             }
@@ -78,13 +95,23 @@ impl AudioDevice for OfflineDevice {
         if self.open.is_some() {
             return Err(DeviceError::AlreadyOpen);
         }
-        self.open = Some((callback, AudioBuffer::new(config.channels, config.block_frames)));
+        self.microphone.prepare(&config)?;
+        self.open = Some((
+            callback,
+            AudioBuffer::new(config.inputs, config.block_frames),
+            AudioBuffer::new(config.channels, config.block_frames),
+        ));
         self.status.config = Some(config);
         Ok(())
     }
 
     fn status(&self) -> Status {
         self.status
+    }
+
+    fn input_names(&self) -> Vec<String> {
+        let inputs = self.status.config.map_or(0, |config| config.inputs);
+        (1..=inputs).map(|n| format!("Input {n}")).collect()
     }
 }
 
@@ -117,12 +144,13 @@ mod tests {
         rate: time::SampleRate::constant(48_000),
         block_frames: 100,
         channels: 2,
+        inputs: 0,
     };
 
     /// A ramp: frame `n` of the clock is `n`, on the left; minus that on the right.
     fn ramp(config: Config) -> OfflineDevice {
         let mut device = OfflineDevice::new();
-        let callback = |block: &Block, _: u64, out: &mut AudioBuffer| {
+        let callback = |block: &Block, _: u64, _: &AudioBuffer, out: &mut AudioBuffer| {
             for n in 0..block.frames as usize {
                 let at = (block.start + n as u64) as f32;
                 out.channel_mut(0)[n] = at;
