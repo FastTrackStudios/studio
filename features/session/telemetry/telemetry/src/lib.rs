@@ -50,6 +50,16 @@ pub mod metric {
     /// Glitches the audio device reported, since the last report.
     pub const DEVICE_XRUNS: &str = "monotonic_counter.device_xruns";
 
+    // ── the song, worked on: one event per operation, split by its
+    // `outcome` (and, failed, its `error.reason`) ──
+    /// Songs prepared by the golden template (`outcome`: `prepared`,
+    /// `unchanged`, `failed`).
+    pub const SONG_PREPARES: &str = "monotonic_counter.song_prepares";
+    /// How long preparing a song took, in milliseconds.
+    pub const SONG_PREPARE_MS: &str = "histogram.song_prepare_ms";
+    /// Tracks recoloured by their names (a rename, or a song built from names).
+    pub const TRACKS_RECOLOURED: &str = "monotonic_counter.tracks_recoloured";
+
     // ── a screen: one event a second from each window (the guide's
     // `observability/screens.md`), histograms because several windows
     // report, split by `platform`, never by person ──
@@ -82,6 +92,9 @@ pub mod metric {
         PROCESSOR_LATENCY_FRAMES,
         GRAPH_LATENCY_FRAMES,
         DEVICE_XRUNS,
+        SONG_PREPARES,
+        SONG_PREPARE_MS,
+        TRACKS_RECOLOURED,
         UI_FRAMES,
         UI_FRAME_MS,
         UI_FRAME_P99_MS,

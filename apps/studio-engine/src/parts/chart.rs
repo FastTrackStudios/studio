@@ -35,8 +35,11 @@ impl Engine {
     /// the one its chart item's MIDI holds, or failing that the one generated from its sections, tempo map and key, its bars
     /// holding the chords its MIDI sounds (`heard`).
     pub fn chart(&self) -> chart_reader::Read {
+        let span = tracing::debug_span!("engine.chart", chart.notes_heard = tracing::field::Empty, chart.from_item = tracing::field::Empty);
+        let _entered = span.enter();
         let state = self.project.state();
         let notes = heard::heard(&state);
+        span.record("chart.notes_heard", notes.len());
         let title = self.song_title();
         let chart_item = state
             .items
@@ -44,6 +47,7 @@ impl Engine {
             .iter()
             .find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
             .and_then(midi_item::MidiItem::of);
+        span.record("chart.from_item", chart_item.is_some());
         chart_reader::shown_with(
             &state.chart,
             &chart_reader::Song {

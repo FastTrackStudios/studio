@@ -30,11 +30,15 @@ impl Engine {
     }
 
     pub(crate) fn recolour(&self, before: &[(track::TrackId, String)], new_too: bool) -> Result<usize, project::ProjectError> {
+        let span = tracing::info_span!("engine.recolour", recolour.renamed = before.len(), recolour.new_too = new_too, recolour.tracks = tracing::field::Empty);
+        let _entered = span.enter();
         let Ok(template) = self.golden.template() else { return Ok(0) };
         let actions = colours::recolour(before, &self.project.state(), &template, new_too);
         let count = actions.len();
+        span.record("recolour.tracks", count);
         if count > 0 {
             self.project.execute_all(actions)?;
+            tracing::info!({ telemetry::metric::TRACKS_RECOLOURED } = count as u64, "tracks recoloured");
         }
         Ok(count)
     }
