@@ -110,8 +110,17 @@ pub enum Target {
     /// A button runs an action.
     Run { call: Call },
     /// A fader, knob or encoder moves `argument` of an action: the call's
-    /// other arguments as they are, `argument` the control's value.
-    Move { call: Call, argument: String },
+    /// other arguments as they are, `argument` the control's value. A
+    /// motorised fader or a ring shows `shows` (what it moves), if given.
+    Move {
+        call: Call,
+        argument: String,
+        #[serde(default)]
+        shows: Option<Shows>,
+    },
+    /// A button sets `argument` of an action (a bool) to the opposite of
+    /// what `shows` shows now (mute, solo, arm), and its light shows it.
+    Toggle { call: Call, argument: String, shows: Shows },
     /// A display, LED or meter shows a value.
     Show { shows: Shows },
     /// A button moves the bank by this many strips.
@@ -125,16 +134,26 @@ impl Target {
     pub fn fits(&self, kind: ControlKind) -> bool {
         use ControlKind as K;
         match self {
-            Target::Run { .. } | Target::Bank { .. } | Target::GoToZone { .. } => kind == K::Button,
+            Target::Run { .. } | Target::Toggle { .. } | Target::Bank { .. } | Target::GoToZone { .. } => kind == K::Button,
             Target::Move { .. } => matches!(kind, K::Fader | K::Knob | K::Encoder),
             Target::Show { .. } => matches!(kind, K::Display | K::Led | K::Meter | K::Fader | K::Knob | K::Encoder | K::Button),
+        }
+    }
+
+    /// What the control shows, if anything: a display's, LED's or meter's
+    /// value, what a fader moves, what a toggle sets.
+    pub fn shows(&self) -> Option<&Shows> {
+        match self {
+            Target::Show { shows } | Target::Toggle { shows, .. } => Some(shows),
+            Target::Move { shows, .. } => shows.as_ref(),
+            Target::Run { .. } | Target::Bank { .. } | Target::GoToZone { .. } => None,
         }
     }
 
     /// The action it names, if any.
     pub fn call(&self) -> Option<&Call> {
         match self {
-            Target::Run { call } | Target::Move { call, .. } => Some(call),
+            Target::Run { call } | Target::Move { call, .. } | Target::Toggle { call, .. } => Some(call),
             Target::Show { .. } | Target::Bank { .. } | Target::GoToZone { .. } => None,
         }
     }
@@ -143,6 +162,7 @@ impl Target {
         match self {
             Target::Run { .. } => "run",
             Target::Move { .. } => "move",
+            Target::Toggle { .. } => "toggle",
             Target::Show { .. } => "show",
             Target::Bank { .. } => "bank",
             Target::GoToZone { .. } => "go_to_zone",
@@ -199,6 +219,12 @@ pub struct Surface {
     pub zone: String,
     #[serde(default)]
     pub mappings: Vec<Mapping>,
+    /// The MIDI port it's heard on and the one it's sent to, by the MIDI
+    /// device's port ids (`midi_device::PortId`), if it's on MIDI.
+    #[serde(default)]
+    pub input: Option<String>,
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 impl Surface {

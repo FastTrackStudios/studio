@@ -961,6 +961,7 @@ actions! {
         SetRecordArm "set_record_arm" Changes,
         SetMonitoring "set_monitoring" Changes,
         SetInput "set_input" Changes,
+        SetMidiOutput "set_midi_output" Changes,
         SetWidth "set_width" Changes,
         SetPanMode "set_pan_mode" Changes,
         SetPanLaw "set_pan_law" Changes,

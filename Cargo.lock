@@ -9668,6 +9668,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-ports"
+version = "0.1.0"
+dependencies = [
+ "alsa",
+ "architect",
+ "midi",
+ "midi-device",
+ "midi-device-conformance",
+ "midi-sync",
+ "midir",
+ "processor",
+ "processor-conformance",
+ "rtrb 0.4.1",
+ "time 0.1.0",
+ "transport",
+ "transport-link",
+]
+
+[[package]]
+name = "midi-sync"
+version = "0.1.0"
+dependencies = [
+ "timecode",
+ "transport",
+ "transport-link",
+]
+
+[[package]]
 name = "midir"
 version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14852,7 +14880,6 @@ name = "signal"
 version = "0.1.0"
 dependencies = [
  "architect",
- "fx-chain",
  "parameters",
  "plugin-host",
  "proptest",
@@ -15655,6 +15682,7 @@ dependencies = [
  "comp",
  "comp-engine",
  "comping",
+ "control-surface",
  "delay",
  "delay-engine",
  "device-settings",
@@ -15695,6 +15723,7 @@ dependencies = [
  "lighting-item-player",
  "limiter",
  "limiter-engine",
+ "mackie-control",
  "marker",
  "media",
  "media-store",
@@ -15703,9 +15732,13 @@ dependencies = [
  "mic-modeling-engine",
  "midi",
  "midi-conventions",
+ "midi-device",
  "midi-item",
  "midi-item-document",
  "midi-item-player",
+ "midi-ports",
+ "midi-sync",
+ "midir",
  "mix-snapshot",
  "mixer",
  "modulation",
@@ -15735,6 +15768,7 @@ dependencies = [
  "routing",
  "rpp",
  "rpp-to-project",
+ "rtrb 0.4.1",
  "sampler",
  "sampler-bank",
  "sampler-engine",
@@ -15758,6 +15792,7 @@ dependencies = [
  "song",
  "sound-card",
  "studio-config",
+ "surface-host",
  "sync",
  "synth",
  "synth-dsp",
@@ -15779,6 +15814,7 @@ dependencies = [
  "transient-engine",
  "transport",
  "transport-engine",
+ "transport-link",
  "unison",
  "unison-engine",
  "video",
@@ -16055,6 +16091,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c64fc7232dd8d2e4ac5ce4ef302b1d81e0b80d055b9d77c7c4f51f6aa4c867d6"
 dependencies = [
  "is_ci",
+]
+
+[[package]]
+name = "surface-host"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "control-surface",
+ "mackie-control",
+ "mixer",
+ "project",
+ "serde_json",
+ "track",
 ]
 
 [[package]]

@@ -188,6 +188,8 @@ midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }
+midi-ports = { path = "features/engine/devices/midi-ports" }
+midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mixer = { path = "features/project/mixer/mixer" }
@@ -300,6 +302,7 @@ studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }
 sync-fake = { path = "features/session/sync/sync-fake" }

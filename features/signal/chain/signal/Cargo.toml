@@ -16,8 +16,6 @@ fake = ["architect/fake"]
 [dependencies]
 # The preset library's service.
 architect.workspace = true
-# Whose chain a preset is saved from or loaded into.
-fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 serde.workspace = true

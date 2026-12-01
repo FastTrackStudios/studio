@@ -1,0 +1,1228 @@
+{
+ "id": "mackie",
+ "name": "Mackie Control",
+ "controls": [
+  {
+   "id": "fader1",
+   "kind": "fader",
+   "strip": 0
+  },
+  {
+   "id": "vpot1",
+   "kind": "encoder",
+   "strip": 0
+  },
+  {
+   "id": "rec1",
+   "kind": "button",
+   "strip": 0
+  },
+  {
+   "id": "solo1",
+   "kind": "button",
+   "strip": 0
+  },
+  {
+   "id": "mute1",
+   "kind": "button",
+   "strip": 0
+  },
+  {
+   "id": "select1",
+   "kind": "button",
+   "strip": 0
+  },
+  {
+   "id": "name1",
+   "kind": "display",
+   "strip": 0
+  },
+  {
+   "id": "value1",
+   "kind": "display",
+   "strip": 0
+  },
+  {
+   "id": "meter1",
+   "kind": "meter",
+   "strip": 0
+  },
+  {
+   "id": "fader2",
+   "kind": "fader",
+   "strip": 1
+  },
+  {
+   "id": "vpot2",
+   "kind": "encoder",
+   "strip": 1
+  },
+  {
+   "id": "rec2",
+   "kind": "button",
+   "strip": 1
+  },
+  {
+   "id": "solo2",
+   "kind": "button",
+   "strip": 1
+  },
+  {
+   "id": "mute2",
+   "kind": "button",
+   "strip": 1
+  },
+  {
+   "id": "select2",
+   "kind": "button",
+   "strip": 1
+  },
+  {
+   "id": "name2",
+   "kind": "display",
+   "strip": 1
+  },
+  {
+   "id": "value2",
+   "kind": "display",
+   "strip": 1
+  },
+  {
+   "id": "meter2",
+   "kind": "meter",
+   "strip": 1
+  },
+  {
+   "id": "fader3",
+   "kind": "fader",
+   "strip": 2
+  },
+  {
+   "id": "vpot3",
+   "kind": "encoder",
+   "strip": 2
+  },
+  {
+   "id": "rec3",
+   "kind": "button",
+   "strip": 2
+  },
+  {
+   "id": "solo3",
+   "kind": "button",
+   "strip": 2
+  },
+  {
+   "id": "mute3",
+   "kind": "button",
+   "strip": 2
+  },
+  {
+   "id": "select3",
+   "kind": "button",
+   "strip": 2
+  },
+  {
+   "id": "name3",
+   "kind": "display",
+   "strip": 2
+  },
+  {
+   "id": "value3",
+   "kind": "display",
+   "strip": 2
+  },
+  {
+   "id": "meter3",
+   "kind": "meter",
+   "strip": 2
+  },
+  {
+   "id": "fader4",
+   "kind": "fader",
+   "strip": 3
+  },
+  {
+   "id": "vpot4",
+   "kind": "encoder",
+   "strip": 3
+  },
+  {
+   "id": "rec4",
+   "kind": "button",
+   "strip": 3
+  },
+  {
+   "id": "solo4",
+   "kind": "button",
+   "strip": 3
+  },
+  {
+   "id": "mute4",
+   "kind": "button",
+   "strip": 3
+  },
+  {
+   "id": "select4",
+   "kind": "button",
+   "strip": 3
+  },
+  {
+   "id": "name4",
+   "kind": "display",
+   "strip": 3
+  },
+  {
+   "id": "value4",
+   "kind": "display",
+   "strip": 3
+  },
+  {
+   "id": "meter4",
+   "kind": "meter",
+   "strip": 3
+  },
+  {
+   "id": "fader5",
+   "kind": "fader",
+   "strip": 4
+  },
+  {
+   "id": "vpot5",
+   "kind": "encoder",
+   "strip": 4
+  },
+  {
+   "id": "rec5",
+   "kind": "button",
+   "strip": 4
+  },
+  {
+   "id": "solo5",
+   "kind": "button",
+   "strip": 4
+  },
+  {
+   "id": "mute5",
+   "kind": "button",
+   "strip": 4
+  },
+  {
+   "id": "select5",
+   "kind": "button",
+   "strip": 4
+  },
+  {
+   "id": "name5",
+   "kind": "display",
+   "strip": 4
+  },
+  {
+   "id": "value5",
+   "kind": "display",
+   "strip": 4
+  },
+  {
+   "id": "meter5",
+   "kind": "meter",
+   "strip": 4
+  },
+  {
+   "id": "fader6",
+   "kind": "fader",
+   "strip": 5
+  },
+  {
+   "id": "vpot6",
+   "kind": "encoder",
+   "strip": 5
+  },
+  {
+   "id": "rec6",
+   "kind": "button",
+   "strip": 5
+  },
+  {
+   "id": "solo6",
+   "kind": "button",
+   "strip": 5
+  },
+  {
+   "id": "mute6",
+   "kind": "button",
+   "strip": 5
+  },
+  {
+   "id": "select6",
+   "kind": "button",
+   "strip": 5
+  },
+  {
+   "id": "name6",
+   "kind": "display",
+   "strip": 5
+  },
+  {
+   "id": "value6",
+   "kind": "display",
+   "strip": 5
+  },
+  {
+   "id": "meter6",
+   "kind": "meter",
+   "strip": 5
+  },
+  {
+   "id": "fader7",
+   "kind": "fader",
+   "strip": 6
+  },
+  {
+   "id": "vpot7",
+   "kind": "encoder",
+   "strip": 6
+  },
+  {
+   "id": "rec7",
+   "kind": "button",
+   "strip": 6
+  },
+  {
+   "id": "solo7",
+   "kind": "button",
+   "strip": 6
+  },
+  {
+   "id": "mute7",
+   "kind": "button",
+   "strip": 6
+  },
+  {
+   "id": "select7",
+   "kind": "button",
+   "strip": 6
+  },
+  {
+   "id": "name7",
+   "kind": "display",
+   "strip": 6
+  },
+  {
+   "id": "value7",
+   "kind": "display",
+   "strip": 6
+  },
+  {
+   "id": "meter7",
+   "kind": "meter",
+   "strip": 6
+  },
+  {
+   "id": "fader8",
+   "kind": "fader",
+   "strip": 7
+  },
+  {
+   "id": "vpot8",
+   "kind": "encoder",
+   "strip": 7
+  },
+  {
+   "id": "rec8",
+   "kind": "button",
+   "strip": 7
+  },
+  {
+   "id": "solo8",
+   "kind": "button",
+   "strip": 7
+  },
+  {
+   "id": "mute8",
+   "kind": "button",
+   "strip": 7
+  },
+  {
+   "id": "select8",
+   "kind": "button",
+   "strip": 7
+  },
+  {
+   "id": "name8",
+   "kind": "display",
+   "strip": 7
+  },
+  {
+   "id": "value8",
+   "kind": "display",
+   "strip": 7
+  },
+  {
+   "id": "meter8",
+   "kind": "meter",
+   "strip": 7
+  },
+  {
+   "id": "master",
+   "kind": "fader"
+  },
+  {
+   "id": "play",
+   "kind": "button"
+  },
+  {
+   "id": "stop",
+   "kind": "button"
+  },
+  {
+   "id": "rewind",
+   "kind": "button"
+  },
+  {
+   "id": "record",
+   "kind": "button"
+  },
+  {
+   "id": "fast_forward",
+   "kind": "button"
+  },
+  {
+   "id": "bank_left",
+   "kind": "button"
+  },
+  {
+   "id": "bank_right",
+   "kind": "button"
+  },
+  {
+   "id": "channel_left",
+   "kind": "button"
+  },
+  {
+   "id": "channel_right",
+   "kind": "button"
+  },
+  {
+   "id": "shift",
+   "kind": "button"
+  },
+  {
+   "id": "option",
+   "kind": "button"
+  },
+  {
+   "id": "control",
+   "kind": "button"
+  },
+  {
+   "id": "alt",
+   "kind": "button"
+  }
+ ],
+ "bank_size": 8,
+ "mappings": [
+  {
+   "control": "fader1",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot1",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec1",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo1",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute1",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name1",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value1",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter1",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader2",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot2",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec2",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo2",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute2",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name2",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value2",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter2",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader3",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot3",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec3",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo3",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute3",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name3",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value3",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter3",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader4",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot4",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec4",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo4",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute4",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name4",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value4",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter4",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader5",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot5",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec5",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo5",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute5",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name5",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value5",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter5",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader6",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot6",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec6",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo6",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute6",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name6",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value6",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter6",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader7",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot7",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec7",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo7",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute7",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name7",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value7",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter7",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "fader8",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume"
+    },
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
+   }
+  },
+  {
+   "control": "vpot8",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_pan"
+    },
+    "argument": "pan",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "rec8",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_record_arm"
+    },
+    "argument": "armed",
+    "shows": {
+     "shows": "armed"
+    }
+   }
+  },
+  {
+   "control": "solo8",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_solo"
+    },
+    "argument": "soloed",
+    "shows": {
+     "shows": "soloed"
+    }
+   }
+  },
+  {
+   "control": "mute8",
+   "target": {
+    "does": "toggle",
+    "call": {
+     "action": "mixer.set_mute"
+    },
+    "argument": "muted",
+    "shows": {
+     "shows": "muted"
+    }
+   }
+  },
+  {
+   "control": "name8",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "track_name"
+    }
+   }
+  },
+  {
+   "control": "value8",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "pan"
+    }
+   }
+  },
+  {
+   "control": "meter8",
+   "target": {
+    "does": "show",
+    "shows": {
+     "shows": "level"
+    }
+   }
+  },
+  {
+   "control": "master",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "mixer.set_volume",
+     "id": "master"
+    },
+    "argument": "gain"
+   }
+  },
+  {
+   "control": "play",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "transport.play"
+    }
+   }
+  },
+  {
+   "control": "stop",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "transport.stop"
+    }
+   }
+  },
+  {
+   "control": "rewind",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "transport.seek",
+     "seconds": 0.0
+    }
+   }
+  },
+  {
+   "control": "bank_left",
+   "target": {
+    "does": "bank",
+    "by": -8
+   }
+  },
+  {
+   "control": "bank_right",
+   "target": {
+    "does": "bank",
+    "by": 8
+   }
+  },
+  {
+   "control": "channel_left",
+   "target": {
+    "does": "bank",
+    "by": -1
+   }
+  },
+  {
+   "control": "channel_right",
+   "target": {
+    "does": "bank",
+    "by": 1
+   }
+  }
+ ]
+}
