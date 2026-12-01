@@ -121,6 +121,27 @@ pub enum Unmade {
     Host { error: PluginError },
     #[error("{id} didn't build: {why}")]
     Failed { id: String, why: String },
+    /// Making it panicked (the host, or the effect's own code): it's put in
+    /// the graph passing its sound through, and the engine carries on.
+    #[error("{id} panicked while it was made: {why}")]
+    Panicked { id: String, why: String },
+}
+
+/// [`make`], a panic in it caught: an effect whose making panics is
+/// [`Unmade::Panicked`], so the graph is changed whole or not at all and
+/// the next edit finds it as the engine left it.
+pub fn make_caught(block: &Block, hosting: Option<&Hosting>, making: Making) -> Result<Made, Unmade> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(block, hosting, making))).unwrap_or_else(|panic| {
+        let why = panic
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".into());
+        Err(Unmade::Panicked {
+            id: block.kind.processor().to_string(),
+            why,
+        })
+    })
 }
 
 /// What a slot's effect is in the graph.

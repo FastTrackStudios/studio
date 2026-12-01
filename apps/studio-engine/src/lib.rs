@@ -1436,7 +1436,7 @@ impl Mix {
                     rate: self.rate,
                     max_frames: self.max_frames,
                 };
-                let (processor, node) = match effects::make(&block, hosting, making) {
+                let (processor, node) = match effects::make_caught(&block, hosting, making) {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
                         let (controller, processor) =
