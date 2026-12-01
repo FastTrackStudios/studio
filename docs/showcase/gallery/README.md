@@ -64,4 +64,4 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 
 | studio | ableton | pro-tools |
 |---|---|---|
-| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+| ![Three people on one project (studio)](studio/three-people-on-one-project.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |

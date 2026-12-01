@@ -267,6 +267,8 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             let caption = &mut captions[step.client];
             caption.doing = Some(step.says.clone());
             caption.via_action = step.via_action();
+            // A failure is shown until this person's next step.
+            caption.failed = None;
             caption.held = badge(&step.hold);
             let outcome = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
             let outcome = fall_back(&mut **window, &step, outcome, now_ms);
