@@ -44,11 +44,17 @@ pub(crate) fn tempo(file: &ReaperProject) -> TempoMap {
     TempoMap::from_points(bpm, signature, points)
 }
 
-/// REAPER's colour: its native value with `0x1000000` set when one is
-/// chosen; without the flag, the ruler's own.
+/// REAPER's colour as the contracts keep one, `0xRRGGBB`. REAPER writes
+/// `0x01BBGGRR`: the Windows `RGB()` order (red in the low byte) on every
+/// platform, with `0x0100_0000` set when a colour was chosen; without that
+/// flag (0, or the theme's) there's none, never black.
 pub(crate) fn color(native: i32) -> Option<u32> {
     let native = native as u32;
-    (native & 0x0100_0000 != 0).then_some(native & 0x00ff_ffff)
+    if native & 0x0100_0000 == 0 {
+        return None;
+    }
+    let (red, green, blue) = (native & 0xff, (native >> 8) & 0xff, (native >> 16) & 0xff);
+    Some(red << 16 | green << 8 | blue)
 }
 
 /// Markers and regions, with REAPER's numbers, colours and lanes,

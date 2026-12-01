@@ -870,15 +870,16 @@ fn import_protools(path: &str, audio_base: Option<&str>, convert_fx: ConvertFx<'
         });
     }
 
-    // Markers (Pro Tools Memory Locations). PT stores each marker's RGB
-    // directly; REAPER's MARKER colour int is `0x01000000 | (r<<16)|(g<<8)|b`
-    // (the `0x01000000` flag = "use custom colour"). Verified against the
-    // official converter (INTRO → 0x01FF7CD6) and the session's actual colours.
+    // Markers (Pro Tools Memory Locations). PT stores each marker's colour
+    // directly; REAPER's MARKER colour int is `0x01000000 | (b<<16)|(g<<8)|r`
+    // (Win32 RGB() order, the `0x01000000` flag = "use custom colour"), as
+    // the track palette above writes it. The same bytes as the official
+    // converter writes (INTRO → 0x01FF7CD6: red 0xD6, green 0x7C, blue 0xFF).
     for marker in &session.markers {
         let pos_secs = marker.sample_pos as f64 / sample_rate;
         let color = marker
             .color_rgb
-            .map(|(r, g, b)| 0x0100_0000i32 | ((r as i32) << 16) | ((g as i32) << 8) | (b as i32))
+            .map(|(r, g, b)| reaper_color(r.into(), g.into(), b.into()) as i32)
             .unwrap_or(0);
         builder = builder.marker_with_color(marker.number as i32, pos_secs, &marker.name, color);
     }
@@ -1537,7 +1538,7 @@ fn add_dawproject_tracks(
     }
 }
 
-/// Parse a hex color string like "#FF8800" into a REAPER-compatible RGB u32.
+/// Parse a hex color string like "#FF8800" into a REAPER colour ([`reaper_color`]).
 fn parse_hex_color(hex: &str) -> Option<u32> {
     let hex = hex.strip_prefix('#')?;
     if hex.len() != 6 {
@@ -1546,7 +1547,7 @@ fn parse_hex_color(hex: &str) -> Option<u32> {
     let r = u32::from_str_radix(&hex[0..2], 16).ok()?;
     let g = u32::from_str_radix(&hex[2..4], 16).ok()?;
     let b = u32::from_str_radix(&hex[4..6], 16).ok()?;
-    Some((r << 16) | (g << 8) | b)
+    Some(reaper_color(r, g, b))
 }
 
 // ── Color mapping ──────────────────────────────────────────────────────────
@@ -1833,10 +1834,17 @@ pub fn pt_color_to_rgb(index: u8) -> Option<u32> {
         return None;
     }
     let (r, g, b) = PT_TRACK_PALETTE[index as usize];
-    Some(0x01_00_00_00 | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32))
+    Some(reaper_color(r.into(), g.into(), b.into()))
 }
 
-/// Map Ableton color index (0-69) to a REAPER-compatible RGB integer.
+/// A colour as REAPER writes one (`PEAKCOL`, an item's `COLOR`, a
+/// `MARKER`'s): `0x01BBGGRR`, the Win32 `RGB()` order with `0x0100_0000`
+/// set to say a colour was chosen (without it REAPER draws its default).
+pub fn reaper_color(r: u32, g: u32, b: u32) -> u32 {
+    0x0100_0000 | (b & 0xff) << 16 | (g & 0xff) << 8 | (r & 0xff)
+}
+
+/// Map Ableton color index (0-69) to a REAPER colour ([`reaper_color`]).
 ///
 /// Ableton uses a fixed 70-color palette. For now, we use a simplified
 /// 7-hue mapping. A full palette can be added later.
@@ -1851,7 +1859,7 @@ fn ableton_color_to_rgb(color_index: i32) -> u32 {
         6 => (0xFF, 0x69, 0xB4), // Pink
         _ => (0x80, 0x80, 0x80), // Gray (unreachable)
     };
-    (r << 16) | (g << 8) | b
+    reaper_color(r, g, b)
 }
 
 /// Build a self-contained, synthetic Pro Tools session with one audio track

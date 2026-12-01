@@ -576,6 +576,7 @@ pub struct Marker {
     /// Marker color as RGB. `None` = default / uncolored. Decoded from
     /// the per-marker `0x4826` block at payload `+2..+8` (three u16 LE
     /// triplets, low byte = component).
+    /// Red, green, blue.
     pub color_rgb: Option<(u8, u8, u8)>,
 }
 

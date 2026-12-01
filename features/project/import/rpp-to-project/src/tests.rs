@@ -373,7 +373,7 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
     assert_eq!(strip.pan_law, Some(0.5));
     assert_eq!(strip.parent_offset, 2);
     assert_eq!(state.mixer.strip(snare).pan_law, None, "-1 is the project's");
-    assert_eq!(state.mixer.look(kick).color, Some(0xFF));
+    assert_eq!(state.mixer.look(kick).color, Some(0xFF_00_00), "PEAKCOL 0x010000FF: red");
     assert_eq!(state.mixer.pan_mode, mixer::PanMode::StereoPan);
     assert_eq!(state.mixer.master.pan_mode, Some(mixer::PanMode::DualPan));
     // Grouped as REAPER would: moving Kick's fader moves Snare's.
@@ -493,3 +493,68 @@ fn a_video_item_is_carried_as_a_video_item() {
     assert_eq!((video.source.0.as_str(), video.info, video.audio), ("Media/clip.mp4", None, None));
     assert_eq!(whats(&notes), [&What::VideoSound]);
 }
+
+/// REAPER writes a colour `0x01BBGGRR` (red in the low byte, the
+/// `0x01000000` flag set when one was chosen); the project keeps
+/// `0xRRGGBB`. Each kind with a colour whose bytes differ, so a swap shows,
+/// and each with no colour chosen carried as none, not black.
+mod colours {
+    use super::*;
+
+    /// `0x01BBGGRR` for `0xRRGGBB`, as REAPER writes it.
+    fn native(rgb: u32) -> u32 {
+        0x0100_0000 | (rgb & 0xff) << 16 | (rgb & 0xff00) | (rgb >> 16)
+    }
+
+    fn file(track: Option<u32>, item: Option<u32>, marker: Option<u32>, region: Option<u32>) -> String {
+        let (t, i, m, r) = (track.map_or(16576, native), item.map_or(0, native), marker.map_or(0, native), region.map_or(0, native));
+        format!(
+            "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MARKER 1 1 Hit 0 {m} 1 B {{00000000-0000-0000-0000-000000000001}} 0\n  MARKER 2 2 Chorus 1 {r} 1 B {{00000000-0000-0000-0000-000000000002}} 0\n  MARKER 2 6 \"\" 1\n  <TRACK\n    NAME Lead\n    PEAKCOL {t}\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      COLOR {i} B\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 3840 b0 7b 00\n      >\n    >\n  >\n>\n"
+        )
+    }
+
+    #[test]
+    fn a_tracks_colour_is_read_red_as_red() {
+        let (state, _) = opened(&file(Some(0xC9_45_40), None, None, None));
+        assert_eq!(state.mixer.look(TrackId(1)).color, Some(0xC9_45_40));
+    }
+
+    #[test]
+    fn an_items_colour_is_read_blue_as_blue() {
+        let (state, _) = opened(&file(None, Some(0x00_00_FF), None, None));
+        assert_eq!(state.items.all()[0].color, Some(0x00_00_FF));
+    }
+
+    #[test]
+    fn a_markers_colour_is_read_as_chosen() {
+        let (state, _) = opened(&file(None, None, Some(0x99_66_33), None));
+        assert_eq!(state.marks.markers()[0].color, Some(0x99_66_33));
+    }
+
+    #[test]
+    fn a_regions_colour_is_read_as_chosen() {
+        let (state, _) = opened(&file(None, None, None, Some(0x00_80_FF)));
+        assert_eq!(state.marks.regions()[0].color, Some(0x00_80_FF));
+    }
+
+    #[test]
+    fn reapers_own_numbers_read_as_the_colours_they_are() {
+        // `MARKER … "Intro" 1 20132812`: 0x013333CC, REAPER's red.
+        assert_eq!(crate::carry::color(20_132_812), Some(0xCC_33_33));
+        assert_eq!(crate::carry::color(0x01_FF_00_FF), Some(0xFF_00_FF));
+        assert_eq!(crate::carry::color(0x0000_00FF), None, "no flag: none chosen");
+    }
+
+    #[test]
+    fn no_colour_chosen_is_none_not_black() {
+        // PEAKCOL 16576 is what REAPER writes for a track left alone (no flag).
+        let (state, _) = opened(&file(None, None, None, None));
+        assert_eq!(state.mixer.look(TrackId(1)).color, None);
+        assert_eq!(state.items.all()[0].color, None);
+        assert_eq!((state.marks.markers()[0].color, state.marks.regions()[0].color), (None, None));
+        // Black chosen is black.
+        let (state, _) = opened(&file(Some(0), None, None, None));
+        assert_eq!(state.mixer.look(TrackId(1)).color, Some(0));
+    }
+}
+
