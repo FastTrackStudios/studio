@@ -94,6 +94,23 @@ fn a_wav_project_with_a_resampled_file_renders_as_it_did() {
     assert_eq!(fnv(&render(true)), PINNED_RESAMPLED, "a resampled WAV's render moved");
 }
 
+/// Offline, nothing streams, however long the file: a render reads every
+/// file whole, so it is the same however fast it runs.
+#[test]
+fn an_offline_engine_reads_a_long_file_whole() {
+    use media::MediaStore as _;
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("long.wav"), 48_000, 1, 48_000 * 40, 16);
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    engine.new_session(folder.path()).unwrap();
+    assert!(engine.media.stream("long.wav".into(), 0).is_none());
+    assert_eq!(engine.media_underruns(), 0);
+}
+
 /// Recorded at `e084e92a9` (airlock, aarch64), before the media reading path changed.
 const PINNED: u64 = 9_680_456_686_347_638_162;
 /// Recorded after the resampler's fix (a resampled WAV was silent before it).

@@ -602,7 +602,15 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
     }
 
-    let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
+    // Playing through a sound card, a long WAV file is read while it plays
+    // (`media::Window`); rendering offline, every file is decoded whole, so
+    // a render is the same however fast it runs.
+    let store = media_store::FileStore::new(config.rate);
+    let store = match config.output {
+        Output::SoundCard => store.streaming(media_store::Streaming::at(config.rate)),
+        Output::Offline => store,
+    };
+    let media: MediaStoreRef = Arc::new(Traced(store));
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
@@ -2000,6 +2008,13 @@ impl Engine {
         use transport::Transport as _;
         let state = self.transport.sent();
         state.rate.seconds(state.position_at(self.transport.now())).0
+    }
+
+    /// Blocks a streamed clip couldn't play since the engine started (the
+    /// reader hadn't reached where it plays yet): each heard as that
+    /// clip's silence for a block. Always 0 offline, where nothing streams.
+    pub fn media_underruns(&self) -> u64 {
+        self.media.underruns()
     }
 
     /// How the real-time thread kept up since the last time this was
