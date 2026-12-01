@@ -12,6 +12,7 @@
 
 pub mod frame;
 pub mod hub;
+pub mod keys;
 pub mod link;
 pub mod meter;
 pub mod screen;

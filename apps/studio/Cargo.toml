@@ -37,6 +37,11 @@ transport.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
+# Keys: the contract, the shipped profiles, and what a binding names.
+key-bindings.workspace = true
+key-profiles.workspace = true
+action-call.workspace = true
+item.workspace = true
 # The screens.
 timeline-view.workspace = true
 timeline-view-model.workspace = true
@@ -61,12 +66,9 @@ app-shell-native = { workspace = true, optional = true }
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
-item.workspace = true
 audio-item.workspace = true
 tempfile = "3"
 dioxus-ssr.workspace = true
-# A request as the command line sends it.
-action-call.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
 mixer.workspace = true

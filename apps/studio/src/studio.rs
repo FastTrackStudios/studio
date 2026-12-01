@@ -173,6 +173,35 @@ impl Studio {
         }
     }
 
+    /// Run several named project actions as this person, as one step (one
+    /// update, one undo). One action is [`Studio::execute`]; any action
+    /// that isn't the project's is refused as not served together.
+    pub fn execute_all(&mut self, by: Author, actions: Vec<Action>, now_ms: f64) -> Result<(), Refusal> {
+        if actions.len() == 1 {
+            let action = actions.into_iter().next().expect("one");
+            return self.execute(Request { by, action }, now_ms).map(drop);
+        }
+        if by != self.who.author {
+            return Err(SessionError::NotHere { author: by }.into());
+        }
+        let mut project = Vec::with_capacity(actions.len());
+        for action in actions {
+            if let Some(needed) = action.needs() {
+                self.session.check(by, needed)?;
+            }
+            let name = action.name().to_string();
+            project.push(action.project().ok_or(ActionError::NotServed { name })?);
+        }
+        if project.is_empty() {
+            return Ok(());
+        }
+        let before = self.link.shared.version();
+        self.project.execute_all(project)?;
+        self.link.send_since(before);
+        self.prune();
+        Ok(())
+    }
+
     /// Where our pointer is, or none when it's left the arrangement. Not
     /// an action: it changes many times a frame and is sent at a steady
     /// rate ([`Studio::send_presence`]).

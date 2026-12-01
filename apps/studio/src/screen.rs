@@ -132,6 +132,11 @@ pub struct Screen {
     /// How far the arrangement's lanes are scrolled, `(left, top)`: read
     /// only by what's drawn over them (the pointers).
     pub scroll: Signal<(f64, f64)>,
+    /// The key profile in use, and the keys of a sequence begun (`z` …).
+    keys: Rc<key_bindings::KeyBindings>,
+    pending: Rc<RefCell<Vec<key_bindings::Chord>>>,
+    /// What the last key did, or the sequence waiting: the bottom line.
+    pub key_line: Signal<Option<String>>,
 }
 
 impl Screen {
@@ -157,6 +162,9 @@ impl Screen {
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
             scroll: Signal::new((0.0, 0.0)),
+            keys: Rc::new(crate::keys::bindings()),
+            pending: Rc::new(RefCell::new(Vec::new())),
+            key_line: Signal::new(None),
             platform,
         }
     }
@@ -207,6 +215,92 @@ impl Screen {
             }
         }
         self.redraw();
+    }
+
+    /// Several named actions as one step (Delete's items, all at once).
+    pub fn run_actions(&self, actions: Vec<Action>) {
+        if actions.len() == 1 {
+            return self.run_action(actions.into_iter().next().expect("one"));
+        }
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
+        if let Err(why) = done {
+            let mut refused = self.refused;
+            refused.set(Some(why.to_string()));
+        }
+        self.redraw();
+    }
+
+    /// A key pressed in the window: looked up in the profile in use (with
+    /// any sequence begun), and what its binding names run. True when the
+    /// key was the profile's (the window shouldn't use it otherwise).
+    pub fn key(&self, chord: key_bindings::Chord) -> bool {
+        use key_bindings::{Context, Keys, Lookup};
+        let mut pending = self.pending.borrow_mut();
+        pending.push(chord.clone());
+        let keys = Keys(pending.clone());
+        let found = match self.keys.lookup(&Context::Main, &keys) {
+            // A sequence that went nowhere: the key alone, as if fresh.
+            Lookup::Miss if pending.len() > 1 => {
+                *pending = vec![chord];
+                (Keys(pending.clone()), self.keys.lookup(&Context::Main, &Keys(pending.clone())))
+            }
+            found => (keys, found),
+        };
+        let mut line = self.key_line;
+        match found {
+            (keys, Lookup::Run(binding)) => {
+                pending.clear();
+                drop(pending);
+                let run = binding.run.clone();
+                line.set(Some(format!("{keys} → {}", binding.description.clone().unwrap_or_else(|| run.name.clone()))));
+                self.run_binding(run);
+                true
+            }
+            (keys, Lookup::Prefix) => {
+                line.set(Some(format!("{keys} …")));
+                true
+            }
+            (_, Lookup::Miss) => {
+                pending.clear();
+                false
+            }
+        }
+    }
+
+    /// What a binding names: a named action as it is, or a REAPER id
+    /// resolved from what the window shows now.
+    fn run_binding(&self, run: action_call::Call) {
+        if actions::is_action(&run.name) {
+            match Action::from_call(run) {
+                Ok(action) => self.run_action(action),
+                Err(why) => {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                }
+            }
+            return;
+        }
+        let now = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            let ruler = timeline_view_model::ruler(&project);
+            crate::keys::Now {
+                playing: self.transport.peek().playing,
+                edit_cursor: studio.timeline().presence.edit_cursor,
+                bar: timeline_view_model::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar),
+                selected_items: studio.timeline().presence.items.clone(),
+                view: studio.timeline().view.clone(),
+            }
+        };
+        match crate::keys::reaper(&run.name, &now) {
+            Some(actions) => self.run_actions(actions),
+            None => {
+                let mut refused = self.refused;
+                refused.set(Some(format!("REAPER action {} isn't served here yet", run.name)));
+            }
+        }
     }
 
     /// A panel's edit, as the named action it is.
@@ -350,8 +444,23 @@ pub fn App() -> Element {
         div {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
+            tabindex: "0",
+            // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…).
+            onkeydown: {
+                let screen = screen.clone();
+                move |e: KeyboardEvent| {
+                    let held = e.modifiers();
+                    let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
+                    if let Some(chord) = chord
+                        && screen.key(chord)
+                    {
+                        e.prevent_default();
+                    }
+                }
+            },
             div { style: "flex:1 1 0; min-height:0; display:flex;", DockHost {} }
             RefusedLine {}
+            KeyLine {}
             PerfLine {}
         }
     }
@@ -589,6 +698,24 @@ fn OthersPointers(row_w: f32) -> Element {
 /// A track's name, as the window's project has it.
 fn project_track_name(screen: &Screen, track: track::TrackId) -> Option<String> {
     screen.project.peek().tracks.get(track).map(|track| track.name.clone())
+}
+
+/// What the last key did, or the sequence waiting for its next key.
+#[component]
+fn KeyLine() -> Element {
+    let screen: Screen = use_context();
+    let line = (screen.key_line)();
+    let (display, text) = match &line {
+        Some(text) => ("block", text.as_str()),
+        None => ("none", ""),
+    };
+    rsx! {
+        div {
+            style: "display:{display}; flex:0 0 auto; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31;",
+            "{text}"
+        }
+    }
 }
 
 #[component]
