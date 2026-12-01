@@ -118,7 +118,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 println!("prepared with the golden template: {} actions, one undo step", prepared["actions"]);
                 let chart = &prepared["chart"];
                 match chart["chart"].as_str().unwrap_or_default() {
-                    "applied" => println!("  the chart {} laid over the song: {} sections at {} bpm", chart["file"].as_str().unwrap_or("given"), chart["sections"], chart["bpm"]),
+                    "applied" => {
+                        println!("  the chart {} laid over the song: {} sections at {} bpm", chart["file"].as_str().unwrap_or("given"), chart["sections"], chart["bpm"]);
+                        if let Some(lyrics) = chart["lyrics"].as_str() {
+                            println!("  its lyrics from {lyrics}");
+                        }
+                    }
                     "already_laid" => println!("  the song keeps its chart already ({}): not laid again", chart["file"].as_str().unwrap_or("given")),
                     "several_charts" => println!("  several .kf files beside the song, so no chart laid: {}", chart["files"]),
                     "not_applied" => println!("  the chart {} not laid: {}", chart["file"].as_str().unwrap_or("given"), chart["why"].as_str().unwrap_or_default()),

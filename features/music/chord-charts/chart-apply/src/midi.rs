@@ -63,22 +63,16 @@ fn written_beats(chord: &ChordInstance, chart: &Chart) -> f64 {
     f64::from(d.measure) * f64::from(per_bar) + f64::from(d.beat) + f64::from(d.subdivision) / 1000.0
 }
 
-/// The chart's key at played bar `k`: the opening one, then each change
-/// from the bar it's written on.
-fn key_at<'c>(chart: &'c Chart, played: &[BarTime], k: usize) -> Option<&'c chord_chart::Key> {
-    let bar = played.get(k).map_or(usize::MAX, |b| b.bar);
-    chart
-        .key_changes
-        .iter()
-        .rev()
-        .find(|change| usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0) <= bar)
-        .map(|change| &change.to_key)
-        .or(chart.initial_key.as_ref())
+/// The chart's key at played bar `k`, given its changes as `(played
+/// bar, key)` in time order: the last change at or before it, else the
+/// opening key.
+fn key_at<'c>(chart: &'c Chart, keys: &[(usize, &'c chord_chart::Key)], k: usize) -> Option<&'c chord_chart::Key> {
+    keys.iter().rev().find(|(at, _)| *at <= k).map(|(_, key)| *key).or(chart.initial_key.as_ref())
 }
 
 /// Every chord of `chart` on its bars as played, in quarter notes on
 /// `tempo` (the chart's own map, so a bar's beats are its quarters).
-pub fn voiced(chart: &Chart, played: &[BarTime], tempo: &TempoMap) -> Vec<Voiced> {
+pub fn voiced(chart: &Chart, played: &[BarTime], tempo: &TempoMap, keys: &[(usize, &chord_chart::Key)]) -> Vec<Voiced> {
     let mut out: Vec<Voiced> = Vec::new();
     for (k, bar) in played.iter().enumerate() {
         let Some(measure) = chart.sections.get(bar.section).and_then(|s| s.measures().get(bar.index)) else {
@@ -89,7 +83,7 @@ pub fn voiced(chart: &Chart, played: &[BarTime], tempo: &TempoMap) -> Vec<Voiced
         let length = quarters(measure.time_signature);
         let written: f64 = measure.chords.iter().map(|c| written_beats(c, chart)).sum();
         let even = length / measure.chords.len() as f64;
-        let key = key_at(chart, played, k);
+        let key = key_at(chart, keys, k);
         let mut beat = 0.0;
         for chord in &measure.chords {
             let beats = if written > 0.0 { written_beats(chord, chart).max(0.0) } else { even };

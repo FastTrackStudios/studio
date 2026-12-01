@@ -9,23 +9,35 @@
 //!   second pass is the next bars along, the chart's tempo changes and
 //!   meters on their bars, bar 1 after a leading `Count` section (its bars
 //!   at the opening tempo and meter; none, and bar 1 is at 0).
-//! - **The tempo map**: the opening tempo and meter, and a point on each
-//!   played bar whose tempo or meter differs from the bar before. A tempo
-//!   change inside a bar is that bar's average, so every barline is where
-//!   the chart puts it.
+//! - **The tempo map**: the opening tempo and meter, a point on each
+//!   played bar whose tempo or meter differs from the bar before, and one
+//!   where a tempo changes inside a bar (`C // ->60bpm G //`), at its
+//!   beat: every beat where the chart puts it.
 //! - **Sections**: each run of played bars from one chart section is a
 //!   region on the SECTIONS ruler lane, named as old Studio named a
 //!   section region (`keyflow/actions.rs:927` `section_name`): its kind's
 //!   abbreviation (`VS`), numbered when the kind comes back (`VS 1`,
 //!   `VS 2`), lettered when it follows itself (`VS A`, `VS B`), both
-//!   (`VS 1A`); a section with a name of its own (`[End]`) is named so. A
-//!   count-in isn't a section: it's the `COUNT-IN` marker.
+//!   (`VS 1A`); a section with a name of its own (`[End]`) is named so;
+//!   coloured by its kind (`chord_chart::sections::colors_for_section_type`,
+//!   the bright shade, as old `section_type_color`). A count-in isn't a
+//!   section: it's the `COUNT-IN` marker.
 //! - **The song**: a region on the SONG lane named for the song, from 0 to
 //!   the end; `COUNT-IN` at 0, `SONGSTART` after the count-in, `SONGEND`
 //!   where the last bar ends, `=END` four seconds after it (old
-//!   `demo.rs:421`: the ring-out), on the MARKS lane. The song's length
-//!   follows `=END`.
-//! - **The key**: the chart's opening key, from 0.
+//!   `demo.rs:421`: the ring-out), on the MARKS lane, in old Studio's
+//!   colours (`MarkerKind::rgb`). The song's length follows `=END`.
+//! - **The key**: the chart's opening key from 0, and each key change
+//!   from the first bar it's played on (a change is written in a section,
+//!   at a bar of it: `CH 2 #D` at the chorus's first, `#D` after the
+//!   verse's last bars at the end of the verse). Old Studio read that bar
+//!   as one counted from the chart's start, so a key change in a section's
+//!   header landed at the song's start: a fault, not copied.
+//! - **The lyrics**, when a synced `.lrc` comes with the chart (old
+//!   Studio's `prepare.rs:139` `stamp_lyrics`): its lines from the song's
+//!   start (SONGSTART), the last held to the song's end, moved so its
+//!   anchor (`[#anchor: …]`, `lyrics::Anchor`) lands where it says; on the
+//!   Keyflow folder's Lyrics track as lyric events ([`lyrics_item`]).
 //! - **The chart**: its text, kept in the song (`song_chart::SongChart`),
 //!   and reflected as MIDI ([`midi`]): one item of the chart's role on the
 //!   Keyflow folder's CHORD track (made if missing), its chords, symbols,
@@ -51,6 +63,8 @@
 
 pub mod midi;
 
+use std::collections::BTreeMap;
+
 use chord_chart::sections::SectionType;
 use chord_chart::{Chart, ScaleMode};
 use keyflow_lang::text::bar_times::{BarClock, BarTime, DEFAULT_BPM, bar_times};
@@ -61,6 +75,7 @@ use track::{Track, TrackAction, TrackId};
 use project::{ProjectAction, ProjectState};
 use song_chart::{ChartApplied, SongChartAction};
 use song_key::{Key, KeyChange, SongKeyAction};
+use time::Seconds;
 use tempo_map::{TempoAction, TempoMap, TempoPoint, TimeSignature};
 
 /// The ruler lane the song's region is on (old `CoreLane::Song`).
@@ -100,6 +115,8 @@ pub struct Section {
     pub end: f64,
     /// Its bars as played.
     pub bars: u32,
+    /// `0xRRGGBB`, its kind's.
+    pub color: u32,
 }
 
 /// A chart laid out in time.
@@ -109,6 +126,8 @@ pub struct Layout {
     pub title: Option<String>,
     pub tempo: TempoMap,
     pub key: Option<Key>,
+    /// The key changes after the opening key, in time order.
+    pub key_changes: Vec<KeyChange>,
     /// Where bar 1 is, seconds: the count-in's length.
     pub song_start: f64,
     /// Where the last bar ends.
@@ -153,11 +172,23 @@ fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
     };
     debug_assert!((first.start - song_start).abs() < TOUCHING);
     let tempo = tempo_map(chart, &played, opening);
+    let keys = key_changes(chart, &played);
+    let key = chart.initial_key.as_ref().map(key_of);
+    let mut key_changes: Vec<KeyChange> = Vec::new();
+    for (k, changed) in &keys {
+        let (at, changed) = (played[*k].start, key_of(changed));
+        let before = key_changes.last().map(|c| c.key).or(key);
+        if at > TOUCHING && before != Some(changed) {
+            key_changes.retain(|c| (c.at - at).abs() > TOUCHING);
+            key_changes.push(KeyChange { at, key: changed });
+        }
+    }
     Ok(Layout {
         title: chart.metadata.title.clone().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
-        chords: midi::voiced(chart, &played, &tempo),
+        chords: midi::voiced(chart, &played, &tempo, &keys),
         tempo,
-        key: chart.initial_key.as_ref().map(key_of),
+        key,
+        key_changes,
         song_start,
         song_end: last.end,
         sections: sections(chart, &played),
@@ -172,6 +203,16 @@ fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
 ///
 /// [`NotApplied`]: the text doesn't read, or has no bars; nothing changes.
 pub fn apply(text: &str, title: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Result<Applied, NotApplied> {
+    apply_with_lyrics(text, None, title, state, fresh)
+}
+
+/// [`apply`], and the synced lyrics `lrc` (an `.lrc`'s text) with it
+/// ([`lyrics_item`]).
+///
+/// # Errors
+///
+/// [`NotApplied`]: the text doesn't read, or has no bars; nothing changes.
+pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Result<Applied, NotApplied> {
     let layout = layout(text)?;
     let mut actions = Vec::new();
     if state.chart.text.as_deref() != Some(text) {
@@ -185,14 +226,31 @@ pub fn apply(text: &str, title: &str, state: &ProjectState, fresh: &mut dyn FnMu
         }));
     }
     if let Some(key) = layout.key {
-        let wanted = [KeyChange { at: 0.0, key }];
-        if state.key.changes() != wanted {
+        let mut wanted = vec![KeyChange { at: 0.0, key }];
+        wanted.extend(layout.key_changes.iter().copied());
+        if state.key.changes() != wanted.as_slice() {
             actions.extend(state.key.changes().iter().map(|change| ProjectAction::SongKey(SongKeyAction::RemoveKeyChange { at: change.at })));
-            actions.push(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: wanted[0] }));
+            actions.extend(wanted.into_iter().map(|change| ProjectAction::SongKey(SongKeyAction::SetKeyChange { change })));
         }
     }
     actions.extend(marks(&layout, layout.title.as_deref().unwrap_or(title), &state.marks, fresh));
-    actions.extend(chart_item(&layout, text, state, fresh));
+    let mut used: Vec<u64> = Vec::new();
+    let mut fresh_once = || loop {
+        let id = fresh();
+        if !used.contains(&id) {
+            used.push(id);
+            return id;
+        }
+    };
+    let (track_actions, folder) = keyflow_folder(state, &mut fresh_once);
+    actions.extend(track_actions);
+    let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
+    let chart_actions = chart_item(&layout, text, &charted, folder, &mut fresh_once);
+    actions.extend(chart_actions);
+    if let Some(lrc) = lrc {
+        let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
+        actions.extend(lyrics_item(lrc, &layout, &charted, folder, &mut fresh_once));
+    }
     let applied = ChartApplied {
         sections: u32::try_from(layout.sections.len()).unwrap_or(u32::MAX),
         bpm: layout.tempo.bpm,
@@ -255,31 +313,107 @@ fn bar_meter(chart: &Chart, bar: &BarTime) -> TimeSignature {
         .map_or(TimeSignature::COMMON, |measure| meter(measure.time_signature.0.into(), measure.time_signature.1.into()))
 }
 
-/// A tempo to a millionth of a beat a minute: a bar's length divided back
-/// into a tempo carries float dust.
+/// A tempo to a millionth of a beat a minute.
 fn tidy(bpm: f64) -> f64 {
     (bpm * 1e6).round() / 1e6
 }
 
-/// The opening tempo and meter, and a point on each bar whose tempo or
-/// meter differs from the bar before (its meter given only where it
-/// changes).
+/// A written bar's tempo: where it starts, and the changes inside it as
+/// `(quarters into the bar, bpm)`.
+#[derive(Debug, Clone, Default)]
+struct BarTempo {
+    start: f64,
+    inside: Vec<(f64, f64)>,
+}
+
+/// Each written bar's tempo, by `(section, bar in section)`, as
+/// `keyflow_lang::text::bar_times` times them (its `drawn_bars`): a change
+/// on the bar's downbeat its start, one inside it at its beat, one on its
+/// last beat or later carried to the next bar.
+fn bar_tempos(chart: &Chart, opening: Opening) -> BTreeMap<(usize, usize), BarTempo> {
+    let mut changes: BTreeMap<(usize, usize), Vec<(f64, f64)>> = BTreeMap::new();
+    for change in &chart.tempo_changes {
+        let at = &change.position.total_duration;
+        let bar = usize::try_from(at.measure).unwrap_or(0);
+        changes.entry((change.section_index, bar)).or_default().push((f64::from(at.beat.max(0)), change.to_tempo.bpm));
+    }
+    let mut bpm = opening.bpm;
+    let mut out = BTreeMap::new();
+    for (s, section) in chart.sections.iter().enumerate() {
+        for (i, measure) in section.measures().iter().enumerate() {
+            let (n, d) = match measure.time_signature {
+                (0, _) | (_, 0) => (4, 4),
+                m => m,
+            };
+            let mut bar = BarTempo { start: bpm, inside: Vec::new() };
+            let mut carried = None;
+            for &(beat, to) in changes.get(&(s, i)).into_iter().flatten() {
+                if to <= 0.0 {
+                    continue;
+                }
+                if beat <= 0.0 {
+                    bar.start = to;
+                } else if beat < f64::from(n) {
+                    bar.inside.push((beat * 4.0 / f64::from(d), to));
+                } else {
+                    carried = Some(to);
+                    continue;
+                }
+                bpm = to;
+            }
+            if let Some(to) = carried {
+                bpm = to;
+            }
+            out.insert((s, i), bar);
+        }
+    }
+    out
+}
+
+/// The opening tempo and meter, a point on each bar whose tempo or meter
+/// differs from the bar before (its meter given only where it changes),
+/// and one at each tempo change inside a bar.
 fn tempo_map(chart: &Chart, played: &[BarTime], opening: Opening) -> TempoMap {
+    let tempos = bar_tempos(chart, opening);
     let (mut bpm, mut meter) = (opening.bpm, opening.meter);
     let mut points = Vec::new();
     for bar in played {
         let this_meter = bar_meter(chart, bar);
-        let this_bpm = tidy(quarters(this_meter) * 60.0 / (bar.end - bar.start));
+        let tempo = tempos.get(&(bar.section, bar.index)).cloned().unwrap_or(BarTempo { start: bpm, inside: Vec::new() });
         let meter_changes = this_meter != meter;
-        if meter_changes || (this_bpm - bpm).abs() > 1e-6 {
+        if meter_changes || (tempo.start - bpm).abs() > 1e-6 {
             points.push(TempoPoint {
                 signature: meter_changes.then_some(this_meter),
-                ..TempoPoint::new(bar.start, this_bpm)
+                ..TempoPoint::new(bar.start, tidy(tempo.start))
             });
         }
-        (bpm, meter) = (this_bpm, this_meter);
+        (bpm, meter) = (tempo.start, this_meter);
+        let (mut at, mut from) = (bar.start, 0.0);
+        for (beat, to) in tempo.inside {
+            at += (beat - from) * 60.0 / bpm;
+            from = beat;
+            points.push(TempoPoint::new(at, tidy(to)));
+            bpm = to;
+        }
     }
     TempoMap::from_points(opening.bpm, opening.meter, points)
+}
+
+/// Each key change of `chart` and the played bar it's first heard from:
+/// the first of its section at or after its bar in that section, or past
+/// the section, the next bar played after it.
+fn key_changes<'c>(chart: &'c Chart, played: &[BarTime]) -> Vec<(usize, &'c chord_chart::Key)> {
+    let mut out: Vec<(usize, &chord_chart::Key)> = chart
+        .key_changes
+        .iter()
+        .filter_map(|change| {
+            let bar = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
+            let k = played.iter().position(|b| (b.section == change.section_index && b.index >= bar) || b.section > change.section_index)?;
+            Some((k, &change.to_key))
+        })
+        .collect();
+    out.sort_by_key(|(k, _)| *k);
+    out
 }
 
 /// The chart's opening key, as the song keeps one.
@@ -317,7 +451,21 @@ fn sections(chart: &Chart, played: &[BarTime]) -> Vec<Section> {
     }
     let runs: Vec<Run> = runs.into_iter().map(|(_, run)| run).collect();
     let names = names(&runs);
-    runs.into_iter().zip(names).map(|(run, name)| Section { name, start: run.start, end: run.end, bars: run.bars }).collect()
+    runs.into_iter()
+        .zip(names)
+        .map(|(run, name)| Section {
+            color: rgb(&chord_chart::sections::colors_for_section_type(&run.kind).bright),
+            name,
+            start: run.start,
+            end: run.end,
+            bars: run.bars,
+        })
+        .collect()
+}
+
+/// A palette colour as `0xRRGGBB`.
+fn rgb(color: &color_palette::Color) -> u32 {
+    (u32::from(color.r()) << 16) | (u32::from(color.g()) << 8) | u32::from(color.b())
 }
 
 /// Each run's region name, as old Studio's `normalized_section_updates`
@@ -388,7 +536,17 @@ fn is_laid_region(region: &Region) -> bool {
 }
 
 /// A region or marker as laid, its id aside.
-type Mark = (String, f64, f64, Option<u32>);
+type Mark = (String, f64, f64, Option<u32>, Option<u32>);
+
+/// The song markers' colours, `0xRRGGBB` (old `MarkerKind::rgb`).
+fn marker_color(name: &str) -> u32 {
+    match name {
+        COUNT_IN => 0x00EC_4899,
+        SONG_START => 0x0022_C55E,
+        SONG_END => 0x0047_5569,
+        _ => 0x00DC_2626,
+    }
+}
 
 /// The song's region and markers and its sections, as `marks` should
 /// have them: the actions taking out what's there and laying them, or
@@ -401,12 +559,14 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
     }];
     regions.extend(layout.sections.iter().map(|section| Region {
         lane: Some(SECTIONS_LANE),
+        color: Some(section.color),
         ..Region::new(MarkId(0), section.start, section.end, section.name.clone())
     }));
     let markers: Vec<Marker> = [(COUNT_IN, 0.0), (SONG_START, layout.song_start), (SONG_END, layout.song_end), (END, layout.end())]
         .into_iter()
         .map(|(name, at)| Marker {
             lane: Some(MARKS_LANE),
+            color: Some(marker_color(name)),
             ..Marker::new(MarkId(0), at, name)
         })
         .collect();
@@ -418,8 +578,8 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
     };
     let had_regions: Vec<&Region> = marks.regions().iter().filter(|r| is_laid_region(r)).collect();
     let had_markers: Vec<&Marker> = marks.markers().iter().filter(|m| is_song_marker(&m.name)).collect();
-    let had = shape(&mut had_regions.iter().map(|r| (r.name.clone(), r.start, r.end, r.lane)).chain(had_markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane))));
-    let wanted = shape(&mut regions.iter().map(|r| (r.name.clone(), r.start, r.end, r.lane)).chain(markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane))));
+    let had = shape(&mut had_regions.iter().map(|r| (r.name.clone(), r.start, r.end, r.lane, r.color)).chain(had_markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane, m.color))));
+    let wanted = shape(&mut regions.iter().map(|r| (r.name.clone(), r.start, r.end, r.lane, r.color)).chain(markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane, m.color))));
 
     let mut actions = Vec::new();
     for (lane, name) in LANE_NAMES.iter().enumerate() {
@@ -456,34 +616,47 @@ fn track_named(state: &ProjectState, parent: Option<TrackId>, name: &str) -> Opt
     state.tracks.all().iter().find(|t| t.parent == parent && t.name.trim().eq_ignore_ascii_case(name)).map(|t| t.id)
 }
 
-/// The chart's MIDI item on the Keyflow folder's CHORD track (both made
-/// when missing): nothing when it's there as it should be, else every
-/// chart item there replaced by it.
-fn chart_item(layout: &Layout, text: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
-    let used = |id: u64| state.tracks.get(TrackId(id)).is_some() || state.items.get(ItemId(id)).is_some();
-    let mut id = || loop {
+/// The Keyflow folder: the top-level track of that name, or the action
+/// that makes it.
+fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<ProjectAction>, TrackId) {
+    if let Some(folder) = track_named(state, None, midi::FOLDER) {
+        return (Vec::new(), folder);
+    }
+    let folder = TrackId(fresh_id(state, fresh));
+    (vec![ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) })], folder)
+}
+
+/// A fresh id no track or item of `state` has.
+fn fresh_id(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> u64 {
+    loop {
         let id = fresh();
-        if !used(id) {
+        if state.tracks.get(TrackId(id)).is_none() && state.items.get(ItemId(id)).is_none() {
             return id;
         }
-    };
+    }
+}
+
+/// `wanted` (its id aside) as the one item of `role` on the track called
+/// `name` in `folder` (made when missing): nothing when it's there so,
+/// else every item of that role there replaced by it.
+fn one_item(
+    state: &ProjectState,
+    folder: TrackId,
+    name: &str,
+    role: midi_conventions::Role,
+    wanted: impl FnOnce(TrackId) -> item::Item,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Vec<ProjectAction> {
     let mut actions = Vec::new();
-    let folder = track_named(state, None, midi::FOLDER).unwrap_or_else(|| {
-        let folder = TrackId(id());
-        actions.push(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) }));
-        folder
-    });
-    let chord = track_named(state, Some(folder), midi::CHORD_TRACK).unwrap_or_else(|| {
-        let chord = TrackId(id());
+    let track = track_named(state, Some(folder), name).unwrap_or_else(|| {
+        let track = TrackId(fresh_id(state, fresh));
         actions.push(ProjectAction::Track(TrackAction::AddTrack {
-            track: Track { parent: Some(folder), ..Track::new(chord, midi::CHORD_TRACK) },
+            track: Track { parent: Some(folder), ..Track::new(track, name) },
         }));
-        chord
+        track
     });
-    let keys: Vec<(f64, song_key::Key)> = layout.key.map(|key| (0.0, key)).into_iter().collect();
-    let content = midi::content(&layout.chords, &layout.sections, &keys, &layout.tempo);
-    let wanted = midi::item(&content, text, ItemId(0), chord, layout.song_end);
-    let mine: Vec<&item::Item> = state.items.on(chord).filter(|i| midi_conventions::Role::of(&i.data) == Some(midi_conventions::Role::Chart)).collect();
+    let wanted = wanted(track);
+    let mine: Vec<&item::Item> = state.items.on(track).filter(|i| midi_conventions::Role::of(&i.data) == Some(role)).collect();
     let same = |i: &item::Item| i.position == wanted.position && i.length == wanted.length && i.data == wanted.data;
     if let [one] = mine.as_slice()
         && same(one)
@@ -491,6 +664,61 @@ fn chart_item(layout: &Layout, text: &str, state: &ProjectState, fresh: &mut dyn
         return actions;
     }
     actions.extend(mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })));
-    actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(id()), ..wanted } }));
+    actions.push(ProjectAction::Item(ItemAction::AddItem {
+        item: item::Item { id: ItemId(fresh_id(state, fresh)), ..wanted },
+    }));
     actions
+}
+
+/// The chart's MIDI item on the Keyflow folder's CHORD track.
+fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+    let beats = |at: f64| layout.tempo.beats_at(Seconds(at)).0;
+    let mut keys: Vec<(f64, Key)> = layout.key.map(|key| (0.0, key)).into_iter().collect();
+    keys.extend(layout.key_changes.iter().map(|change| (beats(change.at), change.key)));
+    let content = midi::content(&layout.chords, &layout.sections, &keys, &layout.tempo);
+    one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh)
+}
+
+/// The track the lyrics are on, in the Keyflow folder (`lyrics::LYRICS_TRACK`).
+pub const LYRICS_TRACK: &str = lyrics::LYRICS_TRACK;
+
+/// The song's lines from `lrc` (a synced `.lrc`'s text), as old Studio
+/// stamped them (`engine-core/src/prepare.rs:139` `stamp_lyrics`): the
+/// recording's 0 at the song's start, the last line held to its end; with
+/// an anchor (`lyrics::Anchor`), moved so its line starts that many beats
+/// from its section's first downbeat. Gives the lines `(start, end,
+/// text)`, seconds, and whether the anchor placed them (`None` without
+/// one).
+pub fn lyric_lines(lrc: &str, layout: &Layout) -> (Vec<(f64, f64, String)>, Option<bool>) {
+    let mut lines = lyrics::Lyrics::from_lrc(lrc, layout.song_start, layout.song_end);
+    let placed = lyrics::Anchor::in_lrc(lrc).map(|anchor| {
+        let downbeat = layout.sections.iter().filter(|s| anchor.names(&s.name)).map(|s| s.start).reduce(f64::min);
+        downbeat.is_some_and(|downbeat| {
+            let at = layout.tempo.seconds_at(time::Beats(layout.tempo.beats_at(Seconds(downbeat)).0 + anchor.beats)).0;
+            lines.align(&anchor.line, at, anchor.drop_before, layout.song_end)
+        })
+    });
+    (lines.lines.into_iter().map(|l| (l.start, l.end, l.text)).collect(), placed)
+}
+
+/// The lyrics' MIDI item on the Keyflow folder's Lyrics track: a lyric
+/// event where each line starts, a gap where one ends before the next
+/// starts (`midi_conventions::lyrics`), from 0 to the song's end.
+pub fn lyrics_item(lrc: &str, layout: &Layout, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+    let (lines, _) = lyric_lines(lrc, layout);
+    let tick = |at: f64| (layout.tempo.beats_at(Seconds(at.max(0.0))).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+    let mut content = midi_item::MidiItem::new();
+    for (k, (start, end, text)) in lines.iter().enumerate() {
+        content.events.insert(midi_item::EventId(content.events.len() as u64), midi_conventions::lyrics::line(tick(*start), text));
+        let next = lines.get(k + 1).map_or(layout.song_end, |l| l.0);
+        if *end < next - TOUCHING {
+            content.events.insert(midi_item::EventId(content.events.len() as u64), midi_conventions::lyrics::gap(tick(*end)));
+        }
+    }
+    let wanted = |track| {
+        let mut item = content.item(ItemId(0), track, 0.0, layout.song_end);
+        midi_conventions::Role::Lyrics.write_into(&mut item.data);
+        item
+    };
+    one_item(state, folder, LYRICS_TRACK, midi_conventions::Role::Lyrics, wanted, fresh)
 }

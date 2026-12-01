@@ -154,7 +154,7 @@ fn the_chart_beside_a_song_lays_its_sections_and_the_guide_covers_them() {
     let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
     let engine = opened(&file);
     let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
-    let ChartNote::Applied { sections, bpm, song_start, file: Some(from) } = &report.chart else {
+    let ChartNote::Applied { sections, bpm, song_start, file: Some(from), lyrics: None } = &report.chart else {
         panic!("not laid: {:?}", report.chart)
     };
     assert_eq!((*sections, *bpm, *song_start), (2, 120.0, 0.0));
@@ -309,9 +309,11 @@ fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
     // sound. A prepared, charted song renders exactly as it does with the
     // chart's MIDI taken away.
     let dir = tempfile::tempdir().unwrap();
-    let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
+    let lrc = "[00:00.00]Line one\n[00:02.00]Line two\n[00:05.00]\n[00:06.00]Line three\n";
+    let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS), ("chart-repeats.lrc", lrc)]);
     let engine = opened(&file);
-    engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    assert!(matches!(&report.chart, ChartNote::Applied { lyrics: Some(from), .. } if from.ends_with("chart-repeats.lrc")), "{:?}", report.chart);
     let state = engine.project.state();
     let keyflow = state.tracks.all().iter().find(|t| t.name == "Keyflow").expect("the Keyflow folder").clone();
     assert_eq!(keyflow.parent, None, "at the top, not filed");
@@ -324,19 +326,26 @@ fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
     }
     let chart_items: Vec<item::ItemId> = state.items.on(chord.id).map(|i| i.id).collect();
     assert_eq!(chart_items.len(), 1);
+    let lyrics = state.tracks.all().iter().find(|t| t.name == "Lyrics" && t.parent == Some(keyflow.id)).expect("the Lyrics track").clone();
+    assert!(state.effects.chain(effect_chains::Owner::Track(lyrics.id)).is_none());
+    let lyric_items: Vec<item::ItemId> = state.items.on(lyrics.id).map(|i| i.id).collect();
+    let lines = midi_conventions::lyrics::lines(midi_item::MidiItem::of(state.items.get(lyric_items[0]).unwrap()).unwrap().events.values(), i64::MAX);
+    assert_eq!(lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>(), ["Line one", "Line two", "Line three"]);
     let guide = state.tracks.all().iter().find(|t| t.name == "Guide" && t.parent.is_none()).unwrap().id;
     assert!(state.tracks.all().iter().filter(|t| state.tracks.is_within(t.id, guide)).all(|t| state.items.on(t.id).all(|i| midi_conventions::Role::of(&i.data) != Some(midi_conventions::Role::Chart))));
 
     let with_chart = rendered(&engine);
     let gone = vec![
         ProjectAction::Item(item::ItemAction::RemoveItem { id: chart_items[0] }),
+        ProjectAction::Item(item::ItemAction::RemoveItem { id: lyric_items[0] }),
         ProjectAction::Track(track::TrackAction::RemoveTrack { id: chord.id }),
+        ProjectAction::Track(track::TrackAction::RemoveTrack { id: lyrics.id }),
         ProjectAction::Track(track::TrackAction::RemoveTrack { id: keyflow.id }),
     ];
     engine.project.execute_all(gone).unwrap();
     let without = rendered(&engine);
     assert!(with_chart.iter().any(|s| *s != 0.0), "the song sounds");
-    assert!(with_chart == without, "the chart's MIDI changes nothing heard: sample for sample");
+    assert!(with_chart == without, "the chart's MIDI and the lyrics change nothing heard: sample for sample");
 }
 
 /// A MIDI item on `track` from 0 for `seconds`, each `(quarters, length,

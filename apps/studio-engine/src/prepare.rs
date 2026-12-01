@@ -95,12 +95,15 @@ pub enum ChartNote {
     NoChart,
     /// More than one `.kf` beside the song: none laid.
     SeveralCharts { files: Vec<String> },
-    /// Laid over the song before its guide.
+    /// Laid over the song before its guide; with the synced lyrics
+    /// beside it, when there's one `.lrc` there (`lyrics`).
     Applied {
         file: Option<String>,
         sections: u32,
         bpm: f64,
         song_start: f64,
+        #[serde(default)]
+        lyrics: Option<String>,
     },
     /// The song keeps this chart already (laid when it was prepared
     /// before): not laid again, so its sections and tempo as edited since
@@ -112,6 +115,24 @@ pub enum ChartNote {
     NotApplied { file: Option<String>, why: String },
 }
 
+/// The one file with `extension` in `folder`, if there's exactly one (old
+/// Studio's `only_with_extension`: two would be a guess).
+fn only_one(folder: &Path, extension: &str) -> Result<Option<PathBuf>, Vec<PathBuf>> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)))
+        .collect();
+    found.sort();
+    match found.len() {
+        0 => Ok(None),
+        1 => Ok(found.pop()),
+        _ => Err(found),
+    }
+}
+
 /// The chart `source` names: its text and the file it's from, or the note
 /// saying why there's none.
 fn chart_text(source: &ChartSource) -> Result<(String, Option<PathBuf>), ChartNote> {
@@ -121,21 +142,13 @@ fn chart_text(source: &ChartSource) -> Result<(String, Option<PathBuf>), ChartNo
         ChartSource::Beside(opened) => opened,
     };
     let folder = if opened.is_dir() { opened.as_path() } else { opened.parent().unwrap_or(Path::new(".")) };
-    let mut charts: Vec<PathBuf> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kf")))
-        .collect();
-    charts.sort();
-    match charts.as_slice() {
-        [] => Err(ChartNote::NoChart),
-        [one] => std::fs::read_to_string(one).map(|text| (text, Some(one.clone()))).map_err(|why| ChartNote::NotApplied {
+    match only_one(folder, "kf") {
+        Ok(None) => Err(ChartNote::NoChart),
+        Ok(Some(one)) => std::fs::read_to_string(&one).map(|text| (text, Some(one.clone()))).map_err(|why| ChartNote::NotApplied {
             file: Some(one.display().to_string()),
             why: why.to_string(),
         }),
-        several => Err(ChartNote::SeveralCharts {
+        Err(several) => Err(ChartNote::SeveralCharts {
             files: several.iter().map(|path| path.display().to_string()).collect(),
         }),
     }
@@ -156,7 +169,15 @@ fn lay_chart(state: &ProjectState, source: &ChartSource, title: &str, fresh: &mu
         ("", Some(path)) => path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
         (title, _) => title.to_string(),
     };
-    match chart_apply::apply(&text, &title, state, fresh) {
+    // The synced lyrics beside the chart file, if there's one `.lrc` there
+    // (old Studio's `prepare.rs:135` `lrc_beside`); one that can't be read
+    // is left out, as two are.
+    let lrc = file
+        .as_deref()
+        .and_then(Path::parent)
+        .and_then(|folder| only_one(folder, "lrc").ok().flatten())
+        .and_then(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)));
+    match chart_apply::apply_with_lyrics(&text, lrc.as_ref().map(|(_, text)| text.as_str()), &title, state, fresh) {
         Ok(laid) => (
             laid.actions,
             ChartNote::Applied {
@@ -164,6 +185,7 @@ fn lay_chart(state: &ProjectState, source: &ChartSource, title: &str, fresh: &mu
                 sections: laid.applied.sections,
                 bpm: laid.applied.bpm,
                 song_start: laid.applied.song_start,
+                lyrics: lrc.map(|(path, _)| path.display().to_string()),
             },
         ),
         Err(why) => (Vec::new(), ChartNote::NotApplied { file: shown, why: why.to_string() }),

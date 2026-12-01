@@ -2303,8 +2303,10 @@ version = "0.1.0"
 dependencies = [
  "chart-reader",
  "chord-chart",
+ "color-palette",
  "item",
  "keyflow-lang",
+ "lyrics",
  "marker",
  "midi-conventions",
  "midi-item",

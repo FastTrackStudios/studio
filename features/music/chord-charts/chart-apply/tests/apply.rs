@@ -5,7 +5,7 @@
 //! tempo change, a pickup bar, the names, the key, a song laid out
 //! already, and text that isn't a chart.
 
-use chart_apply::{Applied, END, NotApplied, SECTIONS_LANE, SONG_LANE, apply, layout};
+use chart_apply::{Applied, END, NotApplied, SECTIONS_LANE, SONG_LANE, apply, apply_with_lyrics, layout};
 use marker::{MarkId, Region};
 use project::{ProjectAction, ProjectState};
 use song_key::Key;
@@ -240,4 +240,85 @@ fn chords_split_a_bar_by_their_durations_or_evenly_and_a_count_in_holds_none() {
     let (state, _) = laid("Song - Test\n120bpm 4/4 #C\n\nCount 2\n\nVS 2\nC G | Am\n", &ProjectState::default());
     let (chords, _, _) = chart_item(&state);
     assert_eq!(chords, [(8.0, vec![60, 64, 67]), (10.0, vec![67, 71, 74]), (12.0, vec![69, 72, 76])]);
+}
+
+#[test]
+fn sections_and_song_markers_wear_old_studio_s_colours() {
+    let (state, _) = laid(REPEATS, &ProjectState::default());
+    let color = |name: &str| state.marks.regions().iter().find(|r| r.name == name).and_then(|r| r.color);
+    let bright = |kind| {
+        let c = chord_chart::sections::colors_for_section_type(&kind).bright;
+        (u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b())
+    };
+    assert_eq!(color("VS"), Some(bright(chord_chart::sections::SectionType::Verse)));
+    assert_eq!(color("CH"), Some(bright(chord_chart::sections::SectionType::Chorus)));
+    assert_ne!(color("VS"), color("CH"));
+    let marker = |name: &str| state.marks.markers().iter().find(|m| m.name == name).and_then(|m| m.color);
+    assert_eq!([marker("COUNT-IN"), marker("SONGSTART"), marker("SONGEND"), marker(END)], [Some(0xEC4899), Some(0x22C55E), Some(0x475569), Some(0xDC2626)]);
+    // Laid again: nothing, colours included.
+    assert!(apply(REPEATS, "Song", &state, &mut ids()).unwrap().actions.is_empty());
+}
+
+#[test]
+fn every_key_change_is_the_song_s_from_its_bar() {
+    // 120 in 4/4 (2 s bars): the verse in C, the chorus in D from its
+    // first bar (4 s), however the change is written; its chords spelt
+    // and voiced in D.
+    for text in ["Song - Test\n120bpm 4/4 #C\n\nVS 2\nC G\n\nCH 2 #D\nD A\n", "Song - Test\n120bpm 4/4 #C\n\nVS 2\nC G\n#D\nCH 2\nD A\n"] {
+        let (state, applied) = laid(text, &ProjectState::default());
+        assert_eq!(state.key.changes(), [song_key::KeyChange { at: 0.0, key: Key::major(0) }, song_key::KeyChange { at: 4.0, key: Key::major(2) }], "{text}");
+        assert_eq!(applied.layout.key_changes.len(), 1);
+        let (chords, texts, _) = chart_item(&state);
+        assert_eq!(&chords[2..], [(8.0, vec![62, 66, 69]), (12.0, vec![69, 73, 76])]);
+        assert!(texts.contains(&(0.0, "KEY: C".into())) && texts.contains(&(8.0, "KEY: D".into())), "{texts:?}");
+    }
+    // Roman numerals follow the key they're played in: I is D in D.
+    let (state, _) = laid("Song - Test\n120bpm 4/4 #C\n\nVS 1\nI\n\nCH 1 #D\nI\n", &ProjectState::default());
+    let (chords, _, _) = chart_item(&state);
+    assert_eq!(chords, [(0.0, vec![60, 64, 67]), (4.0, vec![62, 66, 69])]);
+}
+
+#[test]
+fn a_tempo_change_inside_a_bar_is_on_the_map_at_its_beat() {
+    // Two beats at 120 (1 s), two at 60 (2 s): bar 1 is 3 s, bar 2 at 60.
+    // The change is at 1 s, on the map exactly: beat 3 is at 1 s, bar 2
+    // at 3 s, and nothing averaged.
+    let laid = layout("Song - Artist\n120bpm 4/4 #C\n\nVS 2\nC // ->60bpm G // F\n").unwrap();
+    let points: Vec<(f64, f64)> = laid.tempo.points().iter().map(|p| (p.at, p.bpm)).collect();
+    assert_eq!(points, [(1.0, 60.0)]);
+    let at = |beats: f64| laid.tempo.seconds_at(time::Beats(beats)).0;
+    assert!((at(2.0) - 1.0).abs() < 1e-9 && (at(4.0) - 3.0).abs() < 1e-9 && (at(8.0) - 7.0).abs() < 1e-9);
+    assert_eq!((laid.sections[0].start, laid.sections[0].end), (0.0, 7.0));
+}
+
+const LRC: &str = "[00:00.00]Line one\n[00:02.00]Line two\n[00:05.00]\n[00:06.00]Line three\n";
+
+#[test]
+fn the_lyrics_are_lyric_events_on_their_own_track() {
+    // chart-repeats (0-16 s, 2 s a bar at 120: 2 quarters a second).
+    let applied = apply_with_lyrics(REPEATS, Some(LRC), "Song", &ProjectState::default(), &mut ids()).unwrap();
+    let state = ProjectState::default().apply_all(&applied.actions).unwrap();
+    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == "Keyflow").unwrap().id;
+    let track = state.tracks.all().iter().find(|t| t.parent == Some(folder) && t.name == "Lyrics").expect("the Lyrics track").id;
+    let item = state.items.on(track).next().unwrap();
+    assert_eq!(midi_conventions::Role::of(&item.data), Some(midi_conventions::Role::Lyrics));
+    let content = midi_item::MidiItem::of(item).unwrap();
+    assert!(content.notes.is_empty());
+    let lines = midi_conventions::lyrics::lines(content.events.values(), 32 * 960);
+    assert_eq!(lines, [(0, 4 * 960, "Line one".into()), (4 * 960, 10 * 960, "Line two".into()), (12 * 960, 32 * 960, "Line three".into())], "the gap at 5 s ends line two");
+    // Laid again with them: nothing.
+    assert!(apply_with_lyrics(REPEATS, Some(LRC), "Song", &state, &mut ids()).unwrap().actions.is_empty());
+}
+
+#[test]
+fn an_anchor_moves_the_lyrics_onto_its_section() {
+    // The anchor puts "Line three" on the chorus's downbeat (12 s): every
+    // line moves 6 s with it.
+    let lrc = format!("[#anchor: CH | 0 | Line three]\n{LRC}");
+    let laid = layout(REPEATS).unwrap();
+    let (lines, placed) = chart_apply::lyric_lines(&lrc, &laid);
+    assert_eq!(placed, Some(true));
+    let starts: Vec<f64> = lines.iter().map(|l| l.0).collect();
+    assert_eq!(starts, [6.0, 8.0, 12.0]);
+    assert_eq!(chart_apply::lyric_lines(LRC, &laid).1, None, "no anchor");
 }

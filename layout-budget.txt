@@ -140,7 +140,7 @@
    3 loopback-carrier
    7 loro-project
    1 lyric-alignment
-   1 lyrics
+   5 lyrics
    0 lyrics-view
    4 mackie-control
    9 macro-modulation
