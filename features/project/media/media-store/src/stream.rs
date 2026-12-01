@@ -109,15 +109,15 @@ impl WavFrames {
         let frames = u64::from(reader.duration());
         Ok(WavFrames { reader, spec, frames })
     }
-
-    pub fn rate(&self) -> u32 {
-        self.spec.sample_rate
-    }
 }
 
 impl Frames for WavFrames {
     fn channels(&self) -> usize {
         usize::from(self.spec.channels.max(1))
+    }
+
+    fn rate(&self) -> u32 {
+        self.spec.sample_rate
     }
 
     fn frames(&self) -> u64 {

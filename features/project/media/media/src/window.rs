@@ -41,6 +41,9 @@ use crate::MediaInfo;
 pub trait Frames: Send {
     fn channels(&self) -> usize;
 
+    /// Its own rate, Hz.
+    fn rate(&self) -> u32;
+
     /// How many frames there are.
     fn frames(&self) -> u64;
 
@@ -267,6 +270,40 @@ impl Reading<'_> {
     }
 }
 
+/// Frames held in memory, a channel each: what a decoded file gives as
+/// [`Frames`] (and a test's media).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Planar {
+    pub rate: u32,
+    pub channels: Vec<Vec<f32>>,
+}
+
+impl Frames for Planar {
+    fn channels(&self) -> usize {
+        self.channels.len()
+    }
+
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn frames(&self) -> u64 {
+        self.channels.iter().map(Vec::len).min().unwrap_or(0) as u64
+    }
+
+    fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+        let count = self.channels.len().max(1);
+        let Ok(from) = usize::try_from(from) else { return 0 };
+        let frames = (into.len() / count).min((self.frames() as usize).saturating_sub(from));
+        for (k, frame) in into[..frames * count].chunks_exact_mut(count).enumerate() {
+            for (sample, channel) in frame.iter_mut().zip(&self.channels) {
+                *sample = channel[from + k];
+            }
+        }
+        frames
+    }
+}
+
 /// Read `into` full from `from`, as far as the source goes; frames read.
 fn read_all(source: &mut dyn Frames, from: u64, into: &mut [f32], channels: usize) -> usize {
     let mut read = 0;
@@ -290,6 +327,9 @@ mod tests {
     impl Frames for Ramp {
         fn channels(&self) -> usize {
             2
+        }
+        fn rate(&self) -> u32 {
+            100
         }
         fn frames(&self) -> u64 {
             self.0

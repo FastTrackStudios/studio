@@ -145,6 +145,20 @@ impl media::MediaStore for FileStore {
     fn underruns(&self) -> u64 {
         self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(0, stream::Reader::underruns)
     }
+
+    fn read(&self, id: MediaId) -> Result<Box<dyn Frames>, MediaError> {
+        let path = self.path(&id);
+        if !path.is_file() {
+            return Err(MediaError::NotFound { id });
+        }
+        if is_riff_wave(&path)
+            && let Ok(frames) = stream::WavFrames::open(&path)
+        {
+            return Ok(Box::new(frames));
+        }
+        let (rate, channels) = read(&path).map_err(|why| MediaError::Unreadable { id, why })?;
+        Ok(Box::new(media::Planar { rate, channels }))
+    }
 }
 
 /// A media file's rate and its channels as `f32` from −1 to 1, at that

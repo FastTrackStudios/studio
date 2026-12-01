@@ -109,7 +109,7 @@
    1 interchange
   81 item
    3 job-board
-   9 jobs
+  10 jobs
    2 jobs-conformance
    2 jobs-fake
    9 key-bindings
@@ -144,8 +144,8 @@
    4 mackie-control
    9 macro-modulation
   47 marker
-  23 media
-   1 media-conformance
+  24 media
+   2 media-conformance
    3 media-store
    6 media-streaming
    1 media-streaming-conformance
@@ -185,6 +185,7 @@
    3 offline-device
  115 parameters
   46 patch
+   0 peak-store
    5 performance-meter
   26 pitch
    0 pitch-detection-dsp
@@ -229,7 +230,7 @@
    0 reverb-view
    4 room
   39 routing
-   6 rpp
+   7 rpp
    4 rpp-to-project
   13 sample-stream
    4 sampler
@@ -291,10 +292,10 @@
    3 system-clock
    8 telemetry
    0 tempo-detect
-  86 tempo-map
+  87 tempo-map
    3 test-plugins
   14 theme
- 144 time
+ 145 time
    2 time-conformance
   82 timebase
    5 timecode

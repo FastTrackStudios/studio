@@ -211,6 +211,7 @@ nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
+peak-store = { path = "features/project/media/peak-store" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }

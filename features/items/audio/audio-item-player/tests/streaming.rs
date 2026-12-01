@@ -48,6 +48,9 @@ impl Frames for Ramp {
     fn channels(&self) -> usize {
         2
     }
+    fn rate(&self) -> u32 {
+        HZ
+    }
     fn frames(&self) -> u64 {
         FRAMES
     }

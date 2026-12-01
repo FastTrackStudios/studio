@@ -11694,6 +11694,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "peak-store"
+version = "0.1.0"
+dependencies = [
+ "jobs",
+ "media",
+ "media-conformance",
+ "rpp",
+ "tempfile",
+]
+
+[[package]]
 name = "peniko"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
