@@ -4,9 +4,22 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "TODO: what a person would call it, in one line"
+description = "Playing a setlist in the engine: its current song loaded in its key, the next handed over on the sample the first ends, next, previous, go to, roll-on, heard by stems or reference"
 
 [package.metadata.style]
 kind = "impl"
 
 [dependencies]
+setlist.workspace = true
+set-playback.workspace = true
+project.workspace = true
+mixer.workspace = true
+track.workspace = true
+song-key.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+setlist-fake.workspace = true
+set-playback-conformance.workspace = true
+song.workspace = true
+serde_json.workspace = true

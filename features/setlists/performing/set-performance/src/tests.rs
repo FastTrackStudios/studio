@@ -1,0 +1,336 @@
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+
+use setlist::{Details, NotHere, SetlistAction, SetlistError, SetlistId};
+use setlist_fake::MemoryStore;
+use song::{LibraryAction, Song, SongId};
+use song_key::Key;
+use track::TrackAction;
+
+use super::*;
+
+const RATE: u32 = 48_000;
+
+/// A song's session: a track holding one item `seconds` long, in `key`.
+fn session(seconds: f64, key: Option<Key>) -> ProjectState {
+    let text = format!(
+        r#"{{"tracks": [{{"id": 1, "name": "Drums"}}],
+            "items": [{{"id": 1, "track": 1, "kind": "audio", "position": 0, "length": {seconds}, "data": {{"source": "a.wav"}}}}]}}"#
+    );
+    let project: ProjectState = serde_json::from_str(&text).unwrap();
+    match key {
+        Some(key) => project
+            .apply(&ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+                change: KeyChange { at: 0.0, key },
+            }))
+            .unwrap(),
+        None => project,
+    }
+}
+
+#[derive(Default)]
+struct Room {
+    /// Each folder's session, as it was saved.
+    sessions: BTreeMap<String, ProjectState>,
+    /// The folder open, and the project as it is now.
+    open: Option<(String, ProjectState)>,
+    /// Where the transport is, and whether it plays.
+    at: (f64, bool),
+    log: Vec<String>,
+}
+
+/// The engine, in memory: a session per folder, a transport that only
+/// says where it is.
+#[derive(Clone, Default)]
+struct FakeEngine(Arc<Mutex<Room>>);
+
+impl FakeEngine {
+    fn room(&self) -> std::sync::MutexGuard<'_, Room> {
+        self.0.lock().unwrap()
+    }
+}
+
+impl Engine for FakeEngine {
+    fn load(&self, folder: &Path) -> Result<(), String> {
+        let mut room = self.room();
+        let folder = folder.display().to_string();
+        let project = room.sessions.get(&folder).cloned().ok_or_else(|| format!("no session in {folder}"))?;
+        room.log.push(format!("load {folder}"));
+        room.open = Some((folder, project));
+        Ok(())
+    }
+
+    fn project(&self) -> ProjectState {
+        self.room().open.as_ref().map(|(_, project)| project.clone()).unwrap_or_default()
+    }
+
+    fn change(&self, actions: Vec<ProjectAction>) -> Result<(), String> {
+        let mut room = self.room();
+        let (_, project) = room.open.as_mut().ok_or("nothing open")?;
+        for action in &actions {
+            *project = project.apply(action).map_err(|why| why.to_string())?;
+        }
+        room.log.push(format!("change {}", actions.len()));
+        Ok(())
+    }
+
+    fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
+        let mut room = self.room();
+        room.at = (seconds, play || room.at.1);
+        room.log.push(format!("locate {seconds} {}", if play { "play" } else { "" }).trim_end().into());
+        Ok(())
+    }
+
+    fn stop(&self) {
+        let mut room = self.room();
+        room.at.1 = false;
+        room.log.push("stop".into());
+    }
+
+    fn rate(&self) -> u32 {
+        RATE
+    }
+}
+
+fn id() -> SetlistId {
+    SetlistId("sunday".into())
+}
+
+/// Three songs a second, two seconds and a second long, the second in D,
+/// a section first and a song not here third; the engine and the store.
+fn sunday() -> (Performer<FakeEngine>, FakeEngine) {
+    let store = MemoryStore::new();
+    let songs = [("One", 1.0), ("Two", 2.0), ("Missing", 1.0), ("Three", 1.0)];
+    let engine = FakeEngine::default();
+    for (title, seconds) in songs {
+        let song = Song { key: Some(Key::major(4)), ..Song::titled(title) };
+        store.change_library(LibraryAction::PutSong { song, folder: None }).unwrap();
+        if title != "Missing" {
+            engine.room().sessions.insert(format!("/{title}"), session(seconds, None));
+        }
+    }
+    store
+        .execute(SetlistAction::CreateSetlist { id: id(), name: "Sunday".into(), details: Details::default() })
+        .unwrap();
+    let pieces = [
+        Piece::Section { name: "Top Set".into() },
+        Piece::song(SongId("one".into()), ""),
+        Piece::Song {
+            song: SongId("two".into()),
+            title: String::new(),
+            arrangement: None,
+            key: Some(Key::major(2)),
+            tempo: None,
+        },
+        Piece::song(SongId("missing".into()), ""),
+        Piece::song(SongId("three".into()), ""),
+    ];
+    for piece in pieces {
+        store.execute(SetlistAction::AddEntry { setlist: id(), piece, at: None }).unwrap();
+    }
+    // The missing song's library entry goes: it isn't in the library here.
+    store.change_library(LibraryAction::RemoveSong { id: SongId("missing".into()) }).unwrap();
+    let store: SetlistStoreRef = Arc::new(store);
+    (Performer::new(engine.clone(), store), engine)
+}
+
+fn open(performer: &Performer<FakeEngine>) {
+    performer.perform(PerformAction::OpenSetlist { setlist: id(), from: None }).unwrap();
+}
+
+fn current(performer: &Performer<FakeEngine>) -> u64 {
+    performer.performance().unwrap().current.0
+}
+
+fn loaded(engine: &FakeEngine) -> String {
+    engine.room().open.as_ref().unwrap().0.clone()
+}
+
+#[test]
+fn opening_loads_the_first_song_that_is_here_and_doesnt_play() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    assert_eq!(current(&performer), 2);
+    assert_eq!(loaded(&engine), "/One");
+    assert!(!engine.room().at.1);
+    let followed = performer.followed().unwrap();
+    assert_eq!((followed.entry, followed.song.0.as_str(), followed.folder.as_str()), (EntryId(2), "one", "/One"));
+    assert_eq!(followed.key, Some(Key::major(4)), "the song's own key");
+    assert_eq!(performer.performance().unwrap().playable, vec![EntryId(2), EntryId(3), EntryId(5)]);
+}
+
+#[test]
+fn a_song_is_played_in_its_entry_s_key() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two");
+    // The session had no key: the song's own (E) is set, then moved to D.
+    let key = engine.project().key.key().unwrap();
+    assert_eq!(key.root, 2);
+    assert_eq!(performer.followed().unwrap().key, Some(Key::major(2)));
+}
+
+#[test]
+fn with_roll_on_the_next_song_takes_over_on_the_frame_the_first_ends() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::SetLive { on: true }).unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert_eq!(performer.next_boundary(), Some(u64::from(RATE)), "song one is a second long");
+    // Rendered in blocks that don't land on the boundary: it still does.
+    let mut rendered = Vec::new();
+    performer
+        .render(0, 2 * u64::from(RATE), |frames| {
+            rendered.push(frames);
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+    assert_eq!(rendered[0], u64::from(RATE), "the render stops on the hand-over's frame");
+    let state = performer.state();
+    let playing = state.playing.unwrap();
+    assert_eq!((playing.song, playing.since), (PlayingId(3), u64::from(RATE)), "song two since frame 48,000");
+    assert_eq!(current(&performer), 3);
+    assert_eq!(loaded(&engine), "/Two");
+    assert!(engine.room().at.1, "playing");
+    // Song two is two seconds: song three (past the missing one) is queued at its end.
+    assert_eq!(state.queued.map(|q| q.song), Some(PlayingId(5)));
+    assert_eq!(performer.next_boundary(), Some(3 * u64::from(RATE)));
+    performer.render(2 * u64::from(RATE), u64::from(RATE) * 3 / 2, |_| Ok::<(), ()>(())).unwrap();
+    assert_eq!(current(&performer), 5);
+    assert_eq!(performer.state().playing.unwrap().since, 3 * u64::from(RATE));
+    assert_eq!(performer.next_boundary(), None, "the last song: nothing after it");
+}
+
+#[test]
+fn without_roll_on_the_song_ends_and_nothing_follows() {
+    let (performer, _) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert_eq!(performer.next_boundary(), None);
+    performer.render(0, 2 * u64::from(RATE), |_| Ok::<(), ()>(())).unwrap();
+    assert_eq!(current(&performer), 2);
+}
+
+#[test]
+fn a_segue_rolls_on_even_with_roll_on_off() {
+    let (performer, _) = sunday();
+    // Entry 2 segues into the next.
+    let store = &performer.store;
+    store
+        .execute(SetlistAction::SetEntryTransition { setlist: id(), entry: EntryId(2), transition: Transition::Segue })
+        .unwrap();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert_eq!(performer.next_boundary(), Some(u64::from(RATE)));
+}
+
+#[test]
+fn next_previous_and_go_to_load_the_song_and_play_it_from_its_start_when_playing() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::GoToSong { entry: EntryId(5) }).unwrap();
+    assert_eq!(loaded(&engine), "/Three");
+    assert!(!engine.room().at.1, "not playing: only loaded");
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    performer.advance_to(1000).unwrap();
+    performer.perform(PerformAction::PreviousSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two", "the missing song is stepped over");
+    let playing = performer.state().playing.unwrap();
+    assert_eq!((playing.song, playing.since), (PlayingId(3), 1000), "from its start, now");
+    assert_eq!(engine.room().at, (0.0, true));
+    assert_eq!(performer.perform(PerformAction::GoToSong { entry: EntryId(1) }), Err(PerformError::NotASong { entry: EntryId(1) }));
+    assert_eq!(
+        performer.perform(PerformAction::GoToSong { entry: EntryId(4) }),
+        Err(PerformError::NotHere { entry: EntryId(4), why: NotHere::NotInLibrary })
+    );
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::AtTheEnd));
+}
+
+#[test]
+fn stopping_calls_off_the_hand_over_and_closing_closes() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::SetLive { on: true }).unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    performer.perform(PerformAction::StopSetlist).unwrap();
+    assert_eq!(performer.state(), SetState::default());
+    assert!(!engine.room().at.1);
+    performer.perform(PerformAction::CloseSetlist).unwrap();
+    assert_eq!(performer.performance(), None);
+    assert_eq!(performer.followed(), None);
+    assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::NothingOpen));
+}
+
+#[test]
+fn opening_a_setlist_that_isnt_there_is_refused() {
+    let (performer, _) = sunday();
+    assert_eq!(
+        performer.perform(PerformAction::OpenSetlist { setlist: SetlistId("nope".into()), from: None }),
+        Err(PerformError::Setlist(SetlistError::NoSuchSetlist { setlist: SetlistId("nope".into()) }))
+    );
+}
+
+// ── the pure rules ──────────────────────────────────────────────────────
+
+#[test]
+fn the_key_moves_from_the_session_s_key_or_the_song_s() {
+    let in_e = session(1.0, Some(Key::major(4)));
+    assert_eq!(key_actions(&in_e, None, Key::major(4)), vec![], "already in it");
+    assert_eq!(
+        key_actions(&in_e, None, Key::major(2)),
+        vec![ProjectAction::SongKey(SongKeyAction::ChangeSongKey { root: 2, sharps: false })]
+    );
+    let keyless = session(1.0, None);
+    assert_eq!(key_actions(&keyless, None, Key::major(2)), vec![], "nothing to move from");
+    assert_eq!(key_actions(&keyless, Some(Key::major(4)), Key::major(2)).len(), 2);
+}
+
+fn band() -> ProjectState {
+    let mut project = ProjectState::default();
+    for (id, name, parent) in [
+        (1, "Reference", None),
+        (2, "Mix", Some(1)),
+        (3, "Drums", None),
+        (4, "Kick", Some(3)),
+        (5, "Guide", None),
+        (6, "Click", Some(5)),
+        (7, "Vocal Bus", None),
+        (8, "Lead", Some(7)),
+    ] {
+        project = project
+            .apply(&ProjectAction::Track(TrackAction::AddTrack {
+                track: track::Track { id: TrackId(id), name: name.into(), parent: parent.map(TrackId) },
+            }))
+            .unwrap();
+    }
+    project
+}
+
+#[test]
+fn hearing_by_reference_mutes_the_instruments_and_by_stems_the_reference() {
+    let project = band();
+    let mute = |id, muted| ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(TrackId(id)), muted });
+    assert_eq!(hearing_actions(&project, Hearing::Reference), vec![mute(3, true)]);
+    assert_eq!(hearing_actions(&project, Hearing::Stems), vec![mute(1, true)]);
+    let by_reference = hearing_actions(&project, Hearing::Reference)
+        .iter()
+        .fold(project.clone(), |project, action| project.apply(action).unwrap());
+    assert_eq!(hearing_actions(&by_reference, Hearing::Reference), vec![], "already so");
+    assert_eq!(hearing_actions(&by_reference, Hearing::Stems), vec![mute(1, true), mute(3, false)]);
+    assert_eq!(hearing_actions(&session(1.0, None), Hearing::Reference), vec![], "no reference: left as it is");
+}
+
+// ── set playback's promises, kept by the performer ──────────────────────
+
+fn bare() -> Performer<FakeEngine> {
+    Performer::new(FakeEngine::default(), Arc::new(MemoryStore::new()))
+}
+
+set_playback_conformance::suite!(bare, |performer: &Performer<FakeEngine>, frames: u64| {
+    let now = SetPlayback::now(performer);
+    performer.advance_to(now + frames).unwrap();
+});

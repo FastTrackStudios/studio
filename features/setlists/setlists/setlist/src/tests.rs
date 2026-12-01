@@ -493,6 +493,8 @@ fn roll_on_and_hearing_are_kept_across_reopening() {
 fn everything_but_opening_is_refused_with_nothing_open() {
     for action in [
         PerformAction::CloseSetlist,
+        PerformAction::PlaySetlist,
+        PerformAction::StopSetlist,
         PerformAction::NextSong,
         PerformAction::PreviousSong,
         PerformAction::GoToSong { entry: EntryId(1) },
@@ -543,7 +545,7 @@ fn every_action_is_in_the_schemas() {
         assert!(schema.contains(name), "{name}");
     }
     let schema = serde_json::to_string(&perform_schema()).unwrap();
-    for name in ["open_setlist", "close_setlist", "next_song", "previous_song", "go_to_song", "set_live", "hear"] {
+    for name in ["open_setlist", "close_setlist", "play_setlist", "stop_setlist", "next_song", "previous_song", "go_to_song", "set_live", "hear"] {
         assert!(schema.contains(name), "{name}");
     }
 }

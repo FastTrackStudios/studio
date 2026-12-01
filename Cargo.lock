@@ -13989,6 +13989,19 @@ dependencies = [
 [[package]]
 name = "set-performance"
 version = "0.1.0"
+dependencies = [
+ "mixer",
+ "project",
+ "serde_json",
+ "set-playback",
+ "set-playback-conformance",
+ "setlist",
+ "setlist-fake",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+ "track",
+]
 
 [[package]]
 name = "set-playback"
@@ -14923,6 +14936,10 @@ dependencies = [
 [[package]]
 name = "studio-config"
 version = "0.1.0"
+dependencies = [
+ "styx-tree",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "studio-engine"

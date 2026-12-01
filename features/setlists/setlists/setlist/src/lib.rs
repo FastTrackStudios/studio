@@ -879,6 +879,12 @@ pub enum PerformAction {
     },
     /// Stop and close it (old `SESSION_CLOSE`).
     CloseSetlist,
+    /// Play the current song from its start, as the set: with roll-on, or
+    /// an entry's segue, each song hands over to the next on the sample it
+    /// ends (old `STUDIO_SET_PLAY`, `STUDIO_PLAYBACK`).
+    PlaySetlist,
+    /// Stop the set: what was queued is called off.
+    StopSetlist,
     /// Old `SESSION_SONG_NEXT`, `STUDIO_NEXT`.
     NextSong,
     /// Old `SESSION_SONG_PREV`, `STUDIO_PREVIOUS`.
@@ -975,6 +981,7 @@ impl Stage {
                 }
                 Some(Performance { current: *entry, ..was })
             }
+            PerformAction::PlaySetlist | PerformAction::StopSetlist => Some(open()?),
             PerformAction::SetLive { on } => Some(Performance { live: *on, ..open()? }),
             PerformAction::Hear { by } => Some(Performance { hearing: *by, ..open()? }),
         };
