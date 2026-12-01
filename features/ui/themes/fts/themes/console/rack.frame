@@ -35,4 +35,12 @@
       </Frame>
     </Frame>
   </Page>
+  <!-- A mix phase's header in the FX view: the rack's header, wider. -->
+  <Page name="fx.phase">
+    <Frame name="Phase" w=240 h=20 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=240 h=20 bind:w="w" bind:h="h" bind:fill="phase.blank ? alpha($rack.well, 0.5) : (phase.held ? $field : $rack.well)" />
+      <Rectangle name="Tint" w=3 h=20 bind:h="h" bind:fill="phase.blank ? alpha(phase.tint, 0.35) : phase.tint" />
+      <Text name="Name" x=8 y=4 w=200 h=12 size=10 bind:y="h / 2 - 6" bind:text="phase.name" bind:fill="phase.blank ? alpha($text.faint, 0.35) : (phase.held ? $text : $text.dim)">Tone</Text>
+    </Frame>
+  </Page>
 </Document>

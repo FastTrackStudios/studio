@@ -11,6 +11,7 @@ pub const MANIFEST: &str = include_str!("../pack.styx");
 
 /// Every Frame document of the pack, by its path in the pack.
 pub const FILES: &[(&str, &str)] = &[
+    ("themes/console/arrange.frame", include_str!("../themes/console/arrange.frame")),
     ("themes/console/controls.frame", include_str!("../themes/console/controls.frame")),
     ("themes/console/editor.frame", include_str!("../themes/console/editor.frame")),
     ("themes/console/rack.frame", include_str!("../themes/console/rack.frame")),

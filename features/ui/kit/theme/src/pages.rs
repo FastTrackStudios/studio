@@ -226,6 +226,18 @@ impl Values {
 mod tests {
     use super::*;
 
+    /// The base layer draws every page of the spec and places every hit
+    /// area each lists, so a pack that lacks a page is never drawn by code.
+    #[test]
+    fn fts_draws_every_page_of_the_spec_with_its_hit_areas() {
+        let pages = Pages::fts();
+        let theme = pages.theme_of("tcp.row").expect("FTS draws the track panel");
+        let report = crate::check::check_compiled(theme);
+        assert_eq!(report.missing_pages, Vec::<String>::new(), "pages the base pack lacks");
+        assert_eq!(report.missing_targets, Vec::<String>::new(), "hit areas the base pack leaves out");
+        assert!(report.is_clean(), "{report:?}");
+    }
+
     #[test]
     fn a_pack_that_lacks_a_page_draws_ftss() {
         let pack = r##"<Document><Page name="zz.test"><Frame name="Row" w=10 h=10><Rectangle name="Ground" w=10 h=10 fill="#ff00ff" /></Frame></Page></Document>"##;

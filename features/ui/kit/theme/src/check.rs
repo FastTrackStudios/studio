@@ -141,7 +141,11 @@ pub fn check_compiled(theme: &Theme) -> Report {
         .iter()
         .filter_map(|page| Some((page, spec::part(page)?, theme.authored_size(page)?)))
         .flat_map(|(page, part, size)| {
-            let placed = theme.targets(page, size, &crate::pages::Values::new());
+            // At the size it was drawn and three times as tall: a hit area
+            // a short row hides (phase) is still the page's.
+            let values = crate::pages::Values::new();
+            let mut placed = theme.targets(page, size, &values);
+            placed.extend(theme.targets(page, (size.0, size.1 * 3.0), &values));
             part.targets.iter().filter(move |t| !placed.iter().any(|p| p.trim_start_matches('@') == **t)).map(move |t| format!("{page} @{t}"))
         })
         .collect();
