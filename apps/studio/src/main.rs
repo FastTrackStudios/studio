@@ -120,6 +120,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
+    // The MIDI ports open, and the surfaces and the transport link ticked,
+    // for as long as the app runs.
+    let _devices = studio::devices::start(&engine);
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
     let seed = process_seed();

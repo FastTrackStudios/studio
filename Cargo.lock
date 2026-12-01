@@ -15683,6 +15683,7 @@ dependencies = [
  "key-bindings",
  "key-profiles",
  "marker",
+ "midi-ports",
  "mixer",
  "mixer-view",
  "mixer-view-model",
