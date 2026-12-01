@@ -1695,6 +1695,26 @@ impl Engine {
             Action::AudioOutput(output) => self
                 .change_settings(device_settings::DeviceAction::Output(output.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.output))),
+            // Where the lights go out (WIRING.md 2): refused as not served
+            // when no DMX output is configured.
+            Action::DmxOutput(output) => match self.dmx_out() {
+                Some(out) => {
+                    use dmx_out::DmxOut as _;
+                    out.execute(output.clone()).map(|()| None).map_err(Refusal::from)
+                }
+                None => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+            },
+            Action::DmxOutputRead(read) => match (self.dmx_out(), read) {
+                (Some(out), dmx_out::OutputRead::ListOutputs) => {
+                    use dmx_out::DmxOut as _;
+                    Ok(answer(serde_json::to_value(out.outputs())))
+                }
+                (Some(out), dmx_out::OutputRead::OutputStatus) => {
+                    use dmx_out::DmxOut as _;
+                    Ok(answer(serde_json::to_value(out.status())))
+                }
+                (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+            },
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
