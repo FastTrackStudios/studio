@@ -1695,6 +1695,14 @@ impl Engine {
             Action::AudioOutput(output) => self
                 .change_settings(device_settings::DeviceAction::Output(output.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.output))),
+            // The cue list by hand: the cue the show's rule takes, played
+            // over every lighting item from the next frame.
+            Action::Hand(hand) => {
+                let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+                let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
+                lighting.take_hand(next);
+                Ok(answer(serde_json::to_value(next)))
+            }
             // Where the lights go out (WIRING.md 2): refused as not served
             // when no DMX output is configured.
             Action::DmxOutput(output) => match self.dmx_out() {
@@ -2399,6 +2407,11 @@ impl Engine {
         self.session_folder()
             .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
             .unwrap_or_default()
+    }
+
+    /// The cue taken by hand over the lighting items, if one is.
+    pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hand()
     }
 
     /// The lights as they leave the engine: every universe the lighting
