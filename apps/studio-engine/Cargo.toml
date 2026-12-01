@@ -89,6 +89,8 @@ signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
 session-history.workspace = true
+# The session's document, handed to the other copies of it.
+sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
 # as JSON for whoever reports the meters.
 architect = { workspace = true, features = ["tracing", "rt", "serde"] }

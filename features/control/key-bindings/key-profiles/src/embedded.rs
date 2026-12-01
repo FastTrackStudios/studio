@@ -346,13 +346,15 @@ pub fn fasttrackstudio() -> Option<Profile> {
 
 #[cfg(test)]
 mod tests {
+    use key_bindings::{Context, KeyBindings, Keys, Lookup};
+
     use super::*;
 
     #[test]
     fn every_embedded_profile_loads_with_bindings() {
         for (slug, _) in PROFILES {
             let profile = profile(slug).unwrap_or_else(|| panic!("{slug} does not load"));
-            assert!(!profile.keymap.keymap.is_empty(), "{slug} has no bindings");
+            assert!(!profile.profile.bindings.is_empty(), "{slug} has no bindings");
         }
     }
 
@@ -365,22 +367,35 @@ mod tests {
         sorted.sort();
         assert_eq!(names, sorted);
     }
-}
 
-// Restored from b79cf3475^ (deleted there with the test cut).
-#[cfg(test)]
-mod restored_tests {
-    use architect_input::parse_key_sequence;
-
-    /// The embedded profile loads, carries the zoom tree, and names it.
+    /// Restored from b79cf3475^, on the contract's types: the embedded
+    /// profile carries the zoom tree, and names it.
     #[test]
     fn the_embedded_profile_has_the_zoom_tree_and_its_labels() {
-        let profile = super::fasttrackstudio().expect("the embedded profile parses");
-        let normal = profile.keymap.keymap.get("normal").expect("a normal mode");
-        assert!(normal.contains_key("z t"), "z t is bound");
-        let z = parse_key_sequence("z").unwrap();
-        assert_eq!(profile.labels.get(&z).map(String::as_str), Some("Zoom"));
-        let zt = parse_key_sequence("z t").unwrap();
-        assert!(profile.labels.contains_key(&zt), "z t has a label");
+        let loaded = fasttrackstudio().expect("the embedded profile parses");
+        let zt = Keys::parse("z t").expect("keys");
+        assert!(loaded.profile.bindings.iter().any(|binding| binding.keys == zt), "z t is bound");
+        let z = Keys::parse("z").expect("keys");
+        assert_eq!(loaded.labels.iter().find(|(keys, _)| *keys == z).map(|(_, label)| label.as_str()), Some("Zoom"));
+        assert!(loaded.labels.iter().any(|(keys, _)| *keys == zt), "z t has a label");
+    }
+
+    /// The default profile's transport and edit keys, as the contract looks them up.
+    #[test]
+    fn the_default_profiles_transport_and_edit_keys() {
+        let loaded = fasttrackstudio().expect("the embedded profile parses");
+        let name = loaded.profile.name.clone();
+        let keys = KeyBindings::from_profiles(vec![loaded.profile], Some(name));
+        let runs = |notation: &str| match keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) {
+            Lookup::Run(binding) => binding.run.name.clone(),
+            other => panic!("{notation}: {other:?}"),
+        };
+        assert_eq!(runs("<space>"), "40044", "play/stop");
+        assert_eq!(runs("<C-z>"), "40029", "undo");
+        assert_eq!(runs("<C-S-z>"), "40030", "redo");
+        assert_eq!(runs("<delete>"), "40697", "delete");
+        assert_eq!(runs("<plus>"), "1012", "zoom in");
+        assert_eq!(runs("<minus>"), "1011", "zoom out");
+        assert_eq!(keys.lookup(&Context::Main, &Keys::parse("z").expect("keys")), Lookup::Prefix, "z opens the zoom tree");
     }
 }

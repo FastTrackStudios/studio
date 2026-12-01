@@ -1,13 +1,13 @@
 //! Names what the app is made of: a person's copy of the project (the Loro
-//! document, `project-document`) and the carrier the copies talk over
-//! (in-process: `carrier-fake`'s network, which delivers at once and loses
-//! nothing unless told to). Each is wrapped in `Traced` once, here.
+//! document, `project-document`) and the carrier the copies talk over (the
+//! loopback carrier: a relay on 127.0.0.1, so windows in one process and
+//! studios in several share a session the same way). Each is wrapped in
+//! `Traced` once, here.
 
-use std::sync::Arc;
+use std::{io, net::SocketAddr, sync::Arc};
 
 use architect::Traced;
 use carrier::{CarrierRef, PeerId};
-use carrier_fake::FakeNetwork;
 use project::ProjectRef;
 use project_document::ProjectDocument;
 use sync::SharedDocumentRef;
@@ -28,16 +28,28 @@ pub fn copy(peer: u64) -> ProjectCopy {
     }
 }
 
-/// The copies in this process, on one network.
-pub type Network = FakeNetwork;
+/// Where a session's copies meet: a relay on 127.0.0.1, at a free port.
+pub type Relay = loopback_carrier::Relay;
 
-/// A network for the copies in this process. `lose_one_in` (0: none)
-/// loses that share of the messages, for tests of repair.
-pub fn network(lose_one_in: u64) -> Network {
-    if lose_one_in == 0 { FakeNetwork::new() } else { FakeNetwork::losing(lose_one_in, 0x5EED) }
+/// What's in flight between a relay and its peers in one process (tests).
+pub type Traffic = loopback_carrier::Traffic;
+
+/// Host a session: a relay on a free port of 127.0.0.1.
+pub fn host() -> io::Result<Relay> {
+    Relay::start()
 }
 
-/// `peer`'s carrier on `network`. Dropping it is leaving.
-pub fn join(network: &Network, peer: u64) -> CarrierRef {
-    Arc::new(Traced(network.join(PeerId(peer))))
+/// The same, counting what's in flight in `traffic`.
+pub fn host_counted(traffic: Traffic) -> io::Result<Relay> {
+    Relay::start_counted(traffic)
+}
+
+/// `peer`'s carrier to the session at `addr` (127.0.0.1 only). Dropping it is leaving.
+pub fn join(addr: SocketAddr, peer: u64) -> io::Result<CarrierRef> {
+    Ok(Arc::new(Traced(loopback_carrier::join(addr, PeerId(peer))?)))
+}
+
+/// The same, counting what's in flight in `traffic`.
+pub fn join_counted(addr: SocketAddr, peer: u64, traffic: Traffic) -> io::Result<CarrierRef> {
+    Ok(Arc::new(Traced(loopback_carrier::join_counted(addr, PeerId(peer), traffic)?)))
 }

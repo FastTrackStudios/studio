@@ -1,0 +1,160 @@
+//! Keys: the default profile (`key-profiles`' FastTrackStudio, read into
+//! the `key-bindings` contract) looked up as keys are pressed, and what a
+//! binding names turned into the named actions the window's one `execute`
+//! runs.
+//!
+//! A binding runs what its file says. A named action (`transport.play`)
+//! runs as it is. A REAPER action id (`40044`, the profiles were written
+//! for REAPER) is resolved here, from what the window shows now: play/stop
+//! depends on whether it's playing, delete on what's selected. The ids
+//! resolved are the default profile's transport and edit keys; any other
+//! is said to be not served.
+
+use actions::Action;
+use item::ItemAction;
+use key_bindings::{Chord, KeyBindings, Modifiers};
+use project::HistoryAction;
+use timeline::View;
+use timeline_view_model::{Edit, gesture};
+
+use crate::studio::named;
+
+/// The profile the window starts with.
+pub const DEFAULT_PROFILE: &str = "fasttrackstudio";
+
+/// Every profile shipped, with the default in use.
+pub fn bindings() -> KeyBindings {
+    let profiles: Vec<key_bindings::Profile> = key_profiles::embedded::PROFILES
+        .iter()
+        .filter_map(|(slug, _)| key_profiles::embedded::profile(slug))
+        .map(|loaded| loaded.profile)
+        .collect();
+    let active = key_profiles::embedded::profile(DEFAULT_PROFILE).map(|loaded| loaded.profile.name);
+    KeyBindings::from_profiles(profiles, active)
+}
+
+/// A key as the window reports it (`"a"`, `"Z"`, `" "`, `"Enter"`,
+/// `"ArrowLeft"`, `"+"`), with the modifiers held, as the profiles write
+/// it: named keys in lower case (`space`, `enter`, `left`, `plus`); a
+/// letter typed with Shift alone is the capital (`D`), with Ctrl, Alt or
+/// the meta key it's the letter with Shift held (`<C-S-z>`); a symbol is
+/// itself, its Shift already in it.
+pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Option<Chord> {
+    let named = match key {
+        " " => Some("space"),
+        "+" => Some("plus"),
+        "-" => Some("minus"),
+        "Enter" => Some("enter"),
+        "Escape" => Some("escape"),
+        "Delete" => Some("delete"),
+        "Backspace" => Some("backspace"),
+        "Tab" => Some("tab"),
+        "ArrowLeft" => Some("left"),
+        "ArrowRight" => Some("right"),
+        "ArrowUp" => Some("up"),
+        "ArrowDown" => Some("down"),
+        "Home" => Some("home"),
+        "End" => Some("end"),
+        _ => None,
+    };
+    let held = |shift| Modifiers { ctrl, alt, shift, meta };
+    if let Some(name) = named {
+        // `+` and `-` are symbols the profiles name: their Shift is in them.
+        let symbol = matches!(key, "+" | "-");
+        return Some(Chord { key: name.into(), modifiers: held(shift && !symbol) });
+    }
+    let mut chars = key.chars();
+    let (Some(one), None) = (chars.next(), chars.next()) else {
+        // Shift, Control, F-keys and the like: not a key the profiles bind here.
+        return None;
+    };
+    if one.is_alphabetic() {
+        let plain = !(ctrl || alt || meta);
+        return Some(if plain {
+            Chord { key: one.to_string(), modifiers: held(false) }
+        } else {
+            Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
+        });
+    }
+    Some(Chord { key: one.to_string(), modifiers: held(false) })
+}
+
+/// What the window shows now, which some keys depend on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Now {
+    pub playing: bool,
+    pub edit_cursor: f64,
+    /// A bar's length in seconds.
+    pub bar: f64,
+    pub selected_items: Vec<item::ItemId>,
+    pub view: View,
+}
+
+/// The named actions a REAPER action id asks for, now: one step. `None`
+/// for an id this window doesn't serve.
+pub fn reaper(id: &str, now: &Now) -> Option<Vec<Action>> {
+    let edit = |edit: Edit| match edit {
+        Edit::Project(action) => named(action),
+        Edit::Timeline(action) => Some(action.into()),
+        Edit::Transport(action) => Some(action.into()),
+    };
+    Some(match id {
+        // Play/stop, to the start, the edit cursor a bar back or on.
+        "40044" | "40042" | "40161" | "40838" | "40837" => {
+            vec![edit(gesture::transport_command(id, now.playing, now.edit_cursor, now.bar)?)?]
+        }
+        "40029" => vec![HistoryAction::Undo.into()],
+        "40030" => vec![HistoryAction::Redo.into()],
+        // Remove the selected items (REAPER's "Delete" and "Remove items"), as one step.
+        "40006" | "40697" => now.selected_items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect(),
+        "1012" => vec![edit(gesture::zoom_by(&now.view, 1.25))?],
+        "1011" => vec![edit(gesture::zoom_by(&now.view, 0.8))?],
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(chord: Chord) -> String {
+        key_bindings::Keys(vec![chord]).to_string()
+    }
+
+    #[test]
+    fn keys_are_named_as_the_profiles_write_them() {
+        let k = |key, ctrl, alt, shift| keys(chord(key, ctrl, alt, shift, false).expect("a key"));
+        assert_eq!(k(" ", false, false, false), "<space>");
+        assert_eq!(k(" ", false, false, true), "<S-space>");
+        assert_eq!(k("z", true, false, false), "<C-z>");
+        assert_eq!(k("Z", true, false, true), "<C-S-z>", "Ctrl+Shift+Z is z with both held");
+        assert_eq!(k("D", false, false, true), "D", "Shift+D alone is the capital");
+        assert_eq!(k("+", false, false, true), "<plus>", "+'s Shift is in it");
+        assert_eq!(k("Delete", false, false, false), "<delete>");
+        assert_eq!(k("ArrowLeft", false, false, false), "<left>");
+        assert!(chord("Shift", false, false, true, false).is_none(), "a modifier alone is no key");
+    }
+
+    fn now(playing: bool) -> Now {
+        Now { playing, edit_cursor: 4.0, bar: 2.0, selected_items: vec![item::ItemId(10), item::ItemId(11)], view: View::default() }
+    }
+
+    #[test]
+    fn play_stop_depends_on_whether_it_plays() {
+        assert_eq!(reaper("40044", &now(false)), Some(vec![transport::TransportAction::Play.into()]));
+        assert_eq!(reaper("40044", &now(true)), Some(vec![transport::TransportAction::Stop.into()]));
+    }
+
+    #[test]
+    fn delete_removes_every_selected_item_and_undo_redo_are_history() {
+        assert_eq!(reaper("40697", &now(false)).map(|actions| actions.len()), Some(2));
+        assert_eq!(reaper("40029", &now(false)), Some(vec![HistoryAction::Undo.into()]));
+        assert_eq!(reaper("40030", &now(false)), Some(vec![HistoryAction::Redo.into()]));
+    }
+
+    #[test]
+    fn zoom_keys_zoom_and_unknown_ids_are_not_served() {
+        assert!(matches!(reaper("1012", &now(false)).as_deref(), Some([Action::Timeline(_)])));
+        assert_eq!(reaper("99999", &now(false)), None);
+    }
+}

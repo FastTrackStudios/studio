@@ -1,0 +1,16 @@
+[package]
+name = "loopback-carrier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A carrier between processes on one machine: a relay on 127.0.0.1 at a free port, every peer a client of it"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+carrier.workspace = true
+
+[dev-dependencies]
+carrier-conformance.workspace = true

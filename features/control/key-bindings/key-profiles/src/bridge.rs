@@ -1,271 +1,119 @@
-//! Studio's keybind files ([`crate::proto`]) as an architect-input
-//! [`KeymapConfig`].
+//! Studio's keybind files ([`crate::proto`]) as the `key-bindings`
+//! contract's [`Profile`]: each `KeybindDef` a [`Binding`] (its keys in vim
+//! notation, `<C-z>`, `g g`, read by [`Keys::parse`]; its context; the
+//! action it runs, as the file names it), each which-key tree flattened
+//! into the key sequences its leaves are at.
 //!
-//! Converts:
-//! - `KeybindDef` lists → `KeymapConfig` sequence bindings, a context
-//!   (`Main`, `Midi`, `Custom(..)`) becoming a `keymap_context` layer
-//! - `WhichKeyTreeDef` trees → flat key sequences
-//!   ([`architect_input::which_key::bindings`])
-//! - `WheelBindDef` lists → scroll bindings
-//!
-//! Key notation (`<C-s>`, `gg` → `Ctrl+s`, `g g`) is
-//! [`architect_input::notation`]. REAPER's own coupling (action routing
-//! marks, VK codes) stays in reaper-input.
+//! A binding runs what its file says: a named action (`transport.play`)
+//! or a REAPER action id (`40044`), which whoever runs the binding
+//! resolves (the app knows what a play/stop toggle means now). Mouse
+//! wheel bindings have no place in the contract and are not read.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
-use architect_input::{ContextLayerConfig, KeymapConfig, notation, which_key};
+use action_call::Call;
+use key_bindings::{Binding, Context, Keys, Profile};
 
-use crate::proto::{KeybindContext, KeybindDef, SectionConfig, WheelBindDef, WhichKeyTreeDef};
+use crate::proto::{KeybindContext, KeybindDef, WhichKeyEntryDef, WhichKeyTreeDef};
 
-// ---------------------------------------------------------------------------
-// Config → KeymapConfig
-// ---------------------------------------------------------------------------
-
-/// Convert a parsed [`SectionConfig`] (bindings + which-key trees + wheel
-/// bindings) into a [`KeymapConfig`].
+/// The contract's context for a file's.
 #[must_use]
-pub fn section_to_keymap_config(section: &SectionConfig) -> KeymapConfig {
-    keymap_config_from_defs(section.bindings(), section.which_key(), section.wheel())
-}
-
-/// Convert raw def slices into a [`KeymapConfig`].
-///
-/// All keybinds go into the "normal" mode keymap. Context-specific bindings
-/// (`KeybindContext::Main`, `Midi`, `Custom(..)`, …) are placed in
-/// `keymap_context` with `WhenExpr` conditions from [`context_to_when_expr`].
-#[must_use]
-pub fn keymap_config_from_defs(
-    bindings: &[KeybindDef],
-    trees: &[WhichKeyTreeDef],
-    wheel: &[WheelBindDef],
-) -> KeymapConfig {
-    let mut global_bindings: HashMap<String, String> = HashMap::new();
-    let mut context_bindings: HashMap<KeybindContext, HashMap<String, String>> = HashMap::new();
-
-    for binding in bindings {
-        let input_seq = notation::translate_sequence(&binding.keys);
-        let ctx = binding.context.clone().unwrap_or(KeybindContext::Global);
-        if ctx == KeybindContext::Global {
-            global_bindings.insert(input_seq, binding.action.clone());
-        } else {
-            context_bindings
-                .entry(ctx)
-                .or_default()
-                .insert(input_seq, binding.action.clone());
-        }
-    }
-
-    // Which-key trees flatten into global sequence bindings.
-    for (seq, action) in which_key::bindings(trees) {
-        global_bindings.insert(seq, action);
-    }
-
-    let mut keymap: HashMap<String, HashMap<String, String>> = HashMap::new();
-    keymap.insert("normal".to_string(), global_bindings);
-
-    let mut keymap_context: HashMap<String, Vec<ContextLayerConfig>> = HashMap::new();
-    for (ctx, bindings) in context_bindings {
-        let when = context_to_when_expr(&ctx);
-        keymap_context
-            .entry("normal".to_string())
-            .or_default()
-            .push(ContextLayerConfig { when, bindings });
-    }
-
-    let scroll = convert_wheel_bindings(wheel);
-
-    KeymapConfig {
-        modes: HashMap::new(),
-        keymap,
-        keymap_context,
-        mouse: HashMap::new(),
-        scroll,
-        ..KeymapConfig::default()
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Context → WhenExpr string
-// ---------------------------------------------------------------------------
-
-/// Convert a [`KeybindContext`] to a when-expression string for
-/// `keymap_context`. `Custom(name)` maps to `context:<name>`.
-#[must_use]
-pub fn context_to_when_expr(ctx: &KeybindContext) -> String {
+pub fn context(ctx: &KeybindContext) -> Context {
     match ctx {
-        KeybindContext::Global => "true".to_string(),
-        KeybindContext::Main => "context:main".to_string(),
-        KeybindContext::Midi => "context:midi".to_string(),
-        KeybindContext::MidiInline => "context:midi_inline".to_string(),
-        KeybindContext::MediaExplorer => "context:media_explorer".to_string(),
-        KeybindContext::Custom(name) => format!("context:{name}"),
+        KeybindContext::Global => Context::Global,
+        KeybindContext::Main => Context::Main,
+        KeybindContext::Midi => Context::Midi,
+        KeybindContext::MidiInline => Context::MidiInline,
+        KeybindContext::MediaExplorer => Context::MediaExplorer,
+        KeybindContext::Custom(name) => Context::Custom(name.clone()),
     }
 }
 
-// ---------------------------------------------------------------------------
-// Wheel bindings → scroll config
-// ---------------------------------------------------------------------------
-
-/// Convert wheel bindings into scroll config entries (mode "normal").
-fn convert_wheel_bindings(wheel: &[WheelBindDef]) -> HashMap<String, HashMap<String, String>> {
-    if wheel.is_empty() {
-        return HashMap::new();
+/// What a binding runs: the action as the file names it, with no arguments.
+fn run(action: &str) -> Call {
+    Call {
+        name: action.to_owned(),
+        args: BTreeMap::new(),
     }
-
-    let mut scroll_map: HashMap<String, String> = HashMap::new();
-    for w in wheel {
-        let axis = if w.horizontal.unwrap_or(false) {
-            "ScrollX"
-        } else {
-            "Scroll"
-        };
-        let mods = notation::translate_modifiers(&w.modifiers);
-        let pattern = if mods.is_empty() {
-            axis.to_string()
-        } else {
-            format!("{mods}+{axis}")
-        };
-        scroll_map.insert(pattern, w.action.clone());
-    }
-
-    let mut result = HashMap::new();
-    if !scroll_map.is_empty() {
-        result.insert("normal".to_string(), scroll_map);
-    }
-    result
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+/// A profile named `name` from these definitions and trees, in file
+/// order: a later binding of the same keys in the same context replaces
+/// the earlier (later files win). Keys that don't read are skipped.
+#[must_use]
+pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -> Profile {
+    let mut profile = Profile {
+        name: name.to_owned(),
+        bindings: Vec::new(),
+    };
+    let mut put = |binding: Binding| {
+        profile.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        profile.bindings.push(binding);
+    };
+    for def in bindings {
+        let Some(keys) = Keys::parse(&def.keys) else { continue };
+        put(Binding {
+            keys,
+            context: def.context.as_ref().map_or(Context::Global, context),
+            run: run(&def.action),
+            description: def.desc.clone(),
+        });
+    }
+    for (keys, action, label) in flatten(trees) {
+        put(Binding {
+            keys,
+            context: Context::Global,
+            run: run(&action),
+            description: Some(label),
+        });
+    }
+    profile
+}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::proto::WhichKeyEntryDef;
-
-    fn wheel(modifiers: &str, horizontal: Option<bool>, action: &str) -> WheelBindDef {
-        WheelBindDef {
-            modifiers: modifiers.into(),
-            action: action.into(),
-            horizontal,
-            desc: None,
-            context: None,
-            mnemonic: None,
-            why: None,
+/// Every leaf of `trees` at the key sequence it's bound at (the prefix,
+/// then each key down the branches), with its action and label.
+#[must_use]
+pub fn flatten(trees: &[WhichKeyTreeDef]) -> Vec<(Keys, String, String)> {
+    fn walk(at: &Keys, entries: &[WhichKeyEntryDef], out: &mut Vec<(Keys, String, String)>) {
+        for entry in entries {
+            let Some(key) = Keys::parse(&entry.key) else { continue };
+            let keys = Keys(at.0.iter().chain(&key.0).cloned().collect());
+            match (&entry.children, &entry.action) {
+                (Some(children), _) if !children.is_empty() => walk(&keys, children, out),
+                (_, Some(action)) => out.push((keys, action.clone(), entry.label.clone())),
+                _ => {}
+            }
         }
     }
-
-    #[test]
-    fn wheel_bindings_become_normal_mode_scroll_patterns() {
-        let config = keymap_config_from_defs(
-            &[],
-            &[],
-            &[
-                wheel("", None, "vscroll"),
-                wheel("<S->", Some(true), "hscroll_shift"),
-            ],
-        );
-        let scroll = config.scroll.get("normal").unwrap();
-        assert_eq!(scroll.get("Scroll"), Some(&"vscroll".to_string()));
-        assert_eq!(
-            scroll.get("Shift+ScrollX"),
-            Some(&"hscroll_shift".to_string())
-        );
+    let mut out = Vec::new();
+    for tree in trees {
+        if let Some(prefix) = Keys::parse(&tree.prefix) {
+            walk(&prefix, &tree.entries, &mut out);
+        }
     }
+    out
+}
 
-    #[test]
-    fn custom_context_when_expr() {
-        assert_eq!(
-            context_to_when_expr(&KeybindContext::Custom("editor".into())),
-            "context:editor"
-        );
+/// The labels of `trees`' prefixes and branches, for a which-key popup:
+/// `z` → "Zoom".
+#[must_use]
+pub fn labels(trees: &[WhichKeyTreeDef]) -> Vec<(Keys, String)> {
+    fn walk(at: &Keys, entries: &[WhichKeyEntryDef], out: &mut Vec<(Keys, String)>) {
+        for entry in entries {
+            let Some(key) = Keys::parse(&entry.key) else { continue };
+            let keys = Keys(at.0.iter().chain(&key.0).cloned().collect());
+            out.push((keys.clone(), entry.label.clone()));
+            if let Some(children) = &entry.children {
+                walk(&keys, children, out);
+            }
+        }
     }
-
-    #[test]
-    fn defs_bridge_basic() {
-        let bindings = vec![
-            KeybindDef {
-                keys: "a".into(),
-                action: "action_a".into(),
-                desc: None,
-                context: None,
-                passthrough: None,
-                mnemonic: None,
-                why: None,
-            },
-            KeybindDef {
-                keys: "<C-s>".into(),
-                action: "save".into(),
-                desc: None,
-                context: None,
-                passthrough: None,
-                mnemonic: None,
-                why: None,
-            },
-        ];
-        let config = keymap_config_from_defs(&bindings, &[], &[]);
-        let normal = config.keymap.get("normal").unwrap();
-        assert_eq!(normal.get("a"), Some(&"action_a".to_string()));
-        // `<C-…>` is the primary modifier: Cmd ("Meta") on a Mac, Control
-        // elsewhere (architect-input's notation).
-        let save = if cfg!(target_os = "macos") {
-            "Meta+s"
-        } else {
-            "Ctrl+s"
-        };
-        assert_eq!(normal.get(save), Some(&"save".to_string()));
+    let mut out = Vec::new();
+    for tree in trees {
+        if let Some(prefix) = Keys::parse(&tree.prefix) {
+            out.push((prefix.clone(), tree.label.clone()));
+            walk(&prefix, &tree.entries, &mut out);
+        }
     }
-
-    #[test]
-    fn which_key_tree_flattens() {
-        let trees = vec![WhichKeyTreeDef {
-            prefix: "v".into(),
-            label: "Visibility".into(),
-            case_insensitive: None,
-            entries: vec![
-                WhichKeyEntryDef {
-                    key: "d".into(),
-                    label: "Drums".into(),
-                    action: Some("vis:drums".into()),
-                    children: None,
-                },
-                WhichKeyEntryDef {
-                    key: "e".into(),
-                    label: "EQ".into(),
-                    action: None,
-                    children: Some(vec![WhichKeyEntryDef {
-                        key: "r".into(),
-                        label: "Rescue".into(),
-                        action: Some("fx:rescue".into()),
-                        children: None,
-                    }]),
-                },
-            ],
-        }];
-        let config = keymap_config_from_defs(&[], &trees, &[]);
-        let normal = config.keymap.get("normal").unwrap();
-        assert_eq!(normal.get("v d"), Some(&"vis:drums".to_string()));
-        assert_eq!(normal.get("v e r"), Some(&"fx:rescue".to_string()));
-        assert_eq!(normal.get("v"), None);
-    }
-
-    #[test]
-    fn context_binding_goes_to_layer() {
-        let bindings = vec![KeybindDef {
-            keys: "j".into(),
-            action: "nav_down".into(),
-            desc: None,
-            context: Some(KeybindContext::Custom("editor".into())),
-            passthrough: None,
-            mnemonic: None,
-            why: None,
-        }];
-        let config = keymap_config_from_defs(&bindings, &[], &[]);
-        assert!(!config.keymap.get("normal").unwrap().contains_key("j"));
-        let layers = config.keymap_context.get("normal").unwrap();
-        assert_eq!(layers[0].when, "context:editor");
-        assert_eq!(layers[0].bindings.get("j"), Some(&"nav_down".to_string()));
-    }
+    out
 }
