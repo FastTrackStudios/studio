@@ -1,8 +1,8 @@
 //! One view in a window, fast to build, with no engine.
 //!
 //! ```text
-//! view-bench <arrangement | mixer | progress | transport>
-//!            [--fixture <empty | one-track | song | stress>]   (song unless given)
+//! view-bench <arrangement | mixer | progress | transport | video | signal>
+//!            [--fixture <empty | one-track | song | stress | guitar | vocal | synth>]   (song unless given)
 //!            [--session <folder | file.session | file.rpp>]
 //!            [--headless [--frames <n>]]
 //! ```
