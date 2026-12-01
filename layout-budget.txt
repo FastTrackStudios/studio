@@ -161,6 +161,7 @@
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
+   0 midi-sync
   26 mix-snapshot
   25 mix-variants
   31 mixer
@@ -197,7 +198,7 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 120 processor
+ 121 processor
   30 processor-conformance
    1 progress-view
    2 progress-view-model
@@ -286,10 +287,10 @@
    0 tempo-detect
   77 tempo-map
   14 theme
- 132 time
+ 133 time
    2 time-conformance
   73 timebase
-   0 timecode
+   1 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
@@ -302,12 +303,12 @@
    8 transient
    7 transient-dsp
    3 transient-engine
-  22 transport
+  23 transport
    1 transport-bar
    2 transport-conformance
    3 transport-engine
    0 transport-fake
-   5 transport-link
+   6 transport-link
    0 transport-sync
    0 valverig-nam
    5 video
