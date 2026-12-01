@@ -66,7 +66,7 @@ Every picture is drawn by Studio's own views (the showcase: `just theme-gallery 
 **Sizes.** Each still is drawn at the size below and shown at 960 px wide (click for full size):
 
 - `tcp.png`: 343×697, at most 60 KiB
-- `arrangement.png`: 1280×800, at most 102 KiB
+- `arrangement.png`: 1280×800, at most 101 KiB
 - `arrangement-with-comping-lanes.png`: 937×58, at most 3 KiB
 - `mixer.png`: 1280×800, at most 35 KiB
 - `transport-and-progress.png`: 1280×360, at most 15 KiB
