@@ -1,23 +1,10 @@
             div [data-mixer=] @0,0 1280x779
                 h2 [] @12,6 29x16 "Mixer"
                 span [] @1227,7 41x15 "13 tracks"
-                    div [data-testid=mcp-1] @0,29 80x371
+                    div [data-testid=mcp-1] @0,29 80x750
                         div [data-testid=folder-Drums] @0,29 80x22
-                      div [data-strip=1 data-track-name=Drums] @0,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Drums"
+                      div [data-strip=1 data-track-name=Drums] @0,51 80x728
+                          object [data-drawn=1] @0,51 80x728
                         div [data-control=fader] @0,219 44x131
                         div [data-control=pan] @24,119 32x32
                         div [data-control=mute] @42,193 24x16
@@ -28,22 +15,9 @@
                         div [data-control=name] @0,376 80x18
                         div [data-control=folder] @0,376 14x18
                         div [data-control=clip] @46,215 12x5
-                    div [data-testid=mcp-2] @80,29 80x371
-                      div [data-strip=2 data-track-name=Kick] @80,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Kick"
+                    div [data-testid=mcp-2] @80,29 80x750
+                      div [data-strip=2 data-track-name=Kick] @80,51 80x728
+                          object [data-drawn=1] @80,51 80x728
                         div [data-control=fader] @80,219 44x131
                         div [data-control=pan] @104,119 32x32
                         div [data-control=mute] @122,193 24x16
@@ -53,22 +27,9 @@
                         div [data-control=routing] @84,96 71x15
                         div [data-control=name] @80,376 80x18
                         div [data-control=clip] @126,215 12x5
-                    div [data-testid=mcp-3] @160,29 80x371
-                      div [data-strip=3 data-track-name=Snare] @160,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Snare"
+                    div [data-testid=mcp-3] @160,29 80x750
+                      div [data-strip=3 data-track-name=Snare] @160,51 80x728
+                          object [data-drawn=1] @160,51 80x728
                         div [data-control=fader] @160,219 44x131
                         div [data-control=pan] @184,119 32x32
                         div [data-control=mute] @202,193 24x16
@@ -78,22 +39,9 @@
                         div [data-control=routing] @164,96 71x15
                         div [data-control=name] @160,376 80x18
                         div [data-control=clip] @206,215 12x5
-                    div [data-testid=mcp-4] @240,29 80x371
-                      div [data-strip=4 data-track-name=Overheads] @240,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Overheads"
+                    div [data-testid=mcp-4] @240,29 80x750
+                      div [data-strip=4 data-track-name=Overheads] @240,51 80x728
+                          object [data-drawn=1] @240,51 80x728
                         div [data-control=fader] @240,219 44x131
                         div [data-control=pan] @264,119 32x32
                         div [data-control=mute] @282,193 24x16
@@ -103,22 +51,9 @@
                         div [data-control=routing] @244,96 71x15
                         div [data-control=name] @240,376 80x18
                         div [data-control=clip] @286,215 12x5
-                    div [data-testid=mcp-5] @320,29 80x371
-                      div [data-strip=5 data-track-name=Bass] @320,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Bass"
+                    div [data-testid=mcp-5] @320,29 80x750
+                      div [data-strip=5 data-track-name=Bass] @320,51 80x728
+                          object [data-drawn=1] @320,51 80x728
                         div [data-control=fader] @320,219 44x131
                         div [data-control=pan] @344,119 32x32
                         div [data-control=mute] @362,193 24x16
@@ -128,23 +63,10 @@
                         div [data-control=routing] @324,96 71x15
                         div [data-control=name] @320,376 80x18
                         div [data-control=clip] @366,215 12x5
-                    div [data-testid=mcp-6] @400,29 80x371
+                    div [data-testid=mcp-6] @400,29 80x750
                         div [data-testid=folder-Guitars] @400,29 80x22
-                      div [data-strip=6 data-track-name=Guitars] @400,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Guitars"
+                      div [data-strip=6 data-track-name=Guitars] @400,51 80x728
+                          object [data-drawn=1] @400,51 80x728
                         div [data-control=fader] @400,219 44x131
                         div [data-control=pan] @424,119 32x32
                         div [data-control=mute] @442,193 24x16
@@ -155,22 +77,9 @@
                         div [data-control=name] @400,376 80x18
                         div [data-control=folder] @400,376 14x18
                         div [data-control=clip] @446,215 12x5
-                    div [data-testid=mcp-7] @480,29 80x371
-                      div [data-strip=7 data-track-name=Guitar L] @480,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Guitar L"
+                    div [data-testid=mcp-7] @480,29 80x750
+                      div [data-strip=7 data-track-name=Guitar L] @480,51 80x728
+                          object [data-drawn=1] @480,51 80x728
                         div [data-control=fader] @480,219 44x131
                         div [data-control=pan] @504,119 32x32
                         div [data-control=mute] @522,193 24x16
@@ -180,22 +89,9 @@
                         div [data-control=routing] @484,96 71x15
                         div [data-control=name] @480,376 80x18
                         div [data-control=clip] @526,215 12x5
-                    div [data-testid=mcp-8] @560,29 80x371
-                      div [data-strip=8 data-track-name=Guitar R] @560,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Guitar R"
+                    div [data-testid=mcp-8] @560,29 80x750
+                      div [data-strip=8 data-track-name=Guitar R] @560,51 80x728
+                          object [data-drawn=1] @560,51 80x728
                         div [data-control=fader] @560,219 44x131
                         div [data-control=pan] @584,119 32x32
                         div [data-control=mute] @602,193 24x16
@@ -205,22 +101,9 @@
                         div [data-control=routing] @564,96 71x15
                         div [data-control=name] @560,376 80x18
                         div [data-control=clip] @606,215 12x5
-                    div [data-testid=mcp-9] @640,29 80x371
-                      div [data-strip=9 data-track-name=Keys] @640,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Keys"
+                    div [data-testid=mcp-9] @640,29 80x750
+                      div [data-strip=9 data-track-name=Keys] @640,51 80x728
+                          object [data-drawn=1] @640,51 80x728
                         div [data-control=fader] @640,219 44x131
                         div [data-control=pan] @664,119 32x32
                         div [data-control=mute] @682,193 24x16
@@ -230,22 +113,9 @@
                         div [data-control=routing] @644,96 71x15
                         div [data-control=name] @640,376 80x18
                         div [data-control=clip] @686,215 12x5
-                    div [data-testid=mcp-10] @720,29 80x371
-                      div [data-strip=10 data-track-name=Vocal] @720,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Vocal"
+                    div [data-testid=mcp-10] @720,29 80x750
+                      div [data-strip=10 data-track-name=Vocal] @720,51 80x728
+                          object [data-drawn=1] @720,51 80x728
                         div [data-control=fader] @720,219 44x131
                         div [data-control=pan] @744,119 32x32
                         div [data-control=mute] @762,193 24x16
@@ -255,22 +125,9 @@
                         div [data-control=routing] @724,96 71x15
                         div [data-control=name] @720,376 80x18
                         div [data-control=clip] @766,215 12x5
-                    div [data-testid=mcp-11] @800,29 80x371
-                      div [data-strip=11 data-track-name=Harmony] @800,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Harmony"
+                    div [data-testid=mcp-11] @800,29 80x750
+                      div [data-strip=11 data-track-name=Harmony] @800,51 80x728
+                          object [data-drawn=1] @800,51 80x728
                         div [data-control=fader] @800,219 44x131
                         div [data-control=pan] @824,119 32x32
                         div [data-control=mute] @842,193 24x16
@@ -280,22 +137,9 @@
                         div [data-control=routing] @804,96 71x15
                         div [data-control=name] @800,376 80x18
                         div [data-control=clip] @846,215 12x5
-                    div [data-testid=mcp-12] @880,29 80x371
-                      div [data-strip=12 data-track-name=Click] @880,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Click"
+                    div [data-testid=mcp-12] @880,29 80x750
+                      div [data-strip=12 data-track-name=Click] @880,51 80x728
+                          object [data-drawn=1] @880,51 80x728
                         div [data-control=fader] @880,219 44x131
                         div [data-control=pan] @904,119 32x32
                         div [data-control=mute] @922,193 24x16
@@ -305,22 +149,9 @@
                         div [data-control=routing] @884,96 71x15
                         div [data-control=name] @880,376 80x18
                         div [data-control=clip] @926,215 12x5
-                    div [data-testid=mcp-1201] @960,29 80x371
-                      div [data-strip=1201 data-track-name=Lights] @960,51 80x349
-                            text [] @0,0 0x0 "I / O"
-                            text [] @0,0 0x0 "No input"
-                            text [] @0,0 0x0 "Main"
-                            text [] @0,0 0x0 "12"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "10"
-                            text [] @0,0 0x0 "20"
-                            text [] @0,0 0x0 "40"
-                            text [] @0,0 0x0 "pan"
-                            text [] @0,0 0x0 "0"
-                            text [] @0,0 0x0 "S"
-                            text [] @0,0 0x0 "M"
-                            text [] @0,0 0x0 "0.0"
-                            text [] @0,0 0x0 "Lights"
+                    div [data-testid=mcp-1201] @960,29 80x750
+                      div [data-strip=1201 data-track-name=Lights] @960,51 80x728
+                          object [data-drawn=1] @960,51 80x728
                         div [data-control=fader] @960,219 44x131
                         div [data-control=pan] @984,119 32x32
                         div [data-control=mute] @1002,193 24x16

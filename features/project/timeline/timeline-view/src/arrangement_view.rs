@@ -759,7 +759,11 @@ fn ArrangeCanvas(
                                 .flag("track.has_color", own.is_some()),
                             &format!("env{track}-{lane}"),
                             Some(&format!("{pixels_per_second}:{points:?}")),
-                            &mut |slot, at| if slot == "curve" { curve_svg(&points, at, pixels_per_second) } else { String::new() },
+                            &mut |canvas, slot| {
+                                if slot.name == "curve" {
+                                    crate::slots::curve(canvas, slot, &points, pixels_per_second);
+                                }
+                            },
                         );
                         // Where the lane's foot is (the page says): what a
                         // resize takes hold of.
@@ -965,13 +969,17 @@ fn ArrangeItem(
         (None, None) => Some(String::new()),
         (Some(_), _) => None,
     };
-    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |slot, at| {
-        match (slot, &preview) {
-            ("notes", Some(ItemPreview::Notes(notes))) => notes_svg(notes, item.length.as_seconds() as f32, at),
-            ("swatches", Some(ItemPreview::Lights(lights))) => lights_svg(lights, pixels_per_second, at),
-            ("peaks", Some(ItemPreview::Waveform(amps))) => waveform_svg(amps, at),
-            ("peaks", _) => wave.as_deref().map_or_else(String::new, |amps| waveform_svg(amps, at)),
-            _ => String::new(),
+    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |canvas, slot| {
+        match (slot.name, &preview) {
+            ("notes", Some(ItemPreview::Notes(notes))) => crate::slots::notes(canvas, slot, notes, item.length.as_seconds() as f32),
+            ("swatches", Some(ItemPreview::Lights(lights))) => crate::slots::lights(canvas, slot, lights, pixels_per_second),
+            ("peaks", Some(ItemPreview::Waveform(amps))) => crate::slots::waveform(canvas, slot, amps),
+            ("peaks", _) => {
+                if let Some(amps) = wave.as_deref() {
+                    crate::slots::waveform(canvas, slot, amps);
+                }
+            }
+            _ => {}
         }
     });
 
@@ -1026,135 +1034,6 @@ fn hash_of(amps: &[f32]) -> u64 {
     hasher.finish()
 }
 
-/// A number short, for SVG.
-fn n(v: f64) -> String {
-    let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-/// A waveform in `at`: one filled shape mirrored about the middle, a point
-/// at the middle of each slice, and the centre line (an empty bar still
-/// reads as audio, REAPER's way), in the slot's ink.
-fn waveform_svg(amps: &[f32], at: kurbo::Rect) -> String {
-    if amps.is_empty() || at.height() <= 3.0 {
-        return String::new();
-    }
-    let span = (amps.len().max(2) - 1) as f64;
-    let (x0, mid, half) = (at.x0, at.y0 + at.height() / 2.0, at.height() / 2.0);
-    let x = |i: usize| x0 + at.width() * i as f64 / span;
-    let mut d = String::with_capacity(amps.len() * 24 + 16);
-    for (i, a) in amps.iter().enumerate() {
-        let y = mid - f64::from(a.clamp(0.0, 1.0)) * 0.96 * half;
-        d.push_str(&format!("{}{} {} ", if i == 0 { "M" } else { "L" }, n(x(i)), n(y)));
-    }
-    for (i, a) in amps.iter().enumerate().rev() {
-        let y = mid + f64::from(a.clamp(0.0, 1.0)) * 0.96 * half;
-        d.push_str(&format!("L{} {} ", n(x(i)), n(y)));
-    }
-    d.push('Z');
-    format!(
-        "<path d=\"{d}\" fill=\"currentColor\"/><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"currentColor\" fill-opacity=\"0.5\"/>",
-        n(x0),
-        n(mid - 0.015 * half),
-        n(at.width()),
-        n(0.03 * half)
-    )
-}
-
-/// A MIDI item's notes in `at`: rows from the lowest note it has to the
-/// highest, a semitone either side, so a two-note bassline doesn't draw as
-/// two hairlines at the bottom of 128 rows.
-fn notes_svg(notes: &[NotePreview], length: f32, at: kurbo::Rect) -> String {
-    if notes.is_empty() || at.height() <= 3.0 {
-        return String::new();
-    }
-    let lo = notes.iter().map(|n| n.pitch).min().unwrap_or(60).saturating_sub(1);
-    let hi = notes.iter().map(|n| n.pitch).max().unwrap_or(72).saturating_add(1);
-    let rows = f64::from((hi - lo + 1).max(2));
-    let secs = f64::from(length.max(0.001));
-    let (sx, sy) = (at.width() / secs, at.height() / rows);
-    notes
-        .iter()
-        .map(|note| {
-            format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"currentColor\"/>",
-                n(at.x0 + f64::from(note.start) * sx),
-                n(at.y0 + (f64::from(hi - note.pitch) + 0.15) * sy),
-                n((f64::from(note.length).max(secs * 0.004)) * sx),
-                n(0.7 * sy)
-            )
-        })
-        .collect()
-}
-
-/// A lighting item's clips in `at`, each on its lane in its cue's own
-/// colour (the show's data) with its name, its fades shaded; a muted clip
-/// hollow.
-fn lights_svg(lights: &timeline_view_model::LightPreview, pixels_per_second: f32, at: kurbo::Rect) -> String {
-    let lanes = lights.lanes.len().max(1) as f64;
-    let lane_h = at.height() / lanes;
-    let pps = f64::from(pixels_per_second);
-    lights
-        .clips
-        .iter()
-        .map(|clip| {
-            let colour = ::theme::pages::escape(clip.colour.as_deref().unwrap_or("currentColor"));
-            let (x, w) = (at.x0 + f64::from(clip.start) * pps, (f64::from(clip.length) * pps).max(2.0));
-            let (y, h) = (at.y0 + lane_h * clip.lane as f64 + 1.0, (lane_h - 2.0).max(2.0));
-            let body = if clip.muted { "none".to_owned() } else { colour.clone() };
-            let opacity = 0.35 + 0.55 * f64::from(clip.intensity.clamp(0.0, 1.0));
-            let (fade_in, fade_out) = (f64::from(clip.fade_in) * pps, f64::from(clip.fade_out) * pps);
-            let mut out = format!(
-                "<g data-light-clip=\"{}\" data-light-lane=\"{}\" opacity=\"{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"2\" fill=\"{body}\" stroke=\"{colour}\"/>",
-                ::theme::pages::escape(&clip.name),
-                clip.lane + 1,
-                n(opacity),
-                n(x),
-                n(y),
-                n(w),
-                n(h)
-            );
-            if fade_in > 0.5 {
-                out.push_str(&format!("<path d=\"M{} {} L{} {} L{} {} Z\" fill=\"#000\" fill-opacity=\"0.45\"/>", n(x), n(y), n(x + fade_in), n(y), n(x), n(y + h)));
-            }
-            if fade_out > 0.5 {
-                out.push_str(&format!("<path d=\"M{} {} L{} {} L{} {} Z\" fill=\"#000\" fill-opacity=\"0.45\"/>", n(x + w - fade_out), n(y), n(x + w), n(y), n(x + w), n(y + h)));
-            }
-            out.push_str(&format!(
-                "<text x=\"{}\" y=\"{}\" font-size=\"9\" font-family=\"Inter, Fira Sans, DejaVu Sans, sans-serif\" fill=\"#000\">{}</text></g>",
-                n(x + 3.0),
-                n(y + h / 2.0 + 3.0),
-                ::theme::pages::escape(&clip.name)
-            ));
-            out
-        })
-        .collect()
-}
-
-/// An envelope across `at`: linear between points, the first value held
-/// back to the start and the last on to the end (REAPER's rule), a true
-/// 1.2 px line in the slot's ink.
-fn curve_svg(points: &[(f32, f32)], at: kurbo::Rect, pixels_per_second: f32) -> String {
-    if points.is_empty() {
-        return String::new();
-    }
-    let (pad, h) = (2.0, (at.height() - 4.0).max(1.0));
-    let y = |v: f32| at.y0 + pad + (1.0 - f64::from(v.clamp(0.0, 1.0))) * h;
-    let mut d = String::new();
-    for (i, (time, value)) in points.iter().enumerate() {
-        let x = at.x0 + f64::from(*time * pixels_per_second);
-        if i == 0 {
-            d.push_str(&format!("M{} {} L{} {} ", n(at.x0), n(y(*value)), n(x), n(y(*value))));
-        } else {
-            d.push_str(&format!("L{} {} ", n(x), n(y(*value))));
-        }
-    }
-    if let Some((_, value)) = points.last() {
-        d.push_str(&format!("L{} {}", n(at.x1), n(y(*value))));
-    }
-    format!("<path d=\"{d}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\"/>")
-}
-
 /// An envelope drawn over its track's lane (REAPER's overlay): only the
 /// curve, in the ink the pack's `lane.envelope` gives its own.
 #[component]
@@ -1163,8 +1042,8 @@ fn EnvelopeOver(envelope: EnvelopePreview, top: f32, height: f32, width: f32, pi
     let tint = envelope_colour(&envelope, &look);
     let lane = painted::draw(&look, "lane.envelope", (width, height), &Values::new().text("lane.name", &envelope.name).color("lane.tint", tint), "over");
     let ink = lane.slot("curve").map_or_else(|| tint.css(), |(_, ink)| ink.to_owned());
-    let curve = curve_svg(&envelope.points, kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height)), pixels_per_second);
-    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" style=\"display:block\">{curve}</svg>");
+    let curve = crate::slots::curve_path(&envelope.points, kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height)), pixels_per_second).to_svg();
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" style=\"display:block\"><path d=\"{curve}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\"/></svg>");
     rsx! {
         div {
             style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none; color:{ink};",
@@ -1182,11 +1061,9 @@ fn AutomationItemBlock(item: AutomationItemView, top: f32, height: f32, pixels_p
     let w = (item.length * pixels_per_second).max(8.0);
     let values = Values::new().text("item.name", &item.name).flag("automation.pooled", item.pooled).color("lane.tint", colour);
     let points = item.points.clone();
-    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |slot, at| {
-        if slot == "curve" {
-            curve_svg(&points, at, pixels_per_second)
-        } else {
-            String::new()
+    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |canvas, slot| {
+        if slot.name == "curve" {
+            crate::slots::curve(canvas, slot, &points, pixels_per_second);
         }
     });
     rsx! {

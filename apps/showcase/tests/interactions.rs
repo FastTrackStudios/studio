@@ -17,7 +17,7 @@ fn every_clip_leaves_what_its_snapshot_says() {
     for set in &SETS {
         for interaction in set.interactions().interactions {
             let filmed = film(&interaction, set.view, "studio", &filming).expect("the clip runs");
-            view_test::assert_snapshot(&set.snapshot(&interaction.name), &filmed.outcome);
+            headless_window::assert_snapshot(&set.snapshot(&interaction.name), &filmed.outcome);
             if let Err(why) = done(&filmed) {
                 not_yet.push(format!("{}: {why}", interaction.name));
             }
@@ -31,7 +31,8 @@ fn every_clip_leaves_what_its_snapshot_says() {
 #[test]
 fn a_clips_frame_shows_the_item_where_the_structure_says_it_is() {
     use showcase::interactions::Fast;
-    use showcase_kit::{diff, film, headless::Picture, runner::Window as _};
+    use headless_window::Picture;
+    use showcase_kit::{diff, film, runner::Window as _};
     let mut fast = Fast::open("song", "studio", (1280, 800)).expect("the arrangement opens");
     let tree = fast.screen().tree();
     let item = showcase::vocabulary().element("the item Bass Intro", &tree, (1280, 800)).expect("the item is on screen").clone();

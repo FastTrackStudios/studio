@@ -25,6 +25,8 @@ timeline.workspace = true
 level-scale.workspace = true
 # A slot's box (the pages' geometry).
 kurbo.workspace = true
+# A slot's ink and fills (the pages' paint).
+peniko.workspace = true
 # The window's look, every colour the views draw.
 theme.workspace = true
 dioxus.workspace = true
@@ -49,6 +51,8 @@ track.workspace = true
 comping.workspace = true
 # The gesture tests: the view mounted headless on a fixture (tests/gestures.rs).
 view-test.workspace = true
+# The headless window's snapshot asserts.
+headless-window.workspace = true
 view-fixtures.workspace = true
 view-shell.workspace = true
 transport.workspace = true

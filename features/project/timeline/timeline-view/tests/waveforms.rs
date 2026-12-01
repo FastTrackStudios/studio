@@ -89,7 +89,7 @@ fn the_drawn_waveform_follows_the_signals_loudness() {
     }
     assert!(measured.len() > 20);
     assert!(measured.first() < measured.last(), "it grows");
-    view_test::assert_pixels("waveform-growing", (width, height, pixels), 0.01);
+    headless_window::assert_pixels("waveform-growing", (width, height, pixels), 0.01);
 }
 
 #[test]

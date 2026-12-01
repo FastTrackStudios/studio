@@ -7,17 +7,13 @@
 //! instances in one window never share one), its text as `<text>` set in
 //! the theme's family.
 //!
-//! **Slots** (nodes named `%name`): the view's own content goes in at the
-//! slot's place in paint order, drawn in `currentColor`, which is written
-//! as the slot's `arg:ink` (Frame's slot arguments). So a pack styles what
-//! only the engine can supply (peaks, notes, swatches) by its slot's
-//! arguments, and the view never decides a colour. A slot with no ink is
-//! drawn in the ink the view passes as the default.
+//! **Slots** (nodes named `%name`): the view paints its own content there
+//! through this same canvas, in paint order (`super::SlotAt`).
 
 use std::fmt::Write as _;
 
 use frame::theme::runtime::{Canvas, TextAlign, TextRun};
-use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke};
+use kurbo::{Affine, BezPath, RoundedRect, Shape as _, Stroke};
 use peniko::{Brush, Color, Fill};
 
 /// An SVG being written.
@@ -33,42 +29,27 @@ pub(super) struct Svg<'a> {
     next_id: u32,
     /// How many groups each push opened (a pop closes them).
     open: Vec<u8>,
-    /// Each slot's name and ink.
-    inks: Vec<(String, String)>,
 }
 
 impl<'a> Svg<'a> {
     pub(super) fn new(key: &'a str, size: (f64, f64)) -> Self {
-        Self { key, size, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new(), inks: Vec::new() }
+        Self { key, size, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new() }
     }
 
-    /// The view's content for slot `name`: written now, in paint order, in
-    /// `ink` (its `currentColor`; `None`: the default ink, written when the
-    /// picture is finished).
-    pub(super) fn slot(&mut self, name: &str, ink: Option<String>, content: &str) {
-        let ink = ink.unwrap_or_else(|| DEFAULT.to_owned());
-        let _ = write!(self.out, "<g>{}</g>", content.replace("currentColor", &ink));
-        self.inks.push((name.to_owned(), ink));
-    }
-
-    /// The finished `<svg>`, `width × height`, and each slot's ink by its
-    /// name; a slot whose node had no fill is drawn in `ink`.
-    pub(super) fn finish(mut self, width: f64, height: f64, ink: &str) -> (String, Vec<(String, String)>) {
-        while self.open.pop().is_some_and(|groups| {
+    /// The finished `<svg>`, `width × height`.
+    pub(super) fn finish(mut self, width: f64, height: f64) -> String {
+        while let Some(groups) = self.open.pop() {
             for _ in 0..groups {
                 self.out.push_str("</g>");
             }
-            true
-        }) {}
-        let body = self.out.replace(DEFAULT, ink);
-        let inks = self.inks.into_iter().map(|(name, found)| (name, if found == DEFAULT { ink.to_owned() } else { found })).collect();
+        }
         let defs = if self.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", self.defs) };
-        let svg = format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block\">{defs}{body}</svg>",
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block\">{defs}{}</svg>",
+            self.out,
             w = num(width),
             h = num(height)
-        );
-        (svg, inks)
+        )
     }
 
     fn id(&mut self, kind: &str) -> String {
@@ -289,16 +270,6 @@ fn path(shape: &BezPath) -> String {
     d
 }
 
-/// The default ink until the picture is finished (a character no paint
-/// or text holds).
-const DEFAULT: &str = "\u{1}ink\u{1}";
-
-/// A colour as SVG paint, from Frame's.
-pub(super) fn ink_of(c: frame::theme::runtime::Rgba) -> String {
-    let [r, g, b, a] = c.to_rgba8();
-    if a == 255 { format!("rgb({r},{g},{b})") } else { format!("rgba({r},{g},{b},{})", num(f64::from(a) / 255.0)) }
-}
-
 /// `transform` as an attribute, nothing for the identity.
 fn at(transform: Affine) -> String {
     if transform == Affine::IDENTITY { String::new() } else { format!(" transform=\"{}\"", matrix(transform)) }
@@ -339,6 +310,7 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kurbo::Rect;
 
     #[test]
     fn numbers_are_short_and_never_minus_zero() {
@@ -349,29 +321,11 @@ mod tests {
     }
 
     #[test]
-    fn a_slots_ink_paints_its_content() {
-        let mut svg = Svg::new("k", (10.0, 4.0));
-        svg.slot("peaks", Some("rgb(255,0,0)".into()), "<path d=\"M0 0\" fill=\"currentColor\"/>");
-        let (out, inks) = svg.finish(10.0, 4.0, "black");
-        assert_eq!(inks, [("peaks".to_owned(), "rgb(255,0,0)".to_owned())]);
-        assert!(out.contains("fill=\"rgb(255,0,0)\""), "{out}");
-    }
-
-    #[test]
-    fn a_slot_with_no_ink_takes_the_default() {
-        let mut svg = Svg::new("k", (10.0, 4.0));
-        svg.slot("peaks", None, "<rect fill=\"currentColor\"/>");
-        let (out, inks) = svg.finish(10.0, 4.0, "gold");
-        assert!(out.contains("fill=\"gold\""), "{out}");
-        assert_eq!(inks, [("peaks".to_owned(), "gold".to_owned())]);
-    }
-
-    #[test]
     fn clip_ids_start_with_the_instance_key() {
         let mut svg = Svg::new("item-7", (100.0, 100.0));
         svg.push_clip(Affine::IDENTITY, &Rect::new(0.0, 0.0, 1.0, 1.0).to_path(0.1));
         svg.pop();
-        let (out, _) = svg.finish(1.0, 1.0, "black");
+        let out = svg.finish(1.0, 1.0);
         assert!(out.contains("id=\"item-7-c1\"") && out.contains("url(#item-7-c1)"), "{out}");
     }
 
@@ -381,7 +335,7 @@ mod tests {
         svg.push_clip(Affine::IDENTITY, &Rect::new(0.0, 0.0, 10.0, 4.0).to_path(0.1));
         svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1));
         svg.pop();
-        let (out, _) = svg.finish(10.0, 4.0, "black");
+        let out = svg.finish(10.0, 4.0);
         assert!(!out.contains("clip"), "{out}");
         assert!(out.contains("d=\"M0,0L3,0L3,3L0,3Z\""), "short numbers: {out}");
     }
@@ -391,7 +345,7 @@ mod tests {
         let mut svg = Svg::new("k", (100.0, 100.0));
         svg.fill_rounded(Affine::IDENTITY, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &RoundedRect::new(2.0, 3.0, 12.0, 8.0, 3.0));
         svg.stroke_rounded(Affine::IDENTITY, &Stroke::new(1.0), &Brush::Solid(Color::from_rgb8(4, 5, 6)), &RoundedRect::new(0.0, 0.0, 5.0, 5.0, 0.0));
-        let (out, _) = svg.finish(100.0, 100.0, "black");
+        let out = svg.finish(100.0, 100.0);
         assert!(out.contains("<rect x=\"2\" y=\"3\" width=\"10\" height=\"5\" rx=\"2.5\" fill=\"rgb(1,2,3)\"/>"), "the radius as kurbo keeps it, at most half the short side: {out}");
         assert!(out.contains("<rect x=\"0\" y=\"0\" width=\"5\" height=\"5\" fill=\"none\" stroke=\"rgb(4,5,6)\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"), "a square one has no rx: {out}");
     }

@@ -6,8 +6,8 @@
 //! - **the project after**: [`Mounted::project`], [`Mounted::timeline`],
 //!   the edits applied by the contracts' own rules (`view_fixtures::Desk`);
 //! - **what it drew**: [`Mounted::tree`], the element tree with positions
-//!   and texts, checked with [`assert_snapshot`]; and [`Mounted::pixels`],
-//!   drawn on the CPU, checked with [`assert_pixels`] with a tolerance;
+//!   and texts, checked with `assert_snapshot`; and [`Mounted::pixels`],
+//!   drawn on the CPU, checked with `assert_pixels` with a tolerance;
 //! - **what re-rendered**: [`Mounted::renders`] and [`Mounted::rendered`].
 //!
 //! ```ignore
@@ -20,12 +20,11 @@
 //! The view runs in Blitz's own document (`dioxus-native-dom`), laid out as
 //! the window lays it out, and the events go through Blitz's event driver:
 //! hit-testing, bubbling and the view's own handlers, as in the window.
-//! Snapshots live in the testing crate's `tests/snapshots/`; run with
-//! `UPDATE_SNAPSHOTS=1` to write them anew.
-
-mod snapshot;
-
-pub use snapshot::{assert_pixels, assert_snapshot};
+//! Snapshots live in the testing crate's `tests/snapshots/`, checked with
+//! `headless_window::{assert_snapshot, assert_pixels}`; run with
+//! `UPDATE_SNAPSHOTS=1` to write them anew. The window itself is
+//! `headless-window`'s, as every view's tests have it; this kit adds the
+//! bench (one view on a fixture, its desk and its clock).
 
 /// A look unlike the default in every area the views draw: light grounds,
 /// dark ink, other accents. For a test that a switch of look is drawn.
@@ -56,14 +55,8 @@ pub use blitz_traits::events::Modifiers;
 
 use std::{cell::Cell, cell::RefCell, rc::Rc, sync::Arc};
 
-use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node};
-use blitz_traits::events::{
-    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, MouseEventButton,
-    MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
-};
-use blitz_traits::shell::{ColorScheme, Viewport};
 use dioxus::prelude::*;
-use dioxus_native_dom::DioxusDocument;
+use headless_window::Headless;
 use project::ProjectState;
 use timeline::Timeline;
 use timeline_view_model::Edit;
@@ -80,26 +73,17 @@ fn now_ms() -> f64 {
     NOW_MS.with(Cell::get)
 }
 
-/// The one font every view test draws with, whatever the machine has:
-/// FreeSans (GPL with the font exception), the engraver's copy. Every
-/// family a view names falls back to it, so text has the same size and
-/// shape on every machine, and no system font library is loaded.
-const FONT: &[u8] = include_bytes!("../../../../music/engraving/engraver/fonts/FreeSans.ttf");
-
 /// The window size a view is mounted at unless told.
 pub const SIZE: (u32, u32) = (1280, 800);
 
 /// A point in the window, in pixels.
-pub type At = (f32, f32);
+pub type At = headless_window::At;
 
 /// One view, mounted headless on a desk.
 pub struct Mounted {
-    document: DioxusDocument,
+    window: Headless,
     pub bench: Bench,
     pub desk: Rc<RefCell<Desk>>,
-    size: (u32, u32),
-    /// The modifiers held for the next events.
-    held: Modifiers,
 }
 
 impl Mounted {
@@ -153,40 +137,15 @@ impl Mounted {
         };
         let slot = host.bench.clone();
         let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size);
-        let mut document = DioxusDocument::new(
-            vdom,
-            DocumentConfig {
-                viewport: Some(Viewport::new(size.0, size.1, 1.0, ColorScheme::Dark)),
-                font_ctx: Some(blitz_dom::build_single_font_ctx(FONT)),
-                // Inner HTML parsed as the window parses it: the pages a
-                // view hosts are SVG markup.
-                html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
-                ..Default::default()
-            },
-        );
-        document.initial_build();
+        let window = Headless::new(vdom, size, now_ms());
         let bench = slot.borrow().clone().expect("the shell made its bench");
-        let mut mounted = Mounted {
-            document,
-            bench,
-            desk,
-            size,
-            held: Modifiers::empty(),
-        };
-        mounted.settle();
-        mounted
+        Mounted { window, bench, desk }
     }
 
     /// Run what's due (mounted handlers, spawned tasks, re-renders) and
     /// lay out again, until nothing changes.
     pub fn settle(&mut self) {
-        for _ in 0..8 {
-            let worked = self.document.poll(None);
-            self.document.inner_mut().resolve(now_ms());
-            if !worked {
-                break;
-            }
-        }
+        self.window.settle(now_ms());
     }
 
     /// One frame, `ms` on: the view takes in what changed, as the window's
@@ -194,7 +153,7 @@ impl Mounted {
     pub fn tick(&mut self, ms: f64) {
         NOW_MS.with(|now| now.set(now.get() + ms));
         let bench = self.bench.clone();
-        self.document.vdom.in_runtime(|| bench.tick());
+        self.window.in_runtime(|| bench.tick());
         self.settle();
     }
 
@@ -203,52 +162,25 @@ impl Mounted {
     /// Hold `held` (Ctrl, Alt, Shift, Meta) for the events after, until
     /// [`Mounted::hold`] again.
     pub fn hold(&mut self, held: Modifiers) -> &mut Mounted {
-        self.held = held;
+        self.window.hold(held);
         self
-    }
-
-    fn pointer(&self, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
-        BlitzPointerEvent {
-            id: BlitzPointerId::Mouse,
-            is_primary: true,
-            coords: PointerCoords {
-                page_x: at.0,
-                page_y: at.1,
-                screen_x: at.0,
-                screen_y: at.1,
-                client_x: at.0,
-                client_y: at.1,
-            },
-            button: MouseEventButton::Main,
-            buttons,
-            mods: self.held,
-            details: PointerDetails::default(),
-            element: Default::default(),
-            active_pointers: Arc::default(),
-        }
-    }
-
-    fn send(&mut self, event: UiEvent) {
-        self.document.handle_ui_event(event);
-        self.settle();
     }
 
     /// The pointer pressed at `at`.
     pub fn down(&mut self, at: At) -> &mut Mounted {
-        self.send(UiEvent::PointerDown(self.pointer(at, MouseEventButtons::Primary)));
+        self.window.down(at, now_ms());
         self
     }
 
     /// The pointer moved to `at`, pressed or not.
     pub fn move_to(&mut self, at: At, pressed: bool) -> &mut Mounted {
-        let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
-        self.send(UiEvent::PointerMove(self.pointer(at, buttons)));
+        self.window.move_to(at, pressed, now_ms());
         self
     }
 
     /// The pointer let go at `at`.
     pub fn up(&mut self, at: At) -> &mut Mounted {
-        self.send(UiEvent::PointerUp(self.pointer(at, MouseEventButtons::None)));
+        self.window.up(at, now_ms());
         self
     }
 
@@ -269,42 +201,21 @@ impl Mounted {
 
     /// The wheel turned at `at`: `lines` down (negative: up).
     pub fn wheel(&mut self, at: At, lines: f64) -> &mut Mounted {
-        self.move_to(at, false);
-        let event = BlitzWheelEvent {
-            delta: BlitzWheelDelta::Lines(0.0, lines),
-            coords: self.pointer(at, MouseEventButtons::None).coords,
-            buttons: MouseEventButtons::None,
-            mods: self.held,
-            element: Default::default(),
-        };
-        self.send(UiEvent::Wheel(event));
+        self.window.wheel(at, lines, now_ms());
         self
     }
 
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
     /// to whatever has the focus: click the view first to give it the focus.
     pub fn key(&mut self, name: &str) -> &mut Mounted {
-        let key = if name.chars().count() == 1 { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
-        for state in [KeyState::Pressed, KeyState::Released] {
-            let event = BlitzKeyEvent {
-                key: key.clone(),
-                code: Code::Unidentified,
-                modifiers: self.held,
-                location: Location::Standard,
-                is_auto_repeating: false,
-                is_composing: false,
-                state,
-                text: (name.chars().count() == 1).then(|| name.into()),
-            };
-            self.send(if state == KeyState::Pressed { UiEvent::KeyDown(event) } else { UiEvent::KeyUp(event) });
-        }
+        self.window.key(name, now_ms());
         self
     }
 
     /// Send `edit` as the view would (an undo, say), then draw what changed.
     pub fn run(&mut self, edit: Edit) -> Result<(), timeline_view_model::Refusal> {
         let bench = self.bench.clone();
-        let done = self.document.vdom.in_runtime(|| bench.run(edit));
+        let done = self.window.in_runtime(|| bench.run(edit));
         self.settle();
         done
     }
@@ -338,7 +249,7 @@ impl Mounted {
     /// may be read and set), then what's due run.
     pub fn with_bench<R>(&mut self, f: impl FnOnce(&Bench) -> R) -> R {
         let bench = self.bench.clone();
-        let out = self.document.vdom.in_runtime(|| f(&bench));
+        let out = self.window.in_runtime(|| f(&bench));
         self.settle();
         out
     }
@@ -369,14 +280,7 @@ impl Mounted {
     /// The box of the first element whose attribute `name` is `value`:
     /// left, top, width and height in window pixels.
     pub fn find(&self, name: &str, value: &str) -> Option<(f32, f32, f32, f32)> {
-        let doc = self.document.inner();
-        let mut found = None;
-        walk(&doc, doc.root_node(), 0, &mut |node, _| {
-            if found.is_none() && attribute(node, name) == Some(value) {
-                found = Some(rect(node));
-            }
-        });
-        found
+        self.window.tree().elements.iter().find(|element| element.attr(name) == Some(value)).map(|element| element.rect)
     }
 
     /// The middle of the first element whose attribute `name` is `value`.
@@ -406,56 +310,15 @@ impl Mounted {
     /// The window as a structural snapshot: one line per element that
     /// carries a `data-` attribute or text of its own, indented by depth,
     /// with its box rounded to whole pixels. Stable across runs; check it
-    /// with [`assert_snapshot`].
+    /// with `headless_window::assert_snapshot`.
     pub fn tree(&self) -> String {
-        let doc = self.document.inner();
-        let mut out = String::new();
-        walk(&doc, doc.root_node(), 0, &mut |node, depth| {
-            let Some(element) = node.element_data() else { return };
-            // A stylesheet's text isn't something drawn.
-            if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
-                return;
-            }
-            let data: Vec<String> = element
-                .attrs()
-                .iter()
-                .filter(|attr| attr.name.local.starts_with("data-") && &*attr.name.local != "data-dioxus-id")
-                .map(|attr| format!("{}={}", attr.name.local, attr.value))
-                .collect();
-            let text: String = node
-                .children
-                .iter()
-                .filter_map(|child| doc.get_node(*child))
-                .filter_map(|child| child.text_data().map(|text| text.content.trim().to_owned()))
-                .filter(|text| !text.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if data.is_empty() && text.is_empty() {
-                return;
-            }
-            let (x, y, w, h) = rect(node);
-            let indent = "  ".repeat(depth.min(40));
-            let text = if text.is_empty() { String::new() } else { format!(" {text:?}") };
-            out.push_str(&format!("{indent}{} [{}] @{:.0},{:.0} {:.0}x{:.0}{text}\n", element.name.local, data.join(" "), x, y, w, h));
-        });
-        out
+        self.window.tree().snapshot()
     }
 
     /// The window drawn on the CPU: RGBA, `width × height`.
     pub fn pixels(&mut self) -> (u32, u32, Vec<u8>) {
-        use anyrender::ImageRenderer as _;
-        let (w, h) = self.size;
-        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
-        let mut buffer = Vec::new();
-        let document = &mut self.document;
-        renderer.render_to_vec(
-            |painter| {
-                let mut inner = document.inner_mut();
-                blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
-            },
-            &mut buffer,
-        );
-        (w, h, buffer)
+        let picture = self.window.pixels();
+        (picture.width, picture.height, picture.rgba)
     }
 }
 
@@ -467,26 +330,5 @@ fn Root() -> Element {
     rsx! {
         style { "html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; }}" }
         div { style: "position:relative; width:{w}px; height:{h}px; overflow:hidden;", Shell {} }
-    }
-}
-
-fn attribute<'a>(node: &'a Node, name: &str) -> Option<&'a str> {
-    node.element_data()?.attrs().iter().find(|attr| &*attr.name.local == name).map(|attr| &*attr.value)
-}
-
-fn rect(node: &Node) -> (f32, f32, f32, f32) {
-    let at = node.absolute_position(0.0, 0.0);
-    let size = node.final_layout().size;
-    (at.x, at.y, size.width, size.height)
-}
-
-/// Every node under `node`, depth first, with its depth among elements.
-fn walk(doc: &BaseDocument, node: &Node, depth: usize, visit: &mut dyn FnMut(&Node, usize)) {
-    visit(node, depth);
-    let below = depth + usize::from(node.is_element());
-    for child in &node.children {
-        if let Some(child) = doc.get_node(*child) {
-            walk(doc, child, below, visit);
-        }
     }
 }

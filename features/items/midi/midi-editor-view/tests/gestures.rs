@@ -47,13 +47,13 @@ fn the_fixture_draws_its_notes_named_in_its_key() {
 #[test]
 fn the_fixture_draws_as_its_snapshot() {
     let view = opened();
-    view_test::assert_snapshot("midi-editor", &view.tree());
+    headless_window::assert_snapshot("midi-editor", &view.tree());
 }
 
 #[test]
 fn the_fixture_looks_as_its_picture() {
     let mut view = Mounted::sized(View::MidiEditor, view_fixtures::midi::midi(), (960, 540));
-    view_test::assert_pixels("midi-editor", view.pixels(), 0.01);
+    headless_window::assert_pixels("midi-editor", view.pixels(), 0.01);
 }
 
 #[test]

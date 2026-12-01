@@ -23,6 +23,7 @@
 
 pub mod arrangement_view;
 mod painted;
+mod slots;
 pub mod tcp;
 pub mod toolbars;
 

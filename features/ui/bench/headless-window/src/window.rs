@@ -3,9 +3,9 @@
 //! event driver (hit-testing, bubbling, the view's handlers), and read back
 //! as a structural tree and as pixels.
 //!
-//! Lifted from `view-test` (which mounts one view on a fixture) so that any
-//! root can be mounted: the whole Studio window, one view, a gallery shot.
-//! The clock is the caller's: nothing here reads wall time.
+//! Any root can be mounted: the whole Studio window, one view, a gallery
+//! shot, one component. The clock is the caller's: nothing here reads wall
+//! time.
 
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use dioxus::prelude::VirtualDom;
 use dioxus_native_dom::DioxusDocument;
 
-use crate::point::{Element, Tree};
+use crate::tree::{Element, Tree};
 
 /// The one font every headless window draws with, whatever the machine
 /// has: FreeSans (GPL with the font exception), the engraver's copy, so
@@ -53,6 +53,8 @@ pub struct Headless {
     pressed: Option<(At, f64)>,
     /// How far this press was moved off the spot asked for (see `down`).
     nudged: (f32, f32),
+    /// The runner's clock when the window last settled.
+    now_ms: f64,
 }
 
 /// How far, in pixels, Blitz lets two presses be apart and still count as
@@ -81,6 +83,7 @@ impl Headless {
             pointer: None,
             pressed: None,
             nudged: (0.0, 0.0),
+            now_ms,
         };
         headless.settle(now_ms);
         headless
@@ -93,6 +96,7 @@ impl Headless {
     /// Run what's due (handlers, spawned tasks, re-renders) and lay out
     /// again, until nothing changes.
     pub fn settle(&mut self, now_ms: f64) {
+        self.now_ms = now_ms;
         for _ in 0..8 {
             let worked = self.document.poll(None);
             self.document.inner_mut().resolve(now_ms);
@@ -255,8 +259,34 @@ impl Headless {
         Tree { elements }
     }
 
-    /// The window drawn on the CPU.
+    /// The box of the first element matching `selector` (attribute
+    /// selectors, `[data-a=b] [data-c]`) that can be seen: left, top, width,
+    /// height in window pixels.
+    pub fn find(&self, selector: &str) -> Option<(f32, f32, f32, f32)> {
+        crate::tree::find_in(&self.tree(), selector, self.size).map(|element| element.rect)
+    }
+
+    /// The middle of what [`Headless::find`] finds.
+    pub fn middle(&self, selector: &str) -> Option<At> {
+        self.find(selector).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
+    }
+
+    /// The window drawn on the CPU, settled: painting tells a widget the
+    /// size layout gave it (a page laid out to fit), and what that sets
+    /// runs, and is drawn, before the picture is taken.
     pub fn pixels(&mut self) -> Picture {
+        let mut picture = self.paint();
+        for _ in 0..4 {
+            if !self.document.poll(None) {
+                break;
+            }
+            self.settle(self.now_ms);
+            picture = self.paint();
+        }
+        picture
+    }
+
+    fn paint(&mut self) -> Picture {
         use anyrender::ImageRenderer as _;
         let (w, h) = self.size;
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);

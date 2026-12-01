@@ -1,0 +1,159 @@
+//! A page of the look's pack painted by Frame straight into the window's
+//! scene: a Blitz custom widget, so it's drawn on the GPU with everything
+//! else, at the size layout gives its element.
+//!
+//! [`Page`] mounts one on an `<object>` element (dioxus-native's custom
+//! widgets). Each render hands the widget what it draws through a shared
+//! [`PageState`] (the pages, the page's name, its fields, what fills its
+//! slots) and moves the element's `data-drawn` attribute, which tells Blitz
+//! to paint it again. The widget paints the page at the element's laid-out
+//! size, so a view that doesn't know its own size (a docked mixer) still
+//! gets its page laid out to fit: [`Page`]'s `onsize` says what that size
+//! came to, for what is placed over the page (its hit areas).
+//!
+//! A drawing is kept while nothing it depends on changes: a render that
+//! hands the same fields at the same size paints nothing.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use dioxus_native_dom::CustomWidgetAttr;
+use kurbo::Affine;
+use theme::pages::{Canvas, Pages, SlotAt, Values};
+
+/// What fills a page's slots, with a name for what it paints (a waveform's
+/// hash): two painters with one name paint the same thing.
+#[derive(Clone)]
+pub struct Slots {
+    pub name: String,
+    pub paint: Rc<dyn Fn(&mut dyn Canvas, &SlotAt<'_>)>,
+}
+
+impl PartialEq for Slots {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Slots {
+    /// Slots left empty.
+    #[must_use]
+    pub fn none() -> Slots {
+        Slots { name: String::new(), paint: Rc::new(|_, _| {}) }
+    }
+}
+
+/// What a page widget draws, set by its component each render.
+#[derive(Clone, PartialEq)]
+pub struct PageState {
+    pub pages: Pages,
+    pub role: String,
+    pub values: Values,
+    /// A slot's ink when it names none.
+    pub ink: peniko::Color,
+    pub slots: Slots,
+}
+
+/// The widget: Frame paints the page into the scene Blitz asks for.
+struct PageWidget {
+    state: Rc<RefCell<Option<PageState>>>,
+    /// The size it last painted at, logical px.
+    size: Rc<Cell<(f64, f64)>>,
+    /// Told when that size changes.
+    resized: Rc<RefCell<Option<Rc<dyn Fn((f64, f64))>>>>,
+    /// The last drawing: what it was drawn from, at what size.
+    kept: Option<(PageState, (u32, u32), anyrender::Scene)>,
+}
+
+impl blitz_dom::Widget for PageWidget {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+        let Some(state) = self.state.borrow().clone() else { return anyrender::Scene::new() };
+        if let Some((drawn, size, scene)) = &self.kept
+            && *drawn == state
+            && *size == (width, height)
+        {
+            return scene.clone();
+        }
+        let logical = (f64::from(width) / scale, f64::from(height) / scale);
+        let mut scene = anyrender::Scene::new();
+        let paint = state.slots.paint.clone();
+        state.pages.paint(
+            &state.role,
+            logical,
+            &state.values,
+            &mut frame::theme::runtime::AnyRender(&mut scene),
+            Affine::scale(scale),
+            state.ink,
+            &mut |canvas, slot| paint(canvas, slot),
+        );
+        if self.size.replace(logical) != logical
+            && let Some(told) = self.resized.borrow().clone()
+        {
+            told(logical);
+        }
+        self.kept = Some((state, (width, height), scene.clone()));
+        scene
+    }
+}
+
+/// A page of the pack, painted by Frame into the window's scene, filling
+/// the box `style` gives it.
+///
+/// Its children are placed over the page (its hit areas, as boxes with the
+/// names scripts find them by). `onsize` is told the size layout gave it,
+/// when that differs from what it was told last.
+#[component]
+pub fn Page(
+    pages: Pages,
+    role: String,
+    values: Values,
+    #[props(default = peniko::Color::WHITE)] ink: peniko::Color,
+    #[props(default = Slots::none())] slots: Slots,
+    #[props(default)] style: String,
+    #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
+    #[props(default)] children: Element,
+) -> Element {
+    let shared = use_hook(|| Rc::new(RefCell::new(None::<PageState>)));
+    let size = use_hook(|| Rc::new(Cell::new((0.0, 0.0))));
+    let resized = use_hook(|| Rc::new(RefCell::new(None::<Rc<dyn Fn((f64, f64))>>)));
+    // How many times what it draws has changed: the attribute that tells
+    // Blitz to paint it again.
+    let drawn = use_hook(|| Rc::new(Cell::new(0u64)));
+    let state = PageState { pages, role, values, ink, slots };
+    if shared.borrow().as_ref() != Some(&state) {
+        *shared.borrow_mut() = Some(state);
+        drawn.set(drawn.get() + 1);
+    }
+    // The size, told from paint (outside a render): back through the
+    // runtime, so the handler runs as an event would.
+    let mut told = use_signal(|| (0.0f64, 0.0f64));
+    {
+        let schedule = dioxus::dioxus_vdom::schedule_update_any();
+        let scope = dioxus::dioxus_vdom::current_scope_id();
+        let size = size.clone();
+        *resized.borrow_mut() = Some(Rc::new(move |_| schedule(scope)));
+        let now = size.get();
+        if now != *told.peek() {
+            told.set(now);
+            if let Some(onsize) = onsize {
+                onsize.call(now);
+            }
+        }
+    }
+    let widget = use_hook({
+        let (shared, size, resized) = (shared.clone(), size.clone(), resized.clone());
+        move || CustomWidgetAttr::new(PageWidget { state: shared, size, resized, kept: None })
+    });
+    rsx! {
+        div {
+            style: "position:relative; {style}",
+            object {
+                "data-drawn": "{drawn.get()}",
+                data: widget,
+                style: "position:absolute; left:0; top:0; width:100%; height:100%; display:block; pointer-events:none;",
+            }
+            {children}
+        }
+    }
+}

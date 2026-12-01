@@ -22,8 +22,13 @@
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
-use frame::theme::runtime::{Fields, Rgba, Schema, Theme, Value};
-use kurbo::{Affine, Rect};
+use frame::theme::runtime::{Fields, Rgba, Schema, TextAlign, TextRun, Theme, Value};
+use kurbo::{Affine, Point, Rect};
+
+/// What a page is painted into: Frame's painting seam. A view's slot
+/// painter draws through it, so the same painter serves the window's scene
+/// (a custom widget, `theme-widget`) and the SVG a test reads.
+pub use frame::theme::runtime::Canvas;
 
 use crate::look::Color;
 use crate::spec;
@@ -31,6 +36,52 @@ use crate::spec;
 mod svg;
 
 pub use svg::escape;
+
+/// A slot to paint: its name (no `%`), its box in the instance's space, the
+/// transform the instance is painted under, and its ink (the slot's
+/// `arg:ink`, else the page's default).
+#[derive(Clone, Copy, Debug)]
+pub struct SlotAt<'a> {
+    pub name: &'a str,
+    pub rect: Rect,
+    pub at: Affine,
+    pub ink: peniko::Color,
+}
+
+/// What fills a page's slots: called for each one shown, in paint order.
+pub type SlotPaint<'a> = dyn FnMut(&mut dyn Canvas, &SlotAt<'_>) + 'a;
+
+/// A colour of the look as paint.
+#[must_use]
+pub fn paint_of(c: Color) -> peniko::Color {
+    peniko::Color::from_rgba8(c.r, c.g, c.b, c.a)
+}
+
+/// One line of text in a slot, its box's top-left at `left, top`: the
+/// canvas's own text where it draws text (SVG), Frame's outlines (Inter)
+/// where it doesn't (a scene).
+pub fn text(canvas: &mut dyn Canvas, at: Affine, (left, top): (f64, f64), size: f64, color: peniko::Color, line: &str) {
+    let run = TextRun {
+        text: line.to_owned(),
+        left,
+        top,
+        width: 10_000.0,
+        align: TextAlign::Left,
+        size,
+        weight: None,
+        family: None,
+        letter_spacing: 0.0,
+        color,
+    };
+    if canvas.text(at, &run) {
+        return;
+    }
+    // layout:allow(static) Frame's bundled face, made once: its outlines are cached inside it
+    static FONT: LazyLock<frame::theme::runtime::Font> = LazyLock::new(frame::theme::runtime::Font::default);
+    let outline = FONT.line(line, size, 0.0, 400.0);
+    let placed = at * Affine::translate((left, top + FONT.ascent(size)));
+    canvas.fill(placed, peniko::Fill::NonZero, &peniko::Brush::Solid(color), None, &outline.path);
+}
 
 /// The schema every page compiles against.
 // layout:allow(static) the spec's schema, built once: every page instance a view draws looks its fields up in it
@@ -112,20 +163,28 @@ impl Pages {
         self.themes.iter().find(|t| t.has_role(role)).map(AsRef::as_ref)
     }
 
-    /// Page `role` at `size` with `values`: its picture, its hit areas and
-    /// its slots. `key` starts every id the picture defines (unique in the
-    /// window: an item's guid). `fill` is asked for each slot shown, by its
-    /// name (without the `%`) and box, and returns SVG drawn in
-    /// `currentColor` (empty: nothing there). `ink` is a slot's colour
-    /// when its node has no fill. `None`: no such page.
-    pub fn draw(&self, role: &str, size: (f64, f64), values: &Values, key: &str, ink: Color, fill: &mut dyn FnMut(&str, Rect) -> String) -> Option<Drawn> {
-        let theme = self.theme_of(role)?;
-        let mut canvas = svg::Svg::new(key, size);
-        theme.record_slots(role, size, values, &mut canvas, Affine::IDENTITY, &mut |canvas, slot| {
-            let content = fill(&slot.name, slot.rect);
-            canvas.slot(&slot.name, slot.color("ink").map(svg::ink_of), &content);
+    /// Paint page `role` at `size` with `values` into `canvas` under `at`
+    /// (canvas ← instance space), `slots` filling its slots. `ink` is a
+    /// slot's colour when it names none. False: no such page.
+    pub fn paint<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
+        let Some(theme) = self.theme_of(role) else { return false };
+        theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {
+            let ink = slot.color("ink").map_or(ink, |c| {
+                let [r, g, b, a] = c.to_rgba8();
+                peniko::Color::from_rgba8(r, g, b, a)
+            });
+            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink });
         });
-        theme.live(role, size, values, &mut canvas, Affine::IDENTITY);
+        theme.live(role, size, values, canvas, at);
+        true
+    }
+
+    /// Where page `role`'s hit areas (topmost first) and slots (in paint
+    /// order) are at `size` with `values`, by name without `@` or `%`, and
+    /// each slot's ink.
+    #[must_use]
+    pub fn places(&self, role: &str, size: (f64, f64), values: &Values) -> Places {
+        let Some(theme) = self.theme_of(role) else { return Places::default() };
         let targets = theme
             .targets(role, size, values)
             .into_iter()
@@ -134,15 +193,54 @@ impl Pages {
                 Some((name.trim_start_matches('@').to_owned(), at))
             })
             .collect();
-        let slots = theme.slots(role, size, values).into_iter().map(|(name, at)| (name.trim_start_matches('%').to_owned(), at)).collect();
-        let (svg, inks) = canvas.finish(size.0, size.1, &ink.css());
-        Some(Drawn { svg, targets, slots, inks })
+        let slots = theme.slot_list(role, size, values).into_iter().map(|slot| (slot.name.trim_start_matches('%').to_owned(), slot.rect, slot.color("ink"))).collect();
+        Places { targets, slots }
+    }
+
+    /// Page `role` at `size` with `values` as SVG, with its hit areas and
+    /// its slots: for what reads markup (SSR tests, a picture). `key` starts
+    /// every id the picture defines. `None`: no such page.
+    pub fn draw(&self, role: &str, size: (f64, f64), values: &Values, key: &str, ink: Color, slots: &mut SlotPaint<'_>) -> Option<Drawn> {
+        let mut canvas = svg::Svg::new(key, size);
+        let mut inks = Vec::new();
+        if !self.paint(role, size, values, &mut canvas, Affine::IDENTITY, paint_of(ink), &mut |canvas, slot| {
+            inks.push((slot.name.to_owned(), svg::css(slot.ink)));
+            slots(canvas, slot);
+        }) {
+            return None;
+        }
+        let places = self.places(role, size, values);
+        let svg = canvas.finish(size.0, size.1);
+        Some(Drawn { svg, targets: places.targets, slots: places.slots.into_iter().map(|(name, at, _)| (name, at)).collect(), inks })
     }
 
     /// The hit area under `point` (instance space), by name without its `@`.
     #[must_use]
     pub fn hit(&self, role: &str, size: (f64, f64), values: &Values, point: kurbo::Point) -> Option<String> {
         self.theme_of(role)?.hit(role, size, values, point).map(|name| name.trim_start_matches('@').to_owned())
+    }
+}
+
+/// Where a page instance's hit areas and slots are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Places {
+    /// Each hit area shown, topmost first: its name (no `@`) and box.
+    pub targets: Vec<(String, Rect)>,
+    /// Each slot shown, in paint order: its name (no `%`), box and ink.
+    pub slots: Vec<(String, Rect, Option<Rgba>)>,
+}
+
+impl Places {
+    /// Hit area `name`'s box, when it's shown.
+    #[must_use]
+    pub fn target(&self, name: &str) -> Option<Rect> {
+        self.targets.iter().find(|(n, _)| n == name).map(|(_, at)| *at)
+    }
+
+    /// The hit area under `point`, topmost first.
+    #[must_use]
+    pub fn hit(&self, point: Point) -> Option<&str> {
+        self.targets.iter().find(|(_, at)| at.contains(point)).map(|(name, _)| name.as_str())
     }
 }
 
@@ -280,7 +378,7 @@ mod tests {
         let pack = r##"<Document><Page name="zz.test"><Frame name="Row" w=10 h=10><Rectangle name="Ground" w=10 h=10 fill="#ff00ff" /></Frame></Page></Document>"##;
         let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles over FTS");
         assert!(pages.has("tcp.row"), "FTS's track panel row");
-        let drawn = pages.draw("zz.test", (10.0, 10.0), &Values::new(), "k", Color::rgb(0, 0, 0), &mut |_, _| String::new()).expect("its own page");
+        let drawn = pages.draw("zz.test", (10.0, 10.0), &Values::new(), "k", Color::rgb(0, 0, 0), &mut |_, _| {}).expect("its own page");
         assert!(drawn.svg.contains("rgb(255,0,255)"), "{}", drawn.svg);
     }
 
@@ -290,14 +388,14 @@ mod tests {
         let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles");
         let mut asked = Vec::new();
         let drawn = pages
-            .draw("zz.test", (80.0, 10.0), &Values::new(), "k", Color::rgb(1, 2, 3), &mut |name, at| {
-                asked.push((name.to_owned(), at));
-                "<rect width=\"1\" height=\"1\" fill=\"currentColor\"/>".to_owned()
+            .draw("zz.test", (80.0, 10.0), &Values::new(), "k", Color::rgb(1, 2, 3), &mut |canvas, slot| {
+                asked.push((slot.name.to_owned(), slot.rect));
+                canvas.fill(slot.at, peniko::Fill::NonZero, &peniko::Brush::Solid(slot.ink), None, &kurbo::Shape::to_path(&slot.rect, 0.1));
             })
             .expect("drawn");
         assert_eq!(drawn.target("mute"), Some(Rect::new(70.0, 0.0, 80.0, 10.0)), "laid out at the size asked");
         assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);
-        assert!(drawn.svg.contains("fill=\"#010203\""), "no ink of its own: the default ink: {}", drawn.svg);
+        assert!(drawn.svg.contains("fill=\"rgb(1,2,3)\""), "no ink of its own: the default ink: {}", drawn.svg);
         assert_eq!(pages.hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0)).as_deref(), Some("mute"));
     }
 
