@@ -359,3 +359,15 @@ fn a_push_after_a_rest_takes_its_time_from_the_rest() {
     let measures = chart.sections.iter().flat_map(|s| s.measures().iter()).collect::<Vec<_>>();
     assert_eq!(measures[0].rhythm_elements.iter().map(|e| e.duration().to_beats(four)).collect::<Vec<_>>(), vec![2.0, 2.5]);
 }
+
+/// A tempo change doesn't move the chart's opening tempo: `chart.tempo` is
+/// the header's, each change runs from the one in force before it. (It
+/// ended as the last `->N`, so a chart written back from its MIDI opened
+/// at that tempo.)
+#[test]
+fn a_tempo_change_leaves_the_opening_tempo_the_header_s() {
+    let chart = keyflow_lang::parse("S\n92bpm 4/4\n\nVS 2\nG\n->84bpm D\n\nCH 1\n->70bpm C\n").unwrap();
+    assert_eq!(chart.tempo.as_ref().map(|t| t.bpm), Some(92.0));
+    let changes: Vec<(Option<f64>, f64)> = chart.tempo_changes.iter().map(|c| (c.from_tempo.as_ref().map(|t| t.bpm), c.to_tempo.bpm)).collect();
+    assert_eq!(changes, vec![(Some(92.0), 84.0), (Some(84.0), 70.0)]);
+}
