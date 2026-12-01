@@ -1,9 +1,13 @@
-//! What every [`SetlistStore`] promises. Each implementation runs these
-//! with `setlist_conformance::suite!(<make an empty one>)` in a test: the
-//! files in a fresh folder, the fake in memory.
+//! What every [`SetlistStore`] and every [`SetPerformer`] promises. A
+//! store runs `setlist_conformance::suite!(<make an empty one>)` in a test
+//! (the files in a fresh folder, the fake in memory); a performer runs
+//! `setlist_conformance::suite!(performer <make one>)`, made over a store
+//! holding setlist `sunday`: a section (entry 1), then two songs that are
+//! here (entries 2 and 3).
 
 use setlist::{
-    Availability, Details, EntryId, NotHere, Piece, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists, Transition,
+    Availability, Details, EntryId, NotHere, PerformAction, PerformError, Piece, SetPerformer, SetlistAction, SetlistError, SetlistId,
+    SetlistStore, Setlists, Transition,
 };
 use song::{Library, LibraryAction, Song, SongId};
 use song_key::Key;
@@ -132,10 +136,52 @@ pub fn it_says_what_isnt_here<S: SetlistStore>(new: impl Fn() -> S) {
     assert_eq!(store.resolve(id("gone")), Err(SetlistError::NoSuchSetlist { setlist: id("gone") }));
 }
 
+/// Opening `sunday` starts at its first song (the section is stepped
+/// over), next and previous move between its songs and stop at the ends,
+/// go to a section is refused, closing closes; what's refused changes
+/// nothing.
+pub fn it_performs<P: SetPerformer>(new: impl Fn() -> P) {
+    let performer = new();
+    assert_eq!(performer.performance(), None);
+    assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::NothingOpen));
+    assert_eq!(
+        performer.perform(PerformAction::OpenSetlist { setlist: id("nope"), from: None }),
+        Err(PerformError::Setlist(SetlistError::NoSuchSetlist { setlist: id("nope") }))
+    );
+    performer.perform(PerformAction::OpenSetlist { setlist: id("sunday"), from: None }).expect("it opens");
+    let current = || performer.performance().expect("open").current;
+    assert_eq!(current(), EntryId(2));
+    assert_eq!(performer.followed().map(|followed| followed.entry), Some(EntryId(2)));
+    assert_eq!(performer.perform(PerformAction::PreviousSong), Err(PerformError::AtTheStart));
+    performer.perform(PerformAction::NextSong).expect("a next song");
+    assert_eq!(current(), EntryId(3));
+    assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::AtTheEnd));
+    assert_eq!(performer.perform(PerformAction::GoToSong { entry: EntryId(1) }), Err(PerformError::NotASong { entry: EntryId(1) }));
+    assert_eq!(current(), EntryId(3));
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).expect("a song that's here");
+    assert_eq!(current(), EntryId(2));
+    performer.perform(PerformAction::CloseSetlist).expect("it closes");
+    assert_eq!(performer.performance(), None);
+    assert_eq!(performer.followed(), None);
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
-/// `conformance`.
+/// `conformance`: a store's with `suite!(<make one>)`, a performer's with
+/// `suite!(performer <make one>)`.
 #[macro_export]
 macro_rules! suite {
+    (performer $new:expr) => {
+        /// The performer's promises (`setlist-conformance`).
+        #[allow(unused_imports)]
+        mod conformance {
+            use super::*;
+
+            #[test]
+            fn it_performs() {
+                $crate::it_performs($new);
+            }
+        }
+    };
     ($new:expr) => {
         /// The setlist store's promises (`setlist-conformance`), one test each.
         #[allow(unused_imports)]

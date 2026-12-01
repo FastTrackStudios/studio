@@ -19,6 +19,7 @@ song-key.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+setlist-conformance.workspace = true
 setlist-fake.workspace = true
 set-playback-conformance.workspace = true
 song.workspace = true
