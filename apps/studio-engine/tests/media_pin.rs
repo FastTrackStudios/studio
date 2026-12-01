@@ -107,7 +107,7 @@ fn an_offline_engine_reads_a_long_file_whole() {
     })
     .unwrap();
     engine.new_session(folder.path()).unwrap();
-    assert!(engine.media.stream("long.wav".into(), 0).is_none());
+    assert!(engine.media.stream("long.wav".into(), 0, media::Way::FORWARD).is_none());
     assert_eq!(engine.media_underruns(), 0);
 }
 

@@ -41,7 +41,7 @@ impl media::MediaStore for NoMedia {
         None
     }
     fn set_folder(&self, _folder: String) {}
-    fn stream(&self, _id: media::MediaId, _from: u64) -> Option<std::sync::Arc<media::Window>> {
+    fn stream(&self, _id: media::MediaId, _from: u64, _way: media::Way) -> Option<std::sync::Arc<media::Window>> {
         None
     }
     fn underruns(&self) -> u64 {

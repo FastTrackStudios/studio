@@ -38,9 +38,11 @@
 //!   playing faster (its length and timing changed with it): faults, not
 //!   copied.
 //!
-//! A reversed or looping item reads its media resident, never streamed: a
-//! [`media::Window`] reads ahead forward only, and starts again wherever
-//! it's wanted outside what it holds.
+//! A streamed clip's window is opened the clip's way ([`media::Way`]): a
+//! reversed one reads ahead downward, a looping one reads on across the
+//! seam from the media's start, its positions unwrapped (the window wraps
+//! them), so what the player wants and reads is the warp's position as it
+//! is.
 //!
 //! **An item's envelopes** ([`item::ItemCurves`], given with the song) are
 //! applied after the warp on every frame of it, as old Studio applied its
@@ -155,6 +157,15 @@ enum Media<'a> {
 }
 
 impl Media<'_> {
+    /// Where content position `at` of `clip` is read: wrapped by the clip
+    /// when resident and looped; a window's positions are as they play.
+    fn locate(&self, clip: &Clip, at: i64) -> Option<i64> {
+        match self {
+            Media::Resident(media) => clip.wrapped(at, media.frames() as i64),
+            Media::Window(_, frames, _) => if clip.looped { (at >= 0).then_some(at) } else { (0..*frames as i64).contains(&at).then_some(at) },
+        }
+    }
+
     fn frames(&self) -> usize {
         match self {
             Media::Resident(media) => media.frames(),
@@ -185,18 +196,25 @@ enum Feed<'a> {
 }
 
 /// A clip's frames as its voice reads them: by content frame, looped or
-/// silent outside its media; before the clip's first frame, silent too
-/// unless it loops (the vocoder reads half a frame or more around where
-/// it plays, and what's before the item isn't the item's, nor in its
-/// window).
+/// silent outside its media; before the clip's first frame (below it
+/// forward, above it reversed), silent too unless it loops (the vocoder
+/// reads half a frame or more around where it plays, and what's before
+/// the item isn't the item's, nor in its window).
 struct ClipFrames<'a> {
     clip: &'a Clip,
     feed: Feed<'a>,
 }
 
 impl<'a> ClipFrames<'a> {
-    fn floor(&self) -> i64 {
-        if self.clip.looped || matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some()) { i64::MIN } else { self.clip.from }
+    /// The content frames the clip's own are within: from its first
+    /// frame on, the way it plays.
+    fn bounds(&self) -> (i64, i64) {
+        let reversed = matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some());
+        match (self.clip.looped, reversed) {
+            (true, _) => (i64::MIN, i64::MAX),
+            (false, true) => (i64::MIN, self.clip.from),
+            (false, false) => (self.clip.from, i64::MAX),
+        }
     }
 
     /// The window's last reading checked: counted as missed if it was
@@ -214,9 +232,9 @@ impl<'a> ClipFrames<'a> {
 impl voice::Frames for ClipFrames<'_> {
     fn prepare(&mut self, from: i64, until: i64) {
         self.finish();
-        let floor = self.floor();
+        let (floor, ceiling) = self.bounds();
         if let Feed::Streamed { window, reading } = &mut self.feed {
-            let from = from.max(floor).max(0);
+            let (from, until) = (from.max(floor).max(0), until.min(ceiling.saturating_add(1)));
             if from < until {
                 *reading = window.read(from as u64, until as u64);
                 if reading.is_none() {
@@ -227,7 +245,8 @@ impl voice::Frames for ClipFrames<'_> {
     }
 
     fn frame(&mut self, at: i64) -> (f32, f32) {
-        if at < self.floor() {
+        let (floor, ceiling) = self.bounds();
+        if at < floor || at > ceiling {
             return (0.0, 0.0);
         }
         match &self.feed {
@@ -237,7 +256,8 @@ impl voice::Frames for ClipFrames<'_> {
             }
             Feed::Streamed { window, reading } => {
                 let Some(reading) = reading else { return (0.0, 0.0) };
-                if !(0..window.frames() as i64).contains(&at) {
+                let inside = if self.clip.looped { at >= 0 } else { (0..window.frames() as i64).contains(&at) };
+                if !inside {
                     return (0.0, 0.0);
                 }
                 self.clip.sample(window.channel_count(), |n| reading.sample(at as u64, n))
@@ -351,15 +371,15 @@ impl Clip {
         let count = media.channel_count();
         match &self.how {
             How::Straight => self.add(run, out, (from, until), |k| {
-                let at = self.wrapped(self.from + k, frames)?;
+                let at = media.locate(self, self.from + k)?;
                 Some(self.sample(count, |n| media.get(at as usize, n)))
             }),
             How::Varispeed(warp) => self.add(run, out, (from, until), |k| {
                 let position = warp.at(k as f64);
                 let below = position.floor();
                 let frac = (position - below) as f32;
-                let at = self.wrapped(below as i64, frames)?;
-                let next = if self.looped { self.wrapped(below as i64 + 1, frames).unwrap_or(at) } else { (at + 1).min(frames - 1) };
+                let at = media.locate(self, below as i64)?;
+                let next = if self.looped { media.locate(self, below as i64 + 1).unwrap_or(at) } else { (at + 1).min(frames - 1) };
                 Some(self.sample(count, |n| {
                     let (a, b) = (media.get(at as usize, n), media.get(next as usize, n));
                     a + (b - a) * frac
@@ -607,16 +627,10 @@ impl ItemPlayer for Follower {
                 let from = u64::try_from(first_frame(item, self.rate)).unwrap_or(0);
                 let media = |audio: &AudioItem| -> Option<Source> {
                     let source = audio.source.clone();
-                    // Read backwards or from the start again: resident (a
-                    // window reads ahead forward only).
-                    let streams = !item.reversed && !item.loop_source;
-                    let window = if !streams {
-                        None
-                    } else {
-                        match open.borrow_mut().remove(&item.id) {
-                        Some((id, at, window)) if id == source && at == from => Some(window),
-                        _ => self.media.stream(source.clone(), from),
-                        }
+                    let way = media::Way { reversed: item.reversed, looped: item.loop_source };
+                    let window = match open.borrow_mut().remove(&item.id) {
+                        Some((id, at, window)) if id == source && at == from && window.way() == way => Some(window),
+                        _ => self.media.stream(source.clone(), from, way),
                     };
                     if let Some(window) = window {
                         kept.borrow_mut().insert(item.id, (source, from, window.clone()));

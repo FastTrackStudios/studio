@@ -127,7 +127,9 @@ pub trait MediaStore {
     /// while it plays (a long file, a store that streams); otherwise none:
     /// [`load`](MediaStore::load) it whole.
     #[traced(skip)]
-    fn stream(&self, id: MediaId, from: u64) -> Option<Arc<Window>>;
+    /// Read `way` ([`Way`]): `from` its first frame as it plays (a
+    /// reversed clip's highest, a looped clip's position before any wrap).
+    fn stream(&self, id: MediaId, from: u64, way: Way) -> Option<Arc<Window>>;
 
     /// Blocks its windows couldn't play since it started (what they needed
     /// wasn't read yet): heard as that clip's silence.

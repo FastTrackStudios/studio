@@ -399,13 +399,15 @@ struct Direct {
     base: i64,
     direction: i64,
     floor: i64,
+    /// Silence above it too (a reversed item's first frame).
+    ceiling: i64,
 }
 
 impl stretch_dsp::pv::Source for Direct {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let at = self.base + self.direction * (start + j as i64);
-            let frame = |n: usize| (at >= self.floor).then_some(at).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
+            let frame = |n: usize| (at >= self.floor && at <= self.ceiling).then_some(at).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
             (*l, *r) = (frame(0), frame(1));
         }
     }
@@ -436,7 +438,7 @@ fn a_kept_pitch_rate_and_a_pitch_shift_play_what_the_vocoder_plays_called_direct
         let mut player = Player::new();
         player.controller.play(clips(&[kept(9_600.0, rate, semitones)], &media));
         let (left, right) = player.run(9_600);
-        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
+        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
         let (l, r) = vocoder(&mut direct, 4_800.0, rate, (semitones / 12.0).exp2() as f32, 9_600);
         assert_eq!((left, right), (l, r), "rate {rate}, {semitones} semitones: sample for sample");
     }
@@ -457,7 +459,8 @@ fn a_reversed_kept_pitch_rate_plays_the_vocoder_over_the_media_backwards() {
     // first frame is half a frame in (19,199 − 19,198.5).
     let first = 4_800.0f64 + 9_599.0 * 1.5;
     let base = first.round();
-    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1, floor: i64::MIN };
+    // Its frames above its first played one (19,198) aren't the item's.
+    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1, floor: i64::MIN, ceiling: first.floor() as i64 };
     let (l, _) = vocoder(&mut direct, base - first, 1.5, 1.0, 9_600);
     assert_eq!(left, l);
 }
@@ -566,7 +569,7 @@ fn a_jump_into_a_vocoder_clip_plays_what_the_vocoder_started_there_plays() {
     player.run(1_024);
     player.at = 6_400;
     let (left, _) = player.run(4_096);
-    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
+    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
     let (l, _) = vocoder(&mut direct, 4_800.0 + 6_400.0 * 1.5, 1.5, 1.0, 4_096);
     assert_eq!(left, l);
 }
@@ -669,7 +672,7 @@ fn a_pitch_envelope_plays_through_the_vocoder_its_value_taken_each_chunk() {
     let mut player = Player::new();
     player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves.clone())].into_iter().collect()));
     let (left, _) = player.run(9_600);
-    let mut source = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
+    let mut source = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
     let transpose = |k: usize| ((curve::value_at(&curves.pitch, k as f64 / 48_000.0).unwrap() / 12.0).exp2()) as f32;
     let mut stretcher = stretch_dsp::pv::Stretcher::new(stretch_dsp::pv::Config::for_sample_rate(48_000.0));
     stretcher.seek(4_800.0, 1.0, transpose(0), &mut source);

@@ -28,6 +28,17 @@
 //! starts it again there, under a new generation, which a reader checks
 //! the same way. Every sample is an `AtomicU32` (its bits), so none of
 //! this needs `unsafe`.
+//!
+//! **Which way** ([`Way`]): a window's frames are its clip's content
+//! positions before any wrap. A **looping** window reads the source at a
+//! position modulo the media's length, so the seam where it starts again
+//! is only more frames ahead, read before the player gets there. A
+//! **reversed** window plays down from the clip's first (highest) frame:
+//! its head is the frames just below and at that frame, and its reader
+//! fills downward toward where the player wants, keeping some above it.
+//! Before it overwrites a slot it moves `end` down past the frame that was
+//! there (where a forward window moves `start` up), and a reader checks
+//! `end` afterwards as it checks `start`.
 
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::{
@@ -77,9 +88,26 @@ impl Shape {
     }
 }
 
+/// Which way a window's clip reads its media.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct Way {
+    /// It plays down from its first frame.
+    #[serde(default)]
+    pub reversed: bool,
+    /// It reads from the start again past the media's end.
+    #[serde(default)]
+    pub looped: bool,
+}
+
+impl Way {
+    /// Forward, once: a plain clip's.
+    pub const FORWARD: Way = Way { reversed: false, looped: false };
+}
+
 /// A clip's window onto its media. See the module's notes.
 pub struct Window {
     info: MediaInfo,
+    way: Way,
     channels: usize,
     head_from: u64,
     head_end: u64,
@@ -114,18 +142,36 @@ impl Window {
     /// at its frame `from`: its head read now, its ring empty, wanting
     /// `from`. On the control side: it reads and allocates.
     pub fn open(info: MediaInfo, source: &mut dyn Frames, from: u64, shape: Shape) -> Window {
+        Window::open_way(info, source, from, shape, Way::FORWARD)
+    }
+
+    /// [`Window::open`] for a clip read `way`: `from` its first frame as it
+    /// plays (a reversed clip's highest; a looped clip's position before
+    /// any wrap).
+    pub fn open_way(info: MediaInfo, source: &mut dyn Frames, from: u64, shape: Shape, way: Way) -> Window {
         let channels = source.channels().max(1);
         let frames = info.frames.min(source.frames());
-        let head_from = from.min(frames);
-        let wanted_head = shape.head.min(frames - head_from);
-        let mut head = vec![0.0; wanted_head as usize * channels];
-        let read = read_all(source, head_from, &mut head, channels);
+        let looped = way.looped && frames > 0;
+        let (head_from, head_frames) = if way.reversed {
+            let top = if looped { from.saturating_add(1) } else { from.saturating_add(1).min(frames) };
+            let count = shape.head.min(top);
+            (top - count, count)
+        } else {
+            let from = if looped { from } else { from.min(frames) };
+            (from, if looped { shape.head } else { shape.head.min(frames - from) })
+        };
+        let mut head = vec![0.0; head_frames as usize * channels];
+        let read = read_wrapping(source, head_from, &mut head, channels, frames, looped);
         head.truncate(read * channels);
         let head_end = head_from + read as u64;
         let capacity = shape.ring.max(1);
         let ring = (0..capacity as usize * channels).map(|_| AtomicU32::new(0)).collect();
+        // The ring grows from the head's end the way it plays: above it
+        // forward, below it reversed.
+        let (ring_at, wanted) = if way.reversed { (head_from, head_end.saturating_sub(1)) } else { (head_end, head_from) };
         Window {
             info: MediaInfo { frames, ..info },
+            way: Way { looped, ..way },
             channels,
             head_from,
             head_end,
@@ -133,10 +179,10 @@ impl Window {
             capacity,
             behind: shape.behind.min(capacity / 2),
             ring,
-            start: AtomicU64::new(head_end),
-            end: AtomicU64::new(head_end),
+            start: AtomicU64::new(ring_at),
+            end: AtomicU64::new(ring_at),
             generation: AtomicU64::new(0),
-            wanted: AtomicU64::new(head_from),
+            wanted: AtomicU64::new(wanted),
             underruns: AtomicU64::new(0),
         }
     }
@@ -153,6 +199,11 @@ impl Window {
         self.info.frames as usize
     }
 
+    /// Which way it reads.
+    pub fn way(&self) -> Way {
+        self.way
+    }
+
     /// The player reads from `frame` now (or will next): where the reader
     /// fills from. Real-time safe.
     pub fn want(&self, frame: u64) {
@@ -163,18 +214,22 @@ impl Window {
     /// the media's end need nothing: they're silence). Real-time safe.
     /// Check [`Reading::kept`] after reading.
     pub fn read(&self, from: u64, until: u64) -> Option<Reading<'_>> {
-        let until = until.min(self.info.frames);
+        let until = if self.way.looped { until } else { until.min(self.info.frames) };
         let generation = self.generation.load(Ordering::Acquire);
         let end = self.end.load(Ordering::Acquire);
         let start = self.start.load(Ordering::Relaxed);
-        let from = if (self.head_from..self.head_end).contains(&from) { self.head_end } else { from };
-        if from >= until {
+        let head = self.head_from..self.head_end;
+        // What the head holds at either end of the read is the head's.
+        let from = if head.contains(&from) { self.head_end.max(from) } else { from };
+        let until = if until > 0 && head.contains(&(until - 1)) && from < self.head_from { self.head_from } else { until };
+        if from >= until || (head.start <= from && until <= head.end) {
             // All of it in the head, or past the end.
-            return Some(Reading { window: self, from: u64::MAX, generation: None });
+            return Some(Reading { window: self, from: u64::MAX, until: 0, generation: None });
         }
         (start <= from && until <= end).then_some(Reading {
             window: self,
             from,
+            until,
             generation: Some(generation),
         })
     }
@@ -204,7 +259,10 @@ impl Window {
     /// `scratch` (a whole number of frames long). The reader thread's: it
     /// reads `source`, which may be slow. How many frames it read.
     pub fn fill(&self, source: &mut dyn Frames, scratch: &mut Vec<f32>, most: u64) -> u64 {
-        let frames = self.info.frames;
+        if self.way.reversed {
+            return self.fill_down(source, scratch, most);
+        }
+        let frames = if self.way.looped { u64::MAX } else { self.info.frames };
         let wanted = self.wanted.load(Ordering::Relaxed).min(frames);
         let target = if (self.head_from..self.head_end).contains(&wanted) { self.head_end } else { wanted };
         let (mut start, end) = (self.start.load(Ordering::Relaxed), self.end.load(Ordering::Relaxed));
@@ -224,7 +282,11 @@ impl Window {
         }
         let count = (limit - end).min(most.max(1)) as usize;
         scratch.resize(count * self.channels, 0.0);
-        let read = source.read(end, &mut scratch[..count * self.channels]).min(count);
+        let read = if self.way.looped {
+            read_wrapping(source, end, &mut scratch[..count * self.channels], self.channels, self.info.frames, true)
+        } else {
+            source.read(end, &mut scratch[..count * self.channels]).min(count)
+        };
         if read == 0 {
             return 0;
         }
@@ -243,14 +305,66 @@ impl Window {
         self.end.store(new_end, Ordering::Release);
         read as u64
     }
+
+    /// [`Window::fill`] for a reversed window: down from the ring's start
+    /// toward where the player wants, keeping `behind` frames above it.
+    fn fill_down(&self, source: &mut dyn Frames, scratch: &mut Vec<f32>, most: u64) -> u64 {
+        let top = if self.way.looped { u64::MAX } else { self.info.frames };
+        let wanted = self.wanted.load(Ordering::Relaxed).min(top.saturating_sub(1));
+        // Wanted in the head: fill below it.
+        let target = if (self.head_from..self.head_end).contains(&wanted) {
+            let Some(below) = self.head_from.checked_sub(1) else { return 0 };
+            below
+        } else {
+            wanted
+        };
+        let (mut start, mut end) = (self.start.load(Ordering::Relaxed), self.end.load(Ordering::Relaxed));
+        if target >= end || target.saturating_add(1) < start {
+            // Somewhere the ring isn't: start again just above it.
+            let at = target.saturating_add(1).min(top);
+            self.start.store(at, Ordering::Relaxed);
+            self.end.store(at, Ordering::Relaxed);
+            self.generation.fetch_add(1, Ordering::Release);
+            (start, end) = (at, at);
+        }
+        let ahead = self.capacity - self.behind;
+        let lowest = target.saturating_add(1).saturating_sub(ahead);
+        if start <= lowest {
+            return 0;
+        }
+        let count = (start - lowest).min(most.max(1)) as usize;
+        let new_start = start - count as u64;
+        // The slots these frames take are the frames a ring above them
+        // holds: they go first.
+        let kept_end = new_start + self.capacity;
+        if end > kept_end {
+            end = kept_end;
+            self.end.store(end, Ordering::Relaxed);
+        }
+        fence(Ordering::Release);
+        scratch.resize(count * self.channels, 0.0);
+        let read = read_wrapping(source, new_start, &mut scratch[..count * self.channels], self.channels, self.info.frames, self.way.looped);
+        if read < count {
+            return 0;
+        }
+        for (k, frame) in scratch[..read * self.channels].chunks_exact(self.channels).enumerate() {
+            let slot = ((new_start + k as u64) % self.capacity) as usize * self.channels;
+            for (into, sample) in self.ring[slot..slot + self.channels].iter().zip(frame) {
+                into.store(sample.to_bits(), Ordering::Relaxed);
+            }
+        }
+        self.start.store(new_start, Ordering::Release);
+        read as u64
+    }
 }
 
 /// A read in progress: samples, then whether they held.
 pub struct Reading<'a> {
     window: &'a Window,
-    /// The first frame the ring had to hold, and its generation then:
-    /// none when the ring wasn't needed.
+    /// The frames the ring had to hold, and its generation then: none when
+    /// the ring wasn't needed.
     from: u64,
+    until: u64,
     generation: Option<u64>,
 }
 
@@ -266,7 +380,9 @@ impl Reading<'_> {
         let Some(generation) = self.generation else { return true };
         fence(Ordering::Acquire);
         let window = self.window;
-        window.generation.load(Ordering::Relaxed) == generation && window.start.load(Ordering::Relaxed) <= self.from
+        window.generation.load(Ordering::Relaxed) == generation
+            && window.start.load(Ordering::Relaxed) <= self.from
+            && self.until <= window.end.load(Ordering::Relaxed)
     }
 }
 
@@ -302,6 +418,26 @@ impl Frames for Planar {
         }
         frames
     }
+}
+
+/// Read `into` full from position `from`: the source's frames, or with
+/// `looped` its frames modulo `frames` (from the start again past its
+/// end); frames read.
+fn read_wrapping(source: &mut dyn Frames, from: u64, into: &mut [f32], channels: usize, frames: u64, looped: bool) -> usize {
+    if !looped || frames == 0 {
+        return read_all(source, from, into, channels);
+    }
+    let mut read = 0;
+    while read * channels < into.len() {
+        let at = (from + read as u64) % frames;
+        let room = ((frames - at) as usize).min(into.len() / channels - read);
+        let got = read_all(source, at, &mut into[read * channels..(read + room) * channels], channels);
+        read += got;
+        if got < room {
+            break;
+        }
+    }
+    read
 }
 
 /// Read `into` full from `from`, as far as the source goes; frames read.
@@ -424,5 +560,73 @@ mod tests {
         assert!(all_there(&window, 95, 130), "past the end is silence, needing nothing");
         window.missed();
         assert_eq!(window.underruns(), 1);
+    }
+
+    /// Whether frames `from..until` read as the ramp's frames modulo
+    /// `frames` (a looped window's positions wrap).
+    fn wraps_there(window: &Window, from: u64, until: u64, frames: u64) -> bool {
+        let Some(reading) = window.read(from, until) else { return false };
+        let right = (from..until).all(|f| reading.sample(f, 0) == (f % frames) as f32);
+        right && reading.kept()
+    }
+
+    #[test]
+    fn a_reversed_window_holds_below_its_first_frame_and_fills_down() {
+        let mut source = Ramp(1_000);
+        let way = Way { reversed: true, looped: false };
+        let window = Window::open_way(info(1_000), &mut source, 500, SHAPE, way);
+        assert!(all_there(&window, 491, 501), "the head: its first frame and the nine below");
+        assert!(window.read(490, 501).is_none(), "nothing below it yet");
+        let mut scratch = Vec::new();
+        // The ring's 40, 10 kept above: 30 below the head.
+        assert_eq!(window.fill(&mut source, &mut scratch, 1_000), 30);
+        assert!(all_there(&window, 461, 501));
+        // Played down to 470: 30 below it, its slots taking the top of the
+        // ring (481..491 go), 10 kept above it.
+        window.want(470);
+        assert_eq!(window.fill(&mut source, &mut scratch, 1_000), 20);
+        assert!(all_there(&window, 441, 481));
+        assert!(window.read(441, 485).is_none(), "481..491 went");
+        assert!(all_there(&window, 491, 501), "the head stays");
+    }
+
+    #[test]
+    fn a_read_the_reversed_reader_overwrites_under_it_isnt_kept() {
+        let mut source = Ramp(1_000);
+        let window = Window::open_way(info(1_000), &mut source, 500, SHAPE, Way { reversed: true, looped: false });
+        let mut scratch = Vec::new();
+        window.fill(&mut source, &mut scratch, 1_000);
+        let reading = window.read(481, 491).expect("there");
+        window.want(470);
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(!reading.kept(), "its slots were written under it");
+    }
+
+    #[test]
+    fn a_looped_window_reads_on_past_the_end_from_the_start() {
+        // 100 frames, a clip from 90: its head 90..100, then the seam:
+        // positions 100.. are frames 0.. again, read before they're needed.
+        let mut source = Ramp(100);
+        let window = Window::open_way(info(100), &mut source, 90, SHAPE, Way { reversed: false, looped: true });
+        assert!(wraps_there(&window, 90, 100, 100));
+        let mut scratch = Vec::new();
+        assert_eq!(window.fill(&mut source, &mut scratch, 1_000), 40);
+        assert!(wraps_there(&window, 90, 140, 100), "across the seam");
+        // Played on to 130 (frame 30): read on to 160, 10 kept behind.
+        window.want(130);
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(wraps_there(&window, 120, 160, 100), "on through the next lap");
+    }
+
+    #[test]
+    fn a_reversed_looped_window_reads_down_across_the_seam() {
+        // 100 frames, played down from position 205 (frame 5): 205..196
+        // in the head, then down through 199..100 (frames 99..0) and on.
+        let mut source = Ramp(100);
+        let window = Window::open_way(info(100), &mut source, 205, SHAPE, Way { reversed: true, looped: true });
+        assert!(wraps_there(&window, 196, 206, 100));
+        let mut scratch = Vec::new();
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(wraps_there(&window, 166, 206, 100), "down across 200: frames 0 then 99");
     }
 }
