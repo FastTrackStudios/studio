@@ -386,3 +386,337 @@ fn a_plucked_part_on_a_di_and_its_amp_is_edited_by_the_same_tools() {
         TOLERANCE * 1000.0
     );
 }
+
+// ── each request and read ───────────────────────────────────────────────
+
+/// The kit, detected and set up.
+fn prepared() -> (Song, MediaStoreRef, Vec<(f64, f64)>, EditingEngine) {
+    let Kit { song, media, kick, .. } = kit();
+    let engine = EditingEngine::new(media.clone());
+    let (song, ..) = run(&engine, &song, EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    });
+    let (song, ..) = run(&engine, &song, EditRequest::SetUpLanes { group: GROUP, reset: false });
+    (song, media, kick, engine)
+}
+
+fn first_kick(song: &Song) -> editing::Event {
+    group(song).events.iter().find(|e| e.class.0 == "Kick").unwrap().clone()
+}
+
+fn plays(song: &Song, id: &editing::EventId) -> f64 {
+    let g = group(song);
+    song.plays(&g, g.event(id).unwrap()).unwrap()
+}
+
+#[test]
+fn an_event_placed_by_hand_snaps_to_the_attack_it_is_near() {
+    let (song, _, kick, engine) = prepared();
+    let add = |snap| EditRequest::AddSnappedEvent {
+        group: GROUP,
+        class: ClassLabel::new("Kick"),
+        at: kick[0].1 + 0.008,
+        now: false,
+        snap,
+        note: "by hand".into(),
+    };
+    let at = |outcome: EditOutcome| match &outcome.editing[0] {
+        EditingAction::AddEvent { event, .. } => (event.at, event.origin),
+        other => panic!("{other:?}"),
+    };
+    let (snapped, origin) = at(engine.edit(song.clone(), add(true)).unwrap());
+    assert!((snapped - kick[0].1).abs() < 0.001, "snapped to {snapped}, struck at {}", kick[0].1);
+    assert_eq!(origin, editing::Origin::Manual);
+    assert_eq!(at(engine.edit(song, add(false)).unwrap()).0, kick[0].1 + 0.008);
+}
+
+#[test]
+fn an_apply_moves_what_it_targets_and_refuses_what_it_cant_do_without_a_choice() {
+    let (song, ..) = prepared();
+    let engine = EditingEngine::new(Memory::with([]));
+    let kick = first_kick(&song);
+    let now = plays(&song, &kick.id);
+    let mut decisions = editing::request::Decisions::default();
+    decisions.targets.insert(kick.id.clone(), now + 0.010);
+    let (moved, ..) = run(&engine, &song, EditRequest::Apply {
+        group: GROUP,
+        decisions: decisions.clone(),
+        list: None,
+    });
+    assert!((plays(&moved, &kick.id) - (now + 0.010)).abs() < 1e-6);
+    // Sent past the next stroke: an order the solve won't choose for you.
+    decisions.targets.insert(kick.id.clone(), now + 0.75);
+    let refused = engine.edit(song, EditRequest::Apply { group: GROUP, decisions, list: None });
+    assert!(matches!(refused, Err(editing::RequestError::Conflicts { .. })), "{refused:?}");
+}
+
+#[test]
+fn a_place_moves_events_and_snaps_them_to_a_near_line() {
+    let (song, _, kick, engine) = prepared();
+    let first = first_kick(&song);
+    let (placed, outcome, _) = run(&engine, &song, EditRequest::Place {
+        group: GROUP,
+        ids: vec![first.id.clone()],
+        to: editing::Shift::By { ms: 2.0 },
+        snap: true,
+    });
+    assert!((plays(&placed, &first.id) - kick[0].0).abs() < 1e-6, "snapped onto its line");
+    assert!(outcome.editing.iter().any(|a| matches!(a, EditingAction::SetPlaced { .. })), "the hand's placement kept");
+}
+
+#[test]
+fn a_fix_by_bar_and_beat_moves_the_event_there() {
+    let (song, _, _, engine) = prepared();
+    let first = first_kick(&song);
+    let now = plays(&song, &first.id);
+    // Bar 1 beat 3 is 1 s at 120 in 4/4: the first kick.
+    let (fixed, ..) = run(&engine, &song, EditRequest::Fix {
+        group: GROUP,
+        fixes: vec![editing::request::Fix::Move {
+            at: "1.3".into(),
+            to: editing::request::FixTo::Ms(5.0),
+            class: Some(ClassLabel::new("Kick")),
+        }],
+    });
+    assert!((plays(&fixed, &first.id) - (now + 0.005)).abs() < 1e-6);
+    let nowhere = engine.edit(song, EditRequest::Fix {
+        group: GROUP,
+        fixes: vec![editing::request::Fix::Remove { at: "x.y".into(), class: None }],
+    });
+    assert!(matches!(nowhere, Err(editing::RequestError::BadAddress { .. })), "{nowhere:?}");
+}
+
+#[test]
+fn a_requantize_starts_again_from_the_recording_and_keeps_its_plan() {
+    let (song, _, kick, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, quantize(16));
+    let plan = vec![editing::PlanStep {
+        place: Where::everywhere(),
+        settings: Patch {
+            grid: Some(4),
+            target: Some(Target::Grid),
+            tolerance_ms: Some(0.5),
+            ..Patch::default()
+        },
+        lock: None,
+    }];
+    let (again, outcome, _) = run(&engine, &edited, EditRequest::Requantize {
+        group: GROUP,
+        plan: Some(plan.clone()),
+        keep_manual: false,
+    });
+    assert!(outcome.editing.contains(&EditingAction::SetPlan { id: GROUP, steps: plan }));
+    let first = first_kick(&again);
+    assert!((plays(&again, &first.id) - kick[0].0).abs() < 0.0015, "on its quarter");
+}
+
+#[test]
+fn a_stretch_taken_out_leaves_nothing_there_and_fades_its_ends() {
+    let (song, _, _, engine) = prepared();
+    let (cut, ..) = run(&engine, &song, EditRequest::RemoveSpan {
+        group: GROUP,
+        span: editing::Span { from: 2.0, to: 2.4 },
+        tracks: Vec::new(),
+    });
+    for t in &group(&cut).tracks {
+        let items = cut.edit_items(t);
+        assert!(!items.iter().any(|i| i.position < 2.3 && i.end() > 2.1), "track {}", t.track.0);
+        let before = items.iter().find(|i| (i.end() - 2.0).abs() < 1e-9).expect("cut at the start");
+        assert!((before.fade_out.seconds - 0.002).abs() < 1e-9);
+    }
+    let outside = engine.edit(song, EditRequest::RemoveSpan {
+        group: GROUP,
+        span: editing::Span { from: 2.0, to: 2.4 },
+        tracks: vec![TrackId(9)],
+    });
+    assert!(matches!(outside, Err(editing::RequestError::Editing(editing::EditingError::NotInGroup { .. }))));
+}
+
+#[test]
+fn a_leveling_is_computed_per_class_and_reported_not_written() {
+    let (mut song, _, _, engine) = prepared();
+    let mut g = group(&song);
+    for (n, e) in g.events.iter_mut().filter(|e| e.class.0 == "Kick").enumerate() {
+        e.peak_db = if n % 2 == 0 { -6.0 } else { -12.0 };
+    }
+    song.editing = Editing::from_groups([g]);
+    let outcome = engine
+        .edit(song.clone(), EditRequest::Level {
+            group: GROUP,
+            place: Where::everywhere(),
+            classes: vec![ClassLabel::new("Kick")],
+            consistency: Some(100.0),
+            range_db: 6.0,
+            whole_song: true,
+        })
+        .unwrap();
+    assert!(!outcome.levels.is_empty() && outcome.levels.iter().all(|l| l.track == TrackId(1)), "{:?}", outcome.levels);
+    assert!(outcome.items.is_empty() && outcome.report.notes.iter().any(|n| n.contains("not written")));
+    let refused = engine.edit(song, EditRequest::Level {
+        group: GROUP,
+        place: Where::everywhere(),
+        classes: Vec::new(),
+        consistency: Some(150.0),
+        range_db: 6.0,
+        whole_song: false,
+    });
+    assert_eq!(refused, Err(editing::RequestError::BadConsistency { percent: 150.0 }));
+}
+
+#[test]
+fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() {
+    let (song, _, kick, engine) = prepared();
+    let notes = engine
+        .edit(song.clone(), EditRequest::EventsToNotes {
+            group: GROUP,
+            track: TrackId(4),
+            classes: Vec::new(),
+        })
+        .unwrap()
+        .notes;
+    assert_eq!(notes.len(), 14);
+    assert_eq!(notes.iter().filter(|n| n.pitch == 36).count(), 7, "the drums preset's kick note");
+    assert_eq!(notes.iter().filter(|n| n.pitch == 38).count(), 7, "and its snare's");
+    // A kick key track that heard nothing: its notes made from the mic.
+    let mut tracks = group(&song).tracks;
+    let mut key = GroupTrack::new(TrackId(4), [ClassLabel::new("Kick")]);
+    key.key = true;
+    tracks.push(key);
+    let keyed = Song {
+        editing: song.editing.apply(&EditingAction::SetGroupTracks { id: GROUP, tracks }).unwrap(),
+        ..song
+    };
+    let made = engine.edit(keyed, EditRequest::KeyFromEvents { group: GROUP, classes: Vec::new() }).unwrap().notes;
+    assert_eq!(made.len(), kick.len(), "{made:?}");
+    assert!(made.iter().all(|n| n.track == TrackId(4) && n.pitch == 36));
+}
+
+#[test]
+fn ids_are_renewed_from_their_takes() {
+    let (song, _, _, engine) = prepared();
+    let outcome = engine.edit(song.clone(), EditRequest::RenewIds { group: GROUP }).unwrap();
+    let [EditingAction::RenameEvents { renames, .. }] = outcome.editing.as_slice() else { panic!("{:?}", outcome.editing) };
+    assert_eq!(renames.len(), 14);
+    assert!(renames.values().all(|id| id.take().is_some()), "each new id ends in its take's tag");
+    let renamed = apply(&song, &outcome);
+    assert!(engine.edit(renamed, EditRequest::RenewIds { group: GROUP }).unwrap().editing.is_empty(), "renewing again changes nothing");
+}
+
+#[test]
+fn a_bench_times_the_pipeline_and_keeps_its_result_only_when_asked() {
+    let (song, _, _, engine) = prepared();
+    let bench = |keep| EditRequest::Bench {
+        group: GROUP,
+        from: editing::request::BenchFrom::Events,
+        list: None,
+        repeat: 2,
+        keep,
+    };
+    let timed = engine.edit(song.clone(), bench(false)).unwrap();
+    assert!(timed.items.is_empty());
+    assert_eq!(timed.report.took_ms.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["quantize 1", "quantize 2", "total"]);
+    assert!(!engine.edit(song, bench(true)).unwrap().items.is_empty(), "kept: the quantize's cut");
+}
+
+#[test]
+fn explain_and_fundamental_hear_the_tracks() {
+    let (song, _, _, engine) = prepared();
+    let first = first_kick(&song);
+    let editing::EditAnswer::Explain(explained) = engine
+        .read(song.clone(), editing::EditQuery::Explain {
+            group: GROUP,
+            id: Some(first.id.clone()),
+            at: None,
+            class: None,
+            window_ms: None,
+            points: Some(40),
+        })
+        .unwrap()
+    else {
+        panic!("explain")
+    };
+    assert_eq!(explained.tracks.len(), 3);
+    assert!(explained.tracks.iter().all(|t| t.peaks_db.len() == 40));
+    let editing::EditAnswer::Fundamental(fundamental) = engine
+        .read(song, editing::EditQuery::Fundamental {
+            group: GROUP,
+            class: ClassLabel::new("Kick"),
+            key: TrackId(1),
+            sources: vec![TrackId(1)],
+            band_hz: None,
+        })
+        .unwrap()
+    else {
+        panic!("fundamental")
+    };
+    let hz = fundamental.hz.unwrap();
+    assert!((hz - 60.0).abs() <= 1.0, "the kick rings at 60 Hz, heard {hz} in the preset's band {:?}", fundamental.band_hz);
+}
+
+#[test]
+fn what_waits_says_what_it_waits_on() {
+    let (song, _, _, engine) = prepared();
+    let waits = [
+        engine.edit(song.clone(), EditRequest::Plan {
+            group: GROUP,
+            place: Where::everywhere(),
+            settings: editing::plan::Settings::default(),
+            apply: false,
+        }),
+        engine.edit(song.clone(), EditRequest::FindZones { group: GROUP, span: None }),
+        engine.edit(song.clone(), EditRequest::GridFromNotes { group: GROUP, span: None }),
+    ];
+    for refused in waits {
+        assert!(matches!(&refused, Err(editing::RequestError::NotYet { why }) if !why.is_empty()), "{refused:?}");
+    }
+    let read = engine.read(song, editing::EditQuery::Groove {
+        group: GROUP,
+        place: Where::everywhere(),
+        triplets: false,
+    });
+    assert!(matches!(read, Err(editing::RequestError::NotYet { .. })));
+    assert_eq!(editing_engine::WAITING.len(), 8);
+}
+
+/// Jobs that ask every job to stop as soon as it starts.
+struct StopAtOnce(jobs_fake::BoardJobs);
+
+impl jobs::Jobs for StopAtOnce {
+    fn start(&self, label: String, total: u64, cancellable: bool) -> jobs::JobId {
+        let id = self.0.start(label, total, cancellable);
+        self.0.cancel(id).unwrap();
+        id
+    }
+    fn progress(&self, id: jobs::JobId, done: u64, total: u64) -> Result<(), jobs::JobError> {
+        self.0.progress(id, done, total)
+    }
+    fn finish(&self, id: jobs::JobId) {
+        self.0.finish(id);
+    }
+    fn is_cancelled(&self, id: jobs::JobId) -> bool {
+        self.0.is_cancelled(id)
+    }
+    fn list(&self) -> Vec<jobs::Job> {
+        self.0.list()
+    }
+    fn cancel(&self, id: jobs::JobId) -> Result<(), jobs::JobError> {
+        self.0.cancel(id)
+    }
+}
+
+#[test]
+fn a_request_is_a_job_that_finishes_and_one_asked_to_stop_changes_nothing() {
+    let (song, media, ..) = prepared();
+    let board = std::sync::Arc::new(jobs_fake::BoardJobs::new());
+    let engine = EditingEngine::new(media.clone()).with_jobs(board.clone());
+    assert!(!engine.edit(song.clone(), quantize(16)).unwrap().items.is_empty());
+    assert!(jobs::Jobs::list(&*board).is_empty(), "finished: off the board");
+    let stopping = std::sync::Arc::new(StopAtOnce(jobs_fake::BoardJobs::new()));
+    let engine = EditingEngine::new(media).with_jobs(stopping.clone());
+    assert_eq!(engine.edit(song, quantize(16)), Err(editing::RequestError::Cancelled));
+    assert!(jobs::Jobs::list(&*stopping).is_empty(), "a stopped job is off the board too");
+}
