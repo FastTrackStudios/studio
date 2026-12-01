@@ -15697,6 +15697,7 @@ dependencies = [
  "key-bindings",
  "key-profiles",
  "marker",
+ "media",
  "mixer",
  "mixer-view",
  "mixer-view-model",
