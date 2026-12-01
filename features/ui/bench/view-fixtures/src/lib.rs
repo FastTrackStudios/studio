@@ -20,6 +20,7 @@
 pub mod chains;
 pub mod charts;
 pub mod golden;
+pub mod lighting;
 mod desk;
 pub mod midi;
 

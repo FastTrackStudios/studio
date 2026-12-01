@@ -45,6 +45,8 @@ pub fn golden() -> Fixture {
         }
     }
     let project = project.apply_all(&actions).expect("the golden fixture's items are plain values the project takes");
+    // Its lights: a made-up rig and show, played by a "Lights" track.
+    let project = project.apply_all(&crate::lighting::lit(&project, SECONDS)).expect("the made-up rig and show are plain values the project takes");
     Fixture { name: "golden", project, timeline }
 }
 

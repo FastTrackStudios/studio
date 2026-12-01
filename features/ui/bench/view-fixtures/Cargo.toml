@@ -10,6 +10,11 @@ description = "Projects built in memory from plain values, by name (empty, one-t
 kind = "library"
 
 [dependencies]
+# The golden fixture's lights: a made-up rig (fixture types, a patch), a show, a lighting item.
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
+lighting-item.workspace = true
 # The golden fixture's tracks' colours by the template's rules; the tempo fixture's key and chart.
 song-key.workspace = true
 song-chart.workspace = true
