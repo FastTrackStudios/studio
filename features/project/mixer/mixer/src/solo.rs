@@ -1,6 +1,9 @@
 //! What each track does while something is soloed: the old engine's rule
-//! (`render/graph.rs`, `solo_pass` and `solo_mask`, at `6985ad98f`), over
-//! the routing graph of folders and unmuted sends.
+//! (`render/graph.rs`, `solo_pass`, `solo_mask` and `with_keys`, at
+//! `6985ad98f`), over the routing graph of folders and unmuted sends. A
+//! send into a track's channels 3 and up is a key (a gate's sidechain, as
+//! the graph wires it): never heard, so not a route, and a key whose
+//! track passes feeds it ([`with_keys`]).
 
 use alloc::{collections::VecDeque, vec, vec::Vec};
 
@@ -38,18 +41,20 @@ pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool]) -> Opt
         .iter()
         .map(|track| track.parent.and_then(|parent| tracks.index_of(parent)))
         .collect();
-    let sends: Vec<Vec<usize>> = all
-        .iter()
-        .map(|track| {
-            routing
-                .sends_from(track.id)
-                .filter(|send| !send.muted)
-                .filter_map(Send::to_track_id)
-                .filter_map(|to| tracks.index_of(to))
-                .collect()
-        })
-        .collect();
-    let mut pass = mask(&parents, &sends, soloed);
+    let to = |key: bool| -> Vec<Vec<usize>> {
+        all.iter()
+            .map(|track| {
+                routing
+                    .sends_from(track.id)
+                    .filter(|send| !send.muted && is_key(send) == key)
+                    .filter_map(Send::to_track_id)
+                    .filter_map(|to| tracks.index_of(to))
+                    .collect()
+            })
+            .collect()
+    };
+    let (sends, keys) = (to(false), to(true));
+    let mut pass = with_keys(mask(&parents, &sends, soloed), &parents, &keys);
     for (n, track) in all.iter().enumerate() {
         let hardware = routing.sends_from(track.id).any(|send| send.to_track_id().is_none());
         if soloed[n] && !routing.parent_send(track.id) && !hardware && sends[n].is_empty() {
@@ -57,6 +62,52 @@ pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool]) -> Opt
         }
     }
     Some(pass)
+}
+
+/// Whether `send` keys its destination (into its channels 3 and up: a
+/// sidechain) rather than being heard there.
+fn is_key(send: &Send) -> bool {
+    matches!(send.to, routing::Destination::Track { channels, .. } if channels.start >= 2)
+}
+
+impl Pass {
+    /// Whether the track is heard or feeds something heard.
+    const fn passes(self) -> bool {
+        !matches!(self, Pass::Off)
+    }
+}
+
+/// The tracks that key a passing track feed it, with everything inside
+/// them (old `with_keys`, `render/graph.rs:266`): a key is never heard (it
+/// goes to channels 3 and up), so a solo can't be about it, and silencing
+/// it by the solo would shut the gate it keys: soloing a kick mic mustn't
+/// silence the kick because its trigger wasn't soloed. A key is
+/// [`Pass::Feed`]; what's inside a folder of keys sums into it, so is
+/// [`Pass::On`].
+fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]) -> Vec<Pass> {
+    let n = pass.len();
+    let mut keying = vec![false; n];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..n {
+            if keying[i] || pass[i].passes() {
+                continue;
+            }
+            let keys_a_pass = keys[i].iter().any(|&d| pass[d].passes() || keying[d]);
+            let in_a_key = parents[i].is_some_and(|p| keying[p]);
+            if keys_a_pass || in_a_key {
+                keying[i] = true;
+                changed = true;
+            }
+        }
+    }
+    for i in 0..n {
+        if keying[i] {
+            pass[i] = if parents[i].is_some_and(|p| keying[p]) { Pass::On } else { Pass::Feed };
+        }
+    }
+    pass
 }
 
 /// The solo mask (`solo_mask`):
