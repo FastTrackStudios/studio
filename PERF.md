@@ -534,6 +534,17 @@ from the workspace root, makes the edit and times `cargo build -p <package>`.
 | `timeline-view-model` | `view-bench`, `just bench` | 5 | 3.4 s |
 | `timeline-view` | `studio` (dev profile) | 2 | 5.1 s |
 
+The chain editor (`view-bench signal --fixture <guitar | vocal | synth>`),
+on the Mac (airlock, Apple silicon, warm, load average 7 to 14), dev
+profile, medians of 4: a pane width in `signal-view`, a new layer's gain
+in `signal-view-model` (`edit-loop.sh view-bench signal|signal-model 4`;
+the script now times and edits the same way on macOS and Linux).
+
+| Edit in | Built | Crates rebuilt | Runs | Median |
+|---|---|---|---|---|
+| `signal-view` | `view-bench` (dev profile) | 3 | 4.05, 3.21, 3.80, 3.09 s | 3.5 s |
+| `signal-view-model` | `view-bench` (dev profile) | 4 | 3.96, 2.70, 2.71, 2.99 s | 2.85 s |
+
 `cargo build -p view-bench --timings` for one `timeline-view` edit:
 `timeline-view` 4.1 s, `view-shell` 1.3 s, the binary with its mold link 1.35 s.
 Compiling the view's own crate is most of it, so opt-level 0 there is the cut.

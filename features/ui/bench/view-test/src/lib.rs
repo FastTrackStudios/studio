@@ -306,6 +306,15 @@ impl Mounted {
         self.desk.borrow().playhead(view_shell::desk_clock(now_ms()))
     }
 
+    /// `f` with the bench, inside the view's runtime (where its signals
+    /// may be read and set), then what's due run.
+    pub fn with_bench<R>(&mut self, f: impl FnOnce(&Bench) -> R) -> R {
+        let bench = self.bench.clone();
+        let out = self.document.vdom.in_runtime(|| f(&bench));
+        self.settle();
+        out
+    }
+
     /// How often each part has rendered, by name.
     pub fn renders(&self) -> Vec<(&'static str, u32)> {
         self.bench.renders.all()

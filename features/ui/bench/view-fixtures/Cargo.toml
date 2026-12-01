@@ -22,3 +22,7 @@ transport.workspace = true
 time.workspace = true
 # What a view sends: the arrangement's edits (the mixer's convert into them).
 timeline-view-model.workspace = true
+# The chain fixtures: a track's effects as a signal chain.
+signal.workspace = true
+effect-chains.workspace = true
+fx-chain.workspace = true

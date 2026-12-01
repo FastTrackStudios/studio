@@ -10,7 +10,18 @@ description = "Hardware-style plugin faces (compressors, EQs, delays, reverbs, s
 kind = "ui"
 
 [dependencies]
-frame = { workspace = true, features = ["io", "render", "runtime"] }
+# `anyrender` for painting a face's scene (the adapter).
+frame = { workspace = true, features = ["io", "render", "runtime", "anyrender"] }
+# The adapter: a face as a face of the `face` kit, painted on the CPU.
+face.workspace = true
+face-form.workspace = true
+dioxus.workspace = true
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+anyrender_svg = "0.15"
+kurbo.workspace = true
+peniko.workspace = true
+png = "0.17"
 serde_json.workspace = true
 uuid.workspace = true
 # frame's skrifa, not the workspace's: the font handles come from frame

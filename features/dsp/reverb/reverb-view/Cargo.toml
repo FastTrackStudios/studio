@@ -14,7 +14,7 @@ kind = "ui"
 # OpenSSL, which the dev shell does not carry yet.
 [features]
 default = ["reverb-ui", "reverb-viz"]
-reverb-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:web-time", "dep:face", "dep:parameters", "dep:futures-channel", "dep:futures-util"]
+reverb-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:web-time", "dep:face", "dep:face-form", "dep:parameters", "dep:futures-channel", "dep:futures-util"]
 reverb-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native-dom", "dep:vello", "dep:fts-audio-ui", "fts-audio-ui/shader"]
 reverb-native = ["reverb-ui", "dep:plugin-core", "plugin-core/fx-reverb", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-reverb", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot", "dep:preset-browser", "preset-browser/ui"]
 
@@ -23,6 +23,7 @@ reverb-native = ["reverb-ui", "dep:plugin-core", "plugin-core/fx-reverb", "plugi
 reverb.workspace = true
 # The shared form factors and the registry the faces are declared in.
 face = { workspace = true, optional = true }
+face-form = { workspace = true, optional = true }
 parameters = { workspace = true, optional = true }
 futures-channel = { version = "0.3", optional = true }
 futures-util = { workspace = true, optional = true }

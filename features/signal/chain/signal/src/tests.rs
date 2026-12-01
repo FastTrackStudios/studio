@@ -395,6 +395,9 @@ fn layer_settings_and_routing() {
     assert_eq!(run(ChainAction::MoveLayer { layer: s("Bus"), to: 0 }).lanes[0].name, "Bus");
     assert_eq!(run(ChainAction::SetLayerGain { layer: s("Bus"), gain_db: -3.0 }).lanes[1].gain_db, -3.0);
     assert!(run(ChainAction::MuteLayer { layer: s("Bus"), mute: true }).lanes[1].mute);
+    let shown = run(ChainAction::SetLayerForm { layer: s("Bus"), form: Some(s("pedal")) });
+    assert_eq!(shown.lanes[1].form.as_deref(), Some("pedal"), "how a view shows it");
+    assert!(matches!(refused(ChainAction::SetLayerForm { layer: s("Nope"), form: None }), SignalError::NoSuchLayer { .. }));
     let out = run(ChainAction::SetLayerOutput { layer: s("Main"), to: None, output: 2 });
     assert_eq!((out.lanes[0].to.as_ref(), out.lanes[0].output), (None, 2));
     assert!(matches!(

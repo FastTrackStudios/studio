@@ -113,6 +113,12 @@ pub struct Layer {
     /// track's every piece.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub midi_hits: Vec<MidiHit>,
+    /// How a chain view shows this layer's blocks: the id of the form
+    /// factor its faces are drawn in (`pedal` for a pedalboard, `rack_2u`
+    /// for a rack, `lane` for a strip: the `face` kit's ids). `None`: the
+    /// view's own choice. How it looks, never how it sounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<String>,
 }
 
 /// Blocks of one layer that belong together: an amp and its cab, a

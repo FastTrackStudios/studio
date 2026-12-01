@@ -14,11 +14,17 @@ kind = "ui"
 # OpenSSL, which the dev shell does not carry yet.
 [features]
 default = ["modulation-ui", "modulation-viz"]
+# Its faces in the `face` kit's registry: the hand-made Frame faces of
+# `plugin-faces`, through its adapter (`registered::FACES`).
+faces = ["dep:face", "dep:face-form", "dep:plugin-faces"]
 modulation-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:web-time"]
 modulation-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:dioxus-native-dom", "dep:vello", "dep:fts-audio-ui", "fts-audio-ui/shader"]
 modulation-native = ["modulation-ui", "dep:plugin-core", "plugin-core/fx-modulation", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-modulation", "dep:theme", "dep:atomic_float", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
+face = { workspace = true, optional = true }
+face-form = { workspace = true, optional = true }
+plugin-faces = { workspace = true, optional = true }
 # The modulators' parameters and profiles: the contract.
 modulation.workspace = true
 # Kept: the shape a face draws is the engines' own movement, run through

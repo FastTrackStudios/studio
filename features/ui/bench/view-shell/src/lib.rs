@@ -36,10 +36,11 @@ pub enum View {
     Progress,
     Transport,
     Video,
+    Signal,
 }
 
 impl View {
-    pub const ALL: [View; 5] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video];
+    pub const ALL: [View; 6] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -48,6 +49,7 @@ impl View {
             View::Progress => "progress",
             View::Transport => "transport",
             View::Video => "video",
+            View::Signal => "signal",
         }
     }
 
@@ -195,6 +197,8 @@ pub struct Renders {
     pub progress: Rc<progress_view::Renders>,
     /// The arrangement's parts (its waveforms), counted by themselves.
     pub arrangement: Rc<timeline_view::Renders>,
+    /// The chain editor's faces and their controls, counted by themselves.
+    pub faces: Rc<face::Renders>,
 }
 
 impl Renders {
@@ -208,6 +212,7 @@ impl Renders {
             .into_iter()
             .chain(self.progress.all())
             .chain(self.arrangement.all())
+            .chain(self.faces.all())
             .collect()
     }
 }
@@ -275,6 +280,13 @@ pub struct Bench {
     pub peaks: Signal<u64>,
     /// The picture the video panel shows.
     pub picture: Signal<Option<video_view::Picture>>,
+    /// The chain editor's lane meters, by layer: what a test moves.
+    pub levels: Signal<Vec<(String, f32)>>,
+    /// Presets saved in the chain editor, in memory.
+    pub presets: Signal<signal::Presets>,
+    /// Every preset edit the chain editor sent, in order (its effects
+    /// edits are the desk's `sent`).
+    pub preset_edits: Signal<Vec<signal::PresetAction>>,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -296,6 +308,9 @@ impl Bench {
             renders: Rc::new(Renders::default()),
             peaks: Signal::new(host.peaks.as_ref().map_or(0, |peaks| media::PeakStore::version(&**peaks))),
             picture: Signal::new(None),
+            levels: Signal::new(Vec::new()),
+            presets: Signal::new(signal::Presets::default()),
+            preset_edits: Signal::new(Vec::new()),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -321,6 +336,37 @@ impl Bench {
         }
         self.redraw();
         done
+    }
+
+    /// A chain editor's edit: an effects edit run on the project as any
+    /// edit is, a preset edit applied to the presets held here (a load
+    /// replacing the chain it loads into, as one project edit).
+    pub fn run_signal(&self, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+        use signal_view_model::SignalEdit;
+        match edit {
+            SignalEdit::Effects(action) => self.run(Edit::Project(project::ProjectAction::Effects(action))).map_err(|why| why.to_string()),
+            SignalEdit::Presets(action) => {
+                let mut edits = self.preset_edits;
+                edits.write().push(action.clone());
+                let owner = action.owner().map(chain_owner);
+                let project = self.project.peek().clone();
+                let chain = owner.and_then(|owner| project.effects.chain(owner).cloned()).or_else(|| owner.map(effect_chains::new_chain)).unwrap_or_else(|| signal::Chain::serial("", Vec::new()));
+                let (presets, after) = self.presets.peek().apply(&chain, &action).map_err(|why| why.to_string())?;
+                let mut held = self.presets;
+                if *held.peek() != presets {
+                    held.set(presets);
+                }
+                match owner {
+                    Some(owner) if after != chain => self
+                        .run(Edit::Project(project::ProjectAction::Effects(effect_chains::EffectsAction {
+                            owner,
+                            action: signal::ChainAction::ReplaceChain { chain: after },
+                        })))
+                        .map_err(|why| why.to_string()),
+                    _ => Ok(()),
+                }
+            }
+        }
     }
 
     /// After anything that may have changed the source: update what's
@@ -425,6 +471,7 @@ pub fn Shell() -> Element {
                     View::Progress => rsx! { ProgressPanel {} },
                     View::Transport => rsx! { TransportPanel {} },
                     View::Video => rsx! { VideoPanelHere {} },
+                    View::Signal => rsx! { SignalPanelHere {} },
                 }
             }
             BottomLine {}
@@ -455,6 +502,53 @@ fn ArrangementPanel() -> Element {
     }
 }
 
+/// The effects owner a preset names.
+fn chain_owner(owner: signal::Owner) -> fx_chain::Chain {
+    match owner {
+        signal::Owner::Track(id) => fx_chain::Chain::Track(track::TrackId(id)),
+        signal::Owner::Input(id) => fx_chain::Chain::Input(track::TrackId(id)),
+        signal::Owner::Item(id) => fx_chain::Chain::Item(item::ItemId(id)),
+        signal::Owner::Master => fx_chain::Chain::Master,
+        signal::Owner::Monitoring => fx_chain::Chain::Monitoring,
+    }
+}
+
+/// The chain editor on the project's first chain (a track's effects).
+#[component]
+fn SignalPanelHere() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    use_context_provider(|| bench.renders.faces.clone());
+    use_context_provider(|| signal_view::Meters(bench.levels.into()));
+    let project = bench.project.read().clone();
+    let catalog = use_hook(|| signal_view::builtin::catalog(vec![signal_view::builtin::example_hosted()]));
+    let registry = use_hook(signal_view::builtin::registry);
+    let running = bench.clone();
+    let execute = use_callback(move |edit: signal_view_model::SignalEdit| running.run_signal(edit));
+    let whose = project.effects.chains().first().map_or(fx_chain::Chain::Master, |owned| owned.owner);
+    let presets: Vec<signal_view::PresetEntry> = {
+        let held = bench.presets.read();
+        let level = |name: &'static str| move |(id, preset_name): (&signal::PresetId, &String)| signal_view::PresetEntry { id: id.0.clone(), name: preset_name.clone(), level: name };
+        held.blocks.iter().map(|preset| (&preset.id, &preset.name)).map(level("block"))
+            .chain(held.layers.iter().map(|preset| (&preset.id, &preset.name)).map(level("layer")))
+            .chain(held.chains.iter().map(|preset| (&preset.id, &preset.name)).map(level("chain")))
+            .collect()
+    };
+    rsx! {
+        div { style: "flex:1 1 auto; overflow:auto; padding:8px; background:#141417;",
+            signal_view::ChainEditor {
+                chains: project.effects.clone(),
+                whose,
+                registry,
+                catalog,
+                form: face_form::FormFactor::Rack { units: 2 },
+                execute,
+                presets,
+            }
+        }
+    }
+}
+
 #[component]
 fn VideoPanelHere() -> Element {
     let bench: Bench = use_context();
@@ -472,6 +566,20 @@ fn MixerPanelHere() -> Element {
     let timeline = bench.timeline.read().clone();
     let running = bench.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| running.run(edit.into()).map_err(timeline_view_model::mixer_refusal));
+    // Each FX slot's embedded face: its block in the strip form, as the app's.
+    let project_signal = bench.project;
+    let chains = use_memo(move || project_signal.read().effects.clone());
+    let signal_running = bench.clone();
+    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| signal_running.run_signal(edit));
+    use_context_provider(|| signal_view::strip::StripFaces {
+        chains: chains.into(),
+        registry: signal_view::builtin::registry(),
+        catalog: signal_view::builtin::catalog(vec![signal_view::builtin::example_hosted()]),
+        execute: signal_execute,
+    });
+    use_context_provider(|| bench.renders.faces.clone());
+    let mut guis = mixer_view::controls::use_embedded_fx_guis();
+    use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute } }
 }
 

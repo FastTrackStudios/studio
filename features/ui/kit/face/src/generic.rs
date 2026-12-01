@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 
-use crate::form::FormFactor;
+use face_form::FormFactor;
 use crate::registry::FaceProps;
 
 /// The controls a generic face shows in `form`: the automatable
@@ -29,10 +29,12 @@ fn id_text(id: &ParameterId) -> String {
 }
 
 /// The generic face: name and on/off where the form factor shows them,
-/// then a control per parameter — a list for a choice, a switch for a
-/// toggle, a slider along the taper for the rest — with its value as text.
+/// then a control per parameter — a button stepping through the choices
+/// for a choice, a switch for a toggle, a slider along the taper for the
+/// rest — with its value as text.
 #[allow(non_snake_case)]
 pub fn GenericFace(props: FaceProps) -> Element {
+    count(|renders| &renders.faces);
     let exposes = props.form.exposes();
     let controls = generic_face(&props.parameters, &props.values, props.form);
     let on_change = props.on_change;
@@ -59,26 +61,82 @@ pub fn GenericFace(props: FaceProps) -> Element {
     }
 }
 
+/// How wide a generic slider's track is, in points.
+pub const TRACK: f64 = 120.0;
+
+/// A slider along the parameter's taper: pressed, it jumps to where it was
+/// pressed; dragged, it follows the pointer along its track.
+#[component]
+fn Slider(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterId, f64)>) -> Element {
+    let mut grab = use_signal(|| None::<(f64, f64)>);
+    let position = parameter.normalize(plain).get();
+    let (pressed, moved) = (parameter.clone(), parameter.clone());
+    let filled = position * TRACK;
+    rsx! {
+        div {
+            class: "face-slider",
+            "data-slider": "{id_text(&parameter.id)}",
+            style: "position:relative; width:{TRACK}px; height:14px; background:#2a2a30; border-radius:7px; cursor:ew-resize;",
+            onmousedown: move |event: MouseEvent| {
+                let at = (event.element_coordinates().x / TRACK).clamp(0.0, 1.0);
+                grab.set(Some((event.client_coordinates().x, at)));
+                on_change.call((pressed.id.clone(), pressed.plain(Normalized::new(at))));
+            },
+            onmousemove: move |event: MouseEvent| {
+                if let Some((x, at)) = grab() {
+                    let to = (at + (event.client_coordinates().x - x) / TRACK).clamp(0.0, 1.0);
+                    on_change.call((moved.id.clone(), moved.plain(Normalized::new(to))));
+                }
+            },
+            onmouseup: move |_| grab.set(None),
+            div { style: "position:absolute; left:0; top:0; width:{filled}px; height:14px; background:#7aa2f7; border-radius:7px;" }
+        }
+    }
+}
+
+/// How often the faces and their controls rendered, counted by them (a
+/// host that watches provides it as context). Not reactive: counting a
+/// render must not cause one.
+#[derive(Debug, Default)]
+pub struct Renders {
+    pub faces: std::cell::Cell<u32>,
+    pub controls: std::cell::Cell<u32>,
+}
+
+impl Renders {
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        vec![("face", self.faces.get()), ("control", self.controls.get())]
+    }
+}
+
+fn count(which: impl Fn(&Renders) -> &std::cell::Cell<u32>) {
+    if let Some(renders) = try_consume_context::<std::rc::Rc<Renders>>() {
+        let cell = which(&renders);
+        cell.set(cell.get() + 1);
+    }
+}
+
 #[component]
 fn Control(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterId, f64)>) -> Element {
+    count(|renders| &renders.controls);
     let id = parameter.id.clone();
     let key = id_text(&id);
     let text = parameter.text(plain);
     let control = match &parameter.unit {
+        // A button that steps to the next choice, its name on it. Not a
+        // `select`: Blitz draws one's options run together as text, and
+        // crashes laying out once one is taken out of the page.
         Unit::Choice(names) => {
-            let chosen = plain.round() as usize;
+            let count = names.len().max(1);
+            let chosen = (plain.round().max(0.0) as usize).min(count - 1);
+            let shown = names.get(chosen).cloned().unwrap_or_default();
             let id = id.clone();
             rsx! {
-                select {
+                button {
                     class: "face-choice",
-                    onchange: move |event: FormEvent| {
-                        if let Ok(index) = event.value().parse::<usize>() {
-                            on_change.call((id.clone(), index as f64));
-                        }
-                    },
-                    for (index, name) in names.iter().enumerate() {
-                        option { value: "{index}", selected: index == chosen, "{name}" }
-                    }
+                    "data-choice": "{key}",
+                    onclick: move |_| on_change.call((id.clone(), ((chosen + 1) % count) as f64)),
+                    "{shown}"
                 }
             }
         }
@@ -94,27 +152,7 @@ fn Control(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterI
                 }
             }
         }
-        _ => {
-            let position = parameter.normalize(plain).get();
-            let step = parameter.step_count().filter(|steps| *steps > 1).map_or("any".to_string(), |steps| (1.0 / f64::from(steps - 1)).to_string());
-            let along = parameter.clone();
-            let id = id.clone();
-            rsx! {
-                input {
-                    class: "face-slider",
-                    r#type: "range",
-                    min: "0",
-                    max: "1",
-                    step: "{step}",
-                    value: "{position}",
-                    oninput: move |event: FormEvent| {
-                        if let Ok(position) = event.value().parse::<f64>() {
-                            on_change.call((id.clone(), along.plain(Normalized::new(position))));
-                        }
-                    },
-                }
-            }
-        }
+        _ => rsx! { Slider { parameter: parameter.clone(), plain, on_change } },
     };
     rsx! {
         label { class: "face-control", "data-parameter": "{key}",

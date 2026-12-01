@@ -222,6 +222,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# The chain editor's edits, run by name (tests/signal_view.rs).
+signal-view-model.workspace = true
 # Video items played with the fake decoder (tests/video_linked.rs).
 video-decoder-fake.workspace = true
 timebase.workspace = true

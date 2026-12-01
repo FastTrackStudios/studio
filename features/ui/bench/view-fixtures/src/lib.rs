@@ -16,6 +16,7 @@
 //! Adding one: a function returning [`built`]`(name, &actions, timeline)`,
 //! a line in [`named`] and its name in [`NAMES`].
 
+pub mod chains;
 mod desk;
 
 pub use desk::{Desk, RATE, Sent};
@@ -39,7 +40,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 4] = ["empty", "one-track", "song", "stress"];
+pub const NAMES: [&str; 7] = ["empty", "one-track", "song", "stress", "guitar", "vocal", "synth"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -48,6 +49,9 @@ pub fn named(name: &str) -> Option<Fixture> {
         "one-track" => one_track(),
         "song" => song(),
         "stress" => stress(STRESS_TRACKS, STRESS_ITEMS_PER_TRACK),
+        "guitar" => chains::guitar(),
+        "vocal" => chains::vocal(),
+        "synth" => chains::synth(),
         _ => return None,
     })
 }

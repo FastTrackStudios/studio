@@ -8,7 +8,7 @@ use project::ProjectState;
 use view_fixtures::{Desk, Fixture};
 use view_shell::View;
 
-const USAGE: &str = "view-bench <arrangement | mixer | progress | transport> [--fixture <empty | one-track | song | stress>] \
+const USAGE: &str = "view-bench <arrangement | mixer | progress | transport | video | signal> [--fixture <empty | one-track | song | stress | guitar | vocal | synth>] \
                      [--session <folder | file.session | file.rpp>] [--headless [--frames <n>]]";
 
 /// What to show.

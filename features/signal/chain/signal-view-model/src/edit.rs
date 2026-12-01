@@ -1,0 +1,166 @@
+//! Every gesture on the chain editor, as the edit it sends: an
+//! `effects.*` action on one owner's chain, or a `presets.*` one. Pure:
+//! what a gesture means, worked out from the chains as they are.
+
+use effect_chains::{EffectChains, EffectsAction, Owner};
+use parameters::{Normalized, ParameterId};
+use plugin_host::PluginId;
+use signal::{Block, BlockKind, ChainAction, Layer, MacroMode, MacroTarget, PresetAction, PresetId};
+
+use crate::{Processor, SignalEdit, next_block_id};
+
+fn effects(owner: Owner, action: ChainAction) -> SignalEdit {
+    SignalEdit::Effects(EffectsAction { owner, action })
+}
+
+/// The presets' name for an owner.
+pub fn preset_owner(owner: Owner) -> signal::Owner {
+    match owner {
+        Owner::Track(track) => signal::Owner::Track(track.0),
+        Owner::Input(track) => signal::Owner::Input(track.0),
+        Owner::Item(item) => signal::Owner::Item(item.0),
+        Owner::Master => signal::Owner::Master,
+        Owner::Monitoring => signal::Owner::Monitoring,
+    }
+}
+
+/// A new block of `processor` in `layer` at place `at` (the end when
+/// none), its id the next free one in the project.
+pub fn add_block(chains: &EffectChains, owner: Owner, layer: &str, processor: &Processor, at: Option<u32>) -> Option<SignalEdit> {
+    let id = PluginId::parse(&processor.id).ok()?;
+    let block = Block::new(next_block_id(chains), BlockKind::from_processor(&id, processor.name.clone()));
+    Some(effects(owner, ChainAction::AddBlock { layer: layer.into(), block, at }))
+}
+
+pub fn remove_block(owner: Owner, layer: &str, block: &str) -> SignalEdit {
+    effects(owner, ChainAction::RemoveBlock { layer: layer.into(), block: block.into() })
+}
+
+/// A block dragged to place `to` of `to_layer` (its own, or another).
+pub fn move_block(owner: Owner, layer: &str, block: &str, to_layer: &str, to: u32) -> SignalEdit {
+    let to_layer = (to_layer != layer).then(|| to_layer.to_owned());
+    effects(owner, ChainAction::MoveBlock { layer: layer.into(), block: block.into(), to, to_layer })
+}
+
+/// Another processor in a block's place.
+pub fn replace_block(owner: Owner, layer: &str, block: &str, processor: &Processor) -> Option<SignalEdit> {
+    let id = PluginId::parse(&processor.id).ok()?;
+    Some(effects(
+        owner,
+        ChainAction::ReplaceBlock {
+            layer: layer.into(),
+            block: block.into(),
+            kind: BlockKind::from_processor(&id, processor.name.clone()),
+            name: String::new(),
+            state: None,
+        },
+    ))
+}
+
+pub fn bypass_block(owner: Owner, layer: &str, block: &str, bypass: bool) -> SignalEdit {
+    effects(owner, ChainAction::BypassBlock { layer: layer.into(), block: block.into(), bypass })
+}
+
+pub fn set_wet(owner: Owner, layer: &str, block: &str, wet: f64) -> SignalEdit {
+    effects(owner, ChainAction::SetBlockWet { layer: layer.into(), block: block.into(), wet })
+}
+
+/// A face's control moved: parameter `parameter` (by its `parameters` id)
+/// to plain `value`.
+pub fn set_parameter(owner: Owner, layer: &str, block: &str, parameter: &ParameterId, value: f64) -> SignalEdit {
+    effects(
+        owner,
+        ChainAction::SetBlockParameter {
+            layer: layer.into(),
+            block: block.into(),
+            parameter: signal::parameter_key(parameter),
+            value,
+        },
+    )
+}
+
+/// A new empty layer `name`, after the others.
+pub fn add_layer(owner: Owner, name: &str) -> SignalEdit {
+    let layer = Layer { name: name.into(), ..Layer::default() };
+    effects(owner, ChainAction::AddLayer { layer, at: None })
+}
+
+pub fn remove_layer(owner: Owner, layer: &str) -> SignalEdit {
+    effects(owner, ChainAction::RemoveLayer { layer: layer.into() })
+}
+
+/// Show `layer` in `form` (its id), or the view's choice.
+pub fn set_layer_form(owner: Owner, layer: &str, form: Option<face_form::FormFactor>) -> SignalEdit {
+    effects(owner, ChainAction::SetLayerForm { layer: layer.into(), form: form.map(|form| form.id().to_owned()) })
+}
+
+/// The blocks `blocks` of `layer` grouped as module `module`, named `name`.
+pub fn add_module(owner: Owner, layer: &str, module: &str, name: &str, blocks: &[&str]) -> SignalEdit {
+    effects(
+        owner,
+        ChainAction::CreateModule {
+            layer: layer.into(),
+            module: module.into(),
+            name: name.into(),
+            blocks: blocks.iter().map(|block| (*block).to_owned()).collect(),
+        },
+    )
+}
+
+pub fn remove_module(owner: Owner, layer: &str, module: &str) -> SignalEdit {
+    effects(owner, ChainAction::UngroupModule { layer: layer.into(), module: module.into() })
+}
+
+pub fn add_macro(owner: Owner, name: &str) -> SignalEdit {
+    effects(owner, ChainAction::AddMacro { name: name.into() })
+}
+
+/// Macro `name` sets `parameter` of a block across its whole range (from
+/// `min` at 0 to `max` at 1).
+pub fn assign_macro(owner: Owner, name: &str, layer: &str, block: &str, parameter: &ParameterId, (min, max): (f64, f64)) -> SignalEdit {
+    let target = MacroTarget {
+        lane: layer.into(),
+        block: block.into(),
+        param: signal::parameter_key(parameter),
+        mode: MacroMode::Set,
+        min: min as f32,
+        max: max as f32,
+    };
+    effects(owner, ChainAction::AssignMacro { name: name.into(), target })
+}
+
+pub fn set_macro(owner: Owner, name: &str, value: f64) -> SignalEdit {
+    effects(owner, ChainAction::SetMacro { name: name.into(), value: Normalized::new(value) })
+}
+
+/// Where a preset is saved from or loaded into.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PresetLevel {
+    Block { layer: String, block: String },
+    Module { layer: String, module: String },
+    Layer { layer: String },
+    Chain,
+}
+
+/// Save what `level` names as preset `id` called `name`.
+pub fn save_preset(owner: Owner, level: PresetLevel, id: &str, name: &str) -> SignalEdit {
+    let (id, name, owner) = (PresetId(id.into()), name.to_owned(), preset_owner(owner));
+    SignalEdit::Presets(match level {
+        PresetLevel::Block { layer, block } => PresetAction::SaveBlockPreset { id, name, owner, layer, block },
+        PresetLevel::Module { layer, module } => PresetAction::SaveModulePreset { id, name, owner, layer, module },
+        PresetLevel::Layer { layer } => PresetAction::SaveLayerPreset { id, name, owner, layer },
+        PresetLevel::Chain => PresetAction::SaveChainPreset { id, name, owner },
+    })
+}
+
+/// Load preset `id` into what `level` names (a module preset as a new
+/// module at the end of its layer).
+pub fn load_preset(owner: Owner, level: PresetLevel, id: &str) -> SignalEdit {
+    let (id, owner) = (PresetId(id.into()), preset_owner(owner));
+    SignalEdit::Presets(match level {
+        PresetLevel::Block { layer, block } => PresetAction::LoadBlockPreset { id, owner, layer, block },
+        PresetLevel::Module { layer, module } => PresetAction::LoadModulePreset { id, owner, layer, module, at: None },
+        PresetLevel::Layer { layer } => PresetAction::LoadLayerPreset { id, owner, layer },
+        PresetLevel::Chain => PresetAction::LoadChainPreset { id, owner },
+    })
+}

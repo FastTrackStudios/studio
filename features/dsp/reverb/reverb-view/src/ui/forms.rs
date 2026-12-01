@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use dioxus::prelude::*;
 use futures_util::StreamExt;
-use face::{FaceProps, FormFactor, ProcessorFaces};
+use face::{FaceProps, ProcessorFaces};
+use face_form::FormFactor;
 use fts_audio_ui::ParamHandle;
 use parameters::{Normalized, ParameterId};
 
@@ -21,10 +22,17 @@ pub const PROCESSOR: &str = "fts:reverb";
 pub static FACES: ProcessorFaces = ProcessorFaces {
     processor: PROCESSOR,
     faces: &[(FormFactor::Rack { units: 2 }, space), (FormFactor::Panel, space)],
+    named: &[],
 };
 
+/// The space, with the drag state its controls share: a face brings what
+/// it needs, so any host (a chain lane, a panel) can draw it.
 fn space(props: FaceProps) -> Element {
-    rsx! { Space { face: props } }
+    rsx! {
+        fts_audio_ui::drag::DragProvider { fill: true,
+            Space { face: props }
+        }
+    }
 }
 
 /// The drawn space, bound to `face`'s parameters: each a handle reading its

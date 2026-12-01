@@ -2,7 +2,8 @@
 //! drawn for a parameter list no processor declared.
 
 use dioxus::prelude::*;
-use face::{FaceProps, FormFactor, GenericFace, ProcessorFace, ProcessorFaces, Registry, Resolved, Size, SizeRule, generic_face};
+use face::{FaceProps, GenericFace, ProcessorFace, ProcessorFaces, Registry, Resolved, generic_face};
+use face_form::{FormFactor, Size, SizeRule};
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
 /// A made-up processor: a gain, a mode, a switch, a log frequency.
@@ -17,6 +18,7 @@ fn made_up() -> Vec<Parameter> {
 
 fn props(form: FormFactor) -> FaceProps {
     FaceProps {
+        processor: String::new(),
         parameters: made_up(),
         values: vec![-6.0, 2.0],
         form,
@@ -71,6 +73,7 @@ fn OwnPedal(_: FaceProps) -> Element {
 static DRIVE: ProcessorFaces = ProcessorFaces {
     processor: "fts:drive",
     faces: &[(FormFactor::Pedal, OwnPedal)],
+    named: &[],
 };
 
 #[test]

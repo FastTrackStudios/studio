@@ -1473,6 +1473,7 @@ actions! {
         MoveLayer "move_layer" Changes,
         SetLayerGain "set_layer_gain" Changes,
         MuteLayer "mute_layer" Changes,
+        SetLayerForm "set_layer_form" Changes,
         SetLayerOutput "set_layer_output" Changes,
         AddLayerSend "add_layer_send" Changes,
         RemoveLayerSend "remove_layer_send" Destroys,

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use parameters::{Parameter, ParameterId};
 
-use crate::form::FormFactor;
+use face_form::FormFactor;
 use crate::generic::GenericFace;
 
 /// What a face is drawn from: the processor's parameters and values, what
@@ -18,9 +18,14 @@ pub struct FaceProps {
     pub values: Vec<f64>,
     /// The form factor it's drawn in.
     pub form: FormFactor,
-    /// The name shown (the block's, its preset's).
+    /// The name shown (the block's, its preset's): also what an amp's or a
+    /// pedal's face is chosen by (its capture's or preset's name).
     #[props(default)]
     pub name: String,
+    /// The processor drawn (`fts:comp`): what a face shared by several
+    /// processors (a picture of the right one) draws by.
+    #[props(default)]
+    pub processor: String,
     #[props(default)]
     pub bypassed: bool,
     /// A control moved: which, and its new plain value.
@@ -39,6 +44,11 @@ pub type Render = fn(FaceProps) -> Element;
 pub struct ProcessorFaces {
     pub processor: &'static str,
     pub faces: &'static [(FormFactor, Render)],
+    /// Faces chosen by the block's name as well (the second key): an amp
+    /// face is a particular amp, a pedal face a particular pedal, matched
+    /// by the capture's or preset's name (a word of it, any case). Each:
+    /// the name's key, the form, the face.
+    pub named: &'static [(&'static str, FormFactor, Render)],
 }
 
 impl ProcessorFaces {
@@ -50,6 +60,17 @@ impl ProcessorFaces {
     /// Its face for `form`, if it has one.
     pub fn face(&self, form: FormFactor) -> Option<Render> {
         self.faces.iter().find(|(own, _)| *own == form).map(|(_, render)| *render)
+    }
+
+    /// Its face for a block named `name` in `form`: a named one whose key
+    /// the name holds, else its face for the form.
+    pub fn face_named(&self, name: &str, form: FormFactor) -> Option<Render> {
+        let name = name.to_lowercase();
+        self.named
+            .iter()
+            .find(|(key, own, _)| *own == form && name.contains(&key.to_lowercase()))
+            .map(|(_, _, render)| *render)
+            .or_else(|| self.face(form))
     }
 }
 
@@ -97,6 +118,17 @@ impl Registry {
         self.declared(processor).and_then(|set| set.face(form)).map_or(Resolved::Generic, Resolved::Own)
     }
 
+    /// The face for a block of `processor` named `name` in `form` (a
+    /// named face first: an amp's, a pedal's).
+    pub fn face_for(&self, processor: &str, name: &str, form: FormFactor) -> Resolved {
+        self.declared(processor).and_then(|set| set.face_named(name, form)).map_or(Resolved::Generic, Resolved::Own)
+    }
+
+    /// Every declaration, in order.
+    pub fn declared_all(&self) -> impl Iterator<Item = &'static ProcessorFaces> + '_ {
+        self.sets.iter().copied()
+    }
+
     /// The form factors `processor` has a face of its own for.
     pub fn forms(&self, processor: &str) -> Vec<FormFactor> {
         self.declared(processor).map(|set| set.forms().collect()).unwrap_or_default()
@@ -106,7 +138,8 @@ impl Registry {
 /// A processor drawn in a form factor: its own face, or the generic one.
 #[component]
 pub fn ProcessorFace(registry: Registry, processor: String, face: FaceProps) -> Element {
-    match registry.face(&processor, face.form) {
+    let face = FaceProps { processor: processor.clone(), ..face };
+    match registry.face_for(&processor, &face.name, face.form) {
         Resolved::Own(render) => render(face),
         Resolved::Generic => GenericFace(face),
     }

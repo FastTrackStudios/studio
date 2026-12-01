@@ -1,0 +1,387 @@
+//! The chain editor: one whose's signal chain, drawn from
+//! `signal-view-model`, every gesture sent through the one `execute` it's
+//! given as the `effects.*` or `presets.*` action it means.
+//!
+//! - The chain's header: its name and on/off, its macros (each a knob, and
+//!   "assign" to the last control touched), "+ layer", the chain's presets.
+//! - A lane per layer: its name, the form its faces are drawn in (pressed,
+//!   it goes round the forms), mute, where it goes and its sends, its
+//!   presets; its blocks in order, grouped by module, each with its face
+//!   from the registry in the lane's form (`face::ProcessorFace`: its own or
+//!   the generic one), its on/off, remove, its preset; and the lane's meter.
+//! - Dragging a block's name onto another block (or a lane's end) moves it
+//!   there, in its lane or another.
+//! - The browser: every processor, built in then hosted; pressed, one is
+//!   added at the end of the selected lane (or replaces the selected block
+//!   while "replace" is on).
+//! - The selected block's panel-size face, beside.
+//!
+//! Re-renders: a block is a component of its own, so a parameter change
+//! re-renders that block's face, and of the generic face only the control
+//! that moved (`face::Renders` counts them). Meters are read by a leaf of
+//! their own: a meter moving re-renders no face.
+
+pub mod builtin;
+pub mod strip;
+
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use effect_chains::{EffectChains, Owner as ChainOwner};
+use face::{FaceProps, ProcessorFace, Registry};
+use face_form::FormFactor;
+use parameters::ParameterId;
+use signal_view_model::{BlockView, Catalog, ChainView, LayerView, SignalEdit, chain_view, edit, edit::PresetLevel};
+
+/// A preset the editor can load: its id, its name and its level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PresetEntry {
+    pub id: String,
+    pub name: String,
+    /// `block`, `module`, `layer` or `chain`.
+    pub level: &'static str,
+}
+
+/// Each lane's output level, 0 to 1, by layer name: what the lanes' meters
+/// show. Provided as context by a host with meters.
+#[derive(Clone, Copy)]
+pub struct Meters(pub ReadSignal<Vec<(String, f32)>>);
+
+/// The forms a lane's form button goes round.
+pub const LANE_FORMS: [FormFactor; 5] = [FormFactor::Pedal, FormFactor::Rack { units: 2 }, FormFactor::Lane, FormFactor::Block, FormFactor::Mini];
+
+/// Where a person is: the selected lane and block, the last control
+/// touched (for "assign"), a block being dragged, and replace mode.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Focus {
+    layer: Option<String>,
+    block: Option<(String, String)>,
+    touched: Option<(String, String, ParameterId, f64, f64)>,
+    dragging: Option<(String, String)>,
+    replace: bool,
+}
+
+/// The editor for `whose` chain in `chains`.
+#[component]
+pub fn ChainEditor(
+    chains: EffectChains,
+    whose: ChainOwner,
+    registry: Registry,
+    catalog: Catalog,
+    /// The form a lane without one of its own is drawn in.
+    form: FormFactor,
+    execute: Callback<SignalEdit, Result<(), String>>,
+    #[props(default)] presets: Vec<PresetEntry>,
+    /// Show the selected block's panel beside (off in a mixer strip).
+    #[props(default = true)]
+    panel: bool,
+) -> Element {
+    let mut focus = use_signal(Focus::default);
+    let registry_for_view = registry.clone();
+    let own_face = move |processor: &str, name: &str, form: FormFactor| matches!(registry_for_view.face_for(processor, name, form), face::Resolved::Own(_));
+    let Some(chain) = chains.chain(whose) else {
+        return rsx! {
+            div { "data-chain": "none", class: "chain chain-empty", style: "padding:12px; color:#aaa;",
+                "No effects yet."
+                Browser { catalog: catalog.clone(), on_pick: move |id: String| {
+                    if let Some(processor) = catalog.get(&id) && let Some(edit) = edit::add_block(&chains, whose, "Main", processor, None) {
+                        let _ = execute.call(edit);
+                    }
+                } }
+            }
+        };
+    };
+    let view = chain_view(chain, whose, &own_face, &catalog, form);
+    let selected_layer = focus.read().layer.clone().or_else(|| view.layers.first().map(|layer| layer.name.clone()));
+    let send = move |edit: SignalEdit| {
+        let _ = execute.call(edit);
+    };
+    let (pick_chains, pick_catalog, pick_layer) = (chains.clone(), catalog.clone(), selected_layer.clone());
+    let pick = move |id: String| {
+        let Some(processor) = pick_catalog.get(&id) else { return };
+        let focused = focus.peek().clone();
+        let edit = match (&focused.block, focused.replace) {
+            (Some((layer, block)), true) => edit::replace_block(whose, layer, block, processor),
+            _ => edit::add_block(&pick_chains, whose, pick_layer.as_deref().unwrap_or("Main"), processor, None),
+        };
+        if let Some(edit) = edit {
+            send(edit);
+        }
+    };
+    let selected = focus.read().block.clone().and_then(|(layer, block)| view.block(&layer, &block).cloned().map(|view| (layer, view)));
+    rsx! {
+        div { "data-chain": "{view.name}", class: "chain", style: "display:flex; gap:12px; align-items:flex-start; color:#ddd; font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:11px;",
+            div { style: "display:flex; flex-direction:column; gap:8px; min-width:0; flex:1 1 auto;",
+                ChainHeader { view: view.clone(), focus, execute }
+                for layer in view.layers.clone() {
+                    Lane { key: "{layer.name}", whose, layer: layer.clone(), registry: registry.clone(), focus, execute, selected: selected_layer.as_deref() == Some(layer.name.as_str()) }
+                }
+            }
+            div { style: "display:flex; flex-direction:column; gap:8px; width:220px; flex:0 0 220px;",
+                Browser { catalog: catalog.clone(), on_pick: pick }
+                button {
+                    "data-replace": if focus.read().replace { "on" } else { "off" },
+                    onclick: move |_| focus.with_mut(|focus| focus.replace = !focus.replace),
+                    if focus.read().replace { "Replacing the selected block" } else { "Adding to the selected lane" }
+                }
+                PresetList { presets: presets.clone(), whose, focus, execute }
+            }
+            if panel && let Some((layer, block)) = selected {
+                div { "data-selected": "{block.id}", style: "flex:0 0 auto; border-left:1px solid #333; padding-left:12px;",
+                    // Keyed by processor: another processor's face is mounted
+                    // afresh, not diffed into the last one's.
+                    BlockFace { key: "{block.processor}", whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ChainHeader(view: ChainView, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+    let whose = view.owner;
+    let send = move |edit: SignalEdit| {
+        let _ = execute.call(edit);
+    };
+    let bypass = view.bypass;
+    let layers = view.layers.len();
+    rsx! {
+        div { "data-chain-header": "{view.name}", style: "display:flex; gap:8px; align-items:center; flex-wrap:wrap;",
+            span { style: "font-size:13px; font-weight:600;", "{view.name}" }
+            button { "data-chain-bypass": if bypass { "off" } else { "on" },
+                onclick: move |_| send(SignalEdit::Effects(effect_chains::EffectsAction { owner: whose, action: signal::ChainAction::BypassChain { bypass: !bypass } })),
+                if bypass { "Off" } else { "On" }
+            }
+            for each in view.macros.clone() {
+                MacroKnob { whose, name: each.name.clone(), value: each.value, targets: each.targets, focus, execute }
+            }
+            button { "data-add-macro": "", onclick: move |_| send(edit::add_macro(whose, &format!("Macro {}", view.macros.len() + 1))), "+ macro" }
+            button { "data-add-layer": "", onclick: move |_| send(edit::add_layer(whose, &format!("Layer {}", layers + 1))), "+ layer" }
+            button { "data-save-chain": "", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Chain, &format!("chain-{}", fresh()), "Chain")), "Save chain" }
+        }
+    }
+}
+
+/// A preset id no other has: the clock's nanoseconds where there's a
+/// clock, a counter where there isn't (a test's).
+fn fresh() -> u64 {
+    // layout:allow(static) one counter of ids handed out, so two saves in a frame differ
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[component]
+fn MacroKnob(whose: ChainOwner, name: String, value: f64, targets: usize, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+    let (set_name, assign_name) = (name.clone(), name.clone());
+    let percent = (value * 100.0).round();
+    rsx! {
+        div { "data-macro": "{name}", style: "display:flex; gap:4px; align-items:center; padding:2px 6px; border:1px solid #444; border-radius:10px;",
+            span { "{name} {percent}%" }
+            button { onclick: move |_| { let _ = execute.call(edit::set_macro(whose, &set_name, (value + 0.1).min(1.0))); }, "+" }
+            button { "data-assign": "{name}",
+                onclick: move |_| {
+                    if let Some((layer, block, parameter, min, max)) = focus.peek().touched.clone() {
+                        let _ = execute.call(edit::assign_macro(whose, &assign_name, &layer, &block, &parameter, (min, max)));
+                    }
+                },
+                "assign"
+            }
+            span { style: "color:#888;", "{targets}" }
+        }
+    }
+}
+
+#[component]
+fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>, selected: bool) -> Element {
+    let send = move |edit: SignalEdit| {
+        let _ = execute.call(edit);
+    };
+    let name = layer.name.clone();
+    let next_form = LANE_FORMS.iter().position(|form| *form == layer.form).map_or(LANE_FORMS[0], |at| LANE_FORMS[(at + 1) % LANE_FORMS.len()]);
+    let mute = layer.mute;
+    let count = layer.blocks().count() as u32;
+    let (select_name, form_name, mute_name, save_name, drop_name, remove_name) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
+    let border = if selected { "#7aa2f7" } else { "#333" };
+    rsx! {
+        div { "data-layer": "{name}", "data-form": "{layer.form.id()}",
+            style: "border:1px solid {border}; border-radius:6px; padding:6px; display:flex; flex-direction:column; gap:6px;",
+            onclick: move |_| focus.with_mut(|focus| focus.layer = Some(select_name.clone())),
+            div { style: "display:flex; gap:6px; align-items:center;",
+                span { style: "font-weight:600;", "{name}" }
+                button { "data-lane-form": "{name}", onclick: move |_| send(edit::set_layer_form(whose, &form_name, Some(next_form))), "{layer.form.id()}" }
+                button { "data-lane-mute": "{name}", onclick: move |_| send(SignalEdit::Effects(effect_chains::EffectsAction { owner: whose, action: signal::ChainAction::MuteLayer { layer: mute_name.clone(), mute: !mute } })),
+                    if mute { "Muted" } else { "Mute" }
+                }
+                if let Some(to) = &layer.to { span { "→ {to}" } }
+                for send_to in layer.sends.clone() { span { "data-send": "{send_to.to}", "⇢ {send_to.to} {send_to.gain_db} dB" } }
+                LaneMeter { layer: name.clone() }
+                button { "data-save-layer": "{name}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Layer { layer: save_name.clone() }, &format!("layer-{}", fresh()), &save_name)), "Save layer" }
+                button { "data-remove-layer": "{name}", onclick: move |_| send(edit::remove_layer(whose, &remove_name)), "×" }
+            }
+            div { style: "display:flex; gap:8px; align-items:flex-start; overflow:auto;",
+                for group in layer.groups.clone() {
+                    div { "data-module": group.module.as_ref().map_or(String::new(), |module| module.id.clone()),
+                        style: if group.module.is_some() { "display:flex; gap:8px; padding:4px; border:1px dashed #555; border-radius:6px;" } else { "display:flex; gap:8px;" },
+                        if let Some(module) = group.module.clone() {
+                            div { style: "display:flex; flex-direction:column; gap:4px; color:#aaa;",
+                                span { "{module.name}" }
+                                button { "data-ungroup": "{module.id}", onclick: { let layer = name.clone(); move |_| send(edit::remove_module(whose, &layer, &module.id)) }, "Ungroup" }
+                            }
+                        }
+                        for block in group.blocks.clone() {
+                            // Keyed by what it is too: a block that becomes another
+                            // processor (a replace, a preset loaded) is mounted
+                            // afresh. Diffed in place, Blitz kept a removed text
+                            // node in its parent's layout and panicked laying out.
+                            Block { key: "{block.id}:{block.processor}:{block.name}", whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
+                        }
+                    }
+                }
+                // The lane's end: a block dropped here goes last.
+                div { "data-lane-end": "{name}", style: "width:40px; min-height:40px; border:1px dashed #444; border-radius:6px;",
+                    onmouseup: move |_| {
+                        if let Some((from_layer, block)) = focus.peek().dragging.clone() {
+                            let at = if from_layer == drop_name { count.saturating_sub(1) } else { count };
+                            send(edit::move_block(whose, &from_layer, &block, &drop_name, at));
+                        }
+                        focus.with_mut(|focus| focus.dragging = None);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A lane's level: a leaf of its own, so a meter moving re-renders nothing else.
+#[component]
+fn LaneMeter(layer: String) -> Element {
+    let level = try_use_context::<Meters>().and_then(|meters| meters.0.read().iter().find(|(name, _)| *name == layer).map(|(_, level)| *level)).unwrap_or(0.0);
+    let width = (level.clamp(0.0, 1.0) * 60.0).round();
+    rsx! {
+        div { "data-meter": "{layer}", style: "width:60px; height:6px; background:#222; border-radius:3px; position:relative;",
+            div { style: "position:absolute; left:0; top:0; height:6px; width:{width}px; background:#9ece6a; border-radius:3px;" }
+        }
+    }
+}
+
+#[component]
+fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+    let send = move |edit: SignalEdit| {
+        let _ = execute.call(edit);
+    };
+    let (id, bypass) = (block.id.clone(), block.bypass);
+    let (grab_layer, grab_id, drop_layer, drop_id, select_layer, select_id, remove_layer, remove_id, save_layer, save_id, bypass_layer, bypass_id) =
+        (layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone());
+    let index = block.index;
+    let selected = focus.read().block.as_ref().is_some_and(|(at, chosen)| *at == layer && *chosen == id);
+    let border = if selected { "#7aa2f7" } else { "#444" };
+    rsx! {
+        div { "data-block": "{id}", "data-processor": "{block.processor}",
+            "data-face": if block.face == signal_view_model::FaceChoice::Own { "own" } else { "generic" },
+            style: "display:flex; flex-direction:column; gap:4px; border:1px solid {border}; border-radius:6px; padding:4px; background:#1b1b1f;",
+            onmouseup: move |_| {
+                if let Some((from_layer, moving)) = focus.peek().dragging.clone()
+                    && moving != drop_id
+                {
+                    send(edit::move_block(whose, &from_layer, &moving, &drop_layer, index));
+                }
+                focus.with_mut(|focus| focus.dragging = None);
+            },
+            div { style: "display:flex; gap:4px; align-items:center;",
+                span { "data-block-name": "{id}", style: "cursor:grab; font-weight:600;",
+                    onmousedown: move |_| focus.with_mut(|focus| focus.dragging = Some((grab_layer.clone(), grab_id.clone()))),
+                    onclick: move |_| focus.with_mut(|focus| {
+                        focus.block = Some((select_layer.clone(), select_id.clone()));
+                        focus.layer = Some(select_layer.clone());
+                    }),
+                    "{block.name}"
+                }
+                button { "data-block-bypass": "{id}", onclick: move |_| send(edit::bypass_block(whose, &bypass_layer, &bypass_id, !bypass)), if bypass { "Off" } else { "On" } }
+                if block.module.is_none() {
+                    button { "data-group": "{id}", onclick: { let (layer, id) = (layer.clone(), id.clone()); move |_| send(edit::add_module(whose, &layer, &format!("m{id}"), "Module", &[id.as_str()])) }, "Group" }
+                }
+                button { "data-save-block": "{id}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Block { layer: save_layer.clone(), block: save_id.clone() }, &format!("block-{}", fresh()), &save_id)), "Save" }
+                button { "data-remove-block": "{id}", onclick: move |_| send(edit::remove_block(whose, &remove_layer, &remove_id)), "×" }
+            }
+            BlockFace { key: "{block.processor}", whose, layer: layer.clone(), block: block.clone(), registry, form: block.form, focus, execute }
+        }
+    }
+}
+
+/// A block's face in `form`: a control moved sends the parameter by its
+/// id, and is remembered as the last touched (for a macro's "assign").
+#[component]
+fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+    let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
+    let parameters = block.parameters.clone();
+    let on_change = use_callback(move |(parameter, value): (ParameterId, f64)| {
+        let range = parameters.iter().find(|each| each.id == parameter).map_or((0.0, 1.0), |each| (each.min, each.max));
+        focus.with_mut(|focus| focus.touched = Some((change_layer.clone(), change_id.clone(), parameter.clone(), range.0, range.1)));
+        let _ = execute.call(edit::set_parameter(whose, &change_layer, &change_id, &parameter, value));
+    });
+    let on_bypass = use_callback(move |bypass: bool| {
+        let _ = execute.call(edit::bypass_block(whose, &bypass_layer, &bypass_id, bypass));
+    });
+    rsx! {
+        ProcessorFace {
+            registry,
+            processor: block.processor.clone(),
+            face: FaceProps {
+                processor: String::new(),
+                parameters: block.parameters.clone(),
+                values: block.values.clone(),
+                form,
+                name: block.name.clone(),
+                bypassed: block.bypass,
+                on_change,
+                on_bypass: Some(on_bypass),
+            },
+        }
+    }
+}
+
+#[component]
+fn Browser(catalog: Catalog, on_pick: EventHandler<String>) -> Element {
+    rsx! {
+        div { "data-browser": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px; max-height:420px; overflow:auto;",
+            div { style: "color:#888;", "Built in" }
+            for processor in catalog.built_in().cloned().collect::<Vec<_>>() {
+                button { key: "{processor.id}", "data-pick": "{processor.id}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+            }
+            div { style: "color:#888; margin-top:4px;", "Hosted" }
+            for processor in catalog.hosted().cloned().collect::<Vec<_>>() {
+                button { "data-pick": "{processor.id}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn PresetList(presets: Vec<PresetEntry>, whose: ChainOwner, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+    rsx! {
+        div { "data-presets": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px;",
+            div { style: "color:#888;", "Presets" }
+            for preset in presets {
+                button { key: "{preset.id}", "data-load-preset": "{preset.id}",
+                    onclick: move |_| {
+                        let focused = focus.peek().clone();
+                        let level = match (preset.level, focused.block, focused.layer) {
+                            ("block", Some((layer, block)), _) => Some(PresetLevel::Block { layer, block }),
+                            ("layer", _, Some(layer)) => Some(PresetLevel::Layer { layer }),
+                            ("chain", _, _) => Some(PresetLevel::Chain),
+                            _ => None,
+                        };
+                        if let Some(level) = level {
+                            let _ = execute.call(edit::load_preset(whose, level, &preset.id));
+                        }
+                    },
+                    "{preset.name} ({preset.level})"
+                }
+            }
+        }
+    }
+}
+
+/// Every view in this crate counts its renders through `face::Renders`;
+/// a host reads them from there. (Re-exported nowhere: layout's rule.)
+pub type FaceRenders = Rc<face::Renders>;

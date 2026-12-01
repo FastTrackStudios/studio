@@ -1,4 +1,6 @@
-//! The form factors, their sizes and what each must show.
+//! The form factors a face comes in, their sizes and what each must show:
+//! plain data, so a view model can say which a lane draws without drawing
+//! (the `face` kit draws them).
 
 /// A size in the faces' logical points.
 #[derive(Debug, Clone, Copy, PartialEq)]
