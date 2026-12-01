@@ -110,7 +110,7 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     use project::Project as _;
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
     // Its tracks coloured by their names, as the engine colours a rename.
-    engine.recolour_renamed(&[]).map_err(|why| format!("the tracks weren't coloured: {why}"))?;
+    engine.colour_by_names().map_err(|why| format!("the tracks weren't coloured: {why}"))?;
     // Every file's peaks built before the first frame (a build reads the file
     // through; done here, the frames don't depend on when it finishes).
     for file in &files {

@@ -93,6 +93,8 @@ impl Hub {
             tracing::warn!(error = %why, "renamed tracks weren't recoloured");
         }
         self.names = studio_engine::colours::names(&self.engine.project.state());
+        // Sent now, with what made it, not on the next look.
+        self.host.announce();
     }
 
     /// Everyone gets what the engine's document gained that they weren't
