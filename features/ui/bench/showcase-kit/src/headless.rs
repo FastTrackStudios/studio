@@ -49,7 +49,15 @@ pub struct Headless {
     held: Modifiers,
     /// Where the pointer is now, so a key or a release goes where it was.
     pub pointer: Option<At>,
+    /// The last press: where, and when on the runner's clock.
+    pressed: Option<(At, f64)>,
+    /// How far this press was moved off the spot asked for (see `down`).
+    nudged: (f32, f32),
 }
+
+/// How far, in pixels, Blitz lets two presses be apart and still count as
+/// one double click (`blitz-dom`'s `handle_mousedown`).
+const SAME_SPOT_PX: f32 = 2.0;
 
 impl Headless {
     /// `vdom` (its root and contexts already given) in a window `size` pixels, built once.
@@ -68,6 +76,8 @@ impl Headless {
             size,
             held: Modifiers::empty(),
             pointer: None,
+            pressed: None,
+            nudged: (0.0, 0.0),
         };
         headless.settle(now_ms);
         headless
@@ -127,18 +137,38 @@ impl Headless {
         self.settle(now_ms);
     }
 
+    /// A press at `at`. Blitz makes a second press a double click by the
+    /// wall clock (within 500 ms of the last, on the same spot), which a run
+    /// doesn't keep: so a double click is two presses at one moment of the
+    /// runner's clock, and a press on the spot of one from an earlier moment
+    /// is moved a few pixels, so separate steps never make one however long
+    /// the frames between them took to draw.
     pub fn down(&mut self, at: At, now_ms: f64) {
+        let again = self.pressed.is_some_and(|(was, when)| {
+            when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX
+        });
+        self.nudged = if again { (SAME_SPOT_PX + 1.0, 0.0) } else { (0.0, 0.0) };
+        let at = self.moved(at);
+        self.pressed = Some((at, now_ms));
         self.pointer = Some(at);
         self.send(UiEvent::PointerDown(self.pointer_event(at, MouseEventButtons::Primary)), now_ms);
     }
 
+    /// `at` moved as this press was.
+    fn moved(&self, at: At) -> At {
+        (at.0 + self.nudged.0, at.1 + self.nudged.1)
+    }
+
     pub fn move_to(&mut self, at: At, pressed: bool, now_ms: f64) {
+        let at = if pressed { self.moved(at) } else { at };
         self.pointer = Some(at);
         let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
         self.send(UiEvent::PointerMove(self.pointer_event(at, buttons)), now_ms);
     }
 
     pub fn up(&mut self, at: At, now_ms: f64) {
+        let at = self.moved(at);
+        self.nudged = (0.0, 0.0);
         self.pointer = Some(at);
         self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
     }
@@ -335,6 +365,45 @@ mod tests {
                 div { "data-row": "", style: "margin-top:-20px; height:30px;" }
             }
         }
+    }
+
+    /// A button counting its clicks and double clicks.
+    #[allow(non_snake_case)]
+    fn Clicks() -> dioxus::prelude::Element {
+        let mut clicks = use_signal(|| 0);
+        let mut doubles = use_signal(|| 0);
+        rsx! {
+            div {
+                style: "width:100px; height:100px;",
+                onclick: move |_| clicks += 1,
+                ondoubleclick: move |_| doubles += 1,
+                "data-clicks": "{clicks}",
+                "data-doubles": "{doubles}",
+            }
+        }
+    }
+
+    #[test]
+    fn a_double_click_is_two_presses_at_one_moment_and_separate_clicks_never_are_one() {
+        let mut screen = Headless::new(VirtualDom::new(Clicks), (300, 300), 0.0);
+        let counts = |screen: &Headless| {
+            let tree = screen.tree();
+            let button = tree.elements.iter().find(|e| e.attr("data-clicks").is_some()).expect("the button").clone();
+            (button.attr("data-clicks").unwrap().to_owned(), button.attr("data-doubles").unwrap().to_owned())
+        };
+        let click = |screen: &mut Headless, now_ms: f64| {
+            screen.down((50.0, 50.0), now_ms);
+            screen.up((50.0, 50.0), now_ms);
+        };
+        // Two clicks on one spot, a frame apart on the runner's clock (and
+        // well within 500 ms of the wall's): two clicks, not a double.
+        click(&mut screen, 100.0);
+        click(&mut screen, 200.0);
+        assert_eq!(counts(&screen), ("2".to_owned(), "0".to_owned()));
+        // Two presses at one moment: a double click.
+        click(&mut screen, 1000.0);
+        click(&mut screen, 1000.0);
+        assert_eq!(counts(&screen).1, "1");
     }
 
     #[test]
