@@ -70,6 +70,8 @@ use midi_item_player::MidiItems;
 use lighting_item_document::LightingItemDocument;
 use lighting_item_player::{LightingItems, LightingSource};
 use video::Video;
+use video_item_document::VideoItemDocument;
+use video_item_player::VideoItems;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
@@ -190,18 +192,28 @@ pub fn action_schema() -> schemars::Schema {
 }
 
 /// Every kind of item the engine plays, each with its parts. A kind with a
-/// document part and no player fails the assembly's test.
-///
-/// Not registered yet, for want of what plays it: video (a decoder
-/// service: what its player must be is in `video-item`'s crate docs). The
-/// graph already routes what it would produce.
-pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
-    kinds_with(media, rate, &LightingSource::default())
+/// document part and no player fails the assembly's test. Video plays
+/// through `video`: the system's decoder, the engine's frame pool.
+pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: &VideoItems) -> ItemKinds {
+    kinds_with(media, rate, &LightingSource::default(), video)
+}
+
+/// Frames the engine's pool holds, and their size: what a picture is
+/// decoded to (a quarter of HD; the display scales it).
+pub const VIDEO_FRAMES: u32 = 96;
+pub const VIDEO_SIZE: (u32, u32) = (480, 270);
+
+/// The video kind's player part: the system's decoder (AVFoundation on
+/// macOS; elsewhere none yet, and every video item shows black) decoding
+/// into a pool of [`VIDEO_FRAMES`] frames of [`VIDEO_SIZE`].
+pub fn video_items() -> std::io::Result<VideoItems> {
+    let pool = Arc::new(video::FramePool::new(VIDEO_FRAMES, VIDEO_SIZE.0, VIDEO_SIZE.1));
+    VideoItems::start(Arc::new(system_video_decoder::SystemDecoder::new()), pool)
 }
 
 /// [`kinds`], the lighting players finding what they play against in
 /// `lighting` (the engine sets it from the project before they follow).
-pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource) -> ItemKinds {
+pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems) -> ItemKinds {
     ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
@@ -216,6 +228,8 @@ pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSo
             hz: show_player::DEFAULT_RATE_HZ,
             source: lighting.clone(),
         })
+        .with_document(VideoItemDocument)
+        .with_player(video.clone())
 }
 
 /// Everything the engine is made of, as the contracts' handles.
@@ -227,6 +241,8 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// The video kind's player part: its decoder, reader and frame pool.
+    pub video: VideoItems,
     /// Each media file's peaks, built off the audio thread as audio items
     /// appear: what the arrangement draws waveforms from.
     pub peaks: media::PeakStoreRef,
@@ -664,6 +680,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
+    let video = video_items().map_err(|why| DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
     let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
@@ -675,7 +692,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
-        kinds: kinds_with(&media, config.rate, &lighting),
+        kinds: kinds_with(&media, config.rate, &lighting, &video),
         lighting,
         lights: lights.clone(),
         applied: project_graph::fixed(),
@@ -751,6 +768,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         mixdown,
         media_folder,
         media,
+        video: video.clone(),
         peaks,
         peak_builder,
         streaming,
@@ -2792,6 +2810,7 @@ impl Engine {
         let folder = if folder.is_empty() { ".".into() } else { folder };
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
         self.media.set_folder(folder.clone());
+        video_decoder::VideoDecoder::set_folder(&*self.video.decoder, &folder);
         media::PeakStore::set_folder(&*self.peaks, folder);
         self.peak_builder.forget();
         self.peak_builder.want(&self.project.state());

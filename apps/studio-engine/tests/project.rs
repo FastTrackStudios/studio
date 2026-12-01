@@ -478,10 +478,8 @@ fn undoing_each_action_restores_the_render_from_before_it() {
 /// engine knows has a document part and a player, its player makes the
 /// outputs it declares, and the graph has somewhere for each.
 ///
-/// Registered: audio, MIDI and lighting. Not registered, for want of what
-/// plays it (the graph already routes what it would produce): video, whose
-/// player needs a decoder service, which doesn't exist yet (what the
-/// player must be is in `video-item`'s crate docs).
+/// Registered: audio, MIDI, lighting and video (its player decoding through
+/// the system's decoder: AVFoundation on macOS, none yet elsewhere).
 #[test]
 fn every_kind_of_item_has_all_its_parts() {
     let engine = studio_engine::start(Config {
@@ -489,13 +487,10 @@ fn every_kind_of_item_has_all_its_parts() {
         ..Config::default()
     })
     .unwrap();
-    let kinds = studio_engine::kinds(&engine.media, engine.config.rate);
+    let kinds = studio_engine::kinds(&engine.media, engine.config.rate, &engine.video);
     assert_eq!(kinds.missing_parts(), Vec::<String>::new());
-    for kind in [audio_item::KIND, midi_item::KIND, lighting_item::KIND] {
+    for kind in [audio_item::KIND, midi_item::KIND, lighting_item::KIND, video_item::KIND] {
         assert!(kinds.document(kind).is_some() && kinds.players().any(|player| player.kind() == kind), "{kind}");
-    }
-    for kind in [video_item::KIND] {
-        assert!(kinds.document(kind).is_none(), "{kind} isn't registered until something plays it");
     }
     for player in kinds.players() {
         for port in player.outputs() {
@@ -511,9 +506,7 @@ fn every_kind_of_item_has_all_its_parts() {
 }
 
 /// Video items are stored, edited and undone like any item, and a picture
-/// and its sound move together whichever of the two is moved. (Nothing
-/// shows them yet: the video kind has no player until there's a decoder
-/// service, so it isn't among `kinds`.)
+/// and its sound move together whichever of the two is moved.
 #[test]
 fn a_picture_and_its_sound_move_together_and_undo_as_one() {
     let engine = studio_engine::start(Config {

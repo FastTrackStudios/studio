@@ -41,6 +41,11 @@ midi.workspace = true
 dmx.workspace = true
 video.workspace = true
 video-item.workspace = true
+# The video kind: its document part, its player, the system's decoder.
+video-item-document.workspace = true
+video-item-player.workspace = true
+system-video-decoder.workspace = true
+video-decoder.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
 # The project's effects read as signal chains.
@@ -208,6 +213,9 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Video items played with the fake decoder (tests/video_linked.rs).
+video-decoder-fake.workspace = true
+timebase.workspace = true
 # An in-process network for the session test.
 carrier-fake.workspace = true
 # Mackie Control's wire, for a simulated surface (tests/device_hosts.rs).
