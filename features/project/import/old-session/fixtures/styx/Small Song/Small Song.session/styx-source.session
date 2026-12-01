@@ -1,0 +1,411 @@
+format_version 1
+
+id 98e6473c-3da0-441c-afb6-dfedab5a0096
+
+name styx-source
+
+sample_rate 48000
+
+saves (
+    {
+        seq 1
+        objects (
+            sha256-b67a4da2272341aedcb0d589fe9872d6e675e3bb017a1ef0173cd79fc8e3074a
+            sha256-f0868a3b258204f86d0bb700e75d999a14998d800fb529148f08cb122543ac02
+        )
+    }
+)
+
+tempo_map ()
+
+markers (
+    {
+        id "{00000000-0000-0000-0000-000000000101}"
+        marker {
+            id 1
+            position {time {seconds 0}}
+            name Intro
+            guid "{00000000-0000-0000-0000-000000000101}"
+            lane 0
+        }
+        region_end_seconds 4
+    }
+    {
+        id "{00000000-0000-0000-0000-000000000102}"
+        marker {
+            id 2
+            position {time {seconds 4}}
+            name "Verse 1"
+            guid "{00000000-0000-0000-0000-000000000102}"
+            lane 0
+        }
+        region_end_seconds 12
+    }
+    {
+        id "{00000000-0000-0000-0000-000000000103}"
+        marker {
+            id 3
+            position {time {seconds 12}}
+            name "Chorus 1"
+            guid "{00000000-0000-0000-0000-000000000103}"
+            lane 0
+        }
+        region_end_seconds 16
+    }
+)
+
+tracks (
+    {
+        id 6c678538-502d-2b5a-a508-adfa89150656
+        track {
+            guid 6c678538-502d-2b5a-a508-adfa89150656
+            index 0
+            name Click
+            muted false
+            soloed false
+            armed false
+            selected false
+            volume 1
+            pan 0
+            phase_inverted false
+            automation_mode @TrimRead
+            input_monitor @Off
+            record_input @None
+            parent_send true
+            folder_depth 0
+            is_folder false
+            lane_count 0
+            lane_play_mask 0
+            lane_names ()
+            lane_display @Small
+            grouping {
+                volume_lead 0
+                volume_follow 0
+                pan_lead 0
+                pan_follow 0
+                mute_lead 0
+                mute_follow 0
+                solo_lead 0
+                solo_follow 0
+                recarm_lead 0
+                recarm_follow 0
+                polarity_lead 0
+                polarity_follow 0
+                automode_lead 0
+                automode_follow 0
+                volume_reverse 0
+                pan_reverse 0
+                no_lead_when_follow 0
+                width_reverse 0
+                width_lead 0
+                width_follow 0
+                vca_lead 0
+                vca_follow 0
+                vca_prefx_follow 0
+                media_edit_lead 0
+                media_edit_follow 0
+            }
+            visible_in_tcp true
+            visible_in_mixer true
+            send_count 0
+            receive_count 0
+            fx_count 0
+            input_fx_count 0
+        }
+        envelopes ()
+        items (
+            {
+                id e026e062-1e17-4605-ab9d-0d3fe5e04686
+                item {
+                    guid e026e062-1e17-4605-ab9d-0d3fe5e04686
+                    track_guid 6c678538-502d-2b5a-a508-adfa89150656
+                    index 0
+                    position {seconds 0}
+                    length {seconds 16}
+                    snap_offset {seconds 0}
+                    muted false
+                    selected false
+                    locked false
+                    volume 1
+                    fade_in_length {seconds 0}
+                    fade_out_length {seconds 0}
+                    fade_in_shape @Linear
+                    fade_out_shape @Linear
+                    beat_attach_mode @Time
+                    loop_source false
+                    auto_stretch false
+                    start_offset {seconds 0}
+                    take_count 1
+                    active_take_index 0
+                }
+                takes (
+                    {
+                        id 4b922022-1f6b-b2a2-8ad8-b599a81d45b1
+                        take {
+                            guid 4b922022-1f6b-b2a2-8ad8-b599a81d45b1
+                            item_guid e026e062-1e17-4605-ab9d-0d3fe5e04686
+                            index 0
+                            is_active true
+                            name click.wav
+                            volume 1
+                            play_rate 1
+                            pitch 0
+                            preserve_pitch false
+                            channel_mode 0
+                            start_offset {seconds 0}
+                            source_type @Audio
+                            source_file_path Media/click.wav
+                            is_midi false
+                        }
+                        source @File{path Media/click.wav, kind WAVE}
+                        stretch_markers ()
+                        envelopes ()
+                    }
+                )
+                envelopes ()
+            }
+        )
+        comping {areas ()}
+        receives ()
+    }
+    {
+        id 26e81a34-5cfd-0722-ca5a-e26c1fca9626
+        track {
+            guid 26e81a34-5cfd-0722-ca5a-e26c1fca9626
+            index 1
+            name Bass
+            muted false
+            soloed false
+            armed false
+            selected false
+            volume 1
+            pan 0
+            phase_inverted false
+            automation_mode @TrimRead
+            input_monitor @Off
+            record_input @None
+            parent_send true
+            folder_depth 0
+            is_folder false
+            lane_count 0
+            lane_play_mask 0
+            lane_names ()
+            lane_display @Small
+            grouping {
+                volume_lead 0
+                volume_follow 0
+                pan_lead 0
+                pan_follow 0
+                mute_lead 0
+                mute_follow 0
+                solo_lead 0
+                solo_follow 0
+                recarm_lead 0
+                recarm_follow 0
+                polarity_lead 0
+                polarity_follow 0
+                automode_lead 0
+                automode_follow 0
+                volume_reverse 0
+                pan_reverse 0
+                no_lead_when_follow 0
+                width_reverse 0
+                width_lead 0
+                width_follow 0
+                vca_lead 0
+                vca_follow 0
+                vca_prefx_follow 0
+                media_edit_lead 0
+                media_edit_follow 0
+            }
+            visible_in_tcp true
+            visible_in_mixer true
+            send_count 0
+            receive_count 0
+            fx_count 0
+            input_fx_count 0
+        }
+        envelopes ()
+        items (
+            {
+                id 4492b26f-4091-4c29-b41a-da35363a3551
+                item {
+                    guid 4492b26f-4091-4c29-b41a-da35363a3551
+                    track_guid 26e81a34-5cfd-0722-ca5a-e26c1fca9626
+                    index 0
+                    position {seconds 0}
+                    length {seconds 16}
+                    snap_offset {seconds 0}
+                    muted false
+                    selected false
+                    locked false
+                    volume 1
+                    fade_in_length {seconds 0}
+                    fade_out_length {seconds 0}
+                    fade_in_shape @Linear
+                    fade_out_shape @Linear
+                    beat_attach_mode @Time
+                    loop_source false
+                    auto_stretch false
+                    start_offset {seconds 0}
+                    take_count 1
+                    active_take_index 0
+                }
+                takes (
+                    {
+                        id e65d3d80-56bb-70bd-33e8-3a2a5a9cfbf7
+                        take {
+                            guid e65d3d80-56bb-70bd-33e8-3a2a5a9cfbf7
+                            item_guid 4492b26f-4091-4c29-b41a-da35363a3551
+                            index 0
+                            is_active true
+                            name bass.wav
+                            volume 1
+                            play_rate 1
+                            pitch 0
+                            preserve_pitch false
+                            channel_mode 0
+                            start_offset {seconds 0}
+                            source_type @Audio
+                            source_file_path Media/bass.wav
+                            is_midi false
+                        }
+                        source @File{path Media/bass.wav, kind WAVE}
+                        stretch_markers ()
+                        envelopes ()
+                    }
+                )
+                envelopes ()
+            }
+        )
+        comping {areas ()}
+        receives ()
+    }
+    {
+        id db2328a5-36e7-d66b-5c22-87266f6cdd5d
+        track {
+            guid db2328a5-36e7-d66b-5c22-87266f6cdd5d
+            index 2
+            name Keys
+            muted false
+            soloed false
+            armed false
+            selected false
+            volume 1
+            pan 0
+            phase_inverted false
+            automation_mode @TrimRead
+            input_monitor @Off
+            record_input @None
+            parent_send true
+            folder_depth 0
+            is_folder false
+            lane_count 0
+            lane_play_mask 0
+            lane_names ()
+            lane_display @Small
+            grouping {
+                volume_lead 0
+                volume_follow 0
+                pan_lead 0
+                pan_follow 0
+                mute_lead 0
+                mute_follow 0
+                solo_lead 0
+                solo_follow 0
+                recarm_lead 0
+                recarm_follow 0
+                polarity_lead 0
+                polarity_follow 0
+                automode_lead 0
+                automode_follow 0
+                volume_reverse 0
+                pan_reverse 0
+                no_lead_when_follow 0
+                width_reverse 0
+                width_lead 0
+                width_follow 0
+                vca_lead 0
+                vca_follow 0
+                vca_prefx_follow 0
+                media_edit_lead 0
+                media_edit_follow 0
+            }
+            visible_in_tcp true
+            visible_in_mixer true
+            send_count 0
+            receive_count 0
+            fx_count 0
+            input_fx_count 0
+        }
+        envelopes ()
+        items (
+            {
+                id c69e0892-a11c-4a17-a9f3-eed33ef9ba38
+                item {
+                    guid c69e0892-a11c-4a17-a9f3-eed33ef9ba38
+                    track_guid db2328a5-36e7-d66b-5c22-87266f6cdd5d
+                    index 0
+                    position {seconds 0}
+                    length {seconds 16}
+                    snap_offset {seconds 0}
+                    muted false
+                    selected false
+                    locked false
+                    volume 1
+                    fade_in_length {seconds 0}
+                    fade_out_length {seconds 0}
+                    fade_in_shape @Linear
+                    fade_out_shape @Linear
+                    beat_attach_mode @Time
+                    loop_source false
+                    auto_stretch false
+                    start_offset {seconds 0}
+                    take_count 1
+                    active_take_index 0
+                }
+                takes (
+                    {
+                        id e286560a-f31d-6b63-8ef9-57076fd9cc90
+                        take {
+                            guid e286560a-f31d-6b63-8ef9-57076fd9cc90
+                            item_guid c69e0892-a11c-4a17-a9f3-eed33ef9ba38
+                            index 0
+                            is_active true
+                            name keys.wav
+                            volume 1
+                            play_rate 1
+                            pitch 0
+                            preserve_pitch false
+                            channel_mode 0
+                            start_offset {seconds 0}
+                            source_type @Audio
+                            source_file_path Media/keys.wav
+                            is_midi false
+                        }
+                        source @File{path Media/keys.wav, kind WAVE}
+                        stretch_markers ()
+                        envelopes ()
+                    }
+                )
+                envelopes ()
+            }
+        )
+        comping {areas ()}
+        receives ()
+    }
+)
+
+provenance {
+    format @Rpp
+    source sha256-b67a4da2272341aedcb0d589fe9872d6e675e3bb017a1ef0173cd79fc8e3074a
+    original_name styx-source
+    edited false
+}
+
+editor {}
+
+oplog {
+    object sha256-f0868a3b258204f86d0bb700e75d999a14998d800fb529148f08cb122543ac02
+    text_hash 30c9ba52b78e456f
+}

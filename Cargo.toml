@@ -216,6 +216,7 @@ nam-engine = { path = "features/instruments/neural-amps/nam-engine" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
 nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
+old-session = { path = "features/project/import/old-session" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
 peak-store = { path = "features/project/media/peak-store" }
@@ -395,6 +396,13 @@ architect = { git = "https://github.com/FastTrackStudios/architect", rev = "d885
 layout = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
+# Old Studio's song store read from its bytes (old-session): zstd in pure
+# Rust, a saved state that isn't text as base64, a blob's hash, and the
+# document file's frame checksums.
+ruzstd = "0.8"
+base64 = "0.22"
+sha2 = "0.10"
+crc32fast = "1"
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 schemars = { version = "1", default-features = false, features = ["derive"] }
 # The real-time side.
