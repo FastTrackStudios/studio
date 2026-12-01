@@ -92,6 +92,16 @@ fn the_shipped_scripts_run_to_their_end() {
         assert_eq!(run.reports.len(), script.steps.len(), "{name}: every step was tried");
         let projects = room.projects();
         assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "{name}: everyone converged");
+        if name == "three-clients" {
+            // Each sees the others' marks as theirs (#1137): Sam's razor area
+            // in Cody's window and Ana's, Cody's time selection in Sam's.
+            use showcase_kit::runner::Window as _;
+            let tree = |n: usize, room: &mut ShowRoom| room.windows[n].screen().tree().snapshot();
+            for n in [0, 1] {
+                assert!(tree(n, &mut room).contains("data-presence=razor data-person=Sam data-track-name=Overheads"), "{name}: Sam's razor area in window {n}");
+            }
+            assert!(tree(2, &mut room).contains("data-presence=time data-person=Cody"), "{name}: Cody's time selection in Sam's window");
+        }
     }
 }
 
