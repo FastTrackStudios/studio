@@ -14,9 +14,12 @@
 use std::fmt::Write as _;
 
 use dsp_core::audio::{AudioConfig, Processor};
+use dsp_core::golden::measure_alloc;
 use reverb::AlgorithmType;
 use reverb_dsp::algorithm::ReverbVoice;
 use reverb_dsp::chain::ReverbChain;
+
+dsp_core::install_counting_allocator!();
 
 const SR: f64 = 48_000.0;
 const BLOCK: usize = 256;
@@ -130,4 +133,38 @@ fn a_fresh_chain_at_each_setting_plays_what_it_played_before_the_change() {
     let recorded = std::fs::read_to_string(FIXTURE).expect("the fixture: run once with RECORD_IN_PLACE=1 on the old code");
     let differ: Vec<_> = recorded.lines().zip(rendered.lines()).filter(|(a, b)| a != b).map(|(a, b)| format!("{a} -> {b}")).collect();
     assert!(differ.is_empty() && recorded.lines().count() == rendered.lines().count(), "renders changed:\n{}", differ.join("\n"));
+}
+
+#[test]
+fn a_chain_moved_to_a_setting_while_it_plays_allocates_nothing_and_once_reset_plays_what_a_fresh_one_plays() {
+    let mut allocated = Vec::new();
+    for (name, algorithm, variant, voice) in ENGINES {
+        for (at, setting) in SETTINGS.into_iter().enumerate() {
+            let before = SETTINGS[(at + 3) % SETTINGS.len()];
+            let mut chain = fresh(algorithm, variant, voice, before);
+            render(&mut chain, 0, 4 * BLOCK);
+            // The change, and blocks after it (where the decay ramps): in
+            // place, on what the chain was made with.
+            let ((), report) = measure_alloc(|| {
+                set(&mut chain, setting);
+                chain.update_params();
+                let mut left = [0.0; BLOCK];
+                let mut right = [0.0; BLOCK];
+                for n in 0..8 {
+                    left.iter_mut().chain(right.iter_mut()).enumerate().for_each(|(k, s)| *s = input(n * BLOCK + k % BLOCK, k / BLOCK));
+                    chain.process(&mut left, &mut right);
+                }
+            });
+            if !report.is_clean() {
+                allocated.push(format!("{name} {at}: {report}"));
+            }
+            chain.reset();
+            let moved = render(&mut chain, 0, LEN);
+            let made = render(&mut fresh(algorithm, variant, voice, setting), 0, LEN);
+            if let Some(k) = moved.iter().zip(&made).position(|(a, b)| a.to_bits() != b.to_bits()) {
+                panic!("{name} {at}: first difference at sample {}: {} against {}", k / 2, moved[k], made[k]);
+            }
+        }
+    }
+    assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
