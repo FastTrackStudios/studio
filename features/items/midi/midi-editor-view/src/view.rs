@@ -149,6 +149,13 @@ fn mods_of(held: Modifiers) -> Mods {
     Mods { shift: held.shift(), ctrl: held.ctrl() || held.meta(), alt: held.alt() }
 }
 
+/// The item the camera was last set for, its camera, and where the
+/// pointer was when it was (to zoom about).
+type Viewed = (ItemId, Camera, Option<(f64, f64)>);
+
+/// The gesture under way, its modifiers, and where its part is in the window.
+type Grabbed = (Grab, Mods, (f64, f64));
+
 /// The MIDI editor on `item` (a MIDI item; anything else is said so).
 /// `tempo` is the project's tempo map; `execute` takes each action and
 /// says why one was refused; `ids` is this person's id base for new notes
@@ -169,18 +176,18 @@ pub fn MidiEditor(
     let mut size: Signal<Option<(f64, f64)>> = use_signal(|| None);
     // The camera, and the size it was fitted to while nobody has moved it
     // (none once they have).
-    let mut camera: Signal<Option<(ItemId, Camera, Option<(f64, f64)>)>> = use_signal(|| None);
+    let mut camera: Signal<Option<Viewed>> = use_signal(|| None);
     // Until it's measured: the window's size, when the host says (a test,
     // a gallery shot), else a typical one.
     let window: Option<(u32, u32)> = try_use_context();
-    let mut selection: Signal<BTreeSet<NoteId>> = use_signal(BTreeSet::new);
+    let selection: Signal<BTreeSet<NoteId>> = use_signal(BTreeSet::new);
     let mut grid_ticks = use_signal(|| grid::DEFAULT);
     let mut snap = use_signal(|| true);
     let mut lane_choice = use_signal(|| 0usize);
     // The gesture under way, its modifiers, and where its part is in the window.
-    let mut grabbed: Signal<Option<(Grab, Mods, (f64, f64))>> = use_signal(|| None);
+    let mut grabbed: Signal<Option<Grabbed>> = use_signal(|| None);
     let mut dragged: Signal<Option<(At, i32, Mods)>> = use_signal(|| None);
-    let mut refused: Signal<Option<String>> = use_signal(|| None);
+    let refused: Signal<Option<String>> = use_signal(|| None);
     // Where the roll is in the window, as the pointer last found it.
     let roll_origin: Rc<Cell<Option<(f64, f64)>>> = use_hook(|| Rc::new(Cell::new(None)));
     let surface: Rc<std::cell::RefCell<Option<Rc<MountedData>>>> = use_hook(|| Rc::new(std::cell::RefCell::new(None)));
@@ -272,10 +279,10 @@ pub fn MidiEditor(
             },
             None => true,
         };
-        if let (true, Some(next)) = (taken, done.selection) {
-            if *selection.peek() != next {
-                selection.set(next);
-            }
+        if let (true, Some(next)) = (taken, done.selection)
+            && *selection.peek() != next
+        {
+            selection.set(next);
         }
     };
     // Each part takes its own presses, in its own pixels (what's drawn in

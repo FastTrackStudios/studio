@@ -100,10 +100,10 @@
                           div [data-key=Eb] @343,125 19x16 "Eb"
                         div [] @0,143 343x20 "Chords"
                         div [data-song-band=chords] @343,143 11497x19
-                          div [data-chord=Eb] @343,145 19x16 "Eb"
-                          div [data-chord=Cm] @543,145 22x16 "Cm"
-                          div [data-chord=Ab] @743,145 20x16 "Ab"
-                          div [data-chord=Bb] @943,145 20x16 "Bb"
+                          div [data-chord=Eb data-chord-bar=1] @343,145 19x16 "Eb"
+                          div [data-chord=Cm data-chord-bar=2] @543,145 22x16 "Cm"
+                          div [data-chord=Ab data-chord-bar=3] @743,145 20x16 "Ab"
+                          div [data-chord=Bb data-chord-bar=4] @925,145 20x16 "Bb"
                       div [data-tcp=] @0,163 343x2035
                         div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,163 343x71
                             button [data-testid=folder-Drums] @7,211 20x20 "▾"

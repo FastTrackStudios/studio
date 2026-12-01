@@ -98,18 +98,18 @@ pub fn MixerPanel(
                 // resizes afterwards — matching the arrangement view's fix
                 // for the same staleness.
                 onresize: move |evt| {
-                    if let Ok(size_box) = evt.get_content_box_size() {
-                        if size_box.height > 0.0 {
-                            measured_h.set(Some(size_box.height as f32));
-                        }
+                    if let Ok(size_box) = evt.get_content_box_size()
+                        && size_box.height > 0.0
+                    {
+                        measured_h.set(Some(size_box.height as f32));
                     }
                 },
                 onmounted: move |evt| {
                     spawn(async move {
-                        if let Ok(rect) = evt.get_client_rect().await {
-                            if rect.size.height > 0.0 {
-                                measured_h.set(Some(rect.size.height as f32));
-                            }
+                        if let Ok(rect) = evt.get_client_rect().await
+                            && rect.size.height > 0.0
+                        {
+                            measured_h.set(Some(rect.size.height as f32));
                         }
                     });
                 },

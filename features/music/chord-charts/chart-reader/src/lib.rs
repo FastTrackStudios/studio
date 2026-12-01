@@ -372,34 +372,82 @@ pub struct TimedChord {
     pub end: f64,
 }
 
-/// A written chart's chords as played: each bar's chords sharing the bar
-/// evenly, a repeat's second pass the next bars along (what a chord lane
-/// draws).
+/// A written chart's chords as played, each where the bar's rhythm puts it
+/// (`C // 'G / F /`: C on 1, G pushed to the and of 2, F on 4), a chord
+/// held into the next bar lasting on, a rest ending it; a repeat's second
+/// pass the next bars along (what a chord lane draws). Timed by `tempo`,
+/// the song's tempo map, when given (bar 1 the bar after the count-in,
+/// a beat inside a bar where the map has it), else by the chart's own
+/// tempo from 0.
 ///
 /// # Errors
 ///
 /// The text doesn't parse, as the parser says.
-pub fn written_chords(text: &str) -> Result<Vec<TimedChord>, String> {
+pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedChord>, String> {
+    use keyflow_lang::edit::{ChordBar, Slot};
     let chart = parse_chart(text)?;
     let count = chart.sections.first().filter(|first| first.section.section_type.is_compact());
     let count_in = count.map_or(0, |count| {
         let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
         u32::try_from(bars).unwrap_or(u32::MAX)
     });
-    // The bars as drawn, section after section: what a played bar's index names.
-    let drawn: Vec<&chord_chart::Measure> = chart.sections.iter().flat_map(|section| section.measures().iter()).collect();
-    let played = bar_times(&chart, BarClock::at(count_in_seconds(&chart, count_in)));
-    let mut out = Vec::new();
+    // The bars as drawn (no count-in): what a played bar's index names.
+    let drawn: Vec<&chord_chart::Measure> = keyflow_lang::edit::bars(&chart);
+    let own = bar_times(&chart, BarClock::at(count_in_seconds(&chart, count_in)));
+    // On the song's clock: every bar's start from its tempo map.
+    let song_bar = |n: usize| {
+        let bar = i32::try_from(n).unwrap_or(i32::MAX).saturating_add(i32::try_from(count_in).unwrap_or(0)).saturating_add(1);
+        tempo.map_or(0.0, |tempo| tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0)
+    };
+    let starts: Vec<f64> = (0..=own.len()).map(song_bar).collect();
+    let played = match tempo {
+        Some(_) => bar_times(&chart, BarClock { downbeat: starts[0], measured: Some(&starts) }),
+        None => own,
+    };
+    // A place in a bar (ticks of a whole note in) as seconds.
+    let at = |bar: &keyflow_lang::text::bar_times::BarTime, tick: u32, length: u32| match tempo {
+        Some(tempo) => {
+            let from = tempo.beats_at(Seconds(bar.start)).0;
+            tempo.seconds_at(time::Beats(from + f64::from(tick) * 4.0 / f64::from(keyflow_lang::edit::music::TICKS_PER_WHOLE))).0
+        }
+        None => bar.start + (bar.end - bar.start) * f64::from(tick) / f64::from(length.max(1)),
+    };
+    let mut out: Vec<TimedChord> = Vec::new();
+    // Whether the last chord is still sounding where the bar starts.
+    let mut sounding = false;
     for bar in &played {
         let Some(measure) = drawn.get(bar.bar) else { continue };
-        let chords = &measure.chords;
-        if chords.is_empty() {
+        let line = ChordBar::from_measure(measure);
+        if line.locked.is_some() {
+            // Not one after another: the bar's chords share it evenly.
+            let each = (bar.end - bar.start) / measure.chords.len().max(1) as f64;
+            for (n, chord) in measure.chords.iter().enumerate() {
+                let start = bar.start + each * n as f64;
+                out.push(TimedChord { name: chord.full_symbol.clone(), start, end: start + each });
+            }
+            sounding = !measure.chords.is_empty();
             continue;
         }
-        let each = (bar.end - bar.start) / chords.len() as f64;
-        for (n, chord) in chords.iter().enumerate() {
-            let start = bar.start + each * n as f64;
-            out.push(TimedChord { name: chord.full_symbol.clone(), start, end: start + each });
+        let mut names = measure.chords.iter().map(|chord| chord.full_symbol.clone());
+        let mut tick = 0;
+        for event in &line.events {
+            let (from, to) = (tick, tick + event.duration.ticks());
+            tick = to;
+            let (start, end) = (at(bar, from, line.length), at(bar, to, line.length));
+            match &event.slot {
+                Slot::Chord(token) => {
+                    let name = names.next().unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
+                    // The same chord hit again where it already sounds is a
+                    // new hit: a chord of its own.
+                    out.push(TimedChord { name, start, end });
+                    sounding = true;
+                }
+                Slot::Hold => match out.last_mut() {
+                    Some(last) if sounding => last.end = end,
+                    _ => {}
+                },
+                Slot::Rest => sounding = false,
+            }
         }
     }
     Ok(out)
@@ -407,7 +455,7 @@ pub fn written_chords(text: &str) -> Result<Vec<TimedChord>, String> {
 
 /// The chords the song's own chart plays: its written text's, else its
 /// chart item's (the chart as notated MIDI). None written: no chords.
-pub fn chords_written(chart: &SongChart, chart_item: Option<&midi_item::MidiItem>) -> Vec<TimedChord> {
+pub fn chords_written(chart: &SongChart, chart_item: Option<&midi_item::MidiItem>, tempo: Option<&TempoMap>) -> Vec<TimedChord> {
     let text = chart.text.clone().or_else(|| chart_item.and_then(|item| chart_midi::read(item).ok()));
-    text.and_then(|text| written_chords(&text).ok()).unwrap_or_default()
+    text.and_then(|text| written_chords(&text, tempo).ok()).unwrap_or_default()
 }

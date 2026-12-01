@@ -29,6 +29,19 @@ pub struct Client {
     pub theme: String,
     /// The screenset the window opens on.
     pub screenset: String,
+    /// The window's size, pixels (a phone's `390` by `844`); unsaid, the
+    /// room's own.
+    #[facet(default)]
+    pub width: Option<u32>,
+    #[facet(default)]
+    pub height: Option<u32>,
+}
+
+impl Client {
+    /// `name` in `theme` on `screenset`, in a window of the room's size.
+    pub fn new(name: &str, theme: &str, screenset: &str) -> Client {
+        Client { name: name.into(), theme: theme.into(), screenset: screenset.into(), width: None, height: None }
+    }
 }
 
 /// One step, as written.

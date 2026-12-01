@@ -1,0 +1,52 @@
+// One short clip per gesture on the chart: real pointer and key events
+// through the chart view (never the resulting action), on `lantern` (a song
+// made up for the tree: an intro, a verse with words, a pre-chorus, a
+// chorus in A, a bridge with a bar of 7/8, an outro). What each leaves (the
+// chart's bars, the playhead) is a committed snapshot. The full list (this
+// file and `chart_view::gesture::GESTURES`) is on the generated page.
+interactions (
+    {name "go to a bar", binding "press a beat", seconds 2.0, fixture lantern, expect ("the bar playing"), steps (
+        {at 0.3, does click, on "beat 1 of bar 6", says "press bar 6: the song goes there"}
+    )}
+    {name "type a chord", binding "a chord's letter with a beat picked, then Enter", seconds 3.0, fixture lantern, expect ("the chord on beat 3 of bar 6"), steps (
+        {at 0.3, does click, on "beat 3 of bar 6", says "pick beat 3 of bar 6"}
+        {at 0.8, does key, key "A", says "A…", quiet true}
+        {at 1.0, does type, text "m7", lasts 0.3, says "Am7", quiet true}
+        {at 1.6, does key, key "Enter", says "Am7 on beat 3"}
+    )}
+    {name "a rest on a beat", binding "r with a beat picked", seconds 2.5, fixture lantern, steps (
+        {at 0.3, does click, on "beat 3 of bar 14", says "pick beat 3 of bar 14"}
+        {at 1.0, does key, key "r", says "a stop from beat 3 (r)"}
+    )}
+    {name "a push", binding "' with a beat picked", seconds 2.5, fixture lantern, steps (
+        {at 0.3, does click, on "beat 3 of bar 5", says "pick the D/F# on beat 3"}
+        {at 1.0, does key, key "'", says "push it an eighth early (')"}
+    )}
+    {name "add a bar", binding "the + Bar tool", seconds 2.5, fixture lantern, steps (
+        {at 0.3, does click, on "beat 1 of bar 4", says "pick bar 4"}
+        {at 1.0, does click, on "the add-bar tool of the chart", says "a bar after it"}
+    )}
+    {name "remove a bar", binding "- with a beat picked", seconds 2.5, fixture lantern, steps (
+        {at 0.3, does click, on "beat 1 of bar 4", says "pick bar 4"}
+        {at 1.0, does key, key "-", says "take it out (-)"}
+    )}
+    {name "rename a section", binding "double-press its heading, type, Enter", seconds 3.0, fixture lantern, expect ("the Big Chorus heading"), steps (
+        {at 0.3, does double_click, on "the heading of section 4", says "double-press the chorus", quiet true}
+        {at 0.8, does type, text "Big Chorus", lasts 0.6, says "Big Chorus", quiet true}
+        {at 1.8, does key, key "Enter", says "renamed"}
+    )}
+    {name "move a section", binding "drag its heading onto another's", seconds 2.5, fixture lantern, steps (
+        {at 0.3, does drag, on "the heading of section 3", to "the heading of section 2", lasts 0.8, says "the pre-chorus before the verse"}
+    )}
+    {name "a key change", binding "the Key tool, type, Enter", seconds 3.0, fixture lantern, steps (
+        {at 0.3, does click, on "beat 1 of bar 11", says "pick bar 11"}
+        {at 0.8, does click, on "the key tool of the chart", says "a key here", quiet true}
+        {at 1.2, does type, text "Bb", lasts 0.2, says "Bb", quiet true}
+        {at 1.7, does key, key "Enter", says "Bb from bar 11"}
+    )}
+    {name "words", binding "double-press a bar's words, type, Enter", seconds 3.0, fixture lantern, steps (
+        {at 0.3, does double_click, on "the words of bar 8", says "the words of bar 8", quiet true}
+        {at 0.8, does type, text " home", lasts 0.4, says "…home", quiet true}
+        {at 1.6, does key, key "Enter", says "new words"}
+    )}
+)

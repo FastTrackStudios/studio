@@ -155,6 +155,7 @@ dependencies = [
  "automation",
  "carrier",
  "changes",
+ "chart",
  "comping",
  "control-surface",
  "editing",
@@ -2305,6 +2306,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "chart-apply"
 version = "0.1.0"
 dependencies = [
@@ -2327,6 +2338,27 @@ dependencies = [
  "thiserror 2.0.21",
  "time 0.1.0",
  "track",
+]
+
+[[package]]
+name = "chart-editing"
+version = "0.1.0"
+dependencies = [
+ "chart",
+ "chart-apply",
+ "chart-midi",
+ "chart-reader",
+ "chord-chart",
+ "item",
+ "keyflow-lang",
+ "loro-project",
+ "midi-conventions",
+ "midi-item",
+ "project",
+ "session-text",
+ "song-chart",
+ "tempo-map",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -2355,6 +2387,15 @@ dependencies = [
  "song-key",
  "tempo-map",
  "time 0.1.0",
+]
+
+[[package]]
+name = "chart-view"
+version = "0.1.0"
+dependencies = [
+ "chart",
+ "dioxus",
+ "dioxus-ssr",
 ]
 
 [[package]]
@@ -15183,6 +15224,9 @@ dependencies = [
 name = "showcase"
 version = "0.1.0"
 dependencies = [
+ "chart",
+ "chart-editing",
+ "chart-view",
  "dioxus",
  "facet",
  "facet-styx",
@@ -16075,6 +16119,9 @@ dependencies = [
  "audio-item",
  "carrier",
  "carrier-fake",
+ "chart",
+ "chart-editing",
+ "chart-view",
  "comping",
  "dioxus",
  "dioxus-native",
@@ -16171,7 +16218,9 @@ dependencies = [
  "carrier-fake",
  "changes",
  "changes-conformance",
+ "chart",
  "chart-apply",
+ "chart-editing",
  "chart-reader",
  "clap-host",
  "click-instrument",
@@ -17515,7 +17564,8 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
- "chart-reader",
+ "chart",
+ "chart-editing",
  "comping",
  "curve",
  "edit-classes-dsp",
@@ -17531,7 +17581,6 @@ dependencies = [
  "parameters",
  "project",
  "serde_json",
- "song-chart",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
@@ -19304,6 +19353,8 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "chart-apply",
+ "chart-editing",
  "comping",
  "curve",
  "effect-chains",
@@ -19329,6 +19380,9 @@ dependencies = [
 name = "view-shell"
 version = "0.1.0"
 dependencies = [
+ "chart",
+ "chart-editing",
+ "chart-view",
  "dioxus",
  "dioxus-native",
  "effect-chains",

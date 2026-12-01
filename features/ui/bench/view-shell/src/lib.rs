@@ -38,10 +38,11 @@ pub enum View {
     Video,
     Signal,
     MidiEditor,
+    Chart,
 }
 
 impl View {
-    pub const ALL: [View; 7] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor];
+    pub const ALL: [View; 8] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor, View::Chart];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -52,6 +53,7 @@ impl View {
             View::Video => "video",
             View::Signal => "signal",
             View::MidiEditor => "midi editor",
+            View::Chart => "chart",
         }
     }
 
@@ -380,6 +382,20 @@ impl Bench {
         }
     }
 
+    /// A chart edit: the song's chart item's MIDI written again (and the
+    /// song laid out by it), one step (`chart_editing::edit`).
+    pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
+        let actions = chart_editing::edit_song(self.host.source.borrow().project(), &action);
+        match actions {
+            Ok(actions) => self.run(Edit::Together(actions)).map_err(|why| why.to_string()),
+            Err(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        }
+    }
+
     /// A chain editor's edit: an effects edit run on the project as any
     /// edit is, a preset edit applied to the presets held here (a load
     /// replacing the chain it loads into, as one project edit).
@@ -522,6 +538,7 @@ pub fn Shell() -> Element {
                     View::Video => rsx! { VideoPanelHere {} },
                     View::Signal => rsx! { SignalPanelHere {} },
                     View::MidiEditor => rsx! { MidiEditorPanel {} },
+                    View::Chart => rsx! { ChartPanel {} },
                 }
             }
             BottomLine {}
@@ -582,6 +599,50 @@ fn MidiEditorPanel() -> Element {
                 },
             }
         }
+    }
+}
+
+/// The chart, at the panel's size: what the song's chart item holds,
+/// following the playhead; a press on a bar goes there.
+#[component]
+fn ChartPanel() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let reading = bench.clone();
+    // Read again only when the song changes, not each frame it plays.
+    let page = use_memo(move || chart_editing::page(&reading.project.read(), chart_editing::UNTITLED));
+    let playhead = f64::from((bench.playhead)());
+    let window: Option<(u32, u32)> = try_use_context();
+    let (width, height) = window.map_or((1280.0, 760.0), |(w, h)| (w as f32, h as f32 - 22.0));
+    let look = chart_look(&::theme::current::use_look());
+    let running = bench.clone();
+    let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
+    let seeking = bench.clone();
+    rsx! {
+        chart_view::ChartView {
+            page: page(),
+            playhead,
+            width,
+            height,
+            look,
+            execute,
+            onseek: move |seconds: f64| {
+                let _ = seeking.run(TransportAction::Seek { seconds }.into());
+            },
+        }
+    }
+}
+
+/// The chart's colours from the window's look.
+pub fn chart_look(look: &::theme::look::Look) -> chart_view::ChartLook {
+    chart_view::ChartLook {
+        ground: look.chrome.surface_sunken.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+        playing: look.arrange.selection.css(),
+        change: look.states.rec.css(),
     }
 }
 

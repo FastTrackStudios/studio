@@ -1,0 +1,312 @@
+//! The song's chart as a performer reads it and as anyone edits it: the
+//! page ([`ChartPage`]: sections, bars, each bar's chord line with its
+//! rhythm, key and tempo changes, lyrics, when each bar plays) and every
+//! edit ([`ChartAction`]), with the rule for each ([`ChartPage::check`]).
+//!
+//! The chart itself is notated MIDI in the song's chart item (the one
+//! truth); `chart-editing` reads the page from it and does each edit to it.
+//! The rule here is what can be decided from the page alone: the bar, the
+//! beat, the section named are there; a chord, a key, a name are written
+//! as they must be. What only the chart's text can say (a bar that shares
+//! its text with others, say) `chart-editing` refuses with
+//! [`ChartRefusal::CannotEdit`].
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{string::String, vec::Vec};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Ticks of a whole note: a bar's places are counted in these (a quarter
+/// is 96).
+pub const TICKS_PER_WHOLE: u32 = 384;
+
+/// The chart, as it's drawn.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChartPage {
+    pub title: String,
+    /// The key it starts in, as the chart names it (`G`, `Bb`, `F#m`).
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Beats a minute at the start.
+    #[serde(default)]
+    pub tempo: Option<f64>,
+    /// The meter at the start.
+    pub meter: (u8, u8),
+    /// Bars before bar 1, counted in.
+    #[serde(default)]
+    pub count_in: u32,
+    pub sections: Vec<PageSection>,
+}
+
+/// One section of the page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PageSection {
+    /// As the chart names it, numbered (`Verse 2`, `Chorus`, `Tag`).
+    pub name: String,
+    pub bars: Vec<PageBar>,
+}
+
+/// One bar as written.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PageBar {
+    /// Its number as written, from 1 (the count-in isn't counted): what an
+    /// edit names it by.
+    pub number: u32,
+    pub meter: (u8, u8),
+    /// The chord line, one slot after another, filling the bar.
+    pub slots: Vec<Slot>,
+    /// A key change written on it.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// A meter change written on it.
+    #[serde(default)]
+    pub meter_change: bool,
+    /// A tempo change written on it, beats a minute.
+    #[serde(default)]
+    pub tempo: Option<f64>,
+    /// The words sung from it, when the chart has them.
+    #[serde(default)]
+    pub lyric: Option<String>,
+    /// When it plays on the song, seconds: once, or once a pass of a repeat.
+    #[serde(default)]
+    pub plays: Vec<(f64, f64)>,
+    /// Why its chord line can't be edited, when it can't.
+    #[serde(default)]
+    pub locked: Option<String>,
+}
+
+impl PageBar {
+    /// Ticks of a beat in its meter.
+    pub fn beat_ticks(&self) -> u32 {
+        TICKS_PER_WHOLE / u32::from(self.meter.1.max(1))
+    }
+
+    /// Its beats.
+    pub fn beats(&self) -> u32 {
+        u32::from(self.meter.0.max(1))
+    }
+
+    /// Whether it plays at `at` seconds.
+    pub fn plays_at(&self, at: f64) -> bool {
+        self.plays.iter().any(|(start, end)| *start <= at && at < *end)
+    }
+}
+
+/// One place of a bar's chord line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Slot {
+    /// Where it's written, ticks from the barline ([`TICKS_PER_WHOLE`]).
+    pub at: u32,
+    pub length: u32,
+    pub kind: SlotKind,
+}
+
+/// What a slot holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SlotKind {
+    /// A chord, as written (`F#m7`, `D/F#`); `pushed`: it sounds an eighth
+    /// before where it's written.
+    Chord { symbol: String, pushed: bool },
+    /// No chord: the band stops.
+    Rest,
+    /// The chord before still sounding.
+    Hold,
+}
+
+/// Everything anyone can do to the chart. As JSON
+/// `{"action": "set_chord", "bar": 3, "beat": 1, "chord": "Em7"}`.
+/// Bars and sections are numbered from 1, as the page numbers them; a beat
+/// is a beat of the bar's meter, from 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ChartAction {
+    /// `chord` from `beat` to where the next chord or rest is written (a
+    /// chord on beat 1 of a bar of one chord is the bar's).
+    SetChord { bar: u32, beat: u32, chord: String },
+    /// A rest from `beat` to the next chord: the band stops there.
+    SetRest { bar: u32, beat: u32 },
+    /// The chord written on `beat` sounds an eighth early (`pushed`), or on
+    /// its beat.
+    SetPush { bar: u32, beat: u32, pushed: bool },
+    /// A new bar after bar `after` in its section, empty (a rest) until a
+    /// chord is typed on it; `after` 0 is before the first bar.
+    AddBar { after: u32 },
+    /// Bar `bar` gone, the bars after it closing up. A section's only bar
+    /// stays.
+    RemoveBar { bar: u32 },
+    /// Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a
+    /// chart has is written as that kind of section, any other as itself).
+    NameSection { section: u32, name: String },
+    /// Section `section` moved to be section `to`, the others moving up
+    /// or down.
+    MoveSection { section: u32, to: u32 },
+    /// The key from bar `bar` on (`A`, `Bb`, `F#m`).
+    SetKey { bar: u32, key: String },
+    /// `words` sung from bar `bar` (blank: none).
+    SetLyric { bar: u32, words: String },
+}
+
+/// Why a chart edit was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum ChartRefusal {
+    #[error("the song has no chart to edit")]
+    NoChart,
+    #[error("there is no bar {bar}")]
+    NoSuchBar { bar: u32 },
+    #[error("bar {bar} has no beat {beat}")]
+    NoSuchBeat { bar: u32, beat: u32 },
+    #[error("there is no section {section}")]
+    NoSuchSection { section: u32 },
+    #[error("no chord is written on beat {beat} of bar {bar}")]
+    NoChordThere { bar: u32, beat: u32 },
+    #[error("`{chord}` isn't a chord: a chord starts with its root (A to G, or a degree 1 to 7)")]
+    NotAChord { chord: String },
+    #[error("`{key}` isn't a key: a letter A to G, a sharp or flat, m for minor")]
+    NotAKey { key: String },
+    #[error("a section needs a name")]
+    NoName,
+    #[error("bar {bar} is its section's only bar")]
+    OnlyBar { bar: u32 },
+    #[error("bar {bar} can't be edited here: {why}")]
+    CannotEdit { bar: u32, why: String },
+    #[error("the chart this makes doesn't read: {why}")]
+    DoesNotRead { why: String },
+}
+
+impl ChartPage {
+    /// Every bar, in order.
+    pub fn bars(&self) -> impl Iterator<Item = &PageBar> {
+        self.sections.iter().flat_map(|section| section.bars.iter())
+    }
+
+    /// Bar `number`, if there is one.
+    pub fn bar(&self, number: u32) -> Option<&PageBar> {
+        self.bars().find(|bar| bar.number == number)
+    }
+
+    /// The section bar `number` is in (from 1).
+    pub fn section_of(&self, number: u32) -> Option<u32> {
+        self.sections.iter().position(|section| section.bars.iter().any(|bar| bar.number == number)).map(|at| at as u32 + 1)
+    }
+
+    /// The bar playing at `at` seconds, and which section it's in.
+    pub fn playing(&self, at: f64) -> Option<&PageBar> {
+        self.bars().find(|bar| bar.plays_at(at))
+    }
+
+    /// Whether `action` can be done to this chart, or why not.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartRefusal`]: what it names isn't there, or what it writes
+    /// isn't written as it must be.
+    pub fn check(&self, action: &ChartAction) -> Result<(), ChartRefusal> {
+        if self.sections.is_empty() {
+            return Err(ChartRefusal::NoChart);
+        }
+        let bar = |number: u32| self.bar(number).ok_or(ChartRefusal::NoSuchBar { bar: number });
+        let beat = |number: u32, beat: u32| {
+            let found = bar(number)?;
+            if beat == 0 || beat > found.beats() {
+                return Err(ChartRefusal::NoSuchBeat { bar: number, beat });
+            }
+            if let Some(why) = &found.locked {
+                return Err(ChartRefusal::CannotEdit { bar: number, why: why.clone() });
+            }
+            Ok(found)
+        };
+        let section = |number: u32| {
+            if number == 0 || number as usize > self.sections.len() {
+                return Err(ChartRefusal::NoSuchSection { section: number });
+            }
+            Ok(())
+        };
+        match action {
+            ChartAction::SetChord { bar, beat: on, chord } => {
+                beat(*bar, *on)?;
+                if !is_chord(chord) {
+                    return Err(ChartRefusal::NotAChord { chord: chord.clone() });
+                }
+                Ok(())
+            }
+            ChartAction::SetRest { bar, beat: on } => beat(*bar, *on).map(|_| ()),
+            ChartAction::SetPush { bar, beat: on, .. } => {
+                let found = beat(*bar, *on)?;
+                let at = (on - 1) * found.beat_ticks();
+                if found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                    Ok(())
+                } else {
+                    Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
+                }
+            }
+            ChartAction::AddBar { after } => {
+                if *after > 0 {
+                    bar(*after)?;
+                }
+                Ok(())
+            }
+            ChartAction::RemoveBar { bar: number } => {
+                bar(*number)?;
+                let section = self.section_of(*number).expect("a bar that is there is in a section");
+                if self.sections[section as usize - 1].bars.len() < 2 {
+                    return Err(ChartRefusal::OnlyBar { bar: *number });
+                }
+                Ok(())
+            }
+            ChartAction::NameSection { section: number, name } => {
+                section(*number)?;
+                if name.trim().is_empty() || name.contains(['[', ']', '\n']) {
+                    return Err(ChartRefusal::NoName);
+                }
+                Ok(())
+            }
+            ChartAction::MoveSection { section: from, to } => {
+                section(*from)?;
+                section(*to)
+            }
+            ChartAction::SetKey { bar: number, key } => {
+                bar(*number)?;
+                if !is_key(key) {
+                    return Err(ChartRefusal::NotAKey { key: key.clone() });
+                }
+                Ok(())
+            }
+            ChartAction::SetLyric { bar: number, .. } => bar(*number).map(|_| ()),
+        }
+    }
+}
+
+/// Whether `chord` is written as a chord: its root a letter A to G (with
+/// a sharp or flat) or a degree 1 to 7, what follows it letters, digits
+/// and the marks a chord symbol uses, a bass after one slash.
+pub fn is_chord(chord: &str) -> bool {
+    let chord = chord.trim();
+    let mut chars = chord.chars();
+    let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
+    let rest_ok = chord.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
+    let one_bass = chord.matches('/').count() <= 1 && !chord.ends_with('/');
+    root && rest_ok && one_bass && !chord.is_empty()
+}
+
+/// Whether `key` names a key: a letter A to G, then `#` or `b`, then `m`
+/// for minor.
+pub fn is_key(key: &str) -> bool {
+    let key = key.trim();
+    let key = key.strip_suffix('m').unwrap_or(key);
+    let mut chars = key.chars();
+    matches!(chars.next(), Some('A'..='G')) && matches!(chars.as_str(), "" | "#" | "b")
+}
+
+/// The JSON Schema of [`ChartAction`].
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(ChartAction)
+}
+
+#[cfg(test)]
+mod tests;

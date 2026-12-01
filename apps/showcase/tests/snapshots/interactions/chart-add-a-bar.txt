@@ -1,0 +1,42 @@
+presence: Presence { edit_cursor: 0.0, time_selection: None, loop_range: None, tracks: [], items: [], marks: [], razor: [] }
+playhead: 8.000
+item 114 on track 113: 0.000 s, 67.750 s long
+section Intro
+  bar 1: G@1
+  bar 2: D/F#@1
+  bar 3: Em7@1
+  bar 4: Cmaj7@1
+  bar 5: r@1
+section Verse
+  bar 6: G@1 D/F#@3 "Light the lan-"
+  bar 7: Em7@1 "tern"
+  bar 8: C@1 D'@3 "in the morn-"
+  bar 9: G@1 "ing"
+  bar 10: G@1 D/F#@3 "Walk the long road"
+  bar 11: Em7@1 "home"
+  bar 12: Am7@1 D@3 "a-"
+  bar 13: G@1 "gain"
+section Pre-Chorus
+  bar 14: C@1
+  bar 15: D@1
+  bar 16: Em7@1 D@3
+  bar 17: C@1 r@3
+section Chorus
+  bar 18: A@1 key A "Raise it"
+  bar 19: E@1 "high"
+  bar 20: F#m7@1 "let it"
+  bar 21: D@1 "shine"
+  bar 22: A@1 E/G#@3 "Ev-"
+  bar 23: F#m7@1 "ery road"
+  bar 24: D'@1 E@3 "leads"
+  bar 25: A@1 "home"
+section Bridge
+  bar 26: Bm7@1
+  bar 27: G@1 A@4
+  bar 28: D@1
+  bar 29: E@1
+section Outro
+  bar 30: G@1 key G
+  bar 31: D/F#@1
+  bar 32: C@1
+  bar 33: G@1

@@ -1,0 +1,18 @@
+[package]
+name = "chart-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chart for reading from a music stand and for editing: sections, bars and chord lines in their rhythm, lyrics, the bar playing lit and followed, every edit a chart action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What it draws and every edit it makes, as values.
+chart.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

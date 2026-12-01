@@ -18,6 +18,7 @@
 //! a line in [`named`] and its name in [`NAMES`].
 
 pub mod chains;
+pub mod charts;
 pub mod golden;
 mod desk;
 pub mod midi;
@@ -43,7 +44,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 12] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "midi"];
+pub const NAMES: [&str; 13] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "midi", "lantern"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -60,6 +61,7 @@ pub fn named(name: &str) -> Option<Fixture> {
         "vocal" => chains::vocal(),
         "synth" => chains::synth(),
         "midi" => midi::midi(),
+        "lantern" => charts::lantern(),
         _ => return None,
     })
 }

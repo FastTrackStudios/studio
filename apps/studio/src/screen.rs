@@ -601,6 +601,30 @@ impl Screen {
         self.run_action(action);
     }
 
+    /// A chart edit, as the named action it is (`chart`); the refusal, if
+    /// any, said on the window's line and handed back to the chart.
+    pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::Chart(action) }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
     /// A MIDI editor's action, as the named action it is; the refusal, if
     /// any, said on the window's line and handed back to the editor.
     pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
@@ -946,6 +970,7 @@ fn catalog() -> Catalog {
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
         kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
+        kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
     ])
 }
 
@@ -971,7 +996,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 7] = [
+pub const LAYOUTS: [(&str, Holds); 9] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1036,6 +1061,28 @@ pub const LAYOUTS: [(&str, Holds); 7] = [
             track_panel: None,
         },
     ),
+    // 6: the chart over the arrangement, under the progress bar: old
+    // Studio's Charts screenset, the chart edited where the song is.
+    (
+        "Charts",
+        Holds {
+            transport: true,
+            centre: "chart",
+            under: Some(("arrangement", CHART_OVER_THE_ARRANGEMENT)),
+            track_panel: Some(THIN_TRACK_PANEL),
+        },
+    ),
+    // By name: the chart alone, for a performer's tablet or phone on a
+    // music stand: it follows the song as it plays.
+    (
+        crate::studio::MUSIC_STAND,
+        Holds {
+            transport: false,
+            centre: "chart",
+            under: None,
+            track_panel: None,
+        },
+    ),
     // By name: the picture over the arrangement, under the progress bar:
     // what's recorded or placed on video tracks, played in sync.
     (
@@ -1051,11 +1098,22 @@ pub const LAYOUTS: [(&str, Holds); 7] = [
 
 /// The shipped screensets this window can't show yet, and what old Studio
 /// showed in each (`apps/studio/src/session.rs:102`).
-pub const NOT_HERE_YET: [(&str, &str); 3] = [
-    ("Performance", "the lighting"),
-    ("Overview", "the set at a glance"),
-    ("Charts", "the chart"),
-];
+pub const NOT_HERE_YET: [(&str, &str); 2] = [("Performance", "the lighting"), ("Overview", "the set at a glance")];
+
+/// The chart's share of the height over the arrangement in Charts.
+pub const CHART_OVER_THE_ARRANGEMENT: f32 = 0.6;
+
+/// The window's size, pixels, when its host says (a headless window's; a
+/// desktop one's as it opened). What a panel with no measure of its own
+/// (the chart) sizes itself by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowSize(pub u32, pub u32);
+
+impl Default for WindowSize {
+    fn default() -> Self {
+        WindowSize(1280, 800)
+    }
+}
 
 /// What screenset `name` holds in this window, if it shows it.
 pub fn holds(name: &str) -> Option<Holds> {
@@ -1501,6 +1559,47 @@ fn PerfLine() -> Element {
             style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
                     font-family:ui-monospace, monospace;",
             "{text}"
+        }
+    }
+}
+
+/// The song's chart, following the playhead: what its chart item holds,
+/// edited here (each edit the named `chart` action), a press on a bar
+/// going there. Sized by the window and the screenset it's in.
+#[component]
+fn ChartPanel() -> Element {
+    let screen: Screen = use_context();
+    let WindowSize(w, h) = try_use_context().unwrap_or_default();
+    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "chart");
+    let share = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
+    let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 };
+    let (width, height) = (w as f32, ((h as f32 - top) * share).max(120.0));
+    let reading = screen.clone();
+    // Read again only when the song changes, not each frame it plays.
+    let page = use_memo(move || chart_editing::page(&reading.project.read(), chart_editing::UNTITLED));
+    let playhead = f64::from((screen.playhead)());
+    let look = ::theme::current::use_look();
+    let look = chart_view::ChartLook {
+        ground: look.chrome.surface_sunken.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+        playing: look.arrange.selection.css(),
+        change: look.states.rec.css(),
+    };
+    let running = screen.clone();
+    let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
+    let seeking = screen.clone();
+    rsx! {
+        chart_view::ChartView {
+            page: page(),
+            playhead,
+            width,
+            height,
+            look,
+            execute,
+            onseek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
         }
     }
 }

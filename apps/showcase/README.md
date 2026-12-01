@@ -27,7 +27,7 @@ just shot Arrangement --theme ableton       # one view, one shot, fast (about 5 
 just showcase-shot "Three people on one project" --theme studio   # a shot taken from a script's moment
 just gallery                                # every fast shot in every theme, and docs/showcase/gallery/README.md
 just gallery --check                        # which shots look different from the committed ones
-just interactions                           # one clip per arrangement gesture, and its page
+just interactions                           # one clip per gesture, a page per view (the arrangement's, the chart's)
 just showcase-test                          # the tests
 just showcase-publish                       # what the root README shows, into docs/showcase/
 ```
@@ -102,6 +102,11 @@ that must be on screen after ("the time selection", "2 of the item Bass Intro").
 (`tests/snapshots/interactions/`). The page lists these clips, the view's own gesture table
 (`timeline_view_model::GESTURES`) and the mouse map's arrangement contexts, so a gesture with no
 clip is a visible gap.
+
+The chart's clips are their own set (`chart-interactions.styx`, on the `lantern` fixture, the page
+in `docs/showcase/interactions/chart/`); a clip's snapshot there is the chart's bars after it (each
+bar's chord line, key and words). A view added later adds its own set the same way
+(`showcase::interactions::SETS`), with its own list of gestures.
 
 ## Encoding
 

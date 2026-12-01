@@ -1,6 +1,6 @@
 # The arrangement, gesture by gesture
 
-One clip per pointer gesture, made by `just interactions` from `apps/showcase/interactions.styx`: real pointer and modifier events through the view, the held keys in the key badge. *Not yet* is a gesture the view can't do yet (the run says why); *no clip* is one listed by the view or the mouse map with no clip written.
+One clip per gesture, made by `just interactions` from `apps/showcase/interactions.styx`: real pointer and key events through the view, the held keys in the key badge. *Not yet* is a gesture the view can't do yet (the run says why); *no clip* is one the view lists with no clip written.
 
 27 of 27 gestures done.
 

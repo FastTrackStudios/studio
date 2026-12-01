@@ -6,7 +6,7 @@
 //! (`tests/snapshots/interactions/`). Every gesture in `GESTURES` has a
 //! clip; the ones not done yet are listed.
 //!
-//! With `UPDATE_CLIPS=1` it also films each clip in every look into
+//! With `UPDATE_CLIPS=1` it also films each clip in the Studio look into
 //! `docs/showcase/interactions/midi-editor/` with its page, as the
 //! arrangement's are made.
 
@@ -205,7 +205,7 @@ fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Fil
         name: interaction.name.clone(),
         seconds: interaction.seconds,
         opens: Some(clips.fixture.clone()),
-        clients: vec![Client { name: "You".into(), theme: theme.into(), screenset: "MIDI editor".into() }],
+        clients: vec![Client::new("You", theme, "MIDI editor")],
         steps: interaction.steps.clone(),
     };
     let mut room = Editor::open(&clips.fixture, theme);
@@ -265,7 +265,8 @@ fn every_gesture_the_editor_has_has_a_clip() {
     assert!(missing.is_empty(), "gestures with no clip: {missing:?}");
 }
 
-/// With `UPDATE_CLIPS=1`: each clip in every look, and the page.
+/// With `UPDATE_CLIPS=1`: each clip in the Studio look (one look keeps
+/// `docs/showcase` small; the gallery shows the others), and the page.
 #[test]
 fn the_clips_and_their_page_are_made_on_request() {
     if std::env::var_os("UPDATE_CLIPS").is_none() {
@@ -274,17 +275,13 @@ fn the_clips_and_their_page_are_made_on_request() {
     let clips = clips();
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/showcase/interactions/midi-editor");
     let filming = Filming { shrink: 2, ..Filming::default() };
-    let themes: Vec<&str> = chrome::LOOKS.iter().map(|look| look.name).collect();
+    let theme = "studio";
     let mut rows = Vec::new();
     for interaction in &clips.interactions {
-        let mut state = None;
-        for theme in &themes {
-            let (run, _, unmet) = film_one(&clips, interaction, theme, &filming);
-            let bytes = film::gif(&run.frames, (100 / filming.fps) as u16);
-            film::write(&out.join(theme).join(format!("{}.gif", file_name(&interaction.name))), &bytes).expect("written");
-            state.get_or_insert(done(&run, &unmet));
-        }
-        rows.push((interaction.name.clone(), interaction.binding.clone(), state.expect("a look at least")));
+        let (run, _, unmet) = film_one(&clips, interaction, theme, &filming);
+        let bytes = film::gif(&run.frames, (100 / filming.fps) as u16);
+        film::write(&out.join(theme).join(format!("{}.gif", file_name(&interaction.name))), &bytes).expect("written");
+        rows.push((interaction.name.clone(), interaction.binding.clone(), done(&run, &unmet)));
     }
     let done_count = rows.iter().filter(|(_, _, state)| state.is_ok()).count();
     let mut page = format!(
@@ -293,9 +290,8 @@ fn the_clips_and_their_page_are_made_on_request() {
     );
     for (name, binding, state) in &rows {
         let file = file_name(name);
-        let others: Vec<String> = themes[1..].iter().map(|t| format!("[{t}]({t}/{file}.gif)")).collect();
         let state = state.as_ref().map_or_else(|why| format!("**not yet**: {}", why.replace('|', "\\|")), |()| "done".to_owned());
-        page.push_str(&format!("| ![{name}]({}/{file}.gif) | {name} {} | {binding} | {state} |\n", themes[0], others.join(" ")));
+        page.push_str(&format!("| ![{name}]({theme}/{file}.gif) | {name} | {binding} | {state} |\n"));
     }
     film::write(&out.join("README.md"), page.as_bytes()).expect("written");
 }

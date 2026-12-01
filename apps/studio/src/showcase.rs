@@ -58,6 +58,7 @@ const ENGINE: Author = Author { person: PersonId(0), device: DeviceId(1) };
 pub fn vocabulary() -> Vocabulary {
     Vocabulary::new()
         .with_pairs("arrangement", timeline_view::POINTING)
+        .with_pairs("chart", chart_view::POINTING)
         .with_pairs("mixer", mixer_view::POINTING)
         .with_pairs("midi editor", midi_editor_view::POINTING)
 }
@@ -191,8 +192,13 @@ impl ShowRoom {
             };
             let slot = platform.screen.clone();
             let captions = CaptionSlot::default();
-            let vdom = VirtualDom::new(Shown).with_root_context(platform).with_root_context(look).with_root_context(captions.clone());
-            let screen = Headless::new(vdom, SIZE, 0.0);
+            let size = (client.width.unwrap_or(SIZE.0), client.height.unwrap_or(SIZE.1));
+            let vdom = VirtualDom::new(Shown)
+                .with_root_context(platform)
+                .with_root_context(look)
+                .with_root_context(captions.clone())
+                .with_root_context(crate::screen::WindowSize(size.0, size.1));
+            let screen = Headless::new(vdom, size, 0.0);
             let caption = (*captions.0.borrow()).ok_or("the window didn't make its caption")?;
             let handles = slot.borrow().clone().ok_or("the window didn't build its screen")?;
             room.windows.push(ShowWindow { screen, handles, studio, caption, look, words: vocabulary() });
@@ -322,8 +328,18 @@ impl Window for ShowWindow {
         [
             format!("{:?}", studio.project()),
             // This person's presence, and what's drawn selected that only a
-            // panel holds (the MIDI editor's notes).
-            format!("{:?} {:?}", timeline.presence, self.screen.tree().elements.iter().filter(|e| e.attr("data-selected") == Some("true") && e.attr("data-note").is_some()).map(|e| e.attrs.clone()).collect::<Vec<_>>()),
+            // panel holds (the MIDI editor's notes, the chart's picked beat).
+            format!(
+                "{:?} {:?}",
+                timeline.presence,
+                self.screen
+                    .tree()
+                    .elements
+                    .iter()
+                    .filter(|e| e.attr("data-selected") == Some("true") && (e.attr("data-note").is_some() || e.attr("data-beat").is_some()))
+                    .map(|e| (e.attrs.clone(), e.rect))
+                    .collect::<Vec<_>>()
+            ),
             // The view, and the room's state the window shows: the transport's
             // buttons (playing, looping, recording, armed).
             format!("{:?}{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name), self.handles.transport.peek()),
