@@ -266,6 +266,13 @@ impl Headless {
         crate::tree::find_in(&self.tree(), selector, self.size).map(|element| element.rect)
     }
 
+    /// Every character drawn as text that the window's font has no glyph
+    /// for: [`missing_glyphs`] of its tree.
+    #[must_use]
+    pub fn missing_glyphs(&self) -> Vec<(String, char)> {
+        missing_glyphs(&self.tree())
+    }
+
     /// The middle of what [`Headless::find`] finds.
     pub fn middle(&self, selector: &str) -> Option<At> {
         self.find(selector).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
@@ -301,6 +308,21 @@ impl Headless {
         );
         Picture { width: w, height: h, rgba: buffer }
     }
+}
+
+/// Every character drawn as text in `tree` that the window's font has no
+/// glyph for (drawn as a box), with the text it's in: what a page or view
+/// asked of a symbol or icon font the window doesn't have.
+#[must_use]
+pub fn missing_glyphs(tree: &Tree) -> Vec<(String, char)> {
+    use skrifa::MetadataProvider as _;
+    let font = skrifa::FontRef::new(FONT).expect("the window's font reads");
+    let charmap = font.charmap();
+    tree.elements
+        .iter()
+        .flat_map(|element| element.text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).map(move |c| (element.text.clone(), c)))
+        .filter(|(_, c)| charmap.map(*c).is_none())
+        .collect()
 }
 
 type Rect = (f32, f32, f32, f32);
@@ -414,6 +436,23 @@ mod tests {
                 "data-doubles": "{doubles}",
             }
         }
+    }
+
+    /// Text with a character the window's font lacks (an icon font's
+    /// glyph, drawn as a box) is named, with the text it's in.
+    #[allow(non_snake_case)]
+    fn Glyphs() -> dioxus::prelude::Element {
+        rsx! {
+            div { "Kick ▾" }
+            div { "🎸 Guitars" }
+        }
+    }
+
+    #[test]
+    fn a_character_the_font_has_no_glyph_for_is_found() {
+        let screen = Headless::new(VirtualDom::new(Glyphs), (300, 100), 0.0);
+        let missing: Vec<char> = screen.missing_glyphs().into_iter().map(|(_, c)| c).collect();
+        assert_eq!(missing, ['🎸'], "FreeSans draws the triangle, not the guitar");
     }
 
     #[test]

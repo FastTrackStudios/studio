@@ -182,8 +182,11 @@ const RULER_H: f32 = 26.0;
 const MARKER_BAND_H: f32 = 20.0;
 /// The tool bar over the arrangement.
 const HEADER_H: f32 = 30.0;
-/// The bands under the ruler: regions, markers, tempo, key, chords.
-const BANDS: f32 = 5.0;
+/// The bands under the ruler: regions, markers, tempo, and (unless a
+/// window leaves them out) key and chords.
+const fn bands(key_and_chords: bool) -> f32 {
+    if key_and_chords { 5.0 } else { 3.0 }
+}
 
 /// One second of timeline, in pixels, at the default zoom.
 ///
@@ -1177,6 +1180,10 @@ pub fn ArrangementView(
     /// changes: what tools, overlays and annotations work over (#1138).
     #[props(default)]
     on_geometry: Option<EventHandler<std::sync::Arc<::tool::Geometry>>>,
+    /// Whether the key and chord bands show under the ruler (a window may
+    /// leave them out to give the lanes the room).
+    #[props(default = true)]
+    key_and_chords: bool,
     /// How wide the track panel is drawn, in pixels; narrower than its full
     /// width it shows the start of each row (number, name, first controls)
     /// and gives the lanes the rest. `None`: full width.
@@ -1246,6 +1253,7 @@ pub fn ArrangementView(
     // height" zoom), is this panel's own: no contract keeps it.
     let view = timeline.view.clone();
     let pixels_per_second = view.zoom as f32;
+    let band_count = bands(key_and_chords);
     let mut vzoom = use_signal(|| 1.0f32);
     let row_h = crate::tcp::row_height(&look) * vzoom();
 
@@ -1344,7 +1352,7 @@ pub fn ArrangementView(
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
             let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
             if x < 0.0 || y < 0.0 {
                 return None;
             }
@@ -1365,7 +1373,7 @@ pub fn ArrangementView(
         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
         move |client_y: f64| -> Option<track::TrackId> {
             let ((_, top), (_, down)) = (origin.get(), scrolled.get());
-            let y = client_y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
             rows.iter().find(|(_, row_top, height)| (f64::from(*row_top)..f64::from(*row_top + *height)).contains(&y)).and_then(|(track, _, _)| *track)
         }
     };
@@ -1414,7 +1422,7 @@ pub fn ArrangementView(
         .iter()
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
-        .max(h - RULER_H - BANDS * MARKER_BAND_H);
+        .max(h - RULER_H - band_count * MARKER_BAND_H);
     // The geometry, published when someone reads it and only when it changed.
     let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
     if let Some(handler) = on_geometry {
@@ -1481,7 +1489,8 @@ pub fn ArrangementView(
         ToolbarAction {
             id: "zoom-reset".to_string(),
             label: "Reset".to_string(),
-            glyph: "\u{21bb}".to_string(),
+            // (No ↻: the window's fonts have no glyph for it.)
+            glyph: String::new(),
             active: false,
             color: None,
             on_click: EventHandler::new(move |_| run(Some(gesture::zoom_reset()))),
@@ -1504,7 +1513,7 @@ pub fn ArrangementView(
         },
         ToolbarAction {
             id: "vzoom-reset".to_string(),
-            label: "Row \u{21bb}".to_string(),
+            label: "Row reset".to_string(),
             glyph: String::new(),
             active: false,
             color: None,
@@ -1813,7 +1822,7 @@ pub fn ArrangementView(
                                 let at = evt.client_coordinates();
                                 let ((left, top), (across, down)) = (origin.get(), scrolled.get());
                                 let x = at.x - left + across - f64::from(row_w);
-                                let y = at.y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
+                                let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
                                 handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
                             }
                             // The tool a press here would take up, and what a
@@ -1900,7 +1909,7 @@ pub fn ArrangementView(
                     },
                     div {
                         style: "position:relative; width:{row_w + content_w}px; \
-                                height:{RULER_H + BANDS * MARKER_BAND_H + content_h}px;",
+                                height:{RULER_H + band_count * MARKER_BAND_H + content_h}px;",
 
                         // Ruler row — sticky to the top; scrolls
                         // horizontally with everything else.
@@ -2036,6 +2045,7 @@ pub fn ArrangementView(
                             keys: song_lanes::key_marks(&project),
                             chords: song_lanes::chord_marks(&project),
                             top: RULER_H + 2.0 * MARKER_BAND_H,
+                            key_and_chords,
                             row_w,
                             content_w,
                             pixels_per_second,
@@ -2170,7 +2180,7 @@ pub fn ArrangementView(
                             // The empty space under the last track: a
                             // double-click adds a track (REAPER's).
                             EmptyPanel {
-                                height: (h - HEADER_H - RULER_H - BANDS * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H),
+                                height: (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H),
                                 onadd: {
                                     let project = project.clone();
                                     move |()| run(Some(gesture::add_track(&project)))
@@ -2183,7 +2193,7 @@ pub fn ArrangementView(
                         // SAME scroll box as both.
                         div {
                             "data-lanes": "origin",
-                            style: "position:absolute; left:{row_w}px; top:{RULER_H + BANDS * MARKER_BAND_H}px;",
+                            style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px;",
                             // Everyone's presence, this person's own included:
                             // selections, razor areas, edit cursors, what each
                             // is in the middle of; the pointers in their own
@@ -2325,6 +2335,8 @@ fn SongBands(
     keys: Vec<song_lanes::KeyMark>,
     chords: Vec<song_lanes::ChordMark>,
     top: f32,
+    /// Whether the key and chord bands show.
+    key_and_chords: bool,
     row_w: f32,
     content_w: f32,
     pixels_per_second: f32,
@@ -2401,6 +2413,7 @@ fn SongBands(
                 }
             }
         }
+        if key_and_chords {
         div { style: "{band(1.0)}",
             div { style: "{head}", dangerous_inner_html: "{key_head.svg}" }
             div {
@@ -2437,6 +2450,7 @@ fn SongBands(
                     Chip { role: "band.chord", text: typed, typing: true, left: at as f32 * pixels_per_second, attribute: ("data-chords-typing", String::new()) }
                 }
             }
+        }
         }
     }
 }

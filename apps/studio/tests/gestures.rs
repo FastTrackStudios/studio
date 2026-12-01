@@ -134,11 +134,11 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
     window.tick();
     let shown = window.does(|screen| *screen.transport.peek());
     assert_eq!((shown.armed, shown.recording), (1, false), "the bar says one armed");
-    assert!(window.html().contains("Record (1 armed)"), "the record button is drawn");
+    // (The transport's big buttons are hidden for now: their state is the
+    // window's `transport`, checked here.)
 
     window.does(|screen| screen.toggle_recording());
     assert!(window.does(|screen| screen.transport.peek().recording), "the bar shows it recording");
-    assert!(window.html().contains("Recording (1 armed)"));
     engine.render_wav(12_000).expect("a quarter second");
     window.does(|screen| screen.toggle_recording());
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None, "nothing refused");

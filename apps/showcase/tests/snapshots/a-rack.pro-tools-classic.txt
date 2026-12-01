@@ -2,10 +2,10 @@
                       span [] @15,43 27x16 "Vocal"
                       button [data-lane-form=Vocal] @48,43 39x16 "rack_2u"
                       button [data-lane-mute=Vocal] @93,43 25x16 "Mute"
-                      span [data-send=Verb] @124,43 70x16 "⇢ Verb -12 dB"
-                      div [data-meter=Vocal] @200,48 60x6
-                      button [data-save-layer=Vocal] @266,43 51x16 "Save layer"
-                      button [data-remove-layer=Vocal] @323,43 7x16 "×"
+                      span [data-send=Verb] @124,43 72x16 "→ Verb -12 dB"
+                      div [data-meter=Vocal] @202,48 60x6
+                      button [data-save-layer=Vocal] @268,43 51x16 "Save layer"
+                      button [data-remove-layer=Vocal] @325,43 7x16 "×"
                         div [data-block=5 data-block-named=EQ data-processor=fts:eq data-face=own] @15,65 790x119
                             span [data-block-name=5] @20,70 16x17 "EQ"
                             button [data-block-bypass=5] @40,70 15x17 "On"

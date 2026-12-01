@@ -296,7 +296,7 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
                     if mute { "Muted" } else { "Mute" }
                 }
                 if let Some(to) = &layer.to { span { "→ {to}" } }
-                for send_to in layer.sends.clone() { span { "data-send": "{send_to.to}", "⇢ {send_to.to} {send_to.gain_db} dB" } }
+                for send_to in layer.sends.clone() { span { "data-send": "{send_to.to}", "→ {send_to.to} {send_to.gain_db} dB" } }
                 LaneMeter { layer: name.clone() }
                 button { "data-save-layer": "{name}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Layer { layer: save_name.clone() }, &format!("layer-{}", fresh()), &save_name)), "Save layer" }
                 button { "data-remove-layer": "{name}", onclick: move |_| send(edit::remove_layer(whose, &remove_name)), "×" }

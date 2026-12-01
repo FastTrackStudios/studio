@@ -155,3 +155,9 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |
 |---|---|---|---|---|
 | ![Three people on one project (studio)](studio/three-people-on-one-project.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+### Three people, their selections
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Three people, their selections (studio)](studio/three-people-their-selections.png) | ![Three people, their selections (ableton)](ableton/three-people-their-selections.png) | ![Three people, their selections (ableton-light)](ableton-light/three-people-their-selections.png) | ![Three people, their selections (pro-tools)](pro-tools/three-people-their-selections.png) | ![Three people, their selections (pro-tools-classic)](pro-tools-classic/three-people-their-selections.png) |
