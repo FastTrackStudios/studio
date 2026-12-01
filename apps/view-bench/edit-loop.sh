@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# edit-loop.sh <package> <crate: view|model|signal|signal-model> <runs>
+# edit-loop.sh <package> <crate: view|model|signal|signal-model|midi|midi-model> <runs>
 # A real one-line edit (a value flipped between two), then a timed warm build.
 set -u
 pkg=$1; which=$2; runs=$3; shift 3
@@ -8,6 +8,8 @@ case $which in
   model) f=features/project/timeline/timeline-view-model/src/drag.rs; a='pub const EDGE_PX: f64 = 6.0;'; ;;
   signal) f=features/signal/chain/signal-view/src/lib.rs ;;
   signal-model) f=features/signal/chain/signal-view-model/src/edit.rs ;;
+  midi) f=features/items/midi/midi-editor-view/src/view.rs ;;
+  midi-model) f=features/items/midi/midi-editor-view/src/model/gesture.rs ;;
 esac
 # A clock with fractions of a second on macOS and Linux both (BSD date has no %N).
 now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
@@ -19,6 +21,10 @@ for n in $(seq 1 "$runs"); do
     perl -0pi -e 's/width:220px; flex:0 0 220px;/width:221px; flex:0 0 221px;/ or s/width:221px; flex:0 0 221px;/width:220px; flex:0 0 220px;/' $f
   elif [ $which = signal-model ]; then
     perl -0pi -e 's/name: name.into\(\), \.\.Layer::default\(\)/name: name.into(), gain_db: 0.0, ..Layer::default()/ or s/name: name.into\(\), gain_db: 0.0, \.\.Layer::default\(\)/name: name.into(), ..Layer::default()/' $f
+  elif [ $which = midi ]; then
+    perl -0pi -e 's/font-size:9px; line-height:\{note.h - 2.0\}px/font-size:10px; line-height:{note.h - 2.0}px/ or s/font-size:10px; line-height:\{note.h - 2.0\}px/font-size:9px; line-height:{note.h - 2.0}px/' $f
+  elif [ $which = midi-model ]; then
+    perl -0pi -e 's/pub const EDGE_PX: f64 = 5.0;/pub const EDGE_PX: f64 = 5.5;/ or s/pub const EDGE_PX: f64 = 5.5;/pub const EDGE_PX: f64 = 5.0;/' $f
   elif [ $which = view ]; then
     if grep -q 'padding-left:4px; font-size:9px;' $f; then sed -i '0,/padding-left:4px; font-size:9px;/s//padding-left:4px; font-size:10px;/' $f; else sed -i '0,/padding-left:4px; font-size:10px;/s//padding-left:4px; font-size:9px;/' $f; fi
   else

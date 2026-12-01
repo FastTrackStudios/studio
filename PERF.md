@@ -545,6 +545,20 @@ the script now times and edits the same way on macOS and Linux).
 | `signal-view` | `view-bench` (dev profile) | 3 | 4.05, 3.21, 3.80, 3.09 s | 3.5 s |
 | `signal-view-model` | `view-bench` (dev profile) | 4 | 3.96, 2.70, 2.71, 2.99 s | 2.85 s |
 
+The MIDI editor (`view-bench "midi editor"`, or `midi`, on the `midi`
+fixture), THEBATTLESHIP, warm, load average 12 to 20 from other work: a
+note label's font size in `view.rs`, `EDGE_PX` in the editor's own model
+(`model/gesture.rs`, in the same crate: the view and its model are one
+crate, `midi-editor-view`). `edit-loop.sh view-bench midi|midi-model 4`;
+the opt-level 0 row adds `--config profile.dev.package.<crate>.opt-level=0`
+for `midi-editor-view`, `view-shell` and `view-bench`.
+
+| Edit in | Built | Crates rebuilt | Runs | Median |
+|---|---|---|---|---|
+| `midi-editor-view` (`view.rs`) | `view-bench` (dev profile) | 3 | 5.08, 3.50, 4.15, 11.67 s | 4.6 s |
+| `midi-editor-view` (`model/gesture.rs`) | `view-bench` (dev profile) | 3 | 5.71, 4.16, 4.10, 3.62 s | 4.1 s |
+| `midi-editor-view` (`view.rs`) | `view-bench`, opt-level 0 near the view | 3 | 4.16, 6.80, 5.06, 3.02 s | 4.6 s |
+
 `cargo build -p view-bench --timings` for one `timeline-view` edit:
 `timeline-view` 4.1 s, `view-shell` 1.3 s, the binary with its mold link 1.35 s.
 Compiling the view's own crate is most of it, so opt-level 0 there is the cut.
