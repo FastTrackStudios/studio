@@ -115,12 +115,15 @@ fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
+golden-template = { path = "features/project/track-templates/golden-template" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 graph-fake = { path = "features/engine/graph/graph-fake" }
 group = { path = "features/project/groups/group" }
 history = { path = "features/project/history/history" }
+history-conformance = { path = "features/project/history/history-conformance" }
+history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -221,6 +224,8 @@ project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 project-export = { path = "features/project/export/project-export" }
 project-file = { path = "features/project/project-file/project-file" }
+project-file-conformance = { path = "features/project/project-file/project-file-conformance" }
+project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 recording = { path = "features/project/recording/recording" }

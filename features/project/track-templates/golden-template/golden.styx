@@ -1,0 +1,1481 @@
+// Old Studio's golden template, whole: the instrument vocabulary names are
+// filed by, the bus layout they feed, and what preparing a session does
+// past filing (chains, levels found by listening, the kit's and vocals'
+// returns), lifted from old Studio at 6985ad98f. Read at start by
+// `golden-template` into a `TrackTemplate` and its mix rules.
+//
+// `metadata`, `groups` and `buses` were written from old Studio's own code
+// (`dynamic_template::default_config()`, `buses::BUS_TREE`, the colour and
+// icon tables) by the extractor in `extract/`; `mix` was lifted by hand,
+// each part citing where it was. Edit here, not there.
+version 1
+name "FTS Golden Session"
+
+/// The fields a name is read for, wherever it lands (old Studio's
+/// metadata-only `MetadataFields` group, `metadata_patterns.rs`).
+metadata (
+    @group{
+        name Section
+        patterns (Pre-Chorus "Pre Chorus" PreChorus Post-Chorus "Post Chorus" PostChorus Pre-Verse "Pre Verse" PreVerse "Verse 1" "Verse 2" "Verse 3" "Verse 4" "Chorus 1" "Chorus 2" "Chorus 3" "Bridge 1" "Bridge 2" V1 V2 V3 V4 C1 C2 C3 "Middle Bridge" "Middle 8" Middle8 Intro Verse Chorus Bridge Outro Vamp Coda Tag Instrumental Solo Break Breakdown Buildup Build Drop Interlude Turnaround Middle Hook Refrain Transition Ending)
+    }
+    @group{
+        name Arrangement
+        patterns (Down Big Build Harmonics Strum Fingerpick Tremolo)
+    }
+    @group{
+        name Layers
+        patterns (DBL TPL Double Triple Main OCT Duplicate 1 2 3 4 5)
+    }
+    @group{
+        name Channel
+        patterns (L C R Left Center Right)
+    }
+    @group{
+        name Playlist
+        patterns (.1 .2 .3 .4 .5)
+    }
+    @group{
+        name MultiMic
+        patterns (Top Bottom In Out DI Amp Amplitube)
+    }
+    @group{
+        name Performer
+        patterns (Aaron Adam Alex Amanda Amy Andrew Angela Anna Ben Beth Bill Bob Brad Brandon Bri Brian Brittany Caleb Carlos Chad Chris Cody Connor Corey Dakota Dan Daniel Dave David Derek Diana Dylan Ed Elena Emily Emma Eric Ethan Evan Fernando Frank Fred Gary George Grace Greg Hannah Harry Heather Henry Ian Isaac Jack Jacob Jake James Jamie Jason Jeff Jen Jennifer Jeremy Jesse Jessica Jim Joe Joey John Johnny Johny Jon Jordan Jose Josh Joshua JT Juan Julia Justin Karen Kate Katie Keith Kelly Ken Kevin Kim Kyle Larry Laura Lauren Leo Lisa Logan Lou Luke Madison Marc Marcus Maria Mark Matt Matthew Megan Melissa Michael Michelle Mike Mitch Morgan Nancy Nate Nathan Nick Nicole Noah Oliver Olivia Pat Patrick Paul Perry Pete Peter Phil Rachel Randy Ray Rebecca Richard Rick Rob Robert Roger Ron Ryan Sam Samantha Sandra Sara Sarah Scott Sean Seth Shane Shannon Sharon Shawn Sophia Stacy Steve Steven Taylor Thomas Tit Tim Timothy Todd Tom Tony Travis Tyler Victor Victoria Warren Will William Zach Zachary Zoe)
+    }
+    @group{
+        name RecTag
+        patterns ("PASS 1" "PASS 2" "PASS 3" "PASS 4" PASS-1 PASS-2 PASS-3 PASS-4)
+    }
+    @group{
+        name Effect
+        patterns (Verb Reverb Rev Hall Plate Chamber Spring Delay Dly Echo Slap Slapback Compressor Limiter Lim Dist Distortion Fuzz Overdrive OD Saturation Sat Chorus Flanger Phaser Tremolo Vibrato EQ Filter HPF LPF Parallel Crush Bitcrush Send Return Aux)
+    }
+)
+
+/// The instrument groups, in the order names are tried
+/// (`default_config()`, `dynamic-template/src/lib.rs:85`).
+groups (
+    @group{
+        name Talkback
+        prefix TB
+        patterns (talkback "talk back" talk-back tb comms intercom "cue mic" "engineer mic")
+        color "#a8a29e"
+        bus "TALKBACK BUS"
+    }
+    @group{
+        name VCA
+        prefix VCA
+        patterns (vca)
+        color "#3f3f46"
+    }
+    @group{
+        name Drums
+        prefix D
+        exclude (tb talkback vca hp headphone)
+        color "#ef4444"
+        icon drum
+        bus "DRUM BUS"
+        band Drums
+        groups (
+            @group{
+                name "Drum Kit"
+                blocked-prefixes (D)
+                patterns (d_ drum kit drums brush brushes)
+                exclude (tb vca hp headphone talkback electronic elec e-kit ekit 808 909 "drum machine" machine "midi drum" "vst drum")
+                color "#ef4444"
+                icon drum
+                groups (
+                    @group{
+                        name Kick
+                        patterns (kick kik bd bassdrum bass_drum)
+                        color "#b91c1c"
+                        icon kick
+                        uses (multi_mic)
+                        descriptors (
+                            {
+                                field MultiMic
+                                values (
+                                    {name In, patterns (in)}
+                                    {name Out, patterns (out)}
+                                    {name Top, patterns (top)}
+                                    {name Bottom, patterns (bottom)}
+                                )
+                            }
+                        )
+                        collection @group{
+                            name SUM
+                            patterns (In Out Trig)
+                        }
+                    }
+                    @group{
+                        name Snare
+                        patterns (snare snr sn snareloop snare_loop "snare loop")
+                        color "#ea580c"
+                        icon snare
+                        uses (multi_mic)
+                        descriptors (
+                            {
+                                field MultiMic
+                                values (
+                                    {name Top, patterns (Top top)}
+                                    {name Bottom, patterns (Bottom bottom Bot bot Btm btm)}
+                                    {name Side, patterns (Side side)}
+                                    {name OH, patterns (OH oh overhead)}
+                                    {name Trig, patterns (Trig trig trigger Sample sample samp)}
+                                )
+                            }
+                        )
+                        collection @group{
+                            name SUM
+                            exclude (verb vrb rev dly delay crush dist fx)
+                        }
+                    }
+                    @group{
+                        name Toms
+                        patterns (tom toms rack floor ft t1 t2 t3 t4)
+                        color "#ef4444"
+                        icon drum
+                        uses (multi_mic)
+                        descriptors (
+                            {
+                                field MultiMic
+                                values (
+                                    {name Floor, patterns (floor ft "floor tom")}
+                                    {name "Rack 8\"", patterns ("rack 8" rack8 "8 inch" "8\"" 8in)}
+                                    {name "Rack 10\"", patterns ("rack 10" rack10 "10 inch" "10\"" 10in 10-st "10 st")}
+                                    {name "Rack 12\"", patterns ("rack 12" rack12 "12 inch" "12\"" 12in)}
+                                    {name "Rack 13\"", patterns ("rack 13" rack13 "13 inch" "13\"" 13in)}
+                                    {name "Rack 14\"", patterns ("rack 14" rack14 "14 inch" "14\"" 14in)}
+                                    {name "Rack 16\"", patterns ("rack 16" rack16 "16 inch" "16\"" 16in)}
+                                    {name T1, patterns (t1 "tom 1" tom1)}
+                                    {name T2, patterns (t2 "tom 2" tom2)}
+                                    {name T3, patterns (t3 "tom 3" tom3)}
+                                    {name T4, patterns (t4 "tom 4" tom4)}
+                                )
+                            }
+                        )
+                    }
+                    @group{
+                        name Cymbals
+                        patterns (cymbal cymbals oh ohd ohl ohr ohs ovh overhead overheads hat hh hihat hi-hat ride crash china splash bell)
+                        color "#fbbf24"
+                        icon cymbal
+                        uses (multi_mic)
+                        descriptors (
+                            {
+                                field MultiMic
+                                values (
+                                    {name "Hi Hat", patterns (hat hh hihat hi-hat "hi hat")}
+                                    {name Ride, patterns (ride)}
+                                    {name Crash, patterns (crash)}
+                                    {name China, patterns (china)}
+                                    {name Splash, patterns (splash)}
+                                    {name Bell, patterns (bell)}
+                                )
+                            }
+                        )
+                        groups (
+                            @group{
+                                name OH
+                                patterns (oh ohd ohl ohr ohs ovh overhead overheads)
+                                color "#fbbf24"
+                                icon cymbal
+                                uses (multi_mic)
+                                descriptors (
+                                    {
+                                        field MultiMic
+                                        values (
+                                            {name L, patterns (L Left left)}
+                                            {name R, patterns (R Right right)}
+                                        )
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    @group{
+                        name Rooms
+                        patterns (room rooms amb ambient ambience knee "floor mic" corner crotch midside "mid side" mid-side "ms mic")
+                        exclude (oh overhead overheads ovh hihat hi-hat "hi hat" hh hat snr snare sn piano guitar gtr violin fiddle cello vocal voice vox)
+                        color "#ef4444"
+                        icon drum
+                        uses (multi_mic)
+                        descriptors (
+                            {
+                                field MultiMic
+                                values (
+                                    {name L, patterns (L Left left)}
+                                    {name R, patterns (R Right right)}
+                                    {name Mono, patterns (Mono mono)}
+                                    {name Stereo, patterns (Stereo stereo)}
+                                )
+                            }
+                        )
+                    }
+                )
+            }
+            @group{
+                name "Electronic Kit"
+                blocked-prefixes (D)
+                patterns (electronic e-kit ekit 808 909 707 "drum machine" machine "midi drum" "vst drum")
+                color "#dc2626"
+                icon drum_machine
+                uses (variant)
+                descriptors (
+                    {
+                        field Variant
+                        values (
+                            {name 808, patterns (808 tr-808 tr808)}
+                            {name 909, patterns (909 tr-909 tr909)}
+                            {name 707, patterns (707 tr-707 tr707)}
+                            {name LinnDrum, patterns (linn linndrum "linn drum")}
+                            {name SP-1200, patterns (sp1200 sp-1200 1200)}
+                            {name MPC, patterns (mpc mpc60 mpc3000)}
+                        )
+                    }
+                )
+                groups (
+                    @group{
+                        name Kick
+                        patterns (808)
+                        requires-parent-match true
+                        color "#b91c1c"
+                        icon kick
+                        uses (multi_mic)
+                        fields (
+                            @group{
+                                name MultiMic
+                                patterns (808 808-Kick)
+                            }
+                        )
+                    }
+                    @group{
+                        name Snare
+                        patterns (snare snr sn)
+                        requires-parent-match true
+                        color "#ea580c"
+                        icon snare
+                        uses (multi_mic variant)
+                        descriptors (
+                            {
+                                field Variant
+                                values (
+                                    {name 808, patterns (808 tr-808 tr808)}
+                                    {name 909, patterns (909 tr-909 tr909)}
+                                    {name 707, patterns (707 tr-707 tr707)}
+                                )
+                            }
+                        )
+                        fields (
+                            @group{
+                                name MultiMic
+                                patterns (Top Bottom Side OH)
+                            }
+                        )
+                    }
+                )
+            }
+        )
+    }
+    @group{
+        name Percussion
+        prefix Perc
+        patterns (percussion perc "aux perc" auxperc aux_perc)
+        exclude (drum kick snare hihat cymbal tom)
+        color "#f97316"
+        icon percussion
+        bus "PERC BUS"
+        groups (
+            @group{
+                name Shaker
+                patterns (shaker)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Tambourine
+                patterns (tambourine tamb tambo)
+                color "#ea580c"
+                icon percussion
+            }
+            @group{
+                name Cabasa
+                patterns (cabasa)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Guiro
+                patterns (guiro)
+                color "#f97316"
+                icon percussion
+                uses (arrangement)
+                defaults ({field Arrangement, value Main})
+                fields (
+                    @group{
+                        name Arrangement
+                        patterns (shaker stick mallet brush)
+                    }
+                )
+            }
+            @group{
+                name Clave
+                patterns (clave)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Vibraslap
+                patterns (vibraslap)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Conga
+                patterns (conga congas)
+                color "#c2410c"
+                icon percussion
+            }
+            @group{
+                name Bongo
+                patterns (bongo)
+                color "#ea580c"
+                icon percussion
+            }
+            @group{
+                name Cowbell
+                patterns (cowbell)
+                color "#fbbf24"
+                icon percussion
+            }
+            @group{
+                name Woodblock
+                patterns (woodblock "wood block")
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Clap
+                patterns (clap claps handclap handclaps)
+                color "#fb923c"
+                icon percussion
+            }
+            @group{
+                name Triangle
+                patterns (triangle)
+                color "#fde047"
+                icon percussion
+            }
+            @group{
+                name Maracas
+                patterns (maracas maraca)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Cajon
+                patterns (cajon)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Djembe
+                patterns (djembe)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Timbales
+                patterns (timbales timbale)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Chimes
+                patterns (chimes chime)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Agogo
+                patterns (agogo)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Castanets
+                patterns (castanets castanet)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Sidestick
+                patterns (sidestick "side stick" side-stick xstick x-stick)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Rimshot
+                patterns (rimshot "rim shot" rim-shot rim)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Tabla
+                patterns (tabla)
+                color "#f97316"
+                icon percussion
+            }
+            @group{
+                name Darbuka
+                patterns (darbuka doumbek dumbek darabuka)
+                color "#f97316"
+                icon percussion
+            }
+        )
+    }
+    @group{
+        name Bass
+        prefix Bass
+        patterns (bass)
+        exclude (bassdrum bass_drum bd kick tb talkback vca hp headphone)
+        color "#facc15"
+        icon bass
+        bus "BASS BUS"
+        band Bass
+        groups (
+            @group{
+                name Guitar
+                patterns (bass_guitar bassguitar "bass guitar" electric_bass "electric bass" elec_bass elecbass "elec bass" hofner precision p-bass pbass "jazz bass" j-bass jbass rickenbacker stingray thunderbird "mustang bass")
+                color "#facc15"
+                icon bass
+                uses (variant multi_mic)
+                descriptors (
+                    {
+                        field MultiMic
+                        values (
+                            {name DI, patterns (di)}
+                            {name Amp, patterns (amp amplifier)}
+                        )
+                    }
+                    {
+                        field Variant
+                        values (
+                            {name Hofner, patterns (hofner "höfner")}
+                            {name Precision, patterns (precision p-bass pbass "p bass")}
+                            {name Jazz, patterns ("jazz bass" j-bass jbass "j bass")}
+                            {name Rickenbacker, patterns (rickenbacker ric ricky)}
+                            {name Stingray, patterns (stingray musicman "music man")}
+                            {name Thunderbird, patterns (thunderbird t-bird tbird)}
+                            {name Mustang, patterns ("mustang bass" mustang)}
+                        )
+                    }
+                )
+            }
+            @group{
+                name Synth
+                patterns (synth_bass synthbass "bass synth" bass_synth sub_bass "sub bass")
+                exclude (808)
+                color "#eab308"
+                icon synth_bass
+                uses (layers)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                )
+            }
+            @group{
+                name "Upright Bass"
+                patterns (upright double_bass acoustic_bass)
+                color "#b45309"
+                icon upright_bass
+            }
+        )
+    }
+    @group{
+        name Guitars
+        prefix GTR
+        patterns (guitar guitars gtr gtrs gui)
+        exclude (bass_guitar bassguitar bg tb talkback vca hp headphone)
+        color "#0369a1"
+        icon guitar
+        bus "GUITAR BUS"
+        groups (
+            @group{
+                name Electric
+                prefix E
+                patterns (electric elec guitar gtr eg "lead guitar" lead_guitar leadguitar strat stratocaster tele telecaster "les paul" lespaul sg gretsch jazzmaster jaguar firebird explorer "flying v")
+                exclude ("gtr a" gtr-a gtr_a "guitar a" tb vca hp headphone talkback bass piano pno keys keyboard)
+                nest-secondary-mics true
+                color "#0369a1"
+                icon electric_guitar
+                bus "ELECTRIC BUS"
+                band "Electric Gtr"
+                uses (performer variant arrangement layers channel multi_mic)
+                defaults ({field Layers, value Main})
+                grouping ({field MultiMic, strategy MainOnContainer})
+                descriptors (
+                    {
+                        field MultiMic
+                        values (
+                            {name Amp, patterns (amp amplitube)}
+                            {name DI, patterns (di)}
+                            {name Pedalboard, patterns (pedalboard "pedal board" pedals pedalbrd)}
+                            {name "Amp 1", patterns ("amp 1" amp1 amp-1)}
+                            {name "Amp 2", patterns ("amp 2" amp2 amp-2)}
+                            {name SM57, patterns (sm57 sm-57)}
+                            {name Royer, patterns (royer r121 r-121 121)}
+                        )
+                    }
+                    {
+                        field Variant
+                        values (
+                            {name Strat, patterns (strat stratocaster)}
+                            {name Tele, patterns (tele telecaster)}
+                            {name "Les Paul", patterns ("les paul" lespaul lp)}
+                            {name SG, patterns (sg)}
+                            {name Gretsch, patterns (gretsch)}
+                            {name Jazzmaster, patterns (jazzmaster jm)}
+                            {name Jaguar, patterns (jaguar jag)}
+                            {name 335, patterns (335 es-335 es335)}
+                            {name Rickenbacker, patterns (rickenbacker ric ricky)}
+                            {name PRS, patterns (prs "paul reed smith")}
+                        )
+                    }
+                )
+                fields (
+                    @group{
+                        name Performer
+                    }
+                    @group{
+                        name Arrangement
+                        patterns (Clean Crunch Drive Lead Pick Chug Rhythm Slide Solo Outro Phaser Pitch Wah Distortion Overdrive)
+                    }
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name Acoustic
+                prefix AG
+                patterns (acoustic ag "gtr a" gtr-a gtr_a "guitar a" aco acc nylon "steel string" steel-string steelstring classical fingerpick J160 J-160 J45 J-45 J200 J-200 Hummingbird D28 D-28 D18 D-18 OM28 OM-28 HD28 HD-28 Taylor 814ce 714ce 214ce Framus Guild Takamine Ovation Seagull "Yamaha FG" Epiphone)
+                exclude (tb vca hp headphone talkback)
+                color "#22d3ee"
+                icon acoustic_guitar
+                bus "ACOUSTIC BUS"
+                band "Acoustic Gtr"
+                uses (multi_mic)
+                descriptors (
+                    {
+                        field MultiMic
+                        values (
+                            {name DI, patterns (di)}
+                            {name Neck, patterns (neck nk)}
+                            {name Body, patterns (body bdy)}
+                        )
+                    }
+                )
+                groups (
+                    @group{
+                        name Mando
+                        patterns (mando mandolin)
+                        color "#22d3ee"
+                        icon acoustic_guitar
+                    }
+                )
+            }
+            @group{
+                name Steel
+                patterns (steel "pedal steel" "lap steel" "steel guitar" pedal_steel lap_steel)
+                exclude ("steel string" steel-string steelstring)
+                color "#38bdf8"
+                icon pedal_steel
+            }
+            @group{
+                name Banjo
+                patterns (banjo bjo)
+                color "#d97706"
+                icon banjo
+            }
+        )
+    }
+    @group{
+        name Keys
+        prefix Keys
+        patterns (keys keyboard)
+        exclude (tb talkback vca hp headphone)
+        color "#22c55e"
+        icon piano
+        bus "KEYS BUS"
+        band Keys
+        groups (
+            @group{
+                name Piano
+                patterns (piano grand upright_piano steinway)
+                color "#22c55e"
+                icon piano
+            }
+            @group{
+                name Electric
+                patterns (electric_piano "electric piano" elec_piano elecpiano "elec piano" ep e_piano "e piano")
+                color "#16a34a"
+                icon electric_piano
+                groups (
+                    @group{
+                        name Rhodes
+                        patterns (rhodes fender_rhodes "fender rhodes")
+                        color "#22c55e"
+                        icon electric_piano
+                    }
+                    @group{
+                        name Wurlitzer
+                        patterns (wurlitzer wurli wurly)
+                        color "#22c55e"
+                        icon electric_piano
+                    }
+                    @group{
+                        name DX7
+                        patterns (dx7 dx-7 "dx 7" "fm piano" fm_piano)
+                        color "#22c55e"
+                        icon electric_piano
+                    }
+                    @group{
+                        name Mellotron
+                        patterns (mellotron chamberlin)
+                        color "#22c55e"
+                        icon electric_piano
+                    }
+                    @group{
+                        name Clavinet
+                        patterns (clav clavinet)
+                        color "#22c55e"
+                        icon electric_piano
+                    }
+                    @group{
+                        name Pianet
+                        patterns (pianet hohner)
+                        color "#22c55e"
+                        icon electric_piano
+                    }
+                )
+            }
+            @group{
+                name Organ
+                patterns (organ hammond b3 leslie church_organ pipe_organ)
+                color "#15803d"
+                icon organ
+                uses (arrangement)
+                fields (
+                    @group{
+                        name Arrangement
+                        patterns (chords chord pad pads notes note melody melodic slide gliss stab stabs bass lead solo riff lick)
+                    }
+                )
+            }
+            @group{
+                name Harpsichord
+                patterns (harpsichord harpsi)
+                color "#86efac"
+                icon harpsichord
+            }
+            @group{
+                name Clavichord
+                patterns (clavichord clavi)
+                color "#4ade80"
+                icon clavichord
+            }
+            @group{
+                name Accordion
+                patterns (accordion accordian "squeeze box" squeezebox)
+                color "#22c55e"
+                icon piano
+            }
+            @group{
+                name Melodica
+                patterns (melodica melodion pianica)
+                color "#22c55e"
+                icon piano
+            }
+        )
+    }
+    @group{
+        name Synths
+        prefix SY
+        patterns (synth synths synthesizer bells sampler)
+        exclude (tb talkback vca hp headphone)
+        color "#8b5cf6"
+        icon synth
+        bus "KEYS BUS"
+        band Synths
+        groups (
+            @group{
+                name Prophet
+                patterns (prophet)
+                color "#8b5cf6"
+                icon synth
+            }
+            @group{
+                name Lead
+                patterns ("synth lead" "lead synth" "lead line")
+                requires-parent-match true
+                color "#8b5cf6"
+                icon synth_lead
+                uses (layers channel)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name Pad
+                patterns (pad pads ambient)
+                color "#a78bfa"
+                icon synth_pad
+                uses (layers channel)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name Arp
+                patterns (arp arpeggio)
+                color "#7c3aed"
+                icon synth_arp
+                uses (layers channel)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name Chord
+                patterns (chord stab)
+                color "#c4b5fd"
+                icon synth
+                uses (layers channel)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name Keys
+                patterns (polysynth poly)
+                color "#6d28d9"
+                icon synth_keys
+                uses (layers channel)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name FX
+                patterns ("synth fx" "synth effect" "synth sweep" "synth riser")
+                color "#5b21b6"
+                icon synth_fx
+                uses (layers channel)
+                fields (
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+        )
+    }
+    @group{
+        name Horns
+        prefix Horn
+        patterns (horn horns "brass section" sax saxophone trumpet tpt flugelhorn fluegel flugel cornet trombone tromb tbn "bass trombone" tuba euphonium)
+        color "#fbbf24"
+        icon trumpet
+        bus "ORCH BUS"
+        groups (
+            @group{
+                name Saxophone
+                patterns (sax saxophone "soprano sax" "alto sax" "tenor sax" "baritone sax" "bari sax" ssax asax tsax bsax)
+                color "#fbbf24"
+                icon trumpet
+            }
+            @group{
+                name Trumpet
+                patterns (trumpet tpt flugelhorn fluegel flugel cornet)
+                color "#fbbf24"
+                icon trumpet
+            }
+            @group{
+                name Trombone
+                patterns (trombone tromb tbn bone)
+                color "#d97706"
+                icon trombone
+            }
+            @group{
+                name "Bass Trombone"
+                patterns ("bass trombone" "bass tromb" "bass tbn" btbn btromb)
+                color "#fbbf24"
+                icon trumpet
+            }
+            @group{
+                name Tuba
+                patterns (tuba euphonium euph)
+                color "#b45309"
+                icon tuba
+            }
+        )
+    }
+    @group{
+        name Harmonica
+        patterns (harmonica harp "mouth harp" "blues harp")
+        exclude (harpsichord)
+        color "#78716c"
+        icon harmonica
+        bus "ORCH BUS"
+    }
+    @group{
+        name Fiddle
+        prefix FDL
+        patterns (fiddle violin vln viola vla cello)
+        color "#e11d48"
+        bus "ORCH BUS"
+    }
+    @group{
+        name Vocals
+        prefix V
+        patterns (vocal vocals vox voc voca voice lv bv bg bgv bgvs bvs scream screams screamer)
+        exclude (robot vocoder talkbox cowbell tb talkback vca hp headphone)
+        color "#ec4899"
+        icon microphone
+        bus "LEAD VOX BUS"
+        groups (
+            @group{
+                name Lead
+                patterns (main ld ldv lv vld voc vox vocal voca voice scream screams screamer)
+                requires-parent-match true
+                color "#ec4899"
+                icon microphone
+                bus "LEAD VOX BUS"
+                band "Lead Vocal"
+                uses (performer section layers channel)
+                defaults ({field Layers, value Main})
+                fields (
+                    @group{
+                        name Performer
+                    }
+                    @group{
+                        name Section
+                    }
+                    @group{
+                        name Layers
+                        patterns (quad stereo mono double triple)
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+            @group{
+                name BGVs
+                prefix BGV
+                patterns (bgv bgvs bgvox bg bv bvs background backing harmony "ad lib" adlib ad-lib "high harmony" "low harmony" "mid harmony" "upper harmony" "lower harmony" "middle harmony" "hey hey")
+                exclude (choir chorale ensemble)
+                color "#f9a8d4"
+                icon choir
+                bus "BGV BUS"
+                band "Background Vox"
+                uses (performer section arrangement layers channel)
+                defaults ({field Layers, value Main})
+                fields (
+                    @group{
+                        name Performer
+                    }
+                    @group{
+                        name Section
+                    }
+                    @group{
+                        name Arrangement
+                        patterns (Soprano soprano sop s Alto alto a Tenor tenor t Baritone baritone bar bari b Bass bass low High high "high harmony" "high harm" upper Highest highest Low low "low harmony" "low harm" lower Lowest lowest Mid mid middle "mid harmony" "mid harm" Drone drone "drone harmony" sustained "Harmony 1" "harmony 1" "harm 1" h1 harmony1 harm1 "Harmony 2" "harmony 2" "harm 2" h2 harmony2 harm2 "Harmony 3" "harmony 3" "harm 3" h3 harmony3 harm3 Oohs ooh oohs "ooh harmony" Aahs aah aahs "aah harmony" "Ad Libs" "ad lib" adlib "ad libs" adlibs)
+                    }
+                    @group{
+                        name Layers
+                    }
+                    @group{
+                        name Channel
+                        patterns (L C R Left Center Right)
+                    }
+                )
+            }
+        )
+    }
+    @group{
+        name Choir
+        prefix Choir
+        patterns (choir chorale chorus ensemble vocal_ensemble chamber_choir gospel_choir satb soprano alto tenor baritone a_cappella acappella)
+        exclude (sax saxophone trumpet trombone horn clarinet flute oboe bassoon)
+        color "#d8b4fe"
+        icon choir
+        bus "BGV BUS"
+    }
+    @group{
+        name Orchestra
+        prefix Orch
+        patterns (orchestra orchestral symphonic symphony)
+        color "#57534e"
+        icon orchestra
+        bus "ORCH BUS"
+        groups (
+            @group{
+                name Strings
+                patterns (strings string_section)
+                color "#16a34a"
+                icon strings
+                groups (
+                    @group{
+                        name Violins
+                        patterns (violin violins vln)
+                        transparent true
+                        color "#b45309"
+                        icon violin
+                        groups (
+                            @group{
+                                name "First Violin"
+                                patterns (first_violin firstviolin violin_1 violin1 vln1 vln_1)
+                                color "#b45309"
+                                icon violin
+                            }
+                            @group{
+                                name "Second Violin"
+                                patterns (second_violin secondviolin violin_2 violin2 vln2 vln_2)
+                                color "#b45309"
+                                icon violin
+                            }
+                        )
+                    }
+                    @group{
+                        name Viola
+                        patterns (viola violas vla)
+                        color "#92400e"
+                        icon viola
+                    }
+                    @group{
+                        name Cello
+                        patterns (cello cellos violoncello vc)
+                        color "#78350f"
+                        icon cello
+                    }
+                    @group{
+                        name Contrabass
+                        patterns (contrabass double_bass doublebass string_bass stringbass upright_bass uprightbass cb db)
+                        color "#451a03"
+                        icon contrabass
+                    }
+                )
+            }
+            @group{
+                name Brass
+                patterns (brass)
+                color "#eab308"
+                icon brass
+                groups (
+                    @group{
+                        name Trumpets
+                        patterns (trumpet trumpets tpt)
+                        color "#fbbf24"
+                        icon trumpet
+                    }
+                    @group{
+                        name Horns
+                        patterns (horn horns french_horn frenchhorn)
+                        exclude (vocal)
+                        color "#fbbf24"
+                        icon trumpet
+                    }
+                    @group{
+                        name Trombones
+                        patterns (trombone trombones tbn)
+                        transparent true
+                        color "#d97706"
+                        icon trombone
+                        groups (
+                            @group{
+                                name Trombone
+                                patterns (trombone trombones tbn)
+                                color "#d97706"
+                                icon trombone
+                            }
+                            @group{
+                                name "Bass Trombone"
+                                patterns (bass_trombone basstrombone bass_tbn)
+                                color "#d97706"
+                                icon trombone
+                            }
+                        )
+                    }
+                    @group{
+                        name Tuba
+                        patterns (tuba tubas)
+                        color "#b45309"
+                        icon tuba
+                    }
+                )
+            }
+            @group{
+                name Woodwinds
+                patterns (woodwind woodwinds winds)
+                color "#3b82f6"
+                icon woodwind
+                groups (
+                    @group{
+                        name Piccolo
+                        patterns (piccolo picc)
+                        color "#e0f2fe"
+                        icon piccolo
+                    }
+                    @group{
+                        name Flutes
+                        patterns (flute flutes fl)
+                        color "#bae6fd"
+                        icon flute
+                    }
+                    @group{
+                        name Oboes
+                        patterns (oboe oboes ob)
+                        color "#7dd3fc"
+                        icon oboe
+                    }
+                    @group{
+                        name Clarinets
+                        patterns (clarinet clarinets cl)
+                        color "#38bdf8"
+                        icon clarinet
+                    }
+                    @group{
+                        name Bassoons
+                        patterns (bassoon bassoons bsn)
+                        color "#0ea5e9"
+                        icon bassoon
+                    }
+                )
+            }
+            @group{
+                name Harp
+                patterns (harp harps)
+                color "#c084fc"
+                icon harp
+            }
+            @group{
+                name Percussion
+                patterns (timpani timps timp snare snare_drum bass_drum gran_cassa cymbals crash suspended_cymbal triangle tambourine gong tam-tam tamtam glockenspiel glock xylophone xylo marimba vibraphone vibes tubular_bells chimes crotales wood_block woodblock temple_blocks castanets ratchet slapstick whip)
+                color "#ea580c"
+                icon percussion
+            }
+        )
+    }
+    @group{
+        name SFX
+        prefix SFX
+        patterns (fx sfx effect effects h3000 echoplex "echo plex" "space echo" "tape echo" "spring reverb" "plate reverb" eko "mellotron fx" whoosh impact riser sweep swell hit boom explosion transition robot vocoder talkbox "talk box" foley ambient atmo atmosphere "room tone" noise scratch scratches dj turntable slate beep tone)
+        color "#14b8a6"
+        icon fx
+        bus "FX BUS"
+    }
+    @group{
+        name Tracks
+        prefix TRK
+        patterns (tracks loop loops playback "playback track" "backing track" "backing tracks" sequence sequenced multitrack programming arp)
+        exclude (original reference master drum snare kick guitar bass vocal)
+        color "#6366f1"
+        bus "FX BUS"
+    }
+    @group{
+        name Guide
+        prefix GDE
+        patterns (click metronome count guide cue shakeprint "shake print" "shaker print" clickprint "click print")
+        exclude (buss bus headphone headphones)
+        color "#f1f5f9"
+        icon metronome
+        bus "CLICK + GUIDE BUS"
+        groups (
+            @group{
+                name PRINTS
+                patterns (clickprint "click print" shakeprint "shake print" "shaker print")
+                color "#f1f5f9"
+                icon metronome
+            }
+            @group{
+                name Click
+                patterns (click "click track" "shaker guide" "guide shaker" "shaker click" metronome met tempo "tempo track")
+                exclude (print clickprint "click print" shakeprint "shake print" "shaker print")
+                color "#f1f5f9"
+                icon metronome
+            }
+            @group{
+                name Count
+                patterns (count "count in" count-in countin "count off" 1234 "one two three four" "intro count")
+                color "#f1f5f9"
+                icon metronome
+            }
+            @group{
+                name Cues
+                patterns (guide "guide track" "guide vox" "guide vocal" sections "sections guide" "section guide" "tracks guide" cue "cue track" callout callouts "call out" "call outs" iem "in ear" in-ear "monitor cue" "ear cue")
+                exclude (buss bus headphone headphones clickprint "click print" shakeprint "shake print" "shaker print")
+                color "#f1f5f9"
+                icon metronome
+            }
+            @group{
+                name Sections
+                patterns ("pre chorus" pre-chorus prechorus "post chorus" post-chorus postchorus breakdown interlude instrumental ending tag vamp turnaround refrain acapella "a capella" exhortation "section 1" "section 2" "section 3" "section 4" "section 5" "section 6" "section 7")
+                color "#f1f5f9"
+                icon sections
+            }
+            @group{
+                name "Dynamic Cues"
+                patterns (build "slowly build" "all in" all-in allin softly soft hold break hits hit "drums in" "bass in" "keys in" "guitars in" "band in" "big ending" "big end" "last time" final "key change up" "key change down" modulation "mod up" "mod down" "ad lib" ad-lib adlib "worship freely" "free worship" spontaneous crescendo decrescendo fade "fade out" "fade in" stop tacet rest wait)
+                color "#f1f5f9"
+                icon metronome
+            }
+        )
+    }
+    @group{
+        name Headphones
+        prefix HP
+        patterns (headphone headphones hp cue "cue mix" "cue buss" "cue bus" foldback "monitor mix")
+        exclude ("dynamic cue" "section cue" count)
+        color "#475569"
+        bus "HEADPHONE MIXES"
+    }
+    @group{
+        name Reference
+        prefix REF
+        patterns (master mix print bounce bounced "stereo mix" "final mix" "rough mix" reference references ref "ref mix" "reference mix" original "original track" "original mix" "master mix" "album mix" MDN mixdown "mix down" "2 track" 2-track 2track "two track" stereo rehearsal "rehearsal mix" demo "demo mix" scratch "scratch mix" export render rendered)
+        exclude (clickprint "click print" shakeprint "shake print" "shaker print")
+        color "#64748b"
+        icon speaker
+        bus "UTILITY BUS"
+        groups (
+            @group{
+                name "Stem Split"
+                prefix SS
+                patterns (htdemucs demucs mdx mdx_extra "stem split" stem-split separated isolation isolated other no_vocals "no vocals" instrumental accompaniment)
+                color "#71717a"
+                icon speaker
+                bus "UTILITY BUS"
+            }
+        )
+    }
+)
+
+/// The bus tree (`BUS_TREE`, `dynamic-template/src/buses.rs:215`): each
+/// stereo, made only when something feeds it, a folder of its children.
+buses (
+    {name "MIX BUS"}
+    {name "INST BUS", parent "MIX BUS"}
+    {name "DRUM BUS", parent "INST BUS", sources (Drums), color "#ef4444"}
+    {name "PERC BUS", parent "INST BUS", sources (Percussion), aliases ("PERCUSSION BUS"), color "#f97316"}
+    {name "BASS BUS", parent "INST BUS", sources (Bass), color "#facc15"}
+    {name "GUITAR BUS", parent "INST BUS", sources (Guitars), aliases ("GTR BUS" "GTRS BUS" "GUITARS BUS"), color "#0369a1"}
+    {name "ACOUSTIC BUS", parent "GUITAR BUS", sources ("Guitars/Acoustic"), aliases ("Guitar A BUS" "GTR A BUS" "AC GTR BUS" "ACOUSTIC GTR BUS"), color "#22d3ee"}
+    {name "ELECTRIC BUS", parent "GUITAR BUS", sources ("Guitars/Electric"), aliases ("Guitar E BUS" "GTR E BUS" "EL GTR BUS" "ELECTRIC GTR BUS"), color "#0369a1"}
+    {name "KEYS BUS", parent "INST BUS", sources (Keys Synths), aliases ("KEY BUS" "SYNTH BUS"), color "#22c55e"}
+    {name "ORCH BUS", parent "INST BUS", sources (Orchestra Horns Fiddle Harmonica), color "#57534e"}
+    {name "FX BUS", parent "INST BUS", sources (SFX Tracks), aliases ("SFX BUS" "TRACKS BUS" "TRK BUS"), color "#14b8a6"}
+    {name "VOX BUS", parent "MIX BUS"}
+    {name "LEAD VOX BUS", parent "VOX BUS", sources ("Vocals/Lead" Vocals), color "#ec4899"}
+    {name "BGV BUS", parent "VOX BUS", sources ("Vocals/BGVs" Choir), color "#f9a8d4"}
+    {name "CLICK + GUIDE BUS", sources (Guide), aliases ("GUIDE BUS" "CLICK BUS" "CLICK/GUIDE BUS" "CLICK + GUIDE"), color "#f1f5f9"}
+    {name "HEADPHONE MIXES", sources (Headphones), aliases ("HEADPHONE BUS" "CUE BUS" "HP BUS" HEADPHONES), color "#475569"}
+    {name "TALKBACK BUS", sources (Talkback), aliases ("TB BUS" "COMMS BUS"), color "#a8a29e"}
+    {name "UTILITY BUS", sources (Reference "Reference/Stem Split"), color "#64748b"}
+)
+
+/// What preparing does past filing tracks by name (old Studio's
+/// `engine_core::prepare::steps`, `engine-core/src/prepare.rs:755`): the
+/// chains, the kit's parallel folder, its golden pieces, the vocal returns,
+/// the gates, the levels found by listening, and the order. Effects are
+/// named and set in old Studio's words (its plug-ins' own parameter names
+/// and values as their text); `effects` below maps each to the rewrite's.
+mix {
+    /// Nothing a separated record (a mix with its stems, `is_separated_record`,
+    /// `apply/mod.rs:718`) gets past filing: the stems must still add up.
+    separated-record {stems (drums bass vocals other piano guitar no_vocals instrumental accompaniment), at-least 3}
+
+    /// The chains a track gets when it has none (`engine-mix/src/mix_chains.rs`).
+    chains {
+        /// A recorded track (items, not a trigger, not under REFERENCES,
+        /// the Guide or MIX BUS): `TONE`, `mix_chains.rs:37`, all bypassed.
+        tone (
+            @fx{effect "FTS EQ", on false}
+            @fx{effect "FTS Comp", on false}
+            @fx{effect "FTS Saturate", on false}
+        )
+        /// A vocal whose takes are all two-channel (a dual-capsule mic),
+        /// before its Tone chain: `MIC`, `mix_chains.rs:40`, on, unset.
+        mic @fx{effect "FTS Mic", on true}
+        /// Every bus and every group folder (two deep at most, not a
+        /// trigger, not one of `not-groups`): `BUS`, `mix_chains.rs:43`, bypassed.
+        bus (
+            @fx{effect "FTS EQ", on false}
+            @fx{effect "FTS Comp", on false}
+        )
+        not-groups ("drum kit" process fx sum rehearsal "vox fx" delay verb pitch)
+        /// What isn't mixed: anything under these.
+        referenced (references guide "mix bus")
+    }
+
+    /// The colour of a drum part: Drums' red, lighter or darker by the part
+    /// (`drum_color`, `apply/mod.rs:1008`), HSL lightness.
+    drum-shades {Kick -0.04, Toms 0.04, Snare 0.08, Cymbals 0.14, Rooms 0.2}
+
+    /// The recorded tracks set to the reference kit's levels, as item
+    /// volume (`gain_stage::stage`, `engine-runtime/src/client/gain_stage.rs:340`):
+    /// each track's take peaks (1024 samples a point), the loudest in each
+    /// 100 ms, those within 12 dB of the loudest, their 90th percentile
+    /// (nearest rank, rounded down): that is the track's level, and its items
+    /// are set by `target - level`, at most 24 dB either way. Its fader goes
+    /// to 0 dB; a last word L or R pans it hard; toms are spread.
+    gain-staging {
+        block 1024
+        window-ms 100
+        hit-range-db 12
+        percentile 0.9
+        most-db 24
+        /// dBFS peak, GGD Modern & Massive 2 (`gain_stage.rs:49`).
+        targets {
+            kick-in 0.0
+            kick-out -6.2
+            kick-sub -4.8
+            snare-top -3.3
+            snare-bottom -13.2
+            tom -7.5
+            hi-hat -26.0
+            ride -21.3
+            overheads -10.6
+            room -8.5
+            bass-di -10.0
+        }
+        /// Toms spread from -0.8 to 0.8 in track order (`tom_pans`, `gain_stage.rs:174`).
+        tom-spread 0.8
+    }
+
+    /// The kit's folder set so its loudest 3 s reads -23 LUFS short-term
+    /// (`kit_headroom`, `gain_stage.rs:630`): the Drums folder alone,
+    /// K-weighted, 100 ms steps, 30 to a window; at most 24 dB either way.
+    kit-loudness {lufs -23, window-steps 30, step-ms 100, most-db 24}
+
+    /// The kit's parallel chains (`add_drum_process`, `apply/live.rs:804`;
+    /// the settings `COMPRESS` and `ROOMS`, `mix_chains.rs:414` and `:473`):
+    /// a Process folder at the end of Drums, every piece sending to every
+    /// return post-fader at unity, every return muted. Hidden from the
+    /// track panel, shown in the mixer.
+    process {
+        folder Process
+        compress {
+            folder Compress
+            returns (
+                @return{name Dry, fx (@fx{effect "FTS Comp", set {Style Clean, Ratio "2.0:1", Threshold "-10.0 dB", Attack "30.0 ms", Release "150 ms"}})}
+                @return{name Tight, fx (@fx{effect "FTS Comp", set {Style VCA, Ratio "4.0:1", Threshold "-25.0 dB", Attack "1.0 ms", Release "50 ms"}})}
+                @return{name Punch, fx (@fx{effect "FTS Comp", set {Style FET, Ratio "4.0:1", Threshold "-25.0 dB", Attack "10.0 ms", Release "80 ms"}})}
+                @return{name Smash, fx (@fx{effect "FTS Comp", set {Style FET, Ratio "20.0:1", Threshold "-40.0 dB", Attack "0.5 ms", Release "100 ms", Drive "30%"}})}
+                @return{name Crunch, fx (@fx{effect "FTS Comp", set {Style FET, Ratio "20.0:1", Threshold "-50.0 dB", Attack "0.1 ms", Release "60 ms", Drive "60%", Character Clip}})}
+            )
+        }
+        fx {
+            folder FX
+            returns (
+                @return{name "Room Sim", fx (@fx{effect "FTS Reverb", set {Space Room, Size "20%", "Decay Mode" Time, "Decay Time" "0.30", Mix "100%"}})}
+            )
+            verb {
+                folder Verb
+                returns (
+                    @return{name "Wood Room", fx (@fx{effect "FTS Reverb", set {Space Chamber, Size "35%", "Decay Mode" Time, "Decay Time" "0.60", Damping "50%", Mix "100%"}})}
+                    @return{name "Music Club", fx (@fx{effect "FTS Reverb", set {Space Studio, Size "50%", "Decay Mode" Time, "Decay Time" "0.90", Mix "100%"}})}
+                    @return{name Stadium, fx (@fx{effect "FTS Reverb", set {Space Arena, Size "95%", "Decay Mode" Time, "Decay Time" "4.00", Mix "100%"}})}
+                    @return{name "RMX 16", fx (@fx{effect "FTS Reverb", set {Space "Digital Plate", "Decay Mode" Sync, "Decay Div" "1/2", Mix "100%"}})}
+                    @return{name Nonlin, fx (@fx{effect "FTS Reverb", set {Space Non-Linear, "Character A" "35%", "Decay Mode" Sync, "Decay Div" "1/4", Mix "100%"}})}
+                    @return{name "Brick Wall", fx (@fx{effect "FTS Reverb", set {Space Plate, "Decay Mode" Time, "Decay Time" "1.80", Mix "100%"}})}
+                )
+            }
+        }
+    }
+
+    /// The golden kit (`apply_golden_kit`, `apply/live.rs:1015`, from
+    /// `golden_session/shape.rs:518`): the kick's and snare's mics gathered
+    /// in a Sum with a Sample track after the triggers; beside the Sum, the
+    /// one-note track and the piece's verb bank, fed by the Sum post-fader at
+    /// unity. A bank's returns after the first start muted. The fader of
+    /// each return is set by `drum-returns`.
+    kit {
+        sum Sum
+        sample Sample
+        pieces (
+            @piece{name Kick, one-note {name Sub, beside-sum true, fed-by sum}, verb (Room)}
+            @piece{name Snare, one-note {name Fund, beside-sum false, fed-by sources}, verb (Plate Hall Nonlin)}
+        )
+        /// Toms (`golden_toms`, `apply/live.rs:1191`): `T1`…`T4` each in a
+        /// `Tom N` folder with its trigger, a `TN Sample` and a Fund it feeds;
+        /// then a verb bank fed by every tom.
+        toms {count 4, folder "Tom {n}", mic "T{n}", trigger "T{n} Trig", sample "T{n} Sample", one-note Fund, verb (Room Nonlin)}
+    }
+
+    /// A drum piece's own verb returns (`drum_return`, `mix_chains.rs:192`):
+    /// by the piece and the return, its reverb and fader. Set on every
+    /// prepare, the reverb's settings and the fader alike.
+    drum-returns (
+        @return{piece kick, name room, fader-db -23, fx (@fx{effect "FTS Reverb", set {Space Room, Mix "100%", Size "15%", "Decay Mode" Time, "Decay Time" "0.25", "Pre-Delay Sync" Free, "Pre-Delay" "0.0 ms", Bass "0.80"}})}
+        @return{piece snare, name plate, fader-db -20, fx (@fx{effect "FTS Reverb", set {Space Plate, Mix "100%", "Decay Mode" Sync, "Decay Div" "1/2", "Pre-Delay Sync" Sync, "Pre-Delay Div" "1/32", "Post Shape 1" "Low Cut", "Post Freq 1" "250.0 Hz", "Post Shape 6" "High Cut", "Post Freq 6" "7.0 kHz"}})}
+        @return{piece snare, name hall, fader-db -20, fx (@fx{effect "FTS Reverb", set {Space "Concert Hall", Mix "100%", "Decay Mode" Sync, "Decay Div" "1/1", "Pre-Delay Sync" Sync, "Pre-Delay Div" "1/32", "Post Shape 1" "Low Cut", "Post Freq 1" "250.0 Hz", "Post Shape 6" "High Cut", "Post Freq 6" "7.0 kHz"}})}
+        @return{piece snare, name nonlin, fader-db -20, fx (@fx{effect "FTS Reverb", set {Space Non-Linear, Mix "100%", "Character A" "35%", "Decay Mode" Sync, "Decay Div" "1/4", "Pre-Delay Sync" Free, "Pre-Delay" "0.0 ms", "Post Shape 1" "Low Cut", "Post Freq 1" "250.0 Hz", "Post Shape 6" "High Cut", "Post Freq 6" "7.0 kHz"}})}
+        @return{piece toms, name room, fader-db -26, fx (@fx{effect "FTS Reverb", set {Space Room, Mix "100%", Size "35%", "Decay Mode" Sync, "Decay Div" "1/4", "Pre-Delay Sync" Sync, "Pre-Delay Div" "1/64", "Post Shape 1" "Low Cut", "Post Freq 1" "150.0 Hz", "Post Shape 6" "High Cut", "Post Freq 6" "6.0 kHz"}})}
+        @return{piece toms, name nonlin, fader-db -26, fx (@fx{effect "FTS Reverb", set {Space Non-Linear, Mix "100%", "Character A" "35%", "Decay Mode" Sync, "Decay Div" "1/8", "Pre-Delay Sync" Free, "Pre-Delay" "0.0 ms", "Post Shape 1" "Low Cut", "Post Freq 1" "150.0 Hz", "Post Shape 6" "High Cut", "Post Freq 6" "6.0 kHz"}})}
+    )
+
+    /// Any other return, by its folder and name (`return_fx`, `mix_chains.rs:51`):
+    /// its effect, fully wet. Its fader is left as it is.
+    returns (
+        @return{folder verb, name room, fx (@fx{effect "FTS Reverb", set {Space Room, Size "25%", "Decay Mode" Time, "Decay Time" "0.40", Mix "100%"}})}
+        @return{folder verb, name plate, fx (@fx{effect "FTS Reverb", set {Space Plate, "Decay Mode" Sync, "Decay Div" "1/1", Mix "100%"}})}
+        @return{folder verb, name hall, fx (@fx{effect "FTS Reverb", set {Space "Concert Hall", "Decay Mode" Time, "Decay Time" "2.50", Mix "100%"}})}
+        @return{folder verb, name nonlin, fx (@fx{effect "FTS Reverb", set {Space Non-Linear, "Character A" "35%", "Decay Mode" Sync, "Decay Div" "1/4", Mix "100%"}})}
+        @return{folder verb, name short, fx (@fx{effect "FTS Reverb", set {Space Plate, "Decay Mode" Sync, "Decay Div" "1/2", Mix "100%"}})}
+        @return{folder verb, name long, fx (@fx{effect "FTS Reverb", set {Space "Concert Hall", "Decay Mode" Time, "Decay Time" "3.50", "Pre-Delay Sync" Sync, "Pre-Delay Div" "1/16", Mix "100%"}})}
+        @return{folder verb, name moment, fx (@fx{effect "FTS Reverb", set {Space Bloom, "Decay Mode" Time, "Decay Time" "5.00", Mix "100%"}})}
+        @return{folder verb, name throw, fx (@fx{effect "FTS Reverb", set {Space Cathedral, "Decay Mode" Time, "Decay Time" "8.00", Mix "100%"}})}
+        @return{folder delay, name slap, fx (@fx{effect "FTS Delay", set {"Time L" "110.0 ms", Link On, Feedback "10%", Mix "100%"}})}
+        @return{folder delay, name short, fx (@fx{effect "FTS Delay", set {"Time Sync" Sync, "Time L Div" "1/8", Link On, Feedback "20%", Mix "100%"}})}
+        @return{folder delay, name long, fx (@fx{effect "FTS Delay", set {"Time Sync" Sync, "Time L Div" "1/4D", Link On, Feedback "35%", Mix "100%"}})}
+        @return{folder delay, name throw, fx (@fx{effect "FTS Delay", set {"Time Sync" Sync, "Time L Div" "1/2", Link On, Feedback "50%", Mix "100%"}})}
+        @return{folder "vox fx", name wide, fx (@fx{effect "FTS Unison", set {Voices 2, Spread "100%", Dry "0%", "Voices Mix" "100%"}, unavailable "the rewrite has no unison (a doubler of pitch-shifted, delayed voices): no fts:unison engine, and neither fts:pitch nor fts:modulation does it"})}
+        @return{folder pitch, name "oct+", fx (@fx{effect "FTS Pitch", set {Semitones 12, Mix "100%"}})}
+        @return{folder pitch, name "oct-", fx (@fx{effect "FTS Pitch", set {Semitones -12, Mix "100%"}})}
+    )
+
+    /// The vocal returns (`apply_vox_fx`, `apply/live.rs:1302`, the folder
+    /// `golden_session/shape.rs:945`): a Vox FX folder at the end of the
+    /// top-level Vocals, every lead (a child of Vocals not named `VOX …`)
+    /// sending post-fader at unity to every return. Those in `start` play
+    /// at their level (`VOX_FX_START`, `apply/mod.rs:1072`); the rest are
+    /// muted at `quiet-db` (`VOX_FX_QUIET_DB`, `apply/mod.rs:1080`).
+    vox-fx {
+        folder "Vox FX"
+        banks (
+            {folder Delay, returns (Slap Short Long Throw)}
+            {folder Verb, returns (Room Short Long Moment Throw)}
+            {returns (Wide)}
+            {folder Pitch, returns ("Oct+" "Oct-")}
+        )
+        start (
+            {folder Verb, name Short, level-db -16.5}
+            {folder Verb, name Long, level-db -28.6}
+            {folder Delay, name Slap, level-db -6.7}
+            {folder Pitch, name "Oct-", level-db -29.4}
+        )
+        quiet-db -20
+    }
+
+    /// A piece's gate, keyed by its trigger on channels 3/4 (`key_drum_gates`,
+    /// `apply/live.rs:907`; `gate_settings`, `mix_chains.rs:401`): the
+    /// trigger unmuted, its parent send off, a pre-FX send from it into the
+    /// piece and its one-note track. The threshold is found from the
+    /// triggers' hits (`gate_threshold`, `mix_chains.rs:915`): the quietest
+    /// trigger's level less `under-hits-db`, at least `over-floor-db` over the
+    /// loudest floor (the 20th percentile of its points), at most
+    /// `over-floor-db` under its hits; triggers `under-hits-db` under the
+    /// loudest, or under `dead-trigger-db`, are left out. None found: the
+    /// gate is bypassed at `default-threshold-db`.
+    gates {
+        key-channels {start 2, count 2}
+        under-hits-db 24
+        over-floor-db 6
+        dead-trigger-db -45
+        floor-percentile 0.2
+        default-threshold-db -40
+        snare @fx{effect "FTS Gate", set {Key Sidechain, Range "20.0 dB", Release "150.0 ms"}}
+        other @fx{effect "FTS Gate", set {Key Sidechain}}
+    }
+
+    /// A piece's one-note track (Fund, or the kick's Sub; `one_note`,
+    /// `mix_chains.rs:1003`): a band-pass at the drum's fundamental, gated by
+    /// its trigger. The fundamental (`fundamental::find`, `engine-core/src/fundamental.rs:82`)
+    /// is the strongest peak in the piece's range of the summed spectra of
+    /// its sources after each hit. Found: these, and the fader at `fader-db`;
+    /// not found: the same four, bypassed and unset.
+    one-note {
+        fader-db -12
+        ranges (
+            {piece kick, low 35, high 110, q "2.00", release "200.0 ms"}
+            {piece snare, low 120, high 330, q "8.00", release "150.0 ms"}
+            {piece tom, low 55, high 300, q "8.00", release "300.0 ms"}
+        )
+        fundamental {rate 48000, window 16384, onset-rate 4000, hit-under-db 12, refractory-ms 40, after-attack-ms 5, most-hits 48}
+        /// `{hz}`, `{q}`, `{threshold}` and `{release}` are the track's own;
+        /// every EQ band after the first is turned off. The compressor is on
+        /// for toms only.
+        fx (
+            @fx{effect "FTS EQ", set {"Auto Gain" 1, "B1 On" On, "B1 Type" Bandpass, "B1 Freq" "{hz} Hz", "B1 Q" "{q}", "B1 Slope" "12 dB/oct"}, rest-off "B{n} On"}
+            @fx{effect "FTS Gate", set {Key Sidechain, Threshold "{threshold} dB", Attack "0.50 ms", Hold "10.0 ms", Release "{release}"}}
+            @fx{effect "FTS Comp", set {Style Clean, Ratio "3.0:1", Threshold "-24.0 dB", Attack "10.0 ms", Release "150 ms"}, on-for (tom)}
+            @fx{effect "FTS Saturate", on false}
+        )
+    }
+
+    /// Hidden from the track panel (shown in the mixer): a DI beside a
+    /// recorded sibling or under a recorded parent (`hide_captures`,
+    /// `apply/live.rs:670`), every bus (`hide_buses`, `:730`), the two
+    /// top-level buses after ordering (`prepare.rs:908`).
+    hidden {captures (di "d.i."), buses true, after-order ("CLICK + GUIDE BUS" "MIX BUS")}
+
+    /// Triggers (a word trig or trigger) are muted and their post-fader sends
+    /// made post-FX (`mute_triggers`, `apply/live.rs:757`), before the gates
+    /// take them over.
+    triggers (trig trigger)
+
+    /// The file's own click (a track called Click with audio) is muted, as
+    /// the guide did on adopting it (`guide::adopt_stems`,
+    /// `engine-domain/src/guide/mod.rs:623`): the guide plays it now.
+    muted-stems (Click Count Guide)
+
+    /// The top level's order (`order_top_level`, `prepare.rs:899`): these
+    /// first, then the instruments in `instruments` order (unknown last),
+    /// then these last.
+    order {
+        first (Guide Keyflow)
+        instruments (Drums Process Percussion Bass Guitars Keys Synths Strings Orchestra Horns Harmonica Vocals Choir SFX)
+        last (REFERENCES "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
+    }
+}

@@ -63,8 +63,8 @@ fn the_collaborate_screenset_has_a_thin_track_panel() {
     let mut room = room();
     let cody = room.join(1, "Cody");
     room.pump();
-    let thin = Window::open_on(cody.clone(), None, 3);
-    let full = Window::open_on(cody, None, 1);
+    let thin = Window::open_on(cody.clone(), None, "Collaborate");
+    let full = Window::open_on(cody, None, "Edit");
     assert!(thin.html().contains("width:150px; overflow:hidden"), "the track panel, 150 px");
     assert!(!full.html().contains("width:150px; overflow:hidden"), "Edit's is full width");
 }

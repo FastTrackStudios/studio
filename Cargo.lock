@@ -4629,7 +4629,9 @@ name = "editing-engine"
 version = "0.1.0"
 dependencies = [
  "analysis",
+ "audio-item",
  "comping",
+ "comping-dsp",
  "edit-classes-dsp",
  "editing",
  "editing-conformance",
@@ -6623,6 +6625,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "golden-template"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "comp",
+ "delay",
+ "effect-chains",
+ "eq",
+ "fx-chain",
+ "gate",
+ "item",
+ "mixer",
+ "parameters",
+ "pitch",
+ "project",
+ "realfft",
+ "reverb",
+ "routing",
+ "saturation",
+ "signal",
+ "styx-tree",
+ "thiserror 2.0.21",
+ "track",
+ "track-template",
+]
+
+[[package]]
 name = "gpu-allocator"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6956,10 +6985,26 @@ checksum = "1489f81ead4b71a09ddeab6850c0356c0932587637d753f21ee1010ab875b013"
 name = "history"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "history-conformance"
+version = "0.1.0"
+dependencies = [
+ "history",
+]
+
+[[package]]
+name = "history-fake"
+version = "0.1.0"
+dependencies = [
+ "history",
+ "history-conformance",
 ]
 
 [[package]]
@@ -12415,10 +12460,27 @@ dependencies = [
 name = "project-file"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "project-file-conformance"
+version = "0.1.0"
+dependencies = [
+ "project-file",
+ "tempfile",
+]
+
+[[package]]
+name = "project-file-fake"
+version = "0.1.0"
+dependencies = [
+ "project-file",
+ "project-file-conformance",
 ]
 
 [[package]]
@@ -14289,6 +14351,8 @@ dependencies = [
 name = "session-history"
 version = "0.1.0"
 dependencies = [
+ "history",
+ "history-conformance",
  "item",
  "loro-project",
  "marker",
@@ -14296,11 +14360,15 @@ dependencies = [
  "pollster",
  "project",
  "project-conformance",
+ "project-file",
+ "project-file-conformance",
+ "serde_json",
  "session-text",
  "sha2",
  "sync",
  "sync-conformance",
  "tempfile",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "track",
@@ -15303,6 +15371,7 @@ dependencies = [
  "carrier",
  "carrier-fake",
  "dioxus",
+ "dioxus-native",
  "dioxus-ssr",
  "dirs",
  "dock",
@@ -15337,6 +15406,7 @@ dependencies = [
  "track",
  "transport",
  "transport-bar",
+ "workspace",
 ]
 
 [[package]]
@@ -15402,8 +15472,10 @@ dependencies = [
  "fx-chain",
  "gate",
  "gate-engine",
+ "golden-template",
  "graph",
  "graph-engine",
+ "history",
  "hound",
  "item",
  "light-show",
@@ -15435,6 +15507,7 @@ dependencies = [
  "plugin-host-fake",
  "processor",
  "project",
+ "project-file",
  "project-graph",
  "render",
  "render-conformance",

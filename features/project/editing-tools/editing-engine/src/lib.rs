@@ -27,6 +27,7 @@
 //! and answers [`RequestError::NotYet`].
 
 pub mod audio;
+pub mod comps;
 pub mod cut;
 pub mod detect;
 pub mod quantize;

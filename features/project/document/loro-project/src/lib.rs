@@ -208,6 +208,41 @@ impl LoroProject {
     pub fn snapshot(&self) -> Vec<u8> {
         self.doc.export(ExportMode::Snapshot).expect("an export of our own document")
     }
+
+    /// The document as it is now with none of its history before now: what
+    /// a store keeps once it has let go of the steps that led here. A copy
+    /// that imports it can't go back past it, nor take in a change made
+    /// before it.
+    pub fn shallow_snapshot(&self) -> Vec<u8> {
+        self.doc
+            .export(ExportMode::shallow_snapshot(&self.doc.oplog_frontiers()))
+            .expect("an export of our own document")
+    }
+
+    /// The project as this copy had it at `version` (a [`version`](Self::version)
+    /// taken then), or none when it can't go back there (a version it never
+    /// had, or one before what a shallow snapshot kept).
+    pub fn state_at(&self, version: &[u8]) -> Option<ProjectState> {
+        let vv = VersionVector::decode(version).ok()?;
+        if !self.doc.oplog_vv().includes_vv(&vv) {
+            return None;
+        }
+        let at = self.doc.vv_to_frontiers(&vv);
+        let fork = self.doc.fork_at(&at).ok()?;
+        Some(view(&fork))
+    }
+
+    /// From now until [`end_group`](Self::end_group), this copy's steps undo
+    /// and redo as one (a named step).
+    pub fn begin_group(&mut self) {
+        // Already gathering: the steps keep joining the one group.
+        let _ = self.undo.group_start();
+    }
+
+    /// The steps since [`begin_group`](Self::begin_group) are one undo now.
+    pub fn end_group(&mut self) {
+        self.undo.group_end();
+    }
 }
 
 /// Bytes given as a version that aren't one.

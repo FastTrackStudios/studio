@@ -58,6 +58,10 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
         _ => None,
     };
     let held = |shift| Modifiers { ctrl, alt, shift, meta };
+    // F1 to F12, as the profiles write them (`<C-F1>`).
+    if key.len() > 1 && key.starts_with('F') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) {
+        return Some(Chord { key: key.into(), modifiers: held(shift) });
+    }
     if let Some(name) = named {
         // `+` and `-` are symbols the profiles name: their Shift is in them.
         let symbol = matches!(key, "+" | "-");
@@ -65,7 +69,7 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     }
     let mut chars = key.chars();
     let (Some(one), None) = (chars.next(), chars.next()) else {
-        // Shift, Control, F-keys and the like: not a key the profiles bind here.
+        // Shift, Control and the like: not a key the profiles bind here.
         return None;
     };
     if one.is_alphabetic() {
@@ -109,8 +113,20 @@ pub fn reaper(id: &str, now: &Now) -> Option<Vec<Action>> {
         "40006" | "40697" => now.selected_items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect(),
         "1012" => vec![edit(gesture::zoom_by(&now.view, 1.25))?],
         "1011" => vec![edit(gesture::zoom_by(&now.view, 0.8))?],
+        // REAPER's "Load screenset 1" to 10 (the REAPER profile's Ctrl+F1 to
+        // F10): the workspace's screenset in that slot.
+        _ if screenset_slot(id).is_some() => {
+            let slot = screenset_slot(id)?;
+            vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()]
+        }
         _ => return None,
     })
+}
+
+/// The slot REAPER's "Load screenset N" (40454 to 40463) loads.
+fn screenset_slot(id: &str) -> Option<u8> {
+    let id: u32 = id.parse().ok()?;
+    (40454..=40463).contains(&id).then(|| (id - 40453) as u8)
 }
 
 #[cfg(test)]
@@ -150,6 +166,16 @@ mod tests {
         assert_eq!(reaper("40697", &now(false)).map(|actions| actions.len()), Some(2));
         assert_eq!(reaper("40029", &now(false)), Some(vec![HistoryAction::Undo.into()]));
         assert_eq!(reaper("40030", &now(false)), Some(vec![HistoryAction::Redo.into()]));
+    }
+
+    #[test]
+    fn reapers_load_screenset_keys_recall_the_workspaces_screenset_in_that_slot() {
+        let recall = |slot| Some(vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()]);
+        assert_eq!(reaper("40454", &now(false)), recall(1));
+        assert_eq!(reaper("40456", &now(false)), recall(3));
+        assert_eq!(reaper("40463", &now(false)), recall(10));
+        assert_eq!(reaper("40464", &now(false)), None);
+        assert_eq!(keys(chord("F3", true, false, false, false).expect("an F-key")), "<C-F3>");
     }
 
     #[test]

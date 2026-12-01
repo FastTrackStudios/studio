@@ -42,7 +42,7 @@ fn step(grid: u32) -> f64 {
 }
 
 /// The line of `grid` nearest `at`.
-fn line(song: &Song, grid: u32, at: f64) -> f64 {
+pub(crate) fn line(song: &Song, grid: u32, at: f64) -> f64 {
     let s = step(grid);
     let beats = song.tempo.beats_at(Seconds(at)).0;
     song.tempo.seconds_at(Beats((beats / s).round() * s)).0

@@ -244,7 +244,7 @@ def opened(engine):
         time.sleep(0.1)
 
 
-def stage(name, sources, media, into):
+def stage(name, sources, media, into, drop=()):
     """A fresh copy of `name`: its committed files from `sources`, its
     generated WAVs from `media` (the old fixture test's run folders)."""
     folder = SESSIONS[name].get("stage", name)
@@ -258,7 +258,7 @@ def stage(name, sources, media, into):
         shutil.rmtree(into)
     into.mkdir(parents=True)
     for f in src.iterdir():
-        if f.is_file():
+        if f.is_file() and not f.name.endswith(tuple(drop)):
             shutil.copy(f, into / f.name)
     for wav in sorted(gen.rglob("*.wav")):
         rel = wav.relative_to(gen)
@@ -277,7 +277,7 @@ def cmd_render(a):
     extra_env = dict(kv.split("=", 1) for kv in a.env)
     failed = []
     for name in names:
-        song = stage(name, Path(a.sources), Path(a.media), work / name)
+        song = stage(name, Path(a.sources), Path(a.media), work / name, a.drop)
         wav = out / f"{name}.wav"
         if wav.exists():
             wav.unlink()
@@ -305,6 +305,24 @@ def cmd_render(a):
                     if action == "SESSION_OPEN":
                         rows = opened(engine)
                     steps.append([action, shown or args])
+            # `--then ACTION=JSON`: actions run after opening, in order,
+            # before the render (the prepared set mutes the guide this way);
+            # each is a step, and its answer is kept.
+            then = []
+            for spec in a.then:
+                action, _, text = spec.partition("=")
+                args_then = json.loads(text or "{}")
+                # `?ACTION`: a read whose failure is kept, not fatal.
+                if action.startswith("?"):
+                    action = action[1:]
+                    try:
+                        answer = engine.run(action, args_then)
+                    except Exception as e:  # noqa: BLE001 - kept in the record
+                        answer = {"failed": str(e)}
+                    then.append({"action": action, "args": args_then, "answer": answer})
+                    continue
+                then.append({"action": action, "args": args_then, "answer": engine.run(action, args_then)})
+                steps.append([action, args_then])
             tracks = engine.run("SESSION_TRACKS", {})
             sections = engine.run("SESSION_SECTIONS", {})
             args = {"to_file": str(wav)}
@@ -316,7 +334,9 @@ def cmd_render(a):
             answer = engine.run("MIX_RENDER", args)
             record = {
                 "env": extra_env,
+                "dropped": a.drop,
                 "steps": steps,
+                "then": then,
                 "tracks": tracks,
                 "sections": sections,
                 "session": name,
@@ -663,6 +683,7 @@ def cmd_manifest(a):
         steps = answer.get("steps") or [["SESSION_OPEN", {"path": f"<staged>/{name}/{SESSIONS[name]['song']}"}]]
         command = "; ".join(f"{act} {json.dumps(arg, sort_keys=True, separators=(',', ':'))}" for act, arg in steps) + f"; MIX_RENDER {args}"
         switches = [f"{k}={v}" for k, v in sorted((answer.get("env") or {}).items())]
+        switches += [f"staged without *{suffix}" for suffix in answer.get("dropped") or []]
         if answer["args"].get("full"):
             switches.append("MIX_RENDER full:true")
         row = [
@@ -698,6 +719,8 @@ def main():
     r.add_argument("--run", required=True)
     r.add_argument("--full", action="store_true", help="MIX_RENDER full: true (no listen cache)")
     r.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="set for the engine (a switch; recorded in each render's .json)")
+    r.add_argument("--then", action="append", default=[], metavar="ACTION=JSON", help="an action run after opening, before the render (recorded as a step, its answer kept)")
+    r.add_argument("--drop", action="append", default=[], metavar="SUFFIX", help="leave staged files ending in SUFFIX out (the prepared set: `.kf`, so no chart is applied)")
     r.add_argument("--home", choices=["user", "sandbox"], default="sandbox", help="the engine's HOME: a private empty one (default) or the user's")
     r.add_argument("sessions", nargs="*")
     l = sub.add_parser("lists")
