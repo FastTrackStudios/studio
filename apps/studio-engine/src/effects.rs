@@ -109,11 +109,17 @@ pub enum EffectStatus {
 /// lookahead): the engine has the graph compensate it.
 pub type Parameters = Box<dyn Fn(&[ParamValue]) -> Option<u32> + Send + Sync>;
 
+/// Frees, on the control side, what the effect's audio side has finished
+/// with (replaced chains, ended voices). The engine calls it on its report
+/// timer, so memory goes back while nothing is being changed.
+pub type Collect = Box<dyn Fn() + Send + Sync>;
+
 pub struct Made {
     pub processor: Box<dyn Processor>,
     pub parameters: Parameters,
     /// The most latency the effect can have, for its slot's dry line.
     pub most_latency: u32,
+    pub collect: Collect,
     /// The hosted instance, to release when the slot goes.
     pub instance: Option<InstanceId>,
 }
@@ -213,11 +219,14 @@ macro_rules! made {
                 None
             }),
             most_latency,
+            collect: Box::new(|| {}),
             instance: None,
         });
     }};
     ($pair:expr, collect) => {{
         let (controller, processor) = $pair;
+        let controller = std::sync::Arc::new(controller);
+        let kept = std::sync::Arc::clone(&controller);
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
@@ -228,6 +237,9 @@ macro_rules! made {
                 None
             }),
             most_latency,
+            collect: Box::new(move || {
+                kept.collect();
+            }),
             instance: None,
         });
     }};
@@ -235,6 +247,8 @@ macro_rules! made {
     // latency they ask for, and the most it can be.
     ($pair:expr, latency_collect) => {{
         let (controller, processor) = $pair;
+        let controller = std::sync::Arc::new(controller);
+        let kept = std::sync::Arc::clone(&controller);
         let most_latency = controller.most_latency();
         return Ok(Made {
             processor: Box::new(processor),
@@ -244,6 +258,9 @@ macro_rules! made {
                 Some(controller.latency())
             }),
             most_latency,
+            collect: Box::new(move || {
+                kept.collect();
+            }),
             instance: None,
         });
     }};
@@ -258,6 +275,7 @@ macro_rules! made {
                 Some(controller.latency())
             }),
             most_latency,
+            collect: Box::new(|| {}),
             instance: None,
         });
     }};
@@ -405,6 +423,7 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
             None
         }),
         most_latency,
+        collect: Box::new(|| {}),
         instance: Some(instance),
     })
 }

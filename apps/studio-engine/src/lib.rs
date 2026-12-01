@@ -47,7 +47,7 @@ use midi_item::{MidiItemAction, MidiItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
 use effect_slot::{EffectSlot, EffectSlotController};
-use fx_chain::{ParamValue, Slot, SlotId};
+use fx_chain::{Slot, SlotId};
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
@@ -226,6 +226,8 @@ struct EffectNode {
     /// Bypass and wet; none for an effect that couldn't be made.
     controller: Option<EffectSlotController>,
     parameters: effects::Parameters,
+    /// Frees what its audio side has finished with (on the report timer).
+    collect: effects::Collect,
     /// Its hosted instance, released when the slot goes.
     instance: Option<InstanceId>,
     status: EffectStatus,
@@ -621,6 +623,7 @@ impl Mix {
                             made: Slot { params: Vec::new(), ..slot.clone() },
                             controller: Some(controller),
                             parameters: made.parameters,
+                            collect: made.collect,
                             instance: made.instance,
                             status,
                         })
@@ -631,6 +634,7 @@ impl Mix {
                             made: slot.clone(),
                             controller: None,
                             parameters: Box::new(|_| None),
+                            collect: Box::new(|| {}),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                         })
@@ -889,6 +893,9 @@ impl Engine {
     pub fn report(&self) {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.graph.collect();
+        for effect in mix.effects.values() {
+            (effect.collect)();
+        }
         mix.graph.report();
         drop(mix);
         let status = self.device_status();
