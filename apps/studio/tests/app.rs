@@ -12,7 +12,7 @@ use common::{Room, Window, engine, run};
 use item::{ItemAction, ItemId};
 use studio_engine::{EngineAction, Open};
 use track::{Track, TrackAction, TrackId};
-use transport::TransportAction;
+use transport::{Transport, TransportAction};
 
 /// Play `frames` offline through the window's own transport action, and
 /// check every meter: something ran, and no block was over its budget.
