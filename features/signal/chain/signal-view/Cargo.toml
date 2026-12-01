@@ -1,0 +1,19 @@
+[package]
+name = "signal-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chain editor: a signal chain's layers as lanes of faces in their form factor, modules, sends, macros, a processor browser and presets, every gesture an effects or presets action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+signal-view-model.workspace = true
+signal.workspace = true
+effect-chains.workspace = true
+face.workspace = true
+face-form.workspace = true
+parameters.workspace = true
+dioxus.workspace = true

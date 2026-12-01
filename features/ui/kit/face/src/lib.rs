@@ -22,5 +22,5 @@
 mod generic;
 mod registry;
 
-pub use self::generic::{GenericFace, generic_face};
+pub use self::generic::{GenericFace, Renders, TRACK, generic_face};
 pub use self::registry::{FaceProps, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};

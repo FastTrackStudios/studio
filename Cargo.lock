@@ -15229,6 +15229,15 @@ dependencies = [
 [[package]]
 name = "signal-view"
 version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "effect-chains",
+ "face",
+ "face-form",
+ "parameters",
+ "signal",
+ "signal-view-model",
+]
 
 [[package]]
 name = "signal-view-model"
