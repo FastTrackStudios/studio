@@ -178,7 +178,10 @@ fn a_plain_drag_from_empty_space_selects_the_items_inside() {
     for (name, id) in [("Kick Intro", 110), ("Snare Intro", 210), ("Bass Intro", 501)] {
         assert!(selected.contains(&item::ItemId(id)), "{name} is selected: {selected:?}");
     }
-    assert!(view.tree().contains("data-item-name=Kick Intro data-selected=true"), "and drawn selected");
+    assert!(
+        view.tree().lines().any(|line| line.contains("data-item-name=Kick Intro ") && line.contains("data-selected=true")),
+        "and drawn selected"
+    );
 }
 
 #[test]
