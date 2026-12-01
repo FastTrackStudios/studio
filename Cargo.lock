@@ -13176,6 +13176,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "effect-chains",
  "fx-chain",
  "group",
  "item",
@@ -13183,6 +13184,7 @@ dependencies = [
  "media",
  "midi-item",
  "mixer",
+ "plugin-host",
  "project",
  "routing",
  "rpp",
@@ -16642,6 +16644,7 @@ dependencies = [
 name = "track-template"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "mixer",
@@ -16649,6 +16652,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "signal",
  "thiserror 2.0.21",
  "track",
 ]

@@ -59,7 +59,7 @@
    2 edit-classes-dsp
    0 edit-plan-dsp
   25 editing
-  20 effect-chains
+  21 effect-chains
    3 effect-slot
   12 effect-stack
    0 engine
@@ -156,7 +156,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  92 parameters
+  93 parameters
   30 patch
    4 performance-meter
   23 pitch
@@ -167,7 +167,7 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  31 plugin-host
+  32 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
   10 plugin-instance
@@ -214,7 +214,7 @@
    0 set-playback-fake
   27 show
    0 show-player
-  28 signal
+  29 signal
    4 signal-dsp
    3 signal-engine
    0 signal-grid
