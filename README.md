@@ -79,7 +79,31 @@ Every gesture on the chart, one clip each: [the chart's interactions](docs/showc
 
 ### Lighting
 
-To come: Ignition, the lighting views, scripted the same way.
+Ignition: a song's lights on its timeline, evaluated live (`apps/showcase/scripts/ignition.styx`):
+11 steps, all 11 through the UI. The golden multitrack has a Lights track: a lighting item whose
+clips play the show's cues on a made-up rig (eight pars, two moving heads). The stage draws every
+fixture as the engine is sending it, read from the same DMX frames DMX out sends, nothing worked out
+twice. As the song plays, Cody turns the red cue green, brings the pars down, places an amber hit at
+the playhead and lengthens a fade; Ana's stage, on her own screen, changes with his.
+
+![ignition](docs/showcase/ignition.gif)
+
+Step by step:
+
+| | |
+|---|---|
+| Playing: the lights follow | ![follow](docs/showcase/steps/ignition-follow.gif) |
+| A cue's colour, while it plays | ![colour](docs/showcase/steps/ignition-colour.gif) |
+| A clip's level | ![level](docs/showcase/steps/ignition-level.gif) |
+| A cue placed at the playhead | ![place](docs/showcase/steps/ignition-place.gif) |
+| A clip's fade | ![fade](docs/showcase/steps/ignition-fade.gif) |
+
+| The stage, following playback | The cue editor | Lighting on the timeline |
+|---|---|---|
+| ![stage](docs/showcase/gallery/studio/stage-following-playback.png) | ![cue editor](docs/showcase/gallery/studio/cue-editor.png) | ![timeline](docs/showcase/gallery/studio/lighting-on-the-timeline.png) |
+
+Every lighting gesture, one clip each, and what isn't there yet and why:
+[lighting's interactions](docs/showcase/interactions/lighting/README.md).
 
 ### Signal
 
