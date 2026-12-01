@@ -15504,6 +15504,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "strip-fader"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "automation",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
 name = "strip-meter"
 version = "0.1.0"
 dependencies = [
@@ -15660,6 +15674,7 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "automation",
  "changes",
  "changes-conformance",
  "chart-reader",
@@ -15770,6 +15785,7 @@ dependencies = [
  "signal-engine",
  "song",
  "sound-card",
+ "strip-fader",
  "strip-meter",
  "studio-config",
  "sync",

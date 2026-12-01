@@ -259,7 +259,9 @@ pub fn fixed() -> Description<Role> {
         .connect(Role::Transport, "timeline", Role::Metronome, "timeline")
         .connect(Role::Metronome, "out", Role::Outlet, "in")
         .connect(Role::Master, "out", Role::Outlet, "in")
-        .connect(Role::Master, "out", Role::MasterMeter, "in");
+        .connect(Role::Master, "out", Role::MasterMeter, "in")
+        // The master's fader plays its automation at the transport's place.
+        .connect(Role::Transport, "timeline", Role::Master, "timeline");
     description
 }
 
@@ -287,8 +289,11 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
     for track in project.tracks.all() {
         let fader = Role::Fader(track.id);
         description.node(fader);
-        // Its meter reads what its fader puts out (the old engine metered post-fader).
-        description.connect(fader, "out", Role::Meter(track.id), "in");
+        // Its meter reads what its fader puts out (the old engine metered
+        // post-fader); its fader plays its automation at the transport's place.
+        description
+            .connect(fader, "out", Role::Meter(track.id), "in")
+            .connect(Role::Transport, "timeline", fader, "timeline");
         let plays: Vec<&Plays> = makes
             .players
             .iter()
@@ -418,7 +423,9 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .filter_map(|send| destination(project, makes, send).map(|to| (send, to)))
         .collect();
     for (send, (to, input)) in &sounding {
-        description.connect(Role::Send(send.id), "out", *to, input);
+        description
+            .connect(Role::Send(send.id), "out", *to, input)
+            .connect(Role::Transport, "timeline", Role::Send(send.id), "timeline");
     }
     let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = sounding
         .iter()

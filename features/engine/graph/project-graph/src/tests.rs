@@ -61,8 +61,11 @@ fn player(id: u64) -> Role {
     }
 }
 
+/// What feeds `role`: every connection into it (but a fader's, a send's or
+/// the master's timeline: every one hears it, its own test).
 fn into(description: &Description<Role>, role: Role) -> Vec<Role> {
-    description.into_node(&role).map(|connection| connection.from).collect()
+    let fader = matches!(role, Role::Fader(_) | Role::Send(_) | Role::Master);
+    description.into_node(&role).filter(|connection| !(fader && connection.input == "timeline")).map(|connection| connection.from).collect()
 }
 
 /// What a slot's effect takes, by its id: `vst3:` ones can't be put in
@@ -274,6 +277,7 @@ fn a_mix_change_is_no_change_to_the_graph_and_a_new_track_adds_only_its_own() {
         changes.connect,
         [
             Connection::new(fader(2), "out", Role::Meter(TrackId(2)), "in"),
+            Connection::new(Role::Transport, "timeline", fader(2), "timeline"),
             Connection::new(Role::Transport, "timeline", player(2), "timeline"),
             Connection::new(player(2), "out", fader(2), "in"),
             Connection::new(fader(2), "out", Role::Master, "in"),
@@ -414,10 +418,12 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const METER: &[Port] = &[Port::input::<Audio>("in")];
+    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
-        Role::Master | Role::Outlet | Role::Fader(_) | Role::Effect(_) | Role::Send(_) => AUDIO_THROUGH,
+        Role::Outlet | Role::Effect(_) => AUDIO_THROUGH,
+        Role::Master | Role::Fader(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,
         Role::Player { .. } => PLAYER_AUDIO,
         Role::MidiOutlet(_) => MIDI_THROUGH,
@@ -541,6 +547,8 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
     const RIG: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
+    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
+    const METER: &[Port] = &[Port::input::<Audio>("in")];
     let described = chained(
         vec![slot(10, "clap:eq"), slot(11, "clap:synth"), slot(12, "clap:rig"), slot(13, "clap:comp")],
         vec![audio_item(1, 1), midi_item(2, 1, None)],
@@ -554,6 +562,8 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
             Role::Effect(SlotId(11)) => INSTRUMENT,
             Role::Effect(SlotId(12)) => RIG,
             Role::MidiOutlet(_) => MIDI_THROUGH,
+            Role::Master | Role::Fader(_) | Role::Send(_) => FADER,
+            Role::Meter(_) | Role::MasterMeter => METER,
             _ => THROUGH,
         })
     };
@@ -755,4 +765,13 @@ fn every_fader_and_the_master_feed_their_meter() {
     assert_eq!(into(&described, Role::Meter(TrackId(1))), [fader(1)]);
     assert_eq!(into(&described, Role::Meter(TrackId(2))), [fader(2)]);
     assert_eq!(into(&described, Role::MasterMeter), [Role::Master]);
+}
+
+#[test]
+fn every_fader_send_and_the_master_hear_the_timeline_to_play_their_automation() {
+    let described = routed(vec![send(1, 1, 2)]);
+    let timeline = |role| Connection::new(Role::Transport, "timeline", role, "timeline");
+    for role in [fader(1), fader(2), fader(3), Role::Send(SendId(1)), Role::Master] {
+        assert!(described.connections().contains(&timeline(role)), "{role:?}");
+    }
 }

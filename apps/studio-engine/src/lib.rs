@@ -30,6 +30,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+mod automate;
 mod effects;
 mod meters;
 mod mixdown;
@@ -84,7 +85,8 @@ use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
-use track_fader::{TrackFader, TrackFaderController};
+use automate::Fader;
+use strip_fader::StripFader;
 use transport::{Transport, TransportAction, TransportError, TransportRef, TransportState};
 
 /// Where the engine's sound goes.
@@ -339,10 +341,10 @@ struct Mix {
     applied: Description<Role>,
     nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
-    master: TrackFaderController,
-    faders: BTreeMap<TrackId, TrackFaderController>,
+    master: Fader,
+    faders: BTreeMap<TrackId, Fader>,
     /// Each send's level and pan, applied (a fader of its own).
-    sends: BTreeMap<routing::SendId, TrackFaderController>,
+    sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
     meters: Meters,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
@@ -510,7 +512,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     };
     let (mut graph, mut player) = graph_engine::graph(format, config.capacity);
     let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
-    let (master, master_processor) = TrackFader::pair(mixer::Mix::UNITY);
+    let (master, master_processor) = StripFader::new(strip_fader::Settings { gain: 1.0, ..strip_fader::Settings::default() }, config.rate);
+    let master = Fader::new(master);
     let meters = Meters::default();
     let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
         .expect("the engine's own graph is a valid graph");
@@ -633,7 +636,7 @@ fn wire(
     graph: &mut GraphController,
     transport: transport_engine::TransportProcessor,
     metronome: Metronome,
-    master: track_fader::TrackFaderProcessor,
+    master: strip_fader::StripFaderProcessor,
     meters: &Meters,
 ) -> Result<BTreeMap<Role, NodeId>, GraphError> {
     let (master_meter, master_meter_processor) = strip_meter::StripMeter::new();
@@ -711,12 +714,12 @@ impl Mix {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
-        self.master.follow(project.mixer.master_mix());
-        for (id, fader) in &self.faders {
-            fader.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
+        self.master.follow(automate::master_settings(project), automate::master_lanes(project));
+        for (id, fader) in &mut self.faders {
+            fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
-        for (id, send) in &self.sends {
-            send.follow(send_mix(project, *id));
+        for (id, send) in &mut self.sends {
+            send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
         for (id, node) in &mut self.effects {
             let Some((_, slot)) = project.fx.slot(*id) else { continue };
@@ -829,8 +832,8 @@ impl Mix {
     fn make(&mut self, role: Role, project: &ProjectState) -> Result<NodeId, GraphError> {
         match role {
             Role::Fader(track) => {
-                let (fader, processor) = TrackFader::pair(mixer::Mix::SILENT);
-                self.faders.insert(track, fader);
+                let (fader, processor) = StripFader::new(strip_fader::Settings::SILENT, self.rate);
+                self.faders.insert(track, Fader::new(fader));
                 self.graph.add(processor)
             }
             Role::Meter(track) => {
@@ -839,8 +842,8 @@ impl Mix {
                 self.graph.add(processor)
             }
             Role::Send(send) => {
-                let (fader, processor) = TrackFader::pair(send_mix(project, send));
-                self.sends.insert(send, fader);
+                let (fader, processor) = StripFader::new(automate::send_settings(project, send), self.rate);
+                self.sends.insert(send, Fader::new(fader));
                 self.graph.add(processor)
             }
             Role::Player { track, kind } => {
@@ -1939,19 +1942,6 @@ impl Engine {
     }
 }
 
-/// A send's level and pan as a fader applies them, by the old engine's
-/// rule (`render/node.rs`, `sends`): its gain panned by the balance law,
-/// turned over if its polarity is; silent while it's muted or its track
-/// plays nothing under a solo (the old engine ran no sends of a track it
-/// skipped).
-fn send_mix(project: &ProjectState, id: routing::SendId) -> mixer::Mix {
-    let Some(send) = project.routing.send(id) else { return mixer::Mix::SILENT };
-    if send.muted || project.mixer.pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off {
-        return mixer::Mix::SILENT;
-    }
-    let sign = if send.inverted { -1.0 } else { 1.0 };
-    mixer::Mix::of(sign * send.gain, send.pan)
-}
 
 /// A refusal of [`Engine::execute`], naming its contract.
 impl From<EngineError> for actions::Refusal {
