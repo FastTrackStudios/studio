@@ -178,6 +178,11 @@ fn an_action_run_on_the_engine_appears_in_an_open_window() {
     .expect("JSON reads as a value"))
     .expect("a named request, as the command line sends it");
     room.engine.run(request).expect("the engine runs it");
+    // The window's next frame sends what the engine was told; the frame
+    // after takes it in (the loopback carrier is a real socket: wait on
+    // what's in flight, bounded).
+    window.tick();
+    room.network.settle();
     window.tick();
 
     assert_eq!(cody.borrow().project().tracks.get(TrackId(2)).expect("bass").name, "Bass DI");

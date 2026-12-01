@@ -123,7 +123,7 @@ fn history_error(path: &Path) -> impl FnOnce(StoreError) -> SessionError + '_ {
 
 /// A peer id no other opening has: from the process's random hash keys,
 /// so no new dependency for it.
-fn fresh_peer() -> u64 {
+pub fn fresh_peer() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u64(std::process::id().into());

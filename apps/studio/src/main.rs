@@ -2,7 +2,13 @@
 //!
 //! ```text
 //! studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]
+//! studio --join 127.0.0.1:<port> [--people 2] [--offline] [--headless]
 //! ```
+//!
+//! Every studio hosts its session on a free port of 127.0.0.1 and says
+//! which; another studio on this machine joins it with `--join`, and its
+//! windows edit the same project (its engine is in the session too, and
+//! plays what everyone sees).
 //!
 //! A folder that isn't there is made a new session; a `.rpp` is imported
 //! into a new, unsaved one. `--people 2` opens a second window, a second
@@ -16,6 +22,7 @@ mod native;
 
 use std::{
     cell::RefCell,
+    net::SocketAddr,
     path::{Path, PathBuf},
     process::ExitCode,
     rc::Rc,
@@ -31,12 +38,6 @@ use studio::{
 };
 use studio_engine::{Config, Engine, Open, Output};
 
-/// Whoever the engine is in the session.
-const ENGINE: Author = Author {
-    person: PersonId(0),
-    device: DeviceId(1),
-};
-
 /// The names the windows open as, in order.
 const PEOPLE: [&str; 4] = ["You", "Guest", "Third", "Fourth"];
 
@@ -45,6 +46,8 @@ static STARTED: OnceLock<Instant> = OnceLock::new();
 
 struct Options {
     path: Option<PathBuf>,
+    /// Join the session hosted at this address instead of hosting one.
+    join: Option<SocketAddr>,
     people: usize,
     output: Output,
     headless: bool,
@@ -54,6 +57,7 @@ impl Options {
     fn parse(args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             path: None,
+            join: None,
             people: 1,
             output: Output::SoundCard,
             headless: !cfg!(feature = "window"),
@@ -66,6 +70,10 @@ impl Options {
                     options.people = people.ok_or(format!("--people takes 1 to {}", PEOPLE.len()))?;
                 }
                 "--offline" => options.output = Output::Offline,
+                "--join" => {
+                    let at = args.next().and_then(|at| at.parse().ok());
+                    options.join = Some(at.ok_or("--join takes the address another studio said, 127.0.0.1:<port>")?);
+                }
                 "--headless" => options.headless = true,
                 flag if flag.starts_with("--") => return Err(format!("{flag}? studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]")),
                 "" => {}
@@ -99,31 +107,47 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<(), String> {
     let options = Options::parse(args)?;
     let engine = Arc::new(start(options.output)?);
-    if let Some(path) = &options.path {
-        open(&engine, path)?;
-    }
-    let network = studio_assembly::network(0);
-    let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), studio_assembly::join(&network, ENGINE.peer()))));
-    let platforms: Vec<Platform> = (0..options.people)
+    // This process's own numbers: nobody else's person, device or engine
+    // is the same, in this session or one it joins.
+    let seed = process_seed();
+    let (relay, at) = match options.join {
+        Some(at) => (None, at),
+        None => {
+            if let Some(path) = &options.path {
+                open(&engine, path)?;
+            }
+            let relay = studio_assembly::host().map_err(|why| format!("hosting the session: {why}"))?;
+            let at = relay.addr();
+            println!("studio: the session is at {at}; another studio joins with `studio --join {at}`");
+            (Some(relay), at)
+        }
+    };
+    let engine_author = Author {
+        person: PersonId(0),
+        device: DeviceId(seed),
+    };
+    let carrier = |peer: u64| studio_assembly::join(at, peer).map_err(|why| format!("joining the session at {at}: {why}"));
+    let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), carrier(engine_author.peer())?)));
+    let platforms = (0..options.people)
         .map(|n| {
             let author = Author {
-                person: PersonId(n as u64 + 1),
-                device: DeviceId(100 + n as u64),
+                person: PersonId(seed.wrapping_add(n as u64 + 1)),
+                device: DeviceId(seed.wrapping_add(100 + n as u64)),
             };
             let copy = studio_assembly::copy(author.peer());
             let parts = Parts {
                 project: copy.project,
                 shared: copy.shared,
-                carrier: studio_assembly::join(&network, author.peer()),
+                carrier: carrier(author.peer())?,
                 transport: engine.transport.clone(),
             };
             let who = Who {
                 author,
-                name: PEOPLE[n].into(),
+                name: if options.join.is_some() { format!("{} (joined)", PEOPLE[n]) } else { PEOPLE[n].into() },
                 role: Role::Member,
                 device: DeviceKind::Desktop,
             };
-            Platform {
+            Ok(Platform {
                 kind: if options.headless { "headless" } else { "desktop" },
                 studio: Rc::new(RefCell::new(Studio::new(who, parts, now_ms()))),
                 // Each window's frame loop takes in what arrived for the engine too.
@@ -132,14 +156,16 @@ fn run(args: &[String]) -> Result<(), String> {
                 // Headless, the frames are ticked by hand (`headless`), not by a timer.
                 next_frame: if options.headless { never } else { next_frame },
                 screen: Rc::new(RefCell::new(None)),
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<Platform>, String>>()?;
     if options.headless {
         return headless(&platforms, &engine);
     }
     #[cfg(feature = "window")]
     native::run(platforms);
+    // The relay lives as long as the windows: the session ends with them.
+    drop(relay);
     Ok(())
 }
 
@@ -206,6 +232,17 @@ fn headless(platforms: &[Platform], engine: &Engine) -> Result<(), String> {
     }
     println!("engine: {}, {:?}", engine.device_name(), engine.device_status());
     Ok(())
+}
+
+/// A number no other studio on this machine has now: the process id and
+/// the clock, through the standard library's random hash keys.
+fn process_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u32(std::process::id());
+    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()));
+    // Room for a few people above it.
+    hasher.finish() >> 8
 }
 
 fn now_ms() -> f64 {

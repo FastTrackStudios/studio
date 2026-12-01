@@ -67,4 +67,6 @@ tempfile = "3"
 dioxus-ssr.workspace = true
 # A request as the command line sends it.
 action-call.workspace = true
+# The lossy network the convergence test needs (a fake: tests only).
+carrier-fake.workspace = true
 mixer.workspace = true

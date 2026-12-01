@@ -15,7 +15,6 @@ use studio::{
     screen::{App, Platform, Screen},
     studio::{Parts, Studio, Who},
 };
-use studio_assembly::Network;
 use studio_engine::{Config, Engine, Output};
 use transport::{Transport, TransportAction};
 
@@ -45,9 +44,42 @@ pub fn author(person: u64) -> Author {
     }
 }
 
+/// The network a room's copies talk over.
+pub enum Net {
+    /// The app's own carrier: a relay on 127.0.0.1, with what's in flight
+    /// counted so a test can wait for it.
+    Loopback { relay: studio_assembly::Relay, traffic: studio_assembly::Traffic },
+    /// The in-memory fake, which can lose a share of what's sent.
+    Lossy(carrier_fake::FakeNetwork),
+}
+
+impl Net {
+    fn carrier(&self, peer: u64) -> carrier::CarrierRef {
+        match self {
+            Net::Loopback { relay, traffic } => studio_assembly::join_counted(relay.addr(), peer, traffic.clone()).expect("the relay takes a peer"),
+            Net::Lossy(network) => std::sync::Arc::new(network.join(carrier::PeerId(peer))),
+        }
+    }
+
+    /// Wait (bounded, never a fixed time) until what's in flight has arrived.
+    pub fn settle(&self) {
+        if let Net::Loopback { traffic, .. } = self {
+            assert!(traffic.settle(std::time::Duration::from_secs(10)), "everything in flight arrived");
+        }
+    }
+
+    /// Deliveries the lossy network lost.
+    pub fn lost(&self) -> u64 {
+        match self {
+            Net::Loopback { .. } => 0,
+            Net::Lossy(network) => network.lost(),
+        }
+    }
+}
+
 /// The engine and the people in one session.
 pub struct Room {
-    pub network: Network,
+    pub network: Net,
     pub engine: Arc<Engine>,
     pub hub: Rc<RefCell<Hub>>,
     pub studios: Vec<Rc<RefCell<Studio>>>,
@@ -55,12 +87,19 @@ pub struct Room {
 }
 
 impl Room {
-    /// `engine` in a session over a network that loses one message in
-    /// `lose_one_in` (0: none).
+    /// `engine` in a session over the app's loopback carrier, or, when
+    /// `lose_one_in` isn't 0, over a network that loses one message in that many.
     pub fn new(engine: Arc<Engine>, lose_one_in: u64) -> Room {
-        let network = studio_assembly::network(lose_one_in);
-        let carrier = studio_assembly::join(&network, ENGINE.peer());
-        let hub = Hub::new(engine.clone(), carrier);
+        let network = if lose_one_in == 0 {
+            let traffic = studio_assembly::Traffic::default();
+            Net::Loopback {
+                relay: studio_assembly::host_counted(traffic.clone()).expect("a relay on 127.0.0.1"),
+                traffic,
+            }
+        } else {
+            Net::Lossy(carrier_fake::FakeNetwork::losing(lose_one_in, 0x5EED))
+        };
+        let hub = Hub::new(engine.clone(), network.carrier(ENGINE.peer()));
         Room {
             network,
             engine,
@@ -78,7 +117,7 @@ impl Room {
         let parts = Parts {
             project: copy.project,
             shared: copy.shared,
-            carrier: studio_assembly::join(&self.network, author.peer()),
+            carrier: self.network.carrier(author.peer()),
             transport: self.engine.transport.clone(),
         };
         let who = Who {
@@ -96,10 +135,14 @@ impl Room {
     pub fn pump(&mut self) -> usize {
         let mut taken = 0;
         for _ in 0..64 {
-            let mut round = self.hub.borrow_mut().receive().frames;
+            self.network.settle();
+            // Someone joining is work too: it's answered with who we are.
+            let work = |arrived: studio::link::Arrived| arrived.frames + arrived.joined.len();
+            let mut round = work(self.hub.borrow_mut().receive());
             for studio in &self.studios {
-                round += studio.borrow_mut().receive(self.now_ms).frames;
+                round += work(studio.borrow_mut().receive(self.now_ms));
             }
+            self.network.settle();
             if round == 0 {
                 return taken;
             }

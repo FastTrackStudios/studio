@@ -8173,6 +8173,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loopback-carrier"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-conformance",
+]
+
+[[package]]
 name = "lopdf"
 version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14375,6 +14383,7 @@ dependencies = [
  "app-shell-native",
  "audio-item",
  "carrier",
+ "carrier-fake",
  "dioxus",
  "dioxus-ssr",
  "dock",
@@ -14411,7 +14420,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "carrier",
- "carrier-fake",
+ "loopback-carrier",
  "project",
  "project-document",
  "sync",

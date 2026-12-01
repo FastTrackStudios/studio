@@ -377,7 +377,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         channels: config.channels,
         uncommitted: false,
     }));
-    let session = SessionHistory::new(1);
+    // A peer no other engine has: two engines can share one session.
+    let session = SessionHistory::new(session_history::fresh_peer());
     let following = mix.clone();
     session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
 
