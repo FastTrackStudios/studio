@@ -1,0 +1,151 @@
+//! The desk: one project, one person's timeline and a transport, held in
+//! memory, and the one [`Desk::execute`] a view's edits go to. Each edit is
+//! applied with its contract's own `apply`, so a gesture really changes
+//! what's drawn and is refused for the reasons it would be anywhere; every
+//! project step is undoable. No engine, no audio, no clock: time is the
+//! frame count the caller hands in.
+
+use project::{HistoryAction, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
+use time::SampleRate;
+use timeline::Timeline;
+use timeline_view_model::{Edit, Refusal};
+use transport::TransportState;
+
+use crate::Fixture;
+
+/// One edit sent to the desk, and whether it was refused: what a view test
+/// asserts the view sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sent {
+    pub edit: Edit,
+    pub refused: Option<Refusal>,
+}
+
+/// A project, a timeline and a transport, edited in memory.
+#[derive(Debug, Clone)]
+pub struct Desk {
+    project: ProjectState,
+    timeline: Timeline,
+    transport: TransportState,
+    /// The project before each step, latest last.
+    undo: Vec<ProjectState>,
+    redo: Vec<ProjectState>,
+    sent: Vec<Sent>,
+}
+
+/// The rate the desk's transport counts frames at.
+pub const RATE: SampleRate = SampleRate::constant(48_000);
+
+impl Desk {
+    /// `fixture`, stopped at the start, with the metronome off.
+    pub fn new(fixture: Fixture) -> Desk {
+        let transport = TransportState {
+            metronome: false,
+            ..TransportState::new(RATE, fixture.project.tempo.bpm)
+        };
+        Desk {
+            project: fixture.project,
+            timeline: fixture.timeline,
+            transport,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            sent: Vec::new(),
+        }
+    }
+
+    pub fn project(&self) -> &ProjectState {
+        &self.project
+    }
+
+    pub fn timeline(&self) -> &Timeline {
+        &self.timeline
+    }
+
+    pub fn transport(&self) -> &TransportState {
+        &self.transport
+    }
+
+    /// Where the playhead is at frame `clock`, in seconds.
+    pub fn playhead(&self, clock: u64) -> f64 {
+        self.transport.rate.seconds(self.transport.position_at(clock)).0
+    }
+
+    /// Every edit sent, in order, refused ones too.
+    pub fn sent(&self) -> &[Sent] {
+        &self.sent
+    }
+
+    /// The edits sent since the last call, taken.
+    pub fn take_sent(&mut self) -> Vec<Sent> {
+        std::mem::take(&mut self.sent)
+    }
+
+    /// Steps there are to undo.
+    pub fn undoable(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Apply `edit` at frame `clock`: a project action is one undo step
+    /// (undo and redo move through them), a timeline action changes the
+    /// timeline, a transport action the transport. A refusal changes
+    /// nothing and is kept with the edit in [`Desk::sent`].
+    pub fn execute(&mut self, edit: Edit, clock: u64) -> Result<(), Refusal> {
+        let done = self.apply(&edit, clock);
+        self.sent.push(Sent {
+            edit,
+            refused: done.clone().err(),
+        });
+        done
+    }
+
+    /// Several project actions as one step: all or none, one undo.
+    pub fn execute_all(&mut self, actions: Vec<ProjectAction>) -> Result<(), Refusal> {
+        let next = self.project.apply_all(&actions)?;
+        self.step(next);
+        for action in actions {
+            self.sent.push(Sent { edit: Edit::Project(action), refused: None });
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, edit: &Edit, clock: u64) -> Result<(), Refusal> {
+        match edit {
+            Edit::Project(ProjectAction::History(HistoryAction::Undo)) => {
+                let before = self.undo.pop().ok_or(ProjectError::from(ProjectRefusal::NothingToUndo))?;
+                self.redo.push(std::mem::replace(&mut self.project, before));
+                self.prune();
+            }
+            Edit::Project(ProjectAction::History(HistoryAction::Redo)) => {
+                let after = self.redo.pop().ok_or(ProjectError::from(ProjectRefusal::NothingToRedo))?;
+                self.undo.push(std::mem::replace(&mut self.project, after));
+                self.prune();
+            }
+            Edit::Project(action) => {
+                let next = self.project.apply(action)?;
+                self.step(next);
+            }
+            Edit::Timeline(action) => self.timeline = self.timeline.apply(action)?,
+            Edit::Transport(action) => self.transport = self.transport.apply(action.clone(), clock)?,
+        }
+        Ok(())
+    }
+
+    /// `next` is the project now, one step on.
+    fn step(&mut self, next: ProjectState) {
+        if next != self.project {
+            self.undo.push(std::mem::replace(&mut self.project, next));
+            self.redo.clear();
+            self.prune();
+        }
+    }
+
+    /// Drop from the selection and the view what's no longer in the project.
+    fn prune(&mut self) {
+        let project = &self.project;
+        self.timeline = self.timeline.prune(
+            |track| project.tracks.get(track).is_some(),
+            |item| project.items.get(item).is_some(),
+            |mark| project.marks.markers().iter().any(|m| m.id == mark) || project.marks.regions().iter().any(|r| r.id == mark),
+        );
+    }
+}

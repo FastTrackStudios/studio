@@ -1,0 +1,229 @@
+//! Projects built in memory from plain values, by name, and the [`Desk`]
+//! that applies a view's edits to one: what the view bench shows with no
+//! engine, and what a view test starts from.
+//!
+//! Each fixture is the contract's own actions applied to an empty project
+//! (`ProjectState::apply_all`), so a fixture can't hold anything the
+//! project's rules would refuse. Pure code: no I/O, no clock, no service.
+//!
+//! | Name | What's in it |
+//! |---|---|
+//! | `empty` | nothing |
+//! | `one-track` | one track, one item |
+//! | `song` | a dozen tracks in two folders, items, a region per section, markers, a tempo change, lanes and a comp on the vocal, a selection |
+//! | `stress` | 400 tracks, 4,000 items, a region and a marker every 16 s |
+//!
+//! Adding one: a function returning [`built`]`(name, &actions, timeline)`,
+//! a line in [`named`] and its name in [`NAMES`].
+
+mod desk;
+
+pub use desk::{Desk, Sent};
+
+use audio_item::AudioItem;
+use comping::{Area, CompId, CompingAction, Lane, LaneId};
+use item::{Item, ItemAction, ItemId};
+use marker::{MarkId, Marker, MarkerAction, Region};
+use project::lanes::{LaneAction, Owner};
+use project::{ProjectAction, ProjectState};
+use tempo_map::{TempoAction, TempoPoint};
+use timeline::{Pick, Timeline, TimelineAction};
+use track::{Track, TrackAction, TrackId};
+
+/// A project and the timeline it opens on (selection, edit cursor, zoom).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fixture {
+    pub name: &'static str,
+    pub project: ProjectState,
+    pub timeline: Timeline,
+}
+
+/// Every fixture's name, in the order `view-bench --fixture` lists them.
+pub const NAMES: [&str; 4] = ["empty", "one-track", "song", "stress"];
+
+/// The fixture called `name`, or none.
+pub fn named(name: &str) -> Option<Fixture> {
+    Some(match name {
+        "empty" => empty(),
+        "one-track" => one_track(),
+        "song" => song(),
+        "stress" => stress(STRESS_TRACKS, STRESS_ITEMS_PER_TRACK),
+        _ => return None,
+    })
+}
+
+/// `actions` applied to an empty project, as fixture `name`.
+///
+/// # Panics
+/// When the project refuses one: a fixture is code, and a refused fixture
+/// is a bug in it.
+pub fn built(name: &'static str, actions: &[ProjectAction], timeline: Timeline) -> Fixture {
+    let project = ProjectState::default().apply_all(actions).unwrap_or_else(|why| panic!("fixture {name} builds: {why}"));
+    Fixture { name, project, timeline }
+}
+
+/// Nothing at all.
+pub fn empty() -> Fixture {
+    built("empty", &[], Timeline::default())
+}
+
+/// The one track and the one item `one-track` has.
+pub mod one {
+    use super::{ItemId, TrackId};
+    pub const TRACK: TrackId = TrackId(1);
+    pub const ITEM: ItemId = ItemId(1);
+}
+
+/// One track, "Guitar", with one four-second item at one second.
+pub fn one_track() -> Fixture {
+    built(
+        "one-track",
+        &[
+            TrackAction::AddTrack {
+                track: Track::new(one::TRACK, "Guitar"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: AudioItem::new("media/Guitar DI.wav").item(one::ITEM, one::TRACK, 1.0, 4.0),
+            }
+            .into(),
+        ],
+        Timeline::default(),
+    )
+}
+
+/// The names `song` gives its tracks, items, lanes and comp, for tests.
+pub mod song {
+    use super::{CompId, ItemId, LaneId, TrackId};
+    pub const DRUMS: TrackId = TrackId(1);
+    pub const KICK: TrackId = TrackId(2);
+    pub const SNARE: TrackId = TrackId(3);
+    pub const OVERHEADS: TrackId = TrackId(4);
+    pub const BASS: TrackId = TrackId(5);
+    pub const GUITARS: TrackId = TrackId(6);
+    pub const GUITAR_L: TrackId = TrackId(7);
+    pub const GUITAR_R: TrackId = TrackId(8);
+    pub const KEYS: TrackId = TrackId(9);
+    pub const VOCAL: TrackId = TrackId(10);
+    pub const HARMONY: TrackId = TrackId(11);
+    pub const CLICK: TrackId = TrackId(12);
+    /// The bass's first item: 0 s to 8 s.
+    pub const BASS_INTRO: ItemId = ItemId(501);
+    /// The vocal's two takes, each on a lane of its own, 8 s to 24 s.
+    pub const VOCAL_TAKE_1: ItemId = ItemId(1001);
+    pub const VOCAL_TAKE_2: ItemId = ItemId(1002);
+    pub const LANE_1: LaneId = LaneId(1);
+    pub const LANE_2: LaneId = LaneId(2);
+    pub const COMP: CompId = CompId(1);
+    /// Its sections, in seconds at 120 bpm.
+    pub const SECTIONS: [(&str, f64, f64); 6] =
+        [("Intro", 0.0, 8.0), ("Verse 1", 8.0, 24.0), ("Chorus", 24.0, 40.0), ("Verse 2", 40.0, 56.0), ("Chorus 2", 56.0, 72.0), ("Outro", 72.0, 80.0)];
+}
+
+/// A dozen tracks (drums and guitars in folders), an item a section on
+/// most, a region per section, markers, a tempo change into the outro, two
+/// takes on the vocal's lanes with a comp across them, and the bass's
+/// first item and the drums selected, the edit cursor at 4 s.
+pub fn song() -> Fixture {
+    use song::*;
+    let tracks = [
+        (DRUMS, "Drums", None),
+        (KICK, "Kick", Some(DRUMS)),
+        (SNARE, "Snare", Some(DRUMS)),
+        (OVERHEADS, "Overheads", Some(DRUMS)),
+        (BASS, "Bass", None),
+        (GUITARS, "Guitars", None),
+        (GUITAR_L, "Guitar L", Some(GUITARS)),
+        (GUITAR_R, "Guitar R", Some(GUITARS)),
+        (KEYS, "Keys", None),
+        (VOCAL, "Vocal", None),
+        (HARMONY, "Harmony", None),
+        (CLICK, "Click", None),
+    ];
+    let mut actions: Vec<ProjectAction> = vec![TempoAction::SetSongTempo { bpm: 120.0 }.into()];
+    for (id, name, parent) in tracks {
+        actions.push(TrackAction::AddTrack { track: Track { parent, ..Track::new(id, name) } }.into());
+    }
+    // An item a section on every track that plays all through, named
+    // after its media.
+    let playing = [KICK, SNARE, OVERHEADS, BASS, GUITAR_L, GUITAR_R, KEYS];
+    for (t, track) in playing.into_iter().enumerate() {
+        let name = tracks.iter().find(|(id, _, _)| *id == track).map_or("", |(_, name, _)| *name);
+        for (s, (section, start, end)) in SECTIONS.iter().enumerate() {
+            // The guitars sit the intro out.
+            if *section == "Intro" && matches!(track, GUITAR_L | GUITAR_R) {
+                continue;
+            }
+            let id = if track == BASS && s == 0 { BASS_INTRO } else { ItemId(100 * (t as u64 + 1) + s as u64 + 10) };
+            let media = format!("media/{name} {section}.wav");
+            actions.push(ItemAction::AddItem { item: AudioItem::new(media).item(id, track, *start, end - start) }.into());
+        }
+    }
+    actions.push(ItemAction::AddItem { item: AudioItem::new("media/Click.wav").item(ItemId(1200), CLICK, 0.0, 80.0) }.into());
+    actions.push(ItemAction::AddItem { item: AudioItem::new("media/Harmony Chorus.wav").item(ItemId(1101), HARMONY, 24.0, 16.0) }.into());
+    // The vocal: two lanes, a take on each over the first verse, a comp
+    // taking the first half from one and the second from the other.
+    for (lane, name) in [(LANE_1, "Take 1"), (LANE_2, "Take 2")] {
+        actions.push(vocal_lanes(CompingAction::AddLane { lane: Lane::new(lane, name), at: None }));
+    }
+    for (id, lane) in [(VOCAL_TAKE_1, LANE_1), (VOCAL_TAKE_2, LANE_2)] {
+        let take = AudioItem::new(format!("media/Vocal Verse take {}.wav", lane.0)).item(id, VOCAL, 8.0, 16.0);
+        actions.push(ItemAction::AddItem { item: Item { lane: Some(lane), ..take } }.into());
+    }
+    actions.push(vocal_lanes(CompingAction::CreateComp { id: COMP, name: "Comp 1".into() }));
+    actions.push(vocal_lanes(CompingAction::AddCompArea { comp: COMP, area: Area::new(8.0, 16.0, LANE_1) }));
+    actions.push(vocal_lanes(CompingAction::AddCompArea { comp: COMP, area: Area::new(16.0, 24.0, LANE_2) }));
+    for (n, (section, start, end)) in SECTIONS.iter().enumerate() {
+        actions.push(MarkerAction::AddRegion { region: Region::new(MarkId(n as u64 + 1), *start, *end, *section) }.into());
+    }
+    actions.push(MarkerAction::AddMarker { marker: Marker::new(MarkId(20), 23.0, "Fill") }.into());
+    actions.push(MarkerAction::AddMarker { marker: Marker::new(MarkId(21), 55.0, "Break") }.into());
+    // The outro slows down.
+    actions.push(TempoAction::AddTempoPoint { point: TempoPoint::new(72.0, 100.0) }.into());
+
+    let timeline = [
+        TimelineAction::SelectItems { items: vec![BASS_INTRO], how: Pick::Only },
+        TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only },
+        TimelineAction::SetEditCursor { at: 4.0 },
+        TimelineAction::ShowLanes { track: VOCAL, shown: true },
+    ]
+    .iter()
+    .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
+    .expect("the song's selection is plain values the timeline takes");
+    built("song", &actions, timeline)
+}
+
+fn vocal_lanes(action: CompingAction) -> ProjectAction {
+    LaneAction { owner: Owner::Track(song::VOCAL), action }.into()
+}
+
+/// `stress`'s size: hundreds of tracks, thousands of items.
+pub const STRESS_TRACKS: u64 = 400;
+pub const STRESS_ITEMS_PER_TRACK: u64 = 10;
+
+/// `tracks` tracks (every tenth a folder holding the nine after it), each
+/// with `items_per_track` four-second items every eight seconds, and a
+/// region and a marker every 16 seconds.
+pub fn stress(tracks: u64, items_per_track: u64) -> Fixture {
+    let mut actions: Vec<ProjectAction> = Vec::with_capacity((tracks * (items_per_track + 1)) as usize + 100);
+    for n in 0..tracks {
+        let id = TrackId(n + 1);
+        let parent = (n % 10 != 0).then(|| TrackId(n - n % 10 + 1));
+        actions.push(TrackAction::AddTrack { track: Track { parent, ..Track::new(id, format!("Track {}", n + 1)) } }.into());
+        for i in 0..items_per_track {
+            let item = ItemId(n * items_per_track + i + 1);
+            let at = i as f64 * 8.0 + (n % 4) as f64;
+            actions.push(ItemAction::AddItem { item: Item::new(item, id, "audio", at, 4.0) }.into());
+        }
+    }
+    let marks = (items_per_track as f64 * 8.0 / 16.0).ceil() as u64;
+    for n in 0..marks {
+        let start = n as f64 * 16.0;
+        actions.push(MarkerAction::AddRegion { region: Region::new(MarkId(2 * n + 1), start, start + 16.0, format!("Part {}", n + 1)) }.into());
+        actions.push(MarkerAction::AddMarker { marker: Marker::new(MarkId(2 * n + 2), start + 8.0, format!("Cue {}", n + 1)) }.into());
+    }
+    built("stress", &actions, Timeline::default())
+}
+
+#[cfg(test)]
+mod tests;

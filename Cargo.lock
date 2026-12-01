@@ -14487,6 +14487,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-link"
+version = "0.1.0"
+
+[[package]]
 name = "session-text"
 version = "0.1.0"
 dependencies = [
@@ -18409,6 +18413,45 @@ dependencies = [
  "track",
  "video-item",
 ]
+
+[[package]]
+name = "view-bench"
+version = "0.1.0"
+dependencies = [
+ "telemetry",
+]
+
+[[package]]
+name = "view-bench-join"
+version = "0.1.0"
+dependencies = [
+ "telemetry",
+]
+
+[[package]]
+name = "view-fixtures"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "comping",
+ "item",
+ "marker",
+ "project",
+ "tempo-map",
+ "time 0.1.0",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+]
+
+[[package]]
+name = "view-shell"
+version = "0.1.0"
+
+[[package]]
+name = "view-test"
+version = "0.1.0"
 
 [[package]]
 name = "vocal-leveling"
