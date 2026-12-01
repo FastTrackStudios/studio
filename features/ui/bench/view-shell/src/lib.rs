@@ -39,10 +39,11 @@ pub enum View {
     Signal,
     MidiEditor,
     Chart,
+    CueEditor,
 }
 
 impl View {
-    pub const ALL: [View; 8] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor, View::Chart];
+    pub const ALL: [View; 9] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor, View::Chart, View::CueEditor];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -54,6 +55,7 @@ impl View {
             View::Signal => "signal",
             View::MidiEditor => "midi editor",
             View::Chart => "chart",
+            View::CueEditor => "cue editor",
         }
     }
 
@@ -382,6 +384,27 @@ impl Bench {
         }
     }
 
+    /// A cue editor's change: a lighting item's edit as its item's edits, or
+    /// the show's, one step.
+    pub fn run_lighting(&self, change: lighting_item_view::model::Change) -> Result<(), String> {
+        use lighting_item_view::model::Change;
+        let actions: Result<Vec<project::ProjectAction>, String> = match change {
+            Change::Item(action) => {
+                let source = self.host.source.borrow();
+                action.to_item_actions(&source.project().items).map(|edits| edits.into_iter().map(project::ProjectAction::from).collect()).map_err(|why| why.to_string())
+            }
+            Change::Show(actions) => Ok(actions.into_iter().map(project::ProjectAction::from).collect()),
+        };
+        match actions {
+            Ok(actions) => self.run(Edit::Together(actions)).map_err(|why| why.to_string()),
+            Err(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why.clone()));
+                Err(why)
+            }
+        }
+    }
+
     /// A chart edit: the song's chart item's MIDI written again (and the
     /// song laid out by it), one step (`chart_editing::edit`).
     pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
@@ -539,6 +562,7 @@ pub fn Shell() -> Element {
                     View::Signal => rsx! { SignalPanelHere {} },
                     View::MidiEditor => rsx! { MidiEditorPanel {} },
                     View::Chart => rsx! { ChartPanel {} },
+                    View::CueEditor => rsx! { CueEditorPanel {} },
                 }
             }
             BottomLine {}
@@ -631,6 +655,31 @@ fn ChartPanel() -> Element {
             },
         }
     }
+}
+
+/// The cue editor on the song's first lighting item (or the one
+/// selected), the playhead marking what plays.
+#[component]
+fn CueEditorPanel() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let project = bench.project.read().clone();
+    let timeline = bench.timeline.read().clone();
+    let playhead = f64::from((bench.playhead)());
+    let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
+    let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+    let editor = item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead));
+    let look = ::theme::current::use_look();
+    let look = lighting_item_view::EditorLook {
+        ground: look.chrome.surface_sunken.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+    };
+    let running = bench.clone();
+    let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
+    rsx! { lighting_item_view::CueEditor { editor, look, execute } }
 }
 
 /// The chart's colours from the window's look.

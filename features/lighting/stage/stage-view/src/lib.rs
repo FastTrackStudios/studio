@@ -70,7 +70,7 @@ pub fn StageView(picture: Option<StagePicture>, width: f32, height: f32, #[props
                 style: "position:absolute; left:{x - size / 2.0}px; top:{y - size / 2.0}px; width:{size}px; height:{size}px; {shape} background:{lit}; border:2px solid {ring}; box-sizing:border-box; box-shadow:0 0 {glow}px {glow / 2.0}px {lit};",
             }
             div {
-                key: "n{fixture.chan}",
+
                 style: "position:absolute; left:{x - 40.0}px; top:{y + size / 2.0 + 3.0}px; width:80px; text-align:center; font-size:10px; color:{look.faint}; pointer-events:none;",
                 "{name}"
             }
@@ -93,7 +93,7 @@ pub fn StageView(picture: Option<StagePicture>, width: f32, height: f32, #[props
                 stroke_linecap: "round",
                 opacity: "0.8",
             }
-            circle { key: "s{fixture.chan}", cx: "{to.0}", cy: "{to.1}", r: "14", fill: "{lit}", opacity: "0.45" }
+            circle { cx: "{to.0}", cy: "{to.1}", r: "14", fill: "{lit}", opacity: "0.45" }
         })
     });
     let (deck_x, deck_y, deck_w, deck_h) = place.deck();

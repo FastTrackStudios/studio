@@ -15,6 +15,33 @@ use dioxus::prelude::*;
 use lighting_item::ClipId;
 use model::{Change, ClipRow, Editor, FADE_STEP, LEVEL_STEP, SWATCHES};
 
+/// Every lighting gesture there is, and its binding; one the engine or the
+/// contracts can't do yet says so and why (the page lists them all, so a
+/// gap is seen).
+pub const GESTURES: &[(&str, &str)] = &[
+    ("move a lighting item", "drag it in the arrangement"),
+    ("trim a lighting item", "drag its edge"),
+    ("split a lighting item", "s at the edit cursor, the item selected"),
+    ("copy a lighting item", "alt+drag it"),
+    ("a cue's colour", "a swatch, its clip picked (the one playing, else pressed)"),
+    ("a clip's level", "level up or down"),
+    ("a clip's fades", "fade in or out, longer or shorter"),
+    ("a clip's speed", "slower or faster"),
+    ("a cue placed at the playhead", "press a cue under Place"),
+    (
+        "a chase's rate",
+        "not yet: a chase is an effect of the show's profile, and a project's show can't carry its profile (`show::ShowAction::SetLibrary`, asked for in `features/lighting/WIRING.md` §1, isn't wired), so no chase plays to change",
+    ),
+    (
+        "a palette",
+        "not yet: no show action changes a palette (palettes are the profile's, carried by the same unwired `SetLibrary`)",
+    ),
+    (
+        "the cue list by hand (GO)",
+        "not yet: the show's cue-list player (`show-engine`) isn't in the engine; a song's lights are its lighting items",
+    ),
+];
+
 /// What the editor names, for scripts (`showcase_kit::point`).
 pub const POINTING: &[(&str, &str)] = &[
     ("the cue editor", "[data-cue-editor]"),

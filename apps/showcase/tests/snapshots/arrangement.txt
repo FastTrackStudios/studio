@@ -290,7 +290,23 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,969 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-tcp-empty=] @0,1015 343x1183
+                        div [data-testid=tcp-1201 data-tcp-track=1201 data-track-name=Lights data-selected=false] @0,1015 343x71
+                            button [data-testid=folder-Lights] @0,0 0x0 "▾"
+                          div [data-control=number] @9,1042 13x16 "13"
+                          div [data-control=arm] @35,1022 20x26
+                          div [data-control=name data-renaming=false] @58,1021 111x24 "Lights"
+                          div [data-control=volume] @157,1021 24x30
+                          div [data-control=pan] @184,1020 24x31
+                          div [data-control=fx] @248,1021 36x22
+                                text [] @0,0 0x0 "FX"
+                          div [data-control=envelopes] @29,1049 22x26
+                          div [] @56,1049 34x20 "FX"
+                            div [] @91,1049 195x20 "No input"
+                          div [data-control=mute] @317,1018 21x30
+                                text [] @0,0 0x0 "M"
+                          div [data-control=solo] @317,1040 21x30
+                                text [] @0,0 0x0 "S"
+                        div [data-tcp-empty=] @0,1086 343x1112
                       div [data-lanes=origin] @343,163 11497x2034
                           div [data-track=1 data-track-name=Drums] @343,163 11497x70
                           div [data-track=2 data-track-name=Kick] @343,234 11497x70
@@ -308,6 +324,7 @@
                             div [data-comp-area=1:16-24 data-comp-lane=2] @1943,837 800x35
                           div [data-track=11 data-track-name=Harmony] @343,873 11497x70
                           div [data-track=12 data-track-name=Click] @343,944 11497x70
+                          div [data-track=1201 data-track-name=Lights] @343,1015 11497x70
                           div [data-item=110 data-item-name=Kick Intro data-item-track-name=Kick data-selected=false] @343,235 800x67
                             div [data-edge=start] @344,236 6x65
                             div [data-edge=end] @1136,236 6x65
@@ -615,4 +632,22 @@
                             div [data-fade=out] @1934,946 8x6
                             div [data-waveform=1024] @344,958 1598x53
                             div [] @344,946 1600x13 "Click"
+                          div [data-item=1202 data-item-name=Lighting data-item-track-name=Lights data-selected=false] @343,1016 1600x67
+                            div [data-edge=start] @344,1017 6x65
+                            div [data-edge=end] @1936,1017 6x65
+                            div [data-fade=in] @344,1017 8x6
+                            div [data-fade=out] @1934,1017 8x6
+                            div [data-light-clip=Blue wash data-light-lane=1] @344,1030 400x16
+                              div [] @348,1031 41x16 "Blue wash"
+                            div [data-light-clip=Red data-light-lane=1] @744,1030 400x16
+                              div [] @748,1031 17x16 "Red"
+                            div [data-light-clip=Amber data-light-lane=1] @1144,1030 400x16
+                              div [] @1148,1031 27x16 "Amber"
+                            div [data-light-clip=Blue wash data-light-lane=1] @1544,1030 400x16
+                              div [] @1548,1031 41x16 "Blue wash"
+                            div [data-light-clip=Sweep left data-light-lane=2] @344,1048 800x15
+                              div [] @348,1049 42x15 "Sweep left"
+                            div [data-light-clip=Sweep right data-light-lane=2] @1144,1048 800x15
+                              div [] @1148,1049 47x15 "Sweep right"
+                            div [] @344,1017 1600x13 "Lighting"
           div [] @0,779 1280x21 "arrangement · measuring…"

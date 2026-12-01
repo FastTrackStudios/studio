@@ -36,6 +36,9 @@ pub struct Interaction {
     pub seconds: f64,
     /// The fixture it starts from (`song` when left out).
     pub fixture: Option<String>,
+    /// The view it's on, when not its set's (a lighting item moved in the
+    /// arrangement, among the cue editor's clips).
+    pub view: Option<String>,
     pub steps: Vec<Step>,
     /// What must be on screen after, by name; "2 of the item Bass Intro" counts.
     pub expect: Option<Vec<String>>,
@@ -52,6 +55,9 @@ pub fn interactions() -> Interactions {
 
 /// The chart's clips.
 pub const CHART_INTERACTIONS: &str = include_str!("../chart-interactions.styx");
+
+/// The lighting's clips.
+pub const LIGHTING_INTERACTIONS: &str = include_str!("../lighting-interactions.styx");
 
 /// One view's clips: where they're written, the view they're on, the
 /// page's title, and the view's own list of gestures (a gesture with no
@@ -82,7 +88,7 @@ impl Set {
 }
 
 /// Every view's clips: the arrangement's, then the chart's.
-pub const SETS: [Set; 2] = [
+pub const SETS: [Set; 3] = [
     Set {
         folder: "",
         view: View::Arrangement,
@@ -99,7 +105,22 @@ pub const SETS: [Set; 2] = [
         text: CHART_INTERACTIONS,
         gestures: chart_view::gesture::GESTURES,
     },
+    Set {
+        folder: "lighting",
+        view: View::CueEditor,
+        title: "Lighting",
+        file: "lighting-interactions.styx",
+        text: LIGHTING_INTERACTIONS,
+        gestures: lighting_item_view::GESTURES,
+    },
 ];
+
+impl Interaction {
+    /// The view it's on: its own, else its set's.
+    pub fn view_in(&self, set: View) -> View {
+        self.view.as_deref().and_then(View::parse).unwrap_or(set)
+    }
+}
 
 impl Interaction {
     /// As a one-client script in `theme`, on `view`.
@@ -185,6 +206,21 @@ impl Fast {
         let mut items: Vec<_> = desk.project().items.all().iter().map(|item| format!("item {} on track {}: {:.3} s, {:.3} s long\n", item.id.0, item.track.0, item.position, item.length)).collect();
         items.sort();
         out.extend(items);
+        // Every lighting clip and the show's cues' colours, when there's
+        // lighting: what a cue editor's button changed.
+        for item in desk.project().items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
+            if let Some(editor) = lighting_item_view::model::editor(desk.project(), item.id, 0.0) {
+                for clip in &editor.clips {
+                    out.push_str(&format!(
+                        "lighting clip {} {} on {}: beat {} for {}, level {:.2}, fades {:.2}/{:.2}, speed {:.2}\n",
+                        clip.id.0, clip.name, clip.lane_name, clip.start, clip.length, clip.intensity, clip.fade_in, clip.fade_out, clip.speed
+                    ));
+                }
+                for cue in &editor.cues {
+                    out.push_str(&format!("cue {} {}\n", cue.name, cue.colour.as_deref().unwrap_or("")));
+                }
+            }
+        }
         // On the chart, its bars: each bar's chord line (symbol, a push
         // mark, the beat), its key and words; each section.
         let page = if self.view == View::Chart { chart_editing::page(desk.project(), chart_editing::UNTITLED) } else { chart::ChartPage::default() };
@@ -282,6 +318,7 @@ pub struct Filmed {
 
 /// `interaction` on `view` in `theme`, filmed.
 pub fn film(interaction: &Interaction, view: View, theme: &str, filming: &Filming) -> Result<Filmed, String> {
+    let view = interaction.view_in(view);
     let script = interaction.script(theme, view);
     let mut room = Fast::open_on(view, script.opens.as_deref().unwrap_or("song"), theme, (1280, 800))?;
     let run = runner::run(&script, &mut room, filming).map_err(|why| why.to_string())?;
