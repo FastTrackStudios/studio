@@ -49,3 +49,9 @@ required-features = ["keyflow-orchestra"]
 name = "playable"
 path = "tests/playable.rs"
 required-features = ["live-device"]
+
+# Gated targets `just tests-md` / `just test-gated` leave out, and why (they
+# run by hand, with their feature).
+[package.metadata.tests-md.not-run]
+playable = "plays real packs from the AudioHaven library mount (thebattleship); with no mount it returns early"
+annotation_parity = "compares with keyflow-orchestra's mirror pass on the keyflow mxl corpus (KEYFLOW_MXL_CORPUS, not in the tree); the orchestra is not carried (owner, 2026-12-01)"

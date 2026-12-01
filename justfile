@@ -18,7 +18,7 @@ fmt:
     cargo fmt --all -- --check
 
 # What CI runs, in its order
-ci: fmt check test
+ci: fmt check test test-gated
 
 # Add a crate: `just new contract tempo-map project/tempo`, `just new impl transport-engine project/transport`
 new kind name feature="":
@@ -81,6 +81,10 @@ studio-headless path="" *args="": helpers
 # Every package's tests, run on its own, written to TESTS.md (`-- --only a,b` reruns a few)
 tests-md *args:
     python3 scripts/tests-md.py {{args}}
+
+# The test targets behind `required-features` (the effects' parameter round trips, which need the plug-in shell), each package with its own features; TESTS.md includes them
+test-gated:
+    python3 scripts/tests-md.py --gated
 
 # Check every package on its own (a feature another package switches on doesn't count)
 each-alone *args:
