@@ -57,6 +57,7 @@ pub const WAITING: &[(&str, &str)] = &[
     ("edit_read.review", "it reads every event against the written part, which an edit group doesn't hold yet"),
     ("edit_read.compare", "it compares a class's events with its written notes, which an edit group doesn't hold yet"),
     ("edit_read.groove", "the groove read (quantize-dsp groove) needs the song's sections as bars and the written part"),
+    ("edit_read.written_notes", "no edit group says which track holds its written part (the song's drum MIDI), and the song an edit reads has no MIDI notes yet"),
     ("edit_read.notes_in_step", "it compares the MIDI written from the events with the events, and the engine writes no MIDI from an edit yet"),
 ];
 
@@ -206,6 +207,7 @@ impl EditingEngine {
         let started = Instant::now();
         let mut outcome = match request {
             EditRequest::SetUpLanes { reset, .. } => cut::set_up_lanes(song, &group, *reset, &mut ids),
+            EditRequest::MarkKinds { .. } => editing_only(editing::service::kinds_marked(song, &group)),
             EditRequest::Detect {
                 span, classes, settings, ..
             } => {
@@ -511,6 +513,7 @@ impl Editor for EditingEngine {
             EditQuery::Compare { .. } => Err(not_yet("edit_read.compare")),
             EditQuery::Groove { .. } => Err(not_yet("edit_read.groove")),
             EditQuery::NotesInStep { .. } => Err(not_yet("edit_read.notes_in_step")),
+            EditQuery::WrittenNotes { .. } => Err(not_yet("edit_read.written_notes")),
             _ => unreachable!("the document answers every other read"),
         }
     }

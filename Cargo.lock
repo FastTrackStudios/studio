@@ -106,6 +106,7 @@ dependencies = [
  "audio-item",
  "automation",
  "carrier",
+ "changes",
  "comping",
  "control-surface",
  "editing",
@@ -129,6 +130,7 @@ dependencies = [
  "performance-meter",
  "plugin-host",
  "project",
+ "project-export",
  "project-file",
  "recording",
  "render",
@@ -1249,6 +1251,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "automation"
 version = "0.1.0"
 dependencies = [
+ "comping",
  "fx-chain",
  "item",
  "parameters",
@@ -2183,6 +2186,38 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "changes"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "session",
+]
+
+[[package]]
+name = "changes-conformance"
+version = "0.1.0"
+dependencies = [
+ "changes",
+ "futures-util",
+ "session",
+]
+
+[[package]]
+name = "changes-fake"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "changes",
+ "changes-conformance",
+ "session",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]
@@ -14899,6 +14934,8 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "changes",
+ "changes-conformance",
  "click-instrument",
  "comp",
  "comp-engine",
@@ -14908,6 +14945,7 @@ dependencies = [
  "divan",
  "dmx",
  "drum-trigger-engine",
+ "effect-chains",
  "effect-slot",
  "eq",
  "eq-engine",
@@ -14930,6 +14968,7 @@ dependencies = [
  "midi-item",
  "midi-item-document",
  "midi-item-player",
+ "mix-snapshot",
  "mixer",
  "modulation-engine",
  "nam",
@@ -14957,11 +14996,13 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "session",
  "session-history",
  "show",
  "signal",
  "signal-dsp",
  "signal-engine",
+ "signal-fx-chain",
  "sound-card",
  "sync",
  "synth",
@@ -14974,6 +15015,8 @@ dependencies = [
  "thiserror 2.0.21",
  "time 0.1.0",
  "time-conformance",
+ "tokio",
+ "tokio-stream",
  "tracing",
  "track",
  "track-fader",

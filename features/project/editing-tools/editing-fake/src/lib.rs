@@ -51,6 +51,7 @@ impl Editor for DocumentEditor {
                     vec![EditingAction::RenameEvents { id: group.id, renames }]
                 }
             }
+            EditRequest::MarkKinds { .. } => editing::service::kinds_marked(&song, group),
             _ => return Err(not_heard()),
         };
         Ok(EditOutcome {

@@ -322,6 +322,7 @@ mod address {
             Target::ItemPan(i),
             Target::ItemMute(i),
             Target::ItemPitch(i),
+            Target::TakeVolume { item: i, lane: comping::LaneId(5) },
             Target::MasterVolume,
             Target::MasterPan,
             Target::Parameter { slot: SlotId(7), index: 3 },
@@ -337,6 +338,9 @@ mod address {
         }
         assert_eq!(Target::Volume(TrackId(1)).address(), Address::new(Holder::Track(1), "volume"));
         assert_eq!(Target::Parameter { slot: SlotId(7), index: 3 }.address(), Address::new(Holder::Slot(7), 3));
+        let take = Target::TakeVolume { item: ItemId(10), lane: comping::LaneId(5) };
+        assert_eq!(take.address(), Address::new(Holder::Take { item: 10, lane: 5 }, "volume"));
+        assert_eq!((take.range(), take.neutral(), take.track()), ((0.0, MAX_GAIN), 1.0, None));
     }
 
     #[test]

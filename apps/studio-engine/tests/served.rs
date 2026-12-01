@@ -1,0 +1,357 @@
+//! Which actions the engine serves: for every name in `actions::CATALOG`,
+//! what `Engine::run` does with it today, found by running it. Writes
+//! `reference/6985ad98f/ACTION-SERVED.md`; fails when that's stale
+//! (`UPDATE_COVERAGE=1` rewrites it), and when an action can't be made from
+//! its own schema, or a refusal "not served" names no engine.
+//!
+//! - **document**: applied to the project, stored and undone (the dispatch
+//!   ran it; `Action::is_document_edit`, or undo and redo);
+//! - **heard or seen**: a document action an engine or player also acts on,
+//!   with the test that proves it ([`HEARD`], kept by hand);
+//! - **engine**: served by an engine part that isn't the document (the
+//!   transport) or a read answered;
+//! - **not served**: refused as not served, with the engine it waits on
+//!   ([`WAITS_ON`], kept by hand; checked against what the dispatch did).
+
+use std::{collections::BTreeMap, fmt::Write as _, path::PathBuf};
+
+use actions::{Action, ActionError, CATALOG, Effect, Refusal, Request};
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, Output};
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+/// Contracts whose document actions an engine or player also acts on, with
+/// the test that proves it (in `apps/studio-engine/tests`).
+const HEARD: &[(&str, &str)] = &[
+    ("track", "project.rs: a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent"),
+    ("routing", "project.rs: a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent"),
+    ("mixer", "project.rs: undoing_each_action_restores_the_render_from_before_it"),
+    ("history", "project.rs: undoing_each_action_restores_the_render_from_before_it"),
+    ("item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
+    ("audio_item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
+    ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
+    ("fx", "effects.rs: effects_run_in_chain_order_and_moving_one_moves_it"),
+    ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
+];
+
+/// Whether the test a [`HEARD`] line names is there.
+fn proved(by: &str) -> bool {
+    let Some((file, test)) = by.split_once(": ") else { return false };
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join(file);
+    std::fs::read_to_string(path).is_ok_and(|text| text.contains(&format!("fn {test}(")))
+}
+
+/// What the dispatch refuses as not served (a contract, or one action by
+/// its full name where its contract's others are served), and the engine
+/// each waits on.
+const WAITS_ON: &[(&str, &str)] = &[
+    // The project's effects are fx-chain slots until the swap (features/signal/chain/WIRING.md).
+    ("effects", "signal chains in the project (the fx-chain → signal swap)"),
+    ("presets", "a preset library (signal presets, the user's)"),
+    ("analysis", "an offline renderer (signal-dsp's offline analysis)"),
+    ("edit", "the editing engine (detection, cutting, quantize)"),
+    ("edit_read", "the editing engine (detection, cutting, quantize)"),
+    ("timeline", "a window (its view, held by a front end)"),
+    ("arrangement", "a window (its view, held by a front end)"),
+    ("workspace", "a window (its view, held by a front end)"),
+    ("dock", "a window (its view, held by a front end)"),
+    ("windows", "a window (its view, held by a front end)"),
+    ("read.resolve_span", "a window (its view, held by a front end)"),
+    ("listen", "a listening service (render, measure, live taps)"),
+    ("session", "a session host (people, roles, presence, sync, connection)"),
+    ("sync", "a session host (people, roles, presence, sync, connection)"),
+    ("connection", "a session host (people, roles, presence, sync, connection)"),
+    ("read.get_session", "a session host (people, roles, presence, sync, connection)"),
+    ("transport_link", "a transport link (clock in and out)"),
+    ("project_file", "a project file store (versions, checkpoints, backups)"),
+    ("project_file_read", "a project file store (versions, checkpoints, backups)"),
+    ("midi_device", "device hosts (MIDI devices, control surfaces)"),
+    ("control_surface", "device hosts (MIDI devices, control surfaces)"),
+    ("key_bindings", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
+    ("transport_preferences", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
+    ("render_ahead", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
+    ("audio_output", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
+    ("plugin_host", "the plug-in host (scan, list, reload)"),
+    ("plugin_query", "the plug-in host (scan, list, reload)"),
+    ("video_capture", "a video capture device"),
+    ("streaming", "a media streaming store"),
+    ("room", "a rooms store"),
+    ("read.get_rooms", "a rooms store"),
+    ("project_history", "a history store (named steps, marks, restore)"),
+    ("project_history_read", "a history store (named steps, marks, restore)"),
+    ("set_playback", "a set player (the setlist's)"),
+    ("recorder", "the recorder"),
+    ("comp_analysis", "comp analysis (take ranking, seams, proposals)"),
+    ("jobs", "a jobs board"),
+    ("project_export", "an .RPP writer"),
+    ("read.get_chart", "a chart reader (chord-chart parsing)"),
+    ("read.get_chart_at", "a chart reader (chord-chart parsing)"),
+    ("read.get_performance", "a performance meter (the engine's load and audio health)"),
+    ("read.get_audio_health", "a performance meter (the engine's load and audio health)"),
+];
+
+/// The engine an action waits on: its own name's entry, else its contract's.
+fn waits_on(name: &actions::ActionName) -> Option<&'static str> {
+    let full = name.to_string();
+    WAITS_ON
+        .iter()
+        .find(|(key, _)| *key == full)
+        .or_else(|| WAITS_ON.iter().find(|(key, _)| *key == name.contract))
+        .map(|(_, engine)| *engine)
+}
+
+/// An example of what `schema` describes: the variant whose `action` is
+/// `want` where there's a choice, each required field, the simplest value
+/// of each type.
+fn example(schema: &Value, root: &Value, want: &str, depth: usize) -> Value {
+    if depth > 24 {
+        return Value::Null;
+    }
+    let recurse = |schema: &Value| example(schema, root, want, depth + 1);
+    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+        let name = reference.rsplit('/').next().unwrap_or_default();
+        return recurse(&root["$defs"][name]);
+    }
+    if let Some(value) = schema.get("const") {
+        return value.clone();
+    }
+    if let Some(first) = schema.get("enum").and_then(|e| e.get(0)) {
+        return first.clone();
+    }
+    for choice in ["oneOf", "anyOf"] {
+        if let Some(variants) = schema.get(choice).and_then(Value::as_array) {
+            let named = variants.iter().find(|v| names_action(v, root, want));
+            let plain = variants.iter().find(|v| v.get("type") != Some(&json!("null")));
+            let picked = named.or(plain).or(variants.first()).cloned().unwrap_or(Value::Null);
+            let mut value = recurse(&picked);
+            // Fields beside the choice (a flattened enum's siblings).
+            if let (Some(fields), Value::Object(own)) = (schema.get("properties"), &mut value) {
+                for name in required(schema) {
+                    own.entry(name.clone()).or_insert_with(|| recurse(&fields[&name]));
+                }
+            }
+            return value;
+        }
+    }
+    if let Some(parts) = schema.get("allOf").and_then(Value::as_array) {
+        let mut merged = serde_json::Map::new();
+        for part in parts {
+            if let Value::Object(fields) = recurse(part) {
+                merged.extend(fields);
+            }
+        }
+        return Value::Object(merged);
+    }
+    let kind = match schema.get("type") {
+        Some(Value::Array(kinds)) => kinds.iter().find(|k| *k != "null").cloned().unwrap_or(Value::Null),
+        Some(kind) => kind.clone(),
+        None if schema.get("properties").is_some() => json!("object"),
+        None => return Value::Null,
+    };
+    match kind.as_str().unwrap_or_default() {
+        "object" => {
+            let mut fields = serde_json::Map::new();
+            for name in required(schema) {
+                fields.insert(name.clone(), recurse(&schema["properties"][&name]));
+            }
+            Value::Object(fields)
+        }
+        "array" => {
+            let at_least = schema.get("minItems").and_then(Value::as_u64).unwrap_or(0);
+            match schema.get("prefixItems").and_then(Value::as_array) {
+                Some(items) => Value::Array(items.iter().map(recurse).collect()),
+                None => Value::Array((0..at_least).map(|_| recurse(&schema["items"])).collect()),
+            }
+        }
+        "string" => json!("x"),
+        "integer" => json!(schema.get("minimum").and_then(Value::as_f64).map_or(1, |m| m.max(1.0) as u64)),
+        "number" => json!(schema.get("minimum").and_then(Value::as_f64).map_or(0.5, |m| m.max(0.5))),
+        "boolean" => json!(false),
+        _ => Value::Null,
+    }
+}
+
+fn required(schema: &Value) -> Vec<String> {
+    schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Whether a variant is (or holds, through a reference) the one whose
+/// `action` is `want`.
+fn names_action(variant: &Value, root: &Value, want: &str) -> bool {
+    if variant["properties"]["action"]["const"] == want {
+        return true;
+    }
+    if let Some(reference) = variant.get("$ref").and_then(Value::as_str) {
+        let name = reference.rsplit('/').next().unwrap_or_default();
+        return names_action(&root["$defs"][name], root, want);
+    }
+    ["oneOf", "anyOf", "allOf"].iter().any(|choice| {
+        variant
+            .get(choice)
+            .and_then(Value::as_array)
+            .is_some_and(|variants| variants.iter().any(|v| names_action(v, root, want)))
+    })
+}
+
+/// Hand-written arguments for the few an example can't make (a value read
+/// by its own rule, not its schema's shape).
+fn by_hand(name: &str) -> Option<Value> {
+    Some(match name {
+        // A part is tagged by its kind (`part`), which its schema leaves to the variant.
+        "show.add_part" => json!({"list": 1, "cue": 1, "part": {"part": "look", "look": "warm"}}),
+        "show.replace_part" => json!({"list": 1, "cue": 1, "index": 0, "part": {"part": "look", "look": "warm"}}),
+        // Its schema says only "a mixer action".
+        "grouped.gang" => json!({"grouped": {"action": "set_volume", "id": 1, "gain": 0.5}}),
+        _ => return None,
+    })
+}
+
+/// The action named `name`, made from its schema (or by hand).
+fn make(entry: &actions::Entry) -> Result<Action, String> {
+    let name = entry.name.to_string();
+    let schema = serde_json::to_value((entry.schema)()).expect("a schema serializes");
+    let mut value = by_hand(&name).unwrap_or_else(|| example(&schema, &schema, entry.name.action, 0));
+    if !value.is_object() {
+        value = json!({});
+    }
+    value["action"] = json!(name);
+    let body: action_call::Value = serde_json::from_value(value.clone()).map_err(|why| format!("{why}"))?;
+    Action::from_value(body).map_err(|why| format!("{why}: {value}"))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Served {
+    Document,
+    Engine,
+    NotServed,
+}
+
+fn served(engine: &Engine, action: Action) -> Served {
+    let document = action.is_document_edit() || matches!(action, Action::History(_));
+    match engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    }) {
+        Err(Refusal::Action(ActionError::NotServed { .. })) => Served::NotServed,
+        _ if document => Served::Document,
+        _ => Served::Engine,
+    }
+}
+
+fn reference(file: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/6985ad98f").join(file)
+}
+
+#[test]
+fn every_action_says_whether_the_engine_serves_it() {
+    let mut unmade = Vec::new();
+    let mut rows: Vec<(&actions::Entry, Served)> = Vec::new();
+    for entry in CATALOG {
+        match make(entry) {
+            Ok(action) => rows.push((entry, served(&offline(), action))),
+            Err(why) => unmade.push(format!("{}: {why}", entry.name)),
+        }
+    }
+    assert!(unmade.is_empty(), "{} actions not made from their schema:\n{}", unmade.len(), unmade.join("\n"));
+    let heard: BTreeMap<&str, &str> = HEARD.iter().copied().collect();
+    let mut problems = Vec::new();
+    for (entry, served) in &rows {
+        let contract = entry.name.contract;
+        let _ = contract;
+        match served {
+            Served::NotServed if waits_on(&entry.name).is_none() => problems.push(format!("{}: not served, waits on no named engine", entry.name)),
+            Served::Document | Served::Engine if waits_on(&entry.name).is_some() => {
+                problems.push(format!("{}: served, yet WAITS_ON names it", entry.name));
+            }
+            _ => {}
+        }
+    }
+    for (contract, by) in HEARD {
+        if !proved(by) {
+            problems.push(format!("HEARD's test for {contract} isn't there: {by}"));
+        }
+    }
+    for contract in heard.keys() {
+        if !rows.iter().any(|(entry, served)| entry.name.contract == *contract && *served == Served::Document) {
+            problems.push(format!("HEARD names {contract}, which has no document action served"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+
+    // The page.
+    let count = |want: &dyn Fn(&(&actions::Entry, Served)) -> bool| rows.iter().filter(|row| want(row)).count();
+    let document = count(&|(_, s)| *s == Served::Document);
+    let heard_n = count(&|(e, s)| *s == Served::Document && heard.contains_key(e.name.contract));
+    let engine = count(&|(_, s)| *s == Served::Engine);
+    let not = count(&|(_, s)| *s == Served::NotServed);
+    let mut page = String::new();
+    let _ = writeln!(page, "# Which actions the engine serves\n");
+    let _ = writeln!(
+        page,
+        "Generated by `apps/studio-engine/tests/served.rs` (`UPDATE_COVERAGE=1 cargo test -p studio-engine --test served`): every name in `actions::CATALOG`, made from its own schema and run through `Engine::run` on a fresh engine. \"Not served\" is what the dispatch answers, not a judgment; the engine each waits on and the tests proving what's heard or seen are kept by hand in that file, and checked against what ran.\n"
+    );
+    let _ = writeln!(page, "| | actions |\n|---|---|");
+    let _ = writeln!(page, "| applied to the document (stored, undone) | {document} |");
+    let _ = writeln!(page, "| … of which an engine or player also acts on (heard or seen) | {heard_n} |");
+    let _ = writeln!(page, "| served by an engine part that isn't the document, or a read answered | {engine} |");
+    let _ = writeln!(page, "| not served: waits on an engine that doesn't exist | {not} |");
+    let _ = writeln!(page, "| **all** | {} |\n", rows.len());
+    let mut waiting: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (entry, served) in &rows {
+        if *served == Served::NotServed {
+            waiting.entry(waits_on(&entry.name).expect("checked above")).or_default().push(entry.name.to_string());
+        }
+    }
+    let mut order: Vec<(&str, Vec<String>)> = waiting.into_iter().collect();
+    order.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)));
+    let _ = writeln!(page, "## What waits on which engine (the implementation work order)\n");
+    let _ = writeln!(page, "| engine to build | actions waiting | contracts |\n|---|---|---|");
+    for (engine, names) in &order {
+        let mut contracts: Vec<&str> = names.iter().map(|n| n.split('.').next().unwrap_or_default()).collect();
+        contracts.dedup();
+        let _ = writeln!(page, "| {engine} | {} | {} |", names.len(), contracts.join(", "));
+    }
+    let _ = writeln!(page, "\n## Heard or seen, and the test that proves it\n");
+    let _ = writeln!(page, "| contract | test |\n|---|---|");
+    for (contract, test) in HEARD {
+        let _ = writeln!(page, "| {contract} | `{test}` |");
+    }
+    let _ = writeln!(
+        page,
+        "\nThe transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_every_beat_from_where_it_was_sought_to`, `turning_the_metronome_off_silences_it`."
+    );
+    let _ = writeln!(page, "\n## Every action\n");
+    let _ = writeln!(page, "| action | effect | served |\n|---|---|---|");
+    for (entry, served) in &rows {
+        let effect = match entry.effect {
+            Effect::Reads => "reads",
+            Effect::Changes => "changes",
+            Effect::Destroys => "destroys",
+        };
+        let says = match served {
+            Served::Document if heard.contains_key(entry.name.contract) => "document, heard or seen".to_owned(),
+            Served::Document => "document".to_owned(),
+            Served::Engine => "engine".to_owned(),
+            Served::NotServed => format!("not served: {}", waits_on(&entry.name).expect("checked above")),
+        };
+        let _ = writeln!(page, "| `{}` | {effect} | {says} |", entry.name);
+    }
+    let path = reference("ACTION-SERVED.md");
+    if std::env::var_os("UPDATE_COVERAGE").is_some() {
+        std::fs::write(&path, &page).expect("the page writes");
+    }
+    let written = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(written == page, "ACTION-SERVED.md is stale: run `UPDATE_COVERAGE=1 cargo test -p studio-engine --test served`");
+}

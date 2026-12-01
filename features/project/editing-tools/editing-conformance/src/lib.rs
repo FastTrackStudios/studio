@@ -241,6 +241,7 @@ pub fn an_outcome_applies_to_its_document<E: Editor>(new: impl Fn() -> E) {
             note: "by hand".into(),
         },
         EditRequest::RenewIds { group: GROUP },
+        EditRequest::MarkKinds { group: GROUP },
     ];
     for request in requests {
         let outcome = editor.edit(song.clone(), request.clone()).expect("an edit the document alone decides");

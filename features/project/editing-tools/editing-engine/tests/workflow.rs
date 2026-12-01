@@ -679,7 +679,7 @@ fn what_waits_says_what_it_waits_on() {
         triplets: false,
     });
     assert!(matches!(read, Err(editing::RequestError::NotYet { .. })));
-    assert_eq!(editing_engine::WAITING.len(), 8);
+    assert_eq!(editing_engine::WAITING.len(), 9);
 }
 
 /// Jobs that ask every job to stop as soon as it starts.

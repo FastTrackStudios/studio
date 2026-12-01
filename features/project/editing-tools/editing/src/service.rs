@@ -388,7 +388,8 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
         | EditQuery::Review { .. }
         | EditQuery::Compare { .. }
         | EditQuery::Groove { .. }
-        | EditQuery::NotesInStep { .. } => return None,
+        | EditQuery::NotesInStep { .. }
+        | EditQuery::WrittenNotes { .. } => return None,
     }))
 }
 
@@ -475,5 +476,28 @@ pub fn answer_schema() -> schemars::Schema {
 /// (no audio heard, no cut made).
 #[must_use]
 pub fn needs_no_audio(request: &EditRequest) -> bool {
-    matches!(request, EditRequest::RenewIds { .. } | EditRequest::SetUpLanes { .. } | EditRequest::AddSnappedEvent { snap: false, .. })
+    matches!(
+        request,
+        EditRequest::RenewIds { .. } | EditRequest::SetUpLanes { .. } | EditRequest::MarkKinds { .. } | EditRequest::AddSnappedEvent { snap: false, .. }
+    )
+}
+
+/// What `MarkKinds` comes to: each track of the group marked with the kind
+/// its name gives ([`crate::kit_kind_of`]), where that changes it.
+#[must_use]
+pub fn kinds_marked(song: &Song, group: &EditGroup) -> Vec<crate::EditingAction> {
+    group
+        .tracks
+        .iter()
+        .filter_map(|t| {
+            let named = song.tracks.get(t.track)?;
+            let is_folder = song.tracks.all().iter().any(|other| other.parent == Some(t.track));
+            let kind = Some(crate::kit_kind_of(&named.name, is_folder));
+            (kind != t.kind).then_some(crate::EditingAction::SetTrackKind {
+                id: group.id,
+                track: t.track,
+                kind,
+            })
+        })
+        .collect()
 }
