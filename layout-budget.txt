@@ -275,7 +275,7 @@
    3 sound-card
    1 sound-space
   13 sound-tags
-   0 streaming-store
+   3 streaming-store
    0 stretch-dsp
    7 strip-art
    0 studio
