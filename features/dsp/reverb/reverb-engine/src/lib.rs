@@ -13,9 +13,11 @@
 //! The **profile** picks the chain's algorithm and variant. Switching one
 //! builds a new algorithm, which allocates, so the controller builds the
 //! new chain on its side and hands it over whole; the processor swaps it in
-//! at the next block and sends the old one back to be freed there. Some
-//! algorithms rebuild themselves on a parameter too ([`rebuilds`]): those
-//! changes go the same way.
+//! at the next block and sends the old one back to be freed there. The
+//! convolution's size and decay go the same way ([`rebuilds`]); every
+//! other parameter is written into the chain on the audio thread and
+//! changes it in place: a hall's or room's size, a Reflections setting
+//! included, within buffers the chain made for the largest.
 //!
 //! There's no tempo on a block yet, so a synced pre-delay or decay plays
 //! its free time.
@@ -213,36 +215,22 @@ pub fn chain(values: &Values, rate: SampleRate, max_frames: u32) -> ReverbChain 
 }
 
 /// Whether going from `before` to `after` needs a new chain, built on the
-/// control side: another profile, or a change the algorithm makes by
-/// rebuilding its delay network (which allocates). Measured: `size` on the
-/// hall, room and random engines (`rebuild_fdns`), `decay` and `size` on
-/// the convolution, anything on Reflections. Each restarts the tail, as the
-/// algorithm's own rebuild does; `tests/play.rs` holds that nothing else
-/// allocates on the audio thread.
+/// control side: another profile (another algorithm), or the
+/// convolution's size or decay. reverb-dsp makes that one in place too,
+/// allocation-free, but it synthesizes and transforms the IR again (up to
+/// 5.2 s, four of them): 4 to 15 ms in a release build, longer than a
+/// block, and again at each step of the decay's ramp. So the controller
+/// does that work, and the tail starts again with the new chain.
+///
+/// Every other change is made in place on the audio thread, the tail
+/// ringing on through it (a size re-spaces the delay network's lines;
+/// Reflections lays its taps out again); `tests/play.rs` holds that none
+/// allocates there.
 #[must_use]
 pub fn rebuilds(before: &Values, after: &Values) -> bool {
-    use reverb::AlgorithmType as A;
     let profile = after.profile();
-    if profile != before.profile() {
-        return true;
-    }
     let changed = |at: usize| before.0[at] != after.0[at];
-    match profile.algorithm {
-        A::Reflections => before != after,
-        A::Convolution => changed(SIZE) || changed(DECAY),
-        A::Hall | A::Room | A::Random => changed(SIZE),
-        A::Plate
-        | A::Spring
-        | A::Cloud
-        | A::Bloom
-        | A::Shimmer
-        | A::Chorale
-        | A::Magneto
-        | A::NonLinear
-        | A::Swell
-        | A::Velvet
-        | A::FreeVerb => false,
-    }
+    profile != before.profile() || (profile.algorithm == reverb::AlgorithmType::Convolution && (changed(SIZE) || changed(DECAY)))
 }
 
 /// Why a parameter wasn't set.
@@ -398,7 +386,7 @@ impl ReverbController {
     fn apply(&self, values: Values) -> Result<(), ReverbError> {
         let before = self.held.lock().0;
         if values == before {
-            // Nothing moved: nothing to write (on Reflections a write rebuilds).
+            // Nothing moved: nothing to write.
             return Ok(());
         }
         if rebuilds(&before, &values) {
@@ -434,7 +422,7 @@ impl Processor for ReverbProcessor {
         if self.values.updated() || made_with.is_some() {
             let values = *self.values.read();
             // A chain is made with its values: write them in again only if
-            // they've moved since (on Reflections, a write rebuilds).
+            // they've moved since.
             if made_with != Some(values) {
                 sync(&mut self.chain, &values);
             }
