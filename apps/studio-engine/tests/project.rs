@@ -309,9 +309,15 @@ fn rendering_allocates_nothing_while_another_thread_edits() {
 }
 
 /// (d) Every processor is in the graph and metered: a player and a fader
-/// per track, each timed every block, none over budget.
+/// per track, each timed every block, with the latency it declares.
+///
+/// Whether any block was *over budget* is a claim about this machine's
+/// speed, not the engine's behaviour: the rule that counts one (a block's
+/// time against its length at its rate) is tested with given numbers in
+/// `tests/graph/meters.rs`, and "none over budget" is the perf run's
+/// (`tests/perf.rs`, release profile, PERF.md), never `cargo test`'s.
 #[test]
-fn every_processor_shows_in_the_meters_and_none_is_over_budget() {
+fn every_processor_shows_in_the_meters_timed_every_block_with_its_latency() {
     let fixture = Fixture::new("meters");
     let engine = playing(&fixture);
     render(&engine, 48_000);
@@ -340,7 +346,7 @@ fn every_processor_shows_in_the_meters_and_none_is_over_budget() {
             "{} timed every block of a second (187.5 blocks of 256)",
             meter.name
         );
-        assert_eq!(meter.stats.over_budget, 0, "{} over budget", meter.name);
+        assert_eq!(meter.latency_frames, 0, "{} declares no latency", meter.name);
     }
 }
 

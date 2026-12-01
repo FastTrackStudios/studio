@@ -173,7 +173,8 @@ fn it_plays_seeks_and_renders_a_click_on_the_beat_and_meters_every_processor() {
             "{} counted every block: {meter}",
             names[0]
         );
-        assert_eq!(meter["stats"]["over_budget"], 0, "nothing over budget: {meter}");
+        // Whether a block was over budget is the machine's speed, not the
+        // engine's: the perf run's (studio-engine tests/perf.rs, PERF.md).
     }
 }
 

@@ -351,3 +351,32 @@ values: 865 µs a frame for 69 fixtures, against 433 µs for 128 pars of
 plain values. A four-minute song at Norco cooks in about 8 s, so an edit
 reaches the lights seconds later for a whole song; cooking only around the
 playhead (or in the background, nearest first) is the next thing to do.
+
+## "No block over budget" moves to the perf run (2026-12-02, rw/full-pass)
+
+`cargo test` no longer asserts real timings (`project.rs`'s meter test,
+the engine CLI's and the app's): a debug build on a busy machine made them
+noise, and the rule that counts a block over (its time against its length
+at its rate) is tested with given numbers in
+`apps/studio-engine/tests/graph/meters.rs`. The claim itself is this run's,
+with its bound: **in the release profile, rendering offline, no
+processor's block takes longer than the block lasts** (the wake-up
+lateness meter aside: offline, nothing wakes).
+
+Measured on thebattleship (Ryzen 9 9950X3D, 32 threads), at `586e44895`
+plus this branch, **with the machine busy**: load average 51 to 61 from
+other builds the whole time.
+
+| Run | Rendered 180 s in | Graph: peak block load, longest block | Blocks over | Result |
+|---|---|---|---|---|
+| 1 | 3.3 s with the build | 79% (one track's audio items, 4.2 ms) | 0 | pass |
+| 2 | 2.07 s, 87x real time | 216%, 11.5 ms | 1 (graph) | fail |
+| 3 | 2.01 s, 89x | 473%, 25.2 ms | 4 (graph) | fail |
+| 4 | 1.78 s, 101x | 98%, 5.2 ms | 0 | pass |
+
+Command: `cargo test --release -p studio-engine --test perf -- --ignored --nocapture`.
+
+So at load 50+ on 32 threads the bound fails about half the time, by the
+whole graph block (the thread descheduled), never by one processor's own
+work (mean 2.9 to 3.2 µs a block for a track's audio items, 0.1 µs for a
+fader). It's a claim for an idle machine: run it on one, and add the row.
