@@ -76,7 +76,12 @@ pub fn engrave(text: &str, revision: u64) -> Result<Engraved, String> {
     let mut pages = Vec::new();
     let mut top = 0.0;
     for page in &layout.pages {
-        let svg = SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height)).serialize(&layout.scene);
+        // Music glyphs as outlines: the window has no music fonts.
+        let fonts = ChartFontBundle::shared()?;
+        let svg = SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height))
+            .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
+            .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic))
+            .serialize(&layout.scene);
         let (width, height) = (page.width * SCALE, page.height * SCALE);
         pages.push(Page { top, width, height, svg: sized(&svg, width, height) });
         top += height + PAGE_GAP;

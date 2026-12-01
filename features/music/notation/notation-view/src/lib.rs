@@ -56,6 +56,10 @@ pub fn EngravedPage(
     /// A count of the chart's changes: the geometry's revision.
     #[props(default)]
     revision: u64,
+    /// Told the source line (from 1) of what a press landed on, when it
+    /// has one: the text mode puts its caret there.
+    #[props(default)]
+    on_line: Option<EventHandler<u32>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let mut editing = use_signal(Editing::default);
@@ -138,6 +142,10 @@ pub fn EngravedPage(
                                     let next = gesture::press(&geometry, &editing.peek(), &[id.as_str()], held);
                                     refused.set(None);
                                     editing.set(next);
+                                    let line = geometry.get(&id).map_or(0.0, |anchor| anchor.num("line"));
+                                    if let Some(on_line) = on_line.filter(|_| line > 0.0) {
+                                        on_line.call(line as u32);
+                                    }
                                 }
                             },
                         }
