@@ -1968,7 +1968,10 @@ impl Engine {
                         Some(recorder::Armed {
                             track,
                             name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
-                            input: strip.input?,
+                            // An armed track with no input chosen records the
+                            // sound card's first input (REAPER's default for a
+                            // new track): arming is enough to record.
+                            input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
                         })
                     })
                     .collect();
