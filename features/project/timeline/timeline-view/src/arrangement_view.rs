@@ -1367,6 +1367,17 @@ pub fn ArrangementView(
             Some((at, lane))
         })
     };
+    // Where a window point is in the lanes' own coordinates (the geometry's),
+    // or none over the track panel or the ruler.
+    let lanes_at = {
+        let (origin, scrolled) = (origin.clone(), scrolled.clone());
+        std::rc::Rc::new(move |client_x: f64, client_y: f64| {
+            let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            let x = client_x - left + across - f64::from(row_w);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+            (x >= 0.0 && y >= 0.0).then_some(::tool::Point { x, y })
+        })
+    };
     // The track whose row is at a window height (the track panel's rows and
     // the lanes share their heights), for a track let go over another.
     let track_at_y = {
@@ -1379,15 +1390,10 @@ pub fn ArrangementView(
     };
     let project_for_reorder = project.clone();
     let locate_for_drop = locate.clone();
-    // What a press took hold of, until it's let go: a plain cell, so a
-    // drag re-renders nothing until the edit it ends in.
-    let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
     // A drag just ended in an edit: the click the window sends after it is not a click.
     let just_dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     // Where a press on the ruler began (pixels into it), until it's let go.
     let ruler_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<f32>)));
-    // What a drag does, by where it starts and the keys held: data (the owner's defaults).
-    let bindings = std::rc::Rc::new(timeline_view_model::bindings::Bindings::default());
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
     let (scroll_px, scroll_top) = (view.scroll * view.zoom, view.top);
     let (following, following_scroll) = (surface.clone(), scrolled.clone());
@@ -1423,9 +1429,10 @@ pub fn ArrangementView(
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
         .max(h - RULER_H - band_count * MARKER_BAND_H);
-    // The geometry, published when someone reads it and only when it changed.
+    // The geometry: what the tools read (the host's), and what's published
+    // to whoever listens, only when it changed.
     let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
-    if let Some(handler) = on_geometry {
+    {
         let colours: Vec<(track::TrackId, Option<u32>)> = tracks
             .iter()
             .filter_map(|strip| match strip.id {
@@ -1433,10 +1440,12 @@ pub fn ArrangementView(
                 mixer::StripId::Master(_) => None,
             })
             .collect();
+        let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>)> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
         let laid = crate::geometry::Laid {
             rows: &pointer_rows,
             colours: &colours,
             items: &item_list,
+            take_lanes: &take_lanes,
             pixels_per_second,
             size: (content_w, content_h),
             visible: ((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h),
@@ -1448,9 +1457,31 @@ pub fn ArrangementView(
         if !same {
             let now = std::sync::Arc::new(now);
             *published.borrow_mut() = Some(now.clone());
-            handler.call(now);
+            if let Some(handler) = on_geometry {
+                handler.call(now);
+            }
         }
     }
+    // The tools (#1138): the scene they read, kept up to date, and the host
+    // that hands them the lanes' presses.
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
+    {
+        let mut held = scene.borrow_mut();
+        held.project = project.clone();
+        held.timeline = timeline.clone();
+        held.pixels_per_second = f64::from(pixels_per_second);
+    }
+    let tools = use_hook({
+        let scene = scene.clone();
+        move || {
+            let bindings = timeline_view_model::bindings::Bindings::default();
+            scene.borrow_mut().bindings = bindings.clone();
+            tool_host::Shared::new(tool_host::host::Host::new(
+                vec![Box::new(timeline_view_model::tools::Drag::new(scene.clone()))],
+                timeline_view_model::tools::profile(&bindings),
+            ))
+        }
+    });
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
     // The pack's pictures of what spans the view: the tool bar, the
@@ -1779,36 +1810,39 @@ pub fn ArrangementView(
                     // A press takes hold of an item's body or edge, a lane
                     // to swipe, or empty space to select time; letting go
                     // is the one edit that gesture asks for.
+                    // A press, a move and a release in the lanes go to the
+                    // tool host (#1138), in the lanes' own coordinates: the
+                    // tool the profile picks does the gesture's maths.
                     onmousedown: {
-                        let (locate, grabbed, project, timeline, bindings) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), bindings.clone());
+                        let (lanes_at, tools, published) = (lanes_at.clone(), tools.clone(), published.clone());
                         move |evt: MouseEvent| {
-                            let held = held_of(&evt);
                             let at = evt.client_coordinates();
-                            grabbed.set(locate(at.x, at.y).and_then(|(at, lane)| {
-                                timeline_view_model::drag::press(&project, &timeline, at, lane, f64::from(pixels_per_second), held, &bindings)
-                            }));
+                            let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
+                            tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: 0 });
                         }
                     },
                     onmouseup: {
-                        let (locate, grabbed, project, timeline, just_dragged) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), just_dragged.clone());
-                        let bindings = bindings.clone();
+                        let (lanes_at, tools, published, scene, just_dragged) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), just_dragged.clone());
                         move |evt: MouseEvent| {
-                            let Some(grab) = grabbed.take() else { return };
+                            let Some(geometry) = published.borrow().clone() else { return };
+                            let holding = scene.borrow().holding;
+                            let at = evt.client_coordinates();
+                            // Let go outside the lanes: the gesture is dropped.
+                            let raw = match lanes_at(at.x, at.y) {
+                                Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
+                                None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
+                            };
+                            let effects = tools.0.borrow_mut().input(&geometry, &raw);
                             // Let go: nothing in the middle any more.
                             if mine.peek().is_some() {
                                 mine.set(None);
                             }
-                            if let Some(handler) = on_gesture {
-                                handler.call((timeline_view_model::drag::tool_of(&grab), None));
+                            if let (Some(handler), Some(tool)) = (on_gesture, holding) {
+                                handler.call((tool, None));
                             }
-                            let held = held_of(&evt);
-                            let at = evt.client_coordinates();
-                            if let Some((at, _)) = locate(at.x, at.y) {
-                                let edits = timeline_view_model::drag::release(&project, &timeline, grab, at, held, &bindings);
-                                just_dragged.set(!edits.is_empty());
-                                for edit in edits {
-                                    run(Some(edit));
-                                }
+                            just_dragged.set(!effects.commit.is_empty());
+                            for edit in effects.commit {
+                                run(Some(edit));
                             }
                         }
                     },
@@ -1816,7 +1850,7 @@ pub fn ArrangementView(
                     // coordinates, less where this surface is, plus its scroll.
                     onmousemove: {
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
-                        let (locate, grabbed, project, timeline, bindings, told) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), bindings.clone(), told.clone());
+                        let (lanes_at, tools, published, scene, told) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), told.clone());
                         move |evt: MouseEvent| {
                             if let Some(handler) = on_pointer {
                                 let at = evt.client_coordinates();
@@ -1825,20 +1859,22 @@ pub fn ArrangementView(
                                 let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
                                 handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
                             }
-                            // The tool a press here would take up, and what a
-                            // held press would do if let go now: presence,
+                            let Some(geometry) = published.borrow().clone() else { return };
+                            let client = evt.client_coordinates();
+                            let at = lanes_at(client.x, client.y);
+                            if let Some(at) = at {
+                                tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
+                            }
+                            // The tool held (or a press here would take up), and
+                            // what the gesture would do if let go now: presence,
                             // drawn here and sent to the others.
-                            let held = held_of(&evt);
-                            let at = evt.client_coordinates();
-                            let (tool, going) = match (grabbed.get(), locate(at.x, at.y)) {
-                                (Some(grab), Some((at, _))) => (timeline_view_model::drag::tool_of(&grab), timeline_view_model::drag::progress(&project, grab, at, held, &bindings)),
-                                (Some(grab), None) => (timeline_view_model::drag::tool_of(&grab), mine.peek().clone()),
-                                (None, Some((at, lane))) => (
-                                    timeline_view_model::drag::press(&project, &timeline, at, lane, f64::from(pixels_per_second), held, &bindings)
-                                        .map_or(timeline::Tool::Pointer, |grab| timeline_view_model::drag::tool_of(&grab)),
-                                    None,
-                                ),
-                                (None, None) => (timeline::Tool::Pointer, None),
+                            let (tool, going) = {
+                                let scene = scene.borrow();
+                                match (scene.holding, at) {
+                                    (Some(tool), _) => (tool, scene.gesture.clone()),
+                                    (None, Some(at)) => (timeline_view_model::tools::tool_of(&scene, &geometry, at, tool_held_of(&evt)), None),
+                                    (None, None) => (timeline::Tool::Pointer, None),
+                                }
                             };
                             let changed = *mine.peek() != going;
                             if changed {
@@ -2316,6 +2352,12 @@ pub struct EnvelopePress {
     pub draw: bool,
     pub client: (f64, f64),
     pub height: f64,
+}
+
+/// The modifier keys an event was sent with, as a tool reads them.
+fn tool_held_of(evt: &MouseEvent) -> ::tool::Held {
+    let held = evt.modifiers();
+    ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() }
 }
 
 /// The modifier keys an event was sent with, as the bindings read them:

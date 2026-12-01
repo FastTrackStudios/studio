@@ -87,6 +87,15 @@ impl<A> Host<A> {
             .map(|(_, n, name)| (n, name))
     }
 
+    /// The tool a press at `at` with `held` would take up, by id: its own
+    /// mark's tool, else the profile's pick (what the pointer shows, and
+    /// what the others see it holding).
+    #[must_use]
+    pub fn tool_at(&self, geometry: &Geometry, at: Point, held: Held) -> Option<&str> {
+        let n = self.active.or_else(|| self.mark_at(geometry, at).map(|(n, _)| n)).or_else(|| self.picked(geometry, at, held))?;
+        Some(self.tools[n].id())
+    }
+
     fn picked(&self, geometry: &Geometry, at: Point, held: Held) -> Option<usize> {
         let id = self.profile.pick(geometry, at, held)?;
         self.tools.iter().position(|tool| tool.id() == id)

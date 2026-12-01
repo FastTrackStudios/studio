@@ -23,6 +23,9 @@ pub(crate) struct Laid<'a> {
     /// Each track's id and colour (its items' colour when they have none).
     pub colours: &'a [(TrackId, Option<u32>)],
     pub items: &'a [ItemRow],
+    /// Each track whose take lanes show, and its lanes top first (they
+    /// share its row's height equally).
+    pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>)],
     pub pixels_per_second: f32,
     /// The content's size, and what's on screen of it.
     pub size: (f32, f32),
@@ -41,6 +44,19 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     for (track, top, height) in laid.rows {
         if let Some(track) = track {
             anchors.push(Anchor::new(format!("lane:{}", track.0), "lane", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height))).with("track", Value::Num(track.0 as f64)));
+        }
+    }
+    // Take lanes, each a share of its track's row.
+    for (track, lanes) in laid.take_lanes {
+        if let Some((top, height)) = row(*track) {
+            let each = height / lanes.len().max(1) as f64;
+            for (n, lane) in lanes.iter().enumerate() {
+                anchors.push(
+                    Anchor::new(format!("take:{}:{}", track.0, lane.0), "take-lane", rect(0.0, top + each * n as f64, f64::from(laid.size.0), each))
+                        .inside(format!("lane:{}", track.0))
+                        .with("lane", Value::Num(lane.0 as f64)),
+                );
+            }
         }
     }
     for item in laid.items {
