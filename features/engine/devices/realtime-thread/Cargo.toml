@@ -1,0 +1,15 @@
+[package]
+name = "realtime-thread"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A thread made real-time for audio: the device's audio workgroup or time-constraint policy on macOS, SCHED_FIFO or SCHED_RR on Linux, and what it was given when refused"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The platform calls: thread_policy_set and the mach timebase (macOS),
+# sched_setscheduler (Linux).
+libc.workspace = true

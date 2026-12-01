@@ -2,6 +2,7 @@
 //! course, the place, the aim, the chunk size and the player), ported.
 
 use super::*;
+use std::sync::atomic::AtomicU64;
 
 architect::rt::count_allocations!();
 
@@ -113,7 +114,7 @@ fn player(fade_len: usize) -> (Player, Rings, Arc<Control>, Arc<Counters>) {
 /// A chunk of the live set 5, every sample `value`.
 fn chunk(generation: u64, edition: u64, first: u64, frames: usize, value: f32) -> Box<Chunk> {
     let mut feed = Feed::default();
-    feed.reset(frames, 5);
+    feed.reset(frames, 5, 0);
     feed.master.fill(value);
     Box::new(Chunk {
         generation,
@@ -260,4 +261,120 @@ fn a_block_allocates_nothing() {
             p.window((b * 128) as f64, 128);
         }
     });
+}
+
+/// With lanes and meters too, the player's blocks allocate nothing once its
+/// window has room for them: a lane met for the first time, faded from one
+/// edition to the next, and padded.
+#[test]
+fn a_block_with_lanes_allocates_nothing() {
+    let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
+    let (mut p, mut rings) = Player::sized(control.clone(), counters, 128, 4, 4, 4);
+    p.restart(0.0, 128, 0);
+    let g = p.generation();
+    let with_lanes = |edition, first, frames: usize, value: f32| {
+        let mut c = chunk(g, edition, first, frames, value);
+        c.feed.reset(frames, 5, 4);
+        c.feed.master.fill(value);
+        c.feed.give_lane(2, &vec![value; frames * 2], false);
+        c.feed.give_lane(3, &vec![value; frames * 2], true);
+        c.feed.meter(1, &vec![value; frames * 2]);
+        c
+    };
+    let _ = rings.filled.push(with_lanes(0, 0, 1024, 1.0));
+    control.cut(1, 512);
+    let _ = rings.filled.push(with_lanes(1, 512, 256, 3.0));
+    architect::rt::assert_no_alloc(|| {
+        for b in 0..8 {
+            p.window((b * 128) as f64, 128);
+        }
+    });
+    assert_eq!(p.heard().lane(2, false).map(<[f32]>::len), Some(256), "the bus lane, the block long");
+}
+
+/// The tracks ahead, made up: every sample its timeline position plus an
+/// offset an edit moves (the offset is its print).
+struct Ramp(Arc<AtomicU64>);
+
+impl Ahead for Ramp {
+    fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
+        let offset = self.0.load(Ordering::Relaxed) as f32;
+        feed.reset(frames, 1, 0);
+        for (k, frame) in feed.master.chunks_exact_mut(2).enumerate() {
+            frame.fill(at as f32 + k as f32 + offset);
+        }
+    }
+    fn print(&mut self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+    fn wrap(&self) -> Option<Wrap> {
+        None
+    }
+}
+
+/// Until `ready` (bounded: an answer, not a sleep).
+fn wait_until(mut ready: impl FnMut() -> bool) {
+    let began = std::time::Instant::now();
+    while !ready() {
+        assert!(began.elapsed() < std::time::Duration::from_secs(10), "the render ahead never caught up");
+        std::thread::yield_now();
+    }
+}
+
+/// A player and a render ahead of `Ramp`, its first block played.
+fn played_ahead(offset: &Arc<AtomicU64>) -> (Player, AheadThread, Arc<Counters>) {
+    let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
+    let (mut p, rings) = Player::new(control.clone(), counters.clone(), 128, 16);
+    let thread = AheadThread::start(Box::new(Ramp(offset.clone())), rings, control, counters.clone(), Prefs::at(48_000), 48_000, Box::new(|| {}));
+    assert_eq!(p.window(0.0, 128), Heard::Took(None), "a run's first block: nothing yet");
+    (p, thread, counters)
+}
+
+/// On its own thread the render ahead keeps ahead of the playhead, and
+/// every block hears exactly the frames for where it is: no gap, one run.
+#[test]
+fn the_thread_renders_ahead_and_every_block_hears_its_own_frames() {
+    let offset = Arc::new(AtomicU64::new(0));
+    let (mut p, _thread, counters) = played_ahead(&offset);
+    for b in 1..200usize {
+        wait_until(|| p.ready(128));
+        assert_eq!(p.window((b * 128) as f64, 128), Heard::Took(Some(1)));
+        let left: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
+        assert!(left.iter().enumerate().all(|(k, s)| *s == (b * 128 + k) as f32), "block {b}: {:?}", &left[..4]);
+    }
+    assert_eq!((count(&counters.underruns), count(&counters.restarts)), (0, 1));
+    assert!(count(&counters.frames) >= 200 * 128 - 128, "rendered ahead");
+}
+
+/// An edit to the tracks ahead is heard a guard past the playhead: a new
+/// edition from its cut, faded in; never a gap; counted as a rewind.
+#[test]
+fn an_edit_ahead_is_heard_from_its_cut_without_a_gap() {
+    let offset = Arc::new(AtomicU64::new(0));
+    let (mut p, _thread, counters) = played_ahead(&offset);
+    let mut heard = Vec::new();
+    for b in 1..400usize {
+        if b == 100 {
+            // Once the render ahead is well ahead; and, as an engine that
+            // plays as fast as it can edits between blocks, played on once
+            // the render ahead has taken the edit (a new edition, from its
+            // cut).
+            wait_until(|| count(&counters.fill_frames) > 4_000);
+            offset.store(1_000, Ordering::Relaxed);
+            wait_until(|| count(&counters.rewinds) == 1);
+        }
+        wait_until(|| p.ready(128));
+        p.window((b * 128) as f64, 128);
+        heard.extend(p.heard().master.iter().step_by(2).enumerate().map(|(k, s)| s - (b * 128 + k) as f32));
+    }
+    assert!(heard.iter().all(|d| (0.0..=1_000.0).contains(d)), "only the song, old or new: no gap");
+    let first_new = heard.iter().position(|d| *d == 1_000.0).expect("the edit is heard");
+    assert!(heard[first_new..].iter().all(|d| *d == 1_000.0), "and from then on");
+    // The edit at heard frame 99 × 128: the new edition from a block and
+    // the guard past it (3 ms), faded in over 16 frames.
+    let edit = 99 * 128;
+    let (guard, fade) = (Prefs::at(48_000).guard, 16);
+    assert!(first_new > edit && first_new <= edit + 128 + guard + fade + 1, "heard a guard past the edit ({} frames)", first_new - edit);
+    assert_eq!(count(&counters.rewinds), 1);
+    assert_eq!((count(&counters.underruns), count(&counters.stale_frames)), (0, 0), "waited for, never stale");
 }

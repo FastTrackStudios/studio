@@ -30,8 +30,8 @@
 //!   track's depth is `graph_engine::depths_of`'s rule (the graph's nodes
 //!   are run side by side on it), and the cells' promise is tested in
 //!   graph-engine (`tests/workers.rs`).
-//! - **The feed** belongs to rendering ahead: its plan and player are
-//!   `render-ahead-player`; its lanes, meters and the split are not built.
+//! - **The feed and the live set** are `render-ahead-player`'s (`Feed`,
+//!   `live_set`, `Side`), old `part.rs` ported whole.
 
 use std::collections::BTreeSet;
 
@@ -214,56 +214,112 @@ fn a_muted_send_is_not_a_route() {
 }
 
 // ── part.rs: the render-ahead feed ──────────────────────────────────────
+//
+// On `render_ahead_player::Feed` (old `part.rs`' `Feed`, ported whole: the
+// master, each live track's bus and sidechain lane, peaks by the grain).
+
+/// A feed of `frames` frames, its master `master`, and a bus of track
+/// `bus.0` at `bus.1`; of live set 7, three tracks.
+fn feed(frames: usize, master: f32, bus: Option<(usize, f32)>) -> render_ahead_player::Feed {
+    let mut f = render_ahead_player::Feed::default();
+    f.reset(frames, 7, 3);
+    f.master.fill(master);
+    if let Some((track, value)) = bus {
+        f.give_lane(track, &vec![value; frames * 2], false);
+    }
+    f
+}
 
 /// Old `a_fade_is_linear_between_the_two`: a feed of 4 frames, its master
 /// 3.0, faded in over an old one (master 1.0, a bus of track 2 at 4.0) by
-/// `k / 4`: all old at the start ([1.0, 1.0]), half each at the middle
-/// (frame 2: [2.0, 2.0]); the bus only the old one had fades out against
-/// silence (frame 2: 2.0).
+/// `k / 4`: all old at the start, half each at the middle; the bus only the
+/// old one had fades out against silence.
 #[test]
-#[ignore = "not built: a feed's lanes (render-ahead-player's Feed carries the master only, and fades it: its tests; the per-track lanes into the live part come with the engine's split)"]
 fn a_fade_is_linear_between_the_two() {
-    unimplemented!("a feed faded in over another, linearly, a lane only the old one has faded against silence");
+    let old = feed(4, 1.0, Some((2, 4.0)));
+    let mut new = feed(4, 3.0, None);
+    new.fade_from(0, &old, 0, 4, |k| k as f32 / 4.0);
+    assert_eq!(new.master[..2], [1.0, 1.0], "all old at the start");
+    assert_eq!(new.master[4..6], [2.0, 2.0], "half each at the middle");
+    assert_eq!(new.buses.len(), 1);
+    assert_eq!(new.buses[0].samples[4], 2.0, "half the old bus");
 }
 
 /// Old `a_window_across_two_feeds_is_both_in_order`: a live block of 3
 /// frames taking frame 3 of one 4-frame feed (master 1.0) and frames 0 and
-/// 1 of the next (master 2.0, a bus of track 2 at 5.0): master [1, 1, 2, 2,
-/// 2, 2], the bus [0, 0, 5, 5, 5, 5].
+/// 1 of the next (master 2.0, a bus of track 2 at 5.0).
 #[test]
-#[ignore = "not built: a feed's lanes (render-ahead-player's window spans chunks on the master: its tests; the per-track lanes come with the engine's split)"]
 fn a_window_across_two_feeds_is_both_in_order() {
-    unimplemented!(
-        "a live block's window across two feeds: the end of one, the start of the next; a bus only the second has silent before it"
-    );
+    let (a, b) = (feed(4, 1.0, None), feed(4, 2.0, Some((2, 5.0))));
+    let mut w = render_ahead_player::Feed::default();
+    w.reset(0, 7, 3);
+    w.append(&a, 3, 1);
+    w.append(&b, 0, 2);
+    assert_eq!(w.frames(), 3);
+    assert_eq!(w.master, vec![1.0, 1.0, 2.0, 2.0, 2.0, 2.0]);
+    assert_eq!(w.buses.len(), 1);
+    assert_eq!(w.buses[0].samples, vec![0.0, 0.0, 5.0, 5.0, 5.0, 5.0]);
 }
 
 /// Old `a_window_meters_its_own_frames`: a 512-frame feed whose track 1
-/// peaks 0.9 at frame 450 (0.1 elsewhere): a window of its frames 0 to 128
-/// meters (0.1, 0.1), track 0 unmetered; a window of frames 384 to 512
-/// meters (0.9, 0.1).
+/// peaks 0.9 at frame 450 (0.1 elsewhere): a window of frames 0 to 128
+/// meters (0.1, 0.1), track 0 unmetered; frames 384 to 512, (0.9, 0.1).
 #[test]
-#[ignore = "not built: meter peaks kept by the frame in a feed rendered ahead (comes with the engine's split)"]
 fn a_window_meters_its_own_frames() {
-    unimplemented!("a window of a feed meters its own frames, not the whole chunk's");
+    let mut chunk = render_ahead_player::Feed::default();
+    chunk.reset(512, 7, 2);
+    let mut post = vec![0.1; 512 * 2];
+    post[450 * 2] = 0.9;
+    chunk.meter(1, &post);
+    assert_eq!(chunk.peaks[1], Some((0.9, 0.1)), "the chunk's own peak");
+    let mut w = render_ahead_player::Feed::default();
+    w.reset(0, 7, 2);
+    w.append(&chunk, 0, 128);
+    assert_eq!(w.peaks[1], Some((0.1, 0.1)), "not yet");
+    assert_eq!(w.peaks[0], None, "not metered");
+    w.clear_window();
+    w.append(&chunk, 384, 128);
+    assert_eq!(w.peaks[1], Some((0.9, 0.1)), "as its frames play");
 }
 
-/// Old `silence_pads_every_lane`: a 1-frame feed (master 1.0, a bus at 3.0)
-/// with 2 frames of silence after it: master [1, 1, 0, 0, 0, 0], the bus 6
-/// samples long.
+/// Old `silence_pads_every_lane`: a 1-frame feed (master 1.0, a bus at
+/// 3.0) with 2 frames of silence after it.
 #[test]
-#[ignore = "not built: a feed's lanes (render-ahead-player pads the master with silence where nothing was ready; the lanes come with the engine's split)"]
 fn silence_pads_every_lane() {
-    unimplemented!("silence appended to a feed pads its master and every lane");
+    let mut w = feed(1, 1.0, Some((0, 3.0)));
+    w.append_silence(2);
+    assert_eq!(w.master, vec![1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(w.buses[0].samples.len(), 6);
 }
 
 /// Old `a_part_covers_its_side_of_the_live_set`: with track 0 live and
 /// track 1 not, a whole render runs both, an ahead part only track 1, a
-/// live part only track 0.
+/// live part only track 0. (And the live set itself, old `live_set`: a
+/// live track's folder and what it sends to are live; over the live-bus
+/// shape, Kick live makes its folder, the drum bus and BUSES live.)
 #[test]
-#[ignore = "not built: the engine's split into a part rendered ahead and a live part (render-ahead-player plans and plays chunks; nothing splits the graph)"]
 fn a_part_covers_its_side_of_the_live_set() {
-    unimplemented!("which tracks the whole, ahead and live parts each run");
+    use render_ahead_player::Side;
+    let live = [true, false];
+    assert!(Side::Whole.covers(&live, 0) && Side::Whole.covers(&live, 1));
+    assert!(!Side::Ahead.covers(&live, 0) && Side::Ahead.covers(&live, 1));
+    assert!(Side::Live.covers(&live, 0) && !Side::Live.covers(&live, 1));
+
+    let (parents, sends) = live_bus();
+    let routed: Vec<render_ahead_player::Routed> = parents
+        .iter()
+        .zip(&sends)
+        .enumerate()
+        .map(|(place, (parent, sends))| render_ahead_player::Routed {
+            parent: *parent,
+            parent_send: true,
+            sends: sends.clone(),
+            plays_live: place == 1,
+        })
+        .collect();
+    let set = render_ahead_player::live_set(&routed);
+    let live: Vec<usize> = (0..set.len()).filter(|t| set[*t]).collect();
+    assert_eq!(live, vec![0, 1, 5, 7], "Kick, its folder, the drum bus, BUSES");
 }
 
 // ── snapshot.rs ─────────────────────────────────────────────────────────

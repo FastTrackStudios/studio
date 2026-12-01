@@ -143,6 +143,11 @@ fn kit_song(name: &str, kits: usize, stages: usize, seconds: f64, block: u32) ->
 
 /// [`kit_song`], the graph on `workers` threads beside the real-time one.
 fn kit_song_on(name: &str, kits: usize, stages: usize, seconds: f64, block: u32, workers: Option<usize>) -> (Song, Arc<InProcess>) {
+    kit_song_with(name, kits, stages, seconds, block, workers, false)
+}
+
+/// [`kit_song_on`], the workers made real-time for the block if `realtime`.
+fn kit_song_with(name: &str, kits: usize, stages: usize, seconds: f64, block: u32, workers: Option<usize>, realtime: bool) -> (Song, Arc<InProcess>) {
     let mut plugs = vec![
         work(stages, 0),
         work(stages, 64),
@@ -152,7 +157,17 @@ fn kit_song_on(name: &str, kits: usize, stages: usize, seconds: f64, block: u32,
     ];
     plugs.dedup_by(|a, b| a.id == b.id);
     let host = InProcess::new(plugs);
-    let song = Song::on_workers(&format!("parallel-{name}"), block, Some(&host), workers);
+    let song = Song::configured(
+        &format!("parallel-{name}"),
+        Some(&host),
+        studio_engine::Config {
+            output: studio_engine::Output::Offline,
+            block_frames: block,
+            workers,
+            realtime_workers: Some(realtime),
+            ..studio_engine::Config::default()
+        },
+    );
     let mut next = 0;
     let mut add = |name: String, parent: Option<u64>| {
         next += 1;
@@ -301,7 +316,9 @@ fn the_scheduler_renders_what_the_topo_loop_rendered() {
 /// The render's speed against real time on each worker count of
 /// `BENCH_THREADS` (workers beside the real-time thread: `0,1,3,7` is 1,
 /// 2, 4 and 8 threads), each a fresh song, and its print (the same for
-/// every count).
+/// every count). The workers real-time for the block as a live engine's
+/// are (`BENCH_REALTIME=0`: not), with what they were given and the blocks
+/// the real-time thread waited for them.
 #[test]
 #[ignore = "a measurement: run by hand"]
 fn render_scheduler_bench() {
@@ -315,13 +332,21 @@ fn render_scheduler_bench() {
         .unwrap_or_else(|| vec![0]);
     let mut report = format!("{kits} kits, {stages} stages a leaf effect, {seconds}s in {blocks} blocks of 1024\n");
     for t in threads {
-        let (song, _) = kit_song_on(&format!("bench-{t}"), kits, stages, seconds, 1_024, Some(t));
+        let realtime = std::env::var("BENCH_REALTIME").map_or(true, |v| v != "0");
+        let (song, _) = kit_song_with(&format!("bench-{t}"), kits, stages, seconds, 1_024, Some(t), realtime);
+        let _ = song.engine().audio_health();
         let began = std::time::Instant::now();
         let master = render(&song, blocks, 1_024);
         let ms = began.elapsed().as_secs_f64() * 1e3;
+        let health = song.engine().audio_health().unwrap_or_default();
         report.push_str(&format!(
-            "  workers {t}: {ms:>8.0} ms  {:>5.1}x realtime  (print {:x})\n",
+            "  {} threads: {:>6.2} ms a block  {:>5.1}x realtime  waited {} of {blocks} blocks, longest {:.3} ms  [{}]  (print {:x})\n",
+            t + 1,
+            ms / blocks as f64,
             seconds * 1e3 / ms,
+            health.worker_waits,
+            health.worker_wait_max_ms,
+            if t == 0 { "no workers".to_string() } else { health.worker_priority.clone() },
             print(&master)
         ));
     }

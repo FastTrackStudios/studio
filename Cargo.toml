@@ -257,6 +257,7 @@ project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
 project-to-rpp = { path = "features/project/export/project-to-rpp" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
+realtime-thread = { path = "features/engine/devices/realtime-thread" }
 recorder = { path = "features/project/recording/recorder" }
 recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }

@@ -153,6 +153,12 @@ pub struct Config {
     /// `Some(0)` everything on the real-time thread. The sound is the same
     /// either way, bit for bit.
     pub workers: Option<usize>,
+    /// Whether the workers are made real-time for the device's block (the
+    /// device's audio workgroup or time-constraint on macOS, SCHED_FIFO or
+    /// SCHED_RR on Linux): `None` when the output plays as time passes (a
+    /// sound card, the null device), not offline. What they were given is
+    /// in the audio health (`worker_priority`).
+    pub realtime_workers: Option<bool>,
 }
 
 impl Default for Config {
@@ -169,6 +175,7 @@ impl Default for Config {
             dmx: DmxOutput::Off,
             on_audio_thread: None,
             workers: None,
+            realtime_workers: None,
         }
     }
 }
@@ -312,6 +319,8 @@ pub struct Engine {
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
+    /// What the audio callback's thread was given, as the health says it.
+    audio_priority: Arc<Mutex<String>>,
     mix: Arc<Mutex<Mix>>,
     /// Every strip's levels, as readers read them.
     meters: Meters,
@@ -709,7 +718,26 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
     // The device's input for the tracks' input nodes, written before the graph runs.
     let (mut device_input, input) = device_input::device_input(usize::from(config.inputs), config.block_frames as usize);
+    let period = std::time::Duration::from_secs_f64(f64::from(config.block_frames) / f64::from(config.rate.hz().max(1)));
+    // The audio callback's thread: CoreAudio's is real-time already; on
+    // Linux a sound card's (cpal's) isn't, and makes itself so on its first
+    // block (old Studio's `promote_current_thread`).
+    let promotes_itself = cfg!(target_os = "linux") && matches!(config.output, Output::SoundCard);
+    let audio_priority = Arc::new(Mutex::new(String::from(match config.output {
+        Output::SoundCard if promotes_itself => "not yet asked",
+        Output::SoundCard => "the device's",
+        Output::Null => "normal (the null device's clock)",
+        Output::Offline => "offline (no real-time thread)",
+    })));
+    let said = audio_priority.clone();
+    let mut asked = !promotes_itself;
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+        if !asked {
+            // Once, on the first block: the thread's own call.
+            asked = true;
+            let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, period, None);
+            *said.lock().unwrap_or_else(PoisonError::into_inner) = promoted.granted.to_string();
+        }
         tap.push(block.frames, input);
         device_input.write(block.frames, input);
         player.woke_late(late_nanos, block.budget_nanos());
@@ -743,6 +771,18 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
         Device::Null(null) => null.open(device_config, Box::new(callback))?,
+    }
+    // The workers real-time for the device's block, in its workgroup where
+    // it has one; each takes it from its own thread and says what it got.
+    if config.realtime_workers.unwrap_or(matches!(config.output, Output::SoundCard | Output::Null)) {
+        let workgroup = match config.output {
+            Output::SoundCard => realtime_thread::Workgroup::of_default_output().map(Arc::new),
+            Output::Null | Output::Offline => None,
+        };
+        graph.workers().set_priority(Some(graph_engine::WorkerPriority { period, workgroup }));
+        // Each answers from its own thread; the engine starts once they
+        // have, so its first health reading says what they got.
+        graph.workers().settled(std::time::Duration::from_secs(2));
     }
 
     // Playing through a sound card, a long WAV file is read while it plays
@@ -861,6 +901,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         streaming,
         config,
         workers,
+        audio_priority,
         mix,
         meters,
         device: warmed(device),
@@ -2493,13 +2534,36 @@ impl Engine {
         self.media.underruns()
     }
 
+    /// The workers as the health reads them: how many, the priority they
+    /// were given (each the same said once, with how many), the audio
+    /// thread's, and their waits.
+    fn worker_reading(&self) -> engine_readings::Workers {
+        let reading = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.workers().reading();
+        let mut groups: Vec<(String, usize)> = Vec::new();
+        for granted in &reading.granted {
+            let said = granted.as_ref().map_or_else(|| "normal (not asked)".to_string(), ToString::to_string);
+            match groups.iter_mut().find(|(group, _)| *group == said) {
+                Some((_, count)) => *count += 1,
+                None => groups.push((said, 1)),
+            }
+        }
+        engine_readings::Workers {
+            count: u32::try_from(reading.workers).unwrap_or(u32::MAX),
+            priority: groups.iter().map(|(said, count)| format!("{said} ×{count}")).collect::<Vec<_>>().join(", "),
+            audio_priority: self.audio_priority.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            waits: reading.waits,
+            longest_wait_ns: reading.longest_wait_ns,
+        }
+    }
+
     /// How the real-time thread kept up since the last time this was
     /// asked (`read.get_audio_health`); `None` when no block ran since.
     pub fn audio_health(&self) -> Option<performance_meter::AudioHealth> {
         let readings = self.readings();
         let device = self.reading_device();
         let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
-        let (health, next) = counts.1.read(&readings, device);
+        let workers = self.worker_reading();
+        let (health, next) = counts.1.read_with(&readings, device, &workers);
         counts.1 = next;
         health
     }

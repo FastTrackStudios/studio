@@ -52,6 +52,8 @@ impl Processor for Source {
 /// is in it (`entered`), and counts its runs (`runs`).
 struct Filter {
     state: [f32; 2],
+    /// Computed for at least this long a block (busy, not asleep).
+    busy_for: std::time::Duration,
     busy: AtomicBool,
     entered: Arc<AtomicU64>,
     runs: Arc<AtomicU64>,
@@ -70,6 +72,10 @@ impl Processor for Filter {
             self.entered.fetch_add(1, Ordering::Relaxed);
         }
         self.runs.fetch_add(1, Ordering::Relaxed);
+        let began = std::time::Instant::now();
+        while began.elapsed() < self.busy_for {
+            std::hint::spin_loop();
+        }
         if let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) {
             for channel in 0..2 {
                 for k in 0..block.frames as usize {
@@ -87,19 +93,24 @@ struct Song {
     master: NodeId,
     entered: Arc<AtomicU64>,
     runs: Arc<AtomicU64>,
-    // Kept: the graph's control side lives while it plays.
-    _graph: graph_engine::GraphController,
+    graph: graph_engine::GraphController,
 }
 
 /// Sources, each through a filter into one of three buses (filters too),
 /// the buses into the master: four depths, twelve side by side.
 fn song(workers: usize) -> Song {
+    song_busy(workers, std::time::Duration::ZERO)
+}
+
+/// [`song`], every filter computing for `busy_for` a block.
+fn song_busy(workers: usize, busy_for: std::time::Duration) -> Song {
     let (mut graph, player) = graph_with_workers(FORMAT, 64, workers);
     let (entered, runs) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
     let filter = |graph: &mut graph_engine::GraphController| {
         graph
             .add(Filter {
                 state: [0.0; 2],
+                busy_for,
                 busy: AtomicBool::new(false),
                 entered: entered.clone(),
                 runs: runs.clone(),
@@ -123,7 +134,7 @@ fn song(workers: usize) -> Song {
         master,
         entered,
         runs,
-        _graph: graph,
+        graph,
     }
 }
 
@@ -181,4 +192,45 @@ fn the_real_time_thread_allocates_nothing_with_workers() {
             block = block.next();
         }
     });
+}
+
+/// Asked for real-time priority for the device's block, every worker takes
+/// it from its own thread and says what it got: on macOS the
+/// time-constraint policy, always permitted; elsewhere real-time or why not.
+#[test]
+fn every_worker_takes_the_priority_asked_and_says_what_it_got() {
+    let on = song(3);
+    let workers = on.graph.workers();
+    assert_eq!(workers.reading().granted, vec![None; 3], "none asked yet");
+    workers.set_priority(Some(graph_engine::WorkerPriority {
+        period: std::time::Duration::from_micros(2_667),
+        workgroup: None,
+    }));
+    assert!(workers.settled(std::time::Duration::from_secs(5)), "every worker answered");
+    let granted = workers.reading().granted;
+    assert_eq!(granted.len(), 3);
+    for got in granted.into_iter().map(Option::unwrap) {
+        #[cfg(target_os = "macos")]
+        assert_eq!(got, realtime_thread::Granted::TimeConstraint);
+        #[cfg(not(target_os = "macos"))]
+        assert!(got.is_realtime() || matches!(&got, realtime_thread::Granted::Normal(why) if !why.is_empty()), "{got}");
+    }
+}
+
+/// The blocks in which the real-time thread waited for a worker are
+/// counted, with the longest wait, which starts again at each reading; with
+/// no workers it never waits.
+#[test]
+fn the_real_time_thread_s_waits_on_workers_are_counted() {
+    let busy = std::time::Duration::from_micros(20);
+    let mut alone = song_busy(0, busy);
+    render(&mut alone, 50);
+    assert_eq!(alone.graph.workers().reading(), graph_engine::WorkerReading::default());
+    let mut on = song_busy(3, busy);
+    render(&mut on, 50);
+    let first = on.graph.workers().reading();
+    assert!(first.waits > 0 && first.waits <= 50, "{first:?}");
+    assert!(first.longest_wait_ns > 0, "{first:?}");
+    let again = on.graph.workers().reading();
+    assert_eq!((again.waits, again.longest_wait_ns), (first.waits, 0), "the longest starts again");
 }

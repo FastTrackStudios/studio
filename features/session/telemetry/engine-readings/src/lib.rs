@@ -105,6 +105,20 @@ pub fn meter(version: u64, song: &str, tracks: &[Track], readings: &[Reading], d
     }
 }
 
+/// The graph's workers as the health reads them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Workers {
+    pub count: u32,
+    /// What they were given, said as the health says it.
+    pub priority: String,
+    /// The audio callback's thread's.
+    pub audio_priority: String,
+    /// Blocks, all told, the real-time thread waited for a worker.
+    pub waits: u64,
+    /// The longest wait since the last reading, ns.
+    pub longest_wait_ns: u64,
+}
+
 /// The counts the last health reading ended at.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Health {
@@ -113,6 +127,7 @@ pub struct Health {
     over_budget: u64,
     late_wakes: u64,
     xruns: u64,
+    worker_waits: u64,
 }
 
 impl Health {
@@ -121,6 +136,12 @@ impl Health {
     /// A wake later than a whole block is a dropout: the xruns are the
     /// device's or the late wakes, whichever counted more.
     pub fn read(self, readings: &[Reading], device: Device) -> (Option<AudioHealth>, Health) {
+        self.read_with(readings, device, &Workers::default())
+    }
+
+    /// [`read`](Self::read), with what the graph's workers cost the
+    /// real-time thread in the interval and the priority they run at.
+    pub fn read_with(self, readings: &[Reading], device: Device, workers: &Workers) -> (Option<AudioHealth>, Health) {
         let graph = of(readings, Part::Graph).unwrap_or_default();
         let late = of(readings, Part::Lateness).unwrap_or_default();
         let now = Health {
@@ -129,6 +150,7 @@ impl Health {
             over_budget: graph.over_budget,
             late_wakes: late.over_budget,
             xruns: device.xruns,
+            worker_waits: workers.waits,
         };
         let blocks = now.blocks.saturating_sub(self.blocks);
         if blocks == 0 {
@@ -142,6 +164,11 @@ impl Health {
             peak_ms: graph.max_micros / 1_000.0,
             over_budget: now.over_budget.saturating_sub(self.over_budget),
             xruns: now.xruns.saturating_sub(self.xruns).max(now.late_wakes.saturating_sub(self.late_wakes)),
+            workers: workers.count,
+            worker_priority: workers.priority.clone(),
+            audio_priority: workers.audio_priority.clone(),
+            worker_waits: now.worker_waits.saturating_sub(self.worker_waits),
+            worker_wait_max_ms: workers.longest_wait_ns as f64 / 1e6,
             ..AudioHealth::default()
         };
         (Some(health), now)
@@ -214,5 +241,26 @@ mod tests {
         assert_eq!((second.blocks, second.mean_ms, second.over_budget, second.xruns), (100, 4.0, 3, 2));
         assert!(second.dropped_out());
         assert_eq!(health.read(&readings, device).0, None, "nothing ran since");
+    }
+
+    /// The workers' waits are the interval's, their longest wait in ms, and
+    /// what priority they run at is said as given.
+    #[test]
+    fn the_workers_waits_are_of_the_interval_and_their_priority_is_said() {
+        let readings = |blocks| [reading(Part::Graph, stats(blocks, 0.0, 1_000.0, 2_000.0, 0), 0)];
+        let workers = |waits, longest_wait_ns| Workers {
+            count: 3,
+            priority: "time-constraint ×3".into(),
+            audio_priority: "the device's".into(),
+            waits,
+            longest_wait_ns,
+        };
+        let (first, health) = Health::default().read_with(&readings(100), DEVICE, &workers(7, 250_000));
+        let first = first.unwrap();
+        assert_eq!((first.workers, first.worker_waits, first.worker_wait_max_ms), (3, 7, 0.25));
+        assert_eq!((first.worker_priority.as_str(), first.audio_priority.as_str()), ("time-constraint ×3", "the device's"));
+        let (second, _) = health.read_with(&readings(200), DEVICE, &workers(10, 40_000));
+        let second = second.unwrap();
+        assert_eq!((second.worker_waits, second.worker_wait_max_ms), (3, 0.04));
     }
 }

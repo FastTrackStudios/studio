@@ -231,11 +231,12 @@
    3 project-graph
    3 project-to-rpp
    4 quantize-dsp
+   4 realtime-thread
    3 recorder
   41 recording
   43 render
   43 render-ahead
-   0 render-ahead-player
+   1 render-ahead-player
    3 render-conformance
    3 render-engine
    0 render-fake

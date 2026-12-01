@@ -434,18 +434,25 @@ impl Song {
     /// [`new`](Self::new), the graph on `workers` threads beside the
     /// real-time one (`None`: as many as suit the machine).
     pub fn on_workers(name: &str, block: u32, host: Option<&Arc<InProcess>>, workers: Option<usize>) -> Song {
-        let folder = std::env::temp_dir().join(format!("studio-engine-old-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        let engine = studio_engine::start_hosting(
+        Song::configured(
+            name,
+            host,
             Config {
                 output: Output::Offline,
                 block_frames: block,
                 workers,
                 ..Config::default()
             },
-            host.map(InProcess::hosting),
         )
+    }
+
+    /// An engine made as `config` says, hosting `host`'s plug-ins, its
+    /// media in a fresh temp folder named for `name`.
+    pub fn configured(name: &str, host: Option<&Arc<InProcess>>, config: Config) -> Song {
+        let folder = std::env::temp_dir().join(format!("studio-engine-old-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let engine = studio_engine::start_hosting(config, host.map(InProcess::hosting))
         .expect("the offline output always opens");
         // A session, so renders go beside it (`<folder>/Song/Renders`).
         engine.new_session(&folder.join("Song")).expect("a session");

@@ -31,8 +31,15 @@
 //! the frames it was made for ([`Player::new`]'s `frames`) grows its buffer
 //! once.
 
+mod ahead;
+mod feed;
+mod live;
 #[cfg(test)]
 mod tests;
+
+pub use ahead::{Ahead, AheadThread, Prefs};
+pub use feed::{Feed, Lane, PEAK_GRAIN, peak};
+pub use live::{Routed, Side, live_print, live_set};
 
 use std::sync::{
     Arc,
@@ -244,56 +251,6 @@ impl Place {
     }
 }
 
-/// What the tracks rendered ahead give the live part for some frames: their
-/// mix, stereo interleaved, and the print of the live set they were
-/// rendered for (a feed of another set can't be played with this one).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Feed {
-    pub master: Vec<f32>,
-    pub print: u64,
-}
-
-impl Feed {
-    /// `frames` frames of silence, rendered for live set `print`.
-    pub fn reset(&mut self, frames: usize, print: u64) {
-        self.master.clear();
-        self.master.resize(frames * 2, 0.0);
-        self.print = print;
-    }
-
-    /// Room for `frames` frames without allocating.
-    pub fn reserve(&mut self, frames: usize) {
-        self.master.reserve((frames * 2).saturating_sub(self.master.len()));
-    }
-
-    #[must_use]
-    pub fn frames(&self) -> usize {
-        self.master.len() / 2
-    }
-
-    /// Frames `into..into + take` of `from`, after what it holds.
-    pub fn append(&mut self, from: &Feed, into: usize, take: usize) {
-        self.master.extend_from_slice(&from.master[into * 2..(into + take) * 2]);
-    }
-
-    pub fn append_silence(&mut self, frames: usize) {
-        self.master.resize(self.master.len() + frames * 2, 0.0);
-    }
-
-    /// `frames` frames from `at` faded in over `old`'s from `from`: gain
-    /// `gain(j)` of this one on frame `j`, the rest `old`'s.
-    pub fn fade_from(&mut self, at: usize, old: &Feed, from: usize, frames: usize, gain: impl Fn(usize) -> f32) {
-        for j in 0..frames {
-            let g = gain(j);
-            for channel in 0..2 {
-                let o = old.master[(from + j) * 2 + channel];
-                let new = &mut self.master[(at + j) * 2 + channel];
-                *new = o + (*new - o) * g;
-            }
-        }
-    }
-}
-
 /// One chunk rendered ahead.
 #[derive(Clone, Debug, Default)]
 pub struct Chunk {
@@ -401,6 +358,12 @@ pub struct Counters {
     pub rewinds: AtomicU64,
     /// Frames played from an edition an edit had made stale.
     pub stale_frames: AtomicU64,
+    /// How far ahead of the playhead it has rendered now, and aims to.
+    pub fill_frames: AtomicU64,
+    pub depth_frames: AtomicU64,
+    /// Frames rendered ahead, and the time it took, all told: its load.
+    pub frames: AtomicU64,
+    pub render_ns: AtomicU64,
 }
 
 /// A switch from one edition to another under way: from which, and the
@@ -474,14 +437,23 @@ pub struct Rings {
 }
 
 impl Player {
-    /// A player whose blocks are at most `frames` long, fading `fade_len`
+    /// A player whose blocks are at most `frames` long, of a song of at
+    /// most `tracks` tracks with at most `lanes` lanes, fading `fade_len`
     /// frames from one edition to the next; and the rings' other ends.
     #[must_use]
     pub fn new(control: Arc<Control>, counters: Arc<Counters>, frames: usize, fade_len: usize) -> (Player, Rings) {
+        Player::sized(control, counters, frames, 0, 0, fade_len)
+    }
+
+    /// [`new`](Self::new), room made for `lanes` lanes and `tracks` tracks'
+    /// meters in its window.
+    #[must_use]
+    pub fn sized(control: Arc<Control>, counters: Arc<Counters>, frames: usize, lanes: usize, tracks: usize, fade_len: usize) -> (Player, Rings) {
         let (filled_in, filled) = rtrb::RingBuffer::new(POOL);
         let (spent, spent_out) = rtrb::RingBuffer::new(POOL);
         let mut window = Feed::default();
-        window.reserve(frames);
+        window.reset(0, 0, tracks);
+        window.reserve(frames, lanes, tracks);
         let player = Player {
             control,
             counters,
@@ -668,6 +640,26 @@ impl Player {
         Some(Pick { slot, until, stale: is_stale })
     }
 
+    /// Whether every frame of the next block of `frames` has been handed
+    /// over fresh (of the newest edition that has it): what an engine that
+    /// plays as fast as it can (offline) waits on before it plays a block,
+    /// so it never runs ahead of an edit's new edition. Plays nothing.
+    /// Real-time safe.
+    pub fn ready(&mut self, frames: usize) -> bool {
+        if self.block != frames {
+            return false;
+        }
+        self.take_handed();
+        self.learn_cuts();
+        let end = self.at + frames as u64;
+        let mut frame = self.at;
+        while frame < end {
+            let Some(pick) = self.pick(frame).filter(|pick| !pick.stale) else { return false };
+            frame = pick.until.min(end).max(frame + 1);
+        }
+        true
+    }
+
     /// The feed for a live block of `frames` at timeline `start`: the frames
     /// rendered ahead for it, freshest first, silence where there are none.
     pub fn window(&mut self, start: f64, frames: usize) -> Heard {
@@ -676,7 +668,7 @@ impl Player {
         }
         self.take_handed();
         self.learn_cuts();
-        self.window.master.clear();
+        self.window.clear_window();
         let end = self.at + frames as u64;
         let mut frame = self.at;
         let mut print = None;
