@@ -50,6 +50,9 @@ pub struct Painter {
     levels: Option<crate::Levels>,
     /// The pages over the lanes for the people here.
     overlay: Option<crate::Overlay>,
+    /// Each row's slot for what moves with time (its curve), at each size
+    /// it's been recorded at.
+    moving: HashMap<(u64, &'static str, u32, u32), (String, Rect, peniko::Color)>,
     /// Each head's meter slot at each height it's been recorded at.
     meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
@@ -96,6 +99,7 @@ impl Painter {
         if self.kept.len() > KEPT {
             self.kept.clear();
             self.meters.clear();
+            self.moving.clear();
         }
         if self.latest.len() > KEPT {
             self.latest.clear();
@@ -138,16 +142,34 @@ impl Painter {
         }
 
         // A row with something that moves with time (an envelope lane and
-        // its curve) over the grid, recorded again for where the view is now.
+        // its curve) over the grid: its page recorded once for its size, as
+        // any row's, and what moves drawn into its slot for where the view
+        // is now, straight into the frame (old Studio's curves, replayed
+        // under the view rather than recorded again).
         for index in rows.clone() {
             let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
             let Some(follow) = &row.follow else { continue };
-            let (follow, now) = (follow.clone(), *camera);
-            let fill: Fill = std::rc::Rc::new(move |canvas, slot| follow(canvas, slot, &now));
-            let key = row.key ^ key_of(&((camera.scroll * camera.zoom).round() as i64, camera.zoom.to_bits()));
-            let (recorded, fit) = self.fitted(lanes, (key, row.key), row.page, (camera.width, height), &row.values, Some(&fill), (started, false), &mut painted);
-            scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top)) * fit);
+            let size = (camera.width, height);
+            let found: Rc<RefCell<Option<(String, Rect, peniko::Color)>>> = Rc::default();
+            let noting: Fill = {
+                let found = found.clone();
+                Rc::new(move |_: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
+                    found.borrow_mut().get_or_insert_with(|| (slot.name.to_owned(), slot.rect, slot.ink));
+                })
+            };
+            let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, size, &row.values, Some(&noting), (started, false), &mut painted);
+            let sized = (row.key, row.page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
+            if let Some(slot) = found.borrow_mut().take() {
+                self.moving.insert(sized, slot);
+            }
+            let at = device * Affine::translate((0.0, y0 + top));
+            scene.append_shared(&recorded, at * fit);
             painted.placed += 1;
+            if let Some((name, rect, ink)) = self.moving.get(&sized) {
+                scene.push_clip_layer(peniko::Fill::NonZero, at, rect);
+                follow(&mut frame::theme::runtime::AnyRender(scene), &theme::pages::SlotAt { name, rect: *rect, at, ink: *ink }, camera);
+                scene.pop_layer();
+            }
         }
 
         // Each row's bands (its take lanes), at the view's width.

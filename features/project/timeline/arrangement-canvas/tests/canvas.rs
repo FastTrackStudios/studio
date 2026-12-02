@@ -116,17 +116,19 @@ fn lanes_with_takes_and_an_envelope(seen: std::rc::Rc<std::cell::RefCell<Vec<f64
     lanes
 }
 
+/// An envelope lane's page is recorded once for its size; its curve is
+/// drawn into its slot for each frame's view (old Studio's curves, replayed
+/// under the view), so a scroll or a zoom records nothing.
 #[test]
-fn a_rows_moving_slots_are_drawn_for_where_the_view_is_and_kept_while_it_stays() {
+fn a_rows_moving_slots_are_drawn_for_each_view_and_its_page_recorded_once() {
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let lanes = lanes_with_takes_and_an_envelope(seen.clone());
     let mut painter = Painter::new();
-    let mut paint = |scroll: f64| painter.paint(&lanes, &camera(scroll, 100.0), None, 1.0, &mut anyrender::Scene::new());
-    paint(0.0);
-    paint(2.5);
-    assert_eq!(*seen.borrow(), [0.0, 2.5], "the curve is handed each view it's drawn for");
-    assert_eq!(paint(2.5).recorded, 0, "and nothing is recorded again while the view stays");
-    assert_eq!(seen.borrow().len(), 2);
+    let mut paint = |scroll: f64, zoom: f64| painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
+    paint(0.0, 100.0);
+    assert_eq!(paint(2.5, 100.0).recorded, 0, "a scroll records nothing");
+    assert_eq!(paint(2.5, 150.0).recorded, 2, "a zoom records the item and the comp area at their new widths, not the lane");
+    assert_eq!(*seen.borrow(), [0.0, 2.5, 2.5], "the curve is handed each frame's view");
 }
 
 #[test]
