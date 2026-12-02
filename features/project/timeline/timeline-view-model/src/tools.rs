@@ -30,6 +30,24 @@ use crate::bindings::{Bindings, Held, Place};
 use crate::drag::{self, Grab};
 use crate::gesture::PointerAt;
 
+/// What the arrangement's tools ask of it: an edit, or the rows' height
+/// multiplied by a factor (the view's own, never a document's).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Act {
+    Edit(Edit),
+    Rows(f32),
+}
+
+impl From<Edit> for Act {
+    fn from(edit: Edit) -> Act {
+        Act::Edit(edit)
+    }
+}
+
+fn acts(edits: Vec<Edit>) -> Vec<Act> {
+    edits.into_iter().map(Act::Edit).collect()
+}
+
 /// What the tools read, kept up to date by the view, and what the one
 /// holding the pointer is in the middle of.
 #[derive(Debug, Clone, Default)]
@@ -42,6 +60,10 @@ pub struct Scene {
     pub gesture: Option<Gesture>,
     /// The tool the press under way took up: presence.
     pub holding: Option<timeline::Tool>,
+    /// How far the lanes are scrolled across, pixels (the surface's own,
+    /// which can be ahead of the view's state), and the view's height.
+    pub across: f64,
+    pub page_px: f64,
 }
 
 /// The scene, shared by the view and its tools.
@@ -123,7 +145,7 @@ impl Drag {
 }
 
 impl Tool for Drag {
-    type Action = Edit;
+    type Action = Act;
 
     fn id(&self) -> &str {
         DRAG
@@ -133,7 +155,7 @@ impl Tool for Drag {
         Vec::new()
     }
 
-    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Edit> {
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
             Input::Press { at, held: keys, .. } => {
                 let (pointer, take) = pointer_at(geometry, *at);
@@ -159,7 +181,7 @@ impl Tool for Drag {
                     drag::progress(&scene.project, grab, pointer, keys, &scene.bindings)
                 };
                 self.scene.borrow_mut().gesture = going;
-                Out::Preview { actions: self.release_at(pointer, keys), readout: None }
+                Out::Preview { actions: acts(self.release_at(pointer, keys)), readout: None }
             }
             // Let go over the ruler and bands: the gesture is dropped.
             Input::Release { at, .. } if at.y < 0.0 => {
@@ -185,7 +207,7 @@ impl Tool for Drag {
                 self.last = None;
                 let mut scene = self.scene.borrow_mut();
                 (scene.gesture, scene.holding) = (None, None);
-                if edits.is_empty() { Out::Nothing } else { Out::Commit(edits) }
+                if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
             }
             Input::Cancel => {
                 self.grab = None;
@@ -222,7 +244,7 @@ impl Ruler {
 }
 
 impl Tool for Ruler {
-    type Action = Edit;
+    type Action = Act;
 
     fn id(&self) -> &str {
         RULER
@@ -232,13 +254,13 @@ impl Tool for Ruler {
         Vec::new()
     }
 
-    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Edit> {
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
             Input::Press { at, .. } => {
                 self.from = Some(at.x);
                 Out::Nothing
             }
-            Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().collect(), readout: None },
+            Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().map(Act::Edit).collect(), readout: None },
             Input::Release { at, .. } if self.from.is_some() => {
                 // A drag selects that time; a click (no drag) on the ruler seeks.
                 let mut edits: Vec<Edit> = self.selects(at.x).into_iter().collect();
@@ -246,13 +268,86 @@ impl Tool for Ruler {
                     edits.push(crate::gesture::seek(at.x as f32, self.scene.borrow().pixels_per_second as f32));
                 }
                 self.from = None;
-                if edits.is_empty() { Out::Nothing } else { Out::Commit(edits) }
+                if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
             }
             Input::Cancel => {
                 self.from = None;
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Move { .. } | Input::Release { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The arrangement's own tool, armed while the arrangement is: its keys
+/// (`s` splits the selected items at the edit cursor, REAPER's) and its
+/// wheel (Ctrl: the timeline zooms about the time under the pointer;
+/// plain: the tracks scroll, Shift the time; Alt: the rows' height, Ctrl
+/// with it the timeline's zoom too, Shift with it the timeline's alone).
+/// A press, a hover or any other key isn't its: it passes.
+pub struct Arrange {
+    scene: SceneRef,
+}
+
+/// The arrangement's own tool's id.
+pub const ARRANGE: &str = "fts.arrange";
+
+impl Arrange {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Arrange {
+        Arrange { scene }
+    }
+}
+
+impl Tool for Arrange {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        ARRANGE
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        let scene = self.scene.borrow();
+        match input {
+            Input::Key { name, held: keys } if name.eq_ignore_ascii_case("s") && !(keys.ctrl || keys.alt || keys.meta) => {
+                Out::Commit(acts(drag::split_selected(&scene.project, &scene.timeline)))
+            }
+            Input::Wheel { at, lines, held: keys } => {
+                let view = &scene.timeline.view;
+                let ctrl = keys.ctrl || keys.meta;
+                // (Over the track panel there's no time to zoom about.)
+                if ctrl && !keys.alt && at.x < 0.0 {
+                    return Out::Nothing;
+                }
+                if ctrl && !keys.alt {
+                    // The view's scroll first taken from the surface's.
+                    let from = scene.across / view.zoom.max(f64::EPSILON);
+                    let mut edits = Vec::new();
+                    if (from - view.scroll).abs() * view.zoom > 0.5 {
+                        edits.push(timeline::TimelineAction::ScrollTo { at: from }.into());
+                    }
+                    let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
+                    let scrolled = timeline::View { scroll: from, ..view.clone() };
+                    edits.push(drag::zoom_around(&scrolled, if *lines < 0.0 { 1.25 } else { 0.8 }, seconds));
+                    return Out::Commit(acts(edits));
+                }
+                if !keys.alt {
+                    return Out::Commit(acts(vec![crate::gesture::wheel(view, crate::gesture::WheelBy::Notches(*lines), scene.page_px, keys.shift)]));
+                }
+                let factor = if *lines < 0.0 { 1.1 } else { 0.9 };
+                let zoom = Act::Edit(crate::gesture::zoom_by(view, f64::from(factor)));
+                Out::Commit(match (ctrl, keys.shift) {
+                    (true, _) => vec![zoom, Act::Rows(factor)],
+                    (false, true) => vec![zoom],
+                    (false, false) => vec![Act::Rows(factor)],
+                })
+            }
+            Input::Press { .. } | Input::Hover { .. } | Input::Key { .. } => Out::Pass,
+            Input::Move { .. } | Input::Release { .. } | Input::Cancel => Out::Nothing,
         }
     }
 }

@@ -210,12 +210,19 @@ impl<A> Host<A> {
             Raw::Move { at, held } => match self.active {
                 Some(n) => self.ask(n, geometry, &Input::Move { at: *at, held: *held }, false),
                 None => {
-                    let (n, mark) = match self.mark_at(geometry, *at) {
-                        Some((n, mark)) => (Some(n), Some(mark)),
-                        None => (self.armed.or_else(|| self.picked(geometry, *at, *held)), None),
-                    };
-                    match n {
-                        Some(n) => self.ask(n, geometry, &Input::Hover { at: *at, mark, anchors: Self::anchors(geometry, *at) }, false),
+                    let hover = |mark: Option<String>| Input::Hover { at: *at, mark, anchors: Self::anchors(geometry, *at) };
+                    if let Some((n, mark)) = self.mark_at(geometry, *at) {
+                        return self.ask(n, geometry, &hover(Some(mark)), false);
+                    }
+                    // The armed tool's cursor; if it passes, the pick's.
+                    if let Some(n) = self.armed {
+                        let (effects, passed) = self.asked(n, geometry, &hover(None), false);
+                        if !passed {
+                            return effects;
+                        }
+                    }
+                    match self.picked(geometry, *at, *held) {
+                        Some(n) => self.ask(n, geometry, &hover(None), false),
                         None => Effects { cursor: Some("default".into()), ..Effects::nothing(None) },
                     }
                 }

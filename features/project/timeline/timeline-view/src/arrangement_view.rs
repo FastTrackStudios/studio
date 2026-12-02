@@ -1255,6 +1255,18 @@ pub fn ArrangementView(
     let pixels_per_second = view.zoom as f32;
     let band_count = bands(key_and_chords);
     let mut vzoom = use_signal(|| 1.0f32);
+    // What a tool asked for, done: its edits run, the rows' height set.
+    let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
+        for act in acts {
+            match act {
+                timeline_view_model::tools::Act::Edit(edit) => run(Some(edit)),
+                timeline_view_model::tools::Act::Rows(factor) => {
+                    let mut rows = vzoom;
+                    rows.set((rows() * factor).clamp(0.4, 3.0));
+                }
+            }
+        }
+    };
     let row_h = crate::tcp::row_height(&look) * vzoom();
 
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
@@ -1480,13 +1492,17 @@ pub fn ArrangementView(
         move || {
             let bindings = timeline_view_model::bindings::Bindings::default();
             scene.borrow_mut().bindings = bindings.clone();
-            tool_host::Shared::new(tool_host::host::Host::new(
+            let mut host = tool_host::host::Host::new(
                 vec![
                     Box::new(timeline_view_model::tools::Drag::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Ruler::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Arrange::new(scene.clone())),
                 ],
                 timeline_view_model::tools::profile(&bindings),
-            ))
+            );
+            // The arrangement's own keys and wheel: the current tool, always.
+            host.arm(timeline_view_model::tools::ARRANGE);
+            tool_host::Shared::new(host)
         }
     });
     let bars = (content_w / bar_px).ceil() as usize + 1;
@@ -1566,7 +1582,7 @@ pub fn ArrangementView(
             // `s` splits the selected items at the edit cursor (REAPER's).
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
-                let (project, timeline) = (project.clone(), timeline.clone());
+                let (project, tools, published) = (project.clone(), tools.clone(), published.clone());
                 move |evt: KeyboardEvent| {
                     if let Some(typing) = retyping() {
                         evt.prevent_default();
@@ -1593,13 +1609,17 @@ pub fn ArrangementView(
                         }
                         return;
                     }
+                    // Every other key goes to the tool host: the gesture
+                    // under way's, else the armed tool's (the arrangement's
+                    // own: `s` splits).
+                    let Some(geometry) = published.borrow().clone() else { return };
                     let held = evt.modifiers();
-                    if evt.key().to_string().eq_ignore_ascii_case("s") && !(held.ctrl() || held.alt() || held.meta()) {
+                    let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
+                    let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Key { name: evt.key().to_string(), held: keys });
+                    if !effects.commit.is_empty() {
                         evt.prevent_default();
-                        for edit in timeline_view_model::drag::split_selected(&project, &timeline) {
-                            run(Some(edit));
-                        }
                     }
+                    acted(effects.commit);
                 }
             },
             // (Old Studio's keybind dispatch sat here, `onkeydown` on a
@@ -1848,9 +1868,7 @@ pub fn ArrangementView(
                                 handler.call((tool, None));
                             }
                             // What the tool did: an edit, or a click's selection.
-                            for edit in effects.commit {
-                                run(Some(edit));
-                            }
+                            acted(effects.commit);
                         }
                     },
                     // The pointer, as time and track: from the window's
@@ -1906,48 +1924,31 @@ pub fn ArrangementView(
                     // both. Plain wheel is left alone — that's the native
                     // scroll this whole view is built on (see the module
                     // doc), not something to intercept.
-                    onwheel: move |evt: WheelEvent| {
-                        let m = evt.modifiers();
-                        // Ctrl+wheel: the timeline zooms about the time
-                        // under the pointer (the view's scroll first taken
-                        // from the surface, which scrolls natively).
-                        if (m.ctrl() || m.meta()) && !m.alt() {
+                    // The wheel goes to the tool host: the arrangement's own
+                    // tool zooms (Ctrl), scrolls (plain, Shift the time) and
+                    // sets the rows' height (Alt), as the view's own state.
+                    onwheel: {
+                        let (lanes_at, tools, published, scene, scrolled) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone());
+                        move |evt: WheelEvent| {
                             evt.prevent_default();
-                            let dy = evt.delta().strip_units().y;
-                            let at = evt.client_coordinates();
-                            if let Some((at, _)) = locate(at.x, at.y) {
-                                let (across, _) = scrolled.get();
-                                let from = across / view.zoom.max(f64::EPSILON);
-                                if (from - view.scroll).abs() * view.zoom > 0.5 {
-                                    run(Some(timeline::TimelineAction::ScrollTo { at: from }.into()));
-                                }
-                                let scrolled_view = timeline::View { scroll: from, ..view.clone() };
-                                run(Some(timeline_view_model::drag::zoom_around(&scrolled_view, if dy < 0.0 { 1.25 } else { 0.8 }, at.seconds)));
-                            }
-                            return;
-                        }
-                        // The wheel: the tracks scroll (Shift: the time), as the
-                        // view's own state, which the surface then follows.
-                        if !m.alt() {
-                            evt.prevent_default();
-                            let by = match evt.delta() {
-                                dioxus::html::geometry::WheelDelta::Lines(lines) => gesture::WheelBy::Notches(lines.y),
-                                dioxus::html::geometry::WheelDelta::Pixels(px) => gesture::WheelBy::Pixels(px.y),
-                                dioxus::html::geometry::WheelDelta::Pages(pages) => gesture::WheelBy::Pages(pages.y),
+                            let Some(geometry) = published.borrow().clone() else { return };
+                            let lines = match evt.delta() {
+                                dioxus::html::geometry::WheelDelta::Lines(lines) => lines.y,
+                                dioxus::html::geometry::WheelDelta::Pixels(px) => px.y / gesture::WHEEL_NOTCH_PX,
+                                dioxus::html::geometry::WheelDelta::Pages(pages) => pages.y * f64::from(h) / gesture::WHEEL_NOTCH_PX,
                             };
-                            run(Some(gesture::wheel(&view, by, f64::from(h), m.shift())));
-                            return;
-                        }
-                        evt.prevent_default();
-                        let dy = evt.delta().strip_units().y;
-                        let factor = if dy < 0.0 { 1.1 } else { 0.9 };
-                        if m.ctrl() {
-                            run(Some(gesture::zoom_by(&view, f64::from(factor))));
-                            vzoom.set((vzoom() * factor).clamp(0.4, 3.0));
-                        } else if m.shift() {
-                            run(Some(gesture::zoom_by(&view, f64::from(factor))));
-                        } else {
-                            vzoom.set((vzoom() * factor).clamp(0.4, 3.0));
+                            {
+                                let mut held = scene.borrow_mut();
+                                held.across = scrolled.get().0;
+                                held.page_px = f64::from(h);
+                            }
+                            let m = evt.modifiers();
+                            let client = evt.client_coordinates();
+                            // Over the track panel: no time under the pointer.
+                            let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
+                            let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
+                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, held: keys });
+                            acted(effects.commit);
                         }
                     },
                     div {
