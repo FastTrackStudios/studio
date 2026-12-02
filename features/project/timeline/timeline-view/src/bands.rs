@@ -117,3 +117,43 @@ pub(crate) fn chip_at(marks: &[BandMark], band: usize, seconds: f64, zoom: f64) 
         (mark.band == band && mark.end.is_none() && seconds >= left && seconds <= left + mark.width / zoom.max(f64::EPSILON)).then_some(n)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use timeline_view_model::{MarkerRow, RegionRow, Seconds, TimeRange};
+
+    fn region(name: &str, start: f64, end: f64) -> RegionRow {
+        RegionRow {
+            id: marker::MarkId(1),
+            time_range: TimeRange { start: Seconds(start), end: Seconds(end) },
+            name: name.into(),
+            color: None,
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn regions_and_markers_are_on_their_bands_with_their_names_and_drop_lines() {
+        let look = Look::fts();
+        let regions = [region("Verse 1", 4.0, 12.0)];
+        let markers = [MarkerRow { id: marker::MarkId(2), position: Seconds(6.0), name: "Chorus hit".into(), color: Some(0xff0000), selected: false }];
+        let shown = Shown { regions: &regions, markers: &markers, tempo: &[], keys: &[], chords: &[], retyping: None, key_and_chords: false };
+        let (bands, marks, drops) = bands(&look, &shown, 26.0, 20.0);
+        assert_eq!(bands.len(), 3, "regions, markers, tempo");
+        let named: Vec<(usize, &str, Option<f64>)> = marks.iter().map(|m| (m.band, m.page, m.end)).collect();
+        assert_eq!(named, [(0, "band.region", Some(12.0)), (1, "band.marker", None)]);
+        assert!(marks[0].values.named().contains(&"marker.label"));
+        // The region's two edges on band 0, then the marker on band 1 (drawn last: it wins its pixel).
+        let lines: Vec<(f64, usize)> = drops.iter().map(|d| (d.at, d.band)).collect();
+        assert_eq!(lines, [(12.0, 0), (4.0, 0), (6.0, 1)]);
+    }
+
+    #[test]
+    fn a_double_click_finds_the_chip_under_it_by_time() {
+        let marks = vec![BandMark { band: 2, start: 1.0, nudge: 0.0, end: None, width: 40.0, page: "band.tempo", values: Values::new(), key: 0 }];
+        assert_eq!(chip_at(&marks, 2, 1.2, 100.0), Some(0), "20 px into a 40 px chip");
+        assert_eq!(chip_at(&marks, 2, 1.5, 100.0), None, "past it");
+        assert_eq!(chip_at(&marks, 1, 1.2, 100.0), None, "another band");
+    }
+}

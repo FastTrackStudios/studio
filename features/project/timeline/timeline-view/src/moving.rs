@@ -54,7 +54,7 @@ impl Moving {
 
     /// What to tell the document now, `document` being what it has: the
     /// view as moved here, when nothing sent is still on its way.
-    pub(crate) fn to_send(&mut self, document: &View) -> Vec<TimelineAction> {
+    pub(crate) fn sends(&mut self, document: &View) -> Vec<TimelineAction> {
         let Some(local) = &self.local else { return Vec::new() };
         if self.sent.is_some() || place(local) == place(document) {
             return Vec::new();
@@ -92,13 +92,13 @@ mod tests {
             drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top }).expect("a scroll");
         }
         assert_eq!(drawn.top, 144.0, "drawn where the notches put it");
-        assert_eq!(moving.to_send(&document), [TimelineAction::ScrollTracks { top: 144.0 }], "the latest, once");
-        assert!(moving.to_send(&document).is_empty(), "nothing more while that's on its way");
+        assert_eq!(moving.sends(&document), [TimelineAction::ScrollTracks { top: 144.0 }], "the latest, once");
+        assert!(moving.sends(&document).is_empty(), "nothing more while that's on its way");
         // Another notch; the document then catches up with the first send.
         drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 192.0 }).expect("a scroll");
         let caught_up = view(0.0, 144.0);
         assert_eq!(moving.settle(&caught_up).top, 192.0, "still drawn where it was moved to");
-        assert_eq!(moving.to_send(&caught_up), [TimelineAction::ScrollTracks { top: 192.0 }]);
+        assert_eq!(moving.sends(&caught_up), [TimelineAction::ScrollTracks { top: 192.0 }]);
         // Once the document has it all, it's the document's view again.
         let done = view(0.0, 192.0);
         assert_eq!(moving.settle(&done), done);

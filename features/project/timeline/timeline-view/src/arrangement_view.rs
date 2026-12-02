@@ -1182,7 +1182,7 @@ pub fn ArrangementView(
     let view = moving.borrow_mut().settle(&timeline.view);
     // What's moved here and not yet sent (the last send arrived): sent now.
     if !resting.get().1 {
-        for action in moving.borrow_mut().to_send(&timeline.view) {
+        for action in moving.borrow_mut().sends(&timeline.view) {
             spawn(async move { run(Some(Edit::Timeline(action))) });
         }
     }
@@ -1211,7 +1211,7 @@ pub fn ArrangementView(
             }
             *moved.write() += 1;
             if view_settle_ms == 0 {
-                for action in moving.borrow_mut().to_send(&document_view.borrow()) {
+                for action in moving.borrow_mut().sends(&document_view.borrow()) {
                     run(Some(Edit::Timeline(action)));
                 }
                 return;
@@ -1232,7 +1232,7 @@ pub fn ArrangementView(
                         futures_timer::Delay::new(settle - since).await;
                     }
                     resting.set((resting.get().0, false));
-                    for action in moving.borrow_mut().to_send(&document_view.borrow()) {
+                    for action in moving.borrow_mut().sends(&document_view.borrow()) {
                         run(Some(Edit::Timeline(action)));
                     }
                 });

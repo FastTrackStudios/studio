@@ -96,8 +96,8 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
     // Each item's box carries its media's name.
     assert!(html.contains("Kick In"));
     assert!(html.contains("Bass DI"));
-    assert!(html.contains("Chorus hit"), "the marker is on its lane");
-    assert!(html.contains("Verse 1"), "the region is on its lane");
+    // (The marker and the region are painted on their bands by the canvas:
+    // `bands.rs`'s tests.)
     // The bass's shown volume envelope gets a lane, named in the panel.
     assert!(html.contains("Volume"));
 }
