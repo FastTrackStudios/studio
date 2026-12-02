@@ -189,3 +189,20 @@ theme-gallery pack="fts":
       # The gesture clips join (`showcase interactions --theme "$theme" --out "$folder/gallery/clips"`) once they draw the window's body.
     done
     cargo run -q -p theme --bin daw-theme -- readme "$folder" $looks
+
+# The two-process test (two real Studios on one folder, hosting and joining)
+# run `runs` times in `copies` parallel loops, as a soak under load: stops
+# at the first failure and keeps its whole output in target/soak/. The gate
+# for its launcher race (two Studios started on one new folder at once both
+# hosted it, 1 run in ~10 under load) is 200 passes in a row.
+soak-two-processes runs="25" copies="8":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cargo test -q -p studio --test two_processes --no-run
+    bin=$(ls -t target/debug/deps/two_processes-* | grep -v '\.d$' | head -1)
+    mkdir -p target/soak && rm -f target/soak/*
+    loop() { for n in $(seq 1 {{runs}}); do "$bin" --test-threads=3 > "target/soak/$1-$n.log" 2>&1 || { echo "FAIL: copy $1, run $n (target/soak/$1-$n.log)"; touch target/soak/failed; return 1; }; rm "target/soak/$1-$n.log"; [ -e target/soak/failed ] && return 1; done; }
+    for c in $(seq 1 {{copies}}); do loop "$c" & done
+    wait
+    if [ -e target/soak/failed ]; then exit 1; fi
+    echo "{{runs}} x {{copies}} = $(({{runs}} * {{copies}})) passes in a row"

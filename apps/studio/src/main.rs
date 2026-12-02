@@ -304,8 +304,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
 
 /// The session folder `path` opens, if it's one: a folder (made if it
 /// isn't there), or the `.session` in one. A `.rpp` opens into no folder.
+///
+/// Decided from one look at the path: asked as two (is it a folder? is it
+/// there at all?), a folder another Studio made between the two answers
+/// read as neither, and this one opened it without the lock (two Studios
+/// started on one new folder at once both hosted it).
 fn session_folder(path: &Path) -> Option<PathBuf> {
-    if path.is_dir() || (!path.exists() && path.extension().is_none()) {
+    let folder = match std::fs::metadata(path) {
+        Ok(found) => found.is_dir(),
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound && path.extension().is_none(),
+    };
+    if folder {
         return Some(path.to_path_buf());
     }
     path.extension()
@@ -458,4 +467,23 @@ fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
 /// Blitz doesn't say when it refreshes, so the window ticks at 60 Hz.
 fn next_frame() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(futures_timer::Delay::new(Duration::from_micros(16_667)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_there_or_not_yet_made_is_a_session_folder_and_a_project_file_is_not() {
+        let root = tempfile::tempdir().expect("a folder");
+        let made = root.path().join("Song");
+        std::fs::create_dir(&made).expect("made");
+        assert_eq!(session_folder(&made), Some(made.clone()), "there");
+        let new = root.path().join("New Song");
+        assert_eq!(session_folder(&new), Some(new.clone()), "not made yet: it will be");
+        let rpp = root.path().join("Song.rpp");
+        std::fs::write(&rpp, "<REAPER_PROJECT\n>").expect("a project file");
+        assert_eq!(session_folder(&rpp), None, "a project file opens into no folder");
+        assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
+    }
 }
