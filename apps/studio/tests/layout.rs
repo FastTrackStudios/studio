@@ -109,7 +109,7 @@ fn a_screenset_is_switched_by_the_workspace_action_and_its_number() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody.clone(), None, "Session");
     assert_eq!(shown(&mut window).as_deref(), Some("Session"));
-    assert!(window.html().contains("Play"), "the Session has the transport");
+    assert!(window.html().contains("data-transport-panel"), "the Session has the transport (its progress bar; its buttons hidden for now)");
 
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("mix".into()))));
     window.settle();
@@ -119,7 +119,7 @@ fn a_screenset_is_switched_by_the_workspace_action_and_its_number() {
     window.does(|screen| screen.run_action(recall(ScreensetRef::Slot(5))));
     window.settle();
     assert_eq!(shown(&mut window).as_deref(), Some("Edit"));
-    assert!(!window.html().contains("Play"), "Edit has no transport");
+    assert!(!window.html().contains("data-transport-panel"), "Edit has no transport");
     assert_eq!(refused(&mut window), None);
 }
 

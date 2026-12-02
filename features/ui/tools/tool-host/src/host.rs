@@ -9,6 +9,10 @@
 //! - A release that still previews keeps the tool (a tool of several
 //!   steps); one that commits, cancels or says nothing lets it go.
 //! - Hovering asks the tool under the pointer for its cursor.
+//! - A tool may be armed ([`Host::arm`]): asked first about a press (it
+//!   may pass, and the profile picks), given the keys and the wheel when
+//!   no gesture holds the input, and kept armed across its commits until
+//!   it says it's done (`Out::Done`) or is disarmed.
 
 use tool::{Geometry, Held, Input, Mark, Out, Point, Profile, Tool};
 
@@ -43,11 +47,13 @@ pub struct Effects<A> {
     pub commit: Vec<A>,
     /// The tool that has the input now, by id.
     pub holding: Option<String>,
+    /// The armed tool, by id.
+    pub armed: Option<String>,
 }
 
 impl<A> Effects<A> {
     fn nothing(holding: Option<String>) -> Effects<A> {
-        Effects { cursor: None, preview: Preview::Keep, commit: Vec::new(), holding }
+        Effects { cursor: None, preview: Preview::Keep, commit: Vec::new(), holding, armed: None }
     }
 }
 
@@ -56,12 +62,31 @@ pub struct Host<A> {
     tools: Vec<Box<dyn Tool<Action = A>>>,
     profile: Profile,
     active: Option<usize>,
+    armed: Option<usize>,
 }
 
 impl<A> Host<A> {
     #[must_use]
     pub fn new(tools: Vec<Box<dyn Tool<Action = A>>>, profile: Profile) -> Host<A> {
-        Host { tools, profile, active: None }
+        Host { tools, profile, active: None, armed: None }
+    }
+
+    /// Arm the tool `id`: the current tool until it says it's done. False
+    /// when there's no such tool.
+    pub fn arm(&mut self, id: &str) -> bool {
+        self.armed = self.tools.iter().position(|tool| tool.id() == id);
+        self.armed.is_some()
+    }
+
+    /// No tool armed.
+    pub fn disarm(&mut self) {
+        self.armed = None;
+    }
+
+    /// The armed tool, by id.
+    #[must_use]
+    pub fn armed(&self) -> Option<&str> {
+        self.armed.map(|n| self.tools[n].id())
     }
 
     /// Use `profile` from now on (a theme's, asked once).
@@ -87,6 +112,15 @@ impl<A> Host<A> {
             .map(|(_, n, name)| (n, name))
     }
 
+    /// The tool a press at `at` with `held` would take up, by id: its own
+    /// mark's tool, else the profile's pick (what the pointer shows, and
+    /// what the others see it holding).
+    #[must_use]
+    pub fn tool_at(&self, geometry: &Geometry, at: Point, held: Held) -> Option<&str> {
+        let n = self.active.or_else(|| self.mark_at(geometry, at).map(|(n, _)| n)).or_else(|| self.picked(geometry, at, held))?;
+        Some(self.tools[n].id())
+    }
+
     fn picked(&self, geometry: &Geometry, at: Point, held: Held) -> Option<usize> {
         let id = self.profile.pick(geometry, at, held)?;
         self.tools.iter().position(|tool| tool.id() == id)
@@ -103,8 +137,14 @@ impl<A> Host<A> {
     /// Hand `input` to tool `n` and say what follows. `releasing`: the
     /// gesture has ended, so a tool that doesn't keep previewing lets go.
     fn ask(&mut self, n: usize, geometry: &Geometry, input: &Input, releasing: bool) -> Effects<A> {
+        self.asked(n, geometry, input, releasing).0
+    }
+
+    /// [`Host::ask`], and whether the tool passed.
+    fn asked(&mut self, n: usize, geometry: &Geometry, input: &Input, releasing: bool) -> (Effects<A>, bool) {
         let out = self.tools[n].input(geometry, input);
         let mut effects = Effects::nothing(None);
+        let mut passed = false;
         match out {
             Out::Nothing => {
                 if releasing {
@@ -123,30 +163,56 @@ impl<A> Host<A> {
                 self.active = None;
                 effects.preview = Preview::Clear;
             }
+            Out::Done(actions) => {
+                self.active = None;
+                if self.armed == Some(n) {
+                    self.armed = None;
+                }
+                effects.preview = Preview::Clear;
+                effects.commit = actions;
+            }
+            Out::Pass => {
+                if self.active == Some(n) {
+                    self.active = None;
+                }
+                passed = true;
+            }
         }
         effects.holding = self.holding();
-        effects
+        effects.armed = self.armed().map(str::to_owned);
+        (effects, passed)
     }
 
     /// One input from the window.
     pub fn input(&mut self, geometry: &Geometry, raw: &Raw) -> Effects<A> {
         match raw {
             Raw::Down { at, held, button } => {
-                let (n, mark) = match self.mark_at(geometry, *at) {
-                    Some((n, mark)) => (Some(n), Some(mark)),
-                    None => (self.active.or_else(|| self.picked(geometry, *at, *held)), None),
-                };
-                let Some(n) = n else { return Effects::nothing(self.holding()) };
+                let press = |mark: Option<String>| Input::Press { at: *at, mark, anchors: Self::anchors(geometry, *at), held: *held, button: *button };
+                if let Some((n, mark)) = self.mark_at(geometry, *at) {
+                    self.active = Some(n);
+                    return self.ask(n, geometry, &press(Some(mark)), false);
+                }
+                if let Some(n) = self.active {
+                    return self.ask(n, geometry, &press(None), false);
+                }
+                // The armed tool first; if it passes, the profile's pick.
+                if let Some(n) = self.armed {
+                    self.active = Some(n);
+                    let (effects, passed) = self.asked(n, geometry, &press(None), false);
+                    if !passed {
+                        return effects;
+                    }
+                }
+                let Some(n) = self.picked(geometry, *at, *held) else { return Effects { armed: self.armed().map(str::to_owned), ..Effects::nothing(self.holding()) } };
                 self.active = Some(n);
-                let input = Input::Press { at: *at, mark, anchors: Self::anchors(geometry, *at), held: *held, button: *button };
-                self.ask(n, geometry, &input, false)
+                self.ask(n, geometry, &press(None), false)
             }
             Raw::Move { at, held } => match self.active {
                 Some(n) => self.ask(n, geometry, &Input::Move { at: *at, held: *held }, false),
                 None => {
                     let (n, mark) = match self.mark_at(geometry, *at) {
                         Some((n, mark)) => (Some(n), Some(mark)),
-                        None => (self.picked(geometry, *at, *held), None),
+                        None => (self.armed.or_else(|| self.picked(geometry, *at, *held)), None),
                     };
                     match n {
                         Some(n) => self.ask(n, geometry, &Input::Hover { at: *at, mark, anchors: Self::anchors(geometry, *at) }, false),
@@ -158,14 +224,17 @@ impl<A> Host<A> {
                 Some(n) => self.ask(n, geometry, &Input::Release { at: *at, held: *held }, true),
                 None => Effects::nothing(None),
             },
-            Raw::Wheel { at, lines, held } => match self.active {
+            Raw::Wheel { at, lines, held } => match self.active.or(self.armed) {
                 Some(n) => self.ask(n, geometry, &Input::Wheel { at: *at, lines: *lines, held: *held }, false),
                 None => Effects::nothing(None),
             },
-            Raw::Key { name, held } => match self.active {
-                Some(n) if name == "Escape" => self.ask(n, geometry, &Input::Cancel, true),
-                Some(n) => self.ask(n, geometry, &Input::Key { name: name.clone(), held: *held }, false),
-                None => Effects::nothing(None),
+            // A gesture under way: Escape cancels it, other keys are its.
+            // Else the armed tool has the keys (Escape too: it says whether
+            // that's done); else they're no tool's.
+            Raw::Key { name, held } => match (self.active, self.armed) {
+                (Some(n), _) if name == "Escape" => self.ask(n, geometry, &Input::Cancel, true),
+                (Some(n), _) | (None, Some(n)) => self.ask(n, geometry, &Input::Key { name: name.clone(), held: *held }, false),
+                (None, None) => Effects::nothing(None),
             },
         }
     }
@@ -294,7 +363,7 @@ mod tests {
     }
 
     fn host() -> Host<&'static str> {
-        Host::new(vec![mover(), stepper()], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Held::NONE, tool: "move".into() }] })
+        Host::new(vec![mover(), stepper()], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Some(Held::NONE), tool: "move".into() }] })
     }
 
     #[test]
@@ -330,6 +399,49 @@ mod tests {
         host.input(&geometry, &Raw::Up { at: at(170.0, 20.0), held: Held::NONE });
         let gone = host.input(&geometry, &Raw::Key { name: "Escape".into(), held: Held::NONE });
         assert_eq!((gone.commit.len(), gone.preview, gone.holding), (0, Preview::Clear, None), "escape: nothing written, the preview gone");
+    }
+
+    /// A keyboard editor: keys only, each chord written as it's typed,
+    /// done on Escape; a press isn't its (it passes).
+    #[derive(Default)]
+    struct Keys;
+
+    impl Tool for Keys {
+        type Action = &'static str;
+        fn id(&self) -> &str {
+            "keys"
+        }
+        fn marks(&self, _: &Geometry) -> Vec<Mark> {
+            Vec::new()
+        }
+        fn input(&mut self, _: &Geometry, input: &Input) -> Out<&'static str> {
+            match input {
+                Input::Key { name, .. } if name == "Escape" => Out::Done(Vec::new()),
+                Input::Key { name, .. } if name == "c" => Out::Commit(vec!["C"]),
+                Input::Key { name, .. } if name == "g" => Out::Commit(vec!["G"]),
+                Input::Press { .. } => Out::Pass,
+                _ => Out::Nothing,
+            }
+        }
+    }
+
+    #[test]
+    fn an_armed_tool_keeps_the_keys_across_its_commits_until_it_is_done() {
+        let geometry = geometry();
+        let mut host: Host<&'static str> = Host::new(vec![mover(), Box::new(Keys)], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Some(Held::NONE), tool: "move".into() }] });
+        let key = |name: &str| Raw::Key { name: name.into(), held: Held::NONE };
+        assert_eq!(host.input(&geometry, &key("c")).commit, Vec::<&str>::new(), "no tool armed: a key is no tool's");
+        assert!(host.arm("keys"));
+        assert_eq!(host.input(&geometry, &key("c")).commit, vec!["C"]);
+        let second = host.input(&geometry, &key("g"));
+        assert_eq!((second.commit, second.armed.as_deref()), (vec!["G"], Some("keys")), "still armed after a commit: the next chord is its");
+        // A press it passes on goes to the profile's pick, and back.
+        assert_eq!(host.input(&geometry, &Raw::Down { at: at(200.0, 40.0), held: Held::NONE, button: 0 }).holding.as_deref(), Some("move"));
+        host.input(&geometry, &Raw::Up { at: at(260.0, 40.0), held: Held::NONE });
+        assert_eq!(host.armed(), Some("keys"), "armed through someone else's gesture");
+        let done = host.input(&geometry, &key("Escape"));
+        assert_eq!((done.armed, host.armed()), (None, None), "done: disarmed");
+        assert_eq!(host.input(&geometry, &key("c")).commit, Vec::<&str>::new());
     }
 
     #[test]

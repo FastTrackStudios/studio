@@ -12,6 +12,7 @@ kind = "ui"
 [dependencies]
 # What it publishes of what it draws, for tools (#1138).
 tool.workspace = true
+tool-host.workspace = true
 # A chord on the chord band (its name and times).
 chart-reader.workspace = true
 # An envelope point held while it's dragged (its envelope's id).

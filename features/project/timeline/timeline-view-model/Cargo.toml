@@ -10,6 +10,8 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# The tool interface its gestures are written against (#1138).
+tool.workspace = true
 # A lighting item's clips drawn in its box, named by the show's cues.
 lighting-item.workspace = true
 show.workspace = true
@@ -51,3 +53,4 @@ transport.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+tool-conformance.workspace = true

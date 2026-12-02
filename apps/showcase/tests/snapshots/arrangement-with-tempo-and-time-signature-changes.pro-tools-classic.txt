@@ -14,14 +14,14 @@
                           text [] @0,0 0x0 "− Zoom out"
                     div [data-toolbar=zoom-in] @430,4 76x22
                           text [] @0,0 0x0 "+ Zoom in"
-                    div [data-toolbar=zoom-reset] @510,4 62x22
-                          text [] @0,0 0x0 "↻ Reset"
-                    div [data-toolbar=vzoom-out] @576,4 50x22
+                    div [data-toolbar=zoom-reset] @510,4 50x22
+                          text [] @0,0 0x0 "Reset"
+                    div [data-toolbar=vzoom-out] @564,4 50x22
                           text [] @0,0 0x0 "Row −"
-                    div [data-toolbar=vzoom-in] @630,4 50x22
+                    div [data-toolbar=vzoom-in] @618,4 50x22
                           text [] @0,0 0x0 "Row +"
-                    div [data-toolbar=vzoom-reset] @684,4 50x22
-                          text [] @0,0 0x0 "Row ↻"
+                    div [data-toolbar=vzoom-reset] @672,4 75x22
+                          text [] @0,0 0x0 "Row reset"
                             text [] @0,0 0x0 "Bars|Beats"
                         div [data-ruler=time] @343,30 11497x26
                           div [data-bar=1] @343,30 200x26

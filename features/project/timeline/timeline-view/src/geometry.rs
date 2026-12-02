@@ -23,7 +23,12 @@ pub(crate) struct Laid<'a> {
     /// Each track's id and colour (its items' colour when they have none).
     pub colours: &'a [(TrackId, Option<u32>)],
     pub items: &'a [ItemRow],
+    /// Each track whose take lanes show, and its lanes top first (they
+    /// share its row's height equally).
+    pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>)],
     pub pixels_per_second: f32,
+    /// The ruler, above the lanes: its top (negative) and height.
+    pub ruler: (f32, f32),
     /// The content's size, and what's on screen of it.
     pub size: (f32, f32),
     pub visible: (f32, f32, f32, f32),
@@ -43,8 +48,26 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             anchors.push(Anchor::new(format!("lane:{}", track.0), "lane", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height))).with("track", Value::Num(track.0 as f64)));
         }
     }
+    let (ruler_top, ruler_h) = laid.ruler;
+    anchors.push(Anchor::new("ruler", "ruler", rect(0.0, f64::from(ruler_top), f64::from(laid.size.0), f64::from(ruler_h))));
+    // Take lanes, each a share of its track's row.
+    for (track, lanes) in laid.take_lanes {
+        if let Some((top, height)) = row(*track) {
+            let each = height / lanes.len().max(1) as f64;
+            for (n, lane) in lanes.iter().enumerate() {
+                anchors.push(
+                    Anchor::new(format!("take:{}:{}", track.0, lane.0), "take-lane", rect(0.0, top + each * n as f64, f64::from(laid.size.0), each))
+                        .inside(format!("lane:{}", track.0))
+                        .with("lane", Value::Num(lane.0 as f64)),
+                );
+            }
+        }
+    }
     for item in laid.items {
-        let Some(track) = laid.colours.iter().find(|(id, _)| mixer_view_model::guid_of((*id).into()) == item.track_guid) else { continue };
+        // Its track by the lanes drawn (every track with a lane, a mixer
+        // strip or not: a lighting track too), its colour by the strip's.
+        let Some(id) = laid.rows.iter().filter_map(|(t, _, _)| *t).find(|t| mixer_view_model::guid_of((*t).into()) == item.track_guid) else { continue };
+        let track = (id, laid.colours.iter().find(|(c, _)| *c == id).and_then(|(_, colour)| *colour));
         let Some((top, height)) = row(track.0) else { continue };
         let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
         let (y, h) = (top + 1.0, height - 3.0);

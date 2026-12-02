@@ -146,6 +146,10 @@ pub fn ProgressBar(
     /// The song bar's height as CSS ([`BAR_HEIGHT`] unless given).
     #[props(default)]
     height: Option<String>,
+    /// The song bar alone: no tempo or meter cards, no section line or
+    /// section bar (a thin band over the window's work).
+    #[props(default)]
+    compact: bool,
 ) -> Element {
     // Read only in memos, never here: this body reads no signal, so
     // nothing re-renders it.
@@ -157,12 +161,19 @@ pub fn ProgressBar(
     let heading = use_memo(move || heading(&song.read(), f64::from(playhead())));
     let strip = use_memo(move || strip(&song.read(), section()));
     let height = height.unwrap_or_else(|| BAR_HEIGHT.to_owned());
+    if compact {
+        return rsx! {
+            div { style: "display: flex; flex-direction: column; width: 100%; box-sizing: border-box;",
+                SongBar { song, fill: song_fill, on_seek, height, cards: false }
+            }
+        };
+    }
     rsx! {
         div {
             // Room over the bar for the meter cards (old Studio hung them
             // 4.25rem over it).
             style: "display: flex; flex-direction: column; width: 100%; gap: 0.5rem; padding-top: 4.5rem; box-sizing: border-box;",
-            SongBar { song, fill: song_fill, on_seek, height }
+            SongBar { song, fill: song_fill, on_seek, height, cards: true }
             SectionHeading { heading }
             SectionBar { song, section, strip, fill: section_fill, on_seek }
         }
@@ -173,7 +184,7 @@ pub fn ProgressBar(
 /// the tempo and meter cards, and the dark overlay over what's still to
 /// play (its own leaf).
 #[component]
-fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String) -> Element {
+fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String, cards: bool) -> Element {
     count(|renders| &renders.bar);
     let ink = use_ink();
     let song = song.read();
@@ -185,7 +196,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
         div {
             style: "position: relative; display: flex; flex-direction: column; align-items: center; \
                     justify-content: center; width: 100%; height: {height};",
-            for (index, card) in song.cards.iter().enumerate() {
+            for (index, card) in song.cards.iter().enumerate().filter(|_| cards) {
                 CardMark { key: "card-{index}", card: card.clone(), height: height.clone(), meter_line: meter_line.clone(), ink: ink.clone() }
             }
             div {

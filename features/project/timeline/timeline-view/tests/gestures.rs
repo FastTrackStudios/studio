@@ -294,3 +294,20 @@ fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
     view.hold(Modifiers::SHIFT).click((at.0 + 300.0, at.1));
     assert_eq!(view.project().automation.get(envelope).map(|e| e.points.len()), Some(points + 1), "shift+click adds one");
 }
+
+/// A click on the ruler with the lanes scrolled down is the ruler's (the
+/// edit cursor moves), never a click on whatever lane scrolled under it:
+/// the selection stays.
+#[test]
+fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
+    let (x, y, w, h) = view.find("data-item-name", "Lighting").expect("the lighting item");
+    view.click((x + w / 2.0, y + h / 2.0));
+    let selected = view.timeline().presence.items;
+    assert_eq!(selected.len(), 1, "the lighting item selected");
+    let lanes = view.find("data-lanes", "origin").expect("the lanes");
+    view.wheel((lanes.0 + 200.0, 400.0), 10.0);
+    let (rx, ry, _, rh) = view.find("data-ruler", "time").expect("the ruler");
+    view.click((rx + 400.0, ry + rh / 2.0));
+    assert_eq!(view.timeline().presence.items, selected, "still selected");
+}

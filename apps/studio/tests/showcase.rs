@@ -92,6 +92,14 @@ fn the_shipped_scripts_run_to_their_end() {
         assert_eq!(run.reports.len(), script.steps.len(), "{name}: every step was tried");
         let projects = room.projects();
         assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "{name}: everyone converged");
+        // No text drawn as boxes: a glyph the window's font lacks.
+        {
+            use showcase_kit::runner::Window as _;
+            for (n, window) in room.windows.iter_mut().enumerate() {
+                let boxes = window.screen().missing_glyphs();
+                assert!(boxes.is_empty(), "{name}, window {n}: text drawn as boxes: {boxes:?}");
+            }
+        }
         if name == "three-clients" {
             // Each sees the others' marks as theirs (#1137): Sam's razor area
             // in Cody's window and Ana's, Cody's time selection in Sam's.

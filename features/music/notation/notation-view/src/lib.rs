@@ -72,12 +72,7 @@ const MARGIN: f64 = 16.0;
 /// The tool profile: a press on anything the chart publishes takes up the
 /// chart's tool, whatever keys are held. A theme's profile goes over it.
 pub fn profile() -> Profile {
-    let mut picks = Vec::new();
-    for over in PRESSABLE.iter().copied().chain(["page"]) {
-        for (shift, ctrl, alt, meta) in [(false, false, false, false), (true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
-            picks.push(tool::Pick { over: over.into(), held: tool::Held { shift, ctrl, alt, meta }, tool: tools::ID.into() });
-        }
-    }
+    let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, tool: tools::ID.into() }).collect();
     Profile { name: "keyflow".into(), picks }
 }
 
@@ -86,9 +81,6 @@ pub fn profile() -> Profile {
 struct Tools {
     host: Rc<RefCell<Host<ChartAction>>>,
     context: Shared,
-    /// The same tool, for the keys the host doesn't route while no tool
-    /// holds the input (see [`tools`]).
-    keyboard: Rc<RefCell<ChartTool>>,
 }
 
 impl Tools {
@@ -102,7 +94,12 @@ impl Tools {
     fn new() -> Tools {
         let context: Shared = Rc::new(RefCell::new(Context::default()));
         let host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], profile());
-        Tools { host: Rc::new(RefCell::new(host)), keyboard: Rc::new(RefCell::new(ChartTool::new(context.clone()))), context }
+        Tools { host: Rc::new(RefCell::new(host)), context }
+    }
+
+    /// The chart's tool armed: it has the keys while no gesture holds them.
+    fn arm(&self) {
+        self.host.borrow_mut().arm(tools::ID);
     }
 }
 
@@ -211,23 +208,18 @@ pub fn EngravedPage(
             "data-engraved-page": "{mode}",
             tabindex: 0,
             style: "position:relative; width:100%; height:100%; min-height:0; display:flex; flex-direction:column; outline:none;",
-            onmounted: move |event: MountedEvent| {
-                root.set(Some(event.data()));
-                focus();
+            onmounted: {
+                let arming = tools.clone();
+                move |event: MountedEvent| {
+                    root.set(Some(event.data()));
+                    arming.arm();
+                    focus();
+                }
             },
             onkeydown: move |event: KeyboardEvent| {
                 let (name, held) = (event.key().to_string(), held_of(&event.modifiers()));
                 let before = keyed.0.state();
-                let effects = keyed.0.host.borrow_mut().input(&keyed.1, &Raw::Key { name: name.clone(), held });
-                let commit = if effects.holding.is_some() || !effects.commit.is_empty() {
-                    effects.commit
-                } else {
-                    // No tool holds the input: the chart's tool takes the key.
-                    match keyed.0.keyboard.borrow_mut().key(&name, tools::held_of(held)) {
-                        tool::Out::Commit(actions) => actions,
-                        _ => Vec::new(),
-                    }
-                };
+                let commit = keyed.0.host.borrow_mut().input(&keyed.1, &Raw::Key { name, held }).commit;
                 // A key the chart used stops here; any other (Space to play,
                 // the window's own keys) goes on to the window.
                 if !commit.is_empty() || keyed.0.state() != before {
@@ -275,6 +267,7 @@ pub fn EngravedPage(
                         onmousedown: move |event: MouseEvent| {
                             // A press on the chart is the chart's (the window's mouse map doesn't see it).
                             event.stop_propagation();
+                            pressing.0.arm();
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));

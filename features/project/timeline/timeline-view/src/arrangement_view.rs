@@ -182,8 +182,11 @@ const RULER_H: f32 = 26.0;
 const MARKER_BAND_H: f32 = 20.0;
 /// The tool bar over the arrangement.
 const HEADER_H: f32 = 30.0;
-/// The bands under the ruler: regions, markers, tempo, key, chords.
-const BANDS: f32 = 5.0;
+/// The bands under the ruler: regions, markers, tempo, and (unless a
+/// window leaves them out) key and chords.
+const fn bands(key_and_chords: bool) -> f32 {
+    if key_and_chords { 5.0 } else { 3.0 }
+}
 
 /// One second of timeline, in pixels, at the default zoom.
 ///
@@ -1177,6 +1180,10 @@ pub fn ArrangementView(
     /// changes: what tools, overlays and annotations work over (#1138).
     #[props(default)]
     on_geometry: Option<EventHandler<std::sync::Arc<::tool::Geometry>>>,
+    /// Whether the key and chord bands show under the ruler (a window may
+    /// leave them out to give the lanes the room).
+    #[props(default = true)]
+    key_and_chords: bool,
     /// How wide the track panel is drawn, in pixels; narrower than its full
     /// width it shows the start of each row (number, name, first controls)
     /// and gives the lanes the rest. `None`: full width.
@@ -1246,6 +1253,7 @@ pub fn ArrangementView(
     // height" zoom), is this panel's own: no contract keeps it.
     let view = timeline.view.clone();
     let pixels_per_second = view.zoom as f32;
+    let band_count = bands(key_and_chords);
     let mut vzoom = use_signal(|| 1.0f32);
     let row_h = crate::tcp::row_height(&look) * vzoom();
 
@@ -1343,11 +1351,12 @@ pub fn ArrangementView(
         let (origin, scrolled, rows, lanes) = (origin.clone(), scrolled.clone(), pointer_rows.clone(), shown_lanes.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
-            let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
-            if x < 0.0 || y < 0.0 {
+            // Over the sticky track panel or ruler: not the lanes.
+            if client_x - left < f64::from(row_w) || client_y - top < f64::from(RULER_H + band_count * MARKER_BAND_H) {
                 return None;
             }
+            let x = client_x - left + across - f64::from(row_w);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
             let at = gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows);
             let lane = rows
                 .iter()
@@ -1359,27 +1368,35 @@ pub fn ArrangementView(
             Some((at, lane))
         })
     };
+    // Where a window point is in the geometry's coordinates (the lanes':
+    // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
+    // and bands it's above the lanes (y negative), whatever the scroll;
+    // over the sticky track panel it's none.
+    let lanes_at = {
+        let (origin, scrolled) = (origin.clone(), scrolled.clone());
+        std::rc::Rc::new(move |client_x: f64, client_y: f64| {
+            let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            let (local_x, local_y) = (client_x - left, client_y - top);
+            let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            if local_x < panel || local_y < 0.0 {
+                return None;
+            }
+            let y = if local_y < header { local_y - header } else { local_y + down - header };
+            Some(::tool::Point { x: local_x + across - panel, y })
+        })
+    };
     // The track whose row is at a window height (the track panel's rows and
     // the lanes share their heights), for a track let go over another.
     let track_at_y = {
         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
         move |client_y: f64| -> Option<track::TrackId> {
             let ((_, top), (_, down)) = (origin.get(), scrolled.get());
-            let y = client_y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
             rows.iter().find(|(_, row_top, height)| (f64::from(*row_top)..f64::from(*row_top + *height)).contains(&y)).and_then(|(track, _, _)| *track)
         }
     };
     let project_for_reorder = project.clone();
     let locate_for_drop = locate.clone();
-    // What a press took hold of, until it's let go: a plain cell, so a
-    // drag re-renders nothing until the edit it ends in.
-    let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
-    // A drag just ended in an edit: the click the window sends after it is not a click.
-    let just_dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
-    // Where a press on the ruler began (pixels into it), until it's let go.
-    let ruler_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<f32>)));
-    // What a drag does, by where it starts and the keys held: data (the owner's defaults).
-    let bindings = std::rc::Rc::new(timeline_view_model::bindings::Bindings::default());
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
     let (scroll_px, scroll_top) = (view.scroll * view.zoom, view.top);
     let (following, following_scroll) = (surface.clone(), scrolled.clone());
@@ -1414,10 +1431,11 @@ pub fn ArrangementView(
         .iter()
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
-        .max(h - RULER_H - BANDS * MARKER_BAND_H);
-    // The geometry, published when someone reads it and only when it changed.
+        .max(h - RULER_H - band_count * MARKER_BAND_H);
+    // The geometry: what the tools read (the host's), and what's published
+    // to whoever listens, only when it changed.
     let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
-    if let Some(handler) = on_geometry {
+    {
         let colours: Vec<(track::TrackId, Option<u32>)> = tracks
             .iter()
             .filter_map(|strip| match strip.id {
@@ -1425,10 +1443,13 @@ pub fn ArrangementView(
                 mixer::StripId::Master(_) => None,
             })
             .collect();
+        let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>)> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
         let laid = crate::geometry::Laid {
             rows: &pointer_rows,
             colours: &colours,
             items: &item_list,
+            take_lanes: &take_lanes,
+            ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
             pixels_per_second,
             size: (content_w, content_h),
             visible: ((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h),
@@ -1440,9 +1461,34 @@ pub fn ArrangementView(
         if !same {
             let now = std::sync::Arc::new(now);
             *published.borrow_mut() = Some(now.clone());
-            handler.call(now);
+            if let Some(handler) = on_geometry {
+                handler.call(now);
+            }
         }
     }
+    // The tools (#1138): the scene they read, kept up to date, and the host
+    // that hands them the lanes' presses.
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
+    {
+        let mut held = scene.borrow_mut();
+        held.project = project.clone();
+        held.timeline = timeline.clone();
+        held.pixels_per_second = f64::from(pixels_per_second);
+    }
+    let tools = use_hook({
+        let scene = scene.clone();
+        move || {
+            let bindings = timeline_view_model::bindings::Bindings::default();
+            scene.borrow_mut().bindings = bindings.clone();
+            tool_host::Shared::new(tool_host::host::Host::new(
+                vec![
+                    Box::new(timeline_view_model::tools::Drag::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Ruler::new(scene.clone())),
+                ],
+                timeline_view_model::tools::profile(&bindings),
+            ))
+        }
+    });
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
     // The pack's pictures of what spans the view: the tool bar, the
@@ -1481,7 +1527,8 @@ pub fn ArrangementView(
         ToolbarAction {
             id: "zoom-reset".to_string(),
             label: "Reset".to_string(),
-            glyph: "\u{21bb}".to_string(),
+            // (No ↻: the window's fonts have no glyph for it.)
+            glyph: String::new(),
             active: false,
             color: None,
             on_click: EventHandler::new(move |_| run(Some(gesture::zoom_reset()))),
@@ -1504,7 +1551,7 @@ pub fn ArrangementView(
         },
         ToolbarAction {
             id: "vzoom-reset".to_string(),
-            label: "Row \u{21bb}".to_string(),
+            label: "Row reset".to_string(),
             glyph: String::new(),
             active: false,
             color: None,
@@ -1770,36 +1817,39 @@ pub fn ArrangementView(
                     // A press takes hold of an item's body or edge, a lane
                     // to swipe, or empty space to select time; letting go
                     // is the one edit that gesture asks for.
+                    // A press, a move and a release in the lanes go to the
+                    // tool host (#1138), in the lanes' own coordinates: the
+                    // tool the profile picks does the gesture's maths.
                     onmousedown: {
-                        let (locate, grabbed, project, timeline, bindings) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), bindings.clone());
+                        let (lanes_at, tools, published) = (lanes_at.clone(), tools.clone(), published.clone());
                         move |evt: MouseEvent| {
-                            let held = held_of(&evt);
                             let at = evt.client_coordinates();
-                            grabbed.set(locate(at.x, at.y).and_then(|(at, lane)| {
-                                timeline_view_model::drag::press(&project, &timeline, at, lane, f64::from(pixels_per_second), held, &bindings)
-                            }));
+                            let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
+                            tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: 0 });
                         }
                     },
                     onmouseup: {
-                        let (locate, grabbed, project, timeline, just_dragged) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), just_dragged.clone());
-                        let bindings = bindings.clone();
+                        let (lanes_at, tools, published, scene) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone());
                         move |evt: MouseEvent| {
-                            let Some(grab) = grabbed.take() else { return };
+                            let Some(geometry) = published.borrow().clone() else { return };
+                            let holding = scene.borrow().holding;
+                            let at = evt.client_coordinates();
+                            // Let go past the view: the gesture is dropped.
+                            let raw = match lanes_at(at.x, at.y) {
+                                Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
+                                None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
+                            };
+                            let effects = tools.0.borrow_mut().input(&geometry, &raw);
                             // Let go: nothing in the middle any more.
                             if mine.peek().is_some() {
                                 mine.set(None);
                             }
-                            if let Some(handler) = on_gesture {
-                                handler.call((timeline_view_model::drag::tool_of(&grab), None));
+                            if let (Some(handler), Some(tool)) = (on_gesture, holding) {
+                                handler.call((tool, None));
                             }
-                            let held = held_of(&evt);
-                            let at = evt.client_coordinates();
-                            if let Some((at, _)) = locate(at.x, at.y) {
-                                let edits = timeline_view_model::drag::release(&project, &timeline, grab, at, held, &bindings);
-                                just_dragged.set(!edits.is_empty());
-                                for edit in edits {
-                                    run(Some(edit));
-                                }
+                            // What the tool did: an edit, or a click's selection.
+                            for edit in effects.commit {
+                                run(Some(edit));
                             }
                         }
                     },
@@ -1807,29 +1857,31 @@ pub fn ArrangementView(
                     // coordinates, less where this surface is, plus its scroll.
                     onmousemove: {
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
-                        let (locate, grabbed, project, timeline, bindings, told) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), bindings.clone(), told.clone());
+                        let (lanes_at, tools, published, scene, told) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), told.clone());
                         move |evt: MouseEvent| {
                             if let Some(handler) = on_pointer {
                                 let at = evt.client_coordinates();
                                 let ((left, top), (across, down)) = (origin.get(), scrolled.get());
                                 let x = at.x - left + across - f64::from(row_w);
-                                let y = at.y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
+                                let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
                                 handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
                             }
-                            // The tool a press here would take up, and what a
-                            // held press would do if let go now: presence,
+                            let Some(geometry) = published.borrow().clone() else { return };
+                            let client = evt.client_coordinates();
+                            let at = lanes_at(client.x, client.y);
+                            if let Some(at) = at {
+                                tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
+                            }
+                            // The tool held (or a press here would take up), and
+                            // what the gesture would do if let go now: presence,
                             // drawn here and sent to the others.
-                            let held = held_of(&evt);
-                            let at = evt.client_coordinates();
-                            let (tool, going) = match (grabbed.get(), locate(at.x, at.y)) {
-                                (Some(grab), Some((at, _))) => (timeline_view_model::drag::tool_of(&grab), timeline_view_model::drag::progress(&project, grab, at, held, &bindings)),
-                                (Some(grab), None) => (timeline_view_model::drag::tool_of(&grab), mine.peek().clone()),
-                                (None, Some((at, lane))) => (
-                                    timeline_view_model::drag::press(&project, &timeline, at, lane, f64::from(pixels_per_second), held, &bindings)
-                                        .map_or(timeline::Tool::Pointer, |grab| timeline_view_model::drag::tool_of(&grab)),
-                                    None,
-                                ),
-                                (None, None) => (timeline::Tool::Pointer, None),
+                            let (tool, going) = {
+                                let scene = scene.borrow();
+                                match (scene.holding, at) {
+                                    (Some(tool), _) => (tool, scene.gesture.clone()),
+                                    (None, Some(at)) => (timeline_view_model::tools::tool_of(&scene, &geometry, at, tool_held_of(&evt)), None),
+                                    (None, None) => (timeline::Tool::Pointer, None),
+                                }
                             };
                             let changed = *mine.peek() != going;
                             if changed {
@@ -1900,7 +1952,7 @@ pub fn ArrangementView(
                     },
                     div {
                         style: "position:relative; width:{row_w + content_w}px; \
-                                height:{RULER_H + BANDS * MARKER_BAND_H + content_h}px;",
+                                height:{RULER_H + band_count * MARKER_BAND_H + content_h}px;",
 
                         // Ruler row — sticky to the top; scrolls
                         // horizontally with everything else.
@@ -1920,32 +1972,8 @@ pub fn ArrangementView(
                             div {
                                 "data-ruler": "time",
                                 style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
-                                // Plain click moves the edit cursor — REAPER's
-                                // own default for `MM_CTX_RULER_CLK` with no
-                                // modifier held (the modified variants in
-                                // `mouse-profile.styx` are alternates on top
-                                // of this base behavior). `element_coordinates`
-                                // is already relative to this box's own
-                                // origin, which is the timeline's zero — no
-                                // scroll-offset math needed, native scroll
-                                // already accounts for it.
-                                onclick: move |evt: MouseEvent| {
-                                    let x = evt.element_coordinates().x as f32;
-                                    run(Some(gesture::seek(x, pixels_per_second)));
-                                },
-                                // A drag across it selects that time.
-                                onmousedown: {
-                                    let ruler_from = ruler_from.clone();
-                                    move |evt: MouseEvent| ruler_from.set(Some(evt.element_coordinates().x as f32))
-                                },
-                                onmouseup: {
-                                    let ruler_from = ruler_from.clone();
-                                    move |evt: MouseEvent| {
-                                        if let Some(from) = ruler_from.take() {
-                                            run(gesture::ruler_drag(from, evt.element_coordinates().x as f32, pixels_per_second));
-                                        }
-                                    }
-                                },
+                                // Its click (seek) and drag (time) are the ruler
+                                // tool's (#1138), through the lanes' handlers.
                                 {picture(&ruler_ground, 0.0, 0.0)}
                                 for bar in 0..bars {
                                     RulerBar { key: "r{bar}", bar, left: bar as f32 * bar_px, width: bar_px, beats: ruler.beats_per_bar.max(1) }
@@ -2036,6 +2064,7 @@ pub fn ArrangementView(
                             keys: song_lanes::key_marks(&project),
                             chords: song_lanes::chord_marks(&project),
                             top: RULER_H + 2.0 * MARKER_BAND_H,
+                            key_and_chords,
                             row_w,
                             content_w,
                             pixels_per_second,
@@ -2170,7 +2199,7 @@ pub fn ArrangementView(
                             // The empty space under the last track: a
                             // double-click adds a track (REAPER's).
                             EmptyPanel {
-                                height: (h - HEADER_H - RULER_H - BANDS * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H),
+                                height: (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H),
                                 onadd: {
                                     let project = project.clone();
                                     move |()| run(Some(gesture::add_track(&project)))
@@ -2183,7 +2212,7 @@ pub fn ArrangementView(
                         // SAME scroll box as both.
                         div {
                             "data-lanes": "origin",
-                            style: "position:absolute; left:{row_w}px; top:{RULER_H + BANDS * MARKER_BAND_H}px;",
+                            style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px;",
                             // Everyone's presence, this person's own included:
                             // selections, razor areas, edit cursors, what each
                             // is in the middle of; the pointers in their own
@@ -2230,20 +2259,6 @@ pub fn ArrangementView(
                                 play_position,
                                 edit_position,
                                 me: me.clone(),
-                                // A plain click: this item and nothing else, or
-                                // nothing on empty lane space. The selection is
-                                // the timeline's, so it shows when the new
-                                // presence comes back.
-                                on_item_click: {
-                                    let just_dragged = just_dragged.clone();
-                                    move |(guid, add): (Option<String>, bool)| {
-                                    // The click that ends a drag isn't a click.
-                                    if just_dragged.replace(false) {
-                                        return;
-                                    }
-                                    run(Some(gesture::select_item(guid.as_deref().and_then(timeline_view_model::item_of), add)));
-                                }
-                                },
                                 // A drag sets the lane's height in the document.
                                 // (Old Studio wrote each move through too; each is
                                 // a "Automation lane" step until the document
@@ -2308,6 +2323,12 @@ pub struct EnvelopePress {
     pub height: f64,
 }
 
+/// The modifier keys an event was sent with, as a tool reads them.
+fn tool_held_of(evt: &MouseEvent) -> ::tool::Held {
+    let held = evt.modifiers();
+    ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() }
+}
+
 /// The modifier keys an event was sent with, as the bindings read them:
 /// Cmd counts as Ctrl (macOS), Option is Alt.
 fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
@@ -2325,6 +2346,8 @@ fn SongBands(
     keys: Vec<song_lanes::KeyMark>,
     chords: Vec<song_lanes::ChordMark>,
     top: f32,
+    /// Whether the key and chord bands show.
+    key_and_chords: bool,
     row_w: f32,
     content_w: f32,
     pixels_per_second: f32,
@@ -2401,6 +2424,7 @@ fn SongBands(
                 }
             }
         }
+        if key_and_chords {
         div { style: "{band(1.0)}",
             div { style: "{head}", dangerous_inner_html: "{key_head.svg}" }
             div {
@@ -2437,6 +2461,7 @@ fn SongBands(
                     Chip { role: "band.chord", text: typed, typing: true, left: at as f32 * pixels_per_second, attribute: ("data-chords-typing", String::new()) }
                 }
             }
+        }
         }
     }
 }

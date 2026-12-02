@@ -77,14 +77,28 @@ pub enum Out<A> {
     /// view applies them to a copy of its document) and sent as presence;
     /// nothing is written. Several steps are several previews.
     Preview { actions: Vec<A>, readout: Option<String> },
-    /// Done: written as one undo step.
+    /// The gesture's done: written as one undo step. An armed tool stays
+    /// armed (a keyboard editor's next chord, a tool's next step).
     Commit(Vec<A>),
-    /// Stopped: nothing written, the preview gone.
+    /// Stopped: nothing written, the preview gone; an armed tool stays armed.
     Cancel,
+    /// Finished with: what's given written as one step (if anything), and
+    /// the tool disarmed.
+    Done(Vec<A>),
+    /// Not this tool's: an armed tool asked first about a press lets the
+    /// profile pick instead; a key is dropped.
+    Pass,
 }
 
-/// An editing tool. It keeps its own state (armed, which mark it started
-/// from, exact values between steps); the host keeps nothing of it.
+/// An editing tool. It keeps its own state (which mark it started from,
+/// exact values between steps); the host keeps nothing of it but which
+/// tool holds the input and which is armed.
+///
+/// A tool may be **armed** (`tool_host`'s `Host::arm`): the current tool,
+/// as a keyboard editor or a modal tool is. It's asked first about every
+/// press ([`Out::Pass`] lets the profile pick instead), it gets the keys
+/// when no gesture holds the input, and it stays armed across commits
+/// until it says [`Out::Done`].
 pub trait Tool {
     type Action;
     /// Unique: `fts.pointer`, `fts.multi`, `ext.<name>.<tool>`.

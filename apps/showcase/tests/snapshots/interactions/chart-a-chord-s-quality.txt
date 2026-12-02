@@ -11,7 +11,7 @@ section Verse 1
   bar 6: D@1
   bar 7: Gmaj7@1
   bar 8: Gmaj7@1
-  bar 9: Bm7@1 A@3
+  bar 9: Bmaj7@1 A@3
   bar 10: G@1 D'@3
   bar 11: Em7@1
   bar 12: A7sus4@1

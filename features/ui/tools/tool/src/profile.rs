@@ -11,13 +11,14 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{Geometry, Point};
 use crate::tool::Held;
 
-/// One rule: over an anchor of kind `over`, with `held`, take up `tool`.
+/// One rule: over an anchor of kind `over`, with `held` (any keys when
+/// none is given), take up `tool`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Pick {
     /// An anchor's kind: `item`, `item@top`, `item@trim-start`, `lane`.
     pub over: String,
     #[serde(default)]
-    pub held: Held,
+    pub held: Option<Held>,
     pub tool: String,
 }
 
@@ -29,14 +30,17 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// The tool a press at `at` with `held` takes up: the topmost anchor
-    /// there that some pick names, by the first such pick.
+    /// The tool a press at `at` with `held` takes up: the first pick, in
+    /// the profile's order, whose anchor kind is anywhere under the point
+    /// with those keys held. The order is the priority (a fade handle
+    /// before the item's edge before the item), so a theme's picks, put
+    /// first, win where they apply.
     #[must_use]
     pub fn pick(&self, geometry: &Geometry, at: Point, held: Held) -> Option<&str> {
-        geometry
-            .at(at)
-            .into_iter()
-            .find_map(|anchor| self.picks.iter().find(|pick| pick.over == anchor.kind && pick.held == held))
+        let under = geometry.at(at);
+        self.picks
+            .iter()
+            .find(|pick| pick.held.is_none_or(|keys| keys == held) && under.iter().any(|anchor| anchor.kind == pick.over))
             .map(|pick| pick.tool.as_str())
     }
 
@@ -57,7 +61,7 @@ mod tests {
     use alloc::vec;
 
     fn pick(over: &str, held: Held, tool: &str) -> Pick {
-        Pick { over: over.into(), held, tool: tool.into() }
+        Pick { over: over.into(), held: Some(held), tool: tool.into() }
     }
 
     /// An item split into the zones a theme's item page declares.
@@ -79,10 +83,10 @@ mod tests {
     }
 
     #[test]
-    fn the_topmost_anchor_a_pick_names_chooses_the_tool() {
+    fn the_first_pick_that_applies_here_chooses_the_tool() {
         let at = |x, y| Point { x, y };
         let profile = default_profile();
-        assert_eq!(profile.pick(&clip(), at(150.0, 10.0), Held::NONE), Some("fts.move"), "no pick for item@top: the item's");
+        assert_eq!(profile.pick(&clip(), at(150.0, 10.0), Held::NONE), Some("fts.move"), "the item's pick, first in order, though the lane is under it too");
         assert_eq!(profile.pick(&clip(), at(400.0, 10.0), Held::NONE), Some("fts.marquee"));
         assert_eq!(profile.pick(&clip(), at(150.0, 10.0), Held { alt: true, ..Held::NONE }), None, "nothing bound with alt");
     }

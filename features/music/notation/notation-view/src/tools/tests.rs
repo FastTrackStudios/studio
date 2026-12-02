@@ -95,7 +95,7 @@ fn a_press_selects_and_the_tool_keeps_the_input() {
     let context = shared();
     let mut tool = ChartTool::new(context.clone());
     let out = tool.input(&geometry(), &press(Point { x: 155.0, y: -15.0 }, &geometry()));
-    assert!(matches!(out, Out::Preview { ref actions, .. } if actions.is_empty()), "keeps the input: {out:?}");
+    assert_eq!(out, Out::Nothing, "a selection writes nothing");
     assert_eq!(context.borrow().editing.selected, Selected::Beat { bar: 2, beat: 3 });
     let marks = tool.marks(&geometry());
     assert!(marks.iter().any(|m| m.page == "notation.selection" && m.rect == r(100.0, 0.0, 100.0, 40.0)), "the bar selected: {marks:?}");
@@ -108,12 +108,12 @@ fn a_chord_typed_after_a_press_is_committed_and_the_next_keys_still_arrive() {
     let mut tool = ChartTool::new(context.clone());
     tool.input(&geometry(), &press(Point { x: 155.0, y: -15.0 }, &geometry()));
     for k in ["A", "m"] {
-        assert!(matches!(tool.input(&geometry(), &key(k)), Out::Preview { .. }), "typing keeps the input");
+        assert_eq!(tool.input(&geometry(), &key(k)), Out::Nothing, "typing writes nothing yet");
     }
     assert!(tool.marks(&geometry()).iter().any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am".into())))));
     assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "Am".into() }]));
-    // The host lets go on a commit; the view hands the next key to the tool.
-    assert_eq!(tool.key("'", Held::default()), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true }]));
+    // Armed, the tool has the next key after a commit too.
+    assert_eq!(tool.input(&geometry(), &key("'")), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true }]));
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn a_section_label_dropped_on_another_s_commits_the_move() {
     assert_eq!(out, Out::Commit(vec![ChartAction::MoveSection { section: 2, to: 1 }]));
     let mut tool = ChartTool::new(shared());
     tool.input(&geometry(), &press(Point { x: 10.0, y: 70.0 }, &geometry()));
-    assert!(matches!(tool.input(&geometry(), &Input::Release { at: Point { x: 10.0, y: 70.0 }, held: tool::Held::default() }), Out::Preview { .. }), "let go on itself: still selected");
+    assert_eq!(tool.input(&geometry(), &Input::Release { at: Point { x: 10.0, y: 70.0 }, held: tool::Held::default() }), Out::Nothing, "let go on itself: still selected, nothing written");
 }
 
 #[test]
@@ -153,4 +153,25 @@ fn the_status_line_says_the_mode_and_the_selection() {
     assert_eq!(ChartTool::status(&context.borrow()), "Normal mode · Nothing selected");
     tool.input(&geometry(), &press(Point { x: 155.0, y: -15.0 }, &geometry()));
     assert_eq!(ChartTool::status(&context.borrow()), "Normal mode · Bar 2, beat 3");
+}
+
+#[test]
+fn armed_in_a_host_the_tool_has_every_key_across_its_commits() {
+    use tool_host::host::{Host, Raw};
+    let context = shared();
+    let mut host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], crate::profile());
+    assert!(host.arm(ID));
+    let geometry = geometry();
+    let down = host.input(&geometry, &Raw::Down { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default(), button: 0 });
+    assert!(down.commit.is_empty());
+    host.input(&geometry, &Raw::Up { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default() });
+    let mut written = Vec::new();
+    for k in ["A", "m", " ", "D", "Enter"] {
+        written.extend(host.input(&geometry, &Raw::Key { name: k.into(), held: tool::Held::default() }).commit);
+    }
+    assert_eq!(written, vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "Am".into() }, ChartAction::SetChord { bar: 2, beat: 4, chord: "D".into() }]);
+    assert_eq!(host.armed(), Some(ID), "still armed after its commits");
+    host.input(&geometry, &Raw::Key { name: "Escape".into(), held: tool::Held::default() });
+    assert_eq!(context.borrow().editing.selected, Selected::Nothing, "Escape is the tool's: nothing selected");
+    assert_eq!(host.armed(), Some(ID), "and the chart keeps its keys");
 }

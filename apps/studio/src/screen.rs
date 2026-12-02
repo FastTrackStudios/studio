@@ -445,6 +445,15 @@ impl Screen {
         sets.active_set().map(|set| set.name.clone())
     }
 
+    /// [`Screen::screenset`], read so that whoever reads it in a render is
+    /// drawn again when it changes (use it in a memo: the dock's sets
+    /// change for more than which is active).
+    pub fn screenset_read(&self) -> Option<String> {
+        let dock = self.dock.get()?;
+        let sets = dock.sets.read();
+        sets.active_set().map(|set| set.name.clone())
+    }
+
     fn now(&self) -> f64 {
         (self.platform.now_ms)()
     }
@@ -1378,10 +1387,16 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
-/// The top edge's height in the Transport screenset, pixels: the progress
-/// bar (its meter cards over it, its tempo cards under it, the section
-/// line and the section bar) over the transport's row of buttons.
-const TRANSPORT_WITH_PROGRESS: f32 = 330.0;
+/// The top edge's height where a screenset holds the transport, pixels:
+/// the song's progress bar alone, thin (its tempo and meter cards, its
+/// section line and section bar, and the transport's buttons hidden for
+/// now: `TRANSPORT_BUTTONS`).
+const TRANSPORT_WITH_PROGRESS: f32 = 52.0;
+
+/// Whether the transport panel shows its row of big buttons under the
+/// progress bar. Off for now: the window's keys and the menus play, stop,
+/// loop and record.
+const TRANSPORT_BUTTONS: bool = false;
 
 /// The thin track panel's width, pixels: the track's number and name.
 const THIN_TRACK_PANEL: f32 = 150.0;
@@ -1433,12 +1448,15 @@ fn TransportPanel() -> Element {
     let screen: Screen = use_context();
     rsx! {
         div {
+            "data-transport-panel": "",
             style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
                     box-sizing:border-box; overflow:hidden;",
             div { style: "flex:1 1 auto; min-height:0;",
-                ProgressBar { project: screen.project, playhead: screen.playhead, on_seek: seek }
+                ProgressBar { project: screen.project, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
             }
-            div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
+            if TRANSPORT_BUTTONS {
+                div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
+            }
         }
     }
 }
@@ -1586,6 +1604,10 @@ fn ArrangementPanel() -> Element {
     let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
+    // The Session and the Collaborate windows leave out the key and chord
+    // bands, for the lanes' room; the editing ones keep them.
+    let choosing = screen.clone();
+    let key_and_chords = use_memo(move || !matches!(choosing.screenset_read().as_deref(), Some("Session" | crate::studio::COLLABORATE)))();
     let running = screen.clone();
     let execute = use_callback(move |edit: Edit| {
         running.run(edit);
@@ -1604,6 +1626,7 @@ fn ArrangementPanel() -> Element {
                 execute,
                 track_panel_width: tcp,
                 people: Some(screen.people.into()),
+                key_and_chords,
                 me: screen.me.read().clone(),
                 media: screen.media.read().clone(),
                 on_pointer: move |at| pointing.pointer_at(at),
