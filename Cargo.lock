@@ -6014,7 +6014,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=a645669443708f99f31aef2dea5c61e3e18c0e38#a645669443708f99f31aef2dea5c61e3e18c0e38"
+source = "git+https://github.com/FastTrackStudios/frame?rev=89284ad45d6b7dc3682d9e978568eeb97cbb4d41#89284ad45d6b7dc3682d9e978568eeb97cbb4d41"
 dependencies = [
  "anyrender",
  "anyrender_svg",
