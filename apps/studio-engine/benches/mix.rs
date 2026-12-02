@@ -51,6 +51,9 @@ struct Args {
     block: u32,
     workers: Option<usize>,
     ahead: bool,
+    /// Buffer Guard's block and window.
+    guard_block: u32,
+    window_ms: u32,
     play_seconds: f64,
     warm_seconds: f64,
     record: bool,
@@ -74,6 +77,8 @@ fn args() -> Args {
         block: 128,
         workers: None,
         ahead: false,
+        guard_block: 1_024,
+        window_ms: 200,
         play_seconds: 10.0,
         warm_seconds: 2.0,
         record: false,
@@ -96,7 +101,9 @@ fn args() -> Args {
             "--song" => a.scenario.seconds = value().parse().expect("--song SECONDS"),
             "--block" => a.block = value().parse().expect("--block FRAMES"),
             "--workers" => a.workers = Some(value().parse().expect("--workers N")),
-            "--ahead" => a.ahead = value() == "on",
+            "--ahead" | "--guard" => a.ahead = value() == "on",
+            "--guard-block" => a.guard_block = value().parse().expect("--guard-block FRAMES"),
+            "--window" => a.window_ms = value().parse().expect("--window MS"),
             "--seconds" => a.play_seconds = value().parse().expect("--seconds S (measured)"),
             "--warm" => a.warm_seconds = value().parse().expect("--warm S"),
             "--instrument" => instrument = true,
@@ -295,6 +302,12 @@ fn main() {
         workers: a.workers,
         on_audio_thread: Some(promote),
         capacity: 64 + a.scenario.tracks * (8 + a.scenario.processors + a.scenario.sends) + 16,
+        // The baseline has no Buffer Guard at all (its graph sized for the
+        // device's block alone), not one that is off.
+        buffer_guard: a.ahead.then_some(studio_engine::BufferGuard {
+            block: a.guard_block,
+            window_ms: a.window_ms,
+        }),
         ..Config::default()
     })
     .expect("the engine starts on the null device");
@@ -322,6 +335,7 @@ fn main() {
     }
     let heard = engine.device_heard().expect("the null device");
     std::thread::sleep(Duration::from_secs_f64(a.warm_seconds));
+    let _ = engine.audio_health();
 
     let stop = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
@@ -334,6 +348,7 @@ fn main() {
     std::thread::sleep(Duration::from_secs_f64(a.play_seconds));
     let (cpu1, cores1, wall) = (process_cpu(), core_ticks(), wall0.elapsed());
     let times = heard.times().summary();
+    let health = engine.audio_health().unwrap_or_default();
     stop.store(true, Ordering::Relaxed);
     #[cfg(unix)]
     let notes = player.map_or(0, |p| p.join().unwrap_or(0));
@@ -376,6 +391,11 @@ fn main() {
         per_core,
         notes,
         load_average,
+        guard_block: if a.ahead { a.guard_block } else { 0 },
+        window_ms: if a.ahead { a.window_ms } else { 0 },
+        ahead_underruns: health.ahead_underruns,
+        ahead_restarts: health.ahead_restarts,
+        ahead_load: health.ahead_load,
     };
     let (worst, p999) = report.of_deadline();
     println!(
@@ -413,8 +433,15 @@ fn main() {
         report.missed,
         report.late_worst_us
     );
+    println!("loudest sample handed to the device: {:.3} (the mix sounds)", heard.loudest());
     let cores: Vec<String> = report.per_core.iter().map(|c| format!("{:.0}", c * 100.0)).collect();
     println!("cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start", report.cpu_cores, cores.join(" "), report.load_average);
+    if report.render_ahead {
+        println!(
+            "buffer guard: blocks of {} ahead, window {} ms; {} restarts, {} underruns, rendering ahead at {:.2} of real time",
+            report.guard_block, report.window_ms, report.ahead_restarts, report.ahead_underruns, report.ahead_load
+        );
+    }
     println!("{}", report.line());
     if a.record {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../perf/results").join(format!("{}.jsonl", report.machine));

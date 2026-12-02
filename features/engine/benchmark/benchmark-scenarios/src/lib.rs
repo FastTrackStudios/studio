@@ -236,6 +236,14 @@ pub struct Report {
     /// The machine's one-minute load average when the run began: a figure
     /// from a busy machine says so.
     pub load_average: f64,
+    /// Buffer Guard's block and window (0: no Buffer Guard).
+    pub guard_block: u32,
+    pub window_ms: u32,
+    /// Blocks the guarded path didn't have ready, runs started, and how
+    /// long rendering ahead took against the time rendered.
+    pub ahead_underruns: u64,
+    pub ahead_restarts: u64,
+    pub ahead_load: f64,
 }
 
 impl Report {
