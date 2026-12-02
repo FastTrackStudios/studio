@@ -248,11 +248,6 @@ pub fn ArrangePreview(
     /// up; the caller that draws taller rows passes what it drew.
     #[props(default = 70.0)]
     row_h: f32,
-    /// A lane was dragged to a new height: `(track guid, lane index,
-    /// height)`. `None` makes the lanes fixed, which is what a
-    /// screenshot wants.
-    #[props(default)]
-    on_lane_resize: Option<EventHandler<(String, usize, f32)>>,
     /// Playback cursor, in seconds — a `Signal`, not a plain `f32`, and
     /// read ONLY inside the small `PositionCursor` leaf this renders,
     /// never here. A live position tick lands at ~30Hz; if this
@@ -410,7 +405,6 @@ pub fn ArrangePreview(
                     beat_px,
                     draw_beats,
                     bars,
-                    on_lane_resize,
                     play_position,
                     edit_position,
                     me: me.clone(),
@@ -510,9 +504,6 @@ fn ArrangeCanvas(
     beat_px: f32,
     draw_beats: bool,
     bars: usize,
-    #[props(default)] on_lane_resize: Option<EventHandler<(String, usize, f32)>>,
-    /// A press on an envelope lane: where, and whether it adds a point.
-    #[props(default)] on_envelope_press: Option<EventHandler<EnvelopePress>>,
     play_position: ReadSignal<f32>,
     edit_position: ReadSignal<f32>,
     /// Who this person is: their edit cursor is a presence page.
@@ -777,7 +768,7 @@ fn ArrangeCanvas(
                 if let ArrangeRowKind::EnvelopeLane { track, lane } = kind {
                     {
                         let view = &env_lanes[&tracks[*track].guid][*lane];
-                        let (guid, lane_index, lane_h) = (tracks[*track].guid.clone(), *lane, *h);
+                        let lane_h = *h;
                         let tint = envelope_colour(&view.envelope, &look);
                         let own = tracks[*track].color.map(rgb);
                         let points: Vec<(f32, f32)> = view.envelope.points.clone();
@@ -816,25 +807,6 @@ fn ArrangeCanvas(
                                 "data-track-name": "{tracks[*track].name}",
                                 style: "position:absolute; left:0; top:{top}px; \
                                         width:{content_w}px; height:{h + 1.0}px;",
-                                // A press: a point taken hold of, or (Shift) one added.
-                                onmousedown: move |evt: MouseEvent| {
-                                    if let Some(press) = on_envelope_press {
-                                        let at = evt.element_coordinates();
-                                        let client = evt.client_coordinates();
-                                        let lane_v = 1.0 - ((at.y - 2.0) / f64::from((lane_h - 4.0).max(1.0))).clamp(0.0, 1.0);
-                                        evt.stop_propagation();
-                                        press.call(EnvelopePress {
-                                            guid: guid.clone(),
-                                            lane: lane_index,
-                                            seconds: at.x / f64::from(pixels_per_second.max(f32::EPSILON)),
-                                            lane_value: lane_v,
-                                            add: evt.modifiers().shift(),
-                                            draw: evt.modifiers().ctrl() || evt.modifiers().meta(),
-                                            client: (client.x, client.y),
-                                            height: f64::from(lane_h),
-                                        });
-                                    }
-                                },
                                 {picture(&drawn, 0.0, 0.0)}
                                 // Its points, where a press takes hold of one.
                                 for (n, x, y) in marks.iter().copied() {
@@ -857,23 +829,17 @@ fn ArrangeCanvas(
                                     colour: tint,
                                 }
                             }
-                            if let (Some(resize), Some(foot)) = (on_lane_resize, foot) {
+                            if let Some(foot) = foot {
                                 {
-                                    let guid = tracks[*track].guid.clone();
-                                    let lane = *lane;
                                     rsx! {
-                                        // The lane's foot: pressed, the lane follows the
-                                        // pointer's height; let go, one edit sets it.
+                                        // The lane's foot, where the page puts it: its
+                                        // press is the lane height tool's (#1138).
                                         div {
                                             style: "position:absolute; left:0; top:{*top}px; width:{content_w}px; height:0; z-index:3;",
                                             div {
                                                 "data-lane-foot": "{view.envelope.name}",
                                                 "data-track-name": "{tracks[*track].name}",
                                                 style: "{foot} cursor:ns-resize;",
-                                                onmousedown: move |evt: MouseEvent| {
-                                                    evt.stop_propagation();
-                                                    resize.call((guid.clone(), lane, evt.client_coordinates().y as f32));
-                                                },
                                             }
                                         }
                                     }
@@ -1206,12 +1172,6 @@ pub fn ArrangementView(
     let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
     // A track picked up by its number, until it's let go over another.
     let mut track_held = use_signal(|| None::<track::TrackId>);
-    // An envelope point taken hold of, and the press it was taken by.
-    let mut point_held = use_signal(|| None::<(automation::EnvelopeId, usize, EnvelopePress)>);
-    // A line being drawn on an envelope lane (Ctrl+drag), from its press.
-    let mut draw_held = use_signal(|| None::<(automation::EnvelopeId, EnvelopePress)>);
-    // An envelope lane's foot held: whose, its height, and where it was grabbed.
-    let mut lane_held = use_signal(|| None::<(automation::EnvelopeId, f32, f32)>);
     // A template picked up from the browser, and where it was picked up.
     let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
     // A media file picked up from the browser: its id and length.
@@ -1283,7 +1243,6 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
     let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h);
-    let env_lanes_for_resize = env_lanes_snapshot.clone();
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -1456,11 +1415,19 @@ pub fn ArrangementView(
             })
             .collect();
         let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>)> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
+        let envelopes: Vec<(automation::EnvelopeId, f32, f32, String)> = plan
+            .iter()
+            .filter_map(|(kind, top, height)| match kind {
+                ArrangeRowKind::EnvelopeLane { track, lane } => env_lanes_snapshot.get(&tracks[*track].guid).and_then(|lanes| lanes.get(*lane)).map(|view| (view.id, *top, *height, view.envelope.name.clone())),
+                ArrangeRowKind::Track(_) => None,
+            })
+            .collect();
         let laid = crate::geometry::Laid {
             rows: &pointer_rows,
             colours: &colours,
             items: &item_list,
             take_lanes: &take_lanes,
+            envelopes: &envelopes,
             ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
             pixels_per_second,
             size: (content_w, content_h),
@@ -1497,6 +1464,8 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Drag::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Ruler::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Arrange::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Envelope::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::LaneHeight::new()),
                 ],
                 timeline_view_model::tools::profile(&bindings),
             );
@@ -1650,27 +1619,6 @@ pub fn ArrangementView(
                             None => {}
                         }
                     }
-                }
-                if let Some((id, height, grab_y)) = lane_held() {
-                    lane_held.set(None);
-                    let dy = evt.client_coordinates().y as f32 - grab_y;
-                    if dy.abs() >= 1.0 {
-                        run(Some(gesture::resize_lane(id, height + dy)));
-                    }
-                }
-                if let Some((id, press)) = draw_held() {
-                    draw_held.set(None);
-                    let at = evt.client_coordinates();
-                    let seconds = press.seconds + (at.x - press.client.0) / f64::from(pixels_per_second.max(f32::EPSILON));
-                    let lane = press.lane_value - (at.y - press.client.1) / (press.height - 4.0).max(1.0);
-                    run(timeline_view_model::envelope::draw_line(&project_for_reorder, id, (press.seconds, press.lane_value), (seconds, lane.clamp(0.0, 1.0))));
-                }
-                if let Some((id, index, press)) = point_held() {
-                    point_held.set(None);
-                    let at = evt.client_coordinates();
-                    let seconds = press.seconds + (at.x - press.client.0) / f64::from(pixels_per_second.max(f32::EPSILON));
-                    let lane = press.lane_value - (at.y - press.client.1) / (press.height - 4.0).max(1.0);
-                    run(timeline_view_model::envelope::move_point(&project_for_reorder, id, index, seconds, lane));
                 }
                 if let Some(dragged) = track_held() {
                     track_held.set(None);
@@ -1845,7 +1793,9 @@ pub fn ArrangementView(
                         move |evt: MouseEvent| {
                             let at = evt.client_coordinates();
                             let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
-                            tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: 0 });
+                            // A press may itself be the edit (Shift on an envelope lane adds a point).
+                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: 0 });
+                            acted(effects.commit);
                         }
                     },
                     onmouseup: {
@@ -1888,7 +1838,8 @@ pub fn ArrangementView(
                             let client = evt.client_coordinates();
                             let at = lanes_at(client.x, client.y);
                             if let Some(at) = at {
-                                tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
+                                let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
+                                acted(effects.commit);
                             }
                             // The tool held (or a press here would take up), and
                             // what the gesture would do if let go now: presence,
@@ -2260,36 +2211,6 @@ pub fn ArrangementView(
                                 play_position,
                                 edit_position,
                                 me: me.clone(),
-                                // A drag sets the lane's height in the document.
-                                // (Old Studio wrote each move through too; each is
-                                // a "Automation lane" step until the document
-                                // coalesces a gesture.)
-                                on_envelope_press: {
-                                    let (lanes, project) = (env_lanes_for_resize.clone(), project.clone());
-                                    move |press: EnvelopePress| {
-                                        let Some(id) = lanes.get(&press.guid).and_then(|lanes| lanes.get(press.lane)).map(|view| view.id) else { return };
-                                        let pps = f64::from(pixels_per_second);
-                                        if press.draw {
-                                            draw_held.set(Some((id, press)));
-                                            return;
-                                        }
-                                        match timeline_view_model::envelope::point_at(&project, id, press.seconds, press.lane_value, pps, press.height) {
-                                            Some(index) => point_held.set(Some((id, index, press))),
-                                            None if press.add => run(timeline_view_model::envelope::add_point(&project, id, press.seconds, press.lane_value)),
-                                            None => {}
-                                        }
-                                    }
-                                },
-                                // A lane's foot pressed: held until it's let go.
-                                on_lane_resize: {
-                                    let lanes = env_lanes_for_resize.clone();
-                                    move |(guid, lane, grab_y): (String, usize, f32)| {
-                                        let view = lanes.get(&guid).and_then(|lanes| lanes.get(lane));
-                                        if let Some(view) = view {
-                                            lane_held.set(Some((view.id, view.height, grab_y)));
-                                        }
-                                    }
-                                },
                             }
                         }
                     }
@@ -2306,23 +2227,6 @@ pub fn ArrangementView(
 // `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
 // `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
 // peaks and MIDI notes no contract offers yet.
-
-/// A press on an envelope lane: which track's lane, where in time and at
-/// what height (0 at the foot, 1 at the top), whether Shift adds a point,
-/// and the window position and lane height the drag that may follow is
-/// measured from.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EnvelopePress {
-    pub guid: String,
-    pub lane: usize,
-    pub seconds: f64,
-    pub lane_value: f64,
-    pub add: bool,
-    /// Ctrl held: a line drawn from here to where it's let go.
-    pub draw: bool,
-    pub client: (f64, f64),
-    pub height: f64,
-}
 
 /// The modifier keys an event was sent with, as a tool reads them.
 fn tool_held_of(evt: &MouseEvent) -> ::tool::Held {

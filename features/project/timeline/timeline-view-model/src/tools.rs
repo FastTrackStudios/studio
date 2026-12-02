@@ -117,8 +117,12 @@ pub fn profile(bindings: &Bindings) -> Profile {
         .iter()
         .flat_map(|place| bindings.drags.iter().filter(move |binding| binding.place == *place))
         .flat_map(|binding| kinds(binding.place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(binding.held)), tool: DRAG.to_owned() }))
-        // The ruler, whatever keys are held.
-        .chain([Pick { over: "ruler".into(), held: None, tool: RULER.to_owned() }])
+        // The ruler, an envelope lane's foot and the lane, whatever keys are held.
+        .chain([
+            Pick { over: "ruler".into(), held: None, tool: RULER.to_owned() },
+            Pick { over: "envelope-lane@foot".into(), held: None, tool: LANE_HEIGHT.to_owned() },
+            Pick { over: "envelope-lane".into(), held: None, tool: ENVELOPE.to_owned() },
+        ])
         .collect();
     Profile { name: "default".into(), picks }
 }
@@ -348,6 +352,153 @@ impl Tool for Arrange {
             }
             Input::Press { .. } | Input::Hover { .. } | Input::Key { .. } => Out::Pass,
             Input::Move { .. } | Input::Release { .. } | Input::Cancel => Out::Nothing,
+        }
+    }
+}
+
+/// The envelope lane under `at`: its id, the box it's drawn in, and where
+/// the point is on it (0 at the foot, 1 at the top, inside its 2 px pads).
+fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
+    let lane = geometry.at(at).into_iter().find(|anchor| anchor.kind == "envelope-lane")?;
+    let value = 1.0 - ((at.y - lane.rect.y - 2.0) / (lane.rect.h - 4.0).max(1.0)).clamp(0.0, 1.0);
+    Some((automation::EnvelopeId(lane.num("envelope") as u64), lane.rect, value))
+}
+
+/// What a press on an envelope lane took hold of.
+#[derive(Debug, Clone, Copy)]
+enum Holding {
+    /// A point, `index`, pressed at `from` (seconds, lane value).
+    Point { id: automation::EnvelopeId, index: usize, from: (f64, f64), at: Point, height: f64 },
+    /// A line (Ctrl) drawn from `from` to where it's let go.
+    Line { id: automation::EnvelopeId, from: (f64, f64), at: Point, height: f64 },
+}
+
+/// The envelope lane's id.
+pub const ENVELOPE: &str = "fts.envelope";
+
+/// An envelope lane: a press on a point drags it; Shift on no point adds
+/// one there; Ctrl draws a line from there to where it's let go
+/// ([`crate::envelope`]'s maths).
+pub struct Envelope {
+    scene: SceneRef,
+    holding: Option<Holding>,
+}
+
+impl Envelope {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Envelope {
+        Envelope { scene, holding: None }
+    }
+}
+
+impl Tool for Envelope {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        ENVELOPE
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        let scene = self.scene.borrow();
+        let pps = scene.pixels_per_second.max(f64::EPSILON);
+        match input {
+            Input::Press { at, held: keys, .. } => {
+                let Some((id, lane, value)) = on_lane(geometry, *at) else { return Out::Nothing };
+                let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0);
+                if keys.ctrl || keys.meta {
+                    self.holding = Some(Holding::Line { id, from: (seconds, value), at: *at, height: lane.h });
+                    return Out::Nothing;
+                }
+                match crate::envelope::point_at(&scene.project, id, seconds, value, pps, lane.h) {
+                    Some(index) => {
+                        self.holding = Some(Holding::Point { id, index, from: (seconds, value), at: *at, height: lane.h });
+                        Out::Nothing
+                    }
+                    None if keys.shift => Out::Commit(crate::envelope::add_point(&scene.project, id, seconds, value).into_iter().map(Act::Edit).collect()),
+                    None => Out::Nothing,
+                }
+            }
+            Input::Release { at, .. } => {
+                let edit = match self.holding.take() {
+                    Some(Holding::Point { id, index, from, at: start, height }) => {
+                        let (seconds, value) = (from.0 + (at.x - start.x) / pps, from.1 - (at.y - start.y) / (height - 4.0).max(1.0));
+                        crate::envelope::move_point(&scene.project, id, index, seconds, value)
+                    }
+                    Some(Holding::Line { id, from, at: start, height }) => {
+                        let (seconds, value) = (from.0 + (at.x - start.x) / pps, from.1 - (at.y - start.y) / (height - 4.0).max(1.0));
+                        crate::envelope::draw_line(&scene.project, id, from, (seconds, value.clamp(0.0, 1.0)))
+                    }
+                    None => None,
+                };
+                match edit {
+                    Some(edit) => Out::Commit(vec![Act::Edit(edit)]),
+                    None => Out::Nothing,
+                }
+            }
+            Input::Cancel => {
+                self.holding = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The lane height tool's id.
+pub const LANE_HEIGHT: &str = "fts.lane-height";
+
+/// An envelope lane's foot: pressed, the lane follows the pointer's height;
+/// let go, one edit sets it ([`crate::gesture::resize_lane`]).
+pub struct LaneHeight {
+    holding: Option<(automation::EnvelopeId, f64, f64)>,
+}
+
+impl LaneHeight {
+    #[must_use]
+    pub fn new() -> LaneHeight {
+        LaneHeight { holding: None }
+    }
+}
+
+impl Default for LaneHeight {
+    fn default() -> LaneHeight {
+        LaneHeight::new()
+    }
+}
+
+impl Tool for LaneHeight {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        LANE_HEIGHT
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, .. } => {
+                // The foot's lane is its parent.
+                let foot = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "envelope-lane@foot");
+                let lane = foot.and_then(|foot| geometry.get(foot.parent.as_deref()?));
+                self.holding = lane.map(|lane| (automation::EnvelopeId(lane.num("envelope") as u64), lane.rect.h, at.y));
+                Out::Nothing
+            }
+            Input::Release { at, .. } => match self.holding.take() {
+                Some((id, height, from)) if (at.y - from).abs() >= 1.0 => Out::Commit(vec![Act::Edit(crate::gesture::resize_lane(id, (height + at.y - from) as f32))]),
+                _ => Out::Nothing,
+            },
+            Input::Cancel => {
+                self.holding = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
 }
