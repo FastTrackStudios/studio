@@ -314,8 +314,6 @@ pub fn ArrangementView(
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // A meter or a key being typed in the song's bands: this window's only.
     let mut retyping = use_signal(|| None::<song_lanes::Retyping>);
-    // A track panel knob held: which, whose, its value and where it was grabbed.
-    let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
     // A template picked up from the browser, and where it was picked up.
     let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
     // A media file picked up from the browser: its id and length.
@@ -453,6 +451,10 @@ pub fn ArrangementView(
                 timeline_view_model::tools::Act::Rows(factor) => {
                     let mut rows = vzoom;
                     rows.set((rows() * factor).clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
+                }
+                timeline_view_model::tools::Act::Rename(track) => {
+                    let mut typing = renaming;
+                    typing.set(Some(gesture::Renaming { track, typed: String::new() }));
                 }
                 timeline_view_model::tools::Act::RowsTo(to) => {
                     let mut rows = vzoom;
@@ -648,7 +650,7 @@ pub fn ArrangementView(
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
         let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.peek().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.peek().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
@@ -749,6 +751,8 @@ pub fn ArrangementView(
             names: &presence_lanes.tracks,
             media: &media,
             panel: (row_w, &panel_rows),
+            empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
+            renaming: renaming.peek().as_ref().map(|typing| typing.track),
             ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
             pixels_per_second,
             size: (content_w, content_h),
@@ -789,6 +793,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Envelope::new(scene.clone())),
                     Box::new(timeline_view_model::tools::LaneHeight::new()),
                     Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
@@ -944,7 +949,6 @@ pub fn ArrangementView(
             // without it the arrange area stayed pinned to whatever size
             // it happened to be when this component first mounted, never
             // following the window/dock afterwards.
-            // A track panel knob let go: one edit, the mixer's drag rule.
             onmouseup: move |evt: MouseEvent| {
                 // A template let go over the arrangement (not where it was picked
                 // up): inserted at the bottom, one step.
@@ -965,11 +969,6 @@ pub fn ArrangementView(
                             None => {}
                         }
                     }
-                }
-                if let Some((knob, strip, value, grab_y)) = knob_held() {
-                    knob_held.set(None);
-                    let fine = evt.modifiers().shift();
-                    run(Some(gesture::knob_release(knob, strip, value, grab_y, evt.client_coordinates().y as f32, fine)));
                 }
             },
             onresize: move |evt| {
@@ -1398,117 +1397,8 @@ pub fn ArrangementView(
                             },
                         }
 
-                        // TCP — sticky to the left; scrolls vertically
-                        // with everything else (it's ordinary flow
-                        // content directly below the ruler, not absolute
-                        // — that's what lets `position:sticky` work).
-                        div {
-                            "data-tcp": "",
-                            style: "position:absolute; left:{across_px}px; top:{RULER_H + band_count * MARKER_BAND_H}px; z-index:10; width:{row_w}px; overflow:hidden;",
-                            for (kind , _ , row_height) in plan.iter().copied() {
-                                match kind {
-                                    ArrangeRowKind::Track(i) => rsx! {
-                                        TrackRow {
-                                            key: "{tracks[i].guid}",
-                                            track: tracks[i].clone(),
-                                            index: i as u32,
-                                            height: row_h,
-                                            depth: depths[i],
-                                            collapsed: matches!(tracks[i].id, mixer::StripId::Track(track) if view.is_folded(track)),
-                                            onfoldertoggle: {
-                                                let (track, timeline) = (tracks[i].clone(), timeline.clone());
-                                                move |_| run(mixer_view_model::fold(&track, &timeline).map(Edit::from))
-                                            },
-                                            selected: tracks[i].selected,
-                                            painted: true,
-                                            renaming: match (renaming(), tracks[i].id) {
-                                                (Some(typing), mixer::StripId::Track(track)) if typing.track == track => Some(typing.typed),
-                                                _ => None,
-                                            },
-                                            onknob: {
-                                                let (id, project) = (tracks[i].id, project.clone());
-                                                move |(knob, y): (gesture::Knob, f32)| {
-                                                    // The track panel shows tracks' knobs (the master has none here).
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        let strip = project.mixer.strip(track);
-                                                        let value = match knob {
-                                                            gesture::Knob::Volume => strip.gain,
-                                                            gesture::Knob::Pan => strip.pan,
-                                                        };
-                                                        knob_held.set(Some((knob, id, value, y)));
-                                                    }
-                                                }
-                                            },
-                                            onenvelopes: {
-                                                let (id, project) = (tracks[i].id, project.clone());
-                                                move |()| {
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        run(timeline_view_model::envelope::show_envelopes(&project, track));
-                                                    }
-                                                }
-                                            },
-                                            onhits: {
-                                                let (id, project) = (tracks[i].id, project.clone());
-                                                move |()| {
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        run(Some(timeline_view_model::editing_ui::hits(&project, track)));
-                                                    }
-                                                }
-                                            },
-                                            onbestcomp: {
-                                                let id = tracks[i].id;
-                                                move |()| {
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        run(Some(timeline_view_model::editing_ui::best_comp(track)));
-                                                    }
-                                                }
-                                            },
-                                            onselect: {
-                                                let id = tracks[i].id;
-                                                move |add: bool| {
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        run(Some(gesture::select_track(track, add)));
-                                                    }
-                                                }
-                                            },
-                                            onrename: {
-                                                let id = tracks[i].id;
-                                                move |()| {
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        renaming.set(Some(gesture::Renaming { track, typed: String::new() }));
-                                                    }
-                                                }
-                                            },
-                                        }
-                                    },
-                                    ArrangeRowKind::EnvelopeLane { track, lane } => {
-                                        let view = &env_lanes_snapshot[&tracks[track].guid][lane];
-                                        let fx_param = view.envelope.name.contains('/');
-                                        rsx! {
-                                            EnvcpRow {
-                                                key: "e{track}-{lane}",
-                                                name: view.envelope.name.clone(),
-                                                height: row_height,
-                                                fx_param,
-                                                armed: true,
-                                                tint: envelope_colour(&view.envelope, &look),
-                                                painted: true,
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            // The empty space under the last track: a
-                            // double-click adds a track (REAPER's).
-                            EmptyPanel {
-                                height: (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H),
-                                onadd: {
-                                    let project = project.clone();
-                                    move |()| run(Some(gesture::add_track(&project)))
-                                },
-                                painted: true,
-                            }
-                        }
+                        // (The track panel is the canvas's: its rows' controls are
+                        // pressed through the published geometry, the panel tool's.)
 
                         // Arrange content — absolute, laid out to the
                         // right of the TCP and below the ruler, in the

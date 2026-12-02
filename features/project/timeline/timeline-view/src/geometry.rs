@@ -37,6 +37,11 @@ pub(crate) struct Laid<'a> {
     /// The track panel, left of the lanes (x negative): its width, and each
     /// row's track, top, height and its page's hit areas.
     pub panel: (f32, &'a [(TrackId, f32, f32, Vec<(String, kurbo::Rect)>)]),
+    /// The panel under the last row (where a double-click adds a track): its
+    /// top and height.
+    pub empty: (f32, f32),
+    /// The track whose name is being typed, if one is.
+    pub renaming: Option<TrackId>,
     /// The ruler, above the lanes: its top (negative) and height.
     pub ruler: (f32, f32),
     /// The content's size, and what's on screen of it.
@@ -85,11 +90,18 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     for (track, top, height, targets) in rows {
         let row = format!("tcp:{}", track.0);
         let top = f64::from(*top);
-        anchors.push(Anchor::new(row.clone(), "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height))).with("track", Value::Num(track.0 as f64)));
+        anchors.push(
+            Anchor::new(row.clone(), "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height)))
+                .with("track", Value::Num(track.0 as f64))
+                .with("name", Value::Text(laid.names.iter().find(|(t, _)| t == track).map(|(_, name)| name.clone()).unwrap_or_default()))
+                .with("renaming", Value::Flag(laid.renaming == Some(*track))),
+        );
         for (area, at) in targets {
             anchors.push(Anchor::new(format!("{row}@{area}"), format!("tcp-row@{area}"), rect(-panel_w + at.x0, top + at.y0, at.width(), at.height())).inside(row.clone()));
         }
     }
+    let (empty_top, empty_h) = laid.empty;
+    anchors.push(Anchor::new("tcp-empty", "tcp-empty", rect(-panel_w, f64::from(empty_top), panel_w, f64::from(empty_h))));
     // Envelope lanes, and their page's hit areas (its foot), where the
     // pack's `lane.envelope` puts them (drawn a pixel taller, as the view
     // draws it).

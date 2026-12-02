@@ -139,7 +139,8 @@ fn undo_after_a_move_puts_the_item_back() {
 fn a_double_click_under_the_last_track_adds_a_track() {
     let mut view = opened();
     let before = view.project().tracks.all().len();
-    let at = view.middle("data-tcp-empty", "").expect("the track panel's empty space");
+    let (x, y, w, _) = view.anchor("tcp-empty").expect("the track panel's empty space");
+    let at = (x + w / 2.0, y + 20.0);
     view.click(at).click(at);
     let tracks = view.project().tracks.all().to_vec();
     assert_eq!(tracks.len(), before + 1, "one track added");
@@ -149,15 +150,17 @@ fn a_double_click_under_the_last_track_adds_a_track() {
 #[test]
 fn a_double_click_on_a_name_then_typing_renames_the_track() {
     let mut view = opened();
-    let name = view.find("data-control", "name").map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0)).expect("a track's name");
+    let first = view.project().tracks.all()[0].name.clone();
+    let name = tcp_control(&view, &first, "name");
     view.click(name).click(name);
     for key in ["L", "e", "a", "d"] {
         view.key(key);
     }
-    assert!(view.tree().contains("data-renaming=true"), "the name shows it's being typed");
+    let typing = |view: &Mounted| view.geometry().of_kind("tcp-row").any(|row| row.flag("renaming"));
+    assert!(typing(&view), "the name shows it's being typed");
     view.key("Enter");
     assert_eq!(view.project().tracks.all().first().map(|track| track.name.as_str()), Some("Lead"));
-    assert!(!view.tree().contains("data-renaming=true"), "and typing is over");
+    assert!(!typing(&view), "and typing is over");
 }
 
 #[test]
@@ -165,8 +168,8 @@ fn a_track_panel_volume_knob_dragged_up_raises_that_track() {
     let mut view = opened();
     let track = view.project().tracks.all()[0].id;
     let before = view.project().mixer.strip(track).gain;
-    let (x, y, w, h) = view.find("data-control", "volume").expect("the first track's volume knob");
-    let grab = (x + w / 2.0, y + h / 2.0);
+    let first = view.project().tracks.all()[0].name.clone();
+    let grab = tcp_control(&view, &first, "volume");
     view.drag(grab, (grab.0, grab.1 - 30.0));
     let after = view.project().mixer.strip(track).gain;
     assert!(after > before, "dragged up, the gain went up: {before} → {after}");
@@ -253,22 +256,12 @@ fn a_track_dragged_by_its_number_onto_another_takes_its_place() {
     assert!(bass < kick, "Bass now above Kick: {order:?}");
 }
 
-/// The middle of a track panel control (`data-control`) on the row of the track named `name`.
+/// The middle of a track panel control (its row page's hit area, as
+/// published: `tcp:<track>@<control>`) on the row of the track named `name`.
 fn tcp_control(view: &Mounted, name: &str, control: &str) -> (f32, f32) {
-    let tree = view.tree();
-    let mut in_row = false;
-    for line in tree.lines() {
-        if line.contains("data-tcp-track=") {
-            in_row = line.contains(&format!("data-track-name={name}]")) || line.contains(&format!("data-track-name={name} "));
-        }
-        if in_row && line.contains(&format!("data-control={control}")) {
-            let at = line.split('@').nth(1).expect("a box");
-            let mut parts = at.split([',', ' ', 'x']).filter_map(|p| p.parse::<f32>().ok());
-            let (x, y, w, h) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
-            return (x + w / 2.0, y + h / 2.0);
-        }
-    }
-    panic!("no {control} on {name}'s row")
+    let track = view.project().tracks.all().iter().find(|track| track.name == name).map(|track| track.id).unwrap_or_else(|| panic!("a track named {name}"));
+    let (x, y, w, h) = view.anchor(&format!("tcp:{}@{control}", track.0)).unwrap_or_else(|| panic!("no {control} on {name}'s row"));
+    (x + w / 2.0, y + h / 2.0)
 }
 
 #[test]
@@ -332,18 +325,12 @@ fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
 fn a_shut_folder_shows_its_childrens_items_merged_on_its_lane() {
     let mut view = opened();
     assert!(view.anchor_of("item", "name", "Drums 1").is_none(), "open: its own lane is empty");
-    let fold = view.find("data-tcp-track", &song::DRUMS.0.to_string()).map(|(x, y, _, _)| (x, y)).expect("the drums' row");
-    let button = view.tree().lines().any(|line| line.contains("data-control=folder"));
-    assert!(button, "folders have a fold button");
-    let (fx, fy, fw, fh) = {
-        let rows = view.find("data-control", "folder").expect("the first folder's button");
-        assert!((rows.1 - fold.1).abs() < 70.0, "on the drums' row");
-        rows
-    };
+    let (fx, fy, fw, fh) = view.anchor(&format!("tcp:{}@folder", song::DRUMS.0)).expect("folders have a fold button");
     view.click((fx + fw / 2.0, fy + fh / 2.0));
     assert!(view.timeline().view.is_folded(song::DRUMS), "shut");
-    let (_, drums_y, _, _) = view.find("data-tcp-track", &song::DRUMS.0.to_string()).expect("still a row");
+    let (_, drums_y, _, _) = view.anchor(&format!("tcp:{}", song::DRUMS.0)).expect("still a row");
     let (_, y, _, h) = view.find_anchor("item", "name", "Drums 1").expect("a span on the drums' lane");
     assert!((y + h / 2.0 - drums_y).abs() < 70.0, "on the drums' own lane");
     assert!(view.anchor_of("item", "name", "Kick Intro").is_none(), "the kick's lane is folded away");
 }
+

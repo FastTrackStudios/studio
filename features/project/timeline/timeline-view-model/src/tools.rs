@@ -43,6 +43,8 @@ pub enum Act {
     View(Edit),
     /// The rows' height set to this multiple of the theme's, applied live.
     RowsTo(f32),
+    /// Start typing this track's name (the view's own, never sent).
+    Rename(TrackId),
 }
 
 impl Act {
@@ -154,6 +156,13 @@ pub fn profile(bindings: &Bindings) -> Profile {
         .chain([
             Pick { over: "ruler".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: RULER.to_owned() },
             Pick { over: "tcp-row@number".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: REORDER.to_owned() },
+            // The track panel's controls, then its rows; the panel under them.
+            Pick { over: "tcp-row@name".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+        ])
+        .chain(PANEL_CONTROLS.iter().map(|control| Pick { over: format!("tcp-row@{control}"), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() }))
+        .chain([
+            Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
+            Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
             Pick { over: "envelope-lane@foot".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: LANE_HEIGHT.to_owned() },
             Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: ENVELOPE.to_owned() },
             // The middle button pans, wherever in the lanes it's pressed.
@@ -847,6 +856,99 @@ impl Tool for Reorder {
             },
             Input::Cancel => {
                 self.dragged = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The panel tool's id.
+pub const PANEL: &str = "fts.panel";
+
+/// The track panel's controls the panel tool takes a press on, by the hit
+/// areas the pack's `tcp.row` declares (`@number` is the reorder tool's,
+/// `@name` a double-click's).
+pub const PANEL_CONTROLS: &[&str] = &["volume", "pan", "mute", "solo", "arm", "phase", "routing", "folder", "envelopes", "hits", "best-comp"];
+
+/// The track panel, painted with the lanes and pressed through the hit
+/// areas its rows' page declares (`tcp-row@mute`…): a toggle or a button is
+/// done on its press; a knob dragged is one edit when it's let go (the
+/// mixer's drag rule, Shift fine); a double-click on a name starts typing
+/// it; a press anywhere else on a row selects its track (Ctrl adds it); a
+/// double-click on the panel under the last track adds one.
+pub struct Panel {
+    scene: SceneRef,
+    /// A knob held: which, whose, its value and where it was grabbed.
+    knob: Option<(crate::gesture::Knob, mixer::StripId, f64, f64)>,
+}
+
+impl Panel {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Panel {
+        Panel { scene, knob: None }
+    }
+
+    /// What a press at `at` does, `clicks` in a row, with `keys` held.
+    fn pressed(&mut self, geometry: &Geometry, at: Point, keys: tool::Held, clicks: u8) -> Out<Act> {
+        let under = geometry.at(at);
+        if under.iter().any(|anchor| anchor.kind == "tcp-empty") {
+            return if clicks >= 2 { Out::Commit(vec![Act::Edit(crate::gesture::add_track(&self.scene.borrow().project))]) } else { Out::Nothing };
+        }
+        let Some(row) = under.iter().find(|anchor| anchor.kind == "tcp-row") else { return Out::Nothing };
+        let track = TrackId(row.num("track") as u64);
+        let control = under.iter().find_map(|anchor| anchor.kind.strip_prefix("tcp-row@"));
+        let scene = self.scene.borrow();
+        let strip = mixer_view_model::strips(&scene.project, Some(&scene.timeline)).into_iter().find(|strip| strip.id == mixer::StripId::Track(track));
+        let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
+        let edit = match (control, strip.as_ref()) {
+            (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
+            (Some(knob @ ("volume" | "pan")), _) => {
+                let strip = scene.project.mixer.strip(track);
+                self.knob = Some(if knob == "volume" {
+                    (crate::gesture::Knob::Volume, mixer::StripId::Track(track), strip.gain, at.y)
+                } else {
+                    (crate::gesture::Knob::Pan, mixer::StripId::Track(track), strip.pan, at.y)
+                });
+                return Out::Nothing;
+            }
+            (Some("mute"), Some(strip)) => Some(mixer_view_model::gesture::toggle_mute(strip).into()),
+            (Some("solo"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_solo(strip)),
+            (Some("arm"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_arm(strip)),
+            (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
+            (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
+            (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
+            (Some("envelopes"), _) => crate::envelope::show_envelopes(&scene.project, track),
+            (Some("hits"), _) => Some(crate::editing_ui::hits(&scene.project, track)),
+            (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
+            // Anywhere else on the row: the track selected.
+            _ if clicks == 1 => Some(crate::gesture::select_track(track, keys.ctrl || keys.meta)),
+            _ => None,
+        };
+        edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)]))
+    }
+}
+
+impl Tool for Panel {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        PANEL
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, held: keys, clicks, .. } => self.pressed(geometry, *at, *keys, *clicks),
+            Input::Release { at, held: keys } => match self.knob.take() {
+                Some((knob, strip, value, grab)) => Out::Commit(vec![Act::Edit(crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift))]),
+                None => Out::Nothing,
+            },
+            Input::Cancel => {
+                self.knob = None;
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,

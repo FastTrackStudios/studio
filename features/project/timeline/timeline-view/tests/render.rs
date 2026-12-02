@@ -90,18 +90,22 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
             }
         }
     }
-    let html = render(app);
+    render(app);
+    // The track panel's rows and the lanes are painted by the canvas: what
+    // they show is what's published.
+    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    let rows: Vec<&str> = geometry.of_kind("tcp-row").map(|row| row.text("name")).collect();
     for name in ["Drums", "Kick", "Bass"] {
-        assert!(html.contains(name), "{name}'s row is in the track panel");
+        assert!(rows.contains(&name), "{name}'s row is in the track panel: {rows:?}");
     }
-    // Each item is published with its media's name (the canvas paints it).
+    // Each item is published with its media's name.
     let names = item_names();
     assert!(names.contains(&"Kick In".to_owned()), "{names:?}");
     assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");
     // (The marker and the region are painted on their bands by the canvas:
     // `bands.rs`'s tests.)
-    // The bass's shown volume envelope gets a lane, named in the panel.
-    assert!(html.contains("Volume"));
+    // The bass's shown volume envelope gets a lane, named.
+    assert!(geometry.of_kind("envelope-lane").any(|lane| lane.text("name") == "Volume"));
 }
 
 #[test]
@@ -121,8 +125,9 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks_and_their_items() {
             }
         }
     }
-    let html = render(app);
-    assert!(html.contains("Drums"));
+    render(app);
+    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    assert!(geometry.of_kind("tcp-row").any(|row| row.text("name") == "Drums"), "the folder's row");
     let names = item_names();
     assert!(!names.contains(&"Kick In".to_owned()), "the kick's item is inside the shut folder: {names:?}");
     assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");

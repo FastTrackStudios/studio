@@ -344,3 +344,81 @@ mod zoom_conformance {
 
     tool_conformance::suite!(zoom_rig);
 }
+
+/// The track panel left of the lanes (x negative), as the view publishes
+/// it: the guitar's row with its name, volume, mute and folder hit areas,
+/// the bass's row, and the empty panel under them.
+fn panel_geometry() -> Geometry {
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let mut geometry = geometry();
+    geometry.anchors.extend([
+        Anchor::new("tcp:1", "tcp-row", r(-280.0, 0.0, 280.0, 70.0)).with("track", Value::Num(1.0)),
+        Anchor::new("tcp:1@name", "tcp-row@name", r(-240.0, 4.0, 100.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@volume", "tcp-row@volume", r(-120.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@mute", "tcp-row@mute", r(-60.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@envelopes", "tcp-row@envelopes", r(-260.0, 40.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:2", "tcp-row", r(-280.0, 70.0, 280.0, 70.0)).with("track", Value::Num(2.0)),
+        Anchor::new("tcp-empty", "tcp-empty", r(-280.0, 140.0, 280.0, 400.0)),
+    ]);
+    geometry
+}
+
+fn press_n(at: Point, keys: tool::Held, clicks: u8) -> Input {
+    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: tool::Button::Left, clicks }
+}
+
+#[test]
+fn a_press_on_a_panel_toggle_or_button_is_its_edit_at_once() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    let mute = panel.input(&panel_geometry(), &press(Point { x: -50.0, y: 14.0 }, none));
+    let Out::Commit(acts) = mute else { panic!("committed: {mute:?}") };
+    let muted = scene.borrow().project.apply_all(&acts.iter().filter_map(|act| match act { Act::Edit(Edit::Project(action)) => Some(action.clone()), _ => None }).collect::<Vec<_>>());
+    assert!(muted.expect("applies").mixer.strip(GUITAR).muted, "the guitar muted: {acts:?}");
+    let shown = panel.input(&panel_geometry(), &press(Point { x: -250.0, y: 50.0 }, none));
+    assert_eq!(shown, Out::Commit(vec![Act::Edit(crate::envelope::show_envelopes(&scene.borrow().project, GUITAR).expect("shown"))]));
+}
+
+#[test]
+fn a_knob_dragged_is_one_edit_when_let_go() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -110.0, y: 14.0 }, none)), Out::Nothing, "nothing while it's held");
+    let gain = scene.borrow().project.mixer.strip(GUITAR).gain;
+    let wanted = crate::gesture::knob_release(crate::gesture::Knob::Volume, mixer::StripId::Track(GUITAR), gain, 14.0, -16.0, false);
+    assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Commit(vec![Act::Edit(wanted)]));
+    assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Nothing, "let go once");
+}
+
+#[test]
+fn a_press_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() {
+    let mut panel = Panel::new(scene());
+    let (none, ctrl) = (tool::Held::default(), tool::Held { ctrl: true, ..tool::Held::default() });
+    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -200.0, y: 100.0 }, none)), Out::Commit(vec![Act::Edit(crate::gesture::select_track(BASS, false))]));
+    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -200.0, y: 30.0 }, ctrl)), Out::Commit(vec![Act::Edit(crate::gesture::select_track(GUITAR, true))]), "Ctrl adds it");
+    assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -200.0, y: 14.0 }, none, 2)), Out::Commit(vec![Act::Rename(GUITAR)]));
+}
+
+#[test]
+fn a_double_click_under_the_last_track_adds_one_and_a_single_press_there_does_nothing() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -100.0, y: 300.0 }, none)), Out::Nothing);
+    assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -100.0, y: 300.0 }, none, 2)), Out::Commit(vec![Act::Edit(crate::gesture::add_track(&scene.borrow().project))]));
+}
+
+#[test]
+fn the_profile_hands_the_panel_to_the_panel_tool_and_its_number_to_the_reorder_tool() {
+    let profile = profile(&Bindings::default());
+    let geometry = panel_geometry();
+    let none = tool::Held::default();
+    let on = |x, y, clicks| profile.pick_on(&geometry, Point { x, y }, none, &tool::Trigger::press(tool::Button::Left, clicks));
+    assert_eq!(on(-50.0, 14.0, 1), Some(PANEL), "a toggle");
+    assert_eq!(on(-200.0, 100.0, 1), Some(PANEL), "a row");
+    assert_eq!(on(-200.0, 14.0, 2), Some(PANEL), "a name, twice");
+    assert_eq!(on(-100.0, 300.0, 2), Some(PANEL), "the empty panel, twice");
+    assert_eq!(on(-100.0, 300.0, 1), None, "the empty panel, once: nothing");
+}
