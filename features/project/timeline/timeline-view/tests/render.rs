@@ -322,12 +322,12 @@ fn the_arrangement_publishes_its_lanes_items_hit_areas_and_selection() {
     assert!((bass.rect.x - x).abs() < 0.01, "at its start: {} and {x}", bass.rect.x);
     let start = geometry.get("item:11@start").expect("its trim-start hit area");
     assert_eq!((start.kind.as_str(), start.parent.as_deref()), ("item@start", Some("item:11")));
-    assert!((start.rect.x - bass.rect.x).abs() < 0.01, "FTS puts it at the item's left edge");
+    assert!((start.rect.x - (bass.rect.x - 6.0)).abs() < 0.01 && (start.rect.w - 12.0).abs() < 0.01, "FTS puts it 6 px either side of the item's left edge: {:?}", start.rect);
     assert_eq!(geometry.get("selection").map(|s| s.rect), Some(bass.rect), "the selection's bounds");
     assert_eq!(geometry.of_kind("razor").count(), 1);
     assert_eq!(geometry.of_kind("lane").count(), 3);
     // What's under a point, topmost first: the hit area over the item over its lane.
-    let under: Vec<&str> = geometry.at(tool::Point { x: start.rect.x + 1.0, y: start.rect.y + 10.0 }).iter().map(|a| a.id.as_str()).collect();
+    let under: Vec<&str> = geometry.at(tool::Point { x: bass.rect.x + 1.0, y: start.rect.y + 10.0 }).iter().map(|a| a.id.as_str()).collect();
     assert_eq!(under, ["selection", "item:11@start", "item:11", "lane:3"]);
 }
 

@@ -311,3 +311,24 @@ fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
     view.click((rx + 400.0, ry + rh / 2.0));
     assert_eq!(view.timeline().presence.items, selected, "still selected");
 }
+
+/// The margin an item's edge is grabbed within is the pack's (#1138): FTS
+/// declares its edges 6 px either side, so a press 3 px left of an item
+/// with nothing before it trims its start; the absurd test pack declares
+/// them inside the item only, so the same press is on empty lane and
+/// trims nothing.
+#[test]
+fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
+    let trims_from_just_outside = |view: &mut Mounted| {
+        let (x, y, _, h) = view.find("data-item-name", "Guitar L Verse 1").expect("the guitar's verse");
+        let from = (x - 3.0, y + h / 2.0);
+        view.drag(from, (from.0 + 40.0, from.1));
+        view.applied().iter().any(|edit| matches!(edit, Edit::Project(project::ProjectAction::Item(ItemAction::TrimItem { .. }))))
+    };
+    let mut fts = opened();
+    assert!(trims_from_just_outside(&mut fts), "FTS: within its declared margin");
+    let mut absurd = opened();
+    let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packs/absurd");
+    absurd.set_look(std::sync::Arc::new(theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads")));
+    assert!(!trims_from_just_outside(&mut absurd), "the absurd pack: its edges are inside the item");
+}

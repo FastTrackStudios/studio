@@ -128,7 +128,42 @@ pub fn profile(bindings: &Bindings) -> Profile {
     Profile { name: "default".into(), picks }
 }
 
-/// The lanes' drag: what [`drag::press`] takes hold of, previewed as it
+/// The item an item anchor (or one of its hit areas) is of.
+fn item_of_anchor(anchor: &tool::Anchor) -> Option<item::ItemId> {
+    let id = if anchor.kind.contains('@') { anchor.parent.as_deref()? } else { anchor.id.as_str() };
+    id.strip_prefix("item:").and_then(crate::item_of)
+}
+
+/// What a press at `at` with `keys` takes hold of, by where the pack's hit
+/// areas say it is (an item's edge, its fade handle, as wide as the pack
+/// declares them, a margin outside the item included), the bindings
+/// choosing what a drag from there does; [`drag::grab`] builds it.
+fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Grab> {
+    let (pointer, take) = pointer_at(geometry, at);
+    let track = pointer.track?;
+    let under = geometry.at(at);
+    let first = |kinds: &[(&str, drag::ItemEdge)]| {
+        under.iter().find_map(|anchor| kinds.iter().find(|(kind, _)| anchor.kind == *kind).and_then(|(_, edge)| Some((item_of_anchor(anchor)?, *edge))))
+    };
+    let fade = first(&[("item@fade-in", drag::ItemEdge::Start), ("item@fade-out", drag::ItemEdge::End)]);
+    let edge = first(&[("item@start", drag::ItemEdge::Start), ("item@end", drag::ItemEdge::End)]);
+    let body = under.iter().find(|anchor| anchor.kind == "item").and_then(|anchor| item_of_anchor(anchor));
+    let in_razor = under.iter().any(|anchor| anchor.kind == "razor");
+    let hit = fade.map(|(item, _)| item).or(edge.map(|(item, _)| item)).or(body).and_then(|item| scene.project.items.get(item));
+    let places = [
+        (Place::RazorArea, in_razor),
+        (Place::FadeHandle, fade.is_some()),
+        (Place::TakeLane, take.is_some()),
+        (Place::ItemEdge, edge.is_some()),
+        (Place::Item, body.is_some() && edge.is_none()),
+        (Place::EmptyLane, hit.is_none()),
+    ];
+    let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| scene.bindings.does(place, keys))?;
+    let swipe = take.map(|lane| (track, drag::swipe_comp(&scene.project, track), lane));
+    drag::grab(does, hit, edge.map(|(_, edge)| edge), fade.map(|(_, edge)| edge), swipe, pointer)
+}
+
+/// The lanes' drag: what [`taken`] takes hold of, previewed as it
 /// goes ([`drag::progress`], [`drag::release`]) and let go as one step.
 pub struct Drag {
     scene: SceneRef,
@@ -166,7 +201,7 @@ impl Tool for Drag {
                 let (pointer, take) = pointer_at(geometry, *at);
                 let keys = held(*keys);
                 let scene = self.scene.borrow();
-                self.grab = drag::press(&scene.project, &scene.timeline, pointer, take, scene.pixels_per_second, keys, &scene.bindings);
+                self.grab = taken(&scene, geometry, *at, keys);
                 drop(scene);
                 self.last = Some((pointer, keys));
                 self.scene.borrow_mut().holding = self.grab.as_ref().map(drag::tool_of);
@@ -577,8 +612,7 @@ impl Tool for Reorder {
 /// The tool a press there with those keys takes up, as presence shows it.
 #[must_use]
 pub fn tool_of(scene: &Scene, geometry: &Geometry, at: Point, keys: tool::Held) -> timeline::Tool {
-    let (pointer, take) = pointer_at(geometry, at);
-    drag::press(&scene.project, &scene.timeline, pointer, take, scene.pixels_per_second, held(keys), &scene.bindings).map_or(timeline::Tool::Pointer, |grab| drag::tool_of(&grab))
+    taken(scene, geometry, at, held(keys)).map_or(timeline::Tool::Pointer, |grab| drag::tool_of(&grab))
 }
 
 #[cfg(test)]
