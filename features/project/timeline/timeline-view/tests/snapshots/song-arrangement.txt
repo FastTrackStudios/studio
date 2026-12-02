@@ -24,29 +24,8 @@
                           text [] @0,0 0x0 "Row reset"
                   object [data-lanes-canvas= data-drawn=1] @0,30 1280x749
                         div [data-ruler=time] @343,30 11497x26
-                            text [] @0,0 0x0 "Regions"
-                              text [] @0,0 0x0 "Intro"
-                              text [] @0,0 0x0 "Verse 1"
-                              text [] @0,0 0x0 "Chorus"
-                              text [] @0,0 0x0 "Verse 2"
-                              text [] @0,0 0x0 "Chorus 2"
-                              text [] @0,0 0x0 "Outro"
-                            text [] @0,0 0x0 "Markers"
-                              text [] @0,0 0x0 "Fill"
-                              text [] @0,0 0x0 "Break"
-                            text [] @0,0 0x0 "Tempo"
                         div [data-song-band=tempo] @343,96 11497x20
-                          div [data-tempo-point=0 data-at=0.000] @343,98 28x16
-                              text [] @0,0 0x0 "120"
-                          div [data-signature=0] @373,98 28x16
-                              text [] @0,0 0x0 "4/4"
-                          div [data-tempo-point=1 data-at=72.000] @7543,98 28x16
-                              text [] @0,0 0x0 "100"
-                          div [data-signature=1] @7573,98 28x16
-                              text [] @0,0 0x0 "4/4"
-                            text [] @0,0 0x0 "Key"
                         div [data-song-band=key] @343,116 11497x20
-                            text [] @0,0 0x0 "Chords"
                         div [data-song-band=chords] @343,136 11497x20
                       div [data-tcp=] @0,156 343x2005
                         div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,156 343x71

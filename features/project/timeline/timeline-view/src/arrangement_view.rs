@@ -1445,7 +1445,8 @@ pub fn ArrangementView(
     let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
-        let from = CanvasFrom { edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
+        let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.peek().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
@@ -1457,6 +1458,9 @@ pub fn ArrangementView(
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
                 lanes.edit = Some(timeline.presence.edit_cursor);
+                let typing = retyping.peek().clone();
+                let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: typing.as_ref(), key_and_chords };
+                (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(&look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
                 lanes.selection = timeline.presence.time_selection.map(|range| (range.start, range.end));
                 let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
                 lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
@@ -1580,18 +1584,9 @@ pub fn ArrangementView(
     });
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
-    // The pack's pictures of what spans the view: the tool bar, the
-    // ruler and its corner, and each band and its name.
+    // The tool bar's picture (the ruler, the bands and the corner are the
+    // canvas's).
     let header = crate::toolbars::ground(&look, w.max(1.0), HEADER_H);
-    let ruler_corner = painted::draw(&look, "ruler.corner", (row_w, RULER_H), &Values::new(), "ruler-corner");
-    let ruler_ground = painted::draw(&look, "ruler", (content_w, RULER_H), &Values::new(), "ruler");
-    let band = |label: &str| {
-        let values = Values::new().text("band.label", label);
-        (
-            painted::draw(&look, "band.head", (row_w, MARKER_BAND_H), &values, &format!("head-{label}")),
-            painted::draw(&look, "band", (content_w, MARKER_BAND_H), &values, &format!("band-{label}")),
-        )
-    };
     let lanes_ground = look.arrange.ground.css();
 
     let zoom_view = view.clone();
@@ -2088,7 +2083,6 @@ pub fn ArrangementView(
                             div {
                                 style: "position:relative; left:{across_px}px; z-index:2; flex:0 0 auto; \
                                         width:{row_w}px; height:{RULER_H}px; line-height:0;",
-                                dangerous_inner_html: "{ruler_corner.svg}",
                             }
                             div {
                                 "data-ruler": "time",
@@ -2122,7 +2116,7 @@ pub fn ArrangementView(
                             ("markers", "Markers", RULER_H + MARKER_BAND_H),
                         ] {
                             {
-                                let (head, ground) = band(label);
+                                let _ = label;
                                 rsx! {
                                 div {
                                     key: "{lane_index}",
@@ -2132,7 +2126,6 @@ pub fn ArrangementView(
                                     div {
                                         style: "position:relative; left:{across_px}px; z-index:2; flex:0 0 auto; \
                                                 width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;",
-                                        dangerous_inner_html: "{head.svg}",
                                     }
                                     div {
                                         style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
@@ -2140,36 +2133,7 @@ pub fn ArrangementView(
                                             let x = evt.element_coordinates().x as f32;
                                             run(Some(gesture::seek(x, pixels_per_second)));
                                         },
-                                        {picture(&ground, 0.0, 0.0)}
-                                        if lane_index == "regions" {
-                                            for region in regions.iter() {
-                                                {
-                                                    let start = region.time_range.start.seconds().unwrap_or(0.0) as f32;
-                                                    let end = region.time_range.end.seconds().unwrap_or(0.0) as f32;
-                                                    rsx! {
-                                                        Mark {
-                                                            key: "region-{region.id:?}",
-                                                            role: "band.region",
-                                                            label: region.name.clone(),
-                                                            color: region.color,
-                                                            left: start * pixels_per_second,
-                                                            width: ((end - start) * pixels_per_second).max(2.0),
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            for marker in markers.iter() {
-                                                Mark {
-                                                    key: "marker-{marker.id:?}",
-                                                    role: "band.marker",
-                                                    label: marker.name.clone(),
-                                                    color: marker.color,
-                                                    left: marker.position.seconds().unwrap_or(0.0) as f32 * pixels_per_second,
-                                                    width: chip_width(&marker.name).min(120.0),
-                                                }
-                                            }
-                                        }
+                                        // (The canvas paints the band and what's on it.)
                                     }
                                 }
                                 }
@@ -2447,65 +2411,47 @@ fn SongBands(
         )
     };
     let head = format!("position:relative; left:{}px; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;", scrolled.0);
-    let pictures = |label: &str| {
-        let values = Values::new().text("band.label", label);
-        (
-            painted::draw(&look, "band.head", (row_w, MARKER_BAND_H), &values, &format!("head-{label}")),
-            painted::draw(&look, "band", (content_w, MARKER_BAND_H), &values, &format!("band-{label}")),
-        )
+    let _ = (&keys, &chords, &look, content_w);
+    // The bands are the canvas's (`crate::bands`): these rows only take the
+    // presses, finding the chip under one by its time.
+    let tempo_at = {
+        let tempo = tempo.clone();
+        let retyping = retyping.clone();
+        move |x: f64| -> Option<song_lanes::Retype> {
+            let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
+            tempo.iter().rev().find_map(|mark| {
+                let left = mark.at * f64::from(pixels_per_second);
+                let bpm = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
+                let meter = typed(&song_lanes::Retype::Signature { index: mark.index }).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
+                let on = |from: f64, text: &str| x >= from && x <= from + crate::bands::chip_width(text, false);
+                if on(left + 30.0, &meter) {
+                    Some(song_lanes::Retype::Signature { index: mark.index })
+                } else if on(left, &bpm) {
+                    Some(song_lanes::Retype::Tempo { index: mark.index })
+                } else {
+                    None
+                }
+            })
+        }
     };
-    let (tempo_head, tempo_band) = pictures("Tempo");
-    let (key_head, key_band) = pictures("Key");
-    let (chord_head, chord_band) = pictures("Chords");
     rsx! {
         div { style: "{band(0.0)}",
-            div { style: "{head}", dangerous_inner_html: "{tempo_head.svg}" }
+            div { style: "{head}" }
             div {
                 "data-song-band": "tempo",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
-                ondoubleclick: move |evt: MouseEvent| on_add_tempo.call(song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds)),
-                {picture(&tempo_band, 0.0, 0.0)}
-                for mark in tempo.iter() {
-                    {
-                        let what = song_lanes::Retype::Signature { index: mark.index };
-                        let tempo_what = song_lanes::Retype::Tempo { index: mark.index };
-                        let (meter, meter_typing) = typed(&what).map_or_else(|| (format!("{}/{}", mark.signature.numerator, mark.signature.denominator), false), |t| (t, true));
-                        let (bpm, bpm_typing) = typed(&tempo_what).map_or_else(|| (format!("{:.0}", mark.bpm), false), |t| (t, true));
-                        let left = mark.at as f32 * pixels_per_second;
-                        let number = mark.index.map_or(0, |i| i + 1);
-                        rsx! {
-                            Chip {
-                                key: "t{mark.at}",
-                                role: "band.tempo",
-                                text: bpm,
-                                typing: bpm_typing,
-                                left,
-                                attribute: ("data-tempo-point", number.to_string()),
-                                at: format!("{:.3}", mark.at),
-                                ondoubleclick: move |evt: MouseEvent| {
-                                    evt.stop_propagation();
-                                    on_retype.call(tempo_what.clone());
-                                },
-                            }
-                            Chip {
-                                role: "band.signature",
-                                text: meter,
-                                typing: meter_typing,
-                                left: left + 30.0,
-                                attribute: ("data-signature", number.to_string()),
-                                ondoubleclick: move |evt: MouseEvent| {
-                                    evt.stop_propagation();
-                                    on_retype.call(what.clone());
-                                },
-                            }
-                        }
+                ondoubleclick: move |evt: MouseEvent| {
+                    let x = evt.element_coordinates().x;
+                    match tempo_at(x) {
+                        Some(what) => on_retype.call(what),
+                        None => on_add_tempo.call(song_lanes::on_bar(x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds)),
                     }
-                }
+                },
             }
         }
         if key_and_chords {
         div { style: "{band(1.0)}",
-            div { style: "{head}", dangerous_inner_html: "{key_head.svg}" }
+            div { style: "{head}" }
             div {
                 "data-song-band": "key",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
@@ -2513,32 +2459,14 @@ fn SongBands(
                     let at = song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds);
                     on_retype.call(song_lanes::Retype::Key { at });
                 },
-                {picture(&key_band, 0.0, 0.0)}
-                for mark in keys.iter() {
-                    Chip { key: "k{mark.at}", role: "band.key", text: mark.name.clone(), left: mark.at as f32 * pixels_per_second, attribute: ("data-key", mark.name.clone()) }
-                }
-                if let Some((at, typed)) = retyping.as_ref().and_then(|r| match r.what { song_lanes::Retype::Key { at } => Some((at, r.typed.clone())), _ => None }) {
-                    Chip { role: "band.key", text: typed, typing: true, left: at as f32 * pixels_per_second, attribute: ("data-key-typing", String::new()) }
-                }
             }
         }
         div { style: "{band(2.0)}",
-            div { style: "{head}", dangerous_inner_html: "{chord_head.svg}" }
+            div { style: "{head}" }
             div {
                 "data-song-band": "chords",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
                 ondoubleclick: move |evt: MouseEvent| on_chords.call(f64::from(evt.element_coordinates().x as f32 / pixels_per_second.max(f32::EPSILON))),
-                {picture(&chord_band, 0.0, 0.0)}
-                for (n, chord) in chords.iter().enumerate() {
-                    Chip { key: "c{n}", role: "band.chord", text: chord.name.clone(), left: chord.start as f32 * pixels_per_second, attribute: ("data-chord", chord.name.clone()), bar: Some(chord.bar) }
-                }
-                if let Some((at, typed)) = retyping.as_ref().and_then(|r| match r.what {
-                    song_lanes::Retype::Chords => Some((0.0, r.typed.clone())),
-                    song_lanes::Retype::Chord { at, .. } => Some((at, r.typed.clone())),
-                    _ => None,
-                }) {
-                    Chip { role: "band.chord", text: typed, typing: true, left: at as f32 * pixels_per_second, attribute: ("data-chords-typing", String::new()) }
-                }
             }
         }
         }
@@ -2732,6 +2660,11 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
 /// What the lanes' canvas was built from: built again when any of it changes.
 #[derive(PartialEq)]
 struct CanvasFrom {
+    regions: Vec<timeline_view_model::RegionRow>,
+    markers: Vec<timeline_view_model::MarkerRow>,
+    song: (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>),
+    retyping: Option<song_lanes::Retyping>,
+    key_and_chords: bool,
     edit: f64,
     selection: Option<(f64, f64)>,
     spans: Vec<timeline_view_model::folds::Span>,

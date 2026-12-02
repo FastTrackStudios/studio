@@ -22,6 +22,7 @@
 
 
 pub mod arrangement_view;
+mod bands;
 mod canvas;
 mod moving;
 mod geometry;

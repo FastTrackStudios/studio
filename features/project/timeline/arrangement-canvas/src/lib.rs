@@ -30,7 +30,7 @@ mod paint;
 pub mod ruler;
 mod widget;
 
-pub use self::model::{Camera, Colours, Fill, Head, Lanes, Row, Shown};
+pub use self::model::{Band, BandMark, Camera, Colours, Drop, Fill, Head, Lanes, Row, Shown};
 pub use self::paint::{Painter, Painted};
 pub use self::cursor::Play;
 pub use self::widget::{Aim, Canvas};

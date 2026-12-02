@@ -76,6 +76,12 @@ pub struct Lanes {
     /// The track panel's width, left of the lanes (none: 0): the rows'
     /// heads are drawn there, scrolled down with them, never across.
     pub panel: f64,
+    /// The bands under the ruler (regions, markers, tempo, key, chords),
+    /// what's on them, and the lines their edges drop through the lanes
+    /// (old Studio's ruler lanes).
+    pub bands: Vec<Band>,
+    pub marks: Vec<BandMark>,
+    pub drops: Vec<Drop>,
     /// The edit cursor and the time selection, seconds.
     pub edit: Option<f64>,
     pub selection: Option<(f64, f64)>,
@@ -88,7 +94,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -157,4 +163,41 @@ impl Default for Colours {
     fn default() -> Colours {
         Colours { play: peniko::Color::from_rgba8(0xfa, 0xcc, 0x15, 0xff), edit: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff), selection: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff) }
     }
+}
+
+/// A band under the ruler: its top and height (from the canvas's top), and
+/// its fields (`band.label`): its ground drawn by `band` across the lanes,
+/// its name by `band.head` in the panel's column.
+#[derive(Clone)]
+pub struct Band {
+    pub top: f64,
+    pub height: f64,
+    pub values: Values,
+    pub key: u64,
+}
+
+/// Something on a band: a region (`start` to `end`, drawn as far as it's on
+/// screen, named at the left of what shows), or a marker or a chip at
+/// `start`, `width` wide.
+#[derive(Clone)]
+pub struct BandMark {
+    pub band: usize,
+    pub start: f64,
+    /// Pixels after `start` it's drawn (a meter beside its tempo).
+    pub nudge: f64,
+    pub end: Option<f64>,
+    pub width: f64,
+    pub page: &'static str,
+    pub values: Values,
+    pub key: u64,
+}
+
+/// A line a region's edge or a marker drops through the lanes, from under
+/// its band: where (seconds), its colour, at what strength. Drawn in order
+/// (the last over the rest).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drop {
+    pub at: f64,
+    pub band: usize,
+    pub colour: peniko::Color,
 }

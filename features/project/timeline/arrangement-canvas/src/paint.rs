@@ -155,6 +155,17 @@ impl Painter {
             }
         }
 
+        // The lines the bands' edges drop through the lanes (old Studio's
+        // `lane_lines`), from under their bands.
+        for drop in &lanes.drops {
+            let x = camera.x_of(drop.at).round();
+            if x < 0.0 || x > camera.width {
+                continue;
+            }
+            let from = lanes.bands.get(drop.band).map_or(lanes.top, |band| band.top + band.height - 2.0);
+            scene.fill(peniko::Fill::NonZero, device, drop.colour, None, &Rect::new(x, from, x + 1.0, camera.height));
+        }
+
         // The time selection and the edit cursor, then the play cursor over
         // them (where the audio is reads over where you left off).
         let x_of = |at: f64| camera.x_of(at);
@@ -191,6 +202,52 @@ impl Painter {
                 let recorded = self.recorded(lanes, key, "ruler.tick", (TICK_W, lanes.ruler), &values, None, &mut painted);
                 scene.append_shared(&recorded, device * Affine::translate((camera.x_of(tick.at).floor(), 0.0)));
                 painted.placed += 1;
+            }
+            scene.pop_layer();
+        }
+
+        // The bands: each one's ground, then what's on it.
+        if !lanes.bands.is_empty() {
+            let strip = Rect::new(0.0, lanes.ruler, camera.width, lanes.top);
+            scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
+            for band in &lanes.bands {
+                let ground = self.recorded(lanes, band.key, "band", (camera.width, band.height), &band.values, None, &mut painted);
+                scene.append_shared(&ground, device * Affine::translate((0.0, band.top)));
+            }
+            for mark in &lanes.marks {
+                let Some(band) = lanes.bands.get(mark.band) else { continue };
+                let x0 = camera.x_of(mark.start) + mark.nudge;
+                // A region as far as it's on screen (named where it shows);
+                // a marker or a chip its own width, cut at the right.
+                let (left, width) = match mark.end {
+                    Some(end) => {
+                        let left = x0.max(0.0);
+                        (left, camera.x_of(end).min(camera.width) - left)
+                    }
+                    None => (x0, mark.width.min(camera.width - x0)),
+                };
+                if width < 1.0 || left > camera.width {
+                    continue;
+                }
+                let size = (width.round(), (band.height - 4.0).max(1.0));
+                let recorded = self.recorded(lanes, mark.key, mark.page, size, &mark.values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((left.round(), band.top + 2.0)));
+                painted.placed += 1;
+            }
+            scene.pop_layer();
+        }
+
+        // The panel's column over the ruler and bands: the corner, and each
+        // band's name.
+        if lanes.panel > 0.0 {
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, 0.0, lanes.panel, lanes.top));
+            if lanes.ruler > 0.0 {
+                let corner = self.recorded(lanes, 0, "ruler.corner", (lanes.panel, lanes.ruler), &theme::pages::Values::new(), None, &mut painted);
+                scene.append_shared(&corner, window);
+            }
+            for band in &lanes.bands {
+                let head = self.recorded(lanes, band.key, "band.head", (lanes.panel, band.height), &band.values, None, &mut painted);
+                scene.append_shared(&head, window * Affine::translate((0.0, band.top)));
             }
             scene.pop_layer();
         }

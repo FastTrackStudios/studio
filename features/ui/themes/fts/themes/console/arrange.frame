@@ -185,22 +185,32 @@
     </Frame>
   </Page>
   <Page name="band.head">
+    <!-- A band's name, against the lanes at the panel column's right
+         (old Studio's lane names stood over the panel's last column). -->
     <Frame name="Head" w=343 h=20 bind:w="w" bind:h="h">
       <Rectangle name="Ground" w=343 h=19 bind:w="w" bind:h="h - 1" bind:fill="(band.label == \"Regions\" || band.label == \"Markers\") ? $ruler.region : $ruler.ground" />
       <Rectangle name="Rule" y=19 w=343 h=1 bind:y="h - 1" bind:w="w" bind:fill="$ruler.rule" />
-      <Text name="Label" x=4 y=4 w=200 h=11 size=9 bind:y="h / 2 - 6" bind:text="band.label" bind:fill="$ruler.ink_dim">Band</Text>
+      <Text name="Label" x=4 y=4 w=200 h=11 size=8 text-align="right" truncate="end" bind:w="max(w - 12, 0)" bind:y="h / 2 - 5" bind:text="band.label" bind:fill="$ruler.ink_dim">Band</Text>
     </Frame>
   </Page>
   <Page name="band.region">
+    <!-- Old Studio's region: a band in its colour at 45% with a solid 2 px
+         left edge, named at the left of what shows (the view hands the
+         page only the part on screen, so a long section still says what it
+         is). -->
     <Frame name="Region" w=120 h=16 bind:w="w" bind:h="h" clip=true>
-      <Rectangle name="Chip" w=120 h=16 radius=2 bind:w="w" bind:h="h" bind:fill="marker.has_color ? marker.color : $ruler.region" />
-      <Text name="Name" x=4 y=3 w=112 h=11 size=9 weight=600 bind:w="max(w - 8, 0)" bind:text="marker.label" bind:fill="ink(marker.has_color ? marker.color : $ruler.region, $surface.deep, $text.bright)">Region</Text>
+      <Rectangle name="Wash" w=120 h=16 bind:w="w" bind:h="h" bind:fill="alpha(marker.has_color ? marker.color : $accent, 0.45)" />
+      <Rectangle name="Edge" w=2 h=16 bind:w="min(2, w)" bind:h="h" bind:fill="marker.has_color ? marker.color : $accent" />
+      <Text name="Name" x=5 y=3 w=112 h=10 size=8 truncate="end" bind:w="max(w - 8, 0)" bind:y="h - 11" bind:visible="w > 24" bind:text="marker.label" bind:fill="$text">Region</Text>
     </Frame>
   </Page>
   <Page name="band.marker">
+    <!-- Old Studio's marker: a 2 px pole with an 8 px flag at its top, its
+         name to the right. -->
     <Frame name="Marker" w=80 h=16 bind:w="w" bind:h="h" clip=true>
-      <Rectangle name="Chip" w=80 h=16 radius=2 bind:w="w" bind:h="h" bind:fill="marker.has_color ? marker.color : $ruler.marker" />
-      <Text name="Name" x=4 y=3 w=72 h=11 size=9 weight=600 bind:w="max(w - 8, 0)" bind:text="marker.label" bind:fill="ink(marker.has_color ? marker.color : $ruler.marker, $surface.deep, $text.bright)">Marker</Text>
+      <Rectangle name="Pole" w=2 h=16 bind:h="h" bind:fill="marker.has_color ? marker.color : $ruler.ink" />
+      <Rectangle name="Flag" w=8 h=4 bind:fill="marker.has_color ? marker.color : $ruler.ink" />
+      <Text name="Name" x=5 y=3 w=72 h=10 size=8 truncate="end" bind:w="max(w - 6, 0)" bind:y="h - 11" bind:text="marker.label" bind:fill="$text">Marker</Text>
     </Frame>
   </Page>
   <Page name="band.tempo">
