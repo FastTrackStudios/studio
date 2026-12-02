@@ -48,6 +48,9 @@ fn keys_read_and_write_old_studios_notation() {
     assert_eq!(keys("<CR>"), keys("<enter>"));
     assert_eq!(keys("<D-z>").0[0].modifiers.meta, true);
     assert_eq!(keys("<C-->").0[0].key, "-");
+    assert_eq!(keys("<S-j>"), keys("J"), "Shift and a letter is the capital the keyboard sends");
+    assert_eq!(keys("<S-J>"), keys("J"));
+    assert_eq!(keys("<C-S-j>").0[0].key, "j", "with Ctrl it stays the letter with Shift held");
     for notation in ["<C-S-s>", "g g", "<space>", "<A-left>", "?"] {
         assert_eq!(keys(notation).to_string(), notation, "round trip");
     }
@@ -153,4 +156,111 @@ fn as_json() {
     .unwrap();
     let KeyAction::BindKeys { binding, .. } = action else { panic!("bind_keys") };
     assert_eq!((binding.keys.to_string(), binding.context, binding.run.name), ("<C-s>".into(), Context::Global, "transport.play".into()));
+}
+
+/// `mine()` with a zoom group: `z t` and `z x` global, `z t v` deeper, the
+/// arrangement's own `z x`, and labels for `z` and `z t`.
+fn zooming() -> KeyBindings {
+    let mut bindings = mine();
+    let profile = &mut bindings.profiles[0];
+    for (notation, context, action, description) in [
+        ("z t", Context::Global, "transport.play", Some("Toggle tracks")),
+        ("z t v", Context::Global, "stop", None),
+        ("z x", Context::Global, "undo", Some("Zoom out")),
+        ("z x", Context::Main, "redo", Some("The arrangement's own")),
+        ("z p", Context::Global, "set_zoom", None),
+    ] {
+        profile.bindings.push(Binding { description: description.map(Into::into), ..binding(notation, context, action) });
+    }
+    profile.labels = vec![Label { keys: keys("z"), label: "Zoom".into() }, Label { keys: keys("z t"), label: "Tracks".into() }];
+    bindings
+}
+
+/// What follows `notation` in `context`: each chord, its label, and what it runs (none for a group).
+fn shown(bindings: &KeyBindings, context: Context, notation: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    bindings
+        .continuations(&context, &keys(notation))
+        .into_iter()
+        .map(|next| {
+            let runs = match next.next {
+                Next::Group => None,
+                Next::Binding(binding) => Some(binding.run.name.clone()),
+            };
+            (Keys(vec![next.chord]).to_string(), next.label.map(ToString::to_string), runs)
+        })
+        .collect()
+}
+
+#[test]
+fn continuations_list_each_next_chord_once_as_a_group_or_a_binding() {
+    let bindings = zooming();
+    let row = |chord: &str, label: Option<&str>, runs: &str| (chord.to_string(), label.map(ToString::to_string), Some(runs.to_string()));
+    assert_eq!(
+        shown(&bindings, Context::Global, "z"),
+        [row("p", None, "set_zoom"), row("t", Some("Toggle tracks"), "transport.play"), row("x", Some("Zoom out"), "undo")],
+        "z t both runs and starts z t v: it runs, as lookup does"
+    );
+    let main = shown(&bindings, Context::Main, "z");
+    assert_eq!(main.iter().find(|(chord, ..)| chord == "x").and_then(|(_, _, runs)| runs.as_deref()), Some("redo"), "the arrangement's own z x wins");
+    assert_eq!(main.len(), 3, "and the global ones it doesn't hold are there too");
+    assert_eq!(shown(&bindings, Context::Global, "z t"), [row("v", None, "stop")]);
+    assert!(shown(&bindings, Context::Global, "z t v").is_empty(), "nothing follows a whole binding");
+    assert!(shown(&bindings, Context::Midi, "q").is_empty());
+}
+
+#[test]
+fn a_group_is_named_by_its_label() {
+    let mut bindings = zooming();
+    bindings.profiles[0].bindings.retain(|binding| binding.keys != keys("z t"));
+    let next = bindings.continuations(&Context::Global, &keys("z"));
+    let t = next.iter().find(|next| next.chord.key == "t").expect("t follows z");
+    assert_eq!((t.next, t.label), (Next::Group, Some("Tracks")), "only z t v under it now: a group");
+    assert_eq!(bindings.label(&keys("z")), Some("Zoom"));
+    assert_eq!(bindings.label(&keys("q")), None);
+    let first = bindings.continuations(&Context::Main, &Keys(vec![]));
+    assert!(first.iter().any(|next| next.chord.key == "g" && next.next == Next::Group), "g opens g g");
+    assert!(after(&bindings, UseProfile { name: None }).continuations(&Context::Global, &keys("z")).is_empty(), "no profile in use");
+}
+
+#[test]
+fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
+    for command in [
+        Command::PlayStop,
+        Command::StepTrack { by: -1, extend: true },
+        Command::MoveCursorBars { by: 2 },
+        Command::GoToMarker { number: 3 },
+        Command::RecallScreenset { slot: 4 },
+        Command::ToggleSnap,
+    ] {
+        let call = command.call();
+        assert!(call.name.starts_with(command::PREFIX), "{}", call.name);
+        assert_eq!(Command::of_call(&call), Some(command), "{}", call.name);
+    }
+    assert_eq!(Command::StepTrack { by: 1, extend: false }.call().to_value(), {
+        let call: Call = serde_json::from_str(r#"{"action": "command.step_track", "by": 1, "extend": false}"#).unwrap();
+        call.to_value()
+    });
+    let by_default: Call = serde_json::from_str(r#"{"action": "command.step_track", "by": 1}"#).unwrap();
+    assert_eq!(Command::of_call(&by_default), Some(Command::StepTrack { by: 1, extend: false }), "extend left out");
+    assert_eq!(Command::of_call(&Call::new("transport.play")), None, "an action is no command");
+    assert_eq!(Command::of_call(&Call::new("command.fly")), None);
+    assert_eq!(Command::of_call(&Call::new("command.step_track")), None, "missing its step");
+}
+
+#[test]
+fn a_command_can_be_bound_like_an_action() {
+    let bound = mine().apply(&BindKeys { profile: "Mine".into(), binding: Binding { run: Command::StepTrack { by: 1, extend: false }.call(), ..binding("j", Context::Main, "x") } }, &known);
+    let bound = bound.expect("a command binds");
+    let Lookup::Run(found) = bound.lookup(&Context::Main, &keys("j")) else { panic!("j runs") };
+    assert_eq!(Command::of_call(&found.run), Some(Command::StepTrack { by: 1, extend: false }));
+    assert_eq!(
+        mine().apply(&BindKeys { profile: "Mine".into(), binding: binding("j", Context::Main, "command.fly") }, &known),
+        Err(KeyError::UnknownAction { name: "command.fly".into() })
+    );
+}
+
+#[test]
+fn profiles_saved_before_labels_read_with_none() {
+    let profile: Profile = serde_json::from_str(r#"{"name": "Old", "bindings": []}"#).expect("an old profile");
+    assert!(profile.labels.is_empty());
 }

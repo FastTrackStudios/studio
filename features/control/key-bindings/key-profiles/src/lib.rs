@@ -18,6 +18,7 @@
 #![allow(clippy::all, clippy::pedantic)]
 
 pub mod bridge;
+pub mod commands;
 pub mod embedded;
 pub mod loader;
 pub mod proto;
