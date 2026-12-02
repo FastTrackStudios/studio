@@ -25,12 +25,14 @@
 //! [`Canvas`] mounts it in one.
 
 pub mod cursor;
+mod meters;
 mod model;
 mod paint;
 pub mod ruler;
 mod widget;
 
-pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, Row, Shown};
+pub use self::meters::Levels;
+pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Row, Shown};
 pub use self::paint::{Painter, Painted};
 pub use self::cursor::Play;
 pub use self::widget::{Aim, Canvas};

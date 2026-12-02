@@ -39,6 +39,8 @@ pub struct Painter {
     latest: HashMap<(u64, &'static str), (u32, Recorded)>,
     /// The pages it recorded with: another look starts again.
     pages: Option<theme::pages::Pages>,
+    /// The strips' levels, for the heads' meters.
+    levels: Option<crate::Levels>,
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -56,6 +58,11 @@ impl Painter {
     #[must_use]
     pub fn new() -> Painter {
         Painter::default()
+    }
+
+    /// Paint the heads' meters from `levels` from now on.
+    pub fn show_levels(&mut self, levels: crate::Levels) {
+        self.levels = Some(levels);
     }
 
     /// The lanes as the camera sees them, at `scale` device pixels a
@@ -176,14 +183,29 @@ impl Painter {
         }
         scene.pop_layer();
 
-        // The rows' heads in the panel, scrolled down with them.
+        // The rows' heads in the panel, scrolled down with them, each
+        // with its strip's meter; under the last, the panel's foot.
         if lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
             for index in rows.clone() {
                 let row = &lanes.rows[index];
                 let Some(head) = &row.head else { continue };
                 let recorded = self.recorded(lanes, head.key, head.page, (lanes.panel, row.height - 1.0), &head.values, None, &mut painted);
-                scene.append_shared(&recorded, window * Affine::translate((0.0, y0 + row.top)));
+                let at = window * Affine::translate((0.0, y0 + row.top));
+                scene.append_shared(&recorded, at);
+                painted.placed += 1;
+                if let (Some(meter), Some(levels)) = (&head.meter, &self.levels)
+                    && let Some(level) = levels.get(&meter.strip)
+                {
+                    paint_meter(scene, at, meter, level);
+                }
+            }
+            let bottom = y0 + lanes.height();
+            if let Some(foot) = &lanes.foot
+                && bottom < camera.height
+            {
+                let recorded = self.recorded(lanes, foot.key, foot.page, (lanes.panel, (camera.height - bottom).ceil()), &foot.values, None, &mut painted);
+                scene.append_shared(&recorded, window * Affine::translate((0.0, bottom)));
                 painted.placed += 1;
             }
             scene.pop_layer();
@@ -325,6 +347,21 @@ impl Painter {
         let recorded = Arc::new(recording.flattened());
         self.kept.insert(at, recorded.clone());
         recorded
+    }
+}
+
+/// A meter in its slot at `at`: left over right, each a bar from the
+/// slot's bottom as high as its level (0 to 1), in the slot's ink.
+fn paint_meter(scene: &mut anyrender::Scene, at: Affine, meter: &crate::MeterSlot, (left, right): (f32, f32)) {
+    let rect = meter.rect;
+    let half = (rect.width() / 2.0).max(1.0);
+    for (n, level) in [left, right].into_iter().enumerate() {
+        let height = f64::from(level.clamp(0.0, 1.0)) * rect.height();
+        if height <= 0.0 {
+            continue;
+        }
+        let x0 = rect.x0 + half * n as f64;
+        scene.fill(peniko::Fill::NonZero, at, meter.ink, None, &Rect::new(x0, rect.y1 - height, x0 + half - 0.5, rect.y1));
     }
 }
 

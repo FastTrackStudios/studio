@@ -40,8 +40,9 @@ impl Aim {
 }
 
 /// A frame painted: what it was drawn from (the lanes by identity, the
-/// camera), at what size in device pixels, and the scene.
-type Frame = ((usize, Camera, Option<(f64, f64)>), (u32, u32), anyrender::Scene);
+/// camera, the play cursor, the meters' change count), at what size in
+/// device pixels, and the scene.
+type Frame = ((usize, Camera, Option<(f64, f64)>, u64), (u32, u32), anyrender::Scene);
 
 struct Widget {
     lanes: Rc<RefCell<Option<Rc<Lanes>>>>,
@@ -56,6 +57,8 @@ struct Widget {
     resized: Told,
     /// Where the play cursor is, when the view shows one.
     play: Option<crate::cursor::Play>,
+    /// The strips' levels, when the heads show meters.
+    levels: Option<crate::Levels>,
 }
 
 /// How far a full trail reaches behind the play cursor, pixels.
@@ -84,7 +87,8 @@ impl blitz_dom::Widget for Widget {
         }
         let Some((lanes, camera)) = self.wanted(logical) else { return anyrender::Scene::new() };
         let play = self.play.as_ref().map(|play| play.at(web_time::Instant::now(), camera.zoom, TRAIL));
-        let drawn = (Rc::as_ptr(&lanes) as usize, camera, play);
+        let changes = self.levels.as_ref().map_or(0, crate::Levels::changes);
+        let drawn = (Rc::as_ptr(&lanes) as usize, camera, play, changes);
         if let Some((from, size, scene)) = &self.kept
             && !self.pending
             && *from == drawn
@@ -105,8 +109,11 @@ impl blitz_dom::Widget for Widget {
         self.requires_redraw()
             || self.pending
             || self.kept.as_ref().zip(self.aim.get()).is_some_and(|((from, _, _), camera)| {
-                // New lanes (an edit), or the view moved since the last frame.
-                Some(from.0) != lanes || (from.1.scroll, from.1.zoom, from.1.top) != (camera.scroll, camera.zoom, camera.top)
+                // New lanes (an edit), the view moved since the last frame,
+                // or a meter moved.
+                Some(from.0) != lanes
+                    || (from.1.scroll, from.1.zoom, from.1.top) != (camera.scroll, camera.zoom, camera.top)
+                    || self.levels.as_ref().is_some_and(|levels| levels.changes() != from.3)
             })
     }
 
@@ -133,6 +140,9 @@ pub fn Canvas(
     /// Where the play cursor is (fed from the transport); none: no cursor.
     #[props(default)]
     play: Option<crate::cursor::Play>,
+    /// The strips' levels, for the heads' meters (fed from the meters).
+    #[props(default)]
+    levels: Option<crate::Levels>,
     #[props(default)] style: String,
 ) -> Element {
     let shared = use_hook(|| Rc::new(RefCell::new(None::<Rc<Lanes>>)));
@@ -165,10 +175,16 @@ pub fn Canvas(
         drawn.set(drawn.get() + 1);
     }
     let widget = use_hook({
-        let (shared, aim, size, resized, play) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), play.clone());
+        let (shared, aim, size, resized, play, levels) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), play.clone(), levels.clone());
         // In a texture of its own: a scroll or a zoom (the aim moved, no
         // element changed) repaints this alone, over the page Blitz kept.
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter: Painter::new(), kept: None, pending: false, size, resized, play }))
+        move || {
+            let mut painter = Painter::new();
+            if let Some(levels) = &levels {
+                painter.show_levels(levels.clone());
+            }
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter, kept: None, pending: false, size, resized, play, levels }))
+        }
     });
     rsx! {
         object {

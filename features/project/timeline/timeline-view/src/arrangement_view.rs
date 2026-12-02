@@ -22,7 +22,7 @@ use ::theme::pages::Values;
 use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
 use crate::prelude::*;
 use ::theme::{current::use_look, look::Look};
-use mixer_store::{use_strips, use_track_store};
+use mixer_store::{use_meters, use_strips, use_track_store};
 use mixer_view_model::Strip as Track;
 use project::ProjectState;
 use timeline::Timeline;
@@ -354,6 +354,9 @@ pub fn ArrangementView(
     // Where the play cursor is: fed from the transport by a leaf of its own
     // (no element: the canvas draws it, gliding between reports).
     let play = use_hook(arrangement_canvas::Play::new);
+    // The strips' levels, for the heads' meters: copied in by a leaf of its
+    // own, so a meter moving renders nothing else, and no element.
+    let levels = use_hook(arrangement_canvas::Levels::new);
     // Scroll and zoom move the view here first (old Studio's widget did):
     // the canvas paints them on its next frame, and the document is told at
     // most once per round trip (`crate::moving`).
@@ -651,7 +654,7 @@ pub fn ArrangementView(
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
                 let typed = renaming.peek().clone();
-                let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())) };
+                let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
                 let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot };
                 let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
                 lanes.panel = f64::from(row_w);
@@ -1062,10 +1065,12 @@ pub fn ArrangementView(
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
                 PlayFeed { position: play_position, play: play.clone() }
+                MeterCopy { levels: levels.clone(), strips: tracks.iter().map(|track| track.guid.clone()).collect::<Vec<_>>() }
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
                     aim: aim.clone(),
                     play: Some(play.clone()),
+                    levels: Some(levels.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
                     onsize: move |(width, height): (f64, f64)| {
@@ -1487,6 +1492,7 @@ pub fn ArrangementView(
                                                 fx_param,
                                                 armed: true,
                                                 tint: envelope_colour(&view.envelope, &look),
+                                                painted: true,
                                             }
                                         }
                                     }
@@ -1500,6 +1506,7 @@ pub fn ArrangementView(
                                     let project = project.clone();
                                     move |()| run(Some(gesture::add_track(&project)))
                                 },
+                                painted: true,
                             }
                         }
 
@@ -1873,6 +1880,20 @@ struct CanvasFrom {
     /// The take lanes shown and the envelope lanes: drawn on the rows.
     takes: Vec<LaneBand>,
     envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
+}
+
+/// The strips' meters, copied to the canvas's heads: a leaf of its own,
+/// so a meter moving renders nothing else, and no element. Each level is
+/// scaled as the mixer's meters are (`level-scale`).
+#[component]
+fn MeterCopy(levels: arrangement_canvas::Levels, strips: Vec<String>) -> Element {
+    let meters = use_meters();
+    let scaled = |level: f32| (level_scale::meter_norm(20.0 * f64::from(level.max(1e-6)).log10()) as f32).clamp(0.0, 1.0);
+    for strip in &strips {
+        let now = meters.signal(strip)();
+        levels.set(strip, (scaled(now.peak_left), scaled(now.peak_right)));
+    }
+    rsx! {}
 }
 
 /// The transport's position, told to the canvas's play cursor: a leaf of

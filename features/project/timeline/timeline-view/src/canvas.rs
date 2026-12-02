@@ -69,7 +69,13 @@ pub(crate) fn lanes(
         let renaming = heads.renaming.filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id)).map(|(_, typed)| typed);
         let at = crate::tcp::RowAt { index: i as u32, height: *height, depth: heads.depths.get(i).copied().unwrap_or(0), selected: track.selected, collapsed, renaming, hover: None };
         let head_values = crate::tcp::row_values(look, track, at);
-        let head = Some(arrangement_canvas::Head { page: "tcp.row", key: key_of(head_values.key()), values: head_values });
+        // Where its page puts the meter, in the slot's ink.
+        let meter = look.pages.places("tcp.row", (f64::from(heads.width), f64::from(*height)), &head_values).slots.into_iter().find(|(name, _, _)| name == "meter").map(|(_, rect, ink)| arrangement_canvas::MeterSlot {
+            rect,
+            ink: ink.map_or_else(|| ::theme::pages::paint_of(look.chrome.text), |ink| peniko::Color::new([ink.r, ink.g, ink.b, ink.a])),
+            strip: track.guid.clone(),
+        });
+        let head = Some(arrangement_canvas::Head { page: "tcp.row", key: key_of(head_values.key()), values: head_values, meter });
         // Its take lanes when they're shown, each a share of its height,
         // and its comp's areas on the lanes they take from.
         let mut layers = Vec::new();
@@ -148,6 +154,8 @@ pub(crate) fn lanes(
             band: None,
         });
     }
+    // The panel under the last row, where a double-click adds a track.
+    lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
     lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes
@@ -191,7 +199,17 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         let down = (2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0)) / (height + 1.0);
         lanes.dots.push(Dot { row, at: f64::from(*time), down, size: (7.0, 7.0), page: "envelope.point", values: point.clone(), key: point_key });
     }
-    lanes.rows.push(Row { top, height: height + 1.0, page: "lane.envelope", values, key, fill: None, head: None, layers: Vec::new(), follow: Some(follow) });
+    // Its head in the panel, as the panel drew it (`tcp.envelope`).
+    let head_values = Values::new()
+        .text("lane.name", &view.envelope.name)
+        .flag("envelope.armed", true)
+        .flag("envelope.bypassed", false)
+        .flag("envelope.fx_param", view.envelope.name.contains('/'))
+        .num("envelope.value", 0.7)
+        .text("envelope.readout", "")
+        .color("lane.tint", tint);
+    let head = Some(arrangement_canvas::Head { page: "tcp.envelope", key: key_of(head_values.key()), values: head_values, meter: None });
+    lanes.rows.push(Row { top, height: height + 1.0, page: "lane.envelope", values, key, fill: None, head, layers: Vec::new(), follow: Some(follow) });
 }
 
 /// What the rows' heads in the track panel show besides their tracks.
@@ -202,6 +220,8 @@ pub(crate) struct Heads<'a> {
     pub folded: &'a [track::TrackId],
     /// A track's name being typed, and what's typed so far.
     pub renaming: Option<(track::TrackId, &'a str)>,
+    /// The panel's width, as the heads are drawn.
+    pub width: f32,
 }
 
 /// A shut folder's span's fill: at each point, the loudest of its children's

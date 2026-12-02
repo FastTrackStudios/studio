@@ -30,7 +30,6 @@
                         div [data-song-band=chords] @343,136 11497x20
                       div [data-tcp=] @0,156 343x2005
                         div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,156 343x71
-                          div [data-meter=1] @291,158 4x66
                           div [data-control=number] @0,172 20x54
                           div [data-control=name data-renaming=false] @58,162 97x24
                           div [data-control=folder] @0,156 20x16
@@ -45,7 +44,6 @@
                           div [data-control=hits] @56,190 34x16
                           div [data-control=best-comp] @94,190 58x16
                         div [data-testid=tcp-2 data-tcp-track=2 data-track-name=Kick data-selected=false] @0,227 343x71
-                          div [data-meter=2] @291,229 4x66
                           div [data-control=number] @10,227 20x70
                           div [data-control=name data-renaming=false] @68,233 87x24
                           div [data-control=arm] @46,235 20x20
@@ -57,7 +55,6 @@
                           div [data-control=solo] @320,235 21x20
                           div [data-control=envelopes] @29,261 22x20
                         div [data-testid=tcp-3 data-tcp-track=3 data-track-name=Snare data-selected=false] @0,298 343x71
-                          div [data-meter=3] @291,300 4x66
                           div [data-control=number] @10,298 20x70
                           div [data-control=name data-renaming=false] @68,304 87x24
                           div [data-control=arm] @46,306 20x20
@@ -69,7 +66,6 @@
                           div [data-control=solo] @320,306 21x20
                           div [data-control=envelopes] @29,332 22x20
                         div [data-testid=tcp-4 data-tcp-track=4 data-track-name=Overheads data-selected=false] @0,369 343x71
-                          div [data-meter=4] @291,371 4x66
                           div [data-control=number] @10,369 20x70
                           div [data-control=name data-renaming=false] @68,375 87x24
                           div [data-control=arm] @46,377 20x20
@@ -81,7 +77,6 @@
                           div [data-control=solo] @320,377 21x20
                           div [data-control=envelopes] @29,403 22x20
                         div [data-testid=tcp-5 data-tcp-track=5 data-track-name=Bass data-selected=false] @0,440 343x71
-                          div [data-meter=5] @291,442 4x66
                           div [data-control=number] @0,440 20x70
                           div [data-control=name data-renaming=false] @58,446 97x24
                           div [data-control=arm] @36,448 20x20
@@ -93,7 +88,6 @@
                           div [data-control=solo] @320,448 21x20
                           div [data-control=envelopes] @29,474 22x20
                         div [data-testid=tcp-6 data-tcp-track=6 data-track-name=Guitars data-selected=false] @0,511 343x71
-                          div [data-meter=6] @291,513 4x66
                           div [data-control=number] @0,527 20x54
                           div [data-control=name data-renaming=false] @58,517 97x24
                           div [data-control=folder] @0,511 20x16
@@ -108,7 +102,6 @@
                           div [data-control=hits] @56,545 34x16
                           div [data-control=best-comp] @94,545 58x16
                         div [data-testid=tcp-7 data-tcp-track=7 data-track-name=Guitar L data-selected=false] @0,582 343x71
-                          div [data-meter=7] @291,584 4x66
                           div [data-control=number] @10,582 20x70
                           div [data-control=name data-renaming=false] @68,588 87x24
                           div [data-control=arm] @46,590 20x20
@@ -120,7 +113,6 @@
                           div [data-control=solo] @320,590 21x20
                           div [data-control=envelopes] @29,616 22x20
                         div [data-testid=tcp-8 data-tcp-track=8 data-track-name=Guitar R data-selected=false] @0,653 343x71
-                          div [data-meter=8] @291,655 4x66
                           div [data-control=number] @10,653 20x70
                           div [data-control=name data-renaming=false] @68,659 87x24
                           div [data-control=arm] @46,661 20x20
@@ -132,7 +124,6 @@
                           div [data-control=solo] @320,661 21x20
                           div [data-control=envelopes] @29,687 22x20
                         div [data-testid=tcp-9 data-tcp-track=9 data-track-name=Keys data-selected=false] @0,724 343x71
-                          div [data-meter=9] @291,726 4x66
                           div [data-control=number] @0,724 20x70
                           div [data-control=name data-renaming=false] @58,730 97x24
                           div [data-control=arm] @36,732 20x20
@@ -144,7 +135,6 @@
                           div [data-control=solo] @320,732 21x20
                           div [data-control=envelopes] @29,758 22x20
                         div [data-testid=tcp-10 data-tcp-track=10 data-track-name=Vocal data-selected=false] @0,795 343x71
-                          div [data-meter=10] @291,797 4x66
                           div [data-control=number] @0,795 20x70
                           div [data-control=name data-renaming=false] @58,801 97x24
                           div [data-control=arm] @36,803 20x20
@@ -156,7 +146,6 @@
                           div [data-control=solo] @320,803 21x20
                           div [data-control=envelopes] @29,829 22x20
                         div [data-testid=tcp-11 data-tcp-track=11 data-track-name=Harmony data-selected=false] @0,866 343x71
-                          div [data-meter=11] @291,868 4x66
                           div [data-control=number] @0,866 20x70
                           div [data-control=name data-renaming=false] @58,872 97x24
                           div [data-control=arm] @36,874 20x20
@@ -168,7 +157,6 @@
                           div [data-control=solo] @320,874 21x20
                           div [data-control=envelopes] @29,900 22x20
                         div [data-testid=tcp-12 data-tcp-track=12 data-track-name=Click data-selected=false] @0,937 343x71
-                          div [data-meter=12] @291,939 4x66
                           div [data-control=number] @0,937 20x70
                           div [data-control=name data-renaming=false] @58,943 97x24
                           div [data-control=arm] @36,945 20x20

@@ -139,3 +139,25 @@ fn take_lanes_comp_areas_and_points_are_placed_and_points_off_screen_are_not() {
     let painted = painter.paint(&lanes, &camera(100.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
     assert_eq!(painted.placed, 4, "{painted:?}");
 }
+
+#[test]
+fn a_heads_meter_is_two_bars_from_its_strips_levels() {
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.panel = 280.0;
+    let meter = arrangement_canvas::MeterSlot { rect: kurbo::Rect::new(270.0, 2.0, 274.0, 68.0), ink: peniko::Color::WHITE, strip: "7".into() };
+    let head = arrangement_canvas::Head { page: "tcp.row", values: Values::new(), key: 7, meter: Some(meter) };
+    lanes.rows.push(Row { top: 0.0, height: 71.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: Some(head), layers: Vec::new(), follow: None });
+    let levels = arrangement_canvas::Levels::new();
+    let mut painter = Painter::new();
+    painter.show_levels(levels.clone());
+    let commands = |painter: &mut Painter| {
+        let mut scene = anyrender::Scene::new();
+        painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
+        scene.commands.len()
+    };
+    let silent = commands(&mut painter);
+    levels.set("7", (0.5, 0.25));
+    assert_eq!(commands(&mut painter), silent + 2, "left and right, each a bar");
+    levels.set("7", (0.0, 0.0));
+    assert_eq!(commands(&mut painter), silent, "nothing at silence");
+}

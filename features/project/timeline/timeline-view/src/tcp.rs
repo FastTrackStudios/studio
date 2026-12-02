@@ -199,7 +199,7 @@ pub fn TrackRow(
             if !painted {
                 {picture(&drawn, 0.0, 0.0)}
             }
-            if let Some((at, ink)) = meter {
+            if let (Some((at, ink)), false) = (meter, painted) {
                 RowMeter { guid: track.guid.clone(), left: at.x0 as f32, top: at.y0 as f32, width: at.width() as f32, height: at.height() as f32, ink }
             }
             for name in CONTROLS.iter().copied().filter(|name| drawn.target(name).is_some()) {
@@ -319,6 +319,9 @@ pub fn EnvcpRow(
     /// The envelope's colour, as the lanes draw it.
     #[props(default)]
     tint: Option<Color>,
+    /// Painted by the arrangement's canvas: this is only the row's box.
+    #[props(default)]
+    painted: bool,
 ) -> Element {
     let look = use_look();
     let width = panel_width(&look);
@@ -335,14 +338,22 @@ pub fn EnvcpRow(
         div {
             "data-envcp": "{name}",
             style: "position:relative; width:{width}px; height:{height + 1.0}px; overflow:hidden;",
-            {picture(&drawn, 0.0, 0.0)}
+            if !painted {
+                {picture(&drawn, 0.0, 0.0)}
+            }
         }
     }
 }
 
 /// The panel under the last track: a double-click adds one.
 #[component]
-pub fn EmptyPanel(height: f32, onadd: EventHandler<()>) -> Element {
+pub fn EmptyPanel(
+    height: f32,
+    onadd: EventHandler<()>,
+    /// Painted by the arrangement's canvas: this is only the panel's boxes.
+    #[props(default)]
+    painted: bool,
+) -> Element {
     let look = use_look();
     let width = panel_width(&look);
     let drawn = painted::draw(&look, "tcp.empty", (width, height), &Values::new(), "tcp-empty");
@@ -351,7 +362,9 @@ pub fn EmptyPanel(height: f32, onadd: EventHandler<()>) -> Element {
         div {
             "data-tcp-empty": "",
             style: "position:relative; width:{width}px; height:{height}px;",
-            {picture(&drawn, 0.0, 0.0)}
+            if !painted {
+                {picture(&drawn, 0.0, 0.0)}
+            }
             div { "data-control": "add", style: "{add}", ondoubleclick: move |_| onadd.call(()) }
         }
     }

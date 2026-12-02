@@ -69,6 +69,17 @@ pub struct Head {
     pub page: &'static str,
     pub values: Values,
     pub key: u64,
+    /// Where its page puts the strip's meter, when it has one.
+    pub meter: Option<MeterSlot>,
+}
+
+/// A meter in a head: its box in the head, its ink, and whose levels it
+/// shows ([`crate::Levels`], by the strip's guid).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeterSlot {
+    pub rect: kurbo::Rect,
+    pub ink: peniko::Color,
+    pub strip: String,
 }
 
 /// An item on a row.
@@ -121,6 +132,8 @@ pub struct Lanes {
     /// The track panel's width, left of the lanes (none: 0): the rows'
     /// heads are drawn there, scrolled down with them, never across.
     pub panel: f64,
+    /// What the panel shows under the last row, to the bottom (`tcp.empty`).
+    pub foot: Option<Head>,
     /// The bands under the ruler (regions, markers, tempo, key, chords),
     /// what's on them, and the lines their edges drop through the lanes
     /// (old Studio's ruler lanes).
@@ -139,7 +152,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
