@@ -544,3 +544,24 @@ fn every_entry_says_what_it_means() {
         serde_json::to_string(&entry).expect("it serialises");
     }
 }
+
+/// Old Studio lifted the playing take's start offset onto the item (for
+/// drawing): carried as the item's offset, it isn't something left out.
+/// Only an item offset of its own, not its take's, is reported.
+#[test]
+fn an_items_start_offset_that_is_its_takes_is_not_reported() {
+    use old_session::{What, folder::Source};
+    for (name, _) in MODEL_FORMATS {
+        let found = old_session::find(&song_folder(name)).expect("an old session");
+        let mut read = old_session::folder::read(&found).expect("it reads");
+        let Source::Model(source) = &mut read.source else { panic!("{name} is a store") };
+        let kick = source.model.items.get_mut("{I-KICK}").expect("the kick");
+        kick.timing.start_offset = kick.take.start_offset;
+        let opened = old_session::open_read(&read, &song_folder(name)).expect("it opens");
+        assert!(!opened.not_carried.iter().any(|entry| matches!(entry.what, What::StartOffset { .. })), "{name}");
+        let Source::Model(source) = &mut read.source else { unreachable!() };
+        source.model.items.get_mut("{I-KICK}").expect("the kick").timing.start_offset = 0.25;
+        let opened = old_session::open_read(&read, &song_folder(name)).expect("it opens");
+        assert!(opened.not_carried.iter().any(|entry| entry.what == What::StartOffset { seconds: 0.25 }), "{name}");
+    }
+}

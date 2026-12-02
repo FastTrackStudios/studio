@@ -235,34 +235,44 @@ impl ProjectFile {
 
     fn doc_at_depth(&self, branch: &str, depth: usize) -> Result<loro::LoroDoc> {
         let found = self.branches.get(branch).ok_or_else(|| ReadError::NoBranch(branch.to_owned()))?;
-        let (doc, upto) = match (self.snapshots.get(branch), &found.parent, &found.base) {
+        let updates_after = |upto: i64| {
+            self.updates
+                .iter()
+                .filter(|(seq, name, _)| name == branch && *seq > upto)
+                .map(|(_, _, packed)| unpack(packed))
+                .collect::<Result<Vec<_>>>()
+        };
+        let loro_error = |e: loro::LoroError| ReadError::Loro(e.to_string());
+        match (self.snapshots.get(branch), &found.parent, &found.base) {
+            // The snapshot, then each update after it on its own. In one
+            // batch Loro detaches the doc and checks it out again at the end,
+            // working out the whole history's versions to do it: Unbreakable's
+            // comped session (a snapshot of 1.47 GB unpacked, then two
+            // autosaves of about 100 bytes) took 54 s for the two updates that
+            // way and 2 s this way, the same doc.
             (Some((upto, packed)), _, _) => {
                 let doc = loro::LoroDoc::new();
-                doc.import(&unpack(packed)?).map_err(|e| ReadError::Loro(e.to_string()))?;
-                (doc, *upto)
+                doc.import(&unpack(packed)?).map_err(loro_error)?;
+                for update in updates_after(*upto)? {
+                    doc.import(&update).map_err(loro_error)?;
+                }
+                Ok(doc)
             }
             // A branch is never its own ancestor; a file that says so is
             // broken, not a reason to recurse forever.
             (None, Some(parent), Some(base)) if depth < self.branches.len() => {
                 let from = self.doc_at_depth(parent, depth + 1)?;
                 let at = loro::Frontiers::decode(base).map_err(|e| ReadError::Loro(e.to_string()))?;
-                let forked = from.fork_at(&at).map_err(|e| ReadError::Loro(e.to_string()))?;
-                (forked, 0)
+                let doc = from.fork_at(&at).map_err(loro_error)?;
+                import_all(&doc, &updates_after(0)?)?;
+                Ok(doc)
             }
-            _ => (loro::LoroDoc::new(), 0),
-        };
-        let updates = self
-            .updates
-            .iter()
-            .filter(|(seq, name, _)| name == branch && *seq > upto)
-            .map(|(_, _, packed)| unpack(packed))
-            .collect::<Result<Vec<_>>>()?;
-        // All at once, as the store does: one import works the state out
-        // once.
-        if !updates.is_empty() {
-            doc.import_batch(&updates).map_err(|e| ReadError::Loro(e.to_string()))?;
+            _ => {
+                let doc = loro::LoroDoc::new();
+                import_all(&doc, &updates_after(0)?)?;
+                Ok(doc)
+            }
         }
-        Ok(doc)
     }
 
     /// The blob named `hash`, checked against its name.
@@ -318,4 +328,13 @@ fn unpack(packed: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     decoder.read_to_end(&mut out).map_err(|e| ReadError::Compression(e.to_string()))?;
     Ok(out)
+}
+
+/// Every update into `doc` at once, as the store does: one import works
+/// the state out once.
+fn import_all(doc: &loro::LoroDoc, updates: &[Vec<u8>]) -> Result<()> {
+    if !updates.is_empty() {
+        doc.import_batch(updates).map_err(|e| ReadError::Loro(e.to_string()))?;
+    }
+    Ok(())
 }
