@@ -1607,9 +1607,14 @@ pub fn ArrangementView(
                     let Some(geometry) = published.borrow().clone() else { return };
                     let held = evt.modifiers();
                     let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
+                    let armed = tools.0.borrow().armed().map(str::to_owned);
                     let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Key { name: evt.key().to_string(), held: keys });
-                    if !effects.commit.is_empty() {
+                    // A key a tool used (an edit, a gesture it belongs to, a
+                    // tool armed) stops here; any other goes on to the
+                    // window's bindings.
+                    if !effects.commit.is_empty() || effects.holding.is_some() || effects.armed != armed {
                         evt.prevent_default();
+                        evt.stop_propagation();
                     }
                     acted(live(effects));
                 }
