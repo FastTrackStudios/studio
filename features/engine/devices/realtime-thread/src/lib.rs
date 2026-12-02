@@ -30,7 +30,11 @@ pub enum Role {
     /// thread: as urgent as it (the block waits for it), a step below it.
     Worker,
     /// The render ahead: above every ordinary thread, below the audio
-    /// threads, which it must never hold up.
+    /// threads, which it must never hold up. A thread of throughput, not of
+    /// a deadline: on macOS it gets the user-interactive QoS class (the
+    /// performance cores), never the time-constraint policy, which throttles
+    /// a thread that computes longer than it said, as one rendering ahead
+    /// flat out does (measured: 28x slower than real time, not 0.7x).
     Ahead,
 }
 
@@ -164,6 +168,9 @@ impl Drop for Promoted {
 pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Workgroup>>) -> Promoted {
     #[cfg(target_os = "macos")]
     {
+        if role == Role::Ahead {
+            return mac::interactive();
+        }
         mac::promote(period, workgroup)
     }
     #[cfg(target_os = "linux")]
@@ -284,6 +291,18 @@ mod mac {
         }
         let ticks = duration.as_nanos() * u128::from(timebase.denom) / u128::from(timebase.numer);
         u32::try_from(ticks).unwrap_or(u32::MAX)
+    }
+
+    /// The user-interactive QoS class: first on the performance cores, as
+    /// long as it runs.
+    pub(super) fn interactive() -> Promoted {
+        // SAFETY: the calling thread's own class.
+        let status = unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
+        let why = if status == 0 { "user-interactive QoS: a thread of throughput".to_string() } else { format!("the user-interactive QoS class refused: {status}") };
+        Promoted {
+            granted: Granted::Normal(why),
+            joined: None,
+        }
     }
 
     pub(super) fn promote(period: Duration, workgroup: Option<&Arc<Workgroup>>) -> Promoted {

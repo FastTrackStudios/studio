@@ -229,7 +229,7 @@ fn render_ahead(pass: &mut AheadPass, start: u64, guard: u32) -> Rendered {
 /// real-time side takes back and plays whole, handing over again after.
 fn split(blocks: usize, guard: u32, workers: usize, whole_at: &[usize]) -> Vec<f32> {
     let mut m = song(guard, workers);
-    let mut pass = m.processor.ahead_pass();
+    let mut pass = m.processor.ahead_pass(workers);
     let mut out = Vec::new();
     m.processor.process(&Block::new(0, FRAMES, RATE)).unwrap();
     take(&m, &mut out);
@@ -313,7 +313,7 @@ fn a_hand_over_waits_for_changes_to_be_taken_in() {
 fn a_render_under_way_keeps_its_steps_until_it_ends() {
     let mut m = song(1, 0);
     m.processor.process(&Block::new(0, FRAMES, RATE)).unwrap();
-    let mut pass = m.processor.ahead_pass();
+    let mut pass = m.processor.ahead_pass(0);
     assert!(m.processor.hand_over());
     assert!(pass.begin());
     assert!(!m.processor.take_back(), "still rendering: not back yet");

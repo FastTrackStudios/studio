@@ -448,7 +448,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         let counters = Arc::new(render_ahead_player::Counters::default());
         let (ahead_player, rings) = render_ahead_player::Player::sized(control.clone(), counters.clone(), config.block_frames as usize, 64, 0, 128);
         let ahead = guard::EngineAhead {
-            pass: player.ahead_pass(),
+            pass: player.ahead_pass(workers),
             shared: shared.clone(),
             transport: Arc::new(Traced(transport.clone())),
             transport_slot: nodes[&Role::Transport].slot(),

@@ -179,6 +179,7 @@ struct Schedule {
     live: Vec<usize>,
     ahead: Vec<usize>,
     live_depths: Vec<Vec<usize>>,
+    ahead_depths: Vec<Vec<usize>>,
 }
 
 // SAFETY: a schedule is read by the real-time thread and the ahead pass at
@@ -587,11 +588,14 @@ impl GraphController {
         }
         let live: Vec<usize> = (0..steps.len()).filter(|s| !ahead_steps[*s]).collect();
         let ahead: Vec<usize> = (0..steps.len()).filter(|s| ahead_steps[*s]).collect();
-        let live_depths: Vec<Vec<usize>> = depths
-            .iter()
-            .map(|depth| depth.iter().copied().filter(|s| !ahead_steps[*s]).collect::<Vec<usize>>())
-            .filter(|depth| !depth.is_empty())
-            .collect();
+        let side = |ahead: bool| -> Vec<Vec<usize>> {
+            depths
+                .iter()
+                .map(|depth| depth.iter().copied().filter(|s| ahead_steps[*s] == ahead).collect::<Vec<usize>>())
+                .filter(|depth| !depth.is_empty())
+                .collect()
+        };
+        let (live_depths, ahead_depths) = (side(false), side(true));
 
         let inserts: Vec<(usize, Option<Node>)> = self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect();
         let granted = inserts.iter().filter_map(|(_, node)| node.as_ref().map(|node| node.id)).chain(self.regranted.drain(..));
@@ -611,6 +615,7 @@ impl GraphController {
                 live,
                 ahead,
                 live_depths,
+                ahead_depths,
             },
             grants,
         });
@@ -1040,16 +1045,18 @@ impl GraphProcessor {
         !unsafe { &*self.core.schedule.get() }.ahead.is_empty()
     }
 
-    /// The other half of the steps: what a thread rendering ahead runs.
-    /// One at a time is enough; another is refused nothing, but two
-    /// rendering at once break the hand-over.
-    pub fn ahead_pass(&self) -> AheadPass {
+    /// The other half of the steps: what a thread rendering ahead runs,
+    /// its independent steps on `workers` threads of its own beside it (0:
+    /// all on its own thread; the output is the same bit for bit). One at
+    /// a time: two rendering at once break the hand-over.
+    pub fn ahead_pass(&self, workers: usize) -> AheadPass {
         AheadPass {
             core: Arc::clone(&self.core),
             format: self.format,
             lanes: Vec::new(),
             subs: Vec::new(),
             generation: u64::MAX,
+            pool: pool::Pool::new(workers),
         }
     }
 
@@ -1093,6 +1100,9 @@ pub struct AheadPass {
     lanes: Vec<PortBuffer>,
     subs: Vec<PortBuffer>,
     generation: u64,
+    /// Its own workers, at normal priority: they never hold the device's
+    /// block up.
+    pool: pool::Pool,
 }
 
 impl AheadPass {
@@ -1144,9 +1154,24 @@ impl AheadPass {
             lane.clear(frames);
         }
         let fill = Fill::Ahead(&self.subs);
-        for &s in &schedule.ahead {
-            // SAFETY: the ahead steps are this side's while it holds them.
-            unsafe { run(&self.core, schedule, s, &fill, block, budget) };
+        if self.pool.workers() == 0 {
+            for &s in &schedule.ahead {
+                // SAFETY: the ahead steps are this side's while it holds them.
+                unsafe { run(&self.core, schedule, s, &fill, block, budget) };
+            }
+        } else {
+            for indices in &schedule.ahead_depths {
+                let depth = Depth {
+                    core: &self.core,
+                    schedule,
+                    indices,
+                    fill: &fill,
+                    block,
+                    budget,
+                };
+                self.pool.run(&depth, indices.len());
+            }
+            self.pool.end_block();
         }
         for feed in &schedule.feeds {
             // SAFETY: the feeds are this side's; their sources are ahead

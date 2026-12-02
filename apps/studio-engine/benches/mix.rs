@@ -345,7 +345,15 @@ fn main() {
     });
     heard.times().reset();
     let (cpu0, cores0, wall0) = (process_cpu(), core_ticks(), Instant::now());
-    std::thread::sleep(Duration::from_secs_f64(a.play_seconds));
+    if std::env::var_os("BENCH_TRACE").is_some() {
+        for _ in 0..a.play_seconds as u64 {
+            std::thread::sleep(Duration::from_secs(1));
+            let h = engine.audio_health().unwrap_or_default();
+            println!("trace: fill {:.0} ms, aim {:.0} ms, underruns {}, restarts {}, rewinds {}, load {:.2}", h.ahead_ms, h.ahead_aim_ms, h.ahead_underruns, h.ahead_restarts, h.ahead_rewinds, h.ahead_load);
+        }
+    } else {
+        std::thread::sleep(Duration::from_secs_f64(a.play_seconds));
+    }
     let (cpu1, cores1, wall) = (process_cpu(), core_ticks(), wall0.elapsed());
     let times = heard.times().summary();
     let health = engine.audio_health().unwrap_or_default();
