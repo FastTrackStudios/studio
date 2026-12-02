@@ -1363,17 +1363,18 @@ pub fn ArrangementView(
     };
     let waves: Option<Waves> = try_use_context();
     let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
-    let grid: Vec<(f64, bool)> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize * ruler.beats_per_bar.max(1) as usize)
-        .map(|beat| (beat as f64 * bar_secs / f64::from(ruler.beats_per_bar.max(1)), beat % ruler.beats_per_bar.max(1) as usize == 0))
-        .collect();
+    let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
-        let from = CanvasFrom { tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, grid: grid.clone() };
+        let from = CanvasFrom { tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
-                let lanes = std::rc::Rc::new(crate::canvas::lanes(&look, &tracks, &plan, &item_list, &previews, waves.as_ref().map(|waves| (waves, wave_version)), grid, try_consume_context::<Rc<Renders>>()));
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &plan, &item_list, &previews, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
+                (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+                let lanes = std::rc::Rc::new(lanes);
                 *held = Some((from, lanes.clone()));
                 lanes
             }
@@ -1389,7 +1390,7 @@ pub fn ArrangementView(
         let aim = aim.clone();
         move |(across, down): (f64, f64)| {
             let zoom = f64::from(pixels_per_second).max(f64::EPSILON);
-            aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h) });
+            aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H) });
         }
     };
     // Where the view is scrolled: the view's own state (nothing scrolls
@@ -1767,7 +1768,7 @@ pub fn ArrangementView(
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
                     aim: aim.clone(),
-                    style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; z-index:0;",
+                    style: "position:absolute; left:{row_w}px; top:0; width:{arrange_w}px; height:{lanes_h + RULER_H + band_count * MARKER_BAND_H}px; z-index:0;",
                 }
                 // ── TCP + arrange lanes: ONE scroll surface, not two kept
                 // in sync. A previous version scrolled the lanes natively
@@ -1997,10 +1998,7 @@ pub fn ArrangementView(
                                 style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
                                 // Its click (seek) and drag (time) are the ruler
                                 // tool's (#1138), through the lanes' handlers.
-                                {picture(&ruler_ground, 0.0, 0.0)}
-                                for bar in 0..bars {
-                                    RulerBar { key: "r{bar}", bar, left: bar as f32 * bar_px, width: bar_px, beats: ruler.beats_per_bar.max(1) }
-                                }
+                                // (The canvas paints the ruler under this box.)
                             }
                         }
 
@@ -2643,5 +2641,7 @@ struct CanvasFrom {
     previews: HashMap<String, ItemPreview>,
     look: usize,
     waves: u64,
-    grid: Vec<(f64, bool)>,
+    bars: Vec<f64>,
+    beats: u32,
+    top: f32,
 }

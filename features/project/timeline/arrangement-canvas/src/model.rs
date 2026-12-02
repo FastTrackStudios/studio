@@ -53,8 +53,15 @@ pub struct Lanes {
     pub ink: peniko::Color,
     pub rows: Vec<Row>,
     pub items: Vec<Shown>,
-    /// Where each bar and beat line is, seconds, and whether it's a bar.
-    pub grid: Vec<(f64, bool)>,
+    /// Where each bar starts, seconds, from the song's first, and its
+    /// beats: the grid down the lanes and the ruler's ticks, as dense as
+    /// the zoom leaves room for (old Studio's rules, [`crate::ruler`]).
+    pub bars: Vec<f64>,
+    pub beats_per_bar: u32,
+    /// The ruler's height at the top (none: 0), and where the rows start
+    /// below it (the ruler and the bands between).
+    pub ruler: f64,
+    pub top: f64,
     /// The edit cursor and the playhead, seconds.
     pub edit: Option<f64>,
     pub play: Option<f64>,
@@ -64,7 +71,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), grid: Vec::new(), edit: None, play: None }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, edit: None, play: None }
     }
 
     /// The rows' total height.

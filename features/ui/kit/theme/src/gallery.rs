@@ -372,6 +372,7 @@ const ITEM_PAGES: &[&str] = &["item.audio", "item.midi", "item.lighting", "item.
 const RULER_PAGES: &[&str] = &[
     "ruler",
     "ruler.bar",
+    "ruler.tick",
     "ruler.corner",
     "band",
     "band.head",

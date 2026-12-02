@@ -33,12 +33,10 @@ pub(crate) fn lanes(
     items: &[Item],
     previews: &HashMap<String, ItemPreview>,
     waves: Option<(&Waves, u64)>,
-    grid: Vec<(f64, bool)>,
     renders: Option<Rc<Renders>>,
 ) -> Lanes {
     let mut lanes = Lanes::empty(look.pages.clone());
     lanes.ink = ::theme::pages::paint_of(look.chrome.text);
-    lanes.grid = grid;
     // Each track's row, by its index among the tracks.
     let mut row_of = vec![None; tracks.len()];
     for (kind, top, height) in plan {

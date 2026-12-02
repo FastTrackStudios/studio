@@ -26,13 +26,14 @@ fn session() -> Lanes {
             });
         }
     }
-    lanes.grid = (0..480).map(|n| (n as f64 * 0.5, n % 4 == 0)).collect();
+    lanes.bars = (0..120).map(|n| n as f64 * 2.0).collect();
+    (lanes.ruler, lanes.top) = (26.0, 66.0);
     lanes.edit = Some(12.0);
     lanes
 }
 
 fn camera(scroll: f64, zoom: f64) -> Camera {
-    Camera { scroll, zoom, top: 0.0, width: 5120.0 - 280.0, height: 1440.0 - 120.0 }
+    Camera { scroll, zoom, top: 0.0, width: 5120.0 - 280.0, height: 1440.0 - 54.0 }
 }
 
 #[test]
@@ -44,7 +45,10 @@ fn a_frame_places_only_what_is_on_screen() {
     let painted = painter.paint(&lanes, &camera(0.0, 242.0), 1.0, &mut scene);
     let rows = lanes.rows_between(0.0, 1320.0).len();
     assert_eq!(rows, 19);
-    assert!(painted.placed < rows * 6 + 50, "{painted:?}");
+    // Each row's ground and its 4 or 5 items, and the ruler's ticks: ten
+    // 484 px bars, each with its line, 3 beats and 12 quarter-beats.
+    let ticks = arrangement_canvas::ruler::ticks(&lanes.bars, 4, (-1.0, 20.0), 242.0).len();
+    assert!(ticks < 200 && painted.placed < rows * 6 + ticks + 60, "{painted:?}, {ticks} ticks");
     // The same frame again records nothing.
     let mut again = anyrender::Scene::new();
     assert_eq!(painter.paint(&lanes, &camera(0.0, 242.0), 1.0, &mut again).recorded, 0);
