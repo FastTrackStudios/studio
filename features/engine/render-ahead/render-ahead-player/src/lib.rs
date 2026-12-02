@@ -40,7 +40,7 @@ mod live;
 mod tests;
 
 pub use ahead::{Ahead, AheadThread, Prefs};
-pub use feed::{Feed, Lane, PEAK_GRAIN, peak};
+pub use feed::{Feed, Lane, PEAK_GRAIN, Tail, peak};
 pub use live::{Routed, Side, live_print, live_set};
 
 use std::sync::{
@@ -281,6 +281,9 @@ pub const POOL: usize = 256;
 /// underrun (about 85 ms): until then the first chunks are on their way.
 pub const STARTUP: u64 = 4096;
 
+/// Frames an underrun fades to silence over (about 1.3 ms at 48 kHz).
+pub const UNDERRUN_FADE: usize = 64;
+
 /// What the player tells the render ahead, and the render ahead the
 /// player: all atomics.
 #[derive(Debug)]
@@ -417,6 +420,10 @@ pub struct Player {
     fade: Option<Fade>,
     fade_len: u64,
     prime: Option<Prime>,
+    /// Each signal's last frame played, and frames of fade-in still owed
+    /// after an underrun.
+    tail: Tail,
+    rising: u64,
 }
 
 /// The two ends of the player's rings the render ahead holds: chunks to
@@ -460,6 +467,8 @@ impl Player {
             fade: None,
             fade_len: fade_len.max(1) as u64,
             prime: None,
+            tail: Tail::with_room(lanes),
+            rising: 0,
         };
         (
             player,
@@ -492,6 +501,9 @@ impl Player {
         self.at = 0;
         self.playing = None;
         self.fade = None;
+        self.rising = 0;
+        self.tail = Tail { master: [0.0; 2], lanes: std::mem::take(&mut self.tail.lanes) };
+        self.tail.lanes.clear();
         self.prime = Some(Prime {
             course: Course { at, block, into_block },
             produced: 0,
@@ -697,6 +709,13 @@ impl Player {
                 // not a dropout.
                 if self.at >= STARTUP {
                     self.counters.underruns.fetch_add(1, Ordering::Relaxed);
+                    // Short: a quick fade to silence from where it was, and
+                    // a fade back in when the render ahead catches up.
+                    let gap = self.window.frames();
+                    let short = frames.saturating_sub(gap);
+                    self.window.append_silence(short);
+                    self.window.ramp_out(gap, UNDERRUN_FADE, &self.tail);
+                    self.rising = self.fade_len;
                 }
                 break;
             };
@@ -731,10 +750,17 @@ impl Player {
             let at = self.window.frames();
             self.window.append(&self.pending[pick.slot].feed, into, take);
             self.fade_in(frame, at, take);
+            if self.rising > 0 {
+                let (len, owed) = (self.fade_len, self.rising);
+                let n = (take as u64).min(owed) as usize;
+                self.window.scale(at, n, |k| (len - owed + k as u64 + 1) as f32 / (len + 1) as f32);
+                self.rising -= n as u64;
+            }
             frame += take as u64;
         }
         self.at = end;
         let took = self.finish(frames, print);
+        self.window.tail_into(&mut self.tail);
         self.recycle_passed();
         Heard::Took(took)
     }

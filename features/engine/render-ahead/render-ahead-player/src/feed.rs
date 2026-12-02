@@ -187,6 +187,99 @@ impl Feed {
     }
 }
 
+/// Each signal's last frame in a window: what an underrun ramps down from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tail {
+    pub master: [f32; 2],
+    pub lanes: Vec<(usize, [f32; 2])>,
+}
+
+impl Tail {
+    /// Room for `lanes` lanes, so taking one allocates nothing.
+    #[must_use]
+    pub fn with_room(lanes: usize) -> Tail {
+        Tail {
+            master: [0.0; 2],
+            lanes: Vec::with_capacity(lanes),
+        }
+    }
+
+    fn of(&self, track: usize) -> [f32; 2] {
+        self.lanes.iter().find(|(t, _)| *t == track).map_or([0.0; 2], |(_, frame)| *frame)
+    }
+}
+
+impl Feed {
+    /// Its last frame of each signal into `tail` (`tail` kept when it is
+    /// empty: a window with nothing in it ends where the last one did).
+    pub fn tail_into(&self, tail: &mut Tail) {
+        if self.frames == 0 {
+            return;
+        }
+        let last = |samples: &[f32]| {
+            let at = (self.frames - 1) * 2;
+            [samples.get(at).copied().unwrap_or(0.0), samples.get(at + 1).copied().unwrap_or(0.0)]
+        };
+        tail.master = last(&self.master);
+        tail.lanes.clear();
+        for lane in &self.buses {
+            if tail.lanes.len() < tail.lanes.capacity() {
+                tail.lanes.push((lane.track, last(&lane.samples)));
+            }
+        }
+    }
+
+    /// Frames `at..` (silence: nothing was ready) given each signal's value
+    /// just before them (frame `at - 1`, or `before` when `at` is 0) ramped
+    /// to nothing over `len` frames: an underrun heard as a quick fade, never
+    /// a step.
+    pub fn ramp_out(&mut self, at: usize, len: usize, before: &Tail) {
+        let len = len.max(1);
+        let ramp = |samples: &mut [f32], from: [f32; 2], frames: usize| {
+            for k in 0..len.min(frames.saturating_sub(at)) {
+                let g = 1.0 - (k + 1) as f32 / (len + 1) as f32;
+                for c in 0..2 {
+                    if let Some(s) = samples.get_mut((at + k) * 2 + c) {
+                        *s = from[c] * g;
+                    }
+                }
+            }
+        };
+        let value = |samples: &[f32], fallback: [f32; 2]| {
+            if at == 0 {
+                fallback
+            } else {
+                [samples.get((at - 1) * 2).copied().unwrap_or(0.0), samples.get((at - 1) * 2 + 1).copied().unwrap_or(0.0)]
+            }
+        };
+        let frames = self.frames;
+        let from = value(&self.master, before.master);
+        ramp(&mut self.master, from, frames);
+        for lane in &mut self.buses {
+            let from = value(&lane.samples, before.of(lane.track));
+            ramp(&mut lane.samples, from, frames);
+        }
+    }
+
+    /// Frames `at..at + frames` scaled by `gain(k)`: what comes back after
+    /// an underrun, faded in.
+    pub fn scale(&mut self, at: usize, frames: usize, gain: impl Fn(usize) -> f32) {
+        for k in 0..frames {
+            let g = gain(k);
+            for c in 0..2 {
+                if let Some(s) = self.master.get_mut((at + k) * 2 + c) {
+                    *s *= g;
+                }
+                for lane in &mut self.buses {
+                    if let Some(s) = lane.samples.get_mut((at + k) * 2 + c) {
+                        *s *= g;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A lane for `track` from `spare`'s buffers (made only if none is left),
 /// empty.
 fn lane_for(spare: &mut Vec<Lane>, track: usize) -> Lane {

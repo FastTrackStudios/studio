@@ -446,7 +446,17 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         let shared = Arc::new(guard::Shared::default());
         let control = Arc::new(render_ahead_player::Control::default());
         let counters = Arc::new(render_ahead_player::Counters::default());
-        let (ahead_player, rings) = render_ahead_player::Player::sized(control.clone(), counters.clone(), config.block_frames as usize, 64, 0, 128);
+        let (ahead_player, rings) = render_ahead_player::Player::sized(
+            control.clone(),
+            counters.clone(),
+            config.block_frames as usize,
+            // A lane per live input fed from ahead: never more than the
+            // graph holds processors, so the window never grows on the
+            // device's thread.
+            config.capacity,
+            0,
+            128,
+        );
         let ahead = guard::EngineAhead {
             pass: player.ahead_pass(workers),
             shared: shared.clone(),
