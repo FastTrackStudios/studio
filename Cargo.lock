@@ -17868,6 +17868,7 @@ dependencies = [
 name = "timeline-view"
 version = "0.1.0"
 dependencies = [
+ "arrangement-canvas",
  "audio-item",
  "automation",
  "chart-reader",

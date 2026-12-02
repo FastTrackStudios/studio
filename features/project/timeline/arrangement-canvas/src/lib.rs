@@ -30,4 +30,4 @@ mod widget;
 
 pub use self::model::{Camera, Fill, Lanes, Row, Shown};
 pub use self::paint::{Painter, Painted};
-pub use self::widget::Canvas;
+pub use self::widget::{Aim, Canvas};

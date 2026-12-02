@@ -90,7 +90,14 @@ impl Painter {
         let ground = lanes.height().min(camera.top + camera.height) - camera.top;
         if ground > 0.0 {
             let lines = lanes.grid.partition_point(|(at, _)| *at < left_s)..lanes.grid.partition_point(|(at, _)| *at <= right_s);
-            for &(at, bar) in &lanes.grid[lines] {
+            let shown = lanes.grid[lines.clone()].iter().enumerate().map(|(n, line)| (lines.start + n, line));
+            for (n, &(at, bar)) in shown {
+                // A beat line only where beats are 12 px apart (old
+                // Studio's grid: `grid/mod.rs` `fit`).
+                let gap = lanes.grid.get(n + 1).map_or(f64::INFINITY, |(next, _)| next - at) * camera.zoom;
+                if !bar && gap < 12.0 {
+                    continue;
+                }
                 let page = if bar { "grid.bar" } else { "grid.beat" };
                 let values = theme::pages::Values::new().flag("tick.bar", bar);
                 let recorded = self.recorded(lanes, u64::from(bar), page, (1.0, ground), &values, None, &mut painted);
@@ -134,7 +141,12 @@ impl Painter {
                     painted.placed += 1;
                     continue;
                 }
-                let recorded = self.recorded(lanes, key, item.page, (width, height), &item.values, item.fill.as_ref(), &mut painted);
+                let recorded = if let Some(recorded) = self.kept.get(&exact) {
+                    recorded.clone()
+                } else {
+                    let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
+                    self.recorded(lanes, key, item.page, (width, height), &values, item.fill.as_ref(), &mut painted)
+                };
                 if (from, to) == (x0, x1) {
                     self.latest.insert((item.key, item.page), (width as u32, recorded.clone()));
                 }

@@ -10,10 +10,33 @@ use dioxus_native_dom::CustomWidgetAttr;
 use crate::model::{Camera, Lanes};
 use crate::paint::Painter;
 
-/// What the widget draws, set by its component each render.
-struct Shared {
-    lanes: Rc<Lanes>,
-    camera: Camera,
+/// Where the view is, shared with whatever moves it: a scroll sets it
+/// between renders, and the next frame paints from it (no render needed).
+#[derive(Clone, Default)]
+pub struct Aim(Rc<Cell<Option<Camera>>>);
+
+impl PartialEq for Aim {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Aim {
+    #[must_use]
+    pub fn new() -> Aim {
+        Aim::default()
+    }
+
+    /// The view now.
+    pub fn set(&self, camera: Camera) {
+        self.0.set(Some(camera));
+    }
+
+    /// The view, when it's been set.
+    #[must_use]
+    pub fn get(&self) -> Option<Camera> {
+        self.0.get()
+    }
 }
 
 /// A frame painted: what it was drawn from (the lanes by identity, the
@@ -21,24 +44,28 @@ struct Shared {
 type Frame = ((usize, Camera), (u32, u32), anyrender::Scene);
 
 struct Widget {
-    shared: Rc<RefCell<Option<Shared>>>,
+    lanes: Rc<RefCell<Option<Rc<Lanes>>>>,
+    aim: Aim,
     painter: Painter,
-    /// The last frame: what it was drawn from, at what size and scale.
     kept: Option<Frame>,
-    /// Told the size it was laid out at, logical pixels.
-    size: Rc<Cell<(f64, f64)>>,
     /// Items the last frame placed stretched: another frame records them.
     pending: bool,
 }
 
+impl Widget {
+    /// What the next frame would be drawn from, at `size` logical pixels.
+    fn wanted(&self, size: (f64, f64)) -> Option<(Rc<Lanes>, Camera)> {
+        let lanes = self.lanes.borrow().clone()?;
+        let camera = self.aim.get()?;
+        Some((lanes, Camera { width: size.0, height: size.1, ..camera }))
+    }
+}
+
 impl blitz_dom::Widget for Widget {
     fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
-        let held = self.shared.borrow();
-        let Some(shared) = held.as_ref() else { return anyrender::Scene::new() };
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
-        self.size.set(logical);
-        let camera = Camera { width: logical.0, height: logical.1, ..shared.camera };
-        let drawn = (Rc::as_ptr(&shared.lanes) as usize, camera);
+        let Some((lanes, camera)) = self.wanted(logical) else { return anyrender::Scene::new() };
+        let drawn = (Rc::as_ptr(&lanes) as usize, camera);
         if let Some((from, size, scene)) = &self.kept
             && !self.pending
             && *from == drawn
@@ -47,39 +74,40 @@ impl blitz_dom::Widget for Widget {
             return scene.clone();
         }
         let mut scene = anyrender::Scene::new();
-        self.pending = self.painter.paint(&shared.lanes, &camera, scale, &mut scene).pending > 0;
+        self.pending = self.painter.paint(&lanes, &camera, scale, &mut scene).pending > 0;
         self.kept = Some((drawn, (width, height), scene.clone()));
         scene
     }
 
     fn needs_redraw(&self) -> bool {
-        self.pending
+        // Items still to record exactly, or the view moved since the last
+        // frame (a scroll between renders).
+        self.pending || self.kept.as_ref().zip(self.aim.get()).is_some_and(|((from, _, _), camera)| (from.1.scroll, from.1.zoom, from.1.top) != (camera.scroll, camera.zoom, camera.top))
     }
 }
 
-/// The lanes, painted by themselves into the box `style` gives them.
-/// `lanes` is compared by identity: hand a new one when what's drawn
-/// changes, the same one when only the camera moves.
+/// The lanes, painted by themselves into the box `style` gives them, as
+/// `aim` says the view is. `lanes` is compared by identity: hand a new one
+/// when what's drawn changes, the same one when only the view moves.
 #[component]
-pub fn Canvas(lanes: ReadSignal<Rc<Lanes>>, camera: Camera, #[props(default)] style: String) -> Element {
-    let shared = use_hook(|| Rc::new(RefCell::new(None::<Shared>)));
-    let size = use_hook(|| Rc::new(Cell::new((0.0, 0.0))));
+pub fn Canvas(lanes: ReadSignal<Rc<Lanes>>, aim: Aim, #[props(default)] style: String) -> Element {
+    let shared = use_hook(|| Rc::new(RefCell::new(None::<Rc<Lanes>>)));
     // How many times what it draws has changed: the attribute that tells
     // Blitz to paint it again.
     let drawn = use_hook(|| Rc::new(Cell::new(0u64)));
     let lanes = lanes.read().clone();
-    let changed = shared.borrow().as_ref().is_none_or(|held| !Rc::ptr_eq(&held.lanes, &lanes) || held.camera != camera);
-    if changed {
-        *shared.borrow_mut() = Some(Shared { lanes, camera });
+    if shared.borrow().as_ref().is_none_or(|held| !Rc::ptr_eq(held, &lanes)) {
+        *shared.borrow_mut() = Some(lanes);
         drawn.set(drawn.get() + 1);
     }
+    let camera = aim.get().map(|camera| (camera.scroll, camera.zoom, camera.top));
     let widget = use_hook({
-        let (shared, size) = (shared.clone(), size.clone());
-        move || CustomWidgetAttr::new(Widget { shared, painter: Painter::new(), kept: None, size, pending: false })
+        let (shared, aim) = (shared.clone(), aim.clone());
+        move || CustomWidgetAttr::new(Widget { lanes: shared, aim, painter: Painter::new(), kept: None, pending: false })
     });
     rsx! {
         object {
-            "data-drawn": "{drawn.get()}",
+            "data-drawn": "{drawn.get()}:{camera:?}",
             "data-lanes-canvas": "",
             data: widget,
             style: "display:block; pointer-events:none; {style}",

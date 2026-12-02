@@ -39,9 +39,8 @@ fn a_pack_redraws_items_and_moves_mute_with_no_code_change() {
     let absurd = Look::open(&pack, None, Some(&Look::fts())).expect("the test pack reads");
     view.set_look(std::sync::Arc::new(absurd));
 
-    // Structure: the item's picture is the pack's, and mute moved left.
-    let tree = view.tree();
-    assert!(tree.matches("ABSURD").count() >= 4, "every item on screen says ABSURD");
+    // Structure: mute moved left. (The items are painted by the lanes'
+    // canvas, not DOM: that they're the pack's is the pixels' below.)
     let moved = mute_x(&view);
     assert!(moved < 40.0, "mute is on the left of the row now: {moved}");
     // And it's still mute: the box a script points at is where the pack drew it.

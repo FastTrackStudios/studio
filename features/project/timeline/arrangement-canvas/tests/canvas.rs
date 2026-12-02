@@ -20,6 +20,7 @@ fn session() -> Lanes {
                 length: 5.0,
                 page: "item.audio",
                 values: Values::new().text("item.name", &label).flag("item.labelled", true),
+                fades: (0.1, 0.5),
                 key: track << 16 | n,
                 fill: None,
             });

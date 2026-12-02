@@ -32,6 +32,8 @@ kurbo.workspace = true
 peniko.workspace = true
 # The window's look, every colour the views draw.
 theme.workspace = true
+# The lanes, painted by themselves into the window's scene.
+arrangement-canvas.workspace = true
 dioxus.workspace = true
 tracing.workspace = true
 # The ids a pointer and a selection name.

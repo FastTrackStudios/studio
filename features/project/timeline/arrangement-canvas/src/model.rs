@@ -35,6 +35,9 @@ pub struct Shown {
     /// The page that draws it (`item.audio`, `item.midi`).
     pub page: &'static str,
     pub values: Values,
+    /// Its fades, seconds: handed to its page in pixels at the zoom it's
+    /// recorded at (`item.fade_in`, `item.fade_out`).
+    pub fades: (f64, f64),
     /// What its drawing depends on besides its size (its fields, what its
     /// slots hold), as a number.
     pub key: u64,
