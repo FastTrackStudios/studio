@@ -1,0 +1,120 @@
+//! What the canvas draws, and where the view is.
+
+use std::rc::Rc;
+
+use theme::pages::{Canvas as PageCanvas, Pages, SlotAt, Values};
+
+/// What fills an item page's slots (`%peaks`, `%notes`): painted once, when
+/// the item is recorded at a size. Its content is part of the item's `key`.
+pub type Fill = Rc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>)>;
+
+/// A row of the lanes: a track's lane, or an envelope lane.
+#[derive(Clone)]
+pub struct Row {
+    /// Its top and height, pixels, from the first row's top.
+    pub top: f64,
+    pub height: f64,
+    /// The page that draws its ground (`lane.track`, `lane.envelope`).
+    pub page: &'static str,
+    pub values: Values,
+    /// What its drawing depends on besides its size, as a number: two rows
+    /// with one key and one size draw the same.
+    pub key: u64,
+    /// What fills its page's slots (an envelope's curve), if anything.
+    pub fill: Option<Fill>,
+}
+
+/// An item on a row.
+#[derive(Clone)]
+pub struct Shown {
+    /// The row it's on, by index.
+    pub row: usize,
+    /// Where it starts and how long it is, seconds.
+    pub start: f64,
+    pub length: f64,
+    /// The page that draws it (`item.audio`, `item.midi`).
+    pub page: &'static str,
+    pub values: Values,
+    /// Its fades, seconds: handed to its page in pixels at the zoom it's
+    /// recorded at (`item.fade_in`, `item.fade_out`).
+    pub fades: (f64, f64),
+    /// What its drawing depends on besides its size (its fields, what its
+    /// slots hold), as a number.
+    pub key: u64,
+    pub fill: Option<Fill>,
+}
+
+/// Everything on the lanes, in content space: rows down, seconds across.
+/// Items are sorted by row, then by start.
+#[derive(Clone)]
+pub struct Lanes {
+    pub pages: Pages,
+    /// A slot's ink when its page names none.
+    pub ink: peniko::Color,
+    pub rows: Vec<Row>,
+    pub items: Vec<Shown>,
+    /// Where each bar and beat line is, seconds, and whether it's a bar.
+    pub grid: Vec<(f64, bool)>,
+    /// The edit cursor and the playhead, seconds.
+    pub edit: Option<f64>,
+    pub play: Option<f64>,
+}
+
+impl Lanes {
+    /// Nothing to draw, in `pages`.
+    #[must_use]
+    pub fn empty(pages: Pages) -> Lanes {
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), grid: Vec::new(), edit: None, play: None }
+    }
+
+    /// The rows' total height.
+    #[must_use]
+    pub fn height(&self) -> f64 {
+        self.rows.last().map_or(0.0, |row| row.top + row.height)
+    }
+
+    /// The rows whose span meets `top..bottom`, by index.
+    #[must_use]
+    pub fn rows_between(&self, top: f64, bottom: f64) -> std::ops::Range<usize> {
+        let first = self.rows.partition_point(|row| row.top + row.height <= top);
+        let end = self.rows.partition_point(|row| row.top < bottom);
+        first..end.max(first)
+    }
+
+    /// The items on row `row`, by index into `items`.
+    #[must_use]
+    pub fn items_on(&self, row: usize) -> std::ops::Range<usize> {
+        let first = self.items.partition_point(|item| item.row < row);
+        let end = self.items.partition_point(|item| item.row <= row);
+        first..end
+    }
+}
+
+/// Where the view is: how far it's scrolled and zoomed, and the box the
+/// lanes are drawn in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// The second at the lanes' left edge.
+    pub scroll: f64,
+    /// Pixels a second.
+    pub zoom: f64,
+    /// How far the rows are scrolled down, pixels.
+    pub top: f64,
+    /// The lanes' box, logical pixels.
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Camera {
+    /// The seconds on screen.
+    #[must_use]
+    pub fn seconds(&self) -> (f64, f64) {
+        (self.scroll, self.scroll + self.width / self.zoom.max(f64::EPSILON))
+    }
+
+    /// Where second `at` is across the lanes' box.
+    #[must_use]
+    pub fn x_of(&self, at: f64) -> f64 {
+        (at - self.scroll) * self.zoom
+    }
+}

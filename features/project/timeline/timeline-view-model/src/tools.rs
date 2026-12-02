@@ -31,11 +31,26 @@ use crate::drag::{self, Grab};
 use crate::gesture::PointerAt;
 
 /// What the arrangement's tools ask of it: an edit, or the rows' height
-/// multiplied by a factor (the view's own, never a document's).
+/// multiplied by a factor (the view's own, never a document's). A drag
+/// that moves the view itself (a pan, a zoom) previews [`Act::View`] and
+/// [`Act::RowsTo`], which the view applies as they come: the preview is
+/// the view moving.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
     Edit(Edit),
     Rows(f32),
+    /// A change to this person's view (its zoom, its scroll), applied live.
+    View(Edit),
+    /// The rows' height set to this multiple of the theme's, applied live.
+    RowsTo(f32),
+}
+
+impl Act {
+    /// Whether the view applies it from a preview, as it comes.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        matches!(self, Act::View(_) | Act::RowsTo(_))
+    }
 }
 
 impl From<Edit> for Act {
@@ -64,6 +79,24 @@ pub struct Scene {
     /// which can be ahead of the view's state), and the view's height.
     pub across: f64,
     pub page_px: f64,
+    /// How far the lanes are scrolled down, pixels (as `across`), the
+    /// lanes' width, and the rows' height as a multiple of the theme's (0
+    /// is 1).
+    pub down: f64,
+    pub lanes_px: f64,
+    pub rows: f32,
+}
+
+impl Scene {
+    /// Where a point in the lanes is on the screen, from the lanes' left
+    /// and the first lane's top: what doesn't move as the view scrolls.
+    fn on_screen(&self, at: Point) -> Point {
+        Point { x: at.x - self.across, y: at.y - self.down }
+    }
+
+    fn rows(&self) -> f32 {
+        if self.rows > 0.0 { self.rows } else { 1.0 }
+    }
 }
 
 /// The scene, shared by the view and its tools.
@@ -123,6 +156,9 @@ pub fn profile(bindings: &Bindings) -> Profile {
             Pick { over: "tcp-row@number".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: REORDER.to_owned() },
             Pick { over: "envelope-lane@foot".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: LANE_HEIGHT.to_owned() },
             Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: ENVELOPE.to_owned() },
+            // The middle button pans, wherever in the lanes it's pressed.
+            Pick { over: "lane".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Middle, clicks: None }, tool: PAN.to_owned() },
+            Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Middle, clicks: None }, tool: PAN.to_owned() },
         ])
         .collect();
     Profile { name: "default".into(), picks }
@@ -198,7 +234,7 @@ impl Tool for Drag {
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
             Input::Press { at, held: keys, .. } => {
-                let (pointer, take) = pointer_at(geometry, *at);
+                let (pointer, _) = pointer_at(geometry, *at);
                 let keys = held(*keys);
                 let scene = self.scene.borrow();
                 self.grab = taken(&scene, geometry, *at, keys);
@@ -395,6 +431,215 @@ impl Tool for Arrange {
             }
             Input::Press { .. } | Input::Hover { .. } | Input::Key { .. } => Out::Pass,
             Input::Move { .. } | Input::Release { .. } | Input::Cancel => Out::Nothing,
+        }
+    }
+}
+
+/// The pan (old Studio's hand on the middle button): the lanes follow the
+/// pointer, across and down, as it drags.
+pub struct Pan {
+    scene: SceneRef,
+    /// Where it was pressed, on the screen, and the scroll then (pixels).
+    from: Option<(Point, f64, f64)>,
+}
+
+/// The pan's id.
+pub const PAN: &str = "fts.pan";
+
+impl Pan {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Pan {
+        Pan { scene, from: None }
+    }
+
+    /// The scroll that keeps what was under the press under the pointer.
+    fn panned(scene: &Scene, (from, across, down): (Point, f64, f64), at: Point) -> Vec<Act> {
+        let now = scene.on_screen(at);
+        let left = (across - (now.x - from.x)).max(0.0);
+        let top = (down - (now.y - from.y)).max(0.0);
+        let zoom = scene.timeline.view.zoom.max(f64::EPSILON);
+        vec![Act::View(timeline::TimelineAction::ScrollTo { at: left / zoom }.into()), Act::View(timeline::TimelineAction::ScrollTracks { top }.into())]
+    }
+}
+
+impl Tool for Pan {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        PAN
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
+        let scene = self.scene.borrow();
+        match input {
+            Input::Press { at, .. } => {
+                self.from = Some((scene.on_screen(*at), scene.across, scene.down));
+                Out::Cursor("grabbing".into())
+            }
+            Input::Move { at, .. } => match self.from {
+                Some(from) => Out::Preview { actions: Pan::panned(&scene, from, *at), readout: None },
+                None => Out::Nothing,
+            },
+            // Let go: the view where it was let go.
+            Input::Release { at, .. } => match self.from.take() {
+                Some(from) => Out::Commit(Pan::panned(&scene, from, *at)),
+                None => Out::Nothing,
+            },
+            Input::Cancel => {
+                self.from = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// Old Studio's zoom drag: pixels for a factor of e (`ZOOM_GAIN`), four
+/// times as many with Shift held, for fine work.
+pub const ZOOM_GAIN: f64 = 200.0;
+pub const ZOOM_GAIN_FINE: f64 = 800.0;
+/// A sweep shorter than this either way is a click, and frames nothing.
+const SLOP: f64 = 3.0;
+/// The rows' height, as a multiple of the theme's, the view allows.
+pub const ROWS_RANGE: (f32, f32) = (0.4, 3.0);
+
+/// The zoom (old Studio's, armed while `z` is held): a drag right zooms
+/// time in and down zooms the rows in, both about where it was pressed; with
+/// Alt, a sweep framed on release; the wheel zooms time, Shift the rows.
+/// Any other button's press passes (the middle still pans).
+pub struct Zoom {
+    scene: SceneRef,
+    from: Option<ZoomFrom>,
+}
+
+/// The view when the zoom was pressed.
+#[derive(Debug, Clone)]
+struct ZoomFrom {
+    at: Point,
+    screen: Point,
+    view: timeline::View,
+    rows: f32,
+    sweep: bool,
+}
+
+/// The zoom's id.
+pub const ZOOM: &str = "fts.zoom";
+
+impl Zoom {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Zoom {
+        Zoom { scene, from: None }
+    }
+
+    /// The view dragged from `from` to `at`: e times in for each gain's
+    /// width right (time) and height down (rows).
+    fn dragged(scene: &Scene, from: &ZoomFrom, at: Point, fine: bool) -> Vec<Act> {
+        let now = scene.on_screen(at);
+        let gain = if fine { ZOOM_GAIN_FINE } else { ZOOM_GAIN };
+        Zoom::zoomed(from, (((now.x - from.screen.x) / gain).exp(), ((now.y - from.screen.y) / gain).exp()))
+    }
+
+    /// The view `factors` (time, rows) away from `from`, about where it was
+    /// pressed.
+    fn zoomed(from: &ZoomFrom, factors: (f64, f64)) -> Vec<Act> {
+        let zoom = (from.view.zoom * factors.0).clamp(crate::gesture::ZOOM_RANGE.0, crate::gesture::ZOOM_RANGE.1).clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
+        let mut acts = vec![Act::View(timeline::TimelineAction::SetZoom { zoom }.into())];
+        if from.at.x >= 0.0 {
+            let seconds = from.at.x / from.view.zoom.max(f64::EPSILON);
+            acts.push(Act::View(timeline::TimelineAction::ScrollTo { at: (seconds - from.screen.x / zoom).max(0.0) }.into()));
+        }
+        let rows = (from.rows * factors.1 as f32).clamp(ROWS_RANGE.0, ROWS_RANGE.1);
+        acts.push(Act::RowsTo(rows));
+        if from.at.y >= 0.0 {
+            let grown = f64::from(rows / from.rows);
+            acts.push(Act::View(timeline::TimelineAction::ScrollTracks { top: (from.at.y * grown - from.screen.y).max(0.0) }.into()));
+        }
+        acts
+    }
+
+    /// The box swept from `from` to `at`, framed: its time across the lanes'
+    /// width, its rows down their height. None for a click.
+    fn framed(scene: &Scene, from: &ZoomFrom, at: Point) -> Option<Vec<Act>> {
+        let (w, h) = ((at.x - from.at.x).abs(), (at.y - from.at.y).abs());
+        if w < SLOP || h < SLOP {
+            return None;
+        }
+        let (fx, fy) = (scene.lanes_px.max(1.0) / w, scene.page_px.max(1.0) / h);
+        let zoom = (from.view.zoom * fx).clamp(crate::gesture::ZOOM_RANGE.0, crate::gesture::ZOOM_RANGE.1).clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
+        let left = from.at.x.min(at.x).max(0.0) / from.view.zoom.max(f64::EPSILON);
+        let rows = (from.rows * fy as f32).clamp(ROWS_RANGE.0, ROWS_RANGE.1);
+        let top = from.at.y.min(at.y).max(0.0) * f64::from(rows / from.rows);
+        Some(vec![
+            Act::View(timeline::TimelineAction::SetZoom { zoom }.into()),
+            Act::View(timeline::TimelineAction::ScrollTo { at: left }.into()),
+            Act::RowsTo(rows),
+            Act::View(timeline::TimelineAction::ScrollTracks { top }.into()),
+        ])
+    }
+}
+
+impl Tool for Zoom {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        ZOOM
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        let scene = self.scene.borrow();
+        match input {
+            Input::Press { at, button: tool::Button::Left, held, .. } => {
+                let view = timeline::View { scroll: scene.across / scene.timeline.view.zoom.max(f64::EPSILON), top: scene.down, ..scene.timeline.view.clone() };
+                self.from = Some(ZoomFrom { at: *at, screen: scene.on_screen(*at), view, rows: scene.rows(), sweep: held.alt });
+                Out::Cursor("zoom-in".into())
+            }
+            Input::Press { .. } => Out::Pass,
+            Input::Hover { .. } => Out::Cursor("zoom-in".into()),
+            Input::Move { at, held } => match &self.from {
+                Some(from) if from.sweep => {
+                    let (w, h) = ((at.x - from.at.x).abs(), (at.y - from.at.y).abs());
+                    Out::Preview { actions: Vec::new(), readout: Some(format!("{w:.0} \u{d7} {h:.0}")) }
+                }
+                Some(from) => Out::Preview { actions: Zoom::dragged(&scene, from, *at, held.shift), readout: None },
+                None => Out::Nothing,
+            },
+            // A sweep frames its box (a click, nothing); a drag leaves the
+            // view where it was let go.
+            Input::Release { at, held } => match self.from.take() {
+                Some(from) if from.sweep => Zoom::framed(&scene, &from, *at).map_or(Out::Nothing, Out::Commit),
+                Some(from) => Out::Commit(Zoom::dragged(&scene, &from, *at, held.shift)),
+                None => Out::Nothing,
+            },
+            Input::Wheel { at, lines, across, held } => {
+                let factor = 1.25f64.powf(-(lines + across));
+                if held.shift {
+                    return Out::Commit(vec![Act::RowsTo((scene.rows() * factor as f32).clamp(ROWS_RANGE.0, ROWS_RANGE.1))]);
+                }
+                if at.x < 0.0 {
+                    return Out::Nothing;
+                }
+                let view = timeline::View { scroll: scene.across / scene.timeline.view.zoom.max(f64::EPSILON), ..scene.timeline.view.clone() };
+                let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
+                let mut acts = Vec::new();
+                if (view.scroll - scene.timeline.view.scroll).abs() * view.zoom > 0.5 {
+                    acts.push(Act::View(timeline::TimelineAction::ScrollTo { at: view.scroll }.into()));
+                }
+                acts.push(Act::View(drag::zoom_around(&view, factor, seconds)));
+                Out::Commit(acts)
+            }
+            Input::Key { .. } => Out::Pass,
+            Input::Cancel => {
+                self.from = None;
+                Out::Cancel
+            }
         }
     }
 }

@@ -183,8 +183,10 @@ impl Headless {
     /// The wheel turned at `at`: `lines` down (negative: up).
     pub fn wheel(&mut self, at: At, lines: f64, now_ms: f64) {
         self.move_to(at, false, now_ms);
+        // As a real window sends it (winit's): positive is up, so a wheel
+        // turned `lines` down is sent negative.
         let event = BlitzWheelEvent {
-            delta: BlitzWheelDelta::Lines(0.0, lines),
+            delta: BlitzWheelDelta::Lines(0.0, -lines),
             coords: self.pointer_event(at, MouseEventButtons::None).coords,
             buttons: MouseEventButtons::None,
             mods: self.held,

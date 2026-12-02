@@ -1,0 +1,26 @@
+[package]
+name = "arrangement-canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The arrangement painted by itself: lanes, items, grid, ruler and track panel drawn by the look's Frame pages into one GPU scene, recorded once and replayed under the scroll and zoom"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+theme.workspace = true
+# Frame's AnyRender canvas: pages recorded into the scene Blitz asks for.
+frame = { workspace = true, features = ["theme", "host-scene"] }
+dioxus.workspace = true
+# The custom widget (`object` with a widget) and the scene it paints.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true

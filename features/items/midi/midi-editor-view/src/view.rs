@@ -450,7 +450,9 @@ pub fn MidiEditor(
         let roll_origin = roll_origin.clone();
         move |evt: WheelEvent| {
             let held = evt.modifiers();
-            let dy = evt.delta().strip_units().y;
+            // The window's wheel is winit's (positive is up): turned to the
+            // DOM's (positive is down), which the steps below read.
+            let dy = -evt.delta().strip_units().y;
             let client = evt.client_coordinates();
             let (left, top) = roll_origin.get().unwrap_or((client.x, client.y));
             let (x, y) = (client.x - left, client.y - top);

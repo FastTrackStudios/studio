@@ -1080,6 +1080,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrangement-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "frame",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "theme",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17853,6 +17868,7 @@ dependencies = [
 name = "timeline-view"
 version = "0.1.0"
 dependencies = [
+ "arrangement-canvas",
  "audio-item",
  "automation",
  "chart-reader",

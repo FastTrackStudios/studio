@@ -16,6 +16,7 @@
   10 amp-sim-view
    5 analysis
    0 analysis-dsp
+  10 arrangement-canvas
   50 audio
   11 audio-controls
   12 audio-device
@@ -101,7 +102,7 @@
    1 finale-import
   67 fixture
   22 fts-audio-ui
-  35 fts-theme
+  36 fts-theme
   30 gate
    3 gate-engine
    0 gdtf
@@ -340,7 +341,7 @@
    0 tempo-detect
  117 tempo-map
    3 test-plugins
-  33 theme
+  34 theme
   11 theme-widget
  181 time
    2 time-conformance

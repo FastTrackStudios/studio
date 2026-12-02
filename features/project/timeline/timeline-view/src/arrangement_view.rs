@@ -590,26 +590,8 @@ fn ArrangeCanvas(
         div {
             style: "position:relative; width:{content_w}px; height:{content_h}px;",
 
-            // The grid, behind everything: a line per bar, and per
-            // beat when the zoom leaves room for them.
-            for bar in (1..bars).filter(|bar| bar_range.contains(bar)) {
-                div {
-                    key: "b{bar}",
-                    style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; line-height:0; pointer-events:none;",
-                    dangerous_inner_html: "{bar_line.svg}",
-                }
-            }
-            if draw_beats {
-                for beat in (1..bars * 4).filter(|beat| beat_range.contains(beat)) {
-                    if beat % 4 != 0 {
-                        div {
-                            key: "t{beat}",
-                            style: "position:absolute; left:{beat as f32 * beat_px}px; top:0; line-height:0; pointer-events:none;",
-                            dangerous_inner_html: "{beat_line.svg}",
-                        }
-                    }
-                }
-            }
+            // The grid, each lane's ground and the items are the canvas's
+            // (`arrangement-canvas`), painted under this.
 
             // A lane per track, on the TCP's pitch: row plus one
             // divider. The lane carries the track's colour as a tint
@@ -667,7 +649,6 @@ fn ArrangeCanvas(
                                     cb.call((None, false));
                                 }
                             },
-                            {picture(&lane, 0.0, 0.0)}
                             // Its lanes, when shown: a rule between each, and
                             // the comp's areas on the lanes they take from.
                             if let Some((lanes, areas)) = bands {
@@ -705,7 +686,8 @@ fn ArrangeCanvas(
                 }
             }
 
-            // The items, over the lanes and the grid.
+            // The items on screen, as the boxes scripts and tests find
+            // them by (the canvas draws them).
             for item in items.iter().filter(|item| {
                 let left = item.position.as_seconds() as f32 * pixels_per_second;
                 across(left, left + item.length.as_seconds() as f32 * pixels_per_second)
@@ -937,56 +919,32 @@ fn ArrangeItem(
     let box_h = height - 3.0;
     let label = item.label.clone().unwrap_or_default();
 
-    // An audio item's waveform, from its media's peaks: worked out again
-    // only when its peaks arrive or change (the version), its zoom bucket
-    // (`points`) or the part of the media it plays does.
+    // Whether its media is offline, and whether its peaks are here (the
+    // canvas draws the waveform; this only names it).
     let waves: Option<Waves> = try_use_context();
     let points = timeline_view_model::waveform::points_for(w);
-    let (media, offset, length, rate) = (item.media.clone(), item.offset.as_seconds(), item.length.as_seconds(), item.rate);
-    let asking = waves.clone();
-    let renders = try_use_context::<Rc<Renders>>();
-    let offline = use_memo(use_reactive!(|media| {
-        let store = asking.as_ref()?.media.clone()?;
-        Some(media::MediaStore::availability(&*store, media.clone()?) == media::Availability::Offline)
-    }));
-    let wave = use_memo(use_reactive!(|media, offset, length, rate, points| {
-        let waves = waves.clone()?;
+    let offline = waves
+        .as_ref()
+        .and_then(|waves| Some(media::MediaStore::availability(&**waves.media.as_ref()?, item.media.clone()?) == media::Availability::Offline))
+        .unwrap_or(false);
+    let has_wave = waves.as_ref().zip(item.media.clone()).is_some_and(|(waves, media)| {
         let _ = waves.version.read();
-        let peaks = media::PeakStore::peaks(&*waves.store, media.clone()?)?;
-        if let Some(renders) = &renders {
-            renders.waveforms.set(renders.waveforms.get() + 1);
-        }
-        Some(Rc::new(timeline_view_model::waveform::waveform(&peaks, offset, length, rate, points)))
-    }));
-    let offline = offline() == Some(true);
-    let wave = wave();
+        media::PeakStore::peaks(&*waves.store, media).is_some()
+    });
 
     let values = item_values(&look, &item, track_colour, offline, pixels_per_second);
     let page = item_page(&item.kind, item.media.is_some());
-    // What the slot will hold, named so an unchanged item is drawn once:
-    // its waveform by its points (notes and lights are drawn every time).
-    let content = match (&preview, &wave) {
-        (None, Some(amps)) => Some(format!("wave:{}", hash_of(amps))),
-        (None, None) => Some(String::new()),
-        (Some(_), _) => None,
-    };
-    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |canvas, slot| {
-        match (slot.name, &preview) {
-            ("notes", Some(ItemPreview::Notes(notes))) => crate::slots::notes(canvas, slot, notes, item.length.as_seconds() as f32),
-            ("swatches", Some(ItemPreview::Lights(lights))) => crate::slots::lights(canvas, slot, lights, pixels_per_second),
-            ("peaks", Some(ItemPreview::Waveform(amps))) => crate::slots::waveform(canvas, slot, amps),
-            ("peaks", _) => {
-                if let Some(amps) = wave.as_deref() {
-                    crate::slots::waveform(canvas, slot, amps);
-                }
-            }
-            _ => {}
-        }
-    });
-
+    // Where the page puts its hit areas and slot: the canvas draws the item,
+    // these are only its named boxes.
+    let drawn = look.pages.places(page, (f64::from(w), f64::from(box_h)), &values);
+    let _ = (&preview, &label);
     let guid = item.guid.clone();
     let cursor = if on_click.is_some() { "pointer" } else { "default" };
-    let edge = |name: &str| place(&drawn, name).unwrap_or_else(|| "display:none;".to_owned());
+    let edge = |name: &str| {
+        drawn
+            .target(name)
+            .map_or_else(|| "display:none;".to_owned(), |at| format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;", at.x0, at.y0, at.width(), at.height()))
+    };
     let (start, end, fade_in, fade_out) = (edge("start"), edge("end"), edge("fade-in"), edge("fade-out"));
     rsx! {
         div {
@@ -1001,7 +959,6 @@ fn ArrangeItem(
                     cb.call((guid.clone(), held == timeline_view_model::bindings::Bindings::default().add_to_selection));
                 }
             },
-            {picture(&drawn, 0.0, 0.0)}
             // Where the page puts its edges and fade handles; none take the
             // pointer: the lanes decide what a press took hold of.
             div { "data-edge": "start", style: "{start} pointer-events:none;" }
@@ -1009,7 +966,7 @@ fn ArrangeItem(
             div { "data-fade": "in", style: "{fade_in} pointer-events:none;" }
             div { "data-fade": "out", style: "{fade_out} pointer-events:none;" }
             // What its slot holds, named for whoever looks for it.
-            if let (Some((at, _)), true) = (drawn.slot("peaks"), wave.is_some() && !offline && page == "item.audio") {
+            if let (Some(at), true) = (drawn.slots.iter().find(|(name, _, _)| name == "peaks").map(|(_, at, _)| *at), has_wave && !offline && page == "item.audio") {
                 div {
                     "data-waveform": "{points}",
                     style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; pointer-events:none;",
@@ -1203,6 +1160,8 @@ pub fn ArrangementView(
     let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     // The surface itself, to measure again: on mount it may not be laid out yet.
     let surface = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
+    // Pointer moves over the lanes, counted to measure the surface again now and then.
+    let moves = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u32)));
     // The edit cursor, as a signal its own leaf reads (as the playhead's).
     let edit_at = timeline.presence.edit_cursor as f32;
     let edit_position = use_memo(use_reactive!(|edit_at| edit_at));
@@ -1217,10 +1176,16 @@ pub fn ArrangementView(
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         for act in acts {
             match act {
-                timeline_view_model::tools::Act::Edit(edit) => run(Some(edit)),
+                timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
                 timeline_view_model::tools::Act::Rows(factor) => {
                     let mut rows = vzoom;
-                    rows.set((rows() * factor).clamp(0.4, 3.0));
+                    rows.set((rows() * factor).clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
+                }
+                timeline_view_model::tools::Act::RowsTo(to) => {
+                    let mut rows = vzoom;
+                    if (rows() - to).abs() > f32::EPSILON {
+                        rows.set(to.clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
+                    }
                 }
             }
         }
@@ -1341,10 +1306,20 @@ pub fn ArrangementView(
     // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
     // and bands it's above the lanes (y negative), whatever the scroll;
     // over the sticky track panel it's none.
+    // The tools (#1138): the scene they read, kept up to date.
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
     let lanes_at = {
-        let (origin, scrolled) = (origin.clone(), scrolled.clone());
+        let (origin, scrolled, scene) = (origin.clone(), scrolled.clone(), scene.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            // The tools read the scroll this point was mapped with (a pan
+            // keeps what's under the pointer there), and the lanes' size.
+            {
+                let mut held = scene.borrow_mut();
+                (held.across, held.down) = (across, down);
+                held.lanes_px = f64::from(arrange_w);
+                held.page_px = f64::from(h);
+            }
             let (local_x, local_y) = (client_x - left, client_y - top);
             let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
             if local_x < 0.0 || local_y < 0.0 {
@@ -1358,21 +1333,6 @@ pub fn ArrangementView(
     };
     let project_for_drop = project.clone();
     let locate_for_drop = locate.clone();
-    // The view's scroll (a zoom about the pointer moves it) onto the surface.
-    let (scroll_px, scroll_top) = (view.scroll * view.zoom, view.top);
-    let (following, following_scroll) = (surface.clone(), scrolled.clone());
-    use_effect(use_reactive!(|scroll_px, scroll_top| {
-        let (surface, scrolled) = (following.clone(), following_scroll.clone());
-        let Some(data) = surface.borrow().clone() else { return };
-        let (across, down) = scrolled.get();
-        if (across - scroll_px).abs() > 0.5 || (down - scroll_top).abs() > 0.5 {
-            scrolled.set((scroll_px.max(0.0), scroll_top.max(0.0)));
-            spawn(async move {
-                // A surface that can't scroll stays where it is.
-                let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(scroll_px.max(0.0), scroll_top.max(0.0)), ScrollBehavior::Instant).await;
-            });
-        }
-    }));
 
     // TCP and the arrange lanes are ONE scroll surface below (see the
     // module doc) — no separate scroll container to keep in sync, so
@@ -1393,6 +1353,53 @@ pub fn ArrangementView(
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
         .max(h - RULER_H - band_count * MARKER_BAND_H);
+    // The lanes' canvas: what it paints, built again only when that
+    // changes (an edit, a fold, new peaks, another look; never a scroll or
+    // a zoom), and where the view is, which a scroll moves between renders.
+    let previews = {
+        let mut previews = timeline_view_model::note_previews(&project);
+        previews.extend(timeline_view_model::light_previews(&project));
+        previews
+    };
+    let waves: Option<Waves> = try_use_context();
+    let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
+    let grid: Vec<(f64, bool)> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize * ruler.beats_per_bar.max(1) as usize)
+        .map(|beat| (beat as f64 * bar_secs / f64::from(ruler.beats_per_bar.max(1)), beat % ruler.beats_per_bar.max(1) as usize == 0))
+        .collect();
+    let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
+    let lanes_now = {
+        let from = CanvasFrom { tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, grid: grid.clone() };
+        let mut held = canvas_lanes.borrow_mut();
+        match held.as_ref() {
+            Some((was, lanes)) if *was == from => lanes.clone(),
+            _ => {
+                let lanes = std::rc::Rc::new(crate::canvas::lanes(&look, &tracks, &plan, &item_list, &previews, waves.as_ref().map(|waves| (waves, wave_version)), grid, try_consume_context::<Rc<Renders>>()));
+                *held = Some((from, lanes.clone()));
+                lanes
+            }
+        }
+    };
+    let mut lanes_signal = use_signal(|| lanes_now.clone());
+    if !std::rc::Rc::ptr_eq(&lanes_signal.peek(), &lanes_now) {
+        lanes_signal.set(lanes_now);
+    }
+    let aim = use_hook(arrangement_canvas::Aim::new);
+    let lanes_h = (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H).max(0.0);
+    let aim_at = {
+        let aim = aim.clone();
+        move |(across, down): (f64, f64)| {
+            let zoom = f64::from(pixels_per_second).max(f64::EPSILON);
+            aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h) });
+        }
+    };
+    // Where the view is scrolled: the view's own state (nothing scrolls
+    // natively), the rows no further than the last at the top (REAPER's).
+    let rows_total = plan.iter().map(|(_, top, height)| top + height).fold(0.0f32, f32::max);
+    let across = (view.scroll * view.zoom).max(0.0);
+    let down = view.top.clamp(0.0, f64::from((rows_total - row_h).max(0.0)));
+    scrolled.set((across, down));
+    aim_at((across, down));
+    let (across_px, down_px) = (across as f32, down as f32);
     // The geometry: what the tools read (the host's), and what's published
     // to whoever listens, only when it changed.
     let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
@@ -1453,12 +1460,12 @@ pub fn ArrangementView(
     }
     // The tools (#1138): the scene they read, kept up to date, and the host
     // that hands them the lanes' presses.
-    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
     {
         let mut held = scene.borrow_mut();
         held.project = project.clone();
         held.timeline = timeline.clone();
         held.pixels_per_second = f64::from(pixels_per_second);
+        held.rows = vzoom();
     }
     let tools = use_hook({
         let scene = scene.clone();
@@ -1473,6 +1480,8 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Envelope::new(scene.clone())),
                     Box::new(timeline_view_model::tools::LaneHeight::new()),
                     Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
                 timeline_view_model::tools::profile(&bindings),
             );
@@ -1585,6 +1594,13 @@ pub fn ArrangementView(
                         }
                         return;
                     }
+                    // `z` held is the zoom (old Studio's): the zoom tool
+                    // armed until it's let go.
+                    if is_zoom_key(&evt) {
+                        evt.prevent_default();
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ZOOM);
+                        return;
+                    }
                     // Every other key goes to the tool host: the gesture
                     // under way's, else the armed tool's (the arrangement's
                     // own: `s` splits).
@@ -1595,7 +1611,25 @@ pub fn ArrangementView(
                     if !effects.commit.is_empty() {
                         evt.prevent_default();
                     }
-                    acted(effects.commit);
+                    acted(live(effects));
+                }
+            },
+            onkeyup: {
+                let tools = tools.clone();
+                move |evt: KeyboardEvent| {
+                    if is_zoom_key(&evt) {
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                    }
+                }
+            },
+            // Focus gone, the zoom key can't be let go here: the
+            // arrangement's own tool again.
+            onfocusout: {
+                let tools = tools.clone();
+                move |_| {
+                    if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                    }
                 }
             },
             // (Old Studio's keybind dispatch sat here, `onkeydown` on a
@@ -1721,7 +1755,15 @@ pub fn ArrangementView(
                 // (The keybind profile picker: not on rewrite, with the keymap.)
             }
             div {
-                style: "flex:1 1 0; min-height:0; display:flex;",
+                style: "flex:1 1 0; min-height:0; display:flex; position:relative; background:{lanes_ground};",
+                // The lanes painted by themselves (grid, grounds, items),
+                // under the scroll surface where the lanes show: it stays
+                // put, and paints what the surface's scroll shows.
+                arrangement_canvas::Canvas {
+                    lanes: lanes_signal,
+                    aim: aim.clone(),
+                    style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; z-index:0;",
+                }
                 // ── TCP + arrange lanes: ONE scroll surface, not two kept
                 // in sync. A previous version scrolled the lanes natively
                 // and mirrored the position into the TCP column via a
@@ -1740,19 +1782,14 @@ pub fn ArrangementView(
                 // does — there is no code path where they could drift
                 // apart.
                 div {
-                    style: "position:relative; flex:1 1 0; min-width:0; \
-                            overflow:scroll; cursor:default; background:{lanes_ground};",
+                    style: "position:relative; z-index:1; flex:1 1 0; min-width:0; \
+                            overflow:hidden; cursor:default;",
                     onmounted: {
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |evt: MountedEvent| {
                             let data = evt.data();
                             *surface.borrow_mut() = Some(data.clone());
-                            let origin = origin.clone();
-                            spawn(async move {
-                                if let Ok(rect) = data.get_client_rect().await {
-                                    origin.set((rect.origin.x, rect.origin.y));
-                                }
-                            });
+                            spawn(measure_origin(data, origin.clone()));
                         }
                     },
                     // Where the surface is now: measured each time the
@@ -1761,19 +1798,16 @@ pub fn ArrangementView(
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |_| {
                             let Some(data) = surface.borrow().clone() else { return };
-                            let origin = origin.clone();
-                            spawn(async move {
-                                if let Ok(rect) = data.get_client_rect().await {
-                                    origin.set((rect.origin.x, rect.origin.y));
-                                }
-                            });
+                            spawn(measure_origin(data, origin.clone()));
                         }
                     },
                     onscroll: {
-                        let (scrolled, view) = (scrolled.clone(), view.clone());
+                        let (scrolled, view, aim_at) = (scrolled.clone(), view.clone(), aim_at.clone());
                         move |evt: ScrollEvent| {
                             let at = (evt.scroll_left(), evt.scroll_top());
                             scrolled.set(at);
+                            // The canvas follows on its next frame.
+                            aim_at(at);
                             // The wheel (or a scrollbar) scrolled the surface: the
                             // window's view follows, so what it shows is its state.
                             for edit in gesture::scrolled(&view, at.0, at.1) {
@@ -1797,7 +1831,7 @@ pub fn ArrangementView(
                             let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
                             // A press may itself be the edit (Shift on an envelope lane adds a point).
                             let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: button_of(&evt), clicks: 1 });
-                            acted(effects.commit);
+                            acted(live(effects));
                         }
                     },
                     // A double-click: a press of two in a row, and its release
@@ -1809,9 +1843,9 @@ pub fn ArrangementView(
                             let (Some(at), Some(geometry)) = (lanes_at(client.x, client.y), published.borrow().clone()) else { return };
                             let held = tool_held_of(&evt);
                             let pressed = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held, button: button_of(&evt), clicks: 2 });
-                            acted(pressed.commit);
+                            acted(live(pressed));
                             let released = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Up { at, held });
-                            acted(released.commit);
+                            acted(live(released));
                         }
                     },
                     onmouseup: {
@@ -1834,7 +1868,7 @@ pub fn ArrangementView(
                                 handler.call((tool, None));
                             }
                             // What the tool did: an edit, or a click's selection.
-                            acted(effects.commit);
+                            acted(live(effects));
                         }
                     },
                     // The pointer, as time and track: from the window's
@@ -1842,7 +1876,16 @@ pub fn ArrangementView(
                     onmousemove: {
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
                         let (lanes_at, tools, published, scene, told) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), told.clone());
+                        let (surface, moves) = (surface.clone(), moves.clone());
                         move |evt: MouseEvent| {
+                            // Measured again now and then: what's above the
+                            // lanes can change with the pointer inside them.
+                            moves.set(moves.get().wrapping_add(1));
+                            if moves.get() % 32 == 0
+                                && let Some(data) = surface.borrow().clone()
+                            {
+                                spawn(measure_origin(data, origin.clone()));
+                            }
                             if let Some(handler) = on_pointer {
                                 let at = evt.client_coordinates();
                                 let ((left, top), (across, down)) = (origin.get(), scrolled.get());
@@ -1855,7 +1898,7 @@ pub fn ArrangementView(
                             let at = lanes_at(client.x, client.y);
                             if let Some(at) = at {
                                 let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
-                                acted(effects.commit);
+                                acted(live(effects));
                             }
                             // The tool held (or a press here would take up), and
                             // what the gesture would do if let go now: presence,
@@ -1899,7 +1942,9 @@ pub fn ArrangementView(
                         move |evt: WheelEvent| {
                             evt.prevent_default();
                             let Some(geometry) = published.borrow().clone() else { return };
-                            let lines = match evt.delta() {
+                            // The window's wheel is winit's (positive is up and
+                            // left); a tool's is positive down and right.
+                            let lines = -match evt.delta() {
                                 dioxus::html::geometry::WheelDelta::Lines(lines) => lines.y,
                                 dioxus::html::geometry::WheelDelta::Pixels(px) => px.y / gesture::WHEEL_NOTCH_PX,
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.y * f64::from(h) / gesture::WHEEL_NOTCH_PX,
@@ -1914,31 +1959,31 @@ pub fn ArrangementView(
                             // Over the track panel: no time under the pointer.
                             let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
                             let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
-                            let across = match evt.delta() {
+                            let across = -match evt.delta() {
                                 dioxus::html::geometry::WheelDelta::Lines(lines) => lines.x,
                                 dioxus::html::geometry::WheelDelta::Pixels(px) => px.x / gesture::WHEEL_NOTCH_PX,
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.x * f64::from(w) / gesture::WHEEL_NOTCH_PX,
                             };
                             let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, across, held: keys });
-                            acted(effects.commit);
+                            acted(live(effects));
                         }
                     },
                     div {
-                        style: "position:relative; width:{row_w + content_w}px; \
+                        style: "position:relative; left:-{across_px}px; top:-{down_px}px; width:{row_w + content_w}px; \
                                 height:{RULER_H + band_count * MARKER_BAND_H + content_h}px;",
 
                         // Ruler row — sticky to the top; scrolls
                         // horizontally with everything else.
                         div {
-                            style: "display:flex; flex-direction:row; position:sticky; \
-                                    top:0; z-index:15; height:{RULER_H}px; \
+                            style: "display:flex; flex-direction:row; position:absolute; left:0; \
+                                    top:{down_px}px; z-index:15; height:{RULER_H}px; \
                                     width:{row_w + content_w}px;",
                             // The corner: sticky to the left WITHIN the
                             // already-sticky-top ruler, so it alone stays
                             // put in both directions — the one patch that
                             // needs to, since it sits over the TCP column.
                             div {
-                                style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
+                                style: "position:relative; left:{across_px}px; z-index:2; flex:0 0 auto; \
                                         width:{row_w}px; height:{RULER_H}px; line-height:0;",
                                 dangerous_inner_html: "{ruler_corner.svg}",
                             }
@@ -1981,11 +2026,11 @@ pub fn ArrangementView(
                                 rsx! {
                                 div {
                                     key: "{lane_index}",
-                                    style: "display:flex; flex-direction:row; position:sticky; \
-                                            top:{lane_top}px; z-index:14; height:{MARKER_BAND_H}px; \
+                                    style: "display:flex; flex-direction:row; position:absolute; left:0; \
+                                            top:{down_px + lane_top}px; z-index:14; height:{MARKER_BAND_H}px; \
                                             width:{row_w + content_w}px;",
                                     div {
-                                        style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
+                                        style: "position:relative; left:{across_px}px; z-index:2; flex:0 0 auto; \
                                                 width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;",
                                         dangerous_inner_html: "{head.svg}",
                                     }
@@ -2037,6 +2082,7 @@ pub fn ArrangementView(
                             keys: song_lanes::key_marks(&project),
                             chords: song_lanes::chord_marks(&project),
                             top: RULER_H + 2.0 * MARKER_BAND_H,
+                            scrolled: (across_px, down_px),
                             key_and_chords,
                             row_w,
                             content_w,
@@ -2068,7 +2114,7 @@ pub fn ArrangementView(
                         // — that's what lets `position:sticky` work).
                         div {
                             "data-tcp": "",
-                            style: "position:sticky; left:0; z-index:10; width:{row_w}px; overflow:hidden; \
+                            style: "position:absolute; left:{across_px}px; top:{RULER_H + band_count * MARKER_BAND_H}px; z-index:10; width:{row_w}px; overflow:hidden; \
                                     background:{lanes_ground};",
                             for (kind , _ , row_height) in plan.iter().copied() {
                                 match kind {
@@ -2276,6 +2322,9 @@ fn SongBands(
     keys: Vec<song_lanes::KeyMark>,
     chords: Vec<song_lanes::ChordMark>,
     top: f32,
+    /// How far the view is scrolled across and down: the bands stay at the
+    /// top, their heads at the left.
+    scrolled: (f32, f32),
     /// Whether the key and chord bands show.
     key_and_chords: bool,
     row_w: f32,
@@ -2292,12 +2341,12 @@ fn SongBands(
     let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
     let band = |n: f32| {
         format!(
-            "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px;",
-            top + n * MARKER_BAND_H,
+            "display:flex; flex-direction:row; position:absolute; left:0; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px;",
+            scrolled.1 + top + n * MARKER_BAND_H,
             row_w + content_w
         )
     };
-    let head = format!("position:sticky; left:0; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;");
+    let head = format!("position:relative; left:{}px; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;", scrolled.0);
     let pictures = |label: &str| {
         let values = Values::new().text("band.label", label);
         (
@@ -2531,4 +2580,63 @@ impl std::future::Future for Yield {
         cx.waker().wake_by_ref();
         std::task::Poll::Pending
     }
+}
+
+/// Measures where the lanes' surface is in the window, into `origin`. A
+/// measurement made while the document is busy (inside an event, during a
+/// render) is refused, so it's tried again on the next turns until it lands;
+/// one left at its first value puts every pointer position off by whatever
+/// was laid out above the lanes after they mounted (the transport panel).
+async fn measure_origin(data: std::rc::Rc<MountedData>, origin: std::rc::Rc<std::cell::Cell<(f64, f64)>>) {
+    for _ in 0..240 {
+        if let Ok(rect) = data.get_client_rect().await {
+            origin.set((rect.origin.x, rect.origin.y));
+            return;
+        }
+        YieldOnce(false).await;
+    }
+}
+
+/// Gives the executor one turn.
+struct YieldOnce(bool);
+
+impl std::future::Future for YieldOnce {
+    type Output = ();
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
+/// What the view does with a tool's effects now: what it commits, and the
+/// view's own moves (a pan, a zoom) it previews, applied as they come.
+fn live(effects: tool_host::host::Effects<timeline_view_model::tools::Act>) -> Vec<timeline_view_model::tools::Act> {
+    let mut acts = effects.commit;
+    if let tool_host::host::Preview::Show { actions, .. } = effects.preview {
+        acts.extend(actions.into_iter().filter(timeline_view_model::tools::Act::is_live));
+    }
+    acts
+}
+
+/// The zoom key: `z` by where it is on the keyboard (old Studio's
+/// `KeyCode::KeyZ`), with no Ctrl, Alt or Super (Ctrl+Z is undo).
+fn is_zoom_key(evt: &KeyboardEvent) -> bool {
+    let held = evt.modifiers();
+    evt.code() == Code::KeyZ && !(held.ctrl() || held.meta() || held.alt())
+}
+
+/// What the lanes' canvas was built from: built again when any of it changes.
+#[derive(PartialEq)]
+struct CanvasFrom {
+    tracks: Vec<Track>,
+    plan: Vec<(ArrangeRowKind, f32, f32)>,
+    items: Vec<Item>,
+    previews: HashMap<String, ItemPreview>,
+    look: usize,
+    waves: u64,
+    grid: Vec<(f64, bool)>,
 }
