@@ -5,7 +5,7 @@
 //! `daw/audio/src/io/realtime.rs` at `6985ad98f`, which did Linux only).
 //!
 //! - **macOS**: the thread gets the time-constraint policy for the device's
-//!   block (`thread_policy_set`: its period, half of it to compute, the
+//!   block (`thread_policy_set`: its period, 90% of it to compute, the
 //!   block as its constraint), then joins the audio device's IO workgroup
 //!   when there is one ([`Workgroup::of_default_output`]), so the system
 //!   schedules it with the device's own thread, on the performance cores.
@@ -309,7 +309,15 @@ mod mac {
         let period = period.max(Duration::from_micros(500));
         let mut policy = libc::thread_time_constraint_policy {
             period: ticks(period),
-            computation: ticks(period / 2),
+            // 90% of the block, not half: a mix needing more than half its
+            // block on one thread trips the kernel's real-time fail-safe,
+            // which demotes the thread, and a demoted worker holds the
+            // device thread up until it too is demoted: measured (the mix
+            // bench's bad bus, Buffer Guard off, 64 frames, load 10): 51 to
+            // 132 blocks in 6 s at half, about 1,210 at 90%, 4,450 at
+            // normal priority. A mix that fits sees no difference (608
+            // blocks of 3,004 late at 90%, 654 to 685 at half).
+            computation: ticks(period * 9 / 10),
             constraint: ticks(period),
             preemptible: 1,
         };
