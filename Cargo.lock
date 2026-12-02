@@ -16416,6 +16416,7 @@ dependencies = [
  "audio-device",
  "audio-files",
  "audio-item",
+ "blitz-traits",
  "carrier",
  "carrier-fake",
  "chart",

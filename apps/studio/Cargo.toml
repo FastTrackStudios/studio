@@ -30,6 +30,8 @@ window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fon
 showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device"]
 
 [dependencies]
+# The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
+blitz-traits.workspace = true
 session-people.workspace = true
 showcase-kit = { workspace = true, optional = true }
 headless-window = { workspace = true, optional = true }

@@ -962,9 +962,13 @@ impl Screen {
         self.show(report);
     }
 
-    /// The window presented a frame (the host says so: a redraw).
-    pub fn presented(&self) {
+    /// The window presented a frame (the host says so: a redraw), and what
+    /// the last one cost when the host's shell timed it.
+    pub fn presented(&self, cost: Option<crate::meter::Cost>) {
         let now = self.now();
+        if let Some(cost) = cost {
+            self.meter.borrow_mut().cost(cost);
+        }
         let report = self.meter.borrow_mut().frame(now * 1_000.0);
         self.show(report);
     }

@@ -40,6 +40,21 @@ pub struct Perf {
     pub renders: u32,
     /// Frames taken in from the session.
     pub messages_in: u32,
+    /// What the usual frame cost to draw, milliseconds (medians; none
+    /// headless): styling and laying out the page (`resolve`), building its
+    /// GPU scene (`encode`: the page's boxes and pictures, the custom
+    /// widgets' scenes) and handing it to the GPU (`present`).
+    pub cost: Option<Cost>,
+}
+
+/// One frame's cost, split where the window's shell times it (the FTS Blitz
+/// fork's `LAST_*_MICROS`), milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Cost {
+    pub frame: f64,
+    pub resolve: f64,
+    pub encode: f64,
+    pub present: f64,
 }
 
 impl Perf {
@@ -58,6 +73,10 @@ impl Perf {
             { metric::UI_LONG_FRAMES } = u64::from(self.long_frames),
             { metric::UI_RENDERS } = u64::from(self.renders),
             { metric::UI_MESSAGES_IN } = u64::from(self.messages_in),
+            cost.frame_ms = self.cost.map(|cost| cost.frame),
+            cost.resolve_ms = self.cost.map(|cost| cost.resolve),
+            cost.encode_ms = self.cost.map(|cost| cost.encode),
+            cost.present_ms = self.cost.map(|cost| cost.present),
             "screen report"
         );
     }
@@ -79,8 +98,11 @@ impl Perf {
                 self.messages_in
             );
         }
+        let cost = self.cost.map_or_else(String::new, |cost| {
+            format!(" · drawn in {:.1} ms (layout {:.1}, scene {:.1}, GPU {:.1})", cost.frame, cost.resolve, cost.encode, cost.present)
+        });
         format!(
-            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s",
+            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}",
             self.fps(),
             self.frame_ms,
             self.frame_p99_ms,
@@ -104,6 +126,8 @@ pub struct FrameMeter {
     intervals_ms: Vec<f64>,
     renders: u32,
     messages_in: u32,
+    /// Each frame's cost this report, where the host told it.
+    costs: Vec<Cost>,
 }
 
 impl FrameMeter {
@@ -116,7 +140,13 @@ impl FrameMeter {
             intervals_ms: Vec::with_capacity(256),
             renders: 0,
             messages_in: 0,
+            costs: Vec::with_capacity(256),
         }
+    }
+
+    /// What the frame just drawn cost (the host's shell timed it).
+    pub fn cost(&mut self, cost: Cost) {
+        self.costs.push(cost);
     }
 
     /// The window's root re-rendered.
@@ -160,10 +190,29 @@ impl FrameMeter {
         }
         let mut report = summarise(self.platform, seconds, &mut self.intervals_ms, self.renders, self.messages_in);
         report.frames = self.frames;
+        report.cost = median_cost(&mut self.costs);
+        self.costs.clear();
         (self.since_micros, self.frames, self.renders, self.messages_in) = (Some(now_micros), 0, 0, 0);
         self.intervals_ms.clear();
         Some(report)
     }
+}
+
+/// The median of each part of the frames' costs: none for none.
+fn median_cost(costs: &mut [Cost]) -> Option<Cost> {
+    if costs.is_empty() {
+        return None;
+    }
+    let median = |costs: &mut [Cost], part: fn(&Cost) -> f64| {
+        costs.sort_by(|a, b| part(a).total_cmp(&part(b)));
+        part(&costs[costs.len() / 2])
+    };
+    Some(Cost {
+        frame: median(costs, |cost| cost.frame),
+        resolve: median(costs, |cost| cost.resolve),
+        encode: median(costs, |cost| cost.encode),
+        present: median(costs, |cost| cost.present),
+    })
 }
 
 /// The time between frames as a report: a pure function.
@@ -184,6 +233,7 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
         long_frames: intervals_ms.iter().filter(|interval| **interval > usual * 1.5).count() as u32,
         renders,
         messages_in,
+        cost: None,
     }
 }
 
