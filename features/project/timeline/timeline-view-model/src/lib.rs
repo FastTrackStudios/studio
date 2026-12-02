@@ -42,6 +42,7 @@ pub mod editing_ui;
 pub mod envelope;
 pub mod gesture;
 pub mod people;
+pub mod tools;
 pub mod song_lanes;
 pub mod templates;
 pub mod waveform;

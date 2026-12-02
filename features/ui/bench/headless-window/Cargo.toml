@@ -22,6 +22,8 @@ anyrender.workspace = true
 anyrender_vello_cpu.workspace = true
 # Pixel snapshots (MIT or Apache-2.0).
 png = "0.17"
+# Which characters the window's font draws (MIT or Apache-2.0).
+skrifa = "0.44"
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]

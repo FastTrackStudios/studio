@@ -348,8 +348,8 @@
    0 timeline-state
    9 timeline-view
   13 timeline-view-model
-  14 tool
-   2 tool-conformance
+  18 tool
+   3 tool-conformance
   12 tool-host
  130 track
    3 track-colours

@@ -469,7 +469,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 # Frame, the design and control-surface engine, from its own repository
 # (the owner's call: not carried in this tree), pinned by rev with the
 # features old Studio's view crates used.
-frame = { git = "https://github.com/FastTrackStudios/frame", rev = "a645669443708f99f31aef2dea5c61e3e18c0e38", features = ["host-scene", "live", "theme"] }
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "89284ad45d6b7dc3682d9e978568eeb97cbb4d41", features = ["host-scene", "live", "theme"] }
 # Dioxus at old Studio's (and Frame's, and architect's) revision.
 dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
 # The faces' drawing: anyrender command lists (Frame's and Blitz's versions).

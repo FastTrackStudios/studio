@@ -14,14 +14,14 @@
                           text [] @0,0 0x0 "− ZOOM OUT"
                     div [data-toolbar=zoom-in] @430,4 76x22
                           text [] @0,0 0x0 "+ ZOOM IN"
-                    div [data-toolbar=zoom-reset] @510,4 62x22
-                          text [] @0,0 0x0 "↻ RESET"
-                    div [data-toolbar=vzoom-out] @576,4 50x22
+                    div [data-toolbar=zoom-reset] @510,4 50x22
+                          text [] @0,0 0x0 "RESET"
+                    div [data-toolbar=vzoom-out] @564,4 50x22
                           text [] @0,0 0x0 "ROW −"
-                    div [data-toolbar=vzoom-in] @630,4 50x22
+                    div [data-toolbar=vzoom-in] @618,4 50x22
                           text [] @0,0 0x0 "ROW +"
-                    div [data-toolbar=vzoom-reset] @684,4 50x22
-                          text [] @0,0 0x0 "ROW ↻"
+                    div [data-toolbar=vzoom-reset] @672,4 75x22
+                          text [] @0,0 0x0 "ROW RESET"
                         div [data-ruler=time] @343,30 11497x26
                           div [data-bar=1] @343,30 200x26
                               text [] @0,0 0x0 "1"
@@ -464,7 +464,7 @@
                             text [] @0,0 0x0 "+ Bass Intro"
                         div [data-presence=cursor data-person=Carter] @1093,156 1x2034
                         div [data-presence=item data-person=Carter data-item-name=Snare Intro] @343,259 800x47
-                            text [] @0,0 0x0 "CA"
+                              text [] @0,0 0x0 "CA"
                         div [data-presence=track data-person=You data-track-name=Drums] @343,156 11497x50
                         div [data-presence=item data-person=You data-item-name=Bass Intro] @343,361 800x47
                         div [data-presence=pointer data-person=Sam Lee data-track-name=Guitar L] @843,477 64x18

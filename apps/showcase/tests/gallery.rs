@@ -25,6 +25,8 @@ fn every_shot_is_taken_in_every_theme_as_it_was() {
                 Ok((_, tree)) => {
                     let name = if n == 0 { file_name(&shot.name) } else { format!("{}.{}", file_name(&shot.name), look.name) };
                     headless_window::assert_snapshot(&name, &tree.snapshot());
+                    let boxes = headless_window::missing_glyphs(&tree);
+                    assert!(boxes.is_empty(), "{}, {}: text the window's font can't draw (shown as boxes): {boxes:?}", shot.name, look.name);
                 }
                 Err(NotTaken::NeedsTheApp) => {}
                 // An outside pack that isn't here: its shots are skipped, said.
@@ -38,4 +40,24 @@ fn every_shot_is_taken_in_every_theme_as_it_was() {
         }
     }
     assert_eq!(not_yet, NOT_YET, "the shots not taken yet changed: update NOT_YET (and the report)");
+}
+
+/// Every shot the gallery lists is published (`docs/showcase/gallery`):
+/// a fast shot in every look, a script's shot in the Studio look. A shot
+/// named here with no picture fails, so the gallery never lists one it
+/// doesn't show.
+#[test]
+fn every_shot_the_gallery_lists_is_published() {
+    let published = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/showcase/gallery");
+    let mut missing = Vec::new();
+    for shot in &gallery().shots {
+        let looks: Vec<&str> = if shot.is_fast() { LOOKS.iter().map(|look| look.name).collect() } else { vec!["studio"] };
+        for look in looks {
+            let file = published.join(look).join(format!("{}.png", file_name(&shot.name)));
+            if !file.exists() {
+                missing.push(format!("{look}/{}.png", file_name(&shot.name)));
+            }
+        }
+    }
+    assert_eq!(missing, Vec::<String>::new(), "listed in the gallery, not published: `just gallery` (fast shots), `just showcase-shot <name>` (a script's)");
 }

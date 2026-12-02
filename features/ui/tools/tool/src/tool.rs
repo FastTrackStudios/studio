@@ -51,17 +51,36 @@ impl Held {
     pub const NONE: Held = Held { shift: false, ctrl: false, alt: false, meta: false };
 }
 
+/// A pointer's button.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Button {
+    #[default]
+    Left,
+    Middle,
+    Right,
+    Back,
+    Forward,
+}
+
 /// Input, in the view's coordinates, routed to the tool that has it.
 /// `mark` is the tool's own hit area under the pointer; `anchors` what the
 /// view publishes there, topmost first.
+///
+/// A press says which button and how many presses in a row it is (1; 2 for
+/// a double-click, sent after the first press and release as their own); the
+/// move and the release that follow are that button's, the gesture being the
+/// tool's that took the press (a middle-button drag, a right-click). The
+/// wheel says how far down (`lines`, notches; positive is down) and across
+/// (`across`, positive is right).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Input {
     Hover { at: Point, mark: Option<String>, anchors: Vec<String> },
-    Press { at: Point, mark: Option<String>, anchors: Vec<String>, held: Held, button: u8 },
+    Press { at: Point, mark: Option<String>, anchors: Vec<String>, held: Held, button: Button, clicks: u8 },
     Move { at: Point, held: Held },
     Release { at: Point, held: Held },
-    Wheel { at: Point, lines: f64, held: Held },
+    Wheel { at: Point, lines: f64, across: f64, held: Held },
     Key { name: String, held: Held },
     Cancel,
 }
@@ -77,14 +96,28 @@ pub enum Out<A> {
     /// view applies them to a copy of its document) and sent as presence;
     /// nothing is written. Several steps are several previews.
     Preview { actions: Vec<A>, readout: Option<String> },
-    /// Done: written as one undo step.
+    /// The gesture's done: written as one undo step. An armed tool stays
+    /// armed (a keyboard editor's next chord, a tool's next step).
     Commit(Vec<A>),
-    /// Stopped: nothing written, the preview gone.
+    /// Stopped: nothing written, the preview gone; an armed tool stays armed.
     Cancel,
+    /// Finished with: what's given written as one step (if anything), and
+    /// the tool disarmed.
+    Done(Vec<A>),
+    /// Not this tool's: an armed tool asked first about a press lets the
+    /// profile pick instead; a key is dropped.
+    Pass,
 }
 
-/// An editing tool. It keeps its own state (armed, which mark it started
-/// from, exact values between steps); the host keeps nothing of it.
+/// An editing tool. It keeps its own state (which mark it started from,
+/// exact values between steps); the host keeps nothing of it but which
+/// tool holds the input and which is armed.
+///
+/// A tool may be **armed** (`tool_host`'s `Host::arm`): the current tool,
+/// as a keyboard editor or a modal tool is. It's asked first about every
+/// press ([`Out::Pass`] lets the profile pick instead), it gets the keys
+/// when no gesture holds the input, and it stays armed across commits
+/// until it says [`Out::Done`].
 pub trait Tool {
     type Action;
     /// Unique: `fts.pointer`, `fts.multi`, `ext.<name>.<tool>`.
@@ -171,7 +204,7 @@ mod tests {
     fn a_tool_previews_as_it_goes_and_commits_once_on_release() {
         let (geometry, mut nudge) = (geometry(), Nudge::default());
         assert_eq!(nudge.marks(&geometry)[0].rect, Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, "its handle round the selection");
-        assert_eq!(nudge.input(&geometry, &Input::Press { at: at(5.0), mark: Some("handle".into()), anchors: vec!["a".into()], held: Held::NONE, button: 0 }), Out::Nothing);
+        assert_eq!(nudge.input(&geometry, &Input::Press { at: at(5.0), mark: Some("handle".into()), anchors: vec!["a".into()], held: Held::NONE, button: Button::Left, clicks: 1 }), Out::Nothing);
         assert_eq!(
             nudge.input(&geometry, &Input::Move { at: at(8.0), held: Held::NONE }),
             Out::Preview { actions: vec![MoveBy { ids: vec!["a".into()], by: 3.0 }], readout: Some("3".into()) }
@@ -183,7 +216,7 @@ mod tests {
     #[test]
     fn a_cancelled_tool_leaves_nothing() {
         let (geometry, mut nudge) = (geometry(), Nudge::default());
-        nudge.input(&geometry, &Input::Press { at: at(5.0), mark: Some("handle".into()), anchors: Vec::new(), held: Held::NONE, button: 0 });
+        nudge.input(&geometry, &Input::Press { at: at(5.0), mark: Some("handle".into()), anchors: Vec::new(), held: Held::NONE, button: Button::Left, clicks: 1 });
         nudge.input(&geometry, &Input::Move { at: at(8.0), held: Held::NONE });
         assert_eq!(nudge.input(&geometry, &Input::Cancel), Out::Cancel);
         assert_eq!(nudge.input(&geometry, &Input::Release { at: at(9.0), held: Held::NONE }), Out::Nothing, "nothing to commit after a cancel");

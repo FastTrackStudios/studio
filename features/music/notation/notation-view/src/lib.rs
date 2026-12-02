@@ -74,7 +74,7 @@ pub fn profile() -> Profile {
     let mut picks = Vec::new();
     for over in PRESSABLE.iter().copied().chain(["page"]) {
         for (shift, ctrl, alt, meta) in [(false, false, false, false), (true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
-            picks.push(tool::Pick { over: over.into(), held: tool::Held { shift, ctrl, alt, meta }, tool: tools::ID.into() });
+            picks.push(tool::Pick { over: over.into(), held: Some(tool::Held { shift, ctrl, alt, meta }), on: tool::Trigger::default(), tool: tools::ID.into() });
         }
     }
     Profile { name: "keyflow".into(), picks }
@@ -262,7 +262,7 @@ pub fn EngravedPage(
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
-                            let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: 0 });
+                            let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: tool::Button::Left, clicks: 1 });
                             // A pressed bar: the song goes there (the Music Stand).
                             let selected = pressing.0.context.borrow().editing.selected.bar();
                             if let (Some(onseek), Some(bar), false) = (onseek, selected, held.shift)

@@ -66,13 +66,12 @@ fn playing_a_second_re_renders_the_progress_bars_leaves_and_nothing_else() {
     let after = rendered(&before, &counts(&window));
     eprintln!("over {FRAMES} frames of playing, Intro into Verse: {after:?}");
     for (part, renders) in &after {
+        // The window's progress bar is the song bar alone for now (its
+        // section line and section bar hidden: `progress-view`'s own tests
+        // hold their renders), so only its fill moves.
         match *part {
-            "progress fill" | "section fill" => assert_eq!(*renders, FRAMES, "{part} draws once a frame"),
-            // Intro to Verse at 0.25 s.
-            "section heading" | "section bar" => assert_eq!(*renders, 1, "{part} draws once, at the section change"),
+            "progress fill" => assert_eq!(*renders, FRAMES, "{part} draws once a frame"),
             other => assert_eq!(*renders, 0, "{other} re-rendered {renders} times while only the playhead moved"),
         }
     }
-    let html = window.html();
-    assert!(html.contains("next: Chorus"), "in the verse, the chorus is next");
 }
