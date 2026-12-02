@@ -25,6 +25,7 @@
 //! [`Canvas`] mounts it in one.
 
 pub mod cursor;
+mod meter;
 mod meters;
 mod overlay;
 mod model;
@@ -33,6 +34,7 @@ mod wave;
 pub mod ruler;
 mod widget;
 
+pub use self::meter::{CanvasReport, Meter};
 pub use self::meters::Levels;
 pub use self::overlay::{Over, Overlay};
 pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Shown};

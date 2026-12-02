@@ -53,6 +53,8 @@ fn step_of(level: i32) -> f64 {
 #[derive(Default)]
 pub struct Waves {
     kept: HashMap<(u64, i32), Vec<Option<Chunk>>>,
+    /// Columns read from peaks since [`Waves::take_read`].
+    read: usize,
 }
 
 /// A chunk built: its path, or none for a chunk whose peaks aren't here.
@@ -62,6 +64,11 @@ impl Waves {
     #[must_use]
     pub fn new() -> Waves {
         Waves::default()
+    }
+
+    /// Columns read from peaks since the last call.
+    pub fn take_read(&mut self) -> usize {
+        std::mem::take(&mut self.read)
     }
 
     /// `wave` in `slot`, its page recorded from `from` seconds into the item
@@ -95,7 +102,12 @@ impl Waves {
         }
         let brush = Brush::Solid(slot.ink);
         for (n, kept) in chunks.iter_mut().enumerate().take(b).skip(a) {
-            let built = kept.get_or_insert_with(|| chunk(wave, n, step));
+            let read = &mut self.read;
+            let built = kept.get_or_insert_with(|| {
+                let (built, columns) = chunk(wave, n, step);
+                *read += columns;
+                built
+            });
             if let Some(path) = built {
                 canvas.fill(place, Fill::NonZero, &brush, None, path);
             }
@@ -111,15 +123,15 @@ impl Waves {
 /// the item's seconds across and amplitude down (1 at the top): with the
 /// next chunk's first column, so neighbours meet. None while the peaks
 /// aren't here.
-fn chunk(wave: &dyn Wave, n: usize, step: f64) -> Chunk {
+fn chunk(wave: &dyn Wave, n: usize, step: f64) -> (Chunk, usize) {
     let from = n as f64 * CHUNK as f64 * step;
     let count = (((wave.length() - from) / step).ceil().max(0.0) as usize).min(CHUNK + 1);
     if count == 0 {
-        return Some(Rc::new(BezPath::new()));
+        return (Some(Rc::new(BezPath::new())), 0);
     }
     let mut columns = vec![0.0f32; count];
     if !wave.columns(from, step, &mut columns) {
-        return None;
+        return (None, 0);
     }
     let x = |i: usize| (from + i as f64 * step).min(wave.length());
     let mut shape = BezPath::new();
@@ -131,7 +143,7 @@ fn chunk(wave: &dyn Wave, n: usize, step: f64) -> Chunk {
         shape.line_to((x(i), -f64::from(amp.clamp(0.0, 1.0))));
     }
     shape.close_path();
-    Some(Rc::new(shape))
+    (Some(Rc::new(shape)), count)
 }
 
 #[cfg(test)]

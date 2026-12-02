@@ -45,6 +45,9 @@ pub struct Perf {
     /// GPU scene (`encode`: the page's boxes and pictures, the custom
     /// widgets' scenes) and handing it to the GPU (`present`).
     pub cost: Option<Cost>,
+    /// What the arrangement did in that time, when one is on screen: its
+    /// canvas's frames and the view's own work.
+    pub arrangement: Option<timeline_view::ArrangementReport>,
 }
 
 /// One frame's cost, split where the window's shell times it (the FTS Blitz
@@ -77,6 +80,18 @@ impl Perf {
             cost.resolve_ms = self.cost.map(|cost| cost.resolve),
             cost.encode_ms = self.cost.map(|cost| cost.encode),
             cost.present_ms = self.cost.map(|cost| cost.present),
+            { metric::UI_ARRANGEMENT_PAINTED } = self.arrangement.map(|a| u64::from(a.canvas.painted)),
+            { metric::UI_ARRANGEMENT_REUSED } = self.arrangement.map(|a| u64::from(a.canvas.reused)),
+            { metric::UI_ARRANGEMENT_PAINT_MS } = self.arrangement.map(|a| a.canvas.paint_ms),
+            { metric::UI_ARRANGEMENT_PAINT_MAX_MS } = self.arrangement.map(|a| a.canvas.paint_max_ms),
+            { metric::UI_ARRANGEMENT_PAGES_RECORDED } = self.arrangement.map(|a| a.canvas.recorded),
+            { metric::UI_ARRANGEMENT_PAGES_STRETCHED } = self.arrangement.map(|a| a.canvas.pending),
+            { metric::UI_ARRANGEMENT_WAVE_COLUMNS } = self.arrangement.map(|a| a.canvas.columns),
+            { metric::UI_ARRANGEMENT_RENDERS } = self.arrangement.map(|a| u64::from(a.renders)),
+            { metric::UI_ARRANGEMENT_RENDER_MS } = self.arrangement.map(|a| a.render_ms),
+            { metric::UI_ARRANGEMENT_RENDER_MAX_MS } = self.arrangement.map(|a| a.render_max_ms),
+            { metric::UI_ARRANGEMENT_PUBLISH_MAX_MS } = self.arrangement.map(|a| a.publish_max_ms),
+            { metric::UI_ARRANGEMENT_LANES_BUILT } = self.arrangement.map(|a| u64::from(a.lanes_built)),
             "screen report"
         );
     }
@@ -101,8 +116,17 @@ impl Perf {
         let cost = self.cost.map_or_else(String::new, |cost| {
             format!(" · drawn in {:.1} ms (layout {:.1}, scene {:.1}, GPU {:.1})", cost.frame, cost.resolve, cost.encode, cost.present)
         });
+        // The arrangement's part, when it painted or rendered, in a window
+        // (headless, its times are the machine's: a filmed line would
+        // differ between two runs of one script; the metrics still have it).
+        let arrangement = self.arrangement.filter(|a| self.platform != "headless" && (a.canvas.painted > 0 || a.renders > 0)).map_or_else(String::new, |a| {
+            format!(
+                " · arrangement: paint {:.1} ms (longest {:.1}), {} pages recorded, {} renders (longest {:.1} ms)",
+                a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.recorded, a.renders, a.render_max_ms
+            )
+        });
         format!(
-            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}",
+            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}",
             self.fps(),
             self.frame_ms,
             self.frame_p99_ms,
@@ -234,6 +258,7 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
         renders,
         messages_in,
         cost: None,
+        arrangement: None,
     }
 }
 

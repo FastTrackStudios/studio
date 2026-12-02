@@ -61,6 +61,8 @@ struct Widget {
     levels: Option<crate::Levels>,
     /// The pages over the lanes for the people here.
     overlay: Option<crate::Overlay>,
+    /// Told of each frame, when someone measures the canvas.
+    meter: Option<crate::Meter>,
     /// When the view last moved: frames are asked for at every refresh
     /// for [`KEEP_MOVING`] after.
     moved: Option<web_time::Instant>,
@@ -108,13 +110,21 @@ impl blitz_dom::Widget for Widget {
             && *from == drawn
             && *size == (width, height)
         {
+            if let Some(meter) = &self.meter {
+                meter.reused();
+            }
             return scene.clone();
         }
         if self.kept.as_ref().is_none_or(|(from, _, _)| from.1 != drawn.1) {
             self.moved = Some(web_time::Instant::now());
         }
         let mut scene = anyrender::Scene::new();
-        self.pending = self.painter.paint(&lanes, &camera, play, scale, &mut scene).pending > 0;
+        let started = web_time::Instant::now();
+        let painted = self.painter.paint(&lanes, &camera, play, scale, &mut scene);
+        if let Some(meter) = &self.meter {
+            meter.painted(&painted, started.elapsed());
+        }
+        self.pending = painted.pending > 0;
         self.kept = Some((drawn, (width, height), scene.clone()));
         scene
     }
@@ -165,6 +175,9 @@ pub fn Canvas(
     /// The pages over the lanes for the people here (fed by presence).
     #[props(default)]
     overlay: Option<crate::Overlay>,
+    /// Told of each frame, for whoever reports what the canvas costs.
+    #[props(default)]
+    meter: Option<crate::Meter>,
     #[props(default)] style: String,
 ) -> Element {
     let shared = use_hook(|| Rc::new(RefCell::new(None::<Rc<Lanes>>)));
@@ -197,7 +210,7 @@ pub fn Canvas(
         drawn.set(drawn.get() + 1);
     }
     let widget = use_hook({
-        let (shared, aim, size, resized, play, levels, overlay) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), play.clone(), levels.clone(), overlay.clone());
+        let (shared, aim, size, resized, play, levels, overlay, meter) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), play.clone(), levels.clone(), overlay.clone(), meter.clone());
         // In a texture of its own: a scroll or a zoom (the aim moved, no
         // element changed) repaints this alone, over the page Blitz kept.
         move || {
@@ -208,7 +221,7 @@ pub fn Canvas(
             if let Some(overlay) = &overlay {
                 painter.show_overlay(overlay.clone());
             }
-            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter, kept: None, pending: false, size, resized, play, levels, overlay, moved: None }))
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter, kept: None, pending: false, size, resized, play, levels, overlay, meter, moved: None }))
         }
     });
     rsx! {

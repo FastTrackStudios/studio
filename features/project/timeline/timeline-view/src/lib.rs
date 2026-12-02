@@ -24,6 +24,7 @@
 pub mod arrangement_view;
 mod bands;
 mod canvas;
+mod meter;
 mod moving;
 mod geometry;
 mod presence;
@@ -37,6 +38,7 @@ mod prelude {
 }
 
 pub use arrangement_view::{ArrangementView, Renders, Waves};
+pub use meter::{ArrangementMeter, ArrangementReport};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:

@@ -155,6 +155,8 @@ pub struct Screen {
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
+    /// What the arrangement costs, taken into each report.
+    pub arrangement: timeline_view::ArrangementMeter,
     /// Every strip's levels, for the mixer's meters: the engine's meters
     /// read each frame (none without an engine in this process).
     pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
@@ -269,6 +271,7 @@ impl Screen {
                 armed: 0,
             }),
             perf: Signal::new(None),
+            arrangement: timeline_view::ArrangementMeter::new(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             refused: Signal::new(None),
@@ -1015,9 +1018,11 @@ impl Screen {
         self.show(report);
     }
 
-    /// A report made: to the metrics and the bottom line.
+    /// A report made: to the metrics and the bottom line, with what the
+    /// arrangement did meanwhile.
     fn show(&self, report: Option<Perf>) {
-        if let Some(report) = report {
+        if let Some(mut report) = report {
+            report.arrangement = Some(self.arrangement.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -1687,6 +1692,7 @@ fn ArrangementPanel() -> Element {
             ArrangementView {
                 // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
                 view_settle_ms: 120,
+                meter: Some(screen.arrangement.clone()),
                 project,
                 timeline,
                 play_position: screen.playhead,

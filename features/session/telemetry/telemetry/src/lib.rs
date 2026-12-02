@@ -78,6 +78,33 @@ pub mod metric {
     /// Frames (messages) the window took in from the session.
     pub const UI_MESSAGES_IN: &str = "histogram.ui_messages_in";
 
+    // ── the arrangement, inside the screen's report: its canvas's frames
+    // and the view's own work, what a slow arrangement frame is made of ──
+    /// Frames the arrangement's canvas painted.
+    pub const UI_ARRANGEMENT_PAINTED: &str = "histogram.ui_arrangement_painted";
+    /// Frames it drew from what the last one drew (nothing moved).
+    pub const UI_ARRANGEMENT_REUSED: &str = "histogram.ui_arrangement_reused";
+    /// How long painting it usually took, in milliseconds (the median).
+    pub const UI_ARRANGEMENT_PAINT_MS: &str = "histogram.ui_arrangement_paint_ms";
+    /// The longest it took, in milliseconds.
+    pub const UI_ARRANGEMENT_PAINT_MAX_MS: &str = "histogram.ui_arrangement_paint_max_ms";
+    /// Pages it recorded: what its frames couldn't take from what they kept.
+    pub const UI_ARRANGEMENT_PAGES_RECORDED: &str = "histogram.ui_arrangement_pages_recorded";
+    /// Pages it placed from a recording at another size, stretched, to record on a later frame.
+    pub const UI_ARRANGEMENT_PAGES_STRETCHED: &str = "histogram.ui_arrangement_pages_stretched";
+    /// Waveform columns it read from peaks.
+    pub const UI_ARRANGEMENT_WAVE_COLUMNS: &str = "histogram.ui_arrangement_wave_columns";
+    /// Times the arrangement view rendered.
+    pub const UI_ARRANGEMENT_RENDERS: &str = "histogram.ui_arrangement_renders";
+    /// How long a render usually took, in milliseconds (the median).
+    pub const UI_ARRANGEMENT_RENDER_MS: &str = "histogram.ui_arrangement_render_ms";
+    /// The longest render, in milliseconds.
+    pub const UI_ARRANGEMENT_RENDER_MAX_MS: &str = "histogram.ui_arrangement_render_max_ms";
+    /// The longest its geometry took to publish, in milliseconds.
+    pub const UI_ARRANGEMENT_PUBLISH_MAX_MS: &str = "histogram.ui_arrangement_publish_max_ms";
+    /// Times its canvas's lanes were laid out again (an edit, never a move of the view).
+    pub const UI_ARRANGEMENT_LANES_BUILT: &str = "histogram.ui_arrangement_lanes_built";
+
     /// Every name above, for the test that keeps them unique and well formed.
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
@@ -102,6 +129,18 @@ pub mod metric {
         UI_LONG_FRAMES,
         UI_RENDERS,
         UI_MESSAGES_IN,
+        UI_ARRANGEMENT_PAINTED,
+        UI_ARRANGEMENT_REUSED,
+        UI_ARRANGEMENT_PAINT_MS,
+        UI_ARRANGEMENT_PAINT_MAX_MS,
+        UI_ARRANGEMENT_PAGES_RECORDED,
+        UI_ARRANGEMENT_PAGES_STRETCHED,
+        UI_ARRANGEMENT_WAVE_COLUMNS,
+        UI_ARRANGEMENT_RENDERS,
+        UI_ARRANGEMENT_RENDER_MS,
+        UI_ARRANGEMENT_RENDER_MAX_MS,
+        UI_ARRANGEMENT_PUBLISH_MAX_MS,
+        UI_ARRANGEMENT_LANES_BUILT,
     ];
 }
 

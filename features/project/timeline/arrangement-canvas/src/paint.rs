@@ -16,6 +16,13 @@ use crate::model::{Camera, Fill, Lanes};
 /// A recording, kept by reference.
 type Recorded = Arc<Vec<RenderCommand>>;
 
+/// A page at a size: what it depends on, its name, width and height in
+/// quarter pixels.
+type Sized = (u64, &'static str, u32, u32);
+
+/// A slot: its name, box and ink.
+type Slot = (String, Rect, peniko::Color);
+
 /// A recording and the size it was recorded at.
 type AtSize = ((f64, f64), Recorded);
 
@@ -52,7 +59,7 @@ pub struct Painter {
     overlay: Option<crate::Overlay>,
     /// Each row's slot for what moves with time (its curve), at each size
     /// it's been recorded at.
-    moving: HashMap<(u64, &'static str, u32, u32), (String, Rect, peniko::Color)>,
+    moving: HashMap<Sized, Slot>,
     /// Each head's meter slot at each height it's been recorded at.
     meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
@@ -68,6 +75,8 @@ pub struct Painted {
     /// Pages placed stretched, to be recorded exactly on a later frame:
     /// another frame is wanted.
     pub pending: usize,
+    /// Waveform columns read from peaks.
+    pub columns: usize,
 }
 
 impl Painter {
@@ -361,6 +370,7 @@ impl Painter {
             }
             scene.pop_layer();
         }
+        painted.columns = self.waves.borrow_mut().take_read();
         painted
     }
 

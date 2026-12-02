@@ -292,6 +292,10 @@ pub fn ArrangementView(
     /// changes: what tools, overlays and annotations work over (#1138).
     #[props(default)]
     on_geometry: Option<EventHandler<std::sync::Arc<::tool::Geometry>>>,
+    /// What the arrangement costs, measured for whoever reports for the
+    /// window (`crate::ArrangementMeter`).
+    #[props(default)]
+    meter: Option<crate::ArrangementMeter>,
     /// Whether the key and chord bands show under the ruler (a window may
     /// leave them out to give the lanes the room).
     #[props(default = true)]
@@ -313,6 +317,7 @@ pub fn ArrangementView(
     view_settle_ms: u32,
 ) -> Element {
     Renders::count(|renders| &renders.arrangement);
+    let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
     let look = use_look();
     use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
@@ -709,6 +714,9 @@ pub fn ArrangementView(
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
                 let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot };
+                if let Some(meter) = &meter {
+                    meter.lanes_built();
+                }
                 let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
@@ -847,7 +855,11 @@ pub fn ArrangementView(
         };
         let last = published.borrow().clone();
         let revision = last.as_ref().map_or(1, |last| last.revision + 1);
+        let publishing = web_time::Instant::now();
         let now = crate::geometry::publish(&look, &timeline, &laid, revision);
+        if let Some(meter) = &meter {
+            meter.published(publishing.elapsed());
+        }
         let same = last.as_ref().is_some_and(|last| last.anchors == now.anchors && last.size == now.size && last.visible == now.visible && last.axes == now.axes);
         if !same {
             let now = std::sync::Arc::new(now);
@@ -1159,6 +1171,7 @@ pub fn ArrangementView(
                     play: Some(play.clone()),
                     levels: Some(levels.clone()),
                     overlay: Some(overlay.clone()),
+                    meter: meter.as_ref().map(|meter| meter.canvas.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
                     onsize: move |(width, height): (f64, f64)| {

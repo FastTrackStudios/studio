@@ -281,11 +281,19 @@ pub struct FrameRate {
     pub frames: u32,
     /// The longest gap between two frames in that second, milliseconds.
     pub longest_ms: f64,
+    /// What the arrangement did in that second, in a window that shows it.
+    pub arrangement: Option<timeline_view::ArrangementReport>,
 }
 
 impl FrameRate {
     pub fn line(&self) -> String {
-        format!("{} fps, longest frame {:.1} ms", self.frames, self.longest_ms)
+        let arrangement = self.arrangement.filter(|a| a.canvas.painted > 0 || a.renders > 0).map_or_else(String::new, |a| {
+            format!(
+                " · arrangement: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded, {} stretched, {} wave columns · {} renders (longest {:.1} ms), {} lanes built",
+                a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.painted, a.canvas.reused, a.canvas.recorded, a.canvas.pending, a.canvas.columns, a.renders, a.render_max_ms, a.lanes_built
+            )
+        });
+        format!("{} fps, longest frame {:.1} ms{arrangement}", self.frames, self.longest_ms)
     }
 }
 
@@ -311,6 +319,7 @@ impl Meter {
         let report = FrameRate {
             frames: self.frames,
             longest_ms: self.longest_ms,
+            arrangement: None,
         };
         *self = Meter {
             since_ms: Some(now_ms),
@@ -351,6 +360,8 @@ pub struct Bench {
     /// What the arrangement last published of what it draws, in its lanes'
     /// own coordinates: what a test or a script aims by (`tool::Geometry`).
     pub geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the arrangement costs, taken into each frame-rate report.
+    pub arrangement_meter: timeline_view::ArrangementMeter,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -378,6 +389,7 @@ impl Bench {
             presets: Signal::new(signal::Presets::default()),
             preset_edits: Signal::new(Vec::new()),
             geometry: Rc::new(RefCell::new(None)),
+            arrangement_meter: timeline_view::ArrangementMeter::new(),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -538,8 +550,13 @@ impl Bench {
 
     fn count_frame(&self, now: f64) {
         let report = self.meter.borrow_mut().frame(now);
-        if let Some(report) = report {
-            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, "frame rate");
+        if let Some(mut report) = report {
+            // In a window, what the arrangement did meanwhile (headless, its
+            // times are the machine's, and a snapshot would differ run to run).
+            if self.host.presents {
+                report.arrangement = Some(self.arrangement_meter.report());
+            }
+            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, arrangement = ?report.arrangement, "frame rate");
             let mut rate = self.rate;
             rate.set(Some(report));
         }
@@ -653,6 +670,7 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
                 on_gesture: move |(tool, gesture)| holding.host.source.borrow_mut().gesture(tool, gesture),
                 view_settle_ms,
+                meter: Some(bench.arrangement_meter.clone()),
             }
         }
     }
