@@ -45,7 +45,7 @@ fn commit(edits: Vec<Edit>) -> Out<Act> {
 }
 
 fn press(at: Point, keys: tool::Held) -> Input {
-    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: 0 }
+    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: tool::Button::Left, clicks: 1 }
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn the_arrangements_own_tool_splits_on_s_zooms_and_scrolls_on_the_wheel_and_pass
     assert_eq!(arrange.input(&geometry, &key("s", none)), commit(drag::split_selected(&scene.borrow().project, &scene.borrow().timeline)));
     assert_eq!(arrange.input(&geometry, &key("s", tool::Held { ctrl: true, ..none })), Out::Pass, "ctrl+s isn't the split");
     assert_eq!(arrange.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Pass, "a press is the profile's");
-    let wheel = |lines: f64, keys: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, held: keys };
+    let wheel = |lines: f64, keys: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, across: 0.0, held: keys };
     let view = scene.borrow().timeline.view.clone();
     assert_eq!(arrange.input(&geometry, &wheel(2.0, none)), commit(vec![crate::gesture::wheel(&view, crate::gesture::WheelBy::Notches(2.0), 600.0, false)]), "the tracks scroll");
     assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { ctrl: true, ..none })), commit(vec![drag::zoom_around(&view, 1.25, 3.0)]), "ctrl: zoom about the time under the pointer");

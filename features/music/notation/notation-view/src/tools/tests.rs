@@ -51,7 +51,7 @@ fn shared() -> Shared {
 }
 
 fn press(at: Point, geometry: &Geometry) -> Input {
-    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.clone()).collect(), held: tool::Held::default(), button: 0 }
+    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.clone()).collect(), held: tool::Held::default(), button: tool::Button::Left, clicks: 1 }
 }
 
 fn key(name: &str) -> Input {

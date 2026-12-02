@@ -1796,8 +1796,22 @@ pub fn ArrangementView(
                             let at = evt.client_coordinates();
                             let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
                             // A press may itself be the edit (Shift on an envelope lane adds a point).
-                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: 0 });
+                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: button_of(&evt), clicks: 1 });
                             acted(effects.commit);
+                        }
+                    },
+                    // A double-click: a press of two in a row, and its release
+                    // (after the first press and release, as their own).
+                    ondoubleclick: {
+                        let (lanes_at, tools, published) = (lanes_at.clone(), tools.clone(), published.clone());
+                        move |evt: MouseEvent| {
+                            let client = evt.client_coordinates();
+                            let (Some(at), Some(geometry)) = (lanes_at(client.x, client.y), published.borrow().clone()) else { return };
+                            let held = tool_held_of(&evt);
+                            let pressed = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held, button: button_of(&evt), clicks: 2 });
+                            acted(pressed.commit);
+                            let released = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Up { at, held });
+                            acted(released.commit);
                         }
                     },
                     onmouseup: {
@@ -1900,7 +1914,12 @@ pub fn ArrangementView(
                             // Over the track panel: no time under the pointer.
                             let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
                             let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
-                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, held: keys });
+                            let across = match evt.delta() {
+                                dioxus::html::geometry::WheelDelta::Lines(lines) => lines.x,
+                                dioxus::html::geometry::WheelDelta::Pixels(px) => px.x / gesture::WHEEL_NOTCH_PX,
+                                dioxus::html::geometry::WheelDelta::Pages(pages) => pages.x * f64::from(w) / gesture::WHEEL_NOTCH_PX,
+                            };
+                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, across, held: keys });
                             acted(effects.commit);
                         }
                     },
@@ -2221,6 +2240,18 @@ pub fn ArrangementView(
 // `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
 // `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
 // peaks and MIDI notes no contract offers yet.
+
+/// The button an event was sent for, as a tool reads it.
+fn button_of(evt: &MouseEvent) -> ::tool::Button {
+    use dioxus::html::input_data::MouseButton;
+    match evt.trigger_button() {
+        Some(MouseButton::Secondary) => ::tool::Button::Right,
+        Some(MouseButton::Auxiliary) => ::tool::Button::Middle,
+        Some(MouseButton::Fourth) => ::tool::Button::Back,
+        Some(MouseButton::Fifth) => ::tool::Button::Forward,
+        Some(MouseButton::Primary | MouseButton::Unknown) | None => ::tool::Button::Left,
+    }
+}
 
 /// The modifier keys an event was sent with, as a tool reads them.
 fn tool_held_of(evt: &MouseEvent) -> ::tool::Held {

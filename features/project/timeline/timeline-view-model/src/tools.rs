@@ -116,13 +116,13 @@ pub fn profile(bindings: &Bindings) -> Profile {
     let picks = PRIORITY
         .iter()
         .flat_map(|place| bindings.drags.iter().filter(move |binding| binding.place == *place))
-        .flat_map(|binding| kinds(binding.place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(binding.held)), tool: DRAG.to_owned() }))
+        .flat_map(|binding| kinds(binding.place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(binding.held)), on: tool::Trigger::press(tool::Button::Left, 1), tool: DRAG.to_owned() }))
         // The ruler, an envelope lane's foot and the lane, whatever keys are held.
         .chain([
-            Pick { over: "ruler".into(), held: None, tool: RULER.to_owned() },
-            Pick { over: "tcp-row@number".into(), held: None, tool: REORDER.to_owned() },
-            Pick { over: "envelope-lane@foot".into(), held: None, tool: LANE_HEIGHT.to_owned() },
-            Pick { over: "envelope-lane".into(), held: None, tool: ENVELOPE.to_owned() },
+            Pick { over: "ruler".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: RULER.to_owned() },
+            Pick { over: "tcp-row@number".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: REORDER.to_owned() },
+            Pick { over: "envelope-lane@foot".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: LANE_HEIGHT.to_owned() },
+            Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: ENVELOPE.to_owned() },
         ])
         .collect();
     Profile { name: "default".into(), picks }
@@ -363,7 +363,7 @@ impl Tool for Arrange {
             Input::Key { name, held: keys } if name.eq_ignore_ascii_case("s") && !(keys.ctrl || keys.alt || keys.meta) => {
                 Out::Commit(acts(drag::split_selected(&scene.project, &scene.timeline)))
             }
-            Input::Wheel { at, lines, held: keys } => {
+            Input::Wheel { at, lines, held: keys, .. } => {
                 let view = &scene.timeline.view;
                 let ctrl = keys.ctrl || keys.meta;
                 // (Over the track panel there's no time to zoom about.)
