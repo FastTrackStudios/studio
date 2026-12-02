@@ -187,6 +187,27 @@ pub fn press(geometry: &Geometry, editing: &Editing, under: &[&str], held: Held)
     Editing { selected, typing: None }
 }
 
+/// A double-click on what `editing` has just selected: what's written there
+/// typed again (MuseScore's double-click to edit): the chord on a beat,
+/// a section's name; anything else stays selected.
+pub fn double(page: &ChartPage, editing: &Editing) -> Editing {
+    let typing = match editing.selected {
+        Selected::Beat { bar, beat } => {
+            let symbol = page.bar(bar).and_then(|b| {
+                let at = (beat - 1) * b.beat_ticks();
+                b.slots.iter().find_map(|slot| match &slot.kind {
+                    SlotKind::Chord { symbol, .. } if slot.at == at => Some(symbol.as_str()),
+                    _ => None,
+                })
+            });
+            Typing::new(Entry::Chord, symbol.unwrap_or(""))
+        }
+        Selected::Section(n) => Typing::new(Entry::SectionName, page.sections.get(n as usize - 1).map_or("", |s| s.name.as_str())),
+        Selected::Nothing | Selected::Bar(_) | Selected::Bars { .. } => None,
+    };
+    Editing { selected: editing.selected, typing }
+}
+
 /// A section's label pressed on `from` and let go over `under`: the
 /// section moved to where the one under is.
 pub fn drop(geometry: &Geometry, from: &str, under: &[&str]) -> Option<ChartAction> {

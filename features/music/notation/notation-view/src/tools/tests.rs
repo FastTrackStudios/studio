@@ -51,7 +51,7 @@ fn shared() -> Shared {
 }
 
 fn press(at: Point, geometry: &Geometry) -> Input {
-    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.clone()).collect(), held: tool::Held::default(), button: 0 }
+    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.clone()).collect(), held: tool::Held::default(), button: tool::Button::Left, clicks: 1 }
 }
 
 fn key(name: &str) -> Input {
@@ -162,7 +162,7 @@ fn armed_in_a_host_the_tool_has_every_key_across_its_commits() {
     let mut host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], crate::profile());
     assert!(host.arm(ID));
     let geometry = geometry();
-    let down = host.input(&geometry, &Raw::Down { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default(), button: 0 });
+    let down = host.input(&geometry, &Raw::Down { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default(), button: tool::Button::Left, clicks: 1 });
     assert!(down.commit.is_empty());
     host.input(&geometry, &Raw::Up { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default() });
     let mut written = Vec::new();
@@ -174,4 +174,17 @@ fn armed_in_a_host_the_tool_has_every_key_across_its_commits() {
     host.input(&geometry, &Raw::Key { name: "Escape".into(), held: tool::Held::default() });
     assert_eq!(context.borrow().editing.selected, Selected::Nothing, "Escape is the tool's: nothing selected");
     assert_eq!(host.armed(), Some(ID), "and the chart keeps its keys");
+}
+
+#[test]
+fn a_double_click_on_a_chord_types_it_again() {
+    let context = shared();
+    let mut tool = ChartTool::new(context.clone());
+    let at = Point { x: 155.0, y: -15.0 };
+    let anchors = geometry().at(at).into_iter().map(|a| a.id.clone()).collect();
+    tool.input(&geometry(), &Input::Press { at, mark: None, anchors, held: tool::Held::default(), button: tool::Button::Left, clicks: 2 });
+    let typing = context.borrow().editing.typing.clone().expect("typing");
+    assert_eq!((typing.entry, typing.text.as_str()), (gesture::Entry::Chord, "D"), "the chord on beat 3 of bar 2");
+    tool.input(&geometry(), &key("7"));
+    assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "D7".into() }]));
 }

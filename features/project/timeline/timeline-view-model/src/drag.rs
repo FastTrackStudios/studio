@@ -124,13 +124,24 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
         (Place::EmptyLane, hit.is_none()),
     ];
     let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| bindings.does(place, held))?;
+    let swipe = swipe.map(|(comp, lane)| (track, comp, lane));
+    grab(does, hit, edge, fade, swipe, at)
+}
+
+/// What `does`, started at `at`, takes hold of: `hit` the item under it,
+/// `edge` and `fade` the edge or fade handle it's on, `swipe` the take
+/// lane's track, comp and lane. None when what `does` needs isn't there.
+/// ([`press`] decides those by its own pixel rules; a tool decides them by
+/// the hit areas the pack declares.)
+#[must_use]
+pub fn grab(does: Does, hit: Option<&Item>, edge: Option<ItemEdge>, fade: Option<ItemEdge>, swipe: Option<(TrackId, CompId, LaneId)>, at: PointerAt) -> Option<Grab> {
     Some(match does {
         Does::Marquee | Does::MarqueeAdd => Grab::Marquee { from: at, add: does == Does::MarqueeAdd },
         Does::Razor | Does::RazorAdd => Grab::Razor { from: at, add: does == Does::RazorAdd },
         Does::MoveRazor => Grab::MoveRazor { from: at.seconds },
         Does::SelectTime => Grab::Range { from: at.seconds },
         Does::Swipe => {
-            let (comp, lane) = swipe?;
+            let (track, comp, lane) = swipe?;
             Grab::Swipe { track, comp, lane, from: at.seconds }
         }
         Does::MoveItem | Does::CopyItem => {
@@ -144,6 +155,17 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
         Does::Fade => Grab::Fade { item: hit?.id, edge: fade? },
         Does::Slip => Grab::Slip { item: hit?.id, from: at.seconds },
     })
+}
+
+/// The comp a swipe on `track`'s take lanes goes into: the one that plays
+/// (or its first), or a new one, made when the swipe is let go.
+#[must_use]
+pub fn swipe_comp(project: &ProjectState, track: TrackId) -> CompId {
+    let comping = project.comping(Owner::Track(track));
+    comping
+        .active_comp()
+        .or_else(|| comping.comps().first())
+        .map_or_else(|| CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1), |comp| comp.id)
 }
 
 /// The tool a press that takes hold of `grab` is: what the pointer shows,

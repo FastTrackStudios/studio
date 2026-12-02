@@ -40,8 +40,12 @@ fn geometry() -> Geometry {
     }
 }
 
+fn commit(edits: Vec<Edit>) -> Out<Act> {
+    Out::Commit(acts(edits))
+}
+
 fn press(at: Point, keys: tool::Held) -> Input {
-    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: 0 }
+    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: tool::Button::Left, clicks: 1 }
 }
 
 #[test]
@@ -70,9 +74,9 @@ fn a_drag_through_the_tool_commits_what_letting_go_asks_for_and_previews_on_the_
     assert_eq!(tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Nothing);
     let moving = tool.input(&geometry, &Input::Move { at: Point { x: 550.0, y: 105.0 }, held: none });
     let wanted = vec![Edit::Project(ItemAction::MoveItem { id: RIFF, track: BASS, position: 4.5 }.into())];
-    assert_eq!(moving, Out::Preview { actions: wanted.clone(), readout: None }, "what letting go here would do");
+    assert_eq!(moving, Out::Preview { actions: acts(wanted.clone()), readout: None }, "what letting go here would do");
     assert!(matches!(scene.borrow().gesture, Some(Gesture::Item { track: BASS, .. })), "presence: the item on its way");
-    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 550.0, y: 105.0 }, held: none }), Out::Commit(wanted));
+    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 550.0, y: 105.0 }, held: none }), commit(wanted));
     assert_eq!(scene.borrow().gesture, None, "let go: nothing on its way");
 }
 
@@ -85,9 +89,9 @@ fn a_press_let_go_on_the_spot_is_a_click_selecting_what_is_under_it() {
         tool.input(&geometry, &Input::Release { at, held: keys })
     };
     let none = tool::Held::default();
-    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, none), Out::Commit(vec![crate::gesture::select_item(Some(RIFF), false)]), "the riff, alone");
-    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, tool::Held { ctrl: true, ..none }), Out::Commit(vec![crate::gesture::select_item(Some(RIFF), true)]), "ctrl adds it");
-    assert_eq!(click(&mut tool, Point { x: 1000.0, y: 30.0 }, none), Out::Commit(vec![crate::gesture::select_item(None, false)]), "empty lane: nothing");
+    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, none), commit(vec![crate::gesture::select_item(Some(RIFF), false)]), "the riff, alone");
+    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, tool::Held { ctrl: true, ..none }), commit(vec![crate::gesture::select_item(Some(RIFF), true)]), "ctrl adds it");
+    assert_eq!(click(&mut tool, Point { x: 1000.0, y: 30.0 }, none), commit(vec![crate::gesture::select_item(None, false)]), "empty lane: nothing");
 }
 
 /// The drag, checked against the tool contract's promises.
@@ -123,10 +127,10 @@ fn the_ruler_seeks_on_a_click_and_selects_time_on_a_drag() {
     let none = tool::Held::default();
     let on_ruler = |x: f64| Point { x, y: -110.0 };
     ruler.input(&geometry, &press(on_ruler(300.0), none));
-    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(300.0), held: none }), Out::Commit(vec![crate::gesture::seek(300.0, PPS as f32)]), "a click seeks");
+    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(300.0), held: none }), commit(vec![crate::gesture::seek(300.0, PPS as f32)]), "a click seeks");
     ruler.input(&geometry, &press(on_ruler(200.0), none));
     let range = crate::gesture::ruler_drag(200.0, 600.0, PPS as f32).expect("a stretch");
-    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(600.0), held: none }), Out::Commit(vec![range]), "a drag selects that time, and doesn't seek");
+    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(600.0), held: none }), commit(vec![range]), "a drag selects that time, and doesn't seek");
     assert_eq!(profile(&Bindings::default()).pick(&geometry, on_ruler(300.0), tool::Held { shift: true, ..none }), Some(RULER), "whatever keys are held");
 }
 
@@ -165,4 +169,23 @@ mod ruler_conformance {
     }
 
     tool_conformance::suite!(ruler_rig);
+}
+
+#[test]
+fn the_arrangements_own_tool_splits_on_s_zooms_and_scrolls_on_the_wheel_and_passes_presses() {
+    let scene = scene();
+    scene.borrow_mut().page_px = 600.0;
+    scene.borrow_mut().timeline.view.zoom = PPS;
+    let mut arrange = Arrange::new(scene.clone());
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let key = |name: &str, keys: tool::Held| Input::Key { name: name.into(), held: keys };
+    assert_eq!(arrange.input(&geometry, &key("s", none)), commit(drag::split_selected(&scene.borrow().project, &scene.borrow().timeline)));
+    assert_eq!(arrange.input(&geometry, &key("s", tool::Held { ctrl: true, ..none })), Out::Pass, "ctrl+s isn't the split");
+    assert_eq!(arrange.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Pass, "a press is the profile's");
+    let wheel = |lines: f64, keys: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, across: 0.0, held: keys };
+    let view = scene.borrow().timeline.view.clone();
+    assert_eq!(arrange.input(&geometry, &wheel(2.0, none)), commit(vec![crate::gesture::wheel(&view, crate::gesture::WheelBy::Notches(2.0), 600.0, false)]), "the tracks scroll");
+    assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { ctrl: true, ..none })), commit(vec![drag::zoom_around(&view, 1.25, 3.0)]), "ctrl: zoom about the time under the pointer");
+    assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { alt: true, ..none })), Out::Commit(vec![Act::Rows(1.1)]), "alt: the rows' height");
 }

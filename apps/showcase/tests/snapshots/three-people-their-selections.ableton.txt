@@ -464,7 +464,7 @@
                             text [] @0,0 0x0 "+ Bass Intro"
                         div [data-presence=cursor data-person=Carter] @1093,156 1x2034
                         div [data-presence=item data-person=Carter data-item-name=Snare Intro] @343,259 800x47
-                            text [] @0,0 0x0 "CA"
+                              text [] @0,0 0x0 "CA"
                         div [data-presence=track data-person=You data-track-name=Drums] @343,156 11497x50
                         div [data-presence=item data-person=You data-item-name=Bass Intro] @343,361 800x47
                         div [data-presence=pointer data-person=Sam Lee data-track-name=Guitar L] @843,477 64x18

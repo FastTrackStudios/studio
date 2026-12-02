@@ -383,7 +383,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "Frame applies no bound opacity yet (bind:opacity; told to the Frame worker)"]
     fn a_muted_item_and_someone_idle_are_drawn_faded() {
         let pages = Pages::fts();
         let draw = |role: &str, values: &Values| pages.draw(role, (100.0, 60.0), values, "probe", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("drawn").svg;

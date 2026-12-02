@@ -106,6 +106,13 @@ fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .text("ui.pressed", "")
 }
 
+/// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
+/// `tcp.row` puts them: what the arrangement publishes for its tools.
+pub(crate) fn row_targets(look: &Look, track: &Track, index: u32, height: f32, depth: u32, selected: bool, collapsed: bool) -> Vec<(String, kurbo::Rect)> {
+    let at = RowAt { index, height, depth, selected, collapsed, renaming: None, hover: None };
+    look.pages.places("tcp.row", (f64::from(panel_width(look)), f64::from(height)), &row_values(look, track, at)).targets
+}
+
 /// Where a row is and what it shows beyond its track.
 #[derive(Clone, Copy)]
 struct RowAt<'a> {
@@ -146,9 +153,6 @@ pub fn TrackRow(
     /// follows the drag and sends one edit when it's let go.
     #[props(default)]
     onknob: Option<EventHandler<(timeline_view_model::gesture::Knob, f32)>>,
-    /// The track's number pressed: it's picked up to be moved.
-    #[props(default)]
-    ongrab: Option<EventHandler<()>>,
     /// A click on the panel: select the track (true: add to the selection).
     #[props(default)]
     onselect: Option<EventHandler<bool>>,
@@ -207,12 +211,9 @@ pub fn TrackRow(
                             onmousedown: move |evt: MouseEvent| {
                                 let y = evt.client_coordinates().y as f32;
                                 match name {
-                                    "number" => {
-                                        evt.stop_propagation();
-                                        if let Some(ongrab) = ongrab {
-                                            ongrab.call(());
-                                        }
-                                    }
+                                    // Its press is the reorder tool's (#1138), through
+                                    // the arrangement's handlers.
+                                    "number" => {}
                                     "volume" | "pan" => {
                                         let knob = if name == "volume" { timeline_view_model::gesture::Knob::Volume } else { timeline_view_model::gesture::Knob::Pan };
                                         if let Some(onknob) = onknob {

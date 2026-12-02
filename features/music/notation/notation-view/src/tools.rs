@@ -139,7 +139,7 @@ impl Tool for ChartTool {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
         match input {
-            Input::Press { anchors, held, .. } => {
+            Input::Press { anchors, held, clicks, .. } => {
                 let held = held_of(*held);
                 let under: Vec<&str> = anchors.iter().map(String::as_str).filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))).collect();
                 let mut context = self.context.borrow_mut();
@@ -160,6 +160,9 @@ impl Tool for ChartTool {
                     return Out::Nothing;
                 }
                 context.editing = gesture::press(geometry, &context.editing, &under, held);
+                if *clicks >= 2 {
+                    context.editing = gesture::double(&context.page, &context.editing);
+                }
                 context.said = None;
                 self.label = under.iter().find(|id| id.starts_with("section:")).map(|id| (*id).to_owned());
                 Out::Nothing

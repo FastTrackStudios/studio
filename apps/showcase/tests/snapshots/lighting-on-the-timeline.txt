@@ -1,6 +1,5 @@
                           div [data-track=1201 data-track-name=Lights] @343,1008 11497x71
                           div [data-item=1202 data-item-name=Lighting data-item-track-name=Lights data-selected=false] @343,1009 1600x67
-                            div [data-edge=start] @343,1009 6x67
-                            div [data-edge=end] @1937,1009 6x67
+                            div [data-edge=end] @1937,1009 12x67
                             div [data-fade=in] @343,1009 8x6
                             div [data-fade=out] @1935,1009 8x6

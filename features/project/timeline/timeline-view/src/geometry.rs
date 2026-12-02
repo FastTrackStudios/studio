@@ -27,6 +27,11 @@ pub(crate) struct Laid<'a> {
     /// share its row's height equally).
     pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>)],
     pub pixels_per_second: f32,
+    /// Each envelope lane: its envelope, top, height and name.
+    pub envelopes: &'a [(automation::EnvelopeId, f32, f32, String)],
+    /// The track panel, left of the lanes (x negative): its width, and each
+    /// row's track, top, height and its page's hit areas.
+    pub panel: (f32, &'a [(TrackId, f32, f32, Vec<(String, kurbo::Rect)>)]),
     /// The ruler, above the lanes: its top (negative) and height.
     pub ruler: (f32, f32),
     /// The content's size, and what's on screen of it.
@@ -50,6 +55,28 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     }
     let (ruler_top, ruler_h) = laid.ruler;
     anchors.push(Anchor::new("ruler", "ruler", rect(0.0, f64::from(ruler_top), f64::from(laid.size.0), f64::from(ruler_h))));
+    // The track panel's rows, and their page's hit areas (`@number`…).
+    let (panel_w, rows) = (f64::from(laid.panel.0), laid.panel.1);
+    for (track, top, height, targets) in rows {
+        let row = format!("tcp:{}", track.0);
+        let top = f64::from(*top);
+        anchors.push(Anchor::new(row.clone(), "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height))).with("track", Value::Num(track.0 as f64)));
+        for (area, at) in targets {
+            anchors.push(Anchor::new(format!("{row}@{area}"), format!("tcp-row@{area}"), rect(-panel_w + at.x0, top + at.y0, at.width(), at.height())).inside(row.clone()));
+        }
+    }
+    // Envelope lanes, and their page's hit areas (its foot), where the
+    // pack's `lane.envelope` puts them (drawn a pixel taller, as the view
+    // draws it).
+    for (id, top, height, name) in laid.envelopes {
+        let lane = format!("envelope:{}", id.0);
+        let (top, height) = (f64::from(*top), f64::from(*height));
+        anchors.push(Anchor::new(lane.clone(), "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height)).with("envelope", Value::Num(id.0 as f64)));
+        let values = ::theme::pages::Values::new().text("lane.name", name);
+        for (area, at) in look.pages.places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values).targets {
+            anchors.push(Anchor::new(format!("{lane}@{area}"), format!("envelope-lane@{area}"), rect(at.x0, top + at.y0, at.width(), at.height())).inside(lane.clone()));
+        }
+    }
     // Take lanes, each a share of its track's row.
     for (track, lanes) in laid.take_lanes {
         if let Some((top, height)) = row(*track) {

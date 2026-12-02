@@ -4,14 +4,14 @@
                             div [data-comp-area=0:8-16 data-comp-lane=1] @1143,795 800x35
                             div [data-comp-area=1:16-24 data-comp-lane=2] @1943,830 800x35
                           div [data-item=1001 data-item-name=Vocal Verse take 1 data-item-track-name=Vocal data-selected=false] @1143,796 1600x67
-                            div [data-edge=start] @1143,796 6x67
-                            div [data-edge=end] @2737,796 6x67
+                            div [data-edge=start] @1137,796 12x67
+                            div [data-edge=end] @2737,796 12x67
                             div [data-fade=in] @1143,796 8x6
                             div [data-fade=out] @2735,796 8x6
                             div [data-waveform=1024] @1143,808 1600x53
                           div [data-item=1002 data-item-name=Vocal Verse take 2 data-item-track-name=Vocal data-selected=false] @1143,796 1600x67
-                            div [data-edge=start] @1143,796 6x67
-                            div [data-edge=end] @2737,796 6x67
+                            div [data-edge=start] @1137,796 12x67
+                            div [data-edge=end] @2737,796 12x67
                             div [data-fade=in] @1143,796 8x6
                             div [data-fade=out] @2735,796 8x6
                             div [data-waveform=1024] @1143,808 1600x53

@@ -11,10 +11,10 @@ use notation::{Address, Duration, Element, ElementId, NotationAction, NotationDo
 use spelling::Interval;
 
 /// The part the promises write in.
-pub const PIANO: PartId = PartId(1);
+const PIANO: PartId = PartId(1);
 
 /// Four bars of 4/4: the chart part and a piano.
-pub fn score() -> Score {
+fn score() -> Score {
     let mut score = Score::new(4, (4, 4));
     score.parts.push(Part { id: PIANO, name: "Piano".into(), range: (21, 108), transposition: 0, chart_only: false });
     score
@@ -31,7 +31,7 @@ fn at(bar: u32, tick: u32) -> Address {
 /// What a piece of each input mode sends: notes entered, a chord symbol
 /// and a key on the chart part, a tie, a mark, a move, a transposition, a
 /// bar added, a note taken away.
-pub fn edits() -> Vec<NotationAction> {
+fn edits() -> Vec<NotationAction> {
     let insert = |n: u64, element: Element, at: Address| NotationAction::Insert { id: ElementId(n), element, at };
     vec![
         insert(1, Element::Key { fifths: 1, minor: false }, Address::new(PartId::CHART, 1, 1, 0)),

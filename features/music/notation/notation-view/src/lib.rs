@@ -72,7 +72,7 @@ const MARGIN: f64 = 16.0;
 /// The tool profile: a press on anything the chart publishes takes up the
 /// chart's tool, whatever keys are held. A theme's profile goes over it.
 pub fn profile() -> Profile {
-    let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, tool: tools::ID.into() }).collect();
+    let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: tools::ID.into() }).collect();
     Profile { name: "keyflow".into(), picks }
 }
 
@@ -193,6 +193,7 @@ pub fn EngravedPage(
     let keyed = (tools.clone(), geometry.clone());
     let pressing = (tools.clone(), geometry.clone(), page.clone());
     let releasing = (tools.clone(), geometry.clone());
+    let doubling = (tools.clone(), geometry.clone());
     // The bar playing, lit, and where the page scrolls to keep it in view.
     let playing = page.playing(playhead).and_then(|bar| geometry.get(&format!("bar:{}", bar.number))).map(|a| a.rect);
     let follow = playing.map(|rect| (rect.y - 120.0).max(0.0) as i64);
@@ -271,7 +272,7 @@ pub fn EngravedPage(
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
-                            let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: 0 });
+                            let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: button_of(&event), clicks: 1 });
                             // A pressed bar: the song goes there (the Music Stand).
                             let selected = pressing.0.context.borrow().editing.selected.bar();
                             if let (Some(onseek), Some(bar), false) = (onseek, selected, held.shift)
@@ -282,7 +283,15 @@ pub fn EngravedPage(
                             apply(effects.commit);
                         },
                         onclick: move |event: MouseEvent| event.stop_propagation(),
-                        ondoubleclick: move |event: MouseEvent| event.stop_propagation(),
+                        // The second press of a double-click: what's there typed again.
+                        ondoubleclick: move |event: MouseEvent| {
+                            event.stop_propagation();
+                            let c = event.element_coordinates();
+                            let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            let effects = doubling.0.host.borrow_mut().input(&doubling.1, &Raw::Down { at, held, button: button_of(&event), clicks: 2 });
+                            doubling.0.host.borrow_mut().input(&doubling.1, &Raw::Up { at, held });
+                            apply(effects.commit);
+                        },
                         onmouseup: move |event: MouseEvent| {
                             event.stop_propagation();
                             let c = event.element_coordinates();
@@ -299,6 +308,18 @@ pub fn EngravedPage(
 /// The anchors scripts find things by.
 fn pressable(geometry: &Geometry) -> Vec<Anchor> {
     PRESSABLE.iter().flat_map(|kind| geometry.of_kind(kind).cloned()).collect()
+}
+
+/// The button a press was, as the tool interface has it.
+fn button_of(event: &MouseEvent) -> tool::Button {
+    use dioxus::html::input_data::MouseButton;
+    match event.trigger_button() {
+        Some(MouseButton::Secondary) => tool::Button::Right,
+        Some(MouseButton::Auxiliary) => tool::Button::Middle,
+        Some(MouseButton::Fourth) => tool::Button::Back,
+        Some(MouseButton::Fifth) => tool::Button::Forward,
+        Some(MouseButton::Primary | MouseButton::Unknown) | None => tool::Button::Left,
+    }
 }
 
 /// The keys held, as the tool interface has them.
