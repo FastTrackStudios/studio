@@ -27,14 +27,26 @@ impl Engine {
             Action::TransportPreferences(preference) => self
                 .change_settings(device_settings::DeviceAction::Transport(*preference))
                 .map(|settings| answer(serde_json::to_value(settings.transport))),
-            Action::RenderAhead(ahead) => self
-                .change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone()))
-                .map(|settings| answer(serde_json::to_value(settings.render_ahead))),
+            Action::RenderAhead(ahead) => self.change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone())).map(|settings| {
+                self.set_buffer_guard(settings.render_ahead.on);
+                answer(serde_json::to_value(settings.render_ahead))
+            }),
             Action::AudioOutput(output) => self
                 .change_settings(device_settings::DeviceAction::Output(output.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.output))),
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// Buffer Guard on or off, when the engine has it: the live set and
+    /// the tracks ahead followed again, and the block hands them over (or
+    /// takes them back) at its next chance. Its window and block are the
+    /// engine's (`Config::buffer_guard`), fixed while it runs.
+    pub(crate) fn set_buffer_guard(&self, on: bool) {
+        let Some(guard) = &self.guard else { return };
+        guard.shared.on.store(on, std::sync::atomic::Ordering::Relaxed);
+        let project = self.project.state();
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&project);
     }
 
     /// This device's settings now.

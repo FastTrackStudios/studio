@@ -390,8 +390,10 @@ impl GraphController {
     /// Processor `id` rendered ahead of the playhead (`true`) or with the
     /// device's block (`false`, as every node starts), from the next
     /// commit. Asked, not promised: a node fed by a live one (but a
-    /// substitute's outputs) is live, so is one that feeds a live node
-    /// anything but sound, and so is every outlet ([`Self::is_ahead`]).
+    /// substitute's outputs) is live, and so is one that feeds a live node
+    /// anything but sound ([`Self::is_ahead`]). An outlet read after each
+    /// device block must not be asked: what reads it is the caller's to
+    /// know (a MIDI outlet nothing plays out may be ahead with its track).
     pub fn set_ahead(&mut self, id: NodeId, ahead: bool) -> Result<(), GraphError> {
         self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?.ahead = ahead;
         Ok(())
@@ -412,10 +414,10 @@ impl GraphController {
     }
 
     /// Each node's side: ahead if asked, but any fed by a live node (a
-    /// substitute's outputs aside), any feeding a live node anything but
-    /// sound, and the outlets.
+    /// substitute's outputs aside), and any feeding a live node anything
+    /// but sound.
     fn sides(&self) -> HashMap<NodeId, bool> {
-        let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.outlet && !info.substitute)).collect();
+        let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute)).collect();
         loop {
             let mut changed = false;
             for edge in &self.edges {

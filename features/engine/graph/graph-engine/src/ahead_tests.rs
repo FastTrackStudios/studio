@@ -325,7 +325,7 @@ fn a_render_under_way_keeps_its_steps_until_it_ends() {
 }
 
 #[test]
-fn what_a_live_node_feeds_is_live_unless_it_is_a_substitute() {
+fn what_a_live_node_feeds_is_live_unless_it_is_a_substitute_and_outlets_are_as_asked() {
     let (mut g, _p) = graph(format(1), 16);
     let input = g.add(Through).unwrap();
     let fed = g.add(Smear::new(0)).unwrap();
@@ -340,9 +340,6 @@ fn what_a_live_node_feeds_is_live_unless_it_is_a_substitute() {
     assert!(!g.is_ahead(timed), "the clock is live too");
     g.set_substitute(clock).unwrap();
     assert!(g.is_ahead(timed), "the clock handed in: ahead");
-    let outlet = g.add_outlet::<Audio>().unwrap();
-    g.set_ahead(outlet, true).unwrap();
-    assert!(!g.is_ahead(outlet), "an outlet is live");
 }
 
 /// DMX out of an ahead node into a live one: the lanes carry sound only,

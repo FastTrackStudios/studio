@@ -143,6 +143,23 @@ impl Engine {
         let workers = self.worker_reading();
         let (health, next) = counts.1.read_with(&readings, device, &workers);
         counts.1 = next;
+        health.map(|health| self.with_guard(health))
+    }
+
+    /// Buffer Guard's figures, all told, in the health reading.
+    fn with_guard(&self, mut health: performance_meter::AudioHealth) -> performance_meter::AudioHealth {
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(guard) = &self.guard else { return health };
+        let c = &guard.counters;
+        let ms = |frames: u64| frames as f64 * 1_000.0 / f64::from(self.config.rate.hz().max(1));
+        health.ahead_ms = ms(c.fill_frames.load(Relaxed));
+        health.ahead_aim_ms = ms(c.depth_frames.load(Relaxed));
+        health.ahead_underruns = c.underruns.load(Relaxed);
+        health.ahead_restarts = c.restarts.load(Relaxed);
+        health.ahead_rewinds = c.rewinds.load(Relaxed);
+        health.ahead_stale_ms = ms(c.stale_frames.load(Relaxed));
+        let rendered = ms(c.frames.load(Relaxed)) * 1e6;
+        health.ahead_load = if rendered > 0.0 { c.render_ns.load(Relaxed) as f64 / rendered } else { 0.0 };
         health
     }
 

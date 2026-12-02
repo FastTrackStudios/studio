@@ -533,6 +533,34 @@ impl Player {
         }
     }
 
+    /// The render ahead renders no more of this run, and what it handed
+    /// over is kept to play: a block plays it to its end ([`covers`]),
+    /// then renders whole from exactly there (Buffer Guard's switch: the
+    /// processors ahead stopped on the frame the block takes them up).
+    ///
+    /// [`covers`]: Self::covers
+    pub fn hold(&mut self) {
+        self.control.paused.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether every frame of the next block of `frames` has been handed
+    /// over, of any edition: what a held run still has to play. Real-time
+    /// safe.
+    pub fn covers(&mut self, frames: usize) -> bool {
+        if self.block != frames {
+            return false;
+        }
+        self.take_handed();
+        self.learn_cuts();
+        let end = self.at + frames as u64;
+        let mut frame = self.at;
+        while frame < end {
+            let Some(pick) = self.pick(frame) else { return false };
+            frame = pick.until.min(end).max(frame + 1);
+        }
+        true
+    }
+
     fn give_back(&mut self, chunk: Box<Chunk>) {
         // Full only if the render ahead made more than POOL: dropped then
         // (off the real-time side's hands at the next hand-over).
