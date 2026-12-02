@@ -69,9 +69,13 @@ dirs = "7"
 workspace.workspace = true
 # The window's look: the theme the workspace names, loaded and provided.
 theme.workspace = true
-# Keys: the contract, the shipped profiles, and what a binding names.
+# Keys: the contract, the shipped profiles, the sequence being typed, the
+# which-key popup, and whether text is being typed (keys stand aside).
 key-bindings.workspace = true
 key-profiles.workspace = true
+key-sequence.workspace = true
+which-key.workspace = true
+keyboard-focus.workspace = true
 action-call.workspace = true
 item.workspace = true
 # A best comp the engine proposes, applied.

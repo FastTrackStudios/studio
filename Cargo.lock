@@ -8379,6 +8379,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "key-sequence"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "key-bindings",
+]
+
+[[package]]
 name = "keyboard-focus"
 version = "0.1.0"
 
@@ -16422,6 +16430,8 @@ dependencies = [
  "item",
  "key-bindings",
  "key-profiles",
+ "key-sequence",
+ "keyboard-focus",
  "lighting-item",
  "lighting-item-view",
  "marker",
@@ -16467,6 +16477,7 @@ dependencies = [
  "transport-bar",
  "video-view",
  "view-fixtures",
+ "which-key",
  "workspace",
 ]
 
@@ -17899,6 +17910,7 @@ dependencies = [
  "effect-chains",
  "golden-template",
  "item",
+ "key-bindings",
  "lighting-item",
  "marker",
  "media",
@@ -17907,6 +17919,7 @@ dependencies = [
  "mixer-view-model",
  "parameters",
  "project",
+ "recording",
  "serde_json",
  "show",
  "song-key",
@@ -20869,6 +20882,16 @@ dependencies = [
  "home",
  "once_cell",
  "rustix 0.38.44",
+]
+
+[[package]]
+name = "which-key"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "dioxus",
+ "dioxus-ssr",
+ "key-bindings",
 ]
 
 [[package]]
