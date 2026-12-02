@@ -1203,6 +1203,8 @@ pub fn ArrangementView(
     let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     // The surface itself, to measure again: on mount it may not be laid out yet.
     let surface = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
+    // Pointer moves over the lanes, counted to measure the surface again now and then.
+    let moves = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u32)));
     // The edit cursor, as a signal its own leaf reads (as the playhead's).
     let edit_at = timeline.presence.edit_cursor as f32;
     let edit_position = use_memo(use_reactive!(|edit_at| edit_at));
@@ -1747,12 +1749,7 @@ pub fn ArrangementView(
                         move |evt: MountedEvent| {
                             let data = evt.data();
                             *surface.borrow_mut() = Some(data.clone());
-                            let origin = origin.clone();
-                            spawn(async move {
-                                if let Ok(rect) = data.get_client_rect().await {
-                                    origin.set((rect.origin.x, rect.origin.y));
-                                }
-                            });
+                            spawn(measure_origin(data, origin.clone()));
                         }
                     },
                     // Where the surface is now: measured each time the
@@ -1761,12 +1758,7 @@ pub fn ArrangementView(
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |_| {
                             let Some(data) = surface.borrow().clone() else { return };
-                            let origin = origin.clone();
-                            spawn(async move {
-                                if let Ok(rect) = data.get_client_rect().await {
-                                    origin.set((rect.origin.x, rect.origin.y));
-                                }
-                            });
+                            spawn(measure_origin(data, origin.clone()));
                         }
                     },
                     onscroll: {
@@ -1842,7 +1834,16 @@ pub fn ArrangementView(
                     onmousemove: {
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
                         let (lanes_at, tools, published, scene, told) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), told.clone());
+                        let (surface, moves) = (surface.clone(), moves.clone());
                         move |evt: MouseEvent| {
+                            // Measured again now and then: what's above the
+                            // lanes can change with the pointer inside them.
+                            moves.set(moves.get().wrapping_add(1));
+                            if moves.get() % 32 == 0 {
+                                if let Some(data) = surface.borrow().clone() {
+                                    spawn(measure_origin(data, origin.clone()));
+                                }
+                            }
                             if let Some(handler) = on_pointer {
                                 let at = evt.client_coordinates();
                                 let ((left, top), (across, down)) = (origin.get(), scrolled.get());
@@ -2523,6 +2524,36 @@ struct Yield(bool);
 impl std::future::Future for Yield {
     type Output = ();
 
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
+/// Measures where the lanes' surface is in the window, into `origin`. A
+/// measurement made while the document is busy (inside an event, during a
+/// render) is refused, so it's tried again on the next turns until it lands;
+/// one left at its first value puts every pointer position off by whatever
+/// was laid out above the lanes after they mounted (the transport panel).
+async fn measure_origin(data: std::rc::Rc<MountedData>, origin: std::rc::Rc<std::cell::Cell<(f64, f64)>>) {
+    for _ in 0..240 {
+        if let Ok(rect) = data.get_client_rect().await {
+            origin.set((rect.origin.x, rect.origin.y));
+            return;
+        }
+        YieldOnce(false).await;
+    }
+}
+
+/// Gives the executor one turn.
+struct YieldOnce(bool);
+
+impl std::future::Future for YieldOnce {
+    type Output = ();
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
         if self.0 {
             return std::task::Poll::Ready(());

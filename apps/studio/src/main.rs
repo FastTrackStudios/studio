@@ -214,7 +214,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
     };
     if joining.is_none() {
-        eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| "--join <invite>".to_owned(), |folder| folder.display().to_string()));
+        // A session with a folder is joined by the folder; one without (a
+        // REAPER project imported, unsaved) by the invite it's shared on.
+        eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| format!("--join {}", invite.0), |folder| folder.display().to_string()));
     }
     let network_ref = network.network();
     let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
