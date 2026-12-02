@@ -189,3 +189,158 @@ fn the_arrangements_own_tool_splits_on_s_zooms_and_scrolls_on_the_wheel_and_pass
     assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { ctrl: true, ..none })), commit(vec![drag::zoom_around(&view, 1.25, 3.0)]), "ctrl: zoom about the time under the pointer");
     assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { alt: true, ..none })), Out::Commit(vec![Act::Rows(1.1)]), "alt: the rows' height");
 }
+
+fn middle(at: Point) -> Input {
+    Input::Press { at, mark: None, anchors: Vec::new(), held: tool::Held::default(), button: tool::Button::Middle, clicks: 1 }
+}
+
+#[test]
+fn the_middle_button_pans_the_lanes_after_the_pointer() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        (held.across, held.down) = (300.0, 70.0);
+    }
+    let geometry = geometry();
+    let none = tool::Held::default();
+    assert_eq!(profile(&Bindings::default()).pick_on(&geometry, Point { x: 1000.0, y: 100.0 }, none, &tool::Trigger::press(tool::Button::Middle, 1)), Some(PAN));
+    let mut pan = Pan::new(scene.clone());
+    pan.input(&geometry, &middle(Point { x: 1000.0, y: 100.0 }));
+    // Dragged 100 px left and 30 up: the lanes follow, scrolled on as far.
+    let moved = pan.input(&geometry, &Input::Move { at: Point { x: 900.0, y: 70.0 }, held: none });
+    let view = |left: f64, top: f64| vec![Act::View(timeline::TimelineAction::ScrollTo { at: left / PPS }.into()), Act::View(timeline::TimelineAction::ScrollTracks { top }.into())];
+    assert_eq!(moved, Out::Preview { actions: view(400.0, 100.0), readout: None });
+    // The view scrolled as asked: the same screen point is further on in the lanes.
+    (scene.borrow_mut().across, scene.borrow_mut().down) = (400.0, 100.0);
+    assert_eq!(pan.input(&geometry, &Input::Move { at: Point { x: 1000.0, y: 100.0 }, held: none }), Out::Preview { actions: view(400.0, 100.0), readout: None }, "the pointer still: the lanes stay");
+    assert_eq!(pan.input(&geometry, &Input::Release { at: Point { x: 1000.0, y: 100.0 }, held: none }), Out::Commit(view(400.0, 100.0)), "let go: the view where it was let go");
+}
+
+#[test]
+fn the_zoom_drag_zooms_time_right_and_rows_down_about_the_press() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        held.rows = 1.0;
+    }
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let mut zoom = Zoom::new(scene.clone());
+    assert_eq!(zoom.input(&geometry, &middle(Point { x: 300.0, y: 30.0 })), Out::Pass, "the middle button still pans");
+    zoom.input(&geometry, &press(Point { x: 300.0, y: 35.0 }, none));
+    let Out::Preview { actions, .. } = zoom.input(&geometry, &Input::Move { at: Point { x: 300.0 + ZOOM_GAIN, y: 35.0 }, held: none }) else { panic!("a preview") };
+    let e = std::f64::consts::E;
+    assert_eq!(actions[0], Act::View(timeline::TimelineAction::SetZoom { zoom: PPS * e }.into()), "a gain's width right: e times in");
+    // 3 s was under the press, 300 px from the lanes' left: still is.
+    let Act::View(Edit::Timeline(timeline::TimelineAction::ScrollTo { at })) = actions[1] else { panic!("a scroll") };
+    assert!((at - (3.0 - 300.0 / (PPS * e))).abs() < 1e-9);
+    assert_eq!(actions[2], Act::RowsTo(1.0), "no move down: the rows as they were");
+    let Out::Preview { actions, .. } = zoom.input(&geometry, &Input::Move { at: Point { x: 300.0, y: 35.0 + ZOOM_GAIN * 0.5 }, held: none }) else { panic!("a preview") };
+    assert_eq!(actions[2], Act::RowsTo(e.sqrt() as f32), "half a gain down: the rows e^0.5 taller");
+    assert!(matches!(zoom.input(&geometry, &Input::Release { at: Point { x: 300.0, y: 135.0 }, held: none }), Out::Commit(acts) if acts.len() == 4), "let go: the view where it was let go");
+}
+
+#[test]
+fn an_alt_zoom_sweep_frames_the_box_and_a_click_frames_nothing() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        (held.rows, held.lanes_px, held.page_px) = (1.0, 1000.0, 280.0);
+    }
+    let geometry = geometry();
+    let alt = tool::Held { alt: true, ..tool::Held::default() };
+    let mut zoom = Zoom::new(scene);
+    zoom.input(&geometry, &press(Point { x: 200.0, y: 0.0 }, alt));
+    let framed = zoom.input(&geometry, &Input::Release { at: Point { x: 700.0, y: 140.0 }, held: alt });
+    assert_eq!(
+        framed,
+        Out::Commit(vec![
+            Act::View(timeline::TimelineAction::SetZoom { zoom: PPS * 2.0 }.into()),
+            Act::View(timeline::TimelineAction::ScrollTo { at: 2.0 }.into()),
+            Act::RowsTo(2.0),
+            Act::View(timeline::TimelineAction::ScrollTracks { top: 0.0 }.into()),
+        ]),
+        "5 s across 1000 px, two rows down 280"
+    );
+    zoom.input(&geometry, &press(Point { x: 200.0, y: 10.0 }, alt));
+    assert_eq!(zoom.input(&geometry, &Input::Release { at: Point { x: 202.0, y: 11.0 }, held: alt }), Out::Nothing, "a click");
+}
+
+#[test]
+fn the_zoom_wheel_zooms_time_and_with_shift_the_rows() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        held.rows = 1.0;
+    }
+    let geometry = geometry();
+    let mut zoom = Zoom::new(scene.clone());
+    let wheel = |lines: f64, held: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, across: 0.0, held };
+    let view = scene.borrow().timeline.view.clone();
+    assert_eq!(zoom.input(&geometry, &wheel(-1.0, tool::Held::default())), Out::Commit(vec![Act::View(drag::zoom_around(&view, 1.25, 3.0))]));
+    assert_eq!(zoom.input(&geometry, &wheel(-1.0, tool::Held { shift: true, ..tool::Held::default() })), Out::Commit(vec![Act::RowsTo(1.25)]));
+}
+
+struct PanRig(Pan);
+
+impl tool_conformance::Rig for PanRig {
+    type Tool = Pan;
+    fn tool(&mut self) -> &mut Pan {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![middle(Point { x: 1000.0, y: 100.0 }), Input::Move { at: Point { x: 900.0, y: 70.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 900.0, y: 70.0 }, held: tool::Held::default() }
+    }
+}
+
+mod pan_conformance {
+    use super::*;
+
+    fn pan_rig() -> PanRig {
+        let scene = scene();
+        scene.borrow_mut().timeline.view.zoom = PPS;
+        PanRig(Pan::new(scene))
+    }
+
+    tool_conformance::suite!(pan_rig);
+}
+
+struct ZoomRig(Zoom);
+
+impl tool_conformance::Rig for ZoomRig {
+    type Tool = Zoom;
+    fn tool(&mut self) -> &mut Zoom {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![press(Point { x: 300.0, y: 35.0 }, tool::Held::default()), Input::Move { at: Point { x: 400.0, y: 60.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 400.0, y: 60.0 }, held: tool::Held::default() }
+    }
+}
+
+mod zoom_conformance {
+    use super::*;
+
+    fn zoom_rig() -> ZoomRig {
+        let scene = scene();
+        scene.borrow_mut().timeline.view.zoom = PPS;
+        ZoomRig(Zoom::new(scene))
+    }
+
+    tool_conformance::suite!(zoom_rig);
+}

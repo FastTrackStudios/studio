@@ -1219,10 +1219,16 @@ pub fn ArrangementView(
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         for act in acts {
             match act {
-                timeline_view_model::tools::Act::Edit(edit) => run(Some(edit)),
+                timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
                 timeline_view_model::tools::Act::Rows(factor) => {
                     let mut rows = vzoom;
-                    rows.set((rows() * factor).clamp(0.4, 3.0));
+                    rows.set((rows() * factor).clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
+                }
+                timeline_view_model::tools::Act::RowsTo(to) => {
+                    let mut rows = vzoom;
+                    if (rows() - to).abs() > f32::EPSILON {
+                        rows.set(to.clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
+                    }
                 }
             }
         }
@@ -1343,10 +1349,20 @@ pub fn ArrangementView(
     // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
     // and bands it's above the lanes (y negative), whatever the scroll;
     // over the sticky track panel it's none.
+    // The tools (#1138): the scene they read, kept up to date.
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
     let lanes_at = {
-        let (origin, scrolled) = (origin.clone(), scrolled.clone());
+        let (origin, scrolled, scene) = (origin.clone(), scrolled.clone(), scene.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            // The tools read the scroll this point was mapped with (a pan
+            // keeps what's under the pointer there), and the lanes' size.
+            {
+                let mut held = scene.borrow_mut();
+                (held.across, held.down) = (across, down);
+                held.lanes_px = f64::from(arrange_w);
+                held.page_px = f64::from(h);
+            }
             let (local_x, local_y) = (client_x - left, client_y - top);
             let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
             if local_x < 0.0 || local_y < 0.0 {
@@ -1455,12 +1471,12 @@ pub fn ArrangementView(
     }
     // The tools (#1138): the scene they read, kept up to date, and the host
     // that hands them the lanes' presses.
-    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
     {
         let mut held = scene.borrow_mut();
         held.project = project.clone();
         held.timeline = timeline.clone();
         held.pixels_per_second = f64::from(pixels_per_second);
+        held.rows = vzoom();
     }
     let tools = use_hook({
         let scene = scene.clone();
@@ -1475,6 +1491,8 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Envelope::new(scene.clone())),
                     Box::new(timeline_view_model::tools::LaneHeight::new()),
                     Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
                 timeline_view_model::tools::profile(&bindings),
             );
@@ -1587,6 +1605,13 @@ pub fn ArrangementView(
                         }
                         return;
                     }
+                    // `z` held is the zoom (old Studio's): the zoom tool
+                    // armed until it's let go.
+                    if is_zoom_key(&evt) {
+                        evt.prevent_default();
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ZOOM);
+                        return;
+                    }
                     // Every other key goes to the tool host: the gesture
                     // under way's, else the armed tool's (the arrangement's
                     // own: `s` splits).
@@ -1597,7 +1622,25 @@ pub fn ArrangementView(
                     if !effects.commit.is_empty() {
                         evt.prevent_default();
                     }
-                    acted(effects.commit);
+                    acted(live(effects));
+                }
+            },
+            onkeyup: {
+                let tools = tools.clone();
+                move |evt: KeyboardEvent| {
+                    if is_zoom_key(&evt) {
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                    }
+                }
+            },
+            // Focus gone, the zoom key can't be let go here: the
+            // arrangement's own tool again.
+            onfocusout: {
+                let tools = tools.clone();
+                move |_| {
+                    if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                    }
                 }
             },
             // (Old Studio's keybind dispatch sat here, `onkeydown` on a
@@ -1789,7 +1832,7 @@ pub fn ArrangementView(
                             let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
                             // A press may itself be the edit (Shift on an envelope lane adds a point).
                             let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: button_of(&evt), clicks: 1 });
-                            acted(effects.commit);
+                            acted(live(effects));
                         }
                     },
                     // A double-click: a press of two in a row, and its release
@@ -1801,9 +1844,9 @@ pub fn ArrangementView(
                             let (Some(at), Some(geometry)) = (lanes_at(client.x, client.y), published.borrow().clone()) else { return };
                             let held = tool_held_of(&evt);
                             let pressed = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held, button: button_of(&evt), clicks: 2 });
-                            acted(pressed.commit);
+                            acted(live(pressed));
                             let released = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Up { at, held });
-                            acted(released.commit);
+                            acted(live(released));
                         }
                     },
                     onmouseup: {
@@ -1826,7 +1869,7 @@ pub fn ArrangementView(
                                 handler.call((tool, None));
                             }
                             // What the tool did: an edit, or a click's selection.
-                            acted(effects.commit);
+                            acted(live(effects));
                         }
                     },
                     // The pointer, as time and track: from the window's
@@ -1856,7 +1899,7 @@ pub fn ArrangementView(
                             let at = lanes_at(client.x, client.y);
                             if let Some(at) = at {
                                 let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
-                                acted(effects.commit);
+                                acted(live(effects));
                             }
                             // The tool held (or a press here would take up), and
                             // what the gesture would do if let go now: presence,
@@ -1921,7 +1964,7 @@ pub fn ArrangementView(
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.x * f64::from(w) / gesture::WHEEL_NOTCH_PX,
                             };
                             let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, across, held: keys });
-                            acted(effects.commit);
+                            acted(live(effects));
                         }
                     },
                     div {
@@ -2562,4 +2605,21 @@ impl std::future::Future for YieldOnce {
         cx.waker().wake_by_ref();
         std::task::Poll::Pending
     }
+}
+
+/// What the view does with a tool's effects now: what it commits, and the
+/// view's own moves (a pan, a zoom) it previews, applied as they come.
+fn live(effects: tool_host::host::Effects<timeline_view_model::tools::Act>) -> Vec<timeline_view_model::tools::Act> {
+    let mut acts = effects.commit;
+    if let tool_host::host::Preview::Show { actions, .. } = effects.preview {
+        acts.extend(actions.into_iter().filter(timeline_view_model::tools::Act::is_live));
+    }
+    acts
+}
+
+/// The zoom key: `z` by where it is on the keyboard (old Studio's
+/// `KeyCode::KeyZ`), with no Ctrl, Alt or Super (Ctrl+Z is undo).
+fn is_zoom_key(evt: &KeyboardEvent) -> bool {
+    let held = evt.modifiers();
+    evt.code() == Code::KeyZ && !(held.ctrl() || held.meta() || held.alt())
 }
