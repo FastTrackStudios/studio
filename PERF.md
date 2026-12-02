@@ -665,3 +665,12 @@ restyled (66 such nodes in this window). The rows zoom still renders the
 whole arrangement each notch (4 renders in 4 notches,
 `a_scroll_or_a_zoom_renders_nothing_but_the_canvas`), over the 2.7 ms
 budget: next.
+
+In a real window (airlock, macOS, 2560x1319, `view-bench session --fixture
+stress` in release with `FTS_FPS_LOG=1`, the wheel turned over the lanes
+by cua-driver, about two notches a second): 8 to 10 of each second's 11 to
+13 frames reuse the page ("layers only"); the rest paint it, about 10 ms
+each, for two reasons the layers log names: the item under the pointer
+changes as the lanes move (the items' DOM hit boxes), and the view, at rest
+120 ms after a notch, renders again and restyles the items' DOM. Both are
+the moving DOM the one contained widget removes.

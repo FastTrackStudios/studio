@@ -19720,6 +19720,7 @@ dependencies = [
 name = "view-bench"
 version = "0.1.0"
 dependencies = [
+ "blitz-shell",
  "project",
  "rpp",
  "rpp-to-project",
