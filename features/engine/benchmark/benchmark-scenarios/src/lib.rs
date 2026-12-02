@@ -77,6 +77,10 @@ pub struct Scenario {
     pub live_instrument: Option<u8>,
     /// How long the song is.
     pub seconds: f64,
+    /// Reverbs on each folder's chain, and on the master's: the heavy bus
+    /// a live track's signal has to pass through (the bad case).
+    pub folder_processors: usize,
+    pub master_processors: usize,
 }
 
 /// The ids the song's parts get: tracks from 1, folders, returns and the
@@ -130,6 +134,9 @@ impl Scenario {
             if self.folder_size > 0 && t % self.folder_size == 0 {
                 let made = TrackId(id());
                 actions.push(TrackAction::AddTrack { track: Track::new(made, format!("Folder {}", layout.folders.len() + 1)) }.into());
+                for _ in 0..self.folder_processors {
+                    add_effect(&mut actions, &mut layout, Owner::Track(made), "fts:reverb");
+                }
                 layout.folders.push(made);
                 folder = Some(made);
             }
@@ -164,6 +171,9 @@ impl Scenario {
             if t < self.live {
                 actions.extend(live_audio(track));
             }
+        }
+        for _ in 0..self.master_processors {
+            add_effect(&mut actions, &mut layout, Owner::Master, "fts:reverb");
         }
         if let Some(device) = self.live_instrument {
             let track = TrackId(id());

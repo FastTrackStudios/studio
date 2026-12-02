@@ -465,7 +465,15 @@ impl Mix {
         } else {
             std::collections::BTreeSet::new()
         };
-        guard.print.store(crate::guard::print_of(project, &live), std::sync::atomic::Ordering::Release);
+        use std::sync::atomic::Ordering::{Acquire, Release};
+        let print = crate::guard::print_of(project, &live);
+        // A new live set's print waits for its run (`guard::Shared::pending`).
+        if ahead != self.ahead || guard.pending_set.load(Acquire) {
+            guard.pending.store(print, Release);
+            guard.pending_set.store(true, Release);
+        } else {
+            guard.print.store(print, Release);
+        }
         if ahead == self.ahead {
             return;
         }

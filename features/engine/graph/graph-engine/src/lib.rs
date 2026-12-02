@@ -913,17 +913,19 @@ impl GraphProcessor {
     /// them. Real-time safe: no allocation, no freeing, no lock, no
     /// waiting.
     pub fn process(&mut self, block: &Block) -> Result<(), TooLong> {
-        self.process_with(block, &NoLanes)
+        self.process_with(block, None)
     }
 
-    /// One block of the live steps, the nodes ahead read from `lanes`
-    /// (the graph whole, `lanes` unread, when the ahead pass holds
-    /// nothing). Real-time safe.
+    /// One block of the live steps only, the nodes ahead read from `lanes`,
+    /// whether or not the ahead pass still holds its steps (a block playing
+    /// what was rendered ahead to its end, the steps already back): no
+    /// change is taken in, the lanes being the running schedule's.
+    /// Real-time safe.
     pub fn process_live(&mut self, block: &Block, lanes: &dyn LaneSource) -> Result<(), TooLong> {
-        self.process_with(block, lanes)
+        self.process_with(block, Some(lanes))
     }
 
-    fn process_with(&mut self, block: &Block, lanes: &dyn LaneSource) -> Result<(), TooLong> {
+    fn process_with(&mut self, block: &Block, lanes: Option<&dyn LaneSource>) -> Result<(), TooLong> {
         if block.frames > self.max_frames {
             return Err(TooLong {
                 frames: block.frames,
@@ -935,7 +937,11 @@ impl GraphProcessor {
         }
         let budget = block.budget_nanos();
         let core = &*self.core;
-        let held = self.held;
+        // Live steps alone with lanes given, or while the ahead pass holds
+        // its steps (silence where they feed); else the whole graph.
+        let live_only = lanes.is_some() || self.held;
+        let lanes = lanes.unwrap_or(&NoLanes);
+        let held = live_only;
         let (updates, returns, applied) = (&mut self.updates, &mut self.returns, &mut self.applied);
         let max_frames = self.max_frames;
         let pool = &mut self.pool;

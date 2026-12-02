@@ -11,6 +11,8 @@ fn scenario() -> Scenario {
         live: 2,
         live_instrument: Some(0),
         seconds: 8.0,
+        folder_processors: 1,
+        master_processors: 2,
     }
 }
 
@@ -21,7 +23,7 @@ fn a_scenario_makes_what_its_numbers_say() {
     assert_eq!(layout.folders.len(), 3, "folders of 4: 4 + 4 + 2");
     assert_eq!(layout.returns.len(), RETURNS);
     assert_eq!(layout.items, 40);
-    assert_eq!(layout.effects, 10 * 3 + RETURNS + 1, "each track's, a reverb per return, the synth");
+    assert_eq!(layout.effects, 10 * 3 + RETURNS + 3 + 2 + 1, "each track's, a reverb per return and per folder, two on the master, the synth");
     assert_eq!(layout.sends, 10);
     assert!(layout.instrument.is_some());
     let armed = actions.iter().filter(|a| matches!(a, ProjectAction::Mixer(MixerAction::SetRecordArm { armed: true, .. }))).count();

@@ -72,6 +72,11 @@ pub(crate) struct Shared {
     pub(crate) on: AtomicBool,
     /// What the tracks ahead are: changes with any edit to them.
     pub(crate) print: AtomicU64,
+    /// A print made for a new live set: not an edit of what is rendered
+    /// now (that would cut a new edition of the old split), so it waits
+    /// for the block to hand the new split over, a new run.
+    pub(crate) pending: AtomicU64,
+    pub(crate) pending_set: AtomicBool,
     /// The loop the transport wraps at (start and end f64 bits, 0/0 none),
     /// as the ahead thread last saw it, for the block.
     wrap_start: AtomicU64,
@@ -330,6 +335,10 @@ impl Guarded {
     /// `outlet` into `out`. Real-time safe (but offline, where it waits for
     /// the render ahead).
     pub(crate) fn block(&mut self, graph: &mut GraphProcessor, block: &Block, outlet: NodeId, out: &mut AudioBuffer) {
+        self.block_inner(graph, block, outlet, out);
+    }
+
+    fn block_inner(&mut self, graph: &mut GraphProcessor, block: &Block, outlet: NodeId, out: &mut AudioBuffer) {
         let frames = block.frames as usize;
         let on = self.shared.on.load(Ordering::Relaxed);
         let wanted = on && !graph.changes_waiting() && self.locating == 0;
@@ -343,6 +352,9 @@ impl Guarded {
                     && graph.has_ahead()
                     && graph.hand_over()
                 {
+                    if self.shared.pending_set.swap(false, Ordering::AcqRel) {
+                        self.shared.print.store(self.shared.pending.load(Ordering::Acquire), Ordering::Release);
+                    }
                     self.player.restart(at, frames, 0);
                     self.mode = Mode::Ahead;
                 }

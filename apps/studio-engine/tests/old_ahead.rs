@@ -460,3 +460,48 @@ fn arming_and_disarming_play_on_without_a_gap() {
     assert_same_from(&whole.out[..150 * 256], &dual.out[..150 * 256], 110);
     assert_same_from(&whole.out, &dual.out, 200);
 }
+
+// ── Buffer Guard's own ─────────────────────────────────────────────────
+
+/// The largest step from one sample to the next on either channel of
+/// interleaved stereo `out`, from frame `from`: where a click would show.
+fn largest_step(out: &[f32], from: usize) -> (usize, f32) {
+    (from.max(1)..out.len() / 2)
+        .flat_map(|f| (0..2).map(move |c| (f, c)))
+        .map(|(f, c)| (f, (out[f * 2 + c] - out[(f - 1) * 2 + c]).abs()))
+        .fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+}
+
+/// Lead leaves the live set while playing (monitoring off and disarmed,
+/// block 80: it and its Vocals folder go ahead) and comes back (block
+/// 160). Each switch holds the render ahead, plays what it rendered to its
+/// end and runs whole from that very frame, so what is heard is the whole
+/// render's, through both switches: no click, no gap, no frame doubled.
+#[test]
+fn a_track_leaving_and_joining_the_live_set_while_playing_plays_on_without_a_click() {
+    let mut switch = |s: &Song, b: usize| {
+        let live = match b {
+            80 => false,
+            160 => true,
+            _ => return,
+        };
+        s.act(ProjectAction::Mixer(MixerAction::SetMonitoring {
+            id: TrackId(LEAD),
+            monitoring: if live { Monitoring::On } else { Monitoring::Off },
+        }));
+        s.act(ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(LEAD), armed: live }));
+    };
+    let whole = play("switch-whole", false, None, 260, &mut switch);
+    let dual = play("switch-dual", true, None, 260, &mut switch);
+    assert_eq!(silent_blocks(&dual.out, 0, 260), Vec::<usize>::new());
+    assert_eq!(dual.health.ahead_underruns, 0);
+    assert!(dual.health.ahead_restarts >= 3, "play, and a new split after each switch: {}", dual.health.ahead_restarts);
+    let (at_whole, step_whole) = largest_step(&whole.out, 1);
+    let (at, step) = largest_step(&dual.out, 1);
+    assert!(step <= step_whole + 1e-5, "a step of {step} at frame {at}; the whole render's largest is {step_whole} at {at_whole}");
+    // The same song as the whole render, every block, through both
+    // switches (a bus sums what comes from ahead first: the last bit may
+    // differ).
+    let parted: Vec<usize> = (0..260).filter(|b| (b * 256..(b + 1) * 256).any(|i| (whole.out[i] - dual.out[i]).abs() >= 1e-5)).collect();
+    assert_eq!(parted, Vec::<usize>::new(), "blocks where Buffer Guard parts from the whole render");
+}
