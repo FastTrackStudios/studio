@@ -74,7 +74,7 @@ pub fn profile() -> Profile {
     let mut picks = Vec::new();
     for over in PRESSABLE.iter().copied().chain(["page"]) {
         for (shift, ctrl, alt, meta) in [(false, false, false, false), (true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
-            picks.push(tool::Pick { over: over.into(), held: tool::Held { shift, ctrl, alt, meta }, tool: tools::ID.into() });
+            picks.push(tool::Pick { over: over.into(), held: Some(tool::Held { shift, ctrl, alt, meta }), tool: tools::ID.into() });
         }
     }
     Profile { name: "keyflow".into(), picks }
