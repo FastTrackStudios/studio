@@ -188,6 +188,9 @@ pub struct Screen {
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
+    /// When `peaks` was last told (ms): it's told at most every
+    /// [`PEAKS_EVERY_MS`].
+    peaks_told: Rc<Cell<f64>>,
     /// The picture the video panel shows: the engine's frame in effect at
     /// the clock frame being heard, worked out each refresh.
     pub picture: Signal<Option<video_view::Picture>>,
@@ -282,6 +285,7 @@ impl Screen {
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
             peaks: Signal::new(0),
+            peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
             picture: Signal::new(None),
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
@@ -930,9 +934,14 @@ impl Screen {
             let mut hub = hub.borrow_mut();
             hub.receive(now);
             hub.keep_time(now);
+            // New peaks, told at most every 150 ms (old Studio's re-cut): a
+            // session opening holds a file's peaks after another, and each
+            // told draws the arrangement again. The last of a burst is told
+            // on a later frame.
             let version = media::PeakStore::version(&*hub.engine().peaks);
             let mut peaks = self.peaks;
-            if *peaks.peek() != version {
+            if *peaks.peek() != version && now - self.peaks_told.get() >= PEAKS_EVERY_MS {
+                self.peaks_told.set(now);
                 peaks.set(version);
             }
             // The picture heard now (video_outlet's rule); a different
@@ -1633,6 +1642,9 @@ fn VideoPanelHere() -> Element {
         video_view::VideoPanel { picture: screen.picture }
     }
 }
+
+/// The least time between two arrangement renders for new peaks, ms.
+const PEAKS_EVERY_MS: f64 = 150.0;
 
 #[component]
 fn ArrangementPanel() -> Element {
