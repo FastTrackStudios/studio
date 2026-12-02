@@ -117,6 +117,10 @@ fn taken(project: &ProjectState) -> BTreeMap<Kind, u64> {
 
 struct Reader<'t> {
     text: &'t str,
+    /// Where each line after the first starts (one past its newline): a
+    /// place is found by a search, not by counting the text before it
+    /// (a 12 MB session of 25,000 items took 10 s, counting).
+    lines: Vec<usize>,
     places: BTreeMap<(Kind, u64), Place>,
     /// How many of each kind have been read.
     counts: BTreeMap<Kind, usize>,
@@ -130,10 +134,10 @@ type Result<T> = std::result::Result<T, TextError>;
 impl<'t> Reader<'t> {
     fn place(&self, span: Option<Span>) -> Place {
         let at = span.map_or(0, |span| span.start as usize).min(self.text.len());
-        let before = &self.text[..at];
-        let line = before.matches('\n').count() as u32 + 1;
-        let column = before.rsplit('\n').next().map_or(0, |last| last.chars().count()) as u32 + 1;
-        Place { line, column }
+        let line = self.lines.partition_point(|start| *start <= at);
+        let start = line.checked_sub(1).map_or(0, |before| self.lines[before]);
+        let column = self.text.get(start..at).map_or(0, |last| last.chars().count()) as u32 + 1;
+        Place { line: line as u32 + 1, column }
     }
 
     fn error(&self, span: Option<Span>, problem: Problem) -> TextError {
@@ -1677,6 +1681,7 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
 pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     let mut reader = Reader {
         text,
+        lines: text.match_indices('\n').map(|(at, _)| at + 1).collect(),
         places: BTreeMap::new(),
         counts: BTreeMap::new(),
         unnamed: BTreeMap::new(),
