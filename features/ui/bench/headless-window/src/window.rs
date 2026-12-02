@@ -316,6 +316,13 @@ impl Headless {
         let started = std::time::Instant::now();
         self.document.inner_mut().resolve(now_ms);
         let resolve = started.elapsed();
+        // What the window's shell reads to paint the page rather than keep
+        // it and redraw only the composited widgets (blitz-shell's
+        // `layers_only`): a restyle or a scroll.
+        let page_changed = {
+            let mut inner = self.document.inner_mut();
+            inner.take_scrolled() | inner.resolve_damaged()
+        };
         let (w, h) = self.size;
         let mut scene = anyrender::Scene::new();
         let started = std::time::Instant::now();
@@ -323,7 +330,7 @@ impl Headless {
             let mut inner = self.document.inner_mut();
             blitz_paint::paint_scene(&mut scene, &mut inner, 1.0, w, h, 0, 0);
         }
-        FrameCost { resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>() }
+        FrameCost { resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
     }
 
     pub fn pixels(&mut self) -> Picture {
@@ -543,6 +550,10 @@ pub struct FrameCost {
     pub scene: std::time::Duration,
     /// How many drawing commands the scene came to.
     pub commands: usize,
+    /// Whether the frame changed the page (an element restyled, or a
+    /// scroll): a real window then paints the whole page; otherwise it
+    /// keeps the page and repaints only the widgets drawn as layers.
+    pub page_changed: bool,
 }
 
 impl FrameCost {

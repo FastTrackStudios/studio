@@ -635,3 +635,33 @@ clips, #6, cut the nodes). The code-drawn view on the same bench: golden
 On Frame a645669 (rectangles and rectangle clips through `Canvas`, written
 as `<rect>`; repeated clips gone at the source), load 13: golden 8.5 ms
 scrolling, 0.6 ms playing; 100 tracks 65 ms scrolling, 2.5 ms playing.
+
+## The whole window while scrolling: the page kept (2026-12-02, rw/studio-running)
+
+Measured on airlock (Apple M4, 10 cores, macOS, idle), release, the app's
+Session screenset (the arrangement over the mixer) at 5120x1440 on 103
+tracks of 40 items, 60 wheel notches a phase, a frame each:
+`cargo test -p view-test --test frames --release -- --nocapture`. "Page
+painted" is how many frames changed the page (a restyle or a scroll): a
+real window paints the whole page for those, and for the rest keeps it and
+repaints only the canvas's composited layer (blitz-shell's `layers_only`).
+The headless window always paints the whole page, so "scene" here is the
+whole page's, an upper bound on a kept frame.
+
+| Phase | Blitz 9cac4953: median (layout, scene), page painted | Blitz b72a8603 |
+|---|---|---|
+| scroll down | 2.35 ms (0.19, 2.16), 60 of 60 | 1.89 ms (0.02, 1.87), 0 of 60 |
+| scroll up | 2.30 ms (0.19, 2.11), 60 of 60 | 1.78 ms (0.02, 1.75), 0 of 60 |
+| scroll across | 2.40 ms (0.19, 2.21), 60 of 60 | 1.85 ms (0.02, 1.83), 0 of 60 |
+| zoom in | 2.09 ms (0.19, 1.90), 60 of 60 | 1.57 ms (0.02, 1.55), 0 of 60 |
+| zoom out | 2.29 ms (0.21, 2.08), 60 of 60 | 1.85 ms (0.02, 1.83), 0 of 60 |
+| rows taller | 3.02 ms (0.52, 2.50), 60 of 60 | 2.74 ms (0.11, 2.63), 12 of 60 |
+| rows shorter | 5.53 ms (1.43, 4.10), 60 of 60 | 5.14 ms (0.36, 4.78), 20 of 60 |
+
+Before b72a8603 no frame could keep the page: nodes Dioxus keeps outside
+the document (its templates) held damage the clearing walk never reached,
+and `resolve_damaged` counted every node, so every frame said it was
+restyled (66 such nodes in this window). The rows zoom still renders the
+whole arrangement each notch (4 renders in 4 notches,
+`a_scroll_or_a_zoom_renders_nothing_but_the_canvas`), over the 2.7 ms
+budget: next.

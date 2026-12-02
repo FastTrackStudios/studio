@@ -116,7 +116,7 @@ fn peaks_arriving_draw_that_items_waveform_once() {
         view.tick(16.0);
         view.tick(16.0);
     });
-    assert_eq!(rendered, [("waveform", 1)], "only the waveform, once");
+    assert_eq!(rendered, [("waveform", 1), ("arrangement", 1)], "only the waveform, once (the arrangement once, to hand the canvas its lanes)");
 }
 
 #[test]

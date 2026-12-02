@@ -60,12 +60,15 @@ pub struct Renders {
     pub pointers: Cell<u32>,
     /// Renders of everyone's selections' leaf.
     pub selections: Cell<u32>,
+    /// Renders of the arrangement itself (its whole tree is diffed again):
+    /// an edit's, never a scroll's or a zoom's.
+    pub arrangement: Cell<u32>,
 }
 
 impl Renders {
     /// Every count, by name.
     pub fn all(&self) -> Vec<(&'static str, u32)> {
-        vec![("waveform", self.waveforms.get()), ("pointers", self.pointers.get()), ("selections", self.selections.get())]
+        vec![("waveform", self.waveforms.get()), ("pointers", self.pointers.get()), ("selections", self.selections.get()), ("arrangement", self.arrangement.get())]
     }
 
     /// One more render of `part`, when a host counts them.
@@ -1107,6 +1110,7 @@ pub fn ArrangementView(
     #[props(default)]
     view_settle_ms: u32,
 ) -> Element {
+    Renders::count(|renders| &renders.arrangement);
     let look = use_look();
     use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
