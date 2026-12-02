@@ -161,3 +161,16 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     levels.set("7", (0.0, 0.0));
     assert_eq!(commands(&mut painter), silent, "nothing at silence");
 }
+
+#[test]
+fn the_overlays_pages_on_screen_are_placed_and_the_rest_are_not() {
+    let lanes = lanes_with_takes_and_an_envelope(std::rc::Rc::default());
+    let mut painter = Painter::new();
+    let base = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
+    let overlay = arrangement_canvas::Overlay::new();
+    painter.show_overlay(overlay.clone());
+    let span = |start: f64, full_width: bool| arrangement_canvas::Over { page: "selection.item", values: Values::new(), key: 1, start, end: Some(start + 2.0), width: 2.0, top: 71.0, height: 67.0, full_width, layer: 8 };
+    overlay.set(0, vec![span(1.0, false), span(500.0, false), span(500.0, true)]);
+    let painted = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    assert_eq!(painted.placed, base + 2, "the span on screen and the row-wide one; not the one at 500 s");
+}

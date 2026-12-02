@@ -41,6 +41,8 @@ pub struct Painter {
     pages: Option<theme::pages::Pages>,
     /// The strips' levels, for the heads' meters.
     levels: Option<crate::Levels>,
+    /// The pages over the lanes for the people here.
+    overlay: Option<crate::Overlay>,
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -63,6 +65,11 @@ impl Painter {
     /// Paint the heads' meters from `levels` from now on.
     pub fn show_levels(&mut self, levels: crate::Levels) {
         self.levels = Some(levels);
+    }
+
+    /// Paint `overlay`'s pages over the lanes from now on.
+    pub fn show_overlay(&mut self, overlay: crate::Overlay) {
+        self.overlay = Some(overlay);
     }
 
     /// The lanes as the camera sees them, at `scale` device pixels a
@@ -161,6 +168,29 @@ impl Painter {
             let at = (x - dot.size.0 / 2.0, y0 + row.top + row.height * dot.down - dot.size.1 / 2.0);
             scene.append_shared(&recorded, device * Affine::translate(at));
             painted.placed += 1;
+        }
+
+        // The pages over the lanes for the people here (their selections,
+        // razor areas, cursors, gestures, pointers), by layer; a span longer
+        // than the view is cut a margin outside it.
+        if let Some(overlay) = &self.overlay {
+            for over in overlay.pages() {
+                let (x0, x1) = if over.full_width {
+                    (0.0, camera.width)
+                } else {
+                    let x0 = camera.x_of(over.start);
+                    (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
+                };
+                let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
+                let top = y0 + over.top;
+                if right <= left || left > camera.width || top > camera.height || top + over.height < lanes.top {
+                    continue;
+                }
+                let size = ((right - left).round().max(1.0), over.height.max(1.0));
+                let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
+                painted.placed += 1;
+            }
         }
 
         // The lines the bands' edges drop through the lanes (old Studio's

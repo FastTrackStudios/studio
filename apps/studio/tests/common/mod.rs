@@ -261,4 +261,22 @@ impl Window {
     pub fn html(&self) -> String {
         dioxus_ssr::render(&self.dom)
     }
+
+    /// What the arrangement last published of what its canvas draws.
+    pub fn geometry(&self) -> std::sync::Arc<tool::Geometry> {
+        self.screen.geometry.borrow().clone().expect("the arrangement has published what it draws")
+    }
+
+    /// The names of what the arrangement draws of `kind` (`lane`, `item`,
+    /// `region`), as it published them.
+    pub fn named(&self, kind: &str) -> Vec<String> {
+        self.geometry()
+            .of_kind(kind)
+            .filter_map(|anchor| anchor.fields.iter().find(|(name, _)| name == "name").map(|(_, value)| value.clone()))
+            .filter_map(|value| match value {
+                tool::Value::Text(text) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
 }

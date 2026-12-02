@@ -137,7 +137,12 @@ impl Mounted {
         };
         let slot = host.bench.clone();
         let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size);
-        let window = Headless::new(vdom, size, now_ms());
+        let mut window = Headless::new(vdom, size, now_ms());
+        // One frame drawn, as the window draws it before anyone can point:
+        // what's drawn by a widget learns the size layout gave it there
+        // (the arrangement's canvas tells its view), and what that sets runs.
+        window.frame_cost(now_ms());
+        window.settle(now_ms());
         let bench = slot.borrow().clone().expect("the shell made its bench");
         Mounted { window, bench, desk }
     }

@@ -166,6 +166,9 @@ pub struct Screen {
     /// How far the arrangement's lanes are scrolled, `(left, top)`: read
     /// only by what's drawn over them (the pointers).
     pub scroll: Signal<(f64, f64)>,
+    /// What the arrangement last published of what its canvas draws (its
+    /// anchors): what a script's words find there.
+    pub geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
     /// The key profile in use, and the sequence being typed (`z` …).
     keys: Rc<key_bindings::KeyBindings>,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
@@ -270,6 +273,7 @@ impl Screen {
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
             scroll: Signal::new((0.0, 0.0)),
+            geometry: Rc::default(),
             keys: Rc::new(crate::keys::bindings()),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
@@ -1684,6 +1688,10 @@ fn ArrangementPanel() -> Element {
                 on_gesture: {
                     let holding = screen.clone();
                     move |(tool, gesture)| holding.hold(tool, gesture)
+                },
+                on_geometry: {
+                    let geometry = screen.geometry.clone();
+                    move |published| *geometry.borrow_mut() = Some(published)
                 },
                 on_scroll: move |at: (f64, f64)| {
                     let mut scroll = scrolling;

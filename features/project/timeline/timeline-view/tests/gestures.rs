@@ -13,8 +13,10 @@ use view_fixtures::song;
 use view_shell::View;
 use view_test::{Modifiers, Mounted};
 
+/// The song in a window the width of the display Studio is built for, so
+/// the times the tests point at (up to 40 s at the song's zoom) are on screen.
 fn opened() -> Mounted {
-    Mounted::new(View::Arrangement, view_fixtures::song())
+    Mounted::sized(View::Arrangement, view_fixtures::song(), (5120, 1440))
 }
 
 fn position(view: &Mounted, item: item::ItemId) -> Option<f64> {
@@ -209,7 +211,7 @@ fn a_drag_across_the_ruler_selects_that_time() {
     view.drag((x + 2.0 * zoom, y + h / 2.0), (x + 6.0 * zoom, y + h / 2.0));
     let range = view.timeline().presence.time_selection.expect("a time selection");
     assert!((range.start - 2.0).abs() < 0.05 && (range.end - 6.0).abs() < 0.05, "{range:?}");
-    assert!(view.tree().contains("data-time-selection"), "drawn");
+    assert!(view.geometry().get("time-selection").is_some(), "drawn, and published");
 }
 
 #[test]
@@ -219,7 +221,8 @@ fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
     view.hold(Modifiers::CONTROL).drag(from, to);
     let areas = view.timeline().presence.razor;
     assert_eq!(areas.len(), 1, "one razor area: {areas:?}");
-    assert!(view.tree().contains("data-razor=0 data-track-name=Bass"), "drawn on Bass");
+    let razor = view.geometry().get("razor:0").cloned().expect("drawn, and published");
+    assert_eq!(razor.parent, Some(format!("lane:{}", song::BASS.0)), "on Bass");
     let items_before = view.project().items.all().len();
     let (grab, drop) = (view.at(2.0, song::BASS), view.at(6.0, song::BASS));
     view.hold(Modifiers::empty()).drag(grab, drop);
@@ -347,3 +350,4 @@ fn a_double_click_on_the_tempo_band_adds_a_tempo_point() {
     view.click(at).click(at);
     assert_eq!(view.project().tempo.points().len(), points + 1, "one tempo point added");
 }
+

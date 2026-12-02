@@ -14,7 +14,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use actions::{Action, Request};
 use dioxus::prelude::*;
 use session::{Author, DeviceId, DeviceKind, PersonId, Role};
-use headless_window::Headless;
+use headless_window::{Headless, Tree};
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
     point::Vocabulary,
@@ -233,7 +233,11 @@ impl ShowRoom {
                 .with_root_context(look)
                 .with_root_context(captions.clone())
                 .with_root_context(crate::screen::WindowSize(size.0, size.1));
-            let screen = Headless::new(vdom, size, 0.0);
+            let mut screen = Headless::new(vdom, size, 0.0);
+            // One frame drawn, as the window draws it: the arrangement's
+            // canvas learns its size there and tells its view.
+            screen.frame_cost(0.0);
+            screen.settle(0.0);
             let caption = (*captions.0.borrow()).ok_or("the window didn't make its caption")?;
             let handles = slot.borrow().clone().ok_or("the window didn't build its screen")?;
             room.windows.push(ShowWindow { screen, handles, studio, caption, look, words: vocabulary() });
@@ -319,6 +323,14 @@ impl Room for ShowRoom {
 impl Window for ShowWindow {
     fn screen(&mut self) -> &mut Headless {
         &mut self.screen
+    }
+
+    fn tree(&mut self) -> Tree {
+        let tree = self.screen.tree();
+        match self.handles.geometry.borrow().clone() {
+            Some(geometry) => showcase_kit::point::with_anchors(tree, &geometry, self.screen.size()),
+            None => tree,
+        }
     }
 
     fn vocabulary(&self) -> &Vocabulary {

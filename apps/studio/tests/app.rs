@@ -68,11 +68,13 @@ fn the_app_opens_a_session_folder_made_by_actions_and_plays_it() {
     let mut window = Window::open(cody.clone(), Some(room.hub.clone()));
     window.tick();
 
-    let html = window.html();
-    for name in ["Drums", "Bass", "kick"] {
-        assert!(html.contains(name), "{name} is on screen");
+    // The arrangement is one painted widget: what it draws, as it published it.
+    let (lanes, items) = (window.named("lane"), window.named("item"));
+    for name in ["Drums", "Bass"] {
+        assert!(lanes.iter().any(|lane| lane == name), "{name} is on screen: {lanes:?}");
     }
-    assert!(html.contains("measuring"), "the performance line is there from the first frame");
+    assert!(items.iter().any(|item| item == "kick"), "kick is on screen: {items:?}");
+    assert!(window.html().contains("measuring"), "the performance line is there from the first frame");
     play_and_check_meters(&mut room, &mut window, 48_000);
 
     // An edit in the window is in the engine's session, and saved with it.
@@ -97,12 +99,12 @@ fn the_app_opens_a_reaper_project_and_plays_it() {
 
     let project = cody.borrow().project();
     assert_eq!(project.tracks.len(), 3, "the three tracks: {not_carried:?}");
-    let html = window.html();
+    let (lanes, regions) = (window.named("lane"), window.named("region"));
     for track in project.tracks.all() {
-        assert!(html.contains(&track.name), "{} is on screen", track.name);
+        assert!(lanes.contains(&track.name), "{} is on screen: {lanes:?}", track.name);
     }
     for section in ["Intro", "Verse 1", "Chorus 1"] {
-        assert!(html.contains(section), "the {section} region is on the ruler");
+        assert!(regions.iter().any(|region| region == section), "the {section} region is on the ruler: {regions:?}");
     }
     play_and_check_meters(&mut room, &mut window, 96_000);
 }

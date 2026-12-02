@@ -15542,6 +15542,7 @@ dependencies = [
  "png 0.17.16",
  "theme",
  "thiserror 2.0.21",
+ "tool",
 ]
 
 [[package]]
@@ -16492,6 +16493,7 @@ dependencies = [
  "timeline",
  "timeline-view",
  "timeline-view-model",
+ "tool",
  "tracing",
  "track",
  "transport",

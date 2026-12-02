@@ -355,6 +355,9 @@ pub fn ArrangementView(
     // The strips' levels, for the heads' meters: copied in by a leaf of its
     // own, so a meter moving renders nothing else, and no element.
     let levels = use_hook(arrangement_canvas::Levels::new);
+    // What's drawn over the lanes for the people here: handed to the
+    // canvas by the presence leaves.
+    let overlay = use_hook(arrangement_canvas::Overlay::new);
     // Scroll and zoom move the view here first (old Studio's widget did):
     // the canvas paints them on its next frame, and the document is told at
     // most once per round trip (`crate::moving`).
@@ -651,6 +654,7 @@ pub fn ArrangementView(
     let waves: Option<Waves> = try_use_context();
     let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
     let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
+    let bar_marks = bar_starts.clone();
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
         let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
@@ -711,8 +715,8 @@ pub fn ArrangementView(
                 mixer::StripId::Master(_) => None,
             })
             .collect();
-        let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.clone())).collect();
-        let panel_rows: Vec<(track::TrackId, f32, f32, Vec<(String, kurbo::Rect)>)> = plan
+        let take_lanes: Vec<crate::geometry::TakeLanes> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.clone())).collect();
+        let panel_rows: Vec<crate::geometry::PanelRow> = plan
             .iter()
             .filter_map(|(kind, top, height)| match kind {
                 ArrangeRowKind::Track(i) => match tracks[*i].id {
@@ -764,7 +768,17 @@ pub fn ArrangementView(
                 })
                 .collect()
         };
+        let region_marks: Vec<(String, f64, f64)> = regions.iter().map(|region| (region.name.clone(), region.time_range.start.seconds().unwrap_or(0.0), region.time_range.end.seconds().unwrap_or(0.0))).collect();
+        let marker_marks: Vec<(String, f64, f64)> = markers
+            .iter()
+            .map(|marker| {
+                let at = marker.position.seconds().unwrap_or(0.0);
+                (marker.name.clone(), at, at)
+            })
+            .collect();
         let laid = crate::geometry::Laid {
+            regions: &region_marks,
+            markers: &marker_marks,
             bands: &band_rows,
             chips: &chips,
             rows: &pointer_rows,
@@ -778,6 +792,7 @@ pub fn ArrangementView(
             empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
             renaming: renaming.peek().as_ref().map(|typing| typing.track),
             ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
+            bars: &bar_marks,
             pixels_per_second,
             size: (content_w, content_h),
             visible: (across_px, down_px, arrange_w, h),
@@ -1095,6 +1110,7 @@ pub fn ArrangementView(
                     aim: aim.clone(),
                     play: Some(play.clone()),
                     levels: Some(levels.clone()),
+                    overlay: Some(overlay.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
                     onsize: move |(width, height): (f64, f64)| {
@@ -1316,38 +1332,24 @@ pub fn ArrangementView(
                         "data-lanes": "origin",
                         style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
                     }
-                    div {
-                        style: "position:relative; left:-{across_px}px; top:-{down_px}px; width:{row_w + content_w}px; \
-                                height:{RULER_H + band_count * MARKER_BAND_H + content_h}px;",
-
-                        // (The ruler and the bands under it are the canvas's: a
-                        // press there is the ruler tool's or the bands tool's.)
-
-                        // (The track panel is the canvas's: its rows' controls are
-                        // pressed through the published geometry, the panel tool's.)
-
-                        // Arrange content — absolute, laid out to the
-                        // right of the TCP and below the ruler, in the
-                        // SAME scroll box as both.
-                        div {
-                            style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px;",
-                            // Everyone's presence, this person's own included:
-                            // selections, razor areas, edit cursors, what each
-                            // is in the middle of; the pointers in their own
-                            // leaf. The look's presence pages draw them.
-                            crate::presence::Selections {
-                                people: still,
-                                me: me_now.clone(),
-                                mine,
-                                lanes: crate::presence::Lanes { width: content_w, height: content_h, ..presence_lanes.clone() },
-                            }
-                            crate::presence::Pointers {
-                                people: everyone,
-                                // No items: a pointer is placed by rows alone,
-                                // so an edit doesn't redraw the pointers.
-                                lanes: crate::presence::Lanes { width: content_w, height: content_h, items: Vec::new(), ..presence_lanes.clone() },
-                            }
-                        }
+                    // Everyone's presence, this person's own included:
+                    // selections, razor areas, edit cursors, what each is in
+                    // the middle of; the pointers in their own leaf. The
+                    // look's presence pages, drawn by the canvas over the
+                    // lanes; these leaves only hand them over.
+                    crate::presence::Selections {
+                        people: still,
+                        me: me_now.clone(),
+                        mine,
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h, ..presence_lanes.clone() },
+                        overlay: overlay.clone(),
+                    }
+                    crate::presence::Pointers {
+                        people: everyone,
+                        // No items: a pointer is placed by rows alone,
+                        // so an edit doesn't redraw the pointers.
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h, items: Vec::new(), ..presence_lanes.clone() },
+                        overlay: overlay.clone(),
                     }
                 }
                 RightToolbar { actions: vec![] }

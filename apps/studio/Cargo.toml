@@ -89,6 +89,8 @@ item.workspace = true
 comping.workspace = true
 # The screens.
 timeline-view.workspace = true
+# What the arrangement's canvas publishes of what it draws: a script finds it by its anchors.
+tool.workspace = true
 # The engine's peak store, for the arrangement's waveforms.
 media.workspace = true
 # The video panel.

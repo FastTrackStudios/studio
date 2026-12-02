@@ -681,3 +681,23 @@ and machine): scroll and zoom unchanged (1.78 to 2.18 ms, page painted 0
 of 60); the rows zoom, which still renders the arrangement each notch,
 2.27 ms taller (was 2.74) and 2.92 ms shorter (was 5.14), its longest frame
 9.2 ms (was 32.5).
+
+With nothing of the arrangement left in the DOM but a static input surface
+(the track panel, ruler, bands and everyone's presence painted by the
+canvas; 2026-12-02, rw/studio-running, `cargo test -p view-test --test
+frames --release -- --nocapture`, airlock M4, 5120x1440, 103 tracks), the
+page is kept on every frame of every move, rows included, and both frame
+tests pass:
+
+| | mean (layout, scene) | 99% under | longest | page painted |
+|---|---|---|---|---|
+| scroll down | 1.61 ms (0.01, 1.60) | 1.74 | 1.74 | 0 of 60 |
+| scroll up | 1.47 ms (0.01, 1.47) | 1.53 | 1.53 | 0 of 60 |
+| scroll across | 1.56 ms (0.01, 1.55) | 1.70 | 1.70 | 0 of 60 |
+| zoom in | 1.30 ms (0.01, 1.29) | 1.99 | 1.99 | 0 of 60 |
+| zoom out | 1.45 ms (0.01, 1.44) | 4.51 | 4.51 | 0 of 60 |
+| rows taller | 1.84 ms (0.02, 1.81) | 5.44 | 5.44 | 0 of 60 |
+| rows shorter | 1.77 ms (0.02, 1.75) | 15.83 | 15.83 | 0 of 60 |
+
+The longest rows-shorter frame is the first one: the rows coming on screen
+recorded once (11331 commands, against 5003 to 6334 on the others).

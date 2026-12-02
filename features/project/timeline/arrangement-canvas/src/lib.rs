@@ -26,12 +26,14 @@
 
 pub mod cursor;
 mod meters;
+mod overlay;
 mod model;
 mod paint;
 pub mod ruler;
 mod widget;
 
 pub use self::meters::Levels;
+pub use self::overlay::{Over, Overlay};
 pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Row, Shown};
 pub use self::paint::{Painter, Painted};
 pub use self::cursor::Play;
