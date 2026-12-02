@@ -10,9 +10,10 @@
 //! old `LocateSlot` armed a locate for a device instant; a seek is now a
 //! command applied on the next block, once, in order.
 //!
-//! Not built, ported `#[ignore]`d with what's missing: the transport's play
-//! rate (varispeed), and a clock that keeps the playhead moving when no
-//! device calls back (the old soft clock).
+//! The transport's play rate (varispeed) is the model's
+//! (`TransportState::play_rate`, `SetPlayRate`). Not built, ported
+//! `#[ignore]`d with what's missing: a clock that keeps the playhead moving
+//! when no device calls back (the old soft clock).
 
 use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
@@ -62,11 +63,30 @@ fn advance_when_playing_bumps_playhead() {
 }
 
 /// Old `varispeed_doubles_advance`: at a play rate of 2, a block of 512
-/// moves the playhead 1,024.
+/// moves the playhead 1,024; and a rate of 0 or less, or past 4, is refused.
 #[test]
-#[ignore = "not built: the transport's play rate (varispeed); transport::TransportAction has no play rate and a playing transport moves one sample a frame"]
 fn varispeed_doubles_advance() {
-    unimplemented!("a play rate on the transport");
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(SetPlayRate { rate: 2.0 }).unwrap();
+    controller.execute(Play).unwrap();
+    let block = Block::new(0, 512, RATE);
+    rig.run(&mut processor, &block);
+    assert_eq!(processor.state().position_at(block.end()), Samples(1_024));
+    rig.run(&mut processor, &block.next());
+    assert_eq!(timeline(&rig), [(0, 1_024, true)], "the next block starts there");
+    for rate in [0.0, -1.0, 4.5, f64::NAN] {
+        assert!(controller.execute(SetPlayRate { rate }).is_err(), "{rate} refused");
+    }
+}
+
+/// Old `static_map_varispeed` (`transport_engine/tempo_map.rs`, moved here
+/// from `tempo-map`'s port: the play rate is the transport's): at twice the
+/// speed a beat at 120 bpm passes in 12,000 frames of the clock.
+#[test]
+fn static_map_varispeed() {
+    let state = START.apply(SetPlayRate { rate: 2.0 }, 0).and_then(|state| state.apply(Play, 0)).unwrap();
+    assert!((state.beats(state.position_at(12_000)).0 - 1.0).abs() < 1e-9);
 }
 
 /// Old `loop_wraps_at_end`: a loop of 0 to 1,000 samples, three blocks of
