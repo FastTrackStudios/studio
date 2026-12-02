@@ -1,0 +1,68 @@
+# The golden session: Unbreakable
+
+**Unbreakable** is a song by Crescendum, the owner's band: his own
+recording. This folder is the session as old Studio last saved it
+(`unbreakable.comped.session`, 2026-11-25), opened by the rewrite's own
+importer (`old-session`) and written as the rewrite's session text. Every
+picture, clip and bench in the tree is made from it.
+
+**The audio is not here.** Nothing in this folder is sound: no WAVs, no
+proxies, no compressed copies. The recording stays on the owner's drives.
+
+| File | What it is | Size |
+|---|---|---|
+| `unbreakable.session` | the whole session as session text: 139 tracks, 25,334 items, the comps, the sections, the mix the importer carries | 11.9 MB (about 1.4 MB as git stores it) |
+| `Peaks/**/*.reapeaks` | the waveforms of the 143 files the active takes play: REAPER's peak format, its middle and coarse levels only | 2.4 MB |
+
+## The peaks
+
+A peak file is a coarse picture of a recording, not the recording: for
+every window of samples, the highest and lowest value. These keep two
+windows: 20 a second and 1 a second. Nothing can be played back from them.
+
+Left out, to keep the folder small:
+
+- **The fine level** (300 a second, 34 MB for these files). Only a close
+  zoom draws from it; at that zoom the arrangement draws the 20-a-second
+  level.
+- **Files no active take plays** (651 of the 794 the session names: other
+  takes, lanes no comp area chooses, muted items). They draw with no
+  waveform.
+- **REAPER's extra sections** after its three levels (spectral data, most
+  of each file's bytes).
+
+## Opening it
+
+With no audio anywhere, the session opens and draws: tracks, items, comps
+and waveforms from these peaks. Its items' media is offline, so it doesn't
+play.
+
+On a machine that has the recording, set `GOLDEN_MEDIA` to the song's folder
+(the one holding `Media/`, with the sibling song `set in stone` beside it,
+where the drums were tracked). The items' media ids (`Media/…`,
+`../set in stone/Media/…`) are found there and it plays.
+
+## Rebuilding it
+
+`just golden` rebuilds this folder from the source session on a machine
+that has it (`GOLDEN_SOURCE` names another). It copies the source into
+`target/golden-build`, opens the copy, and reads each played file's own
+peak cache beside the media. It never writes to the source. The same
+source gives the same bytes. A test (`golden-session`'s
+`the_committed_fixture_is_what_the_importer_makes_today`) checks the
+committed files against a fresh import when the source is there, and says
+why it skipped when it isn't.
+
+## What the import doesn't carry
+
+From `just golden`'s report:
+
+| Not carried | Count | What it is |
+|---|---|---|
+| plug-ins no host loads | 246 | old Studio's own effects (FTS Comp, EQ, Saturate, Reverb…): their slots and raw state are kept, but nothing plays them yet |
+| take volume envelopes | 2,519 | the levelled drum hits' stroke-by-stroke gain |
+| item gain above +12 dB | 4,233 | held at the most an item has |
+| unplayable items | 162 | lengths, offsets or fades no item can have: left out |
+| extension state | 65 | the chart, cues and other extensions' data: not in this text (no lyrics) |
+| no audio | 11 | empty items |
+| other | 5 | one feedback send, the history, ruler lanes, take markers |

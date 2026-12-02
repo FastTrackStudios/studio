@@ -137,6 +137,7 @@ gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 golden-prepare = { path = "features/project/track-templates/golden-prepare" }
+golden-session = { path = "features/ui/bench/golden-session" }
 golden-template = { path = "features/project/track-templates/golden-template" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }

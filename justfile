@@ -140,6 +140,10 @@ gallery *args="":
 interactions *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- interactions {{args}}
 
+# Rebuild the golden session (Unbreakable) from its source, on a machine that has it: GOLDEN_SOURCE=<.session> to name another
+golden:
+    cargo run -q -p golden-session --example build
+
 # The showcase's tests: the kit, the gallery and the interactions, and three real windows in a session
 showcase-test:
     OTEL_SDK_DISABLED=true cargo test -q -p showcase-kit -p showcase
