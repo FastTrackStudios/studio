@@ -15,6 +15,9 @@ chart.workspace = true
 # The engraver lays the music out; the language reads the text.
 engraver = { workspace = true, default-features = false, features = ["svg"] }
 keyflow-lang.workspace = true
+# The engraving painted into a Frame page's slot: the one engraver (#1139).
+engraving-canvas.workspace = true
+kurbo.workspace = true
 # Where a chord symbol is written: the engraver marks it with its place.
 chord-chart.workspace = true
 # What it publishes and how it's edited: the shared tool interface (#1138).

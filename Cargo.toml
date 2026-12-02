@@ -70,7 +70,6 @@ chart-editing = { path = "features/music/chord-charts/chart-editing" }
 chart-heard = { path = "features/music/chord-charts/chart-heard" }
 chart-midi = { path = "features/music/chord-charts/chart-midi" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
-chart-view = { path = "features/music/chord-charts/chart-view" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
@@ -122,6 +121,7 @@ effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engine-readings = { path = "features/session/telemetry/engine-readings" }
 engraver = { path = "features/music/engraving/engraver" }
+engraving-canvas = { path = "features/music/engraving/engraving-canvas" }
 eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-engine = { path = "features/dsp/eq/eq-engine" }
@@ -228,6 +228,9 @@ nam = { path = "features/instruments/neural-amps/nam" }
 nam-engine = { path = "features/instruments/neural-amps/nam-engine" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
 nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
+notation = { path = "features/music/notation/notation" }
+notation-conformance = { path = "features/music/notation/notation-conformance" }
+notation-fake = { path = "features/music/notation/notation-fake" }
 notation-view = { path = "features/music/notation/notation-view" }
 null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }

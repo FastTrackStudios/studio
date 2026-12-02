@@ -15,7 +15,7 @@
 
 use chart::ChartAction;
 use keyflow_lang::edit::commit::{splice_syntax, write_bars};
-use keyflow_lang::edit::{InputState, Mode, Op, Pos, Score};
+use keyflow_lang::edit::{InputState, Mode, Op, Pos, Score, Target};
 
 use crate::keys::{Held, op_for};
 
@@ -76,6 +76,14 @@ pub struct Step {
 pub fn key(model: &Model, input: &Input, key: &str, held: Held) -> Option<Step> {
     if input.mode() == Mode::Syntax && !(held.ctrl && matches!(key, "t" | "T")) {
         return Some(syntax_key(model, input, key));
+    }
+    // Y: notes instead of chord symbols, or back (the status line says so).
+    if input.mode().is_input() && !held.ctrl && !held.alt && matches!(key, "y" | "Y") {
+        let other = match input.state.target {
+            Target::Chords => Target::Notes,
+            Target::Notes => Target::Chords,
+        };
+        return Some(apply(model, input, Op::Target(other)));
     }
     let op = op_for(key, held, input.mode())?;
     Some(apply(model, input, op))
@@ -248,6 +256,16 @@ mod tests {
         let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
         assert_eq!(key(&model, &noting, "Escape", NONE).unwrap().input.mode(), Mode::Normal);
         assert_eq!(key(&model, &Input::default(), "c", NONE), None, "Normal's own");
+    }
+
+    #[test]
+    fn y_switches_note_input_between_chord_symbols_and_notes() {
+        let model = model(CHART);
+        let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
+        let notes = key(&model, &noting, "y", NONE).expect("an input key");
+        assert_eq!(notes.input.state.target, Target::Notes);
+        assert_eq!(key(&model, &notes.input, "y", NONE).expect("an input key").input.state.target, Target::Chords);
+        assert_eq!(key(&model, &Input::default(), "y", NONE), None, "Normal mode's");
     }
 
     #[test]

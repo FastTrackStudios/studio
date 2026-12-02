@@ -1,0 +1,25 @@
+[package]
+name = "engraving-canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The engraver's pages painted onto a Frame canvas: the one engraver for the chart view and a MIDI item's notation, in a theme page's slot"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The engraver and its paint tier (the renderer the GPU surface uses).
+engraver = { workspace = true, default-features = false, features = ["paint"] }
+# What it paints onto: Frame's canvas, every theme page's.
+frame.workspace = true
+# The recording between them, and its shapes and paints.
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+# Glyph runs as outlines, until Frame's canvas takes glyph runs (frame#70).
+skrifa = "0.26"
+
+[dev-dependencies]
+keyflow-lang.workspace = true

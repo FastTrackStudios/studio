@@ -11,12 +11,12 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use engraver::api::pipeline::{ChartPipeline, Preset, PresetOptions};
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
 use engraver::layout::chart::select::{Kind, node_at, selectables};
 use engraver::scene::metadata_keys;
 use keyflow_lang::edit::{ChordBar, Slot};
+use engraver::layout::PageMargins;
 use engraver::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, LayoutMode};
 use engraver::style::MStyle;
 
@@ -37,6 +37,13 @@ pub const FIT_MARGIN: f64 = 16.0;
 /// An A4 page's width, points: what [`fit_width`] fits before engraving.
 pub const A4_WIDTH: f64 = 595.0;
 
+/// The narrowest a reflowed chart is laid out, points: narrower, its
+/// print-sized header and symbols wouldn't fit; it is fitted down instead.
+pub const READING_WIDTH: f64 = 420.0;
+
+/// Below this width (points) a reflowed line holds two bars, not four.
+const TWO_BARS_BELOW: f64 = 560.0;
+
 /// The smallest a printed page is shown before the chart is laid out at
 /// the room's own width instead (a phone, a tablet in portrait).
 pub const SMALLEST_PAGE: f64 = 0.75;
@@ -46,10 +53,11 @@ pub const SMALLEST_PAGE: f64 = 0.75;
 pub enum Room {
     /// The printed page (A4), shown at `zoom`: print equals screen.
     Page { zoom: f64 },
-    /// The room's width, `width` points, at 100%: the engraver lays the
-    /// music out again as one column that width (its responsive preset:
-    /// screen sizes by breakpoint, no page breaks): the performer's reading
-    /// on a phone.
+    /// The room's width, `width` points: the master rhythm chart laid out
+    /// again as one column (no page breaks), at least [`READING_WIDTH`]
+    /// points wide and two bars a line when narrow, then fitted to the
+    /// room, so a phone reads the same chart as the page, its print sizes
+    /// shrunk only as far as the width needs.
     Reflow { width: f64 },
 }
 
@@ -80,17 +88,38 @@ pub struct Page {
     pub top: f64,
     pub width: f64,
     pub height: f64,
-    /// The page as SVG, sized in pixels.
+    /// The page as SVG, sized in pixels: what a view without the paper page
+    /// draws.
     pub svg: String,
+    /// The page's region of the laid-out scene, points: what
+    /// [`Engraved::painted`] paints into the paper's slot.
+    pub area: (f64, f64, f64, f64),
 }
 
 /// A chart engraved: its pages and their geometry.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Engraved {
     pub pages: Vec<Page>,
     pub geometry: Geometry,
+    /// The chart as the engraver's paint tier draws it, for a Frame page's
+    /// slot (`engraving_canvas`): the same engraver a MIDI item's notation
+    /// uses (#1139).
+    pub painted: Option<std::rc::Rc<engraving_canvas::Painted>>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
+}
+
+impl std::fmt::Debug for Engraved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engraved").field("pages", &self.pages.len()).field("geometry", &self.geometry.revision).field("millis", &self.millis).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Engraved {
+    fn eq(&self, other: &Self) -> bool {
+        // The same engraving: the same pages and geometry.
+        self.pages == other.pages && self.geometry == other.geometry
+    }
 }
 
 /// The engine, with its fonts and style: built once (the fonts are baked
@@ -117,10 +146,14 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     let (mode, config, scale) = match room {
         Room::Page { zoom } => (LayoutMode::paginated_a4(), ChartLayoutConfig::master_rhythm().with_page_offsets(true), SCALE * zoom),
         Room::Reflow { width } => {
-            let options = PresetOptions { viewport_pt: width, zoom: 1.0, page_offsets: true, ..PresetOptions::for_screen(width, 1.0) };
-            let (mode, config) = ChartPipeline::resolve_preset(Preset::Responsive, options);
+            // The master rhythm chart, the same as the page, in a column:
+            // screen margins (room on the left for the section badges).
+            let laid = width.max(READING_WIDTH);
+            let mut config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
+            config.margins = PageMargins { top: 24.0, right: 12.0, bottom: 24.0, left: 64.0 };
+            config.max_measures_per_system = if laid < TWO_BARS_BELOW { 2 } else { 4 };
             // Placed below, fitted to the room's width.
-            (mode, config, 0.0)
+            (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }
     };
     let started = Instant::now();
@@ -145,7 +178,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic))
             .serialize(&layout.scene);
         let (width, height) = (page.width * scale, page.height * scale);
-        pages.push(Page { top, width, height, svg: sized(&svg, width, height) });
+        pages.push(Page { top, width, height, svg: sized(&svg, width, height), area: (page.x_offset, page.y_offset, page.width, page.height) });
         top += height + PAGE_GAP;
     }
     let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - PAGE_GAP).max(0.0));
@@ -157,7 +190,10 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         anchors: anchors(&layout, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale),
         axes: Vec::new(),
     };
-    Ok(Engraved { pages, geometry, millis: started.elapsed().as_secs_f64() * 1_000.0 })
+    // The same layout, painted by the paint tier (a page a theme draws holds
+    // it in its slot). Without the fonts it isn't painted; the SVG still is.
+    let painted = engraving_canvas::Painted::record(&layout.scene, None).ok().map(std::rc::Rc::new);
+    Ok(Engraved { pages, geometry, painted, millis: started.elapsed().as_secs_f64() * 1_000.0 })
 }
 
 /// A sheet of the layout: where it sits in the scene and its size, points.
@@ -320,6 +356,13 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
                         ("pushed".into(), Value::Flag(pushed)),
                     ],
                 )
+            }
+            // A bar's number sits left of the bar it numbers (before the
+            // clef, outside every bar's box).
+            (Kind::MeasureNumber, _) => {
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                (format!("{kind}:{n}"), first_bar_right_of(&out, &rect).map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
             }
             // A section's label (its badge, its note) sits left of the
             // section's first bar: that bar's section is the label's.

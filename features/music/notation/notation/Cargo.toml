@@ -1,0 +1,20 @@
+[package]
+name = "notation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The score: one address space and one action set for a slash chart to a full score, every input mode speaking it, and the rule for each"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# How a note is spelt, keys and intervals: the spelling rule's values.
+spelling.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

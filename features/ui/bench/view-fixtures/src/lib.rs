@@ -50,7 +50,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 15] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "live", "midi", "lantern", "people"];
+pub const NAMES: [&str; 17] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "live", "midi", "lantern", "people", "harbor-lights", "paper-boats"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -70,6 +70,8 @@ pub fn named(name: &str) -> Option<Fixture> {
         "live" => live::live(),
         "midi" => midi::midi(),
         "lantern" => charts::lantern(),
+        "harbor-lights" => charts::harbor_lights(),
+        "paper-boats" => charts::paper_boats(),
         _ => return None,
     })
 }

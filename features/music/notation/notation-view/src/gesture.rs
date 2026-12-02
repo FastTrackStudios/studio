@@ -114,29 +114,52 @@ impl Outcome {
     }
 }
 
-/// Every gesture, by name and what it does: the showcase's page lists them.
+/// Every gesture of the chart view, by the name its clip has and its
+/// binding: Normal mode's (this module), then the note input modes'
+/// ([`crate::modes`], keyflow-lang's note input). The showcase's page
+/// lists them, each with its clip.
 pub const GESTURES: &[(&str, &str)] = &[
-    ("press a chord or a beat", "selects that beat"),
-    ("press a bar", "selects the bar"),
-    ("Shift-press a bar", "selects the bars from the one selected to it"),
-    ("press the page", "selects nothing"),
-    ("→ / ←", "the next or previous beat (or bar)"),
-    ("Ctrl → / ←", "the next or previous bar"),
-    ("Shift → / ←", "extends the bars selected"),
-    ("Ctrl+K, or a letter A to G or a degree 1 to 7 on a beat", "types a chord symbol there"),
-    ("Space while typing a chord", "puts the chord and goes to the next beat"),
-    ("Tab while typing a chord", "puts the chord and goes to the next bar"),
-    ("Enter while typing", "puts what's typed"),
-    ("K on a bar or a beat", "types a key from that bar on"),
-    ("Ctrl+L on a bar or a beat", "types the words sung from that bar"),
-    ("press a section's label", "selects the section"),
-    ("press a selected section's label, or Enter", "types its name"),
-    ("drop a section's label on another's", "moves the section there"),
-    ("Escape", "drops what's typed, then the selection"),
-    ("Delete on a beat", "a rest there: the band stops"),
-    ("Delete on a bar, or Ctrl+Delete", "removes the bar"),
-    ("' on a beat", "pushes its chord an eighth early, or back"),
-    ("Insert", "adds a bar after the one selected"),
+    // Normal mode.
+    ("go to a bar", "press a beat: the song goes there"),
+    ("select a beat", "press a chord or a beat"),
+    ("select a bar", "press its number"),
+    ("select bars", "Shift-press another bar"),
+    ("select nothing", "press the paper"),
+    ("move by beat", "→ / ←"),
+    ("move by bar", "Ctrl → / ←"),
+    ("extend the selection", "Shift → / ←"),
+    ("type a chord", "a chord's letter with a beat picked, then Enter (or Ctrl+K)"),
+    ("chords along the beats", "Space while typing a chord: put it, the next beat"),
+    ("a chord on the next bar", "Tab while typing a chord: put it, the next bar"),
+    ("drop what's typed", "Escape while typing"),
+    ("a key change", "K with a bar picked, type, Enter"),
+    ("words", "Ctrl+L with a bar picked, type, Enter"),
+    ("select a section", "press its label"),
+    ("rename a section", "press its label twice (or Enter), type, Enter"),
+    ("move a section", "drop its label on another's"),
+    ("a rest on a beat", "Delete with a beat picked"),
+    ("remove a bar", "Ctrl+Delete"),
+    ("a push", "' with a beat picked"),
+    ("add a bar", "Insert"),
+    ("a chord's quality", "Alt+↑ / Alt+↓ with a chord picked"),
+    // The note input modes.
+    ("enter notes by name", "N, a duration (1 to 7), a letter"),
+    ("enter notes by duration", "Shift+N, ↑ ↓ to the pitch, a duration"),
+    ("type Keyflow at the cursor", "Ctrl+T, type, Enter"),
+    ("a rest in note input", "0"),
+    ("a dotted note", ". before the letter"),
+    ("a tie", "T after a note"),
+    ("an accidental", "- + = before the letter"),
+    ("a semitone up or down", "↑ / ↓ after a note"),
+    ("an octave up or down", "Ctrl+↑ / Ctrl+↓ after a note"),
+    ("a triplet", "Ctrl+3, then its three"),
+    ("notes instead of chord symbols", "Y in note input"),
+    ("add a note to the chord", "Shift+A to G after a note"),
+    ("a second voice", "Ctrl+Alt+2, then notes"),
+    ("respell a note", "J after a note"),
+    ("longer or shorter", "W / Q after a note"),
+    ("move in note input", "→ / ←, Ctrl → / ← by bar"),
+    ("leave note input", "Escape"),
 ];
 
 /// A press on the anchors `under` (topmost first, as
@@ -162,6 +185,27 @@ pub fn press(geometry: &Geometry, editing: &Editing, under: &[&str], held: Held)
         _ => picked,
     };
     Editing { selected, typing: None }
+}
+
+/// A double-click on what `editing` has just selected: what's written there
+/// typed again (MuseScore's double-click to edit): the chord on a beat,
+/// a section's name; anything else stays selected.
+pub fn double(page: &ChartPage, editing: &Editing) -> Editing {
+    let typing = match editing.selected {
+        Selected::Beat { bar, beat } => {
+            let symbol = page.bar(bar).and_then(|b| {
+                let at = (beat - 1) * b.beat_ticks();
+                b.slots.iter().find_map(|slot| match &slot.kind {
+                    SlotKind::Chord { symbol, .. } if slot.at == at => Some(symbol.as_str()),
+                    _ => None,
+                })
+            });
+            Typing::new(Entry::Chord, symbol.unwrap_or(""))
+        }
+        Selected::Section(n) => Typing::new(Entry::SectionName, page.sections.get(n as usize - 1).map_or("", |s| s.name.as_str())),
+        Selected::Nothing | Selected::Bar(_) | Selected::Bars { .. } => None,
+    };
+    Editing { selected: editing.selected, typing }
 }
 
 /// A section's label pressed on `from` and let go over `under`: the

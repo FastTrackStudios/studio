@@ -12,8 +12,9 @@ shots (
     {name "Mixer", area mixer, view mixer, fixture golden}
     {name "MIDI editor", area "midi editor", view "midi editor", fixture midi}
     {name "Chart", area chart, view chart, fixture lantern, width 820, height 1180}
-    {name "Chart with lyrics", area chart, view chart, fixture lantern, element "the Verse heading", width 820, height 1180}
+    {name "Chart with lyrics", area chart, view chart, fixture lantern, width 820, height 620}
     {name "Chart on a phone", area chart, view chart, fixture lantern, width 390, height 844}
+    {name "Chart on a tablet", area chart, view chart, fixture lantern, width 834, height 1194}
     {name "Chart following playback", area chart, script chart, at 12.6, who Cody}
     {name "Chart on a phone following playback", area chart, script chart, at 3.2, who Ana}
     {name "Lighting on the timeline", area lighting, view arrangement, fixture golden, element "the lane of track Lights", height 1300}

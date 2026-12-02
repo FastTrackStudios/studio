@@ -6,14 +6,12 @@
 //! `Out::Commit` of chart actions, the selection, caret and what is typed
 //! drawn as its marks (the look's `notation.*` pages).
 //!
-//! The tool keeps the input between a press and the next (Normal mode is a
-//! gesture of several steps: select, then type), by previewing nothing
-//! with its status as the readout; Escape cancels it.
-//!
-//! Keys while no tool holds the input: the host drops them, and a commit
-//! lets the tool go, so a run of typed chords would stop at the first. The
-//! view hands those keys to this tool itself ([`ChartTool::key`]) until
-//! the host routes keys to a view's keyboard tool (asked on #1138).
+//! The chart view arms this tool (`Host::arm`): it has the keys whenever no
+//! gesture holds the input, stays armed across its commits, and Escape is
+//! its own (out of what is typed, out of note input, then the selection);
+//! it never says it's done. A step that only moves the selection or the
+//! mode answers `Out::Nothing`, the view reading the new state from the
+//! shared context.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -29,7 +27,7 @@ use crate::modes::{self, Input as NoteInput, Model};
 pub const ID: &str = "keyflow.chart";
 
 /// The kinds of anchor a press lands on.
-pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics"];
+pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics", "measure-number"];
 
 /// What the tool works over and where it is, shared with the view: the
 /// view keeps `page` and `model` current; the tool keeps the rest.
@@ -71,16 +69,12 @@ impl ChartTool {
         }
     }
 
-    /// Keep the input: a gesture of several steps still running.
-    fn keep(&self) -> Out<ChartAction> {
-        Out::Preview { actions: Vec::new(), readout: Some(ChartTool::status(&self.context.borrow())) }
-    }
-
-    /// The result of one step: its edit committed, else the input kept.
+    /// The result of one step: its edit committed (the tool stays armed),
+    /// else nothing to write.
     fn after(&self, action: Option<ChartAction>) -> Out<ChartAction> {
         match action {
             Some(action) => Out::Commit(vec![action]),
-            None => self.keep(),
+            None => Out::Nothing,
         }
     }
 
@@ -94,7 +88,11 @@ impl ChartTool {
         if !entering.mode().is_input()
             && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
         {
-            entering.state.cursor = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+            // The input's cursor, and what it acts on (a chord's quality
+            // stepped, say), is the selection's.
+            let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+            entering.state.cursor = at;
+            entering.state.selected = Some(at);
         }
         let model = context.model.clone();
         if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::key(model, &entering, name, held)) {
@@ -141,7 +139,7 @@ impl Tool for ChartTool {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
         match input {
-            Input::Press { anchors, held, .. } => {
+            Input::Press { anchors, held, clicks, .. } => {
                 let held = held_of(*held);
                 let under: Vec<&str> = anchors.iter().map(String::as_str).filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))).collect();
                 let mut context = self.context.borrow_mut();
@@ -159,16 +157,21 @@ impl Tool for ChartTool {
                         }
                     }
                     drop(context);
-                    return self.keep();
+                    return Out::Nothing;
                 }
                 context.editing = gesture::press(geometry, &context.editing, &under, held);
+                // A second click on a selected section's label has already
+                // begun its rename (typed fresh, replacing the name); the
+                // double-click edit is for what the press only selected.
+                if *clicks >= 2 && context.editing.typing.is_none() {
+                    context.editing = gesture::double(&context.page, &context.editing);
+                }
                 context.said = None;
                 self.label = under.iter().find(|id| id.starts_with("section:")).map(|id| (*id).to_owned());
-                drop(context);
-                self.keep()
+                Out::Nothing
             }
             Input::Release { at, .. } => {
-                let Some(from) = self.label.take() else { return self.keep() };
+                let Some(from) = self.label.take() else { return Out::Nothing };
                 let under: Vec<String> = geometry.at(*at).into_iter().map(|a| a.id.clone()).collect();
                 let ids: Vec<&str> = under.iter().map(String::as_str).collect();
                 match gesture::drop(geometry, &from, &ids) {
@@ -176,7 +179,7 @@ impl Tool for ChartTool {
                         self.context.borrow_mut().editing = Editing::default();
                         Out::Commit(vec![action])
                     }
-                    None => self.keep(),
+                    None => Out::Nothing,
                 }
             }
             Input::Key { name, held } => self.key(name, held_of(*held)),
