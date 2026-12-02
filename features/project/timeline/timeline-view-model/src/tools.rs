@@ -120,6 +120,7 @@ pub fn profile(bindings: &Bindings) -> Profile {
         // The ruler, an envelope lane's foot and the lane, whatever keys are held.
         .chain([
             Pick { over: "ruler".into(), held: None, tool: RULER.to_owned() },
+            Pick { over: "tcp-row@number".into(), held: None, tool: REORDER.to_owned() },
             Pick { over: "envelope-lane@foot".into(), held: None, tool: LANE_HEIGHT.to_owned() },
             Pick { over: "envelope-lane".into(), held: None, tool: ENVELOPE.to_owned() },
         ])
@@ -173,8 +174,9 @@ impl Tool for Drag {
             }
             Input::Move { at, held: keys } => {
                 let Some(grab) = self.grab else { return Out::Nothing };
-                // Over the ruler and bands: the lanes' gesture waits.
-                if at.y < 0.0 {
+                // Over the ruler, the bands or the track panel: the lanes'
+                // gesture waits.
+                if at.y < 0.0 || at.x < 0.0 {
                     return Out::Nothing;
                 }
                 let (pointer, _) = pointer_at(geometry, *at);
@@ -187,8 +189,9 @@ impl Tool for Drag {
                 self.scene.borrow_mut().gesture = going;
                 Out::Preview { actions: acts(self.release_at(pointer, keys)), readout: None }
             }
-            // Let go over the ruler and bands: the gesture is dropped.
-            Input::Release { at, .. } if at.y < 0.0 => {
+            // Let go over the ruler, the bands or the track panel: the
+            // gesture is dropped.
+            Input::Release { at, .. } if at.y < 0.0 || at.x < 0.0 => {
                 self.grab = None;
                 self.last = None;
                 let mut scene = self.scene.borrow_mut();
@@ -266,9 +269,14 @@ impl Tool for Ruler {
             }
             Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().map(Act::Edit).collect(), readout: None },
             Input::Release { at, .. } if self.from.is_some() => {
-                // A drag selects that time; a click (no drag) on the ruler seeks.
+                // Let go off the ruler: nothing (its own release, as before).
+                if !geometry.at(*at).iter().any(|anchor| anchor.kind == "ruler") {
+                    self.from = None;
+                    return Out::Nothing;
+                }
+                // A drag selects that time; a click (no drag) seeks.
                 let mut edits: Vec<Edit> = self.selects(at.x).into_iter().collect();
-                if edits.is_empty() && geometry.at(*at).iter().any(|anchor| anchor.kind == "ruler") {
+                if edits.is_empty() {
                     edits.push(crate::gesture::seek(at.x as f32, self.scene.borrow().pixels_per_second as f32));
                 }
                 self.from = None;
@@ -496,6 +504,69 @@ impl Tool for LaneHeight {
             },
             Input::Cancel => {
                 self.holding = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The reorder tool's id.
+pub const REORDER: &str = "fts.reorder";
+
+/// A track dragged by its number in the track panel: let go over another
+/// row, it takes that row's place ([`crate::gesture::reorder`]).
+pub struct Reorder {
+    scene: SceneRef,
+    dragged: Option<TrackId>,
+}
+
+impl Reorder {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Reorder {
+        Reorder { scene, dragged: None }
+    }
+}
+
+/// The track whose row (in the panel or the lanes) is at `y`.
+fn track_at_y(geometry: &Geometry, y: f64) -> Option<TrackId> {
+    geometry
+        .anchors
+        .iter()
+        .find(|anchor| (anchor.kind == "tcp-row" || anchor.kind == "lane") && (anchor.rect.y..anchor.rect.y + anchor.rect.h).contains(&y))
+        .map(|anchor| TrackId(anchor.num("track") as u64))
+}
+
+impl Tool for Reorder {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        REORDER
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, .. } => {
+                let number = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "tcp-row@number");
+                self.dragged = number.and_then(|number| geometry.get(number.parent.as_deref()?)).map(|row| TrackId(row.num("track") as u64));
+                Out::Nothing
+            }
+            Input::Release { at, .. } => match self.dragged.take() {
+                Some(dragged) => {
+                    let scene = self.scene.borrow();
+                    match crate::gesture::reorder(&scene.project, dragged, track_at_y(geometry, at.y)) {
+                        Some(edit) => Out::Commit(vec![Act::Edit(edit)]),
+                        None => Out::Nothing,
+                    }
+                }
+                None => Out::Nothing,
+            },
+            Input::Cancel => {
+                self.dragged = None;
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,

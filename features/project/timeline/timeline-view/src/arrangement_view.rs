@@ -1170,8 +1170,6 @@ pub fn ArrangementView(
     let mut retyping = use_signal(|| None::<song_lanes::Retyping>);
     // A track panel knob held: which, whose, its value and where it was grabbed.
     let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
-    // A track picked up by its number, until it's let go over another.
-    let mut track_held = use_signal(|| None::<track::TrackId>);
     // A template picked up from the browser, and where it was picked up.
     let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
     // A media file picked up from the browser: its id and length.
@@ -1349,24 +1347,16 @@ pub fn ArrangementView(
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
             let (local_x, local_y) = (client_x - left, client_y - top);
             let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
-            if local_x < panel || local_y < 0.0 {
+            if local_x < 0.0 || local_y < 0.0 {
                 return None;
             }
+            // Over the panel it's left of the lanes (x negative, unscrolled).
+            let x = if local_x < panel { local_x - panel } else { local_x + across - panel };
             let y = if local_y < header { local_y - header } else { local_y + down - header };
-            Some(::tool::Point { x: local_x + across - panel, y })
+            Some(::tool::Point { x, y })
         })
     };
-    // The track whose row is at a window height (the track panel's rows and
-    // the lanes share their heights), for a track let go over another.
-    let track_at_y = {
-        let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
-        move |client_y: f64| -> Option<track::TrackId> {
-            let ((_, top), (_, down)) = (origin.get(), scrolled.get());
-            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
-            rows.iter().find(|(_, row_top, height)| (f64::from(*row_top)..f64::from(*row_top + *height)).contains(&y)).and_then(|(track, _, _)| *track)
-        }
-    };
-    let project_for_reorder = project.clone();
+    let project_for_drop = project.clone();
     let locate_for_drop = locate.clone();
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
     let (scroll_px, scroll_top) = (view.scroll * view.zoom, view.top);
@@ -1415,6 +1405,21 @@ pub fn ArrangementView(
             })
             .collect();
         let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>)> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
+        let panel_rows: Vec<(track::TrackId, f32, f32, Vec<(String, kurbo::Rect)>)> = plan
+            .iter()
+            .filter_map(|(kind, top, height)| match kind {
+                ArrangeRowKind::Track(i) => match tracks[*i].id {
+                    mixer::StripId::Track(track) => Some((
+                        track,
+                        *top,
+                        *height,
+                        crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, depths[*i], tracks[*i].selected, view.is_folded(track)),
+                    )),
+                    mixer::StripId::Master(_) => None,
+                },
+                ArrangeRowKind::EnvelopeLane { .. } => None,
+            })
+            .collect();
         let envelopes: Vec<(automation::EnvelopeId, f32, f32, String)> = plan
             .iter()
             .filter_map(|(kind, top, height)| match kind {
@@ -1428,6 +1433,7 @@ pub fn ArrangementView(
             items: &item_list,
             take_lanes: &take_lanes,
             envelopes: &envelopes,
+            panel: (row_w, &panel_rows),
             ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
             pixels_per_second,
             size: (content_w, content_h),
@@ -1466,6 +1472,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Arrange::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Envelope::new(scene.clone())),
                     Box::new(timeline_view_model::tools::LaneHeight::new()),
+                    Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
                 ],
                 timeline_view_model::tools::profile(&bindings),
             );
@@ -1606,24 +1613,19 @@ pub fn ArrangementView(
                     media_held.set(None);
                     let at = evt.client_coordinates();
                     if let Some((at, _)) = locate_for_drop(at.x, at.y) {
-                        run(gesture::media_drop(&project_for_reorder, &file, seconds, at));
+                        run(gesture::media_drop(&project_for_drop, &file, seconds, at));
                     }
                 }
                 if let Some((name, x, y)) = template_held() {
                     template_held.set(None);
                     let at = evt.client_coordinates();
                     if (at.x - x).hypot(at.y - y) > 10.0 {
-                        match timeline_view_model::templates::group(name).map(|template| timeline_view_model::templates::insert(&project_for_reorder, &template)) {
+                        match timeline_view_model::templates::group(name).map(|template| timeline_view_model::templates::insert(&project_for_drop, &template)) {
                             Some(Ok(edit)) => run(Some(edit)),
                             Some(Err(why)) => tracing::info!(template = name, refused = %why, "a template wasn't inserted"),
                             None => {}
                         }
                     }
-                }
-                if let Some(dragged) = track_held() {
-                    track_held.set(None);
-                    let onto = track_at_y(evt.client_coordinates().y);
-                    run(gesture::reorder(&project_for_reorder, dragged, onto));
                 }
                 if let Some((knob, strip, value, grab_y)) = knob_held() {
                     knob_held.set(None);
@@ -2111,14 +2113,6 @@ pub fn ArrangementView(
                                                 move |add: bool| {
                                                     if let mixer::StripId::Track(track) = id {
                                                         run(Some(gesture::select_track(track, add)));
-                                                    }
-                                                }
-                                            },
-                                            ongrab: {
-                                                let id = tracks[i].id;
-                                                move |()| {
-                                                    if let mixer::StripId::Track(track) = id {
-                                                        track_held.set(Some(track));
                                                     }
                                                 }
                                             },
