@@ -674,3 +674,10 @@ each, for two reasons the layers log names: the item under the pointer
 changes as the lanes move (the items' DOM hit boxes), and the view, at rest
 120 ms after a notch, renders again and restyles the items' DOM. Both are
 the moving DOM the one contained widget removes.
+
+After the arrangement's lanes, items, take lanes, comp areas and envelope
+lanes stopped being DOM (2026-12-02, rw/studio-running, the same command
+and machine): scroll and zoom unchanged (1.78 to 2.18 ms, page painted 0
+of 60); the rows zoom, which still renders the arrangement each notch,
+2.27 ms taller (was 2.74) and 2.92 ms shorter (was 5.14), its longest frame
+9.2 ms (was 32.5).

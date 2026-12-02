@@ -30,7 +30,7 @@ fn switching_the_look_redraws_it_in_the_new_one_each_part_once() {
 fn a_pack_redraws_items_and_moves_mute_with_no_code_change() {
     let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (960, 540));
     let mute_x = |view: &Mounted| view.find("data-control", "mute").expect("a row's mute").0;
-    let item = |view: &Mounted| view.find("data-item-name", "Kick Intro").expect("the kick's first item");
+    let item = |view: &Mounted| view.find_anchor("item", "name", "Kick Intro").expect("the kick's first item");
     let fts_mute = mute_x(&view);
     assert!(!view.tree().contains("ABSURD"), "FTS draws no such thing");
     assert!(fts_mute > 280.0, "FTS's mute is on the right of the row: {fts_mute}");

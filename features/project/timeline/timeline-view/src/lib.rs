@@ -36,7 +36,7 @@ mod prelude {
     pub(crate) use dioxus::prelude::*;
 }
 
-pub use arrangement_view::{ArrangePreview, ArrangementView, Renders, Waves};
+pub use arrangement_view::{ArrangementView, Renders, Waves};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:

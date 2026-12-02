@@ -344,6 +344,9 @@ pub struct Bench {
     /// Every preset edit the chain editor sent, in order (its effects
     /// edits are the desk's `sent`).
     pub preset_edits: Signal<Vec<signal::PresetAction>>,
+    /// What the arrangement last published of what it draws, in its lanes'
+    /// own coordinates: what a test or a script aims by (`tool::Geometry`).
+    pub geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -370,6 +373,7 @@ impl Bench {
             levels: Signal::new(Vec::new()),
             presets: Signal::new(signal::Presets::default()),
             preset_edits: Signal::new(Vec::new()),
+            geometry: Rc::new(RefCell::new(None)),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -628,9 +632,11 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let me = bench.me.read().clone();
     let (running, pointing, holding) = (bench.clone(), bench.clone(), bench.clone());
     let execute = use_callback(move |edit: Edit| running.run(edit));
+    let published = bench.geometry.clone();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             timeline_view::ArrangementView {
+                on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 project,
                 timeline,
                 play_position: bench.playhead,

@@ -99,17 +99,6 @@ fn rgb(c: u32) -> ::theme::Color {
     painted::rgb(c)
 }
 
-/// A page put in the canvas at `left, top`: its picture, the pointer
-/// passing through (what a press takes hold of is the view model's).
-fn placed(drawn: &::theme::pages::Drawn, left: f32, top: f32, z: i32) -> Element {
-    rsx! {
-        div {
-            style: "position:absolute; left:{left}px; top:{top}px; line-height:0; pointer-events:none; z-index:{z};",
-            dangerous_inner_html: "{drawn.svg}",
-        }
-    }
-}
-
 /// A row in the arrange's vertical layout — a track's lane or one of its
 /// envelope lanes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -191,605 +180,6 @@ const fn bands(key_and_chords: bool) -> f32 {
     if key_and_chords { 5.0 } else { 3.0 }
 }
 
-/// One second of timeline, in pixels, at the default zoom.
-///
-/// Chosen so a 4/4 bar at 120 BPM is 80px — items read at a glance and an
-/// eight-bar loop fits a small window. Zoom is a prop; this is its seed.
-const PX_PER_SECOND: f32 = 40.0;
-
-/// The arrange area for a caller that has the data in hand.
-///
-/// Pure, like `ChannelStripPreview` and `TrackRow`: tracks and items in,
-/// markup out, no backend, no context — so a test, a screenshot or the
-/// main-window composition can draw it without a DAW attached.
-/// [`ArrangementView`] is the live wrapper.
-#[component]
-pub fn ArrangePreview(
-    tracks: Vec<Track>,
-    #[props(default)] items: Vec<Item>,
-    /// Item content previews, by item guid. An item with no entry draws
-    /// its plain block — previews arrive as they are fetched.
-    #[props(default)]
-    previews: HashMap<String, ItemPreview>,
-    /// Visible envelopes, by track guid, drawn over the lane the way
-    /// REAPER overlays them.
-    #[props(default)]
-    envelopes: HashMap<String, Vec<EnvelopePreview>>,
-    /// Envelopes in their **own lanes** under the track, by track guid —
-    /// where FX parameter automation and automation items live. Heights
-    /// come with the data; [`plan_rows`] turns them into the vertical
-    /// plan both this panel and the TCP column walk.
-    #[props(default)]
-    env_lanes: HashMap<String, Vec<EnvelopeLaneView>>,
-    /// Disable when a host owns the viewport. This keeps the ruler and
-    /// lanes in the host's coordinate system without nested scroll areas.
-    #[props(default = true)]
-    scrollable: bool,
-    /// What the host can actually see, in canvas coordinates:
-    /// `(left, top, width, height)`, where the canvas' origin is the
-    /// first lane's top-left. Rows, items and grid lines outside it plus
-    /// an overscan margin are not mounted at all.
-    ///
-    /// Only a host that owns the scroll can know this, so it is opt-in:
-    /// without it the canvas mounts everything, which is what a
-    /// screenshot of a whole arrangement wants. A host that supplies it
-    /// must keep it live — a stale window culls away what the user just
-    /// scrolled to.
-    #[props(default)]
-    viewport: Option<(f32, f32, f32, f32)>,
-    width: f32,
-    height: f32,
-    /// Zoom, as pixels per second of timeline.
-    #[props(default = PX_PER_SECOND)]
-    pixels_per_second: f32,
-    /// The tempo the ruler's bars are spaced by. One number for now — a
-    /// tempo *map* changes the arithmetic from a stride to a walk, and
-    /// nothing here draws tempo changes yet.
-    #[props(default = 120.0)]
-    bpm: f64,
-    /// The lane pitch. Defaults to the TCP's row so the two panels line
-    /// up; the caller that draws taller rows passes what it drew.
-    #[props(default = 70.0)]
-    row_h: f32,
-    /// Playback cursor, in seconds — a `Signal`, not a plain `f32`, and
-    /// read ONLY inside the small `PositionCursor` leaf this renders,
-    /// never here. A live position tick lands at ~30Hz; if this
-    /// component's own body read the value (to pass a plain `f32` down),
-    /// Dioxus would re-run this ENTIRE render — every track row, every
-    /// bar/beat line, every item — 30 times a second, which is exactly
-    /// what made the arrange view unusably slow. Pushing the read down to
-    /// a component that renders nothing but a 1px div means only that
-    /// div's own tiny render re-runs on each tick.
-    play_position: ReadSignal<f32>,
-    /// Edit cursor, in seconds — independent of the playhead while
-    /// transport runs. Same reasoning as `play_position`.
-    edit_position: ReadSignal<f32>,
-    /// Who this person is: their edit cursor is a presence page.
-    #[props(default)]
-    me: timeline_view_model::people::Someone,
-    /// Fired with `(scroll_left, scroll_top)` on every scroll of the
-    /// lanes area — `ArrangementView` mirrors the vertical component into
-    /// the TCP column, which lives outside this component and has no
-    /// other way to stay lined up with the lanes as they scroll.
-    #[props(default)]
-    on_scroll: Option<EventHandler<(f32, f32)>>,
-) -> Element {
-    // Every colour from the window's look (`arrange.*`, `ruler.*`,
-    // `grid.*`, the cursors).
-    let look = use_look();
-    use_context_provider(painted::PageCache::default);
-    let ground = look.arrange.ground.css();
-
-    // The lanes area is a REAL scrollable region (native `overflow:scroll`
-    // — always-visible scrollbars, per the module doc: Blitz supports
-    // `scroll`, not `auto`, and this is what the user actually asked for
-    // — a fixed-size "camera" with visible bars showing there's more to
-    // scroll to, not the box itself growing to fit the content). The
-    // ruler has no scrollbar of its own; it mirrors the lanes' `onscroll`
-    // via `scroll_x` the same way `on_scroll` lets `ArrangementView`
-    // mirror it into the TCP column, which lives outside this component
-    // entirely and has no other way to stay lined up with the lanes.
-    let mut scroll_x = use_signal(|| 0.0f32);
-
-    // 4/4 until the tempo map is wired; the ruler numbers measures.
-    let bar_secs = 240.0 / bpm.max(1.0);
-    let bar_px = bar_secs as f32 * pixels_per_second;
-    // Beat lines only when they have room to be lines rather than moiré.
-    let beat_px = bar_px / 4.0;
-    let draw_beats = beat_px >= 12.0;
-
-    let lanes_h = height - RULER_H;
-
-    // The vertical plan: tracks interleaved with their envelope lanes.
-    let plan = plan_rows(&tracks, &env_lanes, row_h);
-    let track_top = |i: usize| -> f32 {
-        plan.iter()
-            .find(|(k, _, _)| *k == ArrangeRowKind::Track(i))
-            .map(|(_, top, _)| *top)
-            .unwrap_or(i as f32 * (row_h + 1.0))
-    };
-
-    // The full scrollable canvas — NOT the viewport. Wide enough to cover
-    // every item plus a screen's worth of run-off room to scroll into
-    // (REAPER always leaves some blank timeline past the last item), and
-    // never narrower than the viewport itself so an empty/short project
-    // doesn't render a canvas smaller than its own window.
-    let content_secs = items
-        .iter()
-        .map(|it| it.position.as_seconds() as f32 + it.length.as_seconds() as f32)
-        .fold(0.0f32, f32::max)
-        + width / pixels_per_second.max(1.0);
-    let content_w = if scrollable {
-        (content_secs * pixels_per_second).max(width)
-    } else {
-        width
-    };
-    let overflow = if scrollable { "scroll" } else { "visible" };
-    let content_h = plan
-        .iter()
-        .map(|(_, top, h)| top + h)
-        .fold(0.0f32, f32::max)
-        .max(lanes_h);
-    let bars = (content_w / bar_px).ceil() as usize + 1;
-    // Which of those bars the host can actually see. Without a viewport
-    // the whole ruler is drawn, which is what a screenshot of a whole
-    // arrangement wants.
-    const RULER_OVERSCAN: f32 = 320.0;
-    let ruler_range = match viewport {
-        Some((x, _, w, _)) if bar_px > 0.0 => {
-            let lo = ((x - RULER_OVERSCAN) / bar_px).floor().max(0.0) as usize;
-            let hi = ((x + w.max(0.0) + RULER_OVERSCAN) / bar_px).ceil().max(0.0) as usize;
-            lo..hi.min(bars)
-        }
-        _ => 0..bars,
-    };
-
-    let ruler = painted::draw(&look, "ruler", (width, RULER_H + 1.0), &Values::new(), "ruler");
-    rsx! {
-        div {
-            style: "position:relative; width:{width}px; height:{height}px; \
-                    background:{ground}; overflow:hidden; \
-                    display:flex; flex-direction:column;",
-
-            // ── The ruler ── no scrollbar of its own; mirrors the lanes'
-            // real horizontal scroll via `scroll_x`.
-            div {
-                style: "position:relative; height:{RULER_H + 1.0}px; flex:0 0 auto; overflow:hidden;",
-                {picture(&ruler, 0.0, 0.0)}
-                div {
-                    style: "position:relative; transform:translateX(-{scroll_x()}px);",
-                    // Only the bars in view get a number.
-                    //
-                    // This ran the whole song — ninety-odd numbered nodes
-                    // for a three-minute take, all of them off screen but
-                    // all of them real. Each carries text, so a zoom
-                    // moved every one and had its label shaped again:
-                    // measured, the ruler was most of the six
-                    // milliseconds a zoom frame spent building inline
-                    // layout. The lanes below have been culled to the
-                    // viewport since they were first hosted; the ruler
-                    // over them was simply missed.
-                    for bar in (0..bars).filter(|bar| ruler_range.contains(bar)) {
-                        RulerBar { key: "r{bar}", bar, left: bar as f32 * bar_px, width: bar_px, beats: 4 }
-                    }
-                }
-            }
-
-            // ── The lanes ── the real scrollable "camera": fixed at
-            // `{width}x{lanes_h}`, `overflow:scroll` so both bars are
-            // always visible (Blitz supports `scroll`, not `auto` — see
-            // the module doc — which suits this anyway: the user wants
-            // the scrollbars to show there's more to see, not to hide
-            // until needed). The inner canvas below is what actually
-            // grows with content; this viewport never does.
-            div {
-                style: "position:relative; flex:1 1 0; min-height:0; \
-                        overflow:{overflow}; cursor:default;",
-                onscroll: move |evt: ScrollEvent| {
-                    let x = evt.scroll_left() as f32;
-                    let y = evt.scroll_top() as f32;
-                    scroll_x.set(x);
-                    if let Some(cb) = on_scroll {
-                        cb.call((x, y));
-                    }
-                },
-                ArrangeCanvas {
-                    tracks: tracks.clone(),
-                    items: items.clone(),
-                    previews: previews.clone(),
-                    envelopes: envelopes.clone(),
-                    env_lanes: env_lanes.clone(),
-                    viewport,
-                    width: content_w,
-                    height: content_h,
-                    pixels_per_second,
-                    row_h,
-                    bar_px,
-                    beat_px,
-                    draw_beats,
-                    bars,
-                    play_position,
-                    edit_position,
-                    me: me.clone(),
-                }
-            }
-        }
-    }
-}
-
-/// A single 1px cursor line, positioned from a `ReadSignal` it reads
-/// itself — see `ArrangePreview`'s `play_position` doc for why. Reading
-/// the signal HERE, in a component whose entire render is this one div,
-/// means a ~30Hz position tick re-renders only this, not the arrange
-/// view's whole track/item/bar tree.
-#[component]
-fn PositionCursor(
-    position: ReadSignal<f32>,
-    pixels_per_second: f32,
-    height: f32,
-    /// Its page: `cursor.play` or `cursor.edit`.
-    role: &'static str,
-    /// Whose it is, for a presence page (`cursor.edit`: this person's).
-    #[props(default)]
-    person: Option<timeline_view_model::people::Someone>,
-) -> Element {
-    let look = use_look();
-    // The cursor's picture changes only with its height, whose it is and
-    // the look: a move is the box's left, nothing redrawn.
-    let drawn = use_memo(use_reactive!(|height, look, person| {
-        let (values, width) = match &person {
-            Some(me) => (
-                crate::presence::person_values(&timeline_view_model::people::Someone { is_me: true, ..me.clone() }),
-                crate::presence::authored(&look, role, (1.0, height)).0,
-            ),
-            None => (Values::new(), 1.0),
-        };
-        (painted::draw(&look, role, (width, height), &values, role), width)
-    }));
-    let width = drawn.read().1;
-    rsx! {
-        div {
-            "data-cursor": "{role}",
-            style: "position:absolute; top:0; left:{position() * pixels_per_second}px; \
-                    width:{width}px; height:{height}px; line-height:0; pointer-events:none; z-index:7;",
-            dangerous_inner_html: "{drawn.read().0.svg}",
-        }
-    }
-}
-
-/// One bar on the ruler, drawn by `ruler.bar`: its line, its number and a
-/// tick per beat. Its box carries `data-bar` (what "… at bar 5" points at).
-#[component]
-fn RulerBar(bar: usize, left: f32, width: f32, beats: u32) -> Element {
-    let look = use_look();
-    let values = Values::new()
-        .flag("tick.bar", true)
-        .text("tick.label", &(bar + 1).to_string())
-        .flag("tick.labelled", true)
-        .num("tick.beats", f64::from(beats))
-        .num("tick.beat_w", f64::from(width / beats.max(1) as f32));
-    let drawn = painted::draw(&look, "ruler.bar", (width, RULER_H), &values, &format!("bar{bar}"));
-    rsx! {
-        div {
-            "data-bar": "{bar + 1}",
-            style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{RULER_H}px; line-height:0; pointer-events:none;",
-            dangerous_inner_html: "{drawn.svg}",
-        }
-    }
-}
-
-/// The arrange lanes' actual content — grid, per-track tint, items,
-/// envelopes, envelope lanes, cursors — sized to the full scrollable
-/// canvas (`width`/`height` here are the CONTENT size, not a viewport).
-/// Extracted so both `ArrangePreview`'s own scroll box (screenshots) and
-/// `ArrangementView`'s unified TCP+lanes scroll surface (its module doc
-/// explains why there's only one scroll there, not two kept in sync) can
-/// render identical content without duplicating this.
-#[component]
-fn ArrangeCanvas(
-    tracks: Vec<Track>,
-    #[props(default)] items: Vec<Item>,
-    #[props(default)] previews: HashMap<String, ItemPreview>,
-    #[props(default)] envelopes: HashMap<String, Vec<EnvelopePreview>>,
-    #[props(default)] env_lanes: HashMap<String, Vec<EnvelopeLaneView>>,
-    /// The visible window in canvas coordinates — see
-    /// [`ArrangePreview`]'s prop of the same name. `None` mounts the
-    /// whole canvas.
-    #[props(default)]
-    viewport: Option<(f32, f32, f32, f32)>,
-    /// The content canvas size — NOT a viewport; the caller already
-    /// worked out how much timeline/track space there is to draw.
-    width: f32,
-    height: f32,
-    #[props(default = PX_PER_SECOND)] pixels_per_second: f32,
-    #[props(default = 70.0)] row_h: f32,
-    bar_px: f32,
-    beat_px: f32,
-    draw_beats: bool,
-    bars: usize,
-    play_position: ReadSignal<f32>,
-    edit_position: ReadSignal<f32>,
-    /// Who this person is: their edit cursor is a presence page.
-    #[props(default)]
-    me: timeline_view_model::people::Someone,
-    /// Fired with an item's guid on plain click (select), or with `None`
-    /// on a click that hit empty lane space (deselect all) — REAPER's
-    /// `MM_CTX_ITEMLOWER_CLK` / `MM_CTX_TRACK_CLK` defaults.
-    #[props(default)]
-    on_item_click: Option<EventHandler<(Option<String>, bool)>>,
-    /// Items someone else has selected, by guid, with their colour.
-    #[props(default)]
-    /// Tracks whose lanes are shown, by guid: how many lanes, and the
-    /// comp's areas as (lane index, start, end) seconds.
-    #[props(default)]
-    lane_bands: Vec<LaneBand>,
-) -> Element {
-    let look = use_look();
-    // One line of the grid, drawn once for this height: every bar (and
-    // beat) line is the same picture, placed.
-    let bar_line = painted::draw(&look, "grid.bar", (1.0, height), &Values::new().flag("tick.bar", true), "grid-bar");
-    let beat_line = painted::draw(&look, "grid.beat", (1.0, height), &Values::new(), "grid-beat");
-
-    let content_w = width;
-    let content_h = height;
-    let plan = plan_rows(&tracks, &env_lanes, row_h);
-    // One pass over the plan, not a linear search per lookup: culling
-    // asks for a track's top once per item, and a scan there turned the
-    // canvas into `items × rows` work every frame.
-    let tops: Vec<f32> = (0..tracks.len())
-        .map(|i| {
-            plan.iter()
-                .find(|(k, _, _)| *k == ArrangeRowKind::Track(i))
-                .map(|(_, top, _)| *top)
-                .unwrap_or(i as f32 * (row_h + 1.0))
-        })
-        .collect();
-    let track_top = |i: usize| -> f32 { tops[i] };
-
-    // ── What is actually on screen ──
-    //
-    // A whole song at readable zoom is a canvas many screens wide and
-    // several tall, and every node in it costs a style/layout resolve on
-    // every frame — including frames that only scrolled. So the canvas
-    // mounts the window plus a margin and nothing else. The margin is
-    // what keeps a scroll from showing bare ground for a frame; it is
-    // in canvas pixels, not rows, because both axes scroll.
-    const OVERSCAN: f32 = 320.0;
-    // Vertically the margin is bigger, because the host tells this canvas
-    // about vertical movement far less often than horizontal: a timeline
-    // re-render is expensive and a vertical scroll does not change any of
-    // the horizontal layout, so the host commits that axis a screenful at
-    // a time. The overscan is what covers the drift in between, and must
-    // stay ahead of the host's step (`COMMIT_TIMELINE_Y`).
-    const OVERSCAN_Y: f32 = 560.0;
-    let cull = viewport.map(|(x, y, w, h)| {
-        (
-            x - OVERSCAN,
-            y - OVERSCAN_Y,
-            x + w.max(0.0) + OVERSCAN,
-            y + h.max(0.0) + OVERSCAN_Y,
-        )
-    });
-    let across =
-        |left: f32, right: f32| cull.is_none_or(|(x0, _, x1, _)| right >= x0 && left <= x1);
-    let down = |top: f32, bottom: f32| cull.is_none_or(|(_, y0, _, y1)| bottom >= y0 && top <= y1);
-    // The grid is a line per bar over the whole width, so it is culled
-    // by index rather than by filtering: at 16x zoom the bars off screen
-    // outnumber the ones on it by an order of magnitude.
-    let bar_span = |px: f32| -> std::ops::Range<usize> {
-        match cull {
-            Some((x0, _, x1, _)) if px > 0.0 => {
-                let lo = (x0 / px).floor().max(0.0) as usize;
-                let hi = (x1 / px).ceil().max(0.0) as usize;
-                lo..hi
-            }
-            _ => 0..usize::MAX,
-        }
-    };
-    let bar_range = bar_span(bar_px);
-    let beat_range = bar_span(beat_px);
-
-    rsx! {
-        div {
-            style: "position:relative; width:{content_w}px; height:{content_h}px;",
-
-            // The grid, each lane's ground and the items are the canvas's
-            // (`arrangement-canvas`), painted under this.
-
-            // A lane per track, on the TCP's pitch: row plus one
-            // divider. The lane carries the track's colour as a tint
-            // faint enough to organise without shouting.
-            for (i, track) in tracks
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| down(track_top(*i), track_top(*i) + row_h))
-            {
-                {
-                    let top = track_top(i);
-                    let bands = lane_bands.iter().find(|(guid, _, _)| *guid == track.guid).map(|(_, lanes, areas)| (*lanes, areas.clone()));
-                    rsx! {
-                        div {
-                            key: "{track.guid}",
-                            "data-track": "{track.guid}",
-                            "data-track-name": "{track.name}",
-                            style: "position:absolute; left:0; top:{top}px; \
-                                    width:{content_w}px; height:{row_h + 1.0}px;",
-                            // Empty lane space, plain click — REAPER's
-                            // `MM_CTX_TRACK_CLK` default ("Deselect all
-                            // items"). Items sit above this div and stop
-                            // their own clicks from reaching it.
-                            onclick: move |_| {
-                                if let Some(cb) = on_item_click {
-                                    cb.call((None, false));
-                                }
-                            },
-                            // Its lanes, when shown: a rule between each, and
-                            // the comp's areas on the lanes they take from.
-                            if let Some((lanes, areas)) = bands {
-                                // Each lane by its number from the top: what a
-                                // comp swipe is made on.
-                                for n in 0..lanes {
-                                    div {
-                                        key: "lane{n}",
-                                        "data-take-lane": "{n + 1}",
-                                        style: "position:absolute; left:0; top:{row_h * n as f32 / lanes as f32}px; width:{content_w}px; \
-                                                height:{row_h / lanes as f32}px; line-height:0; pointer-events:none;",
-                                    }
-                                }
-                                for (n, (lane, start, end)) in areas.iter().copied().enumerate() {
-                                    {
-                                        let (w, h) = (((end - start) as f32 * pixels_per_second).max(1.0), row_h / lanes as f32);
-                                        rsx! {
-                                            div {
-                                                key: "area{n}",
-                                                "data-comp-area": "{lane}:{start}-{end}",
-                                                "data-comp-lane": "{lane + 1}",
-                                                style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
-                                                        top:{row_h * lane as f32 / lanes as f32}px; width:{w}px; height:{h}px; \
-                                                        line-height:0; pointer-events:none;",
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // The items on screen, as the boxes scripts and tests find
-            // them by (the canvas draws them).
-            for item in items.iter().filter(|item| {
-                let left = item.position.as_seconds() as f32 * pixels_per_second;
-                across(left, left + item.length.as_seconds() as f32 * pixels_per_second)
-            }) {
-                {
-                    let lane = tracks.iter().position(|tr| tr.guid == item.track_guid);
-                    match lane {
-                        Some(i) if down(track_top(i), track_top(i) + row_h) => rsx! {
-                            ArrangeItem {
-                                key: "{item.guid}",
-                                item: item.clone(),
-                                track_colour: tracks[i].color,
-                                track_name: tracks[i].name.clone(),
-                                top: track_top(i),
-                                height: row_h,
-                                pixels_per_second,
-                                preview: previews.get(&item.guid).cloned(),
-                                on_click: move |(guid, add): (String, bool)| {
-                                    if let Some(cb) = on_item_click {
-                                        cb.call((Some(guid), add));
-                                    }
-                                },
-                            }
-                        },
-                        // An item whose track is not in the list, or
-                        // whose lane is scrolled off, draws nothing —
-                        // better than inventing a lane.
-                        _ => rsx! {},
-                    }
-                }
-            }
-
-            // Envelopes over their lanes, above the items — REAPER's
-            // overlay order.
-            for (guid, lanes) in envelopes.iter() {
-                {
-                    let lane = tracks.iter().position(|tr| &tr.guid == guid);
-                    match lane {
-                        Some(i) => rsx! {
-                            for (e, env) in lanes.iter().enumerate() {
-                                EnvelopeOver {
-                                    key: "{guid}/{e}",
-                                    envelope: env.clone(),
-                                    top: track_top(i),
-                                    height: row_h,
-                                    width: content_w,
-                                    pixels_per_second,
-                                }
-                            }
-                        },
-                        None => rsx! {},
-                    }
-                }
-            }
-
-            // The envelope lanes themselves: a darker ground than the
-            // track lanes, the envelope across it, automation items
-            // as blocks on top.
-            for (kind, top, h) in plan.iter() {
-                if let ArrangeRowKind::EnvelopeLane { track, lane } = kind {
-                    {
-                        let view = &env_lanes[&tracks[*track].guid][*lane];
-                        let lane_h = *h;
-                        let tint = envelope_colour(&view.envelope, &look);
-                        // Where the lane's foot is (its page says): what a
-                        // resize takes hold of. (The canvas draws the lane.)
-                        let foot = look
-                            .pages
-                            .places("lane.envelope", (f64::from(content_w), f64::from(lane_h) + 1.0), &Values::new().text("lane.name", &view.envelope.name).color("lane.tint", tint))
-                            .target("foot")
-                            .map(|at| format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;", at.x0, at.y0, at.width(), at.height()));
-                        let marks: Vec<(usize, f32, f32)> = view
-                            .envelope
-                            .points
-                            .iter()
-                            .enumerate()
-                            .map(|(n, (time, value))| (n, time * pixels_per_second, 2.0 + (1.0 - value.clamp(0.0, 1.0)) * (lane_h - 4.0)))
-                            .collect();
-                        rsx! {
-                            div {
-                                key: "el{track}-{lane}",
-                                "data-envelope-lane": "{view.envelope.name}",
-                                "data-track-name": "{tracks[*track].name}",
-                                style: "position:absolute; left:0; top:{top}px; \
-                                        width:{content_w}px; height:{h + 1.0}px;",
-                                // Its points, where a press takes hold of one.
-                                for (n, x, y) in marks.iter().copied() {
-                                    div {
-                                        key: "pt{n}",
-                                        "data-envelope-point": "{n + 1}",
-                                        style: "position:absolute; left:{x - 3.5}px; top:{y - 3.5}px; width:7px; height:7px; \
-                                                line-height:0; pointer-events:none;",
-                                    }
-                                }
-                            }
-                            for (a, ai) in view.automation_items.iter().enumerate() {
-                                AutomationItemBlock {
-                                    key: "ai{track}-{lane}-{a}",
-                                    item: ai.clone(),
-                                    top: *top,
-                                    height: *h,
-                                    pixels_per_second,
-                                    colour: tint,
-                                }
-                            }
-                            if let Some(foot) = foot {
-                                {
-                                    rsx! {
-                                        // The lane's foot, where the page puts it: its
-                                        // press is the lane height tool's (#1138).
-                                        div {
-                                            style: "position:absolute; left:0; top:{*top}px; width:{content_w}px; height:0; z-index:3;",
-                                            div {
-                                                "data-lane-foot": "{view.envelope.name}",
-                                                "data-track-name": "{tracks[*track].name}",
-                                                style: "{foot} cursor:ns-resize;",
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // The cursors are the canvas's (`arrangement_canvas::cursor`).
-        }
-    }
-}
-
 /// The page an item of `kind` is drawn by (`item.audio`, `item.midi`, …);
 /// one the pack lacks is FTS's.
 pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
@@ -804,14 +194,6 @@ pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
     }
 }
 
-/// One item on a lane, drawn by its kind's page: the pack draws the block,
-/// its name, its fades and edges and how it shows selected, muted, locked
-/// or offline; the view fills its slot (`%peaks`, `%notes`, `%swatches`)
-/// with what only the engine has, in the ink the page gives it.
-///
-/// Its edges and fade handles are boxes where the page puts its hit areas
-/// (`data-edge`, `data-fade`), for a person or a script to aim at; what a
-/// press there does is the view model's (`drag::press`).
 /// What an item's page is handed: its name, colour, state and fades.
 pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, offline: bool, pixels_per_second: f32) -> Values {
     let label = item.label.clone().unwrap_or_default();
@@ -833,144 +215,7 @@ pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, o
         .num("item.take", 0.0)
 }
 
-#[component]
-fn ArrangeItem(
-    item: Item,
-    track_colour: Option<u32>,
-    /// Its track's name (what a script names an item by: "the first item of track Kick").
-    #[props(default)]
-    track_name: String,
-    top: f32,
-    height: f32,
-    pixels_per_second: f32,
-    #[props(default)] preview: Option<ItemPreview>,
-    /// A click: the item's guid, and whether it adds to the selection
-    /// (the add-to-selection keys held: Ctrl, Cmd on macOS). `None` draws
-    /// a non-interactive item.
-    #[props(default)]
-    on_click: Option<EventHandler<(String, bool)>>,
-) -> Element {
-    let look = use_look();
-    let left = item.position.as_seconds() as f32 * pixels_per_second;
-    let w = (item.length.as_seconds() as f32 * pixels_per_second).max(2.0);
-    let box_h = height - 3.0;
-    let label = item.label.clone().unwrap_or_default();
-
-    // Whether its media is offline, and whether its peaks are here (the
-    // canvas draws the waveform; this only names it).
-    let waves: Option<Waves> = try_use_context();
-    let points = timeline_view_model::waveform::points_for(w);
-    let offline = waves
-        .as_ref()
-        .and_then(|waves| Some(media::MediaStore::availability(&**waves.media.as_ref()?, item.media.clone()?) == media::Availability::Offline))
-        .unwrap_or(false);
-    let has_wave = waves.as_ref().zip(item.media.clone()).is_some_and(|(waves, media)| {
-        let _ = waves.version.read();
-        media::PeakStore::peaks(&*waves.store, media).is_some()
-    });
-
-    let values = item_values(&look, &item, track_colour, offline, pixels_per_second);
-    let page = item_page(&item.kind, item.media.is_some());
-    // Where the page puts its hit areas and slot: the canvas draws the item,
-    // these are only its named boxes.
-    let drawn = look.pages.places(page, (f64::from(w), f64::from(box_h)), &values);
-    let _ = (&preview, &label);
-    let guid = item.guid.clone();
-    let cursor = if on_click.is_some() { "pointer" } else { "default" };
-    let edge = |name: &str| {
-        drawn
-            .target(name)
-            .map_or_else(|| "display:none;".to_owned(), |at| format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;", at.x0, at.y0, at.width(), at.height()))
-    };
-    let (start, end, fade_in, fade_out) = (edge("start"), edge("end"), edge("fade-in"), edge("fade-out"));
-    rsx! {
-        div {
-            "data-item": "{item.guid}",
-            "data-item-name": "{label}",
-            "data-item-track-name": "{track_name}",
-            "data-selected": "{item.selected}",
-            style: "position:absolute; left:{left}px; top:{top + 1.0}px; width:{w}px; height:{box_h}px; cursor:{cursor};",
-            onclick: move |evt: MouseEvent| {
-                if let Some(cb) = on_click {
-                    let held = held_of(&evt);
-                    cb.call((guid.clone(), held == timeline_view_model::bindings::Bindings::default().add_to_selection));
-                }
-            },
-            // Where the page puts its edges and fade handles; none take the
-            // pointer: the lanes decide what a press took hold of.
-            div { "data-edge": "start", style: "{start} pointer-events:none;" }
-            div { "data-edge": "end", style: "{end} pointer-events:none;" }
-            div { "data-fade": "in", style: "{fade_in} pointer-events:none;" }
-            div { "data-fade": "out", style: "{fade_out} pointer-events:none;" }
-            // What its slot holds, named for whoever looks for it.
-            if let (Some(at), true) = (drawn.slots.iter().find(|(name, _, _)| name == "peaks").map(|(_, at, _)| *at), has_wave && !offline && page == "item.audio") {
-                div {
-                    "data-waveform": "{points}",
-                    style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; pointer-events:none;",
-                }
-            }
-            if offline {
-                div {
-                    "data-offline": "{item.media.as_ref().map(|m| m.0.clone()).unwrap_or_default()}",
-                    style: "position:absolute; left:0; top:0; width:{w}px; height:{box_h}px; pointer-events:none;",
-                }
-            }
-        }
-    }
-}
-
-/// A waveform's points as one number: what a drawn item is cached by.
-fn hash_of(amps: &[f32]) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for amp in amps {
-        amp.to_bits().hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-/// An envelope drawn over its track's lane (REAPER's overlay): only the
-/// curve, in the ink the pack's `lane.envelope` gives its own.
-#[component]
-fn EnvelopeOver(envelope: EnvelopePreview, top: f32, height: f32, width: f32, pixels_per_second: f32) -> Element {
-    let look = use_look();
-    let tint = envelope_colour(&envelope, &look);
-    let lane = painted::draw(&look, "lane.envelope", (width, height), &Values::new().text("lane.name", &envelope.name).color("lane.tint", tint), "over");
-    let ink = lane.slot("curve").map_or_else(|| tint.css(), |(_, ink)| ink.to_owned());
-    let curve = crate::slots::curve_path(&envelope.points, kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height)), pixels_per_second).to_svg();
-    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" style=\"display:block\"><path d=\"{curve}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\"/></svg>");
-    rsx! {
-        div {
-            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none; color:{ink};",
-            dangerous_inner_html: "{svg}",
-        }
-    }
-}
-
-/// One automation item on an envelope lane, drawn by `automation.item`: the
-/// item's segment in its `%curve` slot.
-#[component]
-fn AutomationItemBlock(item: AutomationItemView, top: f32, height: f32, pixels_per_second: f32, colour: ::theme::Color) -> Element {
-    let look = use_look();
-    let left = item.start * pixels_per_second;
-    let w = (item.length * pixels_per_second).max(8.0);
-    let values = Values::new().text("item.name", &item.name).flag("automation.pooled", item.pooled).color("lane.tint", colour);
-    let points = item.points.clone();
-    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |canvas, slot| {
-        if slot.name == "curve" {
-            crate::slots::curve(canvas, slot, &points, pixels_per_second);
-        }
-    });
-    rsx! {
-        div {
-            "data-automation-item": "{item.name}",
-            style: "position:absolute; left:{left}px; top:{top + 1.0}px; width:{w}px; height:{height - 3.0}px; line-height:0; pointer-events:none;",
-            dangerous_inner_html: "{drawn.svg}",
-        }
-    }
-}
-
-/// The live arrangement view: [`ArrangePreview`]'s lanes beside the track
+/// The live arrangement view: the lanes beside the track
 /// panel, under the ruler and the marker and region lanes, fed from the
 /// project and the timeline it's handed, every edit handed to `execute`.
 ///
@@ -1457,7 +702,7 @@ pub fn ArrangementView(
                 mixer::StripId::Master(_) => None,
             })
             .collect();
-        let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>)> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
+        let take_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.clone())).collect();
         let panel_rows: Vec<(track::TrackId, f32, f32, Vec<(String, kurbo::Rect)>)> = plan
             .iter()
             .filter_map(|(kind, top, height)| match kind {
@@ -1473,24 +718,38 @@ pub fn ArrangementView(
                 ArrangeRowKind::EnvelopeLane { .. } => None,
             })
             .collect();
-        let envelopes: Vec<(automation::EnvelopeId, f32, f32, String)> = plan
+        let envelopes: Vec<crate::geometry::EnvelopeLane> = plan
             .iter()
             .filter_map(|(kind, top, height)| match kind {
-                ArrangeRowKind::EnvelopeLane { track, lane } => env_lanes_snapshot.get(&tracks[*track].guid).and_then(|lanes| lanes.get(*lane)).map(|view| (view.id, *top, *height, view.envelope.name.clone())),
+                ArrangeRowKind::EnvelopeLane { track, lane } => {
+                    let mixer::StripId::Track(id) = tracks[*track].id else { return None };
+                    let view = env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?;
+                    Some(crate::geometry::EnvelopeLane { id: view.id, name: view.envelope.name.clone(), track: id, top: *top, height: *height, points: view.envelope.points.clone() })
+                }
                 ArrangeRowKind::Track(_) => None,
             })
             .collect();
+        // What's known of each item's media: offline, or its waveform drawn.
+        let media = |item: &Item| -> crate::geometry::Media {
+            let Some(waves) = waves.as_ref() else { return crate::geometry::Media::default() };
+            let Some(id) = item.media.clone() else { return crate::geometry::Media::default() };
+            let offline = waves.media.as_ref().is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline);
+            let waveform = !offline && item_page(&item.kind, true) == "item.audio" && media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
+            crate::geometry::Media { offline: offline.then(|| id.0.clone()), waveform }
+        };
         let laid = crate::geometry::Laid {
             rows: &pointer_rows,
             colours: &colours,
             items: &item_list,
             take_lanes: &take_lanes,
             envelopes: &envelopes,
+            names: &presence_lanes.tracks,
+            media: &media,
             panel: (row_w, &panel_rows),
             ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
             pixels_per_second,
             size: (content_w, content_h),
-            visible: ((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h),
+            visible: (across_px, down_px, arrange_w, h),
         };
         let last = published.borrow().clone();
         let revision = last.as_ref().map_or(1, |last| last.revision + 1);
@@ -2021,6 +1280,13 @@ pub fn ArrangementView(
                             acted(live(effects));
                         }
                     },
+                    // Where the lanes' box is, unmoved by any scroll: what
+                    // the published geometry (lanes' coordinates, its
+                    // `visible` the scroll) is placed against in the window.
+                    div {
+                        "data-lanes": "origin",
+                        style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
+                    }
                     div {
                         style: "position:relative; left:-{across_px}px; top:-{down_px}px; width:{row_w + content_w}px; \
                                 height:{RULER_H + band_count * MARKER_BAND_H + content_h}px;",
@@ -2241,7 +1507,6 @@ pub fn ArrangementView(
                         // right of the TCP and below the ruler, in the
                         // SAME scroll box as both.
                         div {
-                            "data-lanes": "origin",
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px;",
                             // Everyone's presence, this person's own included:
                             // selections, razor areas, edit cursors, what each
@@ -2258,37 +1523,6 @@ pub fn ArrangementView(
                                 // No items: a pointer is placed by rows alone,
                                 // so an edit doesn't redraw the pointers.
                                 lanes: crate::presence::Lanes { width: content_w, height: content_h, items: Vec::new(), ..presence_lanes.clone() },
-                            }
-                            ArrangeCanvas {
-                                lane_bands,
-                                tracks,
-                                items: item_list,
-                                // A MIDI item's notes; an audio item's waveform comes from
-                                // the peak store (`Waves`). Envelopes over the media lane:
-                                // not drawn yet.
-                                // A lighting item's clips, on its lanes.
-                                previews: {
-                                    let mut previews = timeline_view_model::note_previews(&project);
-                                    previews.extend(timeline_view_model::light_previews(&project));
-                                    previews
-                                },
-                                envelopes: HashMap::new(),
-                                env_lanes: env_lanes_snapshot,
-                                // What's on screen: the view's scroll and the
-                                // lanes' box. Rows and items outside it (and an
-                                // overscan) aren't mounted.
-                                viewport: Some(((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h)),
-                                width: content_w,
-                                height: content_h,
-                                pixels_per_second,
-                                row_h,
-                                bar_px,
-                                beat_px,
-                                draw_beats,
-                                bars,
-                                play_position,
-                                edit_position,
-                                me: me.clone(),
                             }
                         }
                     }

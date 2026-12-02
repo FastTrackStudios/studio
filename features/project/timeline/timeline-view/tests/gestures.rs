@@ -95,7 +95,7 @@ fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
     assert_eq!(view.applied(), [Edit::Project(swiped.into())]);
     let areas = view.project().comping(Owner::Track(song::VOCAL)).comp(song::COMP).map(|comp| comp.areas.len());
     assert_eq!(areas, Some(3));
-    assert!(view.find("data-comp-area", "1:30-34").is_some(), "and it's drawn on take 2");
+    assert!(view.geometry().get(&format!("comp:{}:1:30-34", song::VOCAL.0)).is_some(), "and it's drawn on take 2");
 }
 
 #[test]
@@ -184,10 +184,8 @@ fn a_plain_drag_from_empty_space_selects_the_items_inside() {
     for (name, id) in [("Kick Intro", 110), ("Snare Intro", 210), ("Bass Intro", 501)] {
         assert!(selected.contains(&item::ItemId(id)), "{name} is selected: {selected:?}");
     }
-    assert!(
-        view.tree().lines().any(|line| line.contains("data-item-name=Kick Intro ") && line.contains("data-selected=true")),
-        "and drawn selected"
-    );
+    let kick = view.anchor_of("item", "name", "Kick Intro").expect("the kick's intro");
+    assert!(view.geometry().get(&kick).is_some_and(|item| item.flag("selected")), "and drawn selected");
 }
 
 #[test]
@@ -231,12 +229,13 @@ fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
 fn the_wheel_scrolls_the_tracks_on_screen() {
     let mut view = opened();
     let at = view.at(2.0, song::BASS);
-    let (_, before, _, _) = view.find("data-track", &song::BASS.0.to_string()).expect("the bass lane");
+    let lane = format!("lane:{}", song::BASS.0);
+    let (_, before, _, _) = view.anchor(&lane).expect("the bass lane");
     view.wheel(at, 3.0);
     for _ in 0..3 {
         view.tick(16.0);
     }
-    let (_, after, _, _) = view.find("data-track", &song::BASS.0.to_string()).expect("the bass lane");
+    let (_, after, _, _) = view.anchor(&lane).expect("the bass lane");
     assert_eq!(view.timeline().view.top, 144.0, "three notches down");
     assert_eq!(before - after, 144.0, "and drawn that much higher");
 }
@@ -279,14 +278,7 @@ fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
     let value = |view: &Mounted, index: usize| view.project().automation.get(envelope).map(|e| e.points[index].value).expect("the bass's volume");
     let before = value(&view, 2);
     // The bass's volume lane: its third point (the dip at 3 s).
-    let tree = view.tree();
-    let point = tree
-        .lines()
-        .skip_while(|line| !line.contains("data-envelope-lane=Volume data-track-name=Bass"))
-        .find(|line| line.contains("data-envelope-point=3"))
-        .expect("the dip is drawn");
-    let mut parts = point.split('@').nth(1).expect("a box").split([',', ' ', 'x']).filter_map(|p| p.parse::<f32>().ok());
-    let (x, y, w, h) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+    let (x, y, w, h) = view.anchor(&format!("envelope:{}@point:3", envelope.0)).expect("the dip is drawn");
     let at = (x + w / 2.0, y + h / 2.0);
     view.drag(at, (at.0, at.1 - 15.0));
     assert!(value(&view, 2) > before, "dragged up, louder: {before} → {}", value(&view, 2));
@@ -301,7 +293,7 @@ fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
 #[test]
 fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
     let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
-    let (x, y, w, h) = view.find("data-item-name", "Lighting").expect("the lighting item");
+    let (x, y, w, h) = view.find_anchor("item", "name", "Lighting").expect("the lighting item");
     view.click((x + w / 2.0, y + h / 2.0));
     let selected = view.timeline().presence.items;
     assert_eq!(selected.len(), 1, "the lighting item selected");
@@ -320,7 +312,7 @@ fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
 #[test]
 fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
     let trims_from_just_outside = |view: &mut Mounted| {
-        let (x, y, _, h) = view.find("data-item-name", "Guitar L Verse 1").expect("the guitar's verse");
+        let (x, y, _, h) = view.find_anchor("item", "name", "Guitar L Verse 1").expect("the guitar's verse");
         let from = (x - 3.0, y + h / 2.0);
         view.drag(from, (from.0 + 40.0, from.1));
         view.applied().iter().any(|edit| matches!(edit, Edit::Project(project::ProjectAction::Item(ItemAction::TrimItem { .. }))))
@@ -339,7 +331,7 @@ fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
 #[test]
 fn a_shut_folder_shows_its_childrens_items_merged_on_its_lane() {
     let mut view = opened();
-    assert!(view.find("data-item-name", "Drums 1").is_none(), "open: its own lane is empty");
+    assert!(view.anchor_of("item", "name", "Drums 1").is_none(), "open: its own lane is empty");
     let fold = view.find("data-tcp-track", &song::DRUMS.0.to_string()).map(|(x, y, _, _)| (x, y)).expect("the drums' row");
     let button = view.tree().lines().any(|line| line.contains("data-control=folder"));
     assert!(button, "folders have a fold button");
@@ -351,7 +343,7 @@ fn a_shut_folder_shows_its_childrens_items_merged_on_its_lane() {
     view.click((fx + fw / 2.0, fy + fh / 2.0));
     assert!(view.timeline().view.is_folded(song::DRUMS), "shut");
     let (_, drums_y, _, _) = view.find("data-tcp-track", &song::DRUMS.0.to_string()).expect("still a row");
-    let (_, y, _, h) = view.find("data-item-name", "Drums 1").expect("a span on the drums' lane");
+    let (_, y, _, h) = view.find_anchor("item", "name", "Drums 1").expect("a span on the drums' lane");
     assert!((y + h / 2.0 - drums_y).abs() < 70.0, "on the drums' own lane");
-    assert!(view.find("data-item-name", "Kick Intro").is_none(), "the kick's lane is folded away");
+    assert!(view.anchor_of("item", "name", "Kick Intro").is_none(), "the kick's lane is folded away");
 }

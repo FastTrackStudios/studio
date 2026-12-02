@@ -86,6 +86,7 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
                 timeline: Timeline::default(),
                 play_position: play,
                 execute: execute(),
+                on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),
             }
         }
     }
@@ -93,9 +94,10 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
     for name in ["Drums", "Kick", "Bass"] {
         assert!(html.contains(name), "{name}'s row is in the track panel");
     }
-    // Each item's box carries its media's name.
-    assert!(html.contains("Kick In"));
-    assert!(html.contains("Bass DI"));
+    // Each item is published with its media's name (the canvas paints it).
+    let names = item_names();
+    assert!(names.contains(&"Kick In".to_owned()), "{names:?}");
+    assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");
     // (The marker and the region are painted on their bands by the canvas:
     // `bands.rs`'s tests.)
     // The bass's shown volume envelope gets a lane, named in the panel.
@@ -115,13 +117,15 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks_and_their_items() {
                 timeline,
                 play_position: play,
                 execute: execute(),
+                on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),
             }
         }
     }
     let html = render(app);
     assert!(html.contains("Drums"));
-    assert!(!html.contains("Kick In"), "the kick's item is inside the shut folder");
-    assert!(html.contains("Bass DI"));
+    let names = item_names();
+    assert!(!names.contains(&"Kick In".to_owned()), "the kick's item is inside the shut folder: {names:?}");
+    assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");
 }
 
 #[test]
@@ -276,6 +280,12 @@ fn no_presence_is_drawn_in_code() {
 
 thread_local! {
     static PUBLISHED: std::cell::RefCell<Option<std::sync::Arc<tool::Geometry>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The names of the items the last render published.
+fn item_names() -> Vec<String> {
+    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    geometry.of_kind("item").map(|item| item.text("name").to_owned()).collect()
 }
 
 fn published(look: Option<theme::Look>) -> std::sync::Arc<tool::Geometry> {

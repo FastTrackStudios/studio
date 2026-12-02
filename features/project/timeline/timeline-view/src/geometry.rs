@@ -23,12 +23,17 @@ pub(crate) struct Laid<'a> {
     /// Each track's id and colour (its items' colour when they have none).
     pub colours: &'a [(TrackId, Option<u32>)],
     pub items: &'a [ItemRow],
-    /// Each track whose take lanes show, and its lanes top first (they
-    /// share its row's height equally).
-    pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>)],
+    /// Each track whose take lanes show, its lanes top first (they share
+    /// its row's height equally), and its comp's areas (lane index, start
+    /// and end in seconds).
+    pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)],
     pub pixels_per_second: f32,
-    /// Each envelope lane: its envelope, top, height and name.
-    pub envelopes: &'a [(automation::EnvelopeId, f32, f32, String)],
+    pub envelopes: &'a [EnvelopeLane],
+    /// Every track's name.
+    pub names: &'a [(TrackId, String)],
+    /// What's known of an item's media: whether it's offline, and whether
+    /// its waveform is drawn.
+    pub media: &'a dyn Fn(&ItemRow) -> Media,
     /// The track panel, left of the lanes (x negative): its width, and each
     /// row's track, top, height and its page's hit areas.
     pub panel: (f32, &'a [(TrackId, f32, f32, Vec<(String, kurbo::Rect)>)]),
@@ -37,6 +42,26 @@ pub(crate) struct Laid<'a> {
     /// The content's size, and what's on screen of it.
     pub size: (f32, f32),
     pub visible: (f32, f32, f32, f32),
+}
+
+/// An envelope lane as laid out: its envelope and name, its track, its top
+/// and height, and its points (seconds, value 0 to 1).
+pub(crate) struct EnvelopeLane {
+    pub id: automation::EnvelopeId,
+    pub name: String,
+    pub track: TrackId,
+    pub top: f32,
+    pub height: f32,
+    pub points: Vec<(f32, f32)>,
+}
+
+/// What's known of an item's media.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Media {
+    /// The media's id, when it's offline.
+    pub offline: Option<String>,
+    /// Whether its waveform is drawn (its peaks are here, it's online).
+    pub waveform: bool,
 }
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
@@ -68,24 +93,43 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     // Envelope lanes, and their page's hit areas (its foot), where the
     // pack's `lane.envelope` puts them (drawn a pixel taller, as the view
     // draws it).
-    for (id, top, height, name) in laid.envelopes {
-        let lane = format!("envelope:{}", id.0);
-        let (top, height) = (f64::from(*top), f64::from(*height));
-        anchors.push(Anchor::new(lane.clone(), "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height)).with("envelope", Value::Num(id.0 as f64)));
-        let values = ::theme::pages::Values::new().text("lane.name", name);
+    for envelope in laid.envelopes {
+        let lane = format!("envelope:{}", envelope.id.0);
+        let (top, height) = (f64::from(envelope.top), f64::from(envelope.height));
+        anchors.push(
+            Anchor::new(lane.clone(), "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height))
+                .with("envelope", Value::Num(envelope.id.0 as f64))
+                .with("name", Value::Text(envelope.name.clone()))
+                .with("track", Value::Num(envelope.track.0 as f64)),
+        );
+        let values = ::theme::pages::Values::new().text("lane.name", &envelope.name);
         for (area, at) in look.pages.places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values).targets {
             anchors.push(Anchor::new(format!("{lane}@{area}"), format!("envelope-lane@{area}"), rect(at.x0, top + at.y0, at.width(), at.height())).inside(lane.clone()));
         }
+        // Its points, 7 px boxes where they're drawn (the canvas's dots).
+        for (n, (time, value)) in envelope.points.iter().enumerate() {
+            let (x, y) = (f64::from(*time) * pps, top + 2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0));
+            anchors.push(Anchor::new(format!("{lane}@point:{}", n + 1), "envelope-lane@point", rect(x - 3.5, y - 3.5, 7.0, 7.0)).inside(lane.clone()).with("index", Value::Num((n + 1) as f64)));
+        }
     }
     // Take lanes, each a share of its track's row.
-    for (track, lanes) in laid.take_lanes {
+    for (track, lanes, areas) in laid.take_lanes {
         if let Some((top, height)) = row(*track) {
             let each = height / lanes.len().max(1) as f64;
             for (n, lane) in lanes.iter().enumerate() {
                 anchors.push(
                     Anchor::new(format!("take:{}:{}", track.0, lane.0), "take-lane", rect(0.0, top + each * n as f64, f64::from(laid.size.0), each))
                         .inside(format!("lane:{}", track.0))
-                        .with("lane", Value::Num(lane.0 as f64)),
+                        .with("lane", Value::Num(lane.0 as f64))
+                        .with("number", Value::Num((n + 1) as f64)),
+                );
+            }
+            // Its comp's areas, on the lanes they take from.
+            for (lane, start, end) in areas {
+                anchors.push(
+                    Anchor::new(format!("comp:{}:{lane}:{start}-{end}", track.0), "comp-area", rect(start * pps, top + each * *lane as f64, ((end - start) * pps).max(1.0), each))
+                        .inside(format!("lane:{}", track.0))
+                        .with("lane", Value::Num(*lane as f64)),
                 );
             }
         }
@@ -99,20 +143,34 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
         let (y, h) = (top + 1.0, height - 3.0);
         let id = format!("item:{}", item.guid);
-        anchors.push(
-            Anchor::new(id.clone(), "item", rect(x, y, w, h))
-                .inside(format!("lane:{}", track.0.0))
-                .with("selected", Value::Flag(item.selected))
-                .with("name", Value::Text(item.label.clone().unwrap_or_default()))
-                .with("kind", Value::Text(item.kind.clone()))
-                .with("start", Value::Num(item.position.as_seconds()))
-                .with("length", Value::Num(item.length.as_seconds())),
-        );
-        // Its page's hit areas, where the pack puts them.
-        let values = crate::arrangement_view::item_values(look, item, track.1, false, laid.pixels_per_second);
+        let media = (laid.media)(item);
+        let mut anchor = Anchor::new(id.clone(), "item", rect(x, y, w, h))
+            .inside(format!("lane:{}", track.0.0))
+            .with("selected", Value::Flag(item.selected))
+            .with("name", Value::Text(item.label.clone().unwrap_or_default()))
+            .with("kind", Value::Text(item.kind.clone()))
+            .with("start", Value::Num(item.position.as_seconds()))
+            .with("length", Value::Num(item.length.as_seconds()))
+            .with("track_name", Value::Text(laid.names.iter().find(|(t, _)| *t == track.0).map(|(_, name)| name.clone()).unwrap_or_default()));
+        if let Some(offline) = media.offline.clone() {
+            anchor = anchor.with("offline", Value::Text(offline));
+        }
+        let points = timeline_view_model::waveform::points_for(w as f32) as f64;
+        if media.waveform {
+            // As many points as its width draws.
+            anchor = anchor.with("waveform", Value::Num(points));
+        }
+        anchors.push(anchor);
+        // Its page's hit areas, where the pack puts them, and its waveform's
+        // slot when one is drawn there.
+        let values = crate::arrangement_view::item_values(look, item, track.1, media.offline.is_some(), laid.pixels_per_second);
         let page = crate::arrangement_view::item_page(&item.kind, item.media.is_some());
-        for (area, at) in look.pages.places(page, (w, h), &values).targets {
+        let places = look.pages.places(page, (w, h), &values);
+        for (area, at) in places.targets {
             anchors.push(Anchor::new(format!("{id}@{area}"), format!("item@{area}"), rect(x + at.x0, y + at.y0, at.width(), at.height())).inside(id.clone()));
+        }
+        if let (true, Some((_, at, _))) = (media.waveform, places.slots.iter().find(|(name, _, _)| name == "peaks")) {
+            anchors.push(Anchor::new(format!("{id}%peaks"), "item%peaks", rect(x + at.x0, y + at.y0, at.width(), at.height())).inside(id.clone()).with("points", Value::Num(points)));
         }
     }
     // This person's selection, razor areas and time selection.
