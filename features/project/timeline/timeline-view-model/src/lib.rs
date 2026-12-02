@@ -40,6 +40,7 @@ pub mod bindings;
 pub mod drag;
 pub mod editing_ui;
 pub mod envelope;
+pub mod folds;
 pub mod gesture;
 pub mod people;
 pub mod tools;

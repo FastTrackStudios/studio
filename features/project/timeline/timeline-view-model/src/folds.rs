@@ -1,0 +1,174 @@
+//! A shut folder's lane, as old Studio drew it: its children's items merged
+//! into spans on the folder's own row (`song/folded.rs` on `main`), so a
+//! shut folder still shows where its parts play. A span is each stretch at
+//! least one child's item covers; it names the items it was made from.
+
+use item::ItemId;
+use project::ProjectState;
+use track::TrackId;
+
+use crate::ItemRow;
+
+/// Two edges this close (seconds) are one: a span doesn't break for a gap
+/// a millisecond wide (old Studio's).
+const SAME_EDGE: f64 = 0.001;
+
+/// One stretch of a shut folder's lane.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub folder: TrackId,
+    pub start: f64,
+    pub end: f64,
+    /// The children's items it was made from, in time order.
+    pub items: Vec<ItemId>,
+}
+
+/// Whether `track` is inside `folder`, at any depth.
+fn inside(project: &ProjectState, track: TrackId, folder: TrackId) -> bool {
+    let mut at = project.tracks.get(track).and_then(|track| track.parent);
+    // A parent chain is a tree; the bound only guards a malformed one.
+    for _ in 0..64 {
+        match at {
+            Some(parent) if parent == folder => return true,
+            Some(parent) => at = project.tracks.get(parent).and_then(|track| track.parent),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The spans of each folder in `shut`: its children's items (at any depth)
+/// merged where they touch or overlap.
+#[must_use]
+pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
+    let mut out = Vec::new();
+    for folder in shut.iter().copied() {
+        let mut items: Vec<(f64, f64, ItemId)> = project
+            .items
+            .all()
+            .iter()
+            .filter(|item| inside(project, item.track, folder))
+            .map(|item| (item.position, item.position + item.length, item.id))
+            .collect();
+        items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut current: Option<Span> = None;
+        for (start, end, id) in items {
+            match current.as_mut() {
+                Some(span) if start <= span.end + SAME_EDGE => {
+                    span.end = span.end.max(end);
+                    span.items.push(id);
+                }
+                _ => {
+                    out.extend(current.take());
+                    current = Some(Span { folder, start, end, items: vec![id] });
+                }
+            }
+        }
+        out.extend(current);
+    }
+    out
+}
+
+/// The guid a span's row has: none of a real item's.
+#[must_use]
+pub fn span_guid(span: &Span, n: usize) -> String {
+    format!("folded:{}:{n}", span.folder.0)
+}
+
+/// The spans as rows on their folders' lanes: named for the folder and
+/// numbered (`Drums 1`), drawn as audio, picked when all their items are.
+#[must_use]
+pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<ItemRow> {
+    let mut numbered: Vec<(TrackId, usize)> = Vec::new();
+    spans
+        .iter()
+        .map(|span| {
+            let n = match numbered.iter_mut().find(|(folder, _)| *folder == span.folder) {
+                Some((_, count)) => {
+                    *count += 1;
+                    *count
+                }
+                None => {
+                    numbered.push((span.folder, 1));
+                    1
+                }
+            };
+            let name = project.tracks.get(span.folder).map_or_else(|| "Folder".to_owned(), |track| track.name.clone());
+            let label = format!("{name} {n}");
+            ItemRow {
+                id: ItemId(0),
+                guid: span_guid(span, n),
+                track_guid: mixer_view_model::guid_of(span.folder.into()),
+                position: crate::Seconds(span.start),
+                length: crate::Seconds(span.end - span.start),
+                label: Some(label.clone()),
+                name: label,
+                muted: false,
+                selected: !span.items.is_empty() && span.items.iter().all(|id| picked.contains(id)),
+                color: None,
+                kind: "folder".to_owned(),
+                media: None,
+                offset: crate::Seconds(0.0),
+                rate: 1.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use item::{Item, ItemAction};
+    use project::ProjectAction;
+    use track::{Track, TrackAction};
+
+    use super::*;
+
+    const DRUMS: TrackId = TrackId(1);
+    const KICK: TrackId = TrackId(2);
+    const SNARE: TrackId = TrackId(3);
+    const BASS: TrackId = TrackId(4);
+
+    /// Drums (Kick, Snare) and Bass: the kick plays 0–4 and 8–12, the snare
+    /// 2–6 and 20–24, the bass 0–30.
+    fn project() -> ProjectState {
+        let child = |id, name| Track { parent: Some(DRUMS), ..Track::new(id, name) };
+        let item = |id, track, start: f64, end: f64| -> ProjectAction { ItemAction::AddItem { item: Item::new(ItemId(id), track, "audio", start, end - start) }.into() };
+        let actions: Vec<ProjectAction> = vec![
+            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums") }.into(),
+            TrackAction::AddTrack { track: child(KICK, "Kick") }.into(),
+            TrackAction::AddTrack { track: child(SNARE, "Snare") }.into(),
+            TrackAction::AddTrack { track: Track::new(BASS, "Bass") }.into(),
+            item(10, KICK, 0.0, 4.0),
+            item(11, KICK, 8.0, 12.0),
+            item(20, SNARE, 2.0, 6.0),
+            item(21, SNARE, 20.0, 24.0),
+            item(40, BASS, 0.0, 30.0),
+        ];
+        ProjectState::default().apply_all(&actions).expect("builds")
+    }
+
+    #[test]
+    fn a_shut_folders_lane_is_its_childrens_items_merged_where_they_meet() {
+        let spans = spans(&project(), &[DRUMS]);
+        let stretches: Vec<(f64, f64)> = spans.iter().map(|span| (span.start, span.end)).collect();
+        assert_eq!(stretches, [(0.0, 6.0), (8.0, 12.0), (20.0, 24.0)], "kick and snare overlap at 2–4: one span");
+        assert_eq!(spans[0].items, [ItemId(10), ItemId(20)]);
+        assert!(spans.iter().all(|span| span.folder == DRUMS), "the bass isn't in it");
+    }
+
+    #[test]
+    fn a_span_is_named_for_its_folder_and_picked_when_all_it_holds_is() {
+        let project = project();
+        let rows = rows(&project, &spans(&project, &[DRUMS]), &[ItemId(10), ItemId(20), ItemId(11)]);
+        let named: Vec<(&str, bool)> = rows.iter().map(|row| (row.label.as_deref().unwrap_or_default(), row.selected)).collect();
+        assert_eq!(named, [("Drums 1", true), ("Drums 2", true), ("Drums 3", false)]);
+        assert_eq!(rows[0].track_guid, mixer_view_model::guid_of(DRUMS.into()));
+    }
+
+    #[test]
+    fn an_open_folder_has_no_spans() {
+        assert!(spans(&project(), &[]).is_empty());
+    }
+}

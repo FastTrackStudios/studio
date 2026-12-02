@@ -32,6 +32,7 @@ pub(crate) fn lanes(
     heads: &Heads<'_>,
     plan: &[(ArrangeRowKind, f32, f32)],
     items: &[Item],
+    spans: &[timeline_view_model::folds::Span],
     previews: &HashMap<String, ItemPreview>,
     waves: Option<(&Waves, u64)>,
     renders: Option<Rc<Renders>>,
@@ -62,6 +63,8 @@ pub(crate) fn lanes(
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head });
     }
     let index: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
+    // The real items by id: what a shut folder's spans are made of.
+    let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| item.kind != "folder").map(|item| (item.id, item)).collect();
     let version = waves.map_or(0, |(_, version)| version);
     let waves = waves.map(|(waves, _)| waves);
     for item in items {
@@ -100,6 +103,7 @@ pub(crate) fn lanes(
                 }
                 None => (None, 0),
             },
+            (None, None) if item.kind == "folder" => folded_fill(item, spans, &project_items, waves, version),
             (None, None) => (None, 0),
         };
         lanes.items.push(Shown {
@@ -125,4 +129,47 @@ pub(crate) struct Heads<'a> {
     pub folded: &'a [track::TrackId],
     /// A track's name being typed, and what's typed so far.
     pub renaming: Option<(track::TrackId, &'a str)>,
+}
+
+/// A shut folder's span's fill: at each point, the loudest of its children's
+/// waveforms there (old Studio's `fold_waves`), each child's from its own
+/// media's peaks.
+fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<&Waves>, version: u64) -> (Option<Fill>, u64) {
+    let Some(waves) = waves else { return (None, 0) };
+    let start = span_row.position.as_seconds();
+    let Some(span) = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into())) else {
+        return (None, 0);
+    };
+    // Each child: its peaks, where in its media it starts, how long, how fast, and where in the span.
+    let children: Vec<_> = span
+        .items
+        .iter()
+        .filter_map(|id| {
+            let item = items.get(id)?;
+            let peaks = media::PeakStore::peaks(&*waves.store, item.media.clone()?)?;
+            Some((peaks, item.offset.as_seconds(), item.length.as_seconds(), item.rate, item.position.as_seconds() - span.start))
+        })
+        .collect();
+    if children.is_empty() {
+        return (None, 0);
+    }
+    let length = span.end - span.start;
+    let fill: Fill = Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| {
+        if slot.name != "peaks" {
+            return;
+        }
+        let points = timeline_view_model::waveform::points_for(slot.rect.width() as f32);
+        let mut merged = vec![0.0f32; points];
+        for (peaks, offset, child_length, rate, at) in &children {
+            let (first, count) = (((at / length) * points as f64).floor() as usize, ((child_length / length) * points as f64).ceil().max(1.0) as usize);
+            let wave = timeline_view_model::waveform::waveform(peaks, *offset, *child_length, *rate, count);
+            for (n, amp) in wave.into_iter().enumerate() {
+                if let Some(slot) = merged.get_mut(first + n) {
+                    *slot = slot.max(amp);
+                }
+            }
+        }
+        crate::slots::waveform(canvas, slot, &merged);
+    });
+    (Some(fill), version ^ (span.items.len() as u64) << 48)
 }

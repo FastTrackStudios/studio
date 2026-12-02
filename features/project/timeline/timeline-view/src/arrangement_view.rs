@@ -860,6 +860,8 @@ fn ArrangeCanvas(
 pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
     match kind {
         "audio" if media => "item.audio",
+        // A shut folder's span: drawn as audio, its children's waveforms in it.
+        "folder" => "item.audio",
         "midi" => "item.midi",
         "cue" | "lighting" | "light" => "item.lighting",
         "video" => "item.video",
@@ -1193,7 +1195,17 @@ pub fn ArrangementView(
     let row_h = crate::tcp::row_height(&look) * vzoom();
 
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
-    let item_list = timeline_view_model::items(&project, Some(&timeline));
+    let mut item_list = timeline_view_model::items(&project, Some(&timeline));
+    // A shut folder's lane shows its children's items merged (old Studio's):
+    // only a folder on screen, its children hidden by the fold.
+    let shut: Vec<track::TrackId> = view
+        .folded
+        .iter()
+        .copied()
+        .filter(|folder| tracks.iter().any(|strip| strip.id == mixer::StripId::Track(*folder)))
+        .collect();
+    let spans = timeline_view_model::folds::spans(&project, &shut);
+    item_list.extend(timeline_view_model::folds::rows(&project, &spans, &timeline.presence.items));
     let markers = timeline_view_model::markers(&project, Some(&timeline));
     let regions = timeline_view_model::regions(&project, Some(&timeline));
     let ruler = timeline_view_model::ruler(&project);
@@ -1366,14 +1378,14 @@ pub fn ArrangementView(
     let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
-        let from = CanvasFrom { depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
+        let from = CanvasFrom { spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())) };
-                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &previews, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &spans, &previews, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
@@ -2638,6 +2650,7 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
 /// What the lanes' canvas was built from: built again when any of it changes.
 #[derive(PartialEq)]
 struct CanvasFrom {
+    spans: Vec<timeline_view_model::folds::Span>,
     depths: Vec<u32>,
     folded: Vec<track::TrackId>,
     renaming: Option<(track::TrackId, String)>,

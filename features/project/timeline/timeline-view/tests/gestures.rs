@@ -332,3 +332,26 @@ fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
     absurd.set_look(std::sync::Arc::new(theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads")));
     assert!(!trims_from_just_outside(&mut absurd), "the absurd pack: its edges are inside the item");
 }
+
+/// A folder shut by its fold button shows its children's items merged on
+/// its own lane (old Studio's folded items): Drums shut, its lane has
+/// "Drums 1" where the kick, snare and overheads intros play.
+#[test]
+fn a_shut_folder_shows_its_childrens_items_merged_on_its_lane() {
+    let mut view = opened();
+    assert!(view.find("data-item-name", "Drums 1").is_none(), "open: its own lane is empty");
+    let fold = view.find("data-tcp-track", &song::DRUMS.0.to_string()).map(|(x, y, _, _)| (x, y)).expect("the drums' row");
+    let button = view.tree().lines().any(|line| line.contains("data-control=folder"));
+    assert!(button, "folders have a fold button");
+    let (fx, fy, fw, fh) = {
+        let rows = view.find("data-control", "folder").expect("the first folder's button");
+        assert!((rows.1 - fold.1).abs() < 70.0, "on the drums' row");
+        rows
+    };
+    view.click((fx + fw / 2.0, fy + fh / 2.0));
+    assert!(view.timeline().view.is_folded(song::DRUMS), "shut");
+    let (_, drums_y, _, _) = view.find("data-tcp-track", &song::DRUMS.0.to_string()).expect("still a row");
+    let (_, y, _, h) = view.find("data-item-name", "Drums 1").expect("a span on the drums' lane");
+    assert!((y + h / 2.0 - drums_y).abs() < 70.0, "on the drums' own lane");
+    assert!(view.find("data-item-name", "Kick Intro").is_none(), "the kick's lane is folded away");
+}
