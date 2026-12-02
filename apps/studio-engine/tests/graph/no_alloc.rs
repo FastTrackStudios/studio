@@ -99,3 +99,89 @@ fn the_graph_never_allocates_or_frees_while_it_is_being_rebuilt() {
     });
     assert!(edits >= 300);
 }
+
+/// Lanes of silence, made before the count: what a live block reads in
+/// place of the nodes rendered ahead.
+struct Silence(Vec<f32>);
+
+impl graph_engine::LaneSource for Silence {
+    fn lane(&self, _: usize) -> Option<&[f32]> {
+        Some(&self.0)
+    }
+}
+
+/// Buffer Guard's paths: every node but the master and the outlets asked
+/// ahead, the ahead pass rendering on a thread of its own, and the device
+/// thread playing the live steps from lanes, taking the ahead steps back
+/// and handing them over again every 50 blocks. Neither thread touches the
+/// allocator (the ahead pass once it has sized its lanes, at its first
+/// render).
+#[test]
+fn buffer_guards_live_and_ahead_paths_never_allocate_or_free() {
+    let Demo {
+        mut graph, mut processor, master, outlets, ..
+    } = demo();
+    let nodes: Vec<_> = graph::Graph::description(&graph).nodes().to_vec();
+    for node in nodes {
+        if node != master && node != outlets.audio && node != outlets.dmx && node != outlets.video {
+            graph.set_ahead(node, true).unwrap();
+        }
+    }
+    graph.commit().unwrap();
+    processor.process(&FIRST).unwrap();
+    assert!(processor.has_ahead(), "something is rendered ahead");
+    let mut pass = processor.ahead_pass(0);
+    let done = AtomicBool::new(false);
+    let silence = Silence(vec![0.0; FIRST.frames as usize * 2]);
+    std::thread::scope(|scope| {
+        let ahead = scope.spawn(|| {
+            // Its first render sizes the lanes: outside the count.
+            while !pass.begin() {
+                std::hint::spin_loop();
+                if done.load(Ordering::Relaxed) {
+                    return 0u64;
+                }
+            }
+            pass.process(&FIRST, &mut |_, _, _| {});
+            pass.end();
+            architect::rt::assert_no_alloc(|| {
+                let (mut block, mut rendered) = (FIRST.next(), 0u64);
+                while !done.load(Ordering::Relaxed) {
+                    if pass.begin() {
+                        pass.process(&block, &mut |_, _, _| {});
+                        pass.end();
+                        block = block.next();
+                        rendered += 1;
+                    } else {
+                        std::hint::spin_loop();
+                    }
+                }
+                rendered
+            })
+        });
+        let over = Over(&done);
+        let switches = architect::rt::assert_no_alloc(|| {
+            let (mut block, mut switches) = (FIRST.next(), 0u64);
+            assert!(processor.hand_over());
+            for n in 0..20_000u64 {
+                if n % 50 == 49 {
+                    // Back, a block whole, and handed over again.
+                    while !processor.take_back() {
+                        std::hint::spin_loop();
+                    }
+                    processor.process(&block).expect("within the format");
+                    let _ = processor.hand_over();
+                    switches += 1;
+                } else {
+                    processor.process_live(&block, &silence).expect("within the format");
+                }
+                block = block.next();
+            }
+            switches
+        });
+        drop(over);
+        let rendered = ahead.join().expect("the ahead thread finished");
+        assert!(switches >= 300, "{switches} switches");
+        assert!(rendered > 0, "the ahead pass rendered");
+    });
+}
