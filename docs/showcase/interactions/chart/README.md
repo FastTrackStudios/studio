@@ -2,40 +2,46 @@
 
 One clip per gesture, made by `just interactions` from `apps/showcase/chart-interactions.styx`: real pointer and key events through the view, the held keys in the key badge. *Not yet* is a gesture the view can't do yet (the run says why); *no clip* is one the view lists with no clip written.
 
-12 of 33 gestures done.
+39 of 39 gestures done.
 
 | clip | gesture | binding | |
 |---|---|---|---|
-| ![go to a bar](studio/go-to-a-bar.gif) | go to a bar  | press a beat | done |
-| ![type a chord](studio/type-a-chord.gif) | type a chord  | a chord's letter with a beat picked, then Enter | done |
-| ![a rest on a beat](studio/a-rest-on-a-beat.gif) | a rest on a beat  | Delete with a beat picked | done |
-| ![a push](studio/a-push.gif) | a push  | ' with a beat picked | done |
-| ![add a bar](studio/add-a-bar.gif) | add a bar  | Insert | done |
-| ![remove a bar](studio/remove-a-bar.gif) | remove a bar  | Ctrl+Delete | done |
-| ![rename a section](studio/rename-a-section.gif) | rename a section  | press its label twice, type, Enter | done |
-| ![move a section](studio/move-a-section.gif) | move a section  | drop its label on another's | done |
-| ![a key change](studio/a-key-change.gif) | a key change  | K with a bar picked, type, Enter | done |
-| ![words](studio/words.gif) | words  | Ctrl+L with a bar picked, type, Enter | done |
-| ![enter notes by name](studio/enter-notes-by-name.gif) | enter notes by name  | N, a duration, a letter | done |
-| ![type Keyflow at the cursor](studio/type-keyflow-at-the-cursor.gif) | type Keyflow at the cursor  | Ctrl+T, type, Enter | done |
-|  | press a chord or a beat  | selects that beat | no clip (the view's gestures) |
-|  | press a bar  | selects the bar | no clip (the view's gestures) |
-|  | Shift-press a bar  | selects the bars from the one selected to it | no clip (the view's gestures) |
-|  | press the page  | selects nothing | no clip (the view's gestures) |
-|  | → / ←  | the next or previous beat (or bar) | no clip (the view's gestures) |
-|  | Ctrl → / ←  | the next or previous bar | no clip (the view's gestures) |
-|  | Shift → / ←  | extends the bars selected | no clip (the view's gestures) |
-|  | Ctrl+K, or a letter A to G or a degree 1 to 7 on a beat  | types a chord symbol there | no clip (the view's gestures) |
-|  | Space while typing a chord  | puts the chord and goes to the next beat | no clip (the view's gestures) |
-|  | Tab while typing a chord  | puts the chord and goes to the next bar | no clip (the view's gestures) |
-|  | Enter while typing  | puts what's typed | no clip (the view's gestures) |
-|  | K on a bar or a beat  | types a key from that bar on | no clip (the view's gestures) |
-|  | Ctrl+L on a bar or a beat  | types the words sung from that bar | no clip (the view's gestures) |
-|  | press a section's label  | selects the section | no clip (the view's gestures) |
-|  | press a selected section's label, or Enter  | types its name | no clip (the view's gestures) |
-|  | drop a section's label on another's  | moves the section there | no clip (the view's gestures) |
-|  | Escape  | drops what's typed, then the selection | no clip (the view's gestures) |
-|  | Delete on a beat  | a rest there: the band stops | no clip (the view's gestures) |
-|  | Delete on a bar, or Ctrl+Delete  | removes the bar | no clip (the view's gestures) |
-|  | ' on a beat  | pushes its chord an eighth early, or back | no clip (the view's gestures) |
-|  | Insert  | adds a bar after the one selected | no clip (the view's gestures) |
+| ![go to a bar](studio/go-to-a-bar.gif) | go to a bar [ableton](ableton/go-to-a-bar.gif) [ableton-light](ableton-light/go-to-a-bar.gif) [pro-tools](pro-tools/go-to-a-bar.gif) [pro-tools-classic](pro-tools-classic/go-to-a-bar.gif) | press a beat: the song goes there | done |
+| ![select a beat](studio/select-a-beat.gif) | select a beat [ableton](ableton/select-a-beat.gif) [ableton-light](ableton-light/select-a-beat.gif) [pro-tools](pro-tools/select-a-beat.gif) [pro-tools-classic](pro-tools-classic/select-a-beat.gif) | press a chord or a beat | done |
+| ![select a bar](studio/select-a-bar.gif) | select a bar [ableton](ableton/select-a-bar.gif) [ableton-light](ableton-light/select-a-bar.gif) [pro-tools](pro-tools/select-a-bar.gif) [pro-tools-classic](pro-tools-classic/select-a-bar.gif) | press its number | done |
+| ![select bars](studio/select-bars.gif) | select bars [ableton](ableton/select-bars.gif) [ableton-light](ableton-light/select-bars.gif) [pro-tools](pro-tools/select-bars.gif) [pro-tools-classic](pro-tools-classic/select-bars.gif) | Shift-press another bar | done |
+| ![select nothing](studio/select-nothing.gif) | select nothing [ableton](ableton/select-nothing.gif) [ableton-light](ableton-light/select-nothing.gif) [pro-tools](pro-tools/select-nothing.gif) [pro-tools-classic](pro-tools-classic/select-nothing.gif) | Escape with nothing typed | done |
+| ![move by beat](studio/move-by-beat.gif) | move by beat [ableton](ableton/move-by-beat.gif) [ableton-light](ableton-light/move-by-beat.gif) [pro-tools](pro-tools/move-by-beat.gif) [pro-tools-classic](pro-tools-classic/move-by-beat.gif) | → / ← | done |
+| ![move by bar](studio/move-by-bar.gif) | move by bar [ableton](ableton/move-by-bar.gif) [ableton-light](ableton-light/move-by-bar.gif) [pro-tools](pro-tools/move-by-bar.gif) [pro-tools-classic](pro-tools-classic/move-by-bar.gif) | Ctrl → / ← | done |
+| ![extend the selection](studio/extend-the-selection.gif) | extend the selection [ableton](ableton/extend-the-selection.gif) [ableton-light](ableton-light/extend-the-selection.gif) [pro-tools](pro-tools/extend-the-selection.gif) [pro-tools-classic](pro-tools-classic/extend-the-selection.gif) | Shift → / ← | done |
+| ![type a chord](studio/type-a-chord.gif) | type a chord [ableton](ableton/type-a-chord.gif) [ableton-light](ableton-light/type-a-chord.gif) [pro-tools](pro-tools/type-a-chord.gif) [pro-tools-classic](pro-tools-classic/type-a-chord.gif) | a chord's letter with a beat picked, then Enter (or Ctrl+K) | done |
+| ![chords along the beats](studio/chords-along-the-beats.gif) | chords along the beats [ableton](ableton/chords-along-the-beats.gif) [ableton-light](ableton-light/chords-along-the-beats.gif) [pro-tools](pro-tools/chords-along-the-beats.gif) [pro-tools-classic](pro-tools-classic/chords-along-the-beats.gif) | Space while typing a chord: put it, the next beat | done |
+| ![a chord on the next bar](studio/a-chord-on-the-next-bar.gif) | a chord on the next bar [ableton](ableton/a-chord-on-the-next-bar.gif) [ableton-light](ableton-light/a-chord-on-the-next-bar.gif) [pro-tools](pro-tools/a-chord-on-the-next-bar.gif) [pro-tools-classic](pro-tools-classic/a-chord-on-the-next-bar.gif) | Tab while typing a chord: put it, the next bar | done |
+| ![drop what's typed](studio/drop-what-s-typed.gif) | drop what's typed [ableton](ableton/drop-what-s-typed.gif) [ableton-light](ableton-light/drop-what-s-typed.gif) [pro-tools](pro-tools/drop-what-s-typed.gif) [pro-tools-classic](pro-tools-classic/drop-what-s-typed.gif) | Escape while typing | done |
+| ![a key change](studio/a-key-change.gif) | a key change [ableton](ableton/a-key-change.gif) [ableton-light](ableton-light/a-key-change.gif) [pro-tools](pro-tools/a-key-change.gif) [pro-tools-classic](pro-tools-classic/a-key-change.gif) | K with a bar picked, type, Enter | done |
+| ![words](studio/words.gif) | words [ableton](ableton/words.gif) [ableton-light](ableton-light/words.gif) [pro-tools](pro-tools/words.gif) [pro-tools-classic](pro-tools-classic/words.gif) | Ctrl+L with a bar picked, type, Enter | done |
+| ![select a section](studio/select-a-section.gif) | select a section [ableton](ableton/select-a-section.gif) [ableton-light](ableton-light/select-a-section.gif) [pro-tools](pro-tools/select-a-section.gif) [pro-tools-classic](pro-tools-classic/select-a-section.gif) | press its label | done |
+| ![rename a section](studio/rename-a-section.gif) | rename a section [ableton](ableton/rename-a-section.gif) [ableton-light](ableton-light/rename-a-section.gif) [pro-tools](pro-tools/rename-a-section.gif) [pro-tools-classic](pro-tools-classic/rename-a-section.gif) | press its label twice (or Enter), type, Enter | done |
+| ![move a section](studio/move-a-section.gif) | move a section [ableton](ableton/move-a-section.gif) [ableton-light](ableton-light/move-a-section.gif) [pro-tools](pro-tools/move-a-section.gif) [pro-tools-classic](pro-tools-classic/move-a-section.gif) | drop its label on another's | done |
+| ![a rest on a beat](studio/a-rest-on-a-beat.gif) | a rest on a beat [ableton](ableton/a-rest-on-a-beat.gif) [ableton-light](ableton-light/a-rest-on-a-beat.gif) [pro-tools](pro-tools/a-rest-on-a-beat.gif) [pro-tools-classic](pro-tools-classic/a-rest-on-a-beat.gif) | Delete with a beat picked | done |
+| ![remove a bar](studio/remove-a-bar.gif) | remove a bar [ableton](ableton/remove-a-bar.gif) [ableton-light](ableton-light/remove-a-bar.gif) [pro-tools](pro-tools/remove-a-bar.gif) [pro-tools-classic](pro-tools-classic/remove-a-bar.gif) | Ctrl+Delete | done |
+| ![a push](studio/a-push.gif) | a push [ableton](ableton/a-push.gif) [ableton-light](ableton-light/a-push.gif) [pro-tools](pro-tools/a-push.gif) [pro-tools-classic](pro-tools-classic/a-push.gif) | ' with a beat picked | done |
+| ![add a bar](studio/add-a-bar.gif) | add a bar [ableton](ableton/add-a-bar.gif) [ableton-light](ableton-light/add-a-bar.gif) [pro-tools](pro-tools/add-a-bar.gif) [pro-tools-classic](pro-tools-classic/add-a-bar.gif) | Insert | done |
+| ![a chord's quality](studio/a-chord-s-quality.gif) | a chord's quality [ableton](ableton/a-chord-s-quality.gif) [ableton-light](ableton-light/a-chord-s-quality.gif) [pro-tools](pro-tools/a-chord-s-quality.gif) [pro-tools-classic](pro-tools-classic/a-chord-s-quality.gif) | Alt+↑ / Alt+↓ with a chord picked | done |
+| ![enter notes by name](studio/enter-notes-by-name.gif) | enter notes by name [ableton](ableton/enter-notes-by-name.gif) [ableton-light](ableton-light/enter-notes-by-name.gif) [pro-tools](pro-tools/enter-notes-by-name.gif) [pro-tools-classic](pro-tools-classic/enter-notes-by-name.gif) | N, a duration (1 to 7), a letter | done |
+| ![enter notes by duration](studio/enter-notes-by-duration.gif) | enter notes by duration [ableton](ableton/enter-notes-by-duration.gif) [ableton-light](ableton-light/enter-notes-by-duration.gif) [pro-tools](pro-tools/enter-notes-by-duration.gif) [pro-tools-classic](pro-tools-classic/enter-notes-by-duration.gif) | Shift+N, ↑ ↓ to the pitch, a duration | done |
+| ![type Keyflow at the cursor](studio/type-keyflow-at-the-cursor.gif) | type Keyflow at the cursor [ableton](ableton/type-keyflow-at-the-cursor.gif) [ableton-light](ableton-light/type-keyflow-at-the-cursor.gif) [pro-tools](pro-tools/type-keyflow-at-the-cursor.gif) [pro-tools-classic](pro-tools-classic/type-keyflow-at-the-cursor.gif) | Ctrl+T, type, Enter | done |
+| ![a rest in note input](studio/a-rest-in-note-input.gif) | a rest in note input [ableton](ableton/a-rest-in-note-input.gif) [ableton-light](ableton-light/a-rest-in-note-input.gif) [pro-tools](pro-tools/a-rest-in-note-input.gif) [pro-tools-classic](pro-tools-classic/a-rest-in-note-input.gif) | 0 | done |
+| ![a dotted note](studio/a-dotted-note.gif) | a dotted note [ableton](ableton/a-dotted-note.gif) [ableton-light](ableton-light/a-dotted-note.gif) [pro-tools](pro-tools/a-dotted-note.gif) [pro-tools-classic](pro-tools-classic/a-dotted-note.gif) | . before the letter | done |
+| ![a tie](studio/a-tie.gif) | a tie [ableton](ableton/a-tie.gif) [ableton-light](ableton-light/a-tie.gif) [pro-tools](pro-tools/a-tie.gif) [pro-tools-classic](pro-tools-classic/a-tie.gif) | T after a note | done |
+| ![an accidental](studio/an-accidental.gif) | an accidental [ableton](ableton/an-accidental.gif) [ableton-light](ableton-light/an-accidental.gif) [pro-tools](pro-tools/an-accidental.gif) [pro-tools-classic](pro-tools-classic/an-accidental.gif) | - + = before the letter | done |
+| ![a semitone up or down](studio/a-semitone-up-or-down.gif) | a semitone up or down [ableton](ableton/a-semitone-up-or-down.gif) [ableton-light](ableton-light/a-semitone-up-or-down.gif) [pro-tools](pro-tools/a-semitone-up-or-down.gif) [pro-tools-classic](pro-tools-classic/a-semitone-up-or-down.gif) | ↑ / ↓ after a note | done |
+| ![an octave up or down](studio/an-octave-up-or-down.gif) | an octave up or down [ableton](ableton/an-octave-up-or-down.gif) [ableton-light](ableton-light/an-octave-up-or-down.gif) [pro-tools](pro-tools/an-octave-up-or-down.gif) [pro-tools-classic](pro-tools-classic/an-octave-up-or-down.gif) | Ctrl+↑ / Ctrl+↓ after a note | done |
+| ![a triplet](studio/a-triplet.gif) | a triplet [ableton](ableton/a-triplet.gif) [ableton-light](ableton-light/a-triplet.gif) [pro-tools](pro-tools/a-triplet.gif) [pro-tools-classic](pro-tools-classic/a-triplet.gif) | Ctrl+3, then its three | done |
+| ![notes instead of chord symbols](studio/notes-instead-of-chord-symbols.gif) | notes instead of chord symbols [ableton](ableton/notes-instead-of-chord-symbols.gif) [ableton-light](ableton-light/notes-instead-of-chord-symbols.gif) [pro-tools](pro-tools/notes-instead-of-chord-symbols.gif) [pro-tools-classic](pro-tools-classic/notes-instead-of-chord-symbols.gif) | Y in note input | done |
+| ![add a note to the chord](studio/add-a-note-to-the-chord.gif) | add a note to the chord [ableton](ableton/add-a-note-to-the-chord.gif) [ableton-light](ableton-light/add-a-note-to-the-chord.gif) [pro-tools](pro-tools/add-a-note-to-the-chord.gif) [pro-tools-classic](pro-tools-classic/add-a-note-to-the-chord.gif) | Shift+A to G after a note | done |
+| ![a second voice](studio/a-second-voice.gif) | a second voice [ableton](ableton/a-second-voice.gif) [ableton-light](ableton-light/a-second-voice.gif) [pro-tools](pro-tools/a-second-voice.gif) [pro-tools-classic](pro-tools-classic/a-second-voice.gif) | Ctrl+Alt+2, then notes | done |
+| ![respell a note](studio/respell-a-note.gif) | respell a note [ableton](ableton/respell-a-note.gif) [ableton-light](ableton-light/respell-a-note.gif) [pro-tools](pro-tools/respell-a-note.gif) [pro-tools-classic](pro-tools-classic/respell-a-note.gif) | J after a note | done |
+| ![longer or shorter](studio/longer-or-shorter.gif) | longer or shorter [ableton](ableton/longer-or-shorter.gif) [ableton-light](ableton-light/longer-or-shorter.gif) [pro-tools](pro-tools/longer-or-shorter.gif) [pro-tools-classic](pro-tools-classic/longer-or-shorter.gif) | W / Q after a note | done |
+| ![move in note input](studio/move-in-note-input.gif) | move in note input [ableton](ableton/move-in-note-input.gif) [ableton-light](ableton-light/move-in-note-input.gif) [pro-tools](pro-tools/move-in-note-input.gif) [pro-tools-classic](pro-tools-classic/move-in-note-input.gif) | → / ←, Ctrl → / ← by bar | done |
+| ![leave note input](studio/leave-note-input.gif) | leave note input [ableton](ableton/leave-note-input.gif) [ableton-light](ableton-light/leave-note-input.gif) [pro-tools](pro-tools/leave-note-input.gif) [pro-tools-classic](pro-tools-classic/leave-note-input.gif) | Escape | done |

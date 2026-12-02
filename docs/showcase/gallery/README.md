@@ -70,6 +70,12 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 |---|---|---|---|---|
 | ![Chart on a phone (studio)](studio/chart-on-a-phone.png) | ![Chart on a phone (ableton)](ableton/chart-on-a-phone.png) | ![Chart on a phone (ableton-light)](ableton-light/chart-on-a-phone.png) | ![Chart on a phone (pro-tools)](pro-tools/chart-on-a-phone.png) | ![Chart on a phone (pro-tools-classic)](pro-tools-classic/chart-on-a-phone.png) |
 
+### Chart on a tablet
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Chart on a tablet (studio)](studio/chart-on-a-tablet.png) | ![Chart on a tablet (ableton)](ableton/chart-on-a-tablet.png) | ![Chart on a tablet (ableton-light)](ableton-light/chart-on-a-tablet.png) | ![Chart on a tablet (pro-tools)](pro-tools/chart-on-a-tablet.png) | ![Chart on a tablet (pro-tools-classic)](pro-tools-classic/chart-on-a-tablet.png) |
+
 ### Chart following playback
 
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |

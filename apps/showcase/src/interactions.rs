@@ -339,10 +339,19 @@ impl Window for Fast {
         // document: the library is the engine's), and the strip faces the
         // mixer has open (an FX slot pressed opens one, the mixer's own).
         let open: Vec<String> = self.screen.tree().elements.iter().filter_map(|e| e.attr("data-strip-face").map(str::to_owned)).collect();
+        // The chart's view state: its tool's marks (selection, caret, what's
+        // typed) where they are, and its status line (the input mode).
+        let chart: Vec<String> = self
+            .screen
+            .tree()
+            .elements
+            .iter()
+            .filter_map(|e| e.attr("data-mark").map(|mark| format!("{mark}@{:?}", e.rect)).or_else(|| e.attr("data-notation-status").map(str::to_owned)))
+            .collect();
         [
             format!("{:?}", desk.project()),
             format!("{:?}", desk.timeline().presence),
-            format!("{:?} {playhead:.3} {:?} {open:?}", desk.timeline().view, self.bench.presets.peek()),
+            format!("{:?} {playhead:.3} {:?} {open:?} {chart:?}", desk.timeline().view, self.bench.presets.peek()),
         ]
     }
 

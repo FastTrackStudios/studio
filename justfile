@@ -74,8 +74,8 @@ bench_fast := "--config profile.dev.package.timeline-view.opt-level=0 --config p
 
 # The chart view alone builds in its own small app (`chart-bench`, no other view in it): `just bench chart`,
 # the engraved page and its input modes, on a made-up chart (`--fixture <name>` of
-# keyflow-lang/fixtures/charts) or `--file song.kf`. `just bench chart-stand` is the bars-and-chords view
-# (the performer's Music Stand view) in the view bench.
+# keyflow-lang/fixtures/charts) or `--file song.kf`. It is the performer's Music Stand too (the engraved chart,
+# reflowing on a narrow window): there is no other chart view.
 chart_fast := "--config profile.dev.package.notation-view.opt-level=0 --config profile.dev.package.chart-bench.opt-level=0"
 
 bench view *args="":
@@ -87,9 +87,6 @@ bench view *args="":
       chart)
         cargo build -p chart-bench {{chart_fast}}
         exec target/debug/chart-bench {{args}} ;;
-      chart-stand)
-        cargo build -p view-bench {{bench_fast}}
-        exec target/debug/view-bench chart {{args}} ;;
       *)
         cargo build -p view-bench {{bench_fast}}
         exec target/debug/view-bench {{view}} {{args}} ;;

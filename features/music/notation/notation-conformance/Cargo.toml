@@ -1,0 +1,15 @@
+[package]
+name = "notation-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every notation document promises: each edit done as the rule says, refusals the same, ids kept"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+notation.workspace = true
+# Intervals, for a transposition.
+spelling.workspace = true

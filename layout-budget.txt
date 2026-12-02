@@ -31,20 +31,19 @@
    6 changes
    2 changes-conformance
    0 changes-fake
-  20 chart
+  19 chart
   19 chart-apply
    0 chart-bench
   17 chart-editing
    3 chart-heard
   22 chart-midi
   20 chart-reader
-   0 chart-view
-  36 chord-chart
+  37 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  38 color-palette
+  39 color-palette
   40 comp
    3 comp-engine
  114 comping
@@ -90,7 +89,8 @@
   22 effect-stack
    0 engine
    3 engine-readings
-  16 engraver
+  17 engraver
+  12 engraving-canvas
   44 eq
   29 eq-dsp
    3 eq-engine
@@ -129,7 +129,7 @@
    2 key-profiles
    2 keyboard-focus
    5 keyflow-annotate
-  28 keyflow-lang
+  29 keyflow-lang
    0 keyflow-lsp
    0 kf
   12 level-scale
@@ -194,11 +194,14 @@
   10 modulation-view
   12 multiband
    0 multiband-dsp
-  37 music-catalog
+  38 music-catalog
   18 nam
    3 nam-engine
    0 nam-library
    0 nam-plugin-chunk
+   2 notation
+   1 notation-conformance
+   0 notation-fake
   11 notation-view
    3 null-device
    3 offline-device
@@ -310,7 +313,7 @@
    3 sound-card
    1 sound-space
   13 sound-tags
-  75 spelling
+  79 spelling
    3 stage-picture
    2 stage-view
    3 streaming-store

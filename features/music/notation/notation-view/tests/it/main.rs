@@ -2,3 +2,4 @@
 //! over the fixture charts (`geometry`).
 
 mod geometry;
+mod modes;

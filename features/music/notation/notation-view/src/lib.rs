@@ -55,6 +55,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the status line", "[data-notation-status]"),
     ("the page's press layer", "[data-engraved-press]"),
     ("bar {bar} of the chart", "[data-kind=bar][data-bar={bar}]"),
+    ("the number of bar {bar}", "[data-kind=measure-number][data-bar={bar}]"),
     ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
     ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
@@ -71,12 +72,7 @@ const MARGIN: f64 = 16.0;
 /// The tool profile: a press on anything the chart publishes takes up the
 /// chart's tool, whatever keys are held. A theme's profile goes over it.
 pub fn profile() -> Profile {
-    let mut picks = Vec::new();
-    for over in PRESSABLE.iter().copied().chain(["page"]) {
-        for (shift, ctrl, alt, meta) in [(false, false, false, false), (true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
-            picks.push(tool::Pick { over: over.into(), held: Some(tool::Held { shift, ctrl, alt, meta }), on: tool::Trigger::default(), tool: tools::ID.into() });
-        }
-    }
+    let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: tools::ID.into() }).collect();
     Profile { name: "keyflow".into(), picks }
 }
 
@@ -85,16 +81,25 @@ pub fn profile() -> Profile {
 struct Tools {
     host: Rc<RefCell<Host<ChartAction>>>,
     context: Shared,
-    /// The same tool, for the keys the host doesn't route while no tool
-    /// holds the input (see [`tools`]).
-    keyboard: Rc<RefCell<ChartTool>>,
 }
 
 impl Tools {
+    /// The selection, what is typed and the input mode: what a key the
+    /// chart uses changes.
+    fn state(&self) -> (gesture::Editing, modes::Input) {
+        let context = self.context.borrow();
+        (context.editing.clone(), context.input.clone())
+    }
+
     fn new() -> Tools {
         let context: Shared = Rc::new(RefCell::new(Context::default()));
         let host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], profile());
-        Tools { host: Rc::new(RefCell::new(host)), keyboard: Rc::new(RefCell::new(ChartTool::new(context.clone()))), context }
+        Tools { host: Rc::new(RefCell::new(host)), context }
+    }
+
+    /// The chart's tool armed: it has the keys while no gesture holds them.
+    fn arm(&self) {
+        self.host.borrow_mut().arm(tools::ID);
     }
 }
 
@@ -188,6 +193,7 @@ pub fn EngravedPage(
     let keyed = (tools.clone(), geometry.clone());
     let pressing = (tools.clone(), geometry.clone(), page.clone());
     let releasing = (tools.clone(), geometry.clone());
+    let doubling = (tools.clone(), geometry.clone());
     // The bar playing, lit, and where the page scrolls to keep it in view.
     let playing = page.playing(playhead).and_then(|bar| geometry.get(&format!("bar:{}", bar.number))).map(|a| a.rect);
     let follow = playing.map(|rect| (rect.y - 120.0).max(0.0) as i64);
@@ -203,24 +209,25 @@ pub fn EngravedPage(
             "data-engraved-page": "{mode}",
             tabindex: 0,
             style: "position:relative; width:100%; height:100%; min-height:0; display:flex; flex-direction:column; outline:none;",
-            onmounted: move |event: MountedEvent| {
-                root.set(Some(event.data()));
-                focus();
+            onmounted: {
+                let arming = tools.clone();
+                move |event: MountedEvent| {
+                    root.set(Some(event.data()));
+                    arming.arm();
+                    focus();
+                }
             },
             onkeydown: move |event: KeyboardEvent| {
-                event.prevent_default();
                 let (name, held) = (event.key().to_string(), held_of(&event.modifiers()));
-                let effects = keyed.0.host.borrow_mut().input(&keyed.1, &Raw::Key { name: name.clone(), held });
-                if effects.holding.is_some() || !effects.commit.is_empty() {
-                    apply(effects.commit);
-                    return;
+                let before = keyed.0.state();
+                let commit = keyed.0.host.borrow_mut().input(&keyed.1, &Raw::Key { name, held }).commit;
+                // A key the chart used stops here; any other (Space to play,
+                // the window's own keys) goes on to the window.
+                if !commit.is_empty() || keyed.0.state() != before {
+                    event.prevent_default();
+                    event.stop_propagation();
                 }
-                // No tool holds the input: the chart's tool takes the key.
-                let out = keyed.0.keyboard.borrow_mut().key(&name, tools::held_of(held));
-                apply(match out {
-                    tool::Out::Commit(actions) => actions,
-                    _ => Vec::new(),
-                });
+                apply(commit);
             },
             {status_line(&look, &status)}
             div {
@@ -232,7 +239,7 @@ pub fn EngravedPage(
                         div {
                             key: "{n}",
                             style: "position:absolute; left:0; top:{sheet.top}px; width:{sheet.width}px; height:{sheet.height}px; line-height:0; pointer-events:none;",
-                            dangerous_inner_html: paper(&look, sheet),
+                            dangerous_inner_html: paper(&look, sheet, shown.painted.as_deref()),
                         }
                     }
                     if let Some(rect) = playing {
@@ -259,10 +266,13 @@ pub fn EngravedPage(
                         "data-engraved-press": "",
                         style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:pointer;",
                         onmousedown: move |event: MouseEvent| {
+                            // A press on the chart is the chart's (the window's mouse map doesn't see it).
+                            event.stop_propagation();
+                            pressing.0.arm();
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
-                            let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: tool::Button::Left, clicks: 1 });
+                            let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: button_of(&event), clicks: 1 });
                             // A pressed bar: the song goes there (the Music Stand).
                             let selected = pressing.0.context.borrow().editing.selected.bar();
                             if let (Some(onseek), Some(bar), false) = (onseek, selected, held.shift)
@@ -272,7 +282,18 @@ pub fn EngravedPage(
                             }
                             apply(effects.commit);
                         },
+                        onclick: move |event: MouseEvent| event.stop_propagation(),
+                        // The second press of a double-click: what's there typed again.
+                        ondoubleclick: move |event: MouseEvent| {
+                            event.stop_propagation();
+                            let c = event.element_coordinates();
+                            let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            let effects = doubling.0.host.borrow_mut().input(&doubling.1, &Raw::Down { at, held, button: button_of(&event), clicks: 2 });
+                            doubling.0.host.borrow_mut().input(&doubling.1, &Raw::Up { at, held });
+                            apply(effects.commit);
+                        },
                         onmouseup: move |event: MouseEvent| {
+                            event.stop_propagation();
                             let c = event.element_coordinates();
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
@@ -287,6 +308,18 @@ pub fn EngravedPage(
 /// The anchors scripts find things by.
 fn pressable(geometry: &Geometry) -> Vec<Anchor> {
     PRESSABLE.iter().flat_map(|kind| geometry.of_kind(kind).cloned()).collect()
+}
+
+/// The button a press was, as the tool interface has it.
+fn button_of(event: &MouseEvent) -> tool::Button {
+    use dioxus::html::input_data::MouseButton;
+    match event.trigger_button() {
+        Some(MouseButton::Secondary) => tool::Button::Right,
+        Some(MouseButton::Auxiliary) => tool::Button::Middle,
+        Some(MouseButton::Fourth) => tool::Button::Back,
+        Some(MouseButton::Fifth) => tool::Button::Forward,
+        Some(MouseButton::Primary | MouseButton::Unknown) | None => tool::Button::Left,
+    }
 }
 
 /// The keys held, as the tool interface has them.
@@ -304,46 +337,26 @@ fn named_number(anchor: &Anchor, name: &str) -> String {
     }
 }
 
-/// The paper (`notation.paper`) with the engraving over its slot
-/// `engraving`; a white sheet when no pack draws the paper. The slot is
-/// painted onto the page's canvas by its owner; until the engraver paints
-/// through a canvas (#1139), its page is placed over the slot's box.
-fn paper(look: &Look, sheet: &engraving::Page) -> String {
-    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |_, _| {});
-    match drawn {
-        Some(drawn) => match drawn.slots.iter().find(|(name, _)| name == "engraving") {
-            Some((_, at)) => format!(
-                "<div style=\"position:relative; width:{w}px; height:{h}px;\"><div style=\"position:absolute; inset:0;\">{paper}</div><div style=\"position:absolute; left:{x}px; top:{y}px;\">{music}</div></div>",
-                w = sheet.width,
-                h = sheet.height,
-                paper = drawn.svg,
-                x = at.x0,
-                y = at.y0,
-                music = placed(&sheet.svg, 0.0, 0.0, at.width(), at.height()),
-            ),
-            None => drawn.svg,
-        },
-        None => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
-    }
-}
-
-/// An engraved page's `<svg>` placed in a slot: at `x, y`, `width` ×
-/// `height`, its view box kept (so it scales to the slot).
-fn placed(svg: &str, x: f64, y: f64, width: f64, height: f64) -> String {
-    let Some(open) = svg.find("<svg") else { return String::new() };
-    let close = svg[open..].find('>').map_or(svg.len(), |at| open + at);
-    let mut head = svg[open..close].to_owned();
-    for (name, value) in [("width", width), ("height", height)] {
-        let key = format!(" {name}=\"");
-        if let Some(at) = head.find(&key) {
-            let start = at + key.len();
-            let end = head[start..].find('"').map_or(head.len(), |e| start + e);
-            head.replace_range(start..end, &format!("{value:.2}"));
+/// The paper (`notation.paper`) with the engraving painted in its slot
+/// `engraving` through Frame's canvas (`engraving_canvas`), as every page's
+/// slot is painted; a white sheet with the page's SVG when no pack draws
+/// the paper.
+fn paper(look: &Look, sheet: &engraving::Page, painted: Option<&engraving_canvas::Painted>) -> String {
+    let (x, y, w, h) = sheet.area;
+    let area = kurbo::Rect::new(x, y, x + w, y + h);
+    let mut filled = false;
+    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |canvas, slot| {
+        if slot.name == "engraving"
+            && let Some(painted) = painted
+        {
+            painted.paint_in(area, canvas, slot.rect, slot.at);
+            filled = true;
         }
+    });
+    match drawn {
+        Some(drawn) if filled => drawn.svg,
+        _ => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
     }
-    head.push_str(&format!(" x=\"{x:.2}\" y=\"{y:.2}\""));
-    // An XML prolog can't sit inside another SVG.
-    format!("{}{}", head, &svg[close..])
 }
 
 /// A page of the look over `rect` (the pointer passing through).

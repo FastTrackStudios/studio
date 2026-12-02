@@ -97,3 +97,34 @@ mod tests {
         assert!(chart_editing::chart_item(&fixture.project).is_some(), "the chart is the chart item's MIDI");
     }
 }
+
+/// "Harbor Lights", the master rhythm chart of keyflow-lang's fixture charts
+/// (made up for the tree): sections with notes, pushes, hits, a key and a
+/// meter change, a tempo change, dynamics, a hairpin and cues.
+pub const HARBOR_LIGHTS: &str = include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf");
+
+/// "Paper Boats", the lead sheet of keyflow-lang's fixture charts: a melody
+/// with words, for entering notes.
+pub const PAPER_BOATS: &str = include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf");
+
+/// A fixture chart laid over an empty project, its chart item's MIDI the chart.
+fn laid(name: &'static str, text: &str, title: &str) -> Fixture {
+    let mut next = 100;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
+    let applied = chart_apply::apply(text, title, &ProjectState::default(), &mut fresh).expect("the fixture chart lays out");
+    let project = ProjectState::default().apply_all(&applied.actions).expect("the project takes the chart's song");
+    Fixture { name, project, timeline: Timeline::default(), people: Vec::new() }
+}
+
+/// "Harbor Lights" laid over an empty project.
+pub fn harbor_lights() -> Fixture {
+    laid("harbor-lights", HARBOR_LIGHTS, "Harbor Lights")
+}
+
+/// "Paper Boats" laid over an empty project.
+pub fn paper_boats() -> Fixture {
+    laid("paper-boats", PAPER_BOATS, "Paper Boats")
+}

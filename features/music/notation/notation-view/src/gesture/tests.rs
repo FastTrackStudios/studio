@@ -185,7 +185,11 @@ fn the_status_line_says_where_and_what_is_typed() {
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 21);
+    assert_eq!(GESTURES.len(), 39);
+    let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), GESTURES.len(), "each gesture named once");
 }
 
 fn bar_selected(bar: u32) -> Editing {

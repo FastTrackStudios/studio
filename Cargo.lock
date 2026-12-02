@@ -2432,15 +2432,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chart-view"
-version = "0.1.0"
-dependencies = [
- "chart",
- "dioxus",
- "dioxus-ssr",
-]
-
-[[package]]
 name = "chord-chart"
 version = "0.1.0"
 dependencies = [
@@ -5162,6 +5153,19 @@ dependencies = [
  "wgpu 30.0.2",
  "winit 0.30.13",
  "zip 2.6.1",
+]
+
+[[package]]
+name = "engraving-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "engraver",
+ "frame",
+ "keyflow-lang",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "skrifa 0.26.6",
 ]
 
 [[package]]
@@ -10724,6 +10728,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "610a5acd306ec67f907abe5567859a3c693fb9886eb1f012ab8f2a47bef3db51"
 
 [[package]]
+name = "notation"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "spelling",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "notation-conformance"
+version = "0.1.0"
+dependencies = [
+ "notation",
+ "spelling",
+]
+
+[[package]]
+name = "notation-fake"
+version = "0.1.0"
+dependencies = [
+ "notation",
+ "notation-conformance",
+]
+
+[[package]]
 name = "notation-view"
 version = "0.1.0"
 dependencies = [
@@ -10732,7 +10763,9 @@ dependencies = [
  "chord-chart",
  "dioxus",
  "engraver",
+ "engraving-canvas",
  "keyflow-lang",
+ "kurbo 0.13.1",
  "tempo-map",
  "theme",
  "tool",
