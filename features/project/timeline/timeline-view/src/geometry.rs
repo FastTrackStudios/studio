@@ -95,7 +95,17 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 }
 
 /// The arrangement's geometry, revision `revision`.
+/// Whether a box `(x, y, w, h)` in the lanes is within a view's width and
+/// height of `visible`, what's on screen.
+fn near(visible: &Rect, (x, y, w, h): (f64, f64, f64, f64)) -> bool {
+    x + w >= visible.x - visible.w && x <= visible.x + 2.0 * visible.w && y + h >= visible.y - visible.h && y <= visible.y + 2.0 * visible.h
+}
+
 pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revision: u64) -> Geometry {
+    let visible = {
+        let (vx, vy, vw, vh) = laid.visible;
+        rect(f64::from(vx), f64::from(vy), f64::from(vw), f64::from(vh))
+    };
     let pps = f64::from(laid.pixels_per_second);
     let row = |track: TrackId| laid.rows.iter().find(|(t, _, _)| *t == Some(track)).map(|(_, top, height)| (f64::from(*top), f64::from(*height)));
     let name_of = |track: TrackId| laid.names.iter().find(|(t, _)| *t == track).map(|(_, name)| name.clone()).unwrap_or_default();
@@ -214,14 +224,24 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             }
         }
     }
+    // Each lane's track by its guid, worked out once (an item names its
+    // track by guid).
+    let by_guid: std::collections::HashMap<String, TrackId> = laid.rows.iter().filter_map(|(t, _, _)| *t).map(|t| (mixer_view_model::guid_of(t.into()), t)).collect();
     for item in laid.items {
         // Its track by the lanes drawn (every track with a lane, a mixer
         // strip or not: a lighting track too), its colour by the strip's.
-        let Some(id) = laid.rows.iter().filter_map(|(t, _, _)| *t).find(|t| mixer_view_model::guid_of((*t).into()) == item.track_guid) else { continue };
+        let Some(id) = by_guid.get(&item.track_guid).copied() else { continue };
         let track = (id, laid.colours.iter().find(|(c, _)| *c == id).and_then(|(_, colour)| *colour));
         let Some((top, height)) = row(track.0) else { continue };
         let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
         let (y, h) = (top + 1.0, height - 3.0);
+        // Only near what's on screen: within a view's width and height of
+        // it. What's far off isn't drawn, and laying out every item's hit
+        // areas at its width was most of what publishing cost on a big
+        // session.
+        if !near(&visible, (x, y, w, h)) {
+            continue;
+        }
         let id = format!("item:{}", item.guid);
         let media = (laid.media)(item);
         let mut anchor = Anchor::new(id.clone(), "item", rect(x, y, w, h))

@@ -50,6 +50,8 @@ pub struct Painter {
     levels: Option<crate::Levels>,
     /// The pages over the lanes for the people here.
     overlay: Option<crate::Overlay>,
+    /// Each head's meter slot at each height it's been recorded at.
+    meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
 }
@@ -93,6 +95,7 @@ impl Painter {
         }
         if self.kept.len() > KEPT {
             self.kept.clear();
+            self.meters.clear();
         }
         if self.latest.len() > KEPT {
             self.latest.clear();
@@ -235,14 +238,31 @@ impl Painter {
             for index in rows.clone() {
                 let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
                 let Some(head) = &row.head else { continue };
-                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, (lanes.panel, height - 1.0), &head.values, None, (started, true), &mut painted);
+                // Its meter where its page puts it at this height: noted as
+                // it's recorded, kept with the recording.
+                let size = (lanes.panel, height - 1.0);
+                let found: Rc<std::cell::Cell<Option<(Rect, peniko::Color)>>> = Rc::default();
+                let noting: Fill = {
+                    let found = found.clone();
+                    Rc::new(move |_: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
+                        if slot.name == "meter" {
+                            found.set(Some((slot.rect, slot.ink)));
+                        }
+                    })
+                };
+                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, size, &head.values, Some(&noting), (started, true), &mut painted);
+                let at_height = (head.key, (size.1 * 4.0).round() as u32);
+                if let Some(meter) = found.get() {
+                    self.meters.insert(at_height, meter);
+                }
                 let at = window * Affine::translate((0.0, y0 + top));
                 scene.append_shared(&recorded, at * fit);
                 painted.placed += 1;
                 if let (Some(meter), Some(levels)) = (&head.meter, &self.levels)
                     && let Some(level) = levels.get(&meter.strip)
                 {
-                    paint_meter(scene, at, meter, level);
+                    let (rect, ink) = self.meters.get(&at_height).copied().unwrap_or((meter.rect, meter.ink));
+                    paint_meter(scene, at, (rect, ink), level);
                 }
             }
             let bottom = y0 + plan.height();
@@ -426,8 +446,7 @@ impl Painter {
 
 /// A meter in its slot at `at`: left over right, each a bar from the
 /// slot's bottom as high as its level (0 to 1), in the slot's ink.
-fn paint_meter(scene: &mut anyrender::Scene, at: Affine, meter: &crate::MeterSlot, (left, right): (f32, f32)) {
-    let rect = meter.rect;
+fn paint_meter(scene: &mut anyrender::Scene, at: Affine, (rect, ink): (Rect, peniko::Color), (left, right): (f32, f32)) {
     let half = (rect.width() / 2.0).max(1.0);
     for (n, level) in [left, right].into_iter().enumerate() {
         let height = f64::from(level.clamp(0.0, 1.0)) * rect.height();
@@ -435,7 +454,7 @@ fn paint_meter(scene: &mut anyrender::Scene, at: Affine, meter: &crate::MeterSlo
             continue;
         }
         let x0 = rect.x0 + half * n as f64;
-        scene.fill(peniko::Fill::NonZero, at, meter.ink, None, &Rect::new(x0, rect.y1 - height, x0 + half - 0.5, rect.y1));
+        scene.fill(peniko::Fill::NonZero, at, ink, None, &Rect::new(x0, rect.y1 - height, x0 + half - 0.5, rect.y1));
     }
 }
 

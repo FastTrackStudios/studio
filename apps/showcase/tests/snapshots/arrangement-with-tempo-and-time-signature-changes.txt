@@ -38,30 +38,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:111@end data-area=end] @2737,228 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:111@start data-area=start] @1137,228 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:111%peaks data-slot=peaks data-points=1024] @1143,240 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:112 data-selected=false data-name=Kick Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Kick data-waveform=1024] @2743,228 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:112@fade-out data-area=fade-out] @4335,228 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:112@fade-in data-area=fade-in] @2743,228 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:112@end data-area=end] @4337,228 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:112@start data-area=start] @2737,228 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:112%peaks data-slot=peaks data-points=1024] @2743,240 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:113 data-selected=false data-name=Kick Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Kick data-waveform=1024] @4343,228 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:113@fade-out data-area=fade-out] @5935,228 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:113@fade-in data-area=fade-in] @4343,228 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:113@end data-area=end] @5937,228 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:113@start data-area=start] @4337,228 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:113%peaks data-slot=peaks data-points=1024] @4343,240 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:114 data-selected=false data-name=Kick Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Kick data-waveform=1024] @5943,228 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:114@fade-out data-area=fade-out] @7535,228 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:114@fade-in data-area=fade-in] @5943,228 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:114@end data-area=end] @7537,228 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:114@start data-area=start] @5937,228 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:114%peaks data-slot=peaks data-points=1024] @5943,240 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:115 data-selected=false data-name=Kick Outro data-kind=audio data-start=72 data-length=8 data-track-name=Kick data-waveform=1024] @7543,228 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:115@fade-out data-area=fade-out] @8335,228 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:115@fade-in data-area=fade-in] @7543,228 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:115@end data-area=end] @8337,228 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:115@start data-area=start] @7537,228 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:115%peaks data-slot=peaks data-points=1024] @7543,240 800x53
                       anchor [data-anchor=lane data-anchor-id=lane:3 data-track=3 data-name=Snare] @343,298 8937x70
                         anchor [data-anchor=item data-anchor-id=item:210 data-selected=false data-name=Snare Intro data-kind=audio data-start=0 data-length=8 data-track-name=Snare data-waveform=1024] @343,299 800x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:210@fade-out data-area=fade-out] @1135,299 8x6
@@ -75,30 +51,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:211@end data-area=end] @2737,299 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:211@start data-area=start] @1137,299 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:211%peaks data-slot=peaks data-points=1024] @1143,311 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:212 data-selected=false data-name=Snare Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Snare data-waveform=1024] @2743,299 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:212@fade-out data-area=fade-out] @4335,299 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:212@fade-in data-area=fade-in] @2743,299 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:212@end data-area=end] @4337,299 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:212@start data-area=start] @2737,299 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:212%peaks data-slot=peaks data-points=1024] @2743,311 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:213 data-selected=false data-name=Snare Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Snare data-waveform=1024] @4343,299 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:213@fade-out data-area=fade-out] @5935,299 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:213@fade-in data-area=fade-in] @4343,299 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:213@end data-area=end] @5937,299 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:213@start data-area=start] @4337,299 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:213%peaks data-slot=peaks data-points=1024] @4343,311 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:214 data-selected=false data-name=Snare Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Snare data-waveform=1024] @5943,299 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:214@fade-out data-area=fade-out] @7535,299 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:214@fade-in data-area=fade-in] @5943,299 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:214@end data-area=end] @7537,299 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:214@start data-area=start] @5937,299 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:214%peaks data-slot=peaks data-points=1024] @5943,311 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:215 data-selected=false data-name=Snare Outro data-kind=audio data-start=72 data-length=8 data-track-name=Snare data-waveform=1024] @7543,299 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:215@fade-out data-area=fade-out] @8335,299 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:215@fade-in data-area=fade-in] @7543,299 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:215@end data-area=end] @8337,299 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:215@start data-area=start] @7537,299 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:215%peaks data-slot=peaks data-points=1024] @7543,311 800x53
                       anchor [data-anchor=lane data-anchor-id=lane:4 data-track=4 data-name=Overheads] @343,369 8937x70
                         anchor [data-anchor=item data-anchor-id=item:310 data-selected=false data-name=Overheads Intro data-kind=audio data-start=0 data-length=8 data-track-name=Overheads data-waveform=1024] @343,370 800x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:310@fade-out data-area=fade-out] @1135,370 8x6
@@ -112,30 +64,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:311@end data-area=end] @2737,370 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:311@start data-area=start] @1137,370 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:311%peaks data-slot=peaks data-points=1024] @1143,382 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:312 data-selected=false data-name=Overheads Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Overheads data-waveform=1024] @2743,370 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:312@fade-out data-area=fade-out] @4335,370 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:312@fade-in data-area=fade-in] @2743,370 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:312@end data-area=end] @4337,370 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:312@start data-area=start] @2737,370 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:312%peaks data-slot=peaks data-points=1024] @2743,382 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:313 data-selected=false data-name=Overheads Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Overheads data-waveform=1024] @4343,370 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:313@fade-out data-area=fade-out] @5935,370 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:313@fade-in data-area=fade-in] @4343,370 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:313@end data-area=end] @5937,370 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:313@start data-area=start] @4337,370 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:313%peaks data-slot=peaks data-points=1024] @4343,382 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:314 data-selected=false data-name=Overheads Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Overheads data-waveform=1024] @5943,370 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:314@fade-out data-area=fade-out] @7535,370 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:314@fade-in data-area=fade-in] @5943,370 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:314@end data-area=end] @7537,370 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:314@start data-area=start] @5937,370 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:314%peaks data-slot=peaks data-points=1024] @5943,382 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:315 data-selected=false data-name=Overheads Outro data-kind=audio data-start=72 data-length=8 data-track-name=Overheads data-waveform=1024] @7543,370 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:315@fade-out data-area=fade-out] @8335,370 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:315@fade-in data-area=fade-in] @7543,370 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:315@end data-area=end] @8337,370 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:315@start data-area=start] @7537,370 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:315%peaks data-slot=peaks data-points=1024] @7543,382 800x53
                       anchor [data-anchor=lane data-anchor-id=lane:5 data-track=5 data-name=Bass] @343,440 8937x70
                         anchor [data-anchor=item data-anchor-id=item:411 data-selected=false data-name=Bass Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Bass data-waveform=1024] @1143,441 1600x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:411@fade-out data-area=fade-out] @2735,441 8x6
@@ -143,30 +71,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:411@end data-area=end] @2737,441 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:411@start data-area=start] @1137,441 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:411%peaks data-slot=peaks data-points=1024] @1143,453 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:412 data-selected=false data-name=Bass Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Bass data-waveform=1024] @2743,441 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:412@fade-out data-area=fade-out] @4335,441 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:412@fade-in data-area=fade-in] @2743,441 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:412@end data-area=end] @4337,441 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:412@start data-area=start] @2737,441 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:412%peaks data-slot=peaks data-points=1024] @2743,453 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:413 data-selected=false data-name=Bass Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Bass data-waveform=1024] @4343,441 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:413@fade-out data-area=fade-out] @5935,441 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:413@fade-in data-area=fade-in] @4343,441 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:413@end data-area=end] @5937,441 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:413@start data-area=start] @4337,441 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:413%peaks data-slot=peaks data-points=1024] @4343,453 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:414 data-selected=false data-name=Bass Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Bass data-waveform=1024] @5943,441 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:414@fade-out data-area=fade-out] @7535,441 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:414@fade-in data-area=fade-in] @5943,441 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:414@end data-area=end] @7537,441 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:414@start data-area=start] @5937,441 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:414%peaks data-slot=peaks data-points=1024] @5943,453 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:415 data-selected=false data-name=Bass Outro data-kind=audio data-start=72 data-length=8 data-track-name=Bass data-waveform=1024] @7543,441 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:415@fade-out data-area=fade-out] @8335,441 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:415@fade-in data-area=fade-in] @7543,441 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:415@end data-area=end] @8337,441 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:415@start data-area=start] @7537,441 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:415%peaks data-slot=peaks data-points=1024] @7543,453 800x53
                         anchor [data-anchor=item data-anchor-id=item:501 data-selected=true data-name=Bass Intro data-kind=audio data-start=0 data-length=8 data-track-name=Bass data-waveform=1024] @343,441 800x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:501@fade-out data-area=fade-out] @1135,441 8x6
                           anchor [data-anchor=item@fade-in data-anchor-id=item:501@fade-in data-area=fade-in] @343,441 8x6
@@ -181,30 +85,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:511@end data-area=end] @2737,583 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:511@start data-area=start] @1137,583 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:511%peaks data-slot=peaks data-points=1024] @1143,595 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:512 data-selected=false data-name=Guitar L Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Guitar L data-waveform=1024] @2743,583 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:512@fade-out data-area=fade-out] @4335,583 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:512@fade-in data-area=fade-in] @2743,583 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:512@end data-area=end] @4337,583 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:512@start data-area=start] @2737,583 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:512%peaks data-slot=peaks data-points=1024] @2743,595 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:513 data-selected=false data-name=Guitar L Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Guitar L data-waveform=1024] @4343,583 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:513@fade-out data-area=fade-out] @5935,583 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:513@fade-in data-area=fade-in] @4343,583 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:513@end data-area=end] @5937,583 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:513@start data-area=start] @4337,583 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:513%peaks data-slot=peaks data-points=1024] @4343,595 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:514 data-selected=false data-name=Guitar L Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Guitar L data-waveform=1024] @5943,583 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:514@fade-out data-area=fade-out] @7535,583 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:514@fade-in data-area=fade-in] @5943,583 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:514@end data-area=end] @7537,583 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:514@start data-area=start] @5937,583 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:514%peaks data-slot=peaks data-points=1024] @5943,595 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:515 data-selected=false data-name=Guitar L Outro data-kind=audio data-start=72 data-length=8 data-track-name=Guitar L data-waveform=1024] @7543,583 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:515@fade-out data-area=fade-out] @8335,583 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:515@fade-in data-area=fade-in] @7543,583 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:515@end data-area=end] @8337,583 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:515@start data-area=start] @7537,583 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:515%peaks data-slot=peaks data-points=1024] @7543,595 800x53
                       anchor [data-anchor=lane data-anchor-id=lane:8 data-track=8 data-name=Guitar R] @343,653 8937x70
                         anchor [data-anchor=item data-anchor-id=item:611 data-selected=false data-name=Guitar R Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Guitar R data-waveform=1024] @1143,654 1600x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:611@fade-out data-area=fade-out] @2735,654 8x6
@@ -212,30 +92,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:611@end data-area=end] @2737,654 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:611@start data-area=start] @1137,654 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:611%peaks data-slot=peaks data-points=1024] @1143,666 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:612 data-selected=false data-name=Guitar R Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Guitar R data-waveform=1024] @2743,654 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:612@fade-out data-area=fade-out] @4335,654 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:612@fade-in data-area=fade-in] @2743,654 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:612@end data-area=end] @4337,654 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:612@start data-area=start] @2737,654 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:612%peaks data-slot=peaks data-points=1024] @2743,666 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:613 data-selected=false data-name=Guitar R Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Guitar R data-waveform=1024] @4343,654 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:613@fade-out data-area=fade-out] @5935,654 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:613@fade-in data-area=fade-in] @4343,654 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:613@end data-area=end] @5937,654 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:613@start data-area=start] @4337,654 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:613%peaks data-slot=peaks data-points=1024] @4343,666 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:614 data-selected=false data-name=Guitar R Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Guitar R data-waveform=1024] @5943,654 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:614@fade-out data-area=fade-out] @7535,654 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:614@fade-in data-area=fade-in] @5943,654 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:614@end data-area=end] @7537,654 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:614@start data-area=start] @5937,654 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:614%peaks data-slot=peaks data-points=1024] @5943,666 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:615 data-selected=false data-name=Guitar R Outro data-kind=audio data-start=72 data-length=8 data-track-name=Guitar R data-waveform=1024] @7543,654 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:615@fade-out data-area=fade-out] @8335,654 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:615@fade-in data-area=fade-in] @7543,654 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:615@end data-area=end] @8337,654 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:615@start data-area=start] @7537,654 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:615%peaks data-slot=peaks data-points=1024] @7543,666 800x53
                       anchor [data-anchor=lane data-anchor-id=lane:9 data-track=9 data-name=Keys] @343,724 8937x70
                         anchor [data-anchor=item data-anchor-id=item:711 data-selected=false data-name=Keys Verse 1 data-kind=audio data-start=8 data-length=16 data-track-name=Keys data-waveform=1024] @1143,725 1600x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:711@fade-out data-area=fade-out] @2735,725 8x6
@@ -243,30 +99,6 @@
                           anchor [data-anchor=item@end data-anchor-id=item:711@end data-area=end] @2737,725 12x67
                           anchor [data-anchor=item@start data-anchor-id=item:711@start data-area=start] @1137,725 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:711%peaks data-slot=peaks data-points=1024] @1143,737 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:712 data-selected=false data-name=Keys Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Keys data-waveform=1024] @2743,725 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:712@fade-out data-area=fade-out] @4335,725 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:712@fade-in data-area=fade-in] @2743,725 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:712@end data-area=end] @4337,725 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:712@start data-area=start] @2737,725 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:712%peaks data-slot=peaks data-points=1024] @2743,737 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:713 data-selected=false data-name=Keys Verse 2 data-kind=audio data-start=40 data-length=16 data-track-name=Keys data-waveform=1024] @4343,725 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:713@fade-out data-area=fade-out] @5935,725 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:713@fade-in data-area=fade-in] @4343,725 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:713@end data-area=end] @5937,725 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:713@start data-area=start] @4337,725 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:713%peaks data-slot=peaks data-points=1024] @4343,737 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:714 data-selected=false data-name=Keys Chorus 2 data-kind=audio data-start=56 data-length=16 data-track-name=Keys data-waveform=1024] @5943,725 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:714@fade-out data-area=fade-out] @7535,725 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:714@fade-in data-area=fade-in] @5943,725 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:714@end data-area=end] @7537,725 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:714@start data-area=start] @5937,725 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:714%peaks data-slot=peaks data-points=1024] @5943,737 1600x53
-                        anchor [data-anchor=item data-anchor-id=item:715 data-selected=false data-name=Keys Outro data-kind=audio data-start=72 data-length=8 data-track-name=Keys data-waveform=1024] @7543,725 800x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:715@fade-out data-area=fade-out] @8335,725 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:715@fade-in data-area=fade-in] @7543,725 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:715@end data-area=end] @8337,725 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:715@start data-area=start] @7537,725 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:715%peaks data-slot=peaks data-points=1024] @7543,737 800x53
                         anchor [data-anchor=item data-anchor-id=item:901 data-selected=false data-name=midi data-kind=midi data-start=0 data-length=8 data-track-name=Keys] @343,725 800x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:901@fade-out data-area=fade-out] @1135,725 8x6
                           anchor [data-anchor=item@fade-in data-anchor-id=item:901@fade-in data-area=fade-in] @343,725 8x6
@@ -290,12 +122,6 @@
                           anchor [data-anchor=item@start data-anchor-id=item:1002@start data-area=start] @1137,796 12x67
                           anchor [data-anchor=item%peaks data-anchor-id=item:1002%peaks data-slot=peaks data-points=1024] @1143,808 1600x53
                       anchor [data-anchor=lane data-anchor-id=lane:11 data-track=11 data-name=Harmony] @343,866 8937x70
-                        anchor [data-anchor=item data-anchor-id=item:1101 data-selected=false data-name=Harmony Chorus data-kind=audio data-start=24 data-length=16 data-track-name=Harmony data-waveform=1024] @2743,867 1600x67
-                          anchor [data-anchor=item@fade-out data-anchor-id=item:1101@fade-out data-area=fade-out] @4335,867 8x6
-                          anchor [data-anchor=item@fade-in data-anchor-id=item:1101@fade-in data-area=fade-in] @2743,867 8x6
-                          anchor [data-anchor=item@end data-anchor-id=item:1101@end data-area=end] @4337,867 12x67
-                          anchor [data-anchor=item@start data-anchor-id=item:1101@start data-area=start] @2737,867 12x67
-                          anchor [data-anchor=item%peaks data-anchor-id=item:1101%peaks data-slot=peaks data-points=1024] @2743,879 1600x53
                       anchor [data-anchor=lane data-anchor-id=lane:12 data-track=12 data-name=Click] @343,937 8937x70
                         anchor [data-anchor=item data-anchor-id=item:1200 data-selected=false data-name=Click data-kind=audio data-start=0 data-length=16 data-track-name=Click data-waveform=1024] @343,938 1600x67
                           anchor [data-anchor=item@fade-out data-anchor-id=item:1200@fade-out data-area=fade-out] @1935,938 8x6

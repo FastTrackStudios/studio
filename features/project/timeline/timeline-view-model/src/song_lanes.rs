@@ -160,6 +160,9 @@ pub struct ChordMark {
 /// The song's chords as its chart plays them (what the chord band draws):
 /// the chart's page, the one the chart view draws, each chord on its bar's
 /// every pass. None when the song has no chart.
+/// The song's chart item, if it has one.
+pub use chart_editing::chart_item;
+
 pub fn chord_marks(project: &ProjectState) -> Vec<ChordMark> {
     let page = chart_editing::page(project, chart_editing::UNTITLED);
     let mut marks: Vec<ChordMark> = Vec::new();

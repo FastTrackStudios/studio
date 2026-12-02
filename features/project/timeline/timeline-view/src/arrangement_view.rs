@@ -225,6 +225,13 @@ pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, o
 /// data comes in as props now; the keymap is not on rewrite, so keys do
 /// nothing yet: `timeline_view_model::gesture::transport_command` is what
 /// a resolved key asks for.)
+/// What the song's marks are read from.
+/// (The project with only those, the rest as a new one's, and the chart's
+/// item.)
+type SongFrom = (Option<item::Item>, ProjectState);
+/// The song's tempo, key and chord marks.
+type SongMarks = (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>);
+
 #[component]
 pub fn ArrangementView(
     /// The project, as it is now.
@@ -391,9 +398,11 @@ pub fn ArrangementView(
     }
     let pixels_per_second = view.zoom as f32;
     let band_count = bands(key_and_chords);
-    // The rows' zoom the lanes are laid out at (this render's), and the one
-    // moved to since: the canvas draws the rows that many times taller
-    // until the view renders again (`arrangement_canvas::Plan`).
+    // The rows' zoom the panel's bounds and the geometry are laid out at
+    // (this render's), and the one moved to since. The canvas's lanes are
+    // laid out once at the look's height, and its camera carries the rows'
+    // zoom (`arrangement_canvas::Plan`): a rows' zoom settling lays nothing
+    // out again (old Studio's: a view change is a transform, not data).
     let rows_laid = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
     let rows_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
     rows_laid.set(view.rows);
@@ -416,7 +425,7 @@ pub fn ArrangementView(
             let down = next.top.clamp(0.0, furthest * rows);
             scrolled.set((across, down));
             rows_moved.set(next.rows);
-            aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height, rows });
+            aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height, rows: next.rows });
             {
                 let mut held = scene.borrow_mut();
                 held.rows = next.rows as f32;
@@ -513,6 +522,8 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
     let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h);
+    // The canvas's rows, at the look's height: its camera scales them.
+    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, crate::tcp::row_height(&look));
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -670,10 +681,27 @@ pub fn ArrangementView(
     let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
     let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let bar_marks = bar_starts.clone();
+    let song_marks = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(SongFrom, SongMarks)>)));
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
-        let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
+        // The song's tempo, key and chord marks, read again only when what
+        // they're read from changes (the chart's item, the marks, tempo,
+        // key and written chart): building the chord chart was half of what
+        // a render for a view's change cost.
+        let song = {
+            let read = ProjectState { marks: project.marks.clone(), tempo: project.tempo.clone(), key: project.key.clone(), chart: project.chart.clone(), ..ProjectState::default() };
+            let from = (timeline_view_model::song_lanes::chart_item(&project).cloned(), read);
+            let mut held = song_marks.borrow_mut();
+            match held.as_ref() {
+                Some((was, song)) if *was == from => song.clone(),
+                _ => {
+                    let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
+                    *held = Some((from, song.clone()));
+                    song
+                }
+            }
+        };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
@@ -681,7 +709,7 @@ pub fn ArrangementView(
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
                 let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot };
-                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
@@ -704,10 +732,10 @@ pub fn ArrangementView(
     }
     let lanes_h = (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H).max(0.0);
     let aim_at = {
-        let (aim, rows_laid, rows_moved) = (aim.clone(), rows_laid.clone(), rows_moved.clone());
+        let (aim, rows_moved) = (aim.clone(), rows_moved.clone());
         move |(across, down): (f64, f64)| {
             let zoom = f64::from(pixels_per_second).max(f64::EPSILON);
-            let rows = rows_moved.get() / rows_laid.get().max(f64::EPSILON);
+            let rows = rows_moved.get();
             aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H), rows });
         }
     };
@@ -732,8 +760,12 @@ pub fn ArrangementView(
             })
             .collect();
         let take_lanes: Vec<crate::geometry::TakeLanes> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.clone())).collect();
+        // The panel's rows near what's on screen (a screen's height either
+        // side): laying out every row's page for its hit areas was most of
+        // what publishing still cost.
         let panel_rows: Vec<crate::geometry::PanelRow> = plan
             .iter()
+            .filter(|(_, top, height)| top + height >= down_px - h && *top <= down_px + 2.0 * h)
             .filter_map(|(kind, top, height)| match kind {
                 ArrangeRowKind::Track(i) => match tracks[*i].id {
                     mixer::StripId::Track(track) => Some((
