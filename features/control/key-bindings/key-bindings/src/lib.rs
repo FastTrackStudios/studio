@@ -16,6 +16,10 @@
 //!   action, the start of longer bindings (which-key waits), or nothing.
 //!   A binding in the context wins over one in [`Context::Global`] (old
 //!   `KeybindContext::matches`, and "later files win" for the layering).
+//! - [`KeyBindings::continuations`]: which-key, what can follow keys
+//!   pressed: each next chord, a group (named by the profile's
+//!   [`Label`]s, `z` "Zoom") or the binding it completes (old
+//!   `architect_input::which_key::menu`).
 //!
 //! Which action names exist is `actions`', which is above this crate: so
 //! the rule is given a way to ask (`is_action`), and `actions::is_action`
@@ -208,6 +212,18 @@ pub struct Profile {
     pub name: String,
     #[serde(default)]
     pub bindings: Vec<Binding>,
+    /// The names of key sequences that start bindings (`z` is "Zoom"):
+    /// what which-key titles a group with. Not bindings: a label holds no
+    /// keys, and saved profiles from before labels read with none.
+    #[serde(default)]
+    pub labels: Vec<Label>,
+}
+
+/// A group of bindings' name: the keys that open it, and what it's called.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Label {
+    pub keys: Keys,
+    pub label: String,
 }
 
 impl Profile {
@@ -229,6 +245,26 @@ pub enum Lookup<'a> {
     Prefix,
     /// Nothing.
     Miss,
+}
+
+/// One key that can follow keys pressed (which-key's row): the chord, its
+/// name, and whether it opens a further group or runs a binding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Continuation<'a> {
+    pub chord: Chord,
+    /// The group's label, or the binding's description; `None` when the
+    /// profile names neither (show what it runs).
+    pub label: Option<&'a str>,
+    pub next: Next<'a>,
+}
+
+/// What pressing a [`Continuation`]'s chord leads to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Next<'a> {
+    /// More keys: a group of bindings.
+    Group,
+    /// This binding runs.
+    Binding(&'a Binding),
 }
 
 /// Every profile, and which is in use.
@@ -281,6 +317,52 @@ impl KeyBindings {
         }
     }
 
+    /// What can follow `keys` pressed in `context` (which-key): each next
+    /// chord once, sorted as written, a group or the binding it completes.
+    /// As [`KeyBindings::lookup`] reads them: the context's own bindings
+    /// first, a global one only for a chord the context doesn't use, and a
+    /// chord that both completes a binding and starts longer ones runs the
+    /// binding. Empty when nothing follows (or no profile is in use).
+    pub fn continuations(&self, context: &Context, keys: &Keys) -> Vec<Continuation<'_>> {
+        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Vec::new() };
+        let mut found: Vec<(Continuation<'_>, bool)> = Vec::new();
+        let contexts = [Some(context), (*context != Context::Global).then_some(&Context::Global)];
+        for (place, own) in contexts.into_iter().flatten().zip([true, false]) {
+            for binding in profile.bindings.iter().filter(|binding| binding.context == *place && keys.starts(&binding.keys)) {
+                let chord = binding.keys.0[keys.0.len()].clone();
+                let completes = binding.keys.0.len() == keys.0.len() + 1;
+                let at = found.iter().position(|(held, _)| held.chord == chord);
+                if let Some(at) = at {
+                    // A global chord the context already uses is the context's.
+                    let (held, held_own) = &mut found[at];
+                    if *held_own == own && completes {
+                        held.next = Next::Binding(binding);
+                        held.label = binding.description.as_deref().or(held.label);
+                    }
+                    continue;
+                }
+                let mut next = keys.0.clone();
+                next.push(chord.clone());
+                let group_label = profile.labels.iter().find(|label| label.keys.0 == next).map(|label| label.label.as_str());
+                let (next, label) = if completes {
+                    (Next::Binding(binding), binding.description.as_deref().or(group_label))
+                } else {
+                    (Next::Group, group_label)
+                };
+                found.push((Continuation { chord, label, next }, own));
+            }
+        }
+        let mut found: Vec<Continuation<'_>> = found.into_iter().map(|(continuation, _)| continuation).collect();
+        found.sort_by_key(|continuation| Keys(alloc::vec![continuation.chord.clone()]).to_string());
+        found
+    }
+
+    /// The name the profile in use gives `keys` as a group (`z`: "Zoom").
+    pub fn label(&self, keys: &Keys) -> Option<&str> {
+        let profile = self.active.as_deref().and_then(|name| self.profile(name))?;
+        profile.labels.iter().find(|label| label.keys == *keys).map(|label| label.label.as_str())
+    }
+
     /// The bindings after `action`, or why it's refused. `is_action` says
     /// whether a name is an action (`actions::is_action`).
     pub fn apply(&self, action: &KeyAction, is_action: &dyn Fn(&str) -> bool) -> Result<KeyBindings, KeyError> {
@@ -297,6 +379,7 @@ impl KeyBindings {
                 next.profiles.push(Profile {
                     name: name.clone(),
                     bindings: Vec::new(),
+                    labels: Vec::new(),
                 });
             }
             KeyAction::RemoveProfile { name } => {

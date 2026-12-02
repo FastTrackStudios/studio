@@ -5,16 +5,13 @@
 
 use std::path::Path;
 
-use key_bindings::Keys;
-
 use crate::proto::{KeybindDef, ProfileConfig, SectionConfig, WhichKeyTreeDef};
 
 /// A profile, loaded: its bindings, and the which-key labels of its
-/// prefixes (`z` → "Zoom"), which aren't bindings.
+/// prefixes (`z` → "Zoom", in the profile's `labels`).
 #[derive(Debug, Clone, Default)]
 pub struct Profile {
     pub profile: key_bindings::Profile,
-    pub labels: Vec<(Keys, String)>,
 }
 
 /// A single section's styx source as a profile named `name`.
@@ -45,7 +42,6 @@ pub fn load_profile_from(read: impl Fn(&str) -> Option<String>) -> Option<Profil
     }
     Some(Profile {
         profile: crate::bridge::profile(&config.name, &bindings, &trees),
-        labels: crate::bridge::labels(&trees),
     })
 }
 
