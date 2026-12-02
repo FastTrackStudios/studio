@@ -290,6 +290,10 @@ time-conformance.workspace = true
 song-key.workspace = true
 tempo-map.workspace = true
 divan.workspace = true
+# The performance bench's songs and its result line (benches/mix.rs), and
+# the process's CPU and the machine's name.
+benchmark-scenarios.workspace = true
+libc.workspace = true
 # A setlist's songs named by id (tests/setlist.rs).
 song.workspace = true
 # The render-ahead feed and live set (tests/old_render_graph.rs).
@@ -299,4 +303,8 @@ edit-classes-dsp.workspace = true
 
 [[bench]]
 name = "overhead"
+harness = false
+
+[[bench]]
+name = "mix"
 harness = false

@@ -59,6 +59,7 @@ audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 automation = { path = "features/project/automation/automation" }
+benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }

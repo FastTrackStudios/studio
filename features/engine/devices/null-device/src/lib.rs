@@ -11,7 +11,15 @@
 //! no lock and logs nothing. A block it was woken for more than a block
 //! late is an xrun.
 //!
+//! Each block's time is kept as well ([`BlockTimes`]): how long the
+//! engine took, against the block's deadline. The device the engine's
+//! performance bench measures with.
+//!
 //! Only an assembly depends on it.
+
+mod times;
+
+pub use times::{BUCKETS, BlockTimes, Summary, percentile_us};
 
 use std::{
     sync::{
@@ -34,6 +42,7 @@ struct Counts {
     /// The loudest sample's magnitude, as `f32` bits (for magnitudes, the
     /// bits order as the numbers do).
     loudest: AtomicU32,
+    times: BlockTimes,
 }
 
 /// What a null device has played: read from any thread.
@@ -51,6 +60,11 @@ impl Heard {
     /// The loudest sample it was handed, on any channel, since it opened.
     pub fn loudest(&self) -> f32 {
         f32::from_bits(self.counts.loudest.load(Relaxed))
+    }
+
+    /// How long each block took the engine, against its deadline.
+    pub fn times(&self) -> &BlockTimes {
+        &self.counts.times
     }
 }
 
@@ -132,16 +146,15 @@ impl AudioDevice for NullDevice {
                     if due > now {
                         thread::sleep(due - now);
                     }
-                    let late = Instant::now().saturating_duration_since(due);
+                    let woke = Instant::now();
+                    let late = woke.saturating_duration_since(due);
                     if late > block {
                         counts.xruns.fetch_add(1, Relaxed);
                     }
-                    callback.block(
-                        &Block::new(frames, config.block_frames, config.rate),
-                        u64::try_from(late.as_nanos()).unwrap_or(u64::MAX),
-                        &input,
-                        &mut out,
-                    );
+                    let late_ns = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
+                    callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
+                    let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                    counts.times.record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
                     let mut loudest = 0.0f32;
                     for channel in 0..out.channels() {
                         for sample in out.channel(channel).iter().take(config.block_frames as usize) {
