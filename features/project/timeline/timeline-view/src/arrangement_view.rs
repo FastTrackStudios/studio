@@ -1942,9 +1942,9 @@ pub fn ArrangementView(
                         move |evt: WheelEvent| {
                             evt.prevent_default();
                             let Some(geometry) = published.borrow().clone() else { return };
-                            // The window's wheel is winit's (positive is up and
-                            // left); a tool's is positive down and right.
-                            let lines = -match evt.delta() {
+                            // The DOM's convention, as a tool's: positive is down
+                            // and right.
+                            let lines = match evt.delta() {
                                 dioxus::html::geometry::WheelDelta::Lines(lines) => lines.y,
                                 dioxus::html::geometry::WheelDelta::Pixels(px) => px.y / gesture::WHEEL_NOTCH_PX,
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.y * f64::from(h) / gesture::WHEEL_NOTCH_PX,
@@ -1959,7 +1959,7 @@ pub fn ArrangementView(
                             // Over the track panel: no time under the pointer.
                             let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
                             let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
-                            let across = -match evt.delta() {
+                            let across = match evt.delta() {
                                 dioxus::html::geometry::WheelDelta::Lines(lines) => lines.x,
                                 dioxus::html::geometry::WheelDelta::Pixels(px) => px.x / gesture::WHEEL_NOTCH_PX,
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.x * f64::from(w) / gesture::WHEEL_NOTCH_PX,

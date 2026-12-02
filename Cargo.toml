@@ -626,9 +626,9 @@ blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c99
 anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }
 
 [patch."https://github.com/DioxusLabs/dioxus"]
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }
 dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }

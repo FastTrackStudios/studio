@@ -4225,7 +4225,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.8.0-alpha.3"
-source = "git+https://www.github.com/FastTrackStudios/vendor?rev=25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96#25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96"
+source = "git+https://www.github.com/FastTrackStudios/vendor?rev=9f621fcf04343576231c82529023e9959399f6d4#9f621fcf04343576231c82529023e9959399f6d4"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -19812,6 +19812,7 @@ dependencies = [
  "blitz-traits",
  "comping",
  "dioxus",
+ "fts-audio-ui",
  "headless-window",
  "item",
  "media",

@@ -28,5 +28,7 @@ headless-window.workspace = true
 blitz-traits.workspace = true
 
 [dev-dependencies]
+# A knob turned by the wheel as a real window sends it (tests/wheel.rs).
+fts-audio-ui.workspace = true
 comping.workspace = true
 transport.workspace = true
