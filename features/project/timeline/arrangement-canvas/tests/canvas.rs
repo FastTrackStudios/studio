@@ -11,7 +11,7 @@ use theme::pages::{Pages, Values};
 fn session() -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
     for track in 0..103u64 {
-        lanes.rows.push(Row { top: track as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new().flag("lane.alt", track % 2 == 1), key: track % 2, fill: None });
+        lanes.rows.push(Row { top: track as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new().flag("lane.alt", track % 2 == 1), key: track % 2, fill: None, head: None });
         for n in 0..40u64 {
             let label = format!("Take {n}");
             lanes.items.push(Shown {

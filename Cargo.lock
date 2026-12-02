@@ -6033,7 +6033,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=89284ad45d6b7dc3682d9e978568eeb97cbb4d41#89284ad45d6b7dc3682d9e978568eeb97cbb4d41"
+source = "git+https://github.com/FastTrackStudios/frame?rev=665cd81b72c81abe21f7adddf0b8d5a7545ad415#665cd81b72c81abe21f7adddf0b8d5a7545ad415"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -6058,6 +6058,7 @@ dependencies = [
  "svg",
  "taffy 0.7.7",
  "thiserror 2.0.21",
+ "unicode-segmentation",
  "uuid",
  "vello",
  "winit 0.30.13",

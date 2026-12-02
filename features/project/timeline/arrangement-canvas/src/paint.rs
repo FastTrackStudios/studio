@@ -71,7 +71,9 @@ impl Painter {
         }
         let mut painted = Painted::default();
         let started = Instant::now();
-        let device = Affine::scale(scale);
+        let window = Affine::scale(scale);
+        // The lanes are right of the panel: drawn in their own space, moved.
+        let device = window * Affine::translate((lanes.panel, 0.0));
         // The rows start below the ruler and the bands: `y0` is where the
         // first row's top is drawn, scrolled.
         let lanes_h = (camera.height - lanes.top).max(0.0);
@@ -103,7 +105,7 @@ impl Painter {
         }
 
         // The items over the grid, culled by row and time.
-        for index in rows {
+        for index in rows.clone() {
             let row = &lanes.rows[index];
             for item in &lanes.items[lanes.items_on(index)] {
                 let end = item.start + item.length;
@@ -159,6 +161,19 @@ impl Painter {
             painted.placed += 1;
         }
         scene.pop_layer();
+
+        // The rows' heads in the panel, scrolled down with them.
+        if lanes.panel > 0.0 {
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+            for index in rows.clone() {
+                let row = &lanes.rows[index];
+                let Some(head) = &row.head else { continue };
+                let recorded = self.recorded(lanes, head.key, head.page, (lanes.panel, row.height - 1.0), &head.values, None, &mut painted);
+                scene.append_shared(&recorded, window * Affine::translate((0.0, y0 + row.top)));
+                painted.placed += 1;
+            }
+            scene.pop_layer();
+        }
 
         // The ruler over the top: its ground, then its ticks as dense as
         // the zoom leaves room for (old Studio's).

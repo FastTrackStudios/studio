@@ -1366,12 +1366,15 @@ pub fn ArrangementView(
     let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
-        let from = CanvasFrom { tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
+        let from = CanvasFrom { depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
-                let mut lanes = crate::canvas::lanes(&look, &tracks, &plan, &item_list, &previews, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                let typed = renaming.peek().clone();
+                let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())) };
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &previews, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
                 let lanes = std::rc::Rc::new(lanes);
@@ -1768,7 +1771,7 @@ pub fn ArrangementView(
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
                     aim: aim.clone(),
-                    style: "position:absolute; left:{row_w}px; top:0; width:{arrange_w}px; height:{lanes_h + RULER_H + band_count * MARKER_BAND_H}px; z-index:0;",
+                    style: "position:absolute; left:0; top:0; width:{row_w + arrange_w}px; height:{lanes_h + RULER_H + band_count * MARKER_BAND_H}px; z-index:0;",
                 }
                 // ── TCP + arrange lanes: ONE scroll surface, not two kept
                 // in sync. A previous version scrolled the lanes natively
@@ -2117,8 +2120,7 @@ pub fn ArrangementView(
                         // — that's what lets `position:sticky` work).
                         div {
                             "data-tcp": "",
-                            style: "position:absolute; left:{across_px}px; top:{RULER_H + band_count * MARKER_BAND_H}px; z-index:10; width:{row_w}px; overflow:hidden; \
-                                    background:{lanes_ground};",
+                            style: "position:absolute; left:{across_px}px; top:{RULER_H + band_count * MARKER_BAND_H}px; z-index:10; width:{row_w}px; overflow:hidden;",
                             for (kind , _ , row_height) in plan.iter().copied() {
                                 match kind {
                                     ArrangeRowKind::Track(i) => rsx! {
@@ -2134,6 +2136,7 @@ pub fn ArrangementView(
                                                 move |_| run(mixer_view_model::fold(&track, &timeline).map(Edit::from))
                                             },
                                             selected: tracks[i].selected,
+                                            painted: true,
                                             renaming: match (renaming(), tracks[i].id) {
                                                 (Some(typing), mixer::StripId::Track(track)) if typing.track == track => Some(typing.typed),
                                                 _ => None,
@@ -2635,6 +2638,10 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
 /// What the lanes' canvas was built from: built again when any of it changes.
 #[derive(PartialEq)]
 struct CanvasFrom {
+    depths: Vec<u32>,
+    folded: Vec<track::TrackId>,
+    renaming: Option<(track::TrackId, String)>,
+    panel: f32,
     tracks: Vec<Track>,
     plan: Vec<(ArrangeRowKind, f32, f32)>,
     items: Vec<Item>,

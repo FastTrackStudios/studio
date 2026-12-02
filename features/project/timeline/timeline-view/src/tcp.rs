@@ -48,7 +48,7 @@ pub fn row_height(look: &Look) -> f32 {
 const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp"];
 
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
-fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
+pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
     let colour = look.track(own);
     let indent = at.depth as f32 * INDENT;
@@ -115,14 +115,14 @@ pub(crate) fn row_targets(look: &Look, track: &Track, index: u32, height: f32, d
 
 /// Where a row is and what it shows beyond its track.
 #[derive(Clone, Copy)]
-struct RowAt<'a> {
-    index: u32,
-    height: f32,
-    depth: u32,
-    selected: bool,
-    collapsed: bool,
-    renaming: Option<&'a str>,
-    hover: Option<&'static str>,
+pub(crate) struct RowAt<'a> {
+    pub(crate) index: u32,
+    pub(crate) height: f32,
+    pub(crate) depth: u32,
+    pub(crate) selected: bool,
+    pub(crate) collapsed: bool,
+    pub(crate) renaming: Option<&'a str>,
+    pub(crate) hover: Option<&'static str>,
 }
 
 /// One track's row in the panel, drawn by the pack's `tcp.row`.
@@ -164,6 +164,10 @@ pub fn TrackRow(
     /// The envelope button: the track's volume and pan lanes shown.
     #[props(default)]
     onenvelopes: Option<EventHandler<()>>,
+    /// Painted by the arrangement's canvas: this is only the row's named
+    /// boxes (its controls, its meter), with no picture of its own.
+    #[props(default)]
+    painted: bool,
 ) -> Element {
     // The store first, the prop as the seed — see `use_live_track`.
     let live = use_live_track(&track);
@@ -192,7 +196,9 @@ pub fn TrackRow(
                 }
             },
             style: "position:relative; width:{width}px; height:{height + 1.0}px;",
-            {picture(&drawn, 0.0, 0.0)}
+            if !painted {
+                {picture(&drawn, 0.0, 0.0)}
+            }
             if let Some((at, ink)) = meter {
                 RowMeter { guid: track.guid.clone(), left: at.x0 as f32, top: at.y0 as f32, width: at.width() as f32, height: at.height() as f32, ink }
             }

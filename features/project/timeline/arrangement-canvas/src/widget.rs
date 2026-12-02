@@ -57,7 +57,8 @@ impl Widget {
     fn wanted(&self, size: (f64, f64)) -> Option<(Rc<Lanes>, Camera)> {
         let lanes = self.lanes.borrow().clone()?;
         let camera = self.aim.get()?;
-        Some((lanes, Camera { width: size.0, height: size.1, ..camera }))
+        let width = (size.0 - lanes.panel).max(0.0);
+        Some((lanes, Camera { width, height: size.1, ..camera }))
     }
 }
 

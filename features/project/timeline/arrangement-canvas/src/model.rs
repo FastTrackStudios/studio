@@ -22,6 +22,17 @@ pub struct Row {
     pub key: u64,
     /// What fills its page's slots (an envelope's curve), if anything.
     pub fill: Option<Fill>,
+    /// Its head in the track panel, left of the lanes, when it has one:
+    /// the page (`tcp.row`), its fields and what they depend on.
+    pub head: Option<Head>,
+}
+
+/// A row's head in the track panel.
+#[derive(Clone)]
+pub struct Head {
+    pub page: &'static str,
+    pub values: Values,
+    pub key: u64,
 }
 
 /// An item on a row.
@@ -62,6 +73,9 @@ pub struct Lanes {
     /// below it (the ruler and the bands between).
     pub ruler: f64,
     pub top: f64,
+    /// The track panel's width, left of the lanes (none: 0): the rows'
+    /// heads are drawn there, scrolled down with them, never across.
+    pub panel: f64,
     /// The edit cursor and the playhead, seconds.
     pub edit: Option<f64>,
     pub play: Option<f64>,
@@ -71,7 +85,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, edit: None, play: None }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, edit: None, play: None }
     }
 
     /// The rows' total height.
@@ -107,7 +121,7 @@ pub struct Camera {
     pub zoom: f64,
     /// How far the rows are scrolled down, pixels.
     pub top: f64,
-    /// The lanes' box, logical pixels.
+    /// The lanes' box, logical pixels (right of the panel).
     pub width: f64,
     pub height: f64,
 }

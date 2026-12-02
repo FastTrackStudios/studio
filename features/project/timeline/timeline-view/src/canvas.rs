@@ -29,6 +29,7 @@ fn key_of(parts: impl std::hash::Hash) -> u64 {
 pub(crate) fn lanes(
     look: &Look,
     tracks: &[Track],
+    heads: &Heads<'_>,
     plan: &[(ArrangeRowKind, f32, f32)],
     items: &[Item],
     previews: &HashMap<String, ItemPreview>,
@@ -51,7 +52,14 @@ pub(crate) fn lanes(
             .flag("track.mute", track.muted)
             .flag("lane.alt", i % 2 == 1);
         row_of[i] = Some(lanes.rows.len());
-        lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None });
+        // Its head in the track panel: the pack's `tcp.row`, as the panel
+        // drew it (its folder depth indents it).
+        let collapsed = matches!(track.id, mixer::StripId::Track(id) if heads.folded.contains(&id));
+        let renaming = heads.renaming.filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id)).map(|(_, typed)| typed);
+        let at = crate::tcp::RowAt { index: i as u32, height: *height, depth: heads.depths.get(i).copied().unwrap_or(0), selected: track.selected, collapsed, renaming, hover: None };
+        let head_values = crate::tcp::row_values(look, track, at);
+        let head = Some(arrangement_canvas::Head { page: "tcp.row", key: key_of(head_values.key()), values: head_values });
+        lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head });
     }
     let index: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
     let version = waves.map_or(0, |(_, version)| version);
@@ -107,4 +115,14 @@ pub(crate) fn lanes(
     }
     lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes
+}
+
+/// What the rows' heads in the track panel show besides their tracks.
+pub(crate) struct Heads<'a> {
+    /// How deep in folders each track is, by its index.
+    pub depths: &'a [u32],
+    /// The folders shut.
+    pub folded: &'a [track::TrackId],
+    /// A track's name being typed, and what's typed so far.
+    pub renaming: Option<(track::TrackId, &'a str)>,
 }
