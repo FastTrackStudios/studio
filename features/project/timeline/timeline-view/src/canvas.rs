@@ -9,11 +9,11 @@ use std::rc::Rc;
 
 use ::theme::look::Look;
 use ::theme::pages::Values;
-use arrangement_canvas::{Fill, Lanes, Row, Shown};
+use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
 use mixer_view_model::Strip as Track;
-use timeline_view_model::{ItemPreview, ItemRow as Item};
+use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
-use crate::arrangement_view::{ArrangeRowKind, Renders, Waves, item_page, item_values};
+use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, Waves, envelope_colour, item_page, item_values};
 use crate::painted::rgb;
 
 /// A number that differs when any of `parts` does.
@@ -34,6 +34,7 @@ pub(crate) fn lanes(
     items: &[Item],
     spans: &[timeline_view_model::folds::Span],
     previews: &HashMap<String, ItemPreview>,
+    below: &Below<'_>,
     waves: Option<(&Waves, u64)>,
     renders: Option<Rc<Renders>>,
 ) -> Lanes {
@@ -42,9 +43,18 @@ pub(crate) fn lanes(
     // Each track's row, by its index among the tracks.
     let mut row_of = vec![None; tracks.len()];
     for (kind, top, height) in plan {
-        let ArrangeRowKind::Track(i) = *kind else { continue };
+        let i = match *kind {
+            ArrangeRowKind::Track(i) => i,
+            ArrangeRowKind::EnvelopeLane { track, lane } => {
+                if let Some(view) = below.envelopes.get(&tracks[track].guid).and_then(|lanes| lanes.get(lane)) {
+                    envelope_row(look, &mut lanes, view, tracks[track].color, (f64::from(*top), f64::from(*height)));
+                }
+                continue;
+            }
+        };
         let track = &tracks[i];
         let own = track.color.map(rgb);
+        let takes = below.takes.iter().find(|(guid, _, _)| *guid == track.guid).map(|(_, count, areas)| (*count, areas));
         let values = Values::new()
             .color("track.color", look.track(own))
             .flag("track.has_color", own.is_some())
@@ -60,7 +70,27 @@ pub(crate) fn lanes(
         let at = crate::tcp::RowAt { index: i as u32, height: *height, depth: heads.depths.get(i).copied().unwrap_or(0), selected: track.selected, collapsed, renaming, hover: None };
         let head_values = crate::tcp::row_values(look, track, at);
         let head = Some(arrangement_canvas::Head { page: "tcp.row", key: key_of(head_values.key()), values: head_values });
-        lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head });
+        // Its take lanes when they're shown, each a share of its height,
+        // and its comp's areas on the lanes they take from.
+        let mut layers = Vec::new();
+        if let Some((count, areas)) = takes {
+            let each = f64::from(*height) / count.max(1) as f64;
+            for n in 0..count {
+                let values = Values::new()
+                    .num("take.index", n as f64)
+                    .num("take.count", count as f64)
+                    .flag("take.active", areas.iter().any(|(lane, _, _)| *lane == n))
+                    .color("track.color", look.track(own))
+                    .flag("track.has_color", own.is_some());
+                layers.push(Layer { top: each * n as f64, height: each, page: "lane.take", key: key_of(values.key()), values });
+            }
+            for (lane, start, end) in areas.iter().copied() {
+                let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
+                let key = key_of((values.key(), start.to_bits(), end.to_bits()));
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)) });
+            }
+        }
+        lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None });
     }
     let index: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
     // The real items by id: what a shut folder's spans are made of.
@@ -115,10 +145,53 @@ pub(crate) fn lanes(
             fades: (item.fade_in, item.fade_out),
             values,
             fill,
+            band: None,
         });
     }
     lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes
+}
+
+/// What's drawn on the rows besides their grounds and items.
+pub(crate) struct Below<'a> {
+    /// Each track whose take lanes show: its guid, how many lanes, and its
+    /// comp's areas (lane index, start, end in seconds).
+    pub takes: &'a [LaneBand],
+    /// Each track's envelope lanes, by its guid.
+    pub envelopes: &'a HashMap<String, Vec<EnvelopeLaneView>>,
+}
+
+/// An envelope lane: its ground by the pack's `lane.envelope` with its
+/// curve across it (drawn for where the view is), and a point page at each
+/// point, as the view drew them.
+fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour: Option<u32>, (top, height): (f64, f64)) {
+    let tint = envelope_colour(&view.envelope, look);
+    let own = colour.map(rgb);
+    let values = Values::new()
+        .text("lane.name", &view.envelope.name)
+        .color("lane.tint", tint)
+        .color("track.color", look.track(own))
+        .flag("track.has_color", own.is_some());
+    let points = view.envelope.points.clone();
+    let key = key_of((values.key(), format!("{points:?}")));
+    let follow: Follow = Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
+        if slot.name == "curve" {
+            // The curve from the song's start, which is as far left of the
+            // slot as the view is scrolled; it still ends at the slot's right.
+            let rect = kurbo::Rect { x0: slot.rect.x0 - camera.scroll * camera.zoom, ..slot.rect };
+            let moved = ::theme::pages::SlotAt { rect, ..*slot };
+            crate::slots::curve(canvas, &moved, &points, camera.zoom as f32);
+        }
+    });
+    let row = lanes.rows.len();
+    let point = Values::new().color("lane.tint", tint).flag("point.selected", false);
+    let point_key = key_of(point.key());
+    for (time, value) in &view.envelope.points {
+        let down = (2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0)) / (height + 1.0);
+        lanes.dots.push(Dot { row, at: f64::from(*time), down, size: (7.0, 7.0), page: "envelope.point", values: point.clone(), key: point_key });
+    }
+    lanes.rows.push(Row { top, height: height + 1.0, page: "lane.envelope", values, key, fill: None, head: None, layers: Vec::new(), follow: Some(follow) });
 }
 
 /// What the rows' heads in the track panel show besides their tracks.

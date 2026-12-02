@@ -85,10 +85,9 @@ impl Painter {
         let (left_s, right_s) = camera.seconds();
 
         // Each row's ground, at the view's width: it doesn't scroll across.
-        for index in rows.clone() {
+        for index in rows.clone().filter(|index| lanes.rows[*index].follow.is_none()) {
             let row = &lanes.rows[index];
-            let size = (camera.width, row.height);
-            let recorded = self.recorded(lanes, row.key, row.page, size, &row.values, row.fill.as_ref(), &mut painted);
+            let recorded = self.recorded(lanes, row.key, row.page, (camera.width, row.height), &row.values, row.fill.as_ref(), &mut painted);
             scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + row.top)));
             painted.placed += 1;
         }
@@ -106,53 +105,55 @@ impl Painter {
             }
         }
 
-        // The items over the grid, culled by row and time.
+        // A row with something that moves with time (an envelope lane and
+        // its curve) over the grid, recorded again for where the view is now.
         for index in rows.clone() {
             let row = &lanes.rows[index];
-            for item in &lanes.items[lanes.items_on(index)] {
-                let end = item.start + item.length;
-                if end < left_s || item.start > right_s {
-                    continue;
-                }
-                let (x0, x1) = (camera.x_of(item.start), camera.x_of(end).max(camera.x_of(item.start) + 2.0));
-                // Much longer than the view: recorded from a step before
-                // the view to a step past it, the step moving in whole
-                // steps, so a scroll records it again once a step.
-                let (from, to) = if x1 - x0 > camera.width + 2.0 * STEP {
-                    let skipped = ((-x0 - MARGIN) / STEP).floor().max(0.0) * STEP;
-                    (x0 + skipped, (x0 + skipped + camera.width + 2.0 * STEP + MARGIN).min(x1))
-                } else {
-                    (x0, x1)
-                };
-                let width = (to - from).round().max(1.0);
-                let height = (row.height - 3.0).max(1.0);
-                let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
-                let at = device * Affine::translate((from.round(), y0 + row.top + 1.0));
-                let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
-                // Out of this frame's time to record: the item's last
-                // recording stretched to its width now, recorded exactly on
-                // a later frame (old Studio's zoom, `FINE_BUDGET`).
-                if !self.kept.contains_key(&exact)
-                    && started.elapsed().as_secs_f64() > BUDGET
-                    && let Some((drawn, recorded)) = self.latest.get(&(item.key, item.page)).cloned()
-                {
-                    scene.append_shared(&recorded, at * Affine::scale_non_uniform(width / f64::from(drawn.max(1)), 1.0));
-                    painted.pending += 1;
-                    painted.placed += 1;
-                    continue;
-                }
-                let recorded = if let Some(recorded) = self.kept.get(&exact) {
-                    recorded.clone()
-                } else {
-                    let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
-                    self.recorded(lanes, key, item.page, (width, height), &values, item.fill.as_ref(), &mut painted)
-                };
-                if (from, to) == (x0, x1) {
-                    self.latest.insert((item.key, item.page), (width as u32, recorded.clone()));
-                }
-                scene.append_shared(&recorded, at);
+            let Some(follow) = &row.follow else { continue };
+            let (follow, now) = (follow.clone(), *camera);
+            let fill: Fill = std::rc::Rc::new(move |canvas, slot| follow(canvas, slot, &now));
+            let key = row.key ^ key_of(&((camera.scroll * camera.zoom).round() as i64, camera.zoom.to_bits()));
+            let recorded = self.recorded(lanes, key, row.page, (camera.width, row.height), &row.values, Some(&fill), &mut painted);
+            scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + row.top)));
+            painted.placed += 1;
+        }
+
+        // Each row's bands (its take lanes), at the view's width.
+        for index in rows.clone() {
+            let row = &lanes.rows[index];
+            for layer in &row.layers {
+                let recorded = self.recorded(lanes, layer.key, layer.page, (camera.width, layer.height), &layer.values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + row.top + layer.top)));
                 painted.placed += 1;
             }
+        }
+
+        // The spans under the items (a comp's areas), then the items over
+        // them, culled by row and time.
+        for index in rows.clone() {
+            let row = &lanes.rows[index];
+            for shown in &lanes.under[lanes.under_on(index)] {
+                self.place(lanes, shown, row, camera, (device, y0), started, scene, &mut painted);
+            }
+            for shown in &lanes.items[lanes.items_on(index)] {
+                self.place(lanes, shown, row, camera, (device, y0), started, scene, &mut painted);
+            }
+        }
+
+        // Pages at a time on a row (envelope points), over the items.
+        for dot in &lanes.dots {
+            if !rows.contains(&dot.row) {
+                continue;
+            }
+            let x = camera.x_of(dot.at);
+            if x + dot.size.0 < 0.0 || x - dot.size.0 > camera.width {
+                continue;
+            }
+            let row = &lanes.rows[dot.row];
+            let recorded = self.recorded(lanes, dot.key, dot.page, dot.size, &dot.values, None, &mut painted);
+            let at = (x - dot.size.0 / 2.0, y0 + row.top + row.height * dot.down - dot.size.1 / 2.0);
+            scene.append_shared(&recorded, device * Affine::translate(at));
+            painted.placed += 1;
         }
 
         // The lines the bands' edges drop through the lanes (old Studio's
@@ -252,6 +253,58 @@ impl Painter {
             scene.pop_layer();
         }
         painted
+    }
+
+    /// One span on `row` (an item, or a span under the items): culled by
+    /// time, cut to the view when it's much longer, recorded at its pixel
+    /// size or, past the frame's recording time, its last recording
+    /// stretched.
+    #[allow(clippy::too_many_arguments)]
+    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, row: &crate::model::Row, camera: &Camera, (device, y0): (Affine, f64), started: Instant, scene: &mut anyrender::Scene, painted: &mut Painted) {
+        let (left_s, right_s) = camera.seconds();
+        let end = item.start + item.length;
+        if end < left_s || item.start > right_s {
+            return;
+        }
+        let (x0, x1) = (camera.x_of(item.start), camera.x_of(end).max(camera.x_of(item.start) + 2.0));
+        // Much longer than the view: recorded from a step before the view
+        // to a step past it, the step moving in whole steps, so a scroll
+        // records it again once a step.
+        let (from, to) = if x1 - x0 > camera.width + 2.0 * STEP {
+            let skipped = ((-x0 - MARGIN) / STEP).floor().max(0.0) * STEP;
+            (x0 + skipped, (x0 + skipped + camera.width + 2.0 * STEP + MARGIN).min(x1))
+        } else {
+            (x0, x1)
+        };
+        let width = (to - from).round().max(1.0);
+        let (top, height) = item.band.unwrap_or((1.0, row.height - 3.0));
+        let height = height.max(1.0);
+        let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
+        let at = device * Affine::translate((from.round(), y0 + row.top + top));
+        let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
+        // Out of this frame's time to record: the item's last recording
+        // stretched to its width now, recorded exactly on a later frame (old
+        // Studio's zoom, `FINE_BUDGET`).
+        if !self.kept.contains_key(&exact)
+            && started.elapsed().as_secs_f64() > BUDGET
+            && let Some((drawn, recorded)) = self.latest.get(&(item.key, item.page)).cloned()
+        {
+            scene.append_shared(&recorded, at * Affine::scale_non_uniform(width / f64::from(drawn.max(1)), 1.0));
+            painted.pending += 1;
+            painted.placed += 1;
+            return;
+        }
+        let recorded = if let Some(recorded) = self.kept.get(&exact) {
+            recorded.clone()
+        } else {
+            let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
+            self.recorded(lanes, key, item.page, (width, height), &values, item.fill.as_ref(), painted)
+        };
+        if (from, to) == (x0, x1) {
+            self.latest.insert((item.key, item.page), (width as u32, recorded.clone()));
+        }
+        scene.append_shared(&recorded, at);
+        painted.placed += 1;
     }
 
     /// Page `page` at `size` with `values` (`key` naming them), recorded

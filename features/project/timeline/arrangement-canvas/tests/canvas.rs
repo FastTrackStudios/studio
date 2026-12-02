@@ -4,14 +4,14 @@
 
 use std::time::Instant;
 
-use arrangement_canvas::{Camera, Lanes, Painter, Row, Shown};
+use arrangement_canvas::{Camera, Dot, Lanes, Layer, Painter, Row, Shown};
 use theme::pages::{Pages, Values};
 
 /// 103 tracks of 70 px; 40 items each over four minutes; a bar every 2 s.
 fn session() -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
     for track in 0..103u64 {
-        lanes.rows.push(Row { top: track as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new().flag("lane.alt", track % 2 == 1), key: track % 2, fill: None, head: None });
+        lanes.rows.push(Row { top: track as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new().flag("lane.alt", track % 2 == 1), key: track % 2, fill: None, head: None, layers: Vec::new(), follow: None });
         for n in 0..40u64 {
             let label = format!("Take {n}");
             lanes.items.push(Shown {
@@ -23,6 +23,7 @@ fn session() -> Lanes {
                 fades: (0.1, 0.5),
                 key: track << 16 | n,
                 fill: None,
+                band: None,
             });
         }
     }
@@ -93,4 +94,48 @@ fn a_scroll_records_nothing_new_and_a_frame_fits_the_budget() {
         assert!(worst_scroll < 1.0, "a scroll frame {worst_scroll:.3} ms");
         assert!(worst_zoom < 4.17, "a zoom frame {worst_zoom:.2} ms");
     }
+}
+
+/// One envelope lane at 0, its curve handed the camera; a track's row at
+/// 71 with two take lanes, a comp area on the second, and an item.
+fn lanes_with_takes_and_an_envelope(seen: std::rc::Rc<std::cell::RefCell<Vec<f64>>>) -> Lanes {
+    let mut lanes = Lanes::empty(Pages::fts());
+    let follow: arrangement_canvas::Follow = std::rc::Rc::new(move |_canvas, _slot, camera: &Camera| seen.borrow_mut().push(camera.scroll));
+    let envelope = Values::new().text("lane.name", "Volume");
+    lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.envelope", values: envelope, key: 1, fill: None, head: None, layers: Vec::new(), follow: Some(follow) });
+    let take = |n: usize| Layer { top: 35.0 * n as f64, height: 35.0, page: "lane.take", values: Values::new().num("take.index", n as f64).num("take.count", 2.0), key: n as u64 };
+    lanes.rows.push(Row { top: 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 2, fill: None, head: None, layers: vec![take(0), take(1)], follow: None });
+    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band };
+    lanes.under.push(span(2.0, "comp.area", Some((35.0, 35.0))));
+    lanes.items.push(span(1.0, "item.audio", None));
+    // Envelope points: one on screen, one far off it.
+    for at in [3.0, 500.0] {
+        lanes.dots.push(Dot { row: 0, at, down: 0.5, size: (7.0, 7.0), page: "envelope.point", values: Values::new(), key: 9 });
+    }
+    lanes
+}
+
+#[test]
+fn a_rows_moving_slots_are_drawn_for_where_the_view_is_and_kept_while_it_stays() {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let lanes = lanes_with_takes_and_an_envelope(seen.clone());
+    let mut painter = Painter::new();
+    let mut paint = |scroll: f64| painter.paint(&lanes, &camera(scroll, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    paint(0.0);
+    paint(2.5);
+    assert_eq!(*seen.borrow(), [0.0, 2.5], "the curve is handed each view it's drawn for");
+    assert_eq!(paint(2.5).recorded, 0, "and nothing is recorded again while the view stays");
+    assert_eq!(seen.borrow().len(), 2);
+}
+
+#[test]
+fn take_lanes_comp_areas_and_points_are_placed_and_points_off_screen_are_not() {
+    let lanes = lanes_with_takes_and_an_envelope(std::rc::Rc::default());
+    let mut painter = Painter::new();
+    let painted = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    // Two grounds, two take lanes, the comp area, the item, one point.
+    assert_eq!(painted.placed, 7, "{painted:?}");
+    // Scrolled past the item and the area: the grounds, the lanes, no point.
+    let painted = painter.paint(&lanes, &camera(100.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    assert_eq!(painted.placed, 4, "{painted:?}");
 }

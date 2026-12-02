@@ -8,6 +8,12 @@ use theme::pages::{Canvas as PageCanvas, Pages, SlotAt, Values};
 /// the item is recorded at a size. Its content is part of the item's `key`.
 pub type Fill = Rc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>)>;
 
+/// What fills a row's slots with something that moves with time (an
+/// envelope's curve across its lane): handed where the view is, so the
+/// row, drawn at the view's width, shows the part on screen. A row with one
+/// is recorded again each time the view moves.
+pub type Follow = Rc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>, &Camera)>;
+
 /// A row of the lanes: a track's lane, or an envelope lane.
 #[derive(Clone)]
 pub struct Row {
@@ -25,6 +31,36 @@ pub struct Row {
     /// Its head in the track panel, left of the lanes, when it has one:
     /// the page (`tcp.row`), its fields and what they depend on.
     pub head: Option<Head>,
+    /// Bands across it at the view's width, over its ground (a track's
+    /// take lanes, each a share of its height).
+    pub layers: Vec<Layer>,
+    /// What moves with time in its slots (an envelope lane's curve).
+    pub follow: Option<Follow>,
+}
+
+/// A band across a row at the view's width: its top within the row and its
+/// height, the page that draws it and its fields.
+#[derive(Clone)]
+pub struct Layer {
+    pub top: f64,
+    pub height: f64,
+    pub page: &'static str,
+    pub values: Values,
+    pub key: u64,
+}
+
+/// A small page placed at a time on a row (an envelope's point): its
+/// centre at `at` seconds across and `down` (0 at the row's top, 1 at its
+/// bottom), drawn at `size`.
+#[derive(Clone)]
+pub struct Dot {
+    pub row: usize,
+    pub at: f64,
+    pub down: f64,
+    pub size: (f64, f64),
+    pub page: &'static str,
+    pub values: Values,
+    pub key: u64,
 }
 
 /// A row's head in the track panel.
@@ -53,6 +89,10 @@ pub struct Shown {
     /// slots hold), as a number.
     pub key: u64,
     pub fill: Option<Fill>,
+    /// Where in its row it's drawn, its top and height from the row's top
+    /// (a comp area on one take lane); none: an item's place, a pixel
+    /// below the row's top to three above its bottom.
+    pub band: Option<(f64, f64)>,
 }
 
 /// Everything on the lanes, in content space: rows down, seconds across.
@@ -64,6 +104,11 @@ pub struct Lanes {
     pub ink: peniko::Color,
     pub rows: Vec<Row>,
     pub items: Vec<Shown>,
+    /// Spans drawn on the rows under the items (a comp's areas on their
+    /// take lanes), sorted as the items are.
+    pub under: Vec<Shown>,
+    /// Pages placed at a time on a row, over the items (envelope points).
+    pub dots: Vec<Dot>,
     /// Where each bar starts, seconds, from the song's first, and its
     /// beats: the grid down the lanes and the ruler's ticks, as dense as
     /// the zoom leaves room for (old Studio's rules, [`crate::ruler`]).
@@ -94,7 +139,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -114,10 +159,21 @@ impl Lanes {
     /// The items on row `row`, by index into `items`.
     #[must_use]
     pub fn items_on(&self, row: usize) -> std::ops::Range<usize> {
-        let first = self.items.partition_point(|item| item.row < row);
-        let end = self.items.partition_point(|item| item.row <= row);
-        first..end
+        on_row(&self.items, row)
     }
+
+    /// The spans under the items on row `row`, by index into `under`.
+    #[must_use]
+    pub fn under_on(&self, row: usize) -> std::ops::Range<usize> {
+        on_row(&self.under, row)
+    }
+}
+
+/// The spans of `shown` (sorted by row) on row `row`.
+fn on_row(shown: &[Shown], row: usize) -> std::ops::Range<usize> {
+    let first = shown.partition_point(|item| item.row < row);
+    let end = shown.partition_point(|item| item.row <= row);
+    first..end
 }
 
 /// Where the view is: how far it's scrolled and zoomed, and the box the

@@ -83,7 +83,7 @@ impl Renders {
 /// An envelope's colour, from the look's lane tokens: `lane.volume`,
 /// `lane.pan` (pan and width), `lane.other`, handed to its pages as
 /// `lane.tint`. (Old `EnvelopePreview::colour`.)
-fn envelope_colour(envelope: &EnvelopePreview, look: &Look) -> ::theme::Color {
+pub(crate) fn envelope_colour(envelope: &EnvelopePreview, look: &Look) -> ::theme::Color {
     let name = envelope.name.to_ascii_lowercase();
     if name.contains("volume") {
         look.lanes.volume
@@ -607,35 +607,6 @@ fn ArrangeCanvas(
                 {
                     let top = track_top(i);
                     let bands = lane_bands.iter().find(|(guid, _, _)| *guid == track.guid).map(|(_, lanes, areas)| (*lanes, areas.clone()));
-                    let own = track.color.map(rgb);
-                    let lane = painted::draw(
-                        &look,
-                        "lane.track",
-                        (content_w, row_h + 1.0),
-                        &Values::new()
-                            .color("track.color", look.track(own))
-                            .flag("track.has_color", own.is_some())
-                            .flag("track.selected", track.selected)
-                            .color("track.tint", look.track(own))
-                            .flag("track.mute", track.muted)
-                            .flag("lane.alt", i % 2 == 1)
-                            .num("lane.takes", bands.as_ref().map_or(0.0, |(lanes, _)| *lanes as f64)),
-                        &format!("lane{}", track.guid),
-                    );
-                    let take = |n: usize, lanes: usize, active: bool| {
-                        painted::draw(
-                            &look,
-                            "lane.take",
-                            (content_w, row_h / lanes as f32),
-                            &Values::new()
-                                .num("take.index", n as f64)
-                                .num("take.count", lanes as f64)
-                                .flag("take.active", active)
-                                .color("track.color", look.track(own))
-                                .flag("track.has_color", own.is_some()),
-                            &format!("take{}-{n}", track.guid),
-                        )
-                    };
                     rsx! {
                         div {
                             key: "{track.guid}",
@@ -663,13 +634,11 @@ fn ArrangeCanvas(
                                         "data-take-lane": "{n + 1}",
                                         style: "position:absolute; left:0; top:{row_h * n as f32 / lanes as f32}px; width:{content_w}px; \
                                                 height:{row_h / lanes as f32}px; line-height:0; pointer-events:none;",
-                                        dangerous_inner_html: "{take(n, lanes, areas.iter().any(|(lane, _, _)| *lane == n)).svg}",
                                     }
                                 }
                                 for (n, (lane, start, end)) in areas.iter().copied().enumerate() {
                                     {
                                         let (w, h) = (((end - start) as f32 * pixels_per_second).max(1.0), row_h / lanes as f32);
-                                        let area = painted::draw(&look, "comp.area", (w, h), &Values::new().num("take.index", lane as f64).num("take.count", lanes as f64), &format!("comp{}-{n}", track.guid));
                                         rsx! {
                                             div {
                                                 key: "area{n}",
@@ -678,7 +647,6 @@ fn ArrangeCanvas(
                                                 style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
                                                         top:{row_h * lane as f32 / lanes as f32}px; width:{w}px; height:{h}px; \
                                                         line-height:0; pointer-events:none;",
-                                                dangerous_inner_html: "{area.svg}",
                                             }
                                         }
                                     }
@@ -755,29 +723,13 @@ fn ArrangeCanvas(
                         let view = &env_lanes[&tracks[*track].guid][*lane];
                         let lane_h = *h;
                         let tint = envelope_colour(&view.envelope, &look);
-                        let own = tracks[*track].color.map(rgb);
-                        let points: Vec<(f32, f32)> = view.envelope.points.clone();
-                        let drawn = painted::draw_with(
-                            &look,
-                            "lane.envelope",
-                            (content_w, lane_h + 1.0),
-                            &Values::new()
-                                .text("lane.name", &view.envelope.name)
-                                .color("lane.tint", tint)
-                                .color("track.color", look.track(own))
-                                .flag("track.has_color", own.is_some()),
-                            &format!("env{track}-{lane}"),
-                            Some(&format!("{pixels_per_second}:{points:?}")),
-                            &mut |canvas, slot| {
-                                if slot.name == "curve" {
-                                    crate::slots::curve(canvas, slot, &points, pixels_per_second);
-                                }
-                            },
-                        );
-                        // Where the lane's foot is (the page says): what a
-                        // resize takes hold of.
-                        let foot = place(&drawn, "foot");
-                        let point = painted::draw(&look, "envelope.point", (7.0, 7.0), &Values::new().color("lane.tint", tint).flag("point.selected", false), "pt");
+                        // Where the lane's foot is (its page says): what a
+                        // resize takes hold of. (The canvas draws the lane.)
+                        let foot = look
+                            .pages
+                            .places("lane.envelope", (f64::from(content_w), f64::from(lane_h) + 1.0), &Values::new().text("lane.name", &view.envelope.name).color("lane.tint", tint))
+                            .target("foot")
+                            .map(|at| format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;", at.x0, at.y0, at.width(), at.height()));
                         let marks: Vec<(usize, f32, f32)> = view
                             .envelope
                             .points
@@ -792,7 +744,6 @@ fn ArrangeCanvas(
                                 "data-track-name": "{tracks[*track].name}",
                                 style: "position:absolute; left:0; top:{top}px; \
                                         width:{content_w}px; height:{h + 1.0}px;",
-                                {picture(&drawn, 0.0, 0.0)}
                                 // Its points, where a press takes hold of one.
                                 for (n, x, y) in marks.iter().copied() {
                                     div {
@@ -800,7 +751,6 @@ fn ArrangeCanvas(
                                         "data-envelope-point": "{n + 1}",
                                         style: "position:absolute; left:{x - 3.5}px; top:{y - 3.5}px; width:7px; height:7px; \
                                                 line-height:0; pointer-events:none;",
-                                        dangerous_inner_html: "{point.svg}",
                                     }
                                 }
                             }
@@ -1450,14 +1400,15 @@ pub fn ArrangementView(
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
         let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.peek().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.peek().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())) };
-                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &spans, &previews, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot };
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
@@ -2580,7 +2531,7 @@ fn BrowserChip(label: String, attribute: &'static str, onpress: EventHandler<Mou
 
 /// A track's take lanes drawn: its key, how many, and each lane's band
 /// (index, top, height).
-type LaneBand = (String, usize, Vec<(usize, f64, f64)>);
+pub(crate) type LaneBand = (String, usize, Vec<(usize, f64, f64)>);
 
 /// A track whose lanes show, its lanes, and each lane's band.
 type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
@@ -2685,6 +2636,9 @@ struct CanvasFrom {
     bars: Vec<f64>,
     beats: u32,
     top: f32,
+    /// The take lanes shown and the envelope lanes: drawn on the rows.
+    takes: Vec<LaneBand>,
+    envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
 }
 
 /// The transport's position, told to the canvas's play cursor: a leaf of

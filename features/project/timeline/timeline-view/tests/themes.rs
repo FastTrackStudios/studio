@@ -120,3 +120,29 @@ fn frame_times() {
         println!("  {}", line("paint cpu", paint));
     }
 }
+
+/// A track's take lanes with its comp's areas, and envelope lanes with their
+/// curves and points, drawn by the canvas as the DOM drew them. The picture
+/// was taken at c457977ec, where the DOM drew them, less what that DOM drew
+/// over the track panel (the take lanes and the comp areas scrolled left
+/// under the panel showed through it): the canvas keeps the lanes in their
+/// box.
+#[test]
+fn take_lanes_and_envelope_lanes_draw_as_before() {
+    let mut view = view_test::Mounted::new(view_shell::View::Arrangement, view_fixtures::song());
+    let shown = timeline_view_model::envelope::show_envelopes(&view.project(), view_fixtures::song::BASS).expect("the bass's envelopes shown");
+    view.run(shown).expect("shown");
+    // A curve on the volume lane: down, up, half way.
+    let volume = view.project().automation.envelopes().iter().find(|envelope| envelope.visible && matches!(envelope.target, ref target if *target == automation::Target::Volume(view_fixtures::song::BASS).into())).map(|envelope| envelope.id).expect("the volume lane");
+    for (seconds, lane) in [(24.5, 0.2), (27.0, 0.8), (30.0, 0.5)] {
+        let added = timeline_view_model::envelope::add_point(&view.project(), volume, seconds, lane).expect("a point");
+        view.run(added).expect("added");
+    }
+    // Down to the bass, its envelope lanes and the vocal's take lanes.
+    let top = view.timeline().view.top + 280.0;
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ScrollTracks { top })).expect("scrolled");
+    // Across to the vocal's comp (its areas from 30 s).
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ScrollTo { at: 24.0 })).expect("scrolled across");
+    let (width, height, pixels) = view.pixels();
+    headless_window::assert_pixels("take-and-envelope-lanes", (width, height, pixels), 0.01);
+}
