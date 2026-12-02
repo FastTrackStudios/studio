@@ -49,6 +49,7 @@ amp-sim-engine = { path = "features/instruments/amp-sim/amp-sim-engine" }
 amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
+arrangement-canvas = { path = "features/project/timeline/arrangement-canvas" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }
 audio-device = { path = "features/engine/devices/audio-device" }
