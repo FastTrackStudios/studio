@@ -205,6 +205,13 @@ impl Mounted {
         self
     }
 
+    /// The wheel turned `lines` at `at`, a frame's time on (16 ms), and what
+    /// the frame after it cost to lay out and build: the whole window's.
+    pub fn wheel_frame(&mut self, at: At, lines: f64) -> headless_window::FrameCost {
+        NOW_MS.with(|now| now.set(now.get() + 16.0));
+        self.window.wheel_frame(at, lines, now_ms())
+    }
+
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
     /// to whatever has the focus: click the view first to give it the focus.
     pub fn key(&mut self, name: &str) -> &mut Mounted {

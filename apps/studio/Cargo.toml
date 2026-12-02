@@ -32,6 +32,11 @@ showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep
 [dependencies]
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
 blitz-traits.workspace = true
+# The window shell with custom widgets on: a widget drawn into its own
+# texture (the arrangement's canvas) is composited over the page Blitz kept,
+# so a scroll repaints the canvas alone. dioxus-native takes blitz-shell
+# without its default features, which compiled that path out.
+blitz-shell = { workspace = true, features = ["custom-widget"] }
 session-people.workspace = true
 showcase-kit = { workspace = true, optional = true }
 headless-window = { workspace = true, optional = true }

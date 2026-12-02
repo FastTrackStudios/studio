@@ -22,7 +22,7 @@
                           text [] @0,0 0x0 "Row +"
                     div [data-toolbar=vzoom-reset] @672,4 75x22
                           text [] @0,0 0x0 "Row reset"
-                  object [data-lanes-canvas= data-drawn=1:Some((0.0, 100.0, 0.0))] @0,30 3840x2130
+                  object [data-lanes-canvas= data-drawn=1] @0,30 1280x749
                         div [data-ruler=time] @343,30 11497x26
                             text [] @0,0 0x0 "Regions"
                               text [] @0,0 0x0 "Intro"

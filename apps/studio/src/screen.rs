@@ -1624,6 +1624,8 @@ fn ArrangementPanel() -> Element {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             ArrangementView {
+                // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
+                view_settle_ms: 120,
                 project,
                 timeline,
                 play_position: screen.playhead,

@@ -1118,6 +1118,12 @@ pub fn ArrangementView(
     /// media browser, dragged onto a lane.
     #[props(default)]
     media: Vec<(String, f64)>,
+    /// How long the view must rest after a scroll or a zoom before the
+    /// document is told, milliseconds: while it moves, only the canvas
+    /// paints (nothing renders again). 0: told at once, as each move is
+    /// made (a test's).
+    #[props(default)]
+    view_settle_ms: u32,
 ) -> Element {
     let look = use_look();
     use_context_provider(painted::PageCache::default);
@@ -1159,6 +1165,23 @@ pub fn ArrangementView(
     // The scroll surface's place in the window and its scroll, for the
     // pointer: plain cells, so neither a move nor a scroll re-renders this.
     let scrolled = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    // The tools (#1138): the scene they read, kept up to date.
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
+    // Where the canvas is looking: set by a render, and by a scroll or a zoom
+    // between renders (`moving`).
+    let aim = use_hook(arrangement_canvas::Aim::new);
+    // Scroll and zoom move the view here first (old Studio's widget did):
+    // the canvas paints them on its next frame, and the document is told at
+    // most once per round trip (`crate::moving`).
+    let moving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::moving::Moving::default())));
+    let mut moved = use_signal(|| 0u64);
+    // When the view last moved, and whether a send is waiting for it to rest.
+    let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((std::time::Instant::now(), false))));
+    // The canvas's box and how far the rows scroll (width, height, the
+    // furthest top), and the document's view: what a move between renders
+    // reads.
+    let bounds = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64, 0.0f64))));
+    let document_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline::View::default())));
     let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     // The surface itself, to measure again: on mount it may not be laid out yet.
     let surface = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
@@ -1170,14 +1193,75 @@ pub fn ArrangementView(
     // Horizontal zoom is the window's View (`timeline`); vertical zoom, a
     // multiplier on the TCP/arrange shared row pitch (REAPER's "track
     // height" zoom), is this panel's own: no contract keeps it.
-    let view = timeline.view.clone();
+    *document_view.borrow_mut() = timeline.view.clone();
+    let view = moving.borrow_mut().settle(&timeline.view);
+    // What's moved here and not yet sent (the last send arrived): sent now.
+    if !resting.get().1 {
+        for action in moving.borrow_mut().to_send(&timeline.view) {
+            spawn(async move { run(Some(Edit::Timeline(action))) });
+        }
+    }
     let pixels_per_second = view.zoom as f32;
     let band_count = bands(key_and_chords);
     let mut vzoom = use_signal(|| 1.0f32);
     // What a tool asked for, done: its edits run, the rows' height set.
+    // A scroll or a zoom, here first: the view moved, the canvas told,
+    // the pointer's mapping and the tools' scene with it; the document
+    // told when nothing sent is still on its way.
+    let move_view = {
+        let resting = resting.clone();
+        let (moving, scene, aim, scrolled, bounds, document_view) = (moving.clone(), scene.clone(), aim.clone(), scrolled.clone(), bounds.clone(), document_view.clone());
+        use_callback(move |action: timeline::TimelineAction| {
+            let current = scene.borrow().timeline.view.clone();
+            let Some(next) = moving.borrow_mut().apply(&current, &action) else { return };
+            let (width, height, furthest) = bounds.get();
+            let across = (next.scroll * next.zoom).max(0.0);
+            let down = next.top.clamp(0.0, furthest);
+            scrolled.set((across, down));
+            aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height });
+            {
+                let mut held = scene.borrow_mut();
+                held.timeline.view = next;
+                (held.across, held.down) = (across, down);
+            }
+            *moved.write() += 1;
+            if view_settle_ms == 0 {
+                for action in moving.borrow_mut().to_send(&document_view.borrow()) {
+                    run(Some(Edit::Timeline(action)));
+                }
+                return;
+            }
+            // Told once the view has rested: one waiting task at a time,
+            // waiting again while moves keep coming.
+            resting.set((std::time::Instant::now(), resting.get().1));
+            if !resting.get().1 {
+                resting.set((resting.get().0, true));
+                let (moving, document_view, resting) = (moving.clone(), document_view.clone(), resting.clone());
+                spawn(async move {
+                    let settle = std::time::Duration::from_millis(u64::from(view_settle_ms));
+                    loop {
+                        let since = resting.get().0.elapsed();
+                        if since >= settle {
+                            break;
+                        }
+                        futures_timer::Delay::new(settle - since).await;
+                    }
+                    resting.set((resting.get().0, false));
+                    for action in moving.borrow_mut().to_send(&document_view.borrow()) {
+                        run(Some(Edit::Timeline(action)));
+                    }
+                });
+            }
+        })
+    };
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         for act in acts {
             match act {
+                timeline_view_model::tools::Act::Edit(Edit::Timeline(action)) | timeline_view_model::tools::Act::View(Edit::Timeline(action))
+                    if crate::moving::moves_view(&action) =>
+                {
+                    move_view.call(action);
+                }
                 timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
                 timeline_view_model::tools::Act::Rows(factor) => {
                     let mut rows = vzoom;
@@ -1318,8 +1402,6 @@ pub fn ArrangementView(
     // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
     // and bands it's above the lanes (y negative), whatever the scroll;
     // over the sticky track panel it's none.
-    // The tools (#1138): the scene they read, kept up to date.
-    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
     let lanes_at = {
         let (origin, scrolled, scene) = (origin.clone(), scrolled.clone(), scene.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
@@ -1399,7 +1481,6 @@ pub fn ArrangementView(
     if !std::rc::Rc::ptr_eq(&lanes_signal.peek(), &lanes_now) {
         lanes_signal.set(lanes_now);
     }
-    let aim = use_hook(arrangement_canvas::Aim::new);
     let lanes_h = (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H).max(0.0);
     let aim_at = {
         let aim = aim.clone();
@@ -1415,6 +1496,7 @@ pub fn ArrangementView(
     let down = view.top.clamp(0.0, f64::from((rows_total - row_h).max(0.0)));
     scrolled.set((across, down));
     aim_at((across, down));
+    bounds.set((f64::from(arrange_w), f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H), f64::from((rows_total - row_h).max(0.0))));
     let (across_px, down_px) = (across as f32, down as f32);
     // The geometry: what the tools read (the host's), and what's published
     // to whoever listens, only when it changed.
@@ -1480,6 +1562,7 @@ pub fn ArrangementView(
         let mut held = scene.borrow_mut();
         held.project = project.clone();
         held.timeline = timeline.clone();
+        held.timeline.view = view.clone();
         held.pixels_per_second = f64::from(pixels_per_second);
         held.rows = vzoom();
     }
@@ -1783,7 +1866,15 @@ pub fn ArrangementView(
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
                     aim: aim.clone(),
-                    style: "position:absolute; left:0; top:0; width:{row_w + arrange_w}px; height:{lanes_h + RULER_H + band_count * MARKER_BAND_H}px; z-index:0;",
+                    moved: Some(moved.into()),
+                    // Its box is the window's: a resize reaches the view through it.
+                    onsize: move |(width, height): (f64, f64)| {
+                        let now = (width as f32, height as f32 + HEADER_H);
+                        if size.peek().is_none_or(|was| (was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5) {
+                            size.set(Some(now));
+                        }
+                    },
+                    style: "position:absolute; left:0; top:0; right:0; bottom:0;",
                 }
                 // ── TCP + arrange lanes: ONE scroll surface, not two kept
                 // in sync. A previous version scrolled the lanes natively

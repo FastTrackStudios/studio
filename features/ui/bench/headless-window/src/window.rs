@@ -195,6 +195,22 @@ impl Headless {
         self.send(UiEvent::Wheel(event), now_ms);
     }
 
+    /// The wheel turned at `at` as [`Headless::wheel`], and the frame that
+    /// follows, timed ([`Headless::frame_cost`]): the event handled, the
+    /// frame not laid out first.
+    pub fn wheel_frame(&mut self, at: At, lines: f64, now_ms: f64) -> FrameCost {
+        self.move_to(at, false, now_ms);
+        let event = BlitzWheelEvent {
+            delta: BlitzWheelDelta::Lines(0.0, -lines),
+            coords: self.pointer_event(at, MouseEventButtons::None).coords,
+            buttons: MouseEventButtons::None,
+            mods: self.held,
+            element: Default::default(),
+        };
+        self.document.handle_ui_event(UiEvent::Wheel(event));
+        self.frame_cost(now_ms)
+    }
+
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
     /// to whatever has the focus.
     pub fn key(&mut self, name: &str, now_ms: f64) {
@@ -283,6 +299,33 @@ impl Headless {
     /// The window drawn on the CPU, settled: painting tells a widget the
     /// size layout gave it (a page laid out to fit), and what that sets
     /// runs, and is drawn, before the picture is taken.
+    /// One frame as the window's shell makes it, without rasterizing:
+    /// what's due run first (handlers, tasks, renders: the window runs them
+    /// before a frame too, untimed here), then laying out (`resolve`) and
+    /// building the scene (`scene`: the page's boxes and text, the custom
+    /// widgets' scenes), each timed. The window's own split (`LAST_*_MICROS`)
+    /// times the same two, the scene encoded for the GPU rather than
+    /// recorded.
+    pub fn frame_cost(&mut self, now_ms: f64) -> FrameCost {
+        self.now_ms = now_ms;
+        for _ in 0..8 {
+            if !self.document.poll(None) {
+                break;
+            }
+        }
+        let started = std::time::Instant::now();
+        self.document.inner_mut().resolve(now_ms);
+        let resolve = started.elapsed();
+        let (w, h) = self.size;
+        let mut scene = anyrender::Scene::new();
+        let started = std::time::Instant::now();
+        {
+            let mut inner = self.document.inner_mut();
+            blitz_paint::paint_scene(&mut scene, &mut inner, 1.0, w, h, 0, 0);
+        }
+        FrameCost { resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>() }
+    }
+
     pub fn pixels(&mut self) -> Picture {
         let mut picture = self.paint();
         for _ in 0..4 {
@@ -490,5 +533,22 @@ mod tests {
         let below = header.rect.1 + header.rect.3;
         assert_eq!(below - row.rect.1, 20.0, "the row starts under the header");
         assert_eq!((row.shown.1, row.shown.3), (below, 10.0), "only the row's part below the header is seen");
+    }
+}
+
+/// What one frame cost the window to make ([`Headless::frame_cost`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameCost {
+    pub resolve: std::time::Duration,
+    pub scene: std::time::Duration,
+    /// How many drawing commands the scene came to.
+    pub commands: usize,
+}
+
+impl FrameCost {
+    /// Laying out and building the scene together.
+    #[must_use]
+    pub fn cpu(&self) -> std::time::Duration {
+        self.resolve + self.scene
     }
 }

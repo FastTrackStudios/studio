@@ -41,6 +41,10 @@ pub enum View {
     /// input modes (`notation-view`), and the performer's Music Stand.
     Chart,
     CueEditor,
+    /// The arrangement over the mixer, as the app's Session screenset lays
+    /// them out (a scroll or a zoom resting before the document hears it,
+    /// as the app's does): what the whole window's frames are measured on.
+    Session,
 }
 
 impl View {
@@ -67,6 +71,7 @@ impl View {
             View::MidiEditor => "midi editor",
             View::Chart => "chart",
             View::CueEditor => "cue editor",
+            View::Session => "session",
         }
     }
 
@@ -77,7 +82,7 @@ impl View {
         if matches!(name, "midi" | "midi-editor") {
             return Some(View::MidiEditor);
         }
-        View::ALL.into_iter().find(|view| view.name() == name)
+        View::ALL.into_iter().chain([View::Session]).find(|view| view.name() == name)
     }
 }
 
@@ -594,6 +599,7 @@ pub fn Shell() -> Element {
                     View::MidiEditor => rsx! { MidiEditorPanel {} },
                     View::Chart => rsx! { ChartPanel {} },
                     View::CueEditor => rsx! { CueEditorPanel {} },
+                    View::Session => rsx! { SessionPanel {} },
                 }
             }
             BottomLine {}
@@ -601,8 +607,20 @@ pub fn Shell() -> Element {
     }
 }
 
+/// The arrangement over the mixer: the app's Session screenset (the
+/// arrangement 62% of the height, `OVER_THE_MIXER`).
 #[component]
-fn ArrangementPanel() -> Element {
+fn SessionPanel() -> Element {
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column;",
+            div { style: "flex:0 0 62%; min-height:0; display:flex; position:relative;", ArrangementPanel { view_settle_ms: 120 } }
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;", MixerPanelHere {} }
+        }
+    }
+}
+
+#[component]
+fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let bench: Bench = use_context();
     Renders::count(&bench.renders.view);
     let project = bench.project.read().clone();
@@ -621,6 +639,7 @@ fn ArrangementPanel() -> Element {
                 me,
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
                 on_gesture: move |(tool, gesture)| holding.host.source.borrow_mut().gesture(tool, gesture),
+                view_settle_ms,
             }
         }
     }

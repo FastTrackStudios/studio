@@ -18,6 +18,9 @@ dioxus.workspace = true
 dioxus-native-dom.workspace = true
 blitz-dom.workspace = true
 anyrender.workspace = true
+# Drawn into a texture of its own (`Rasterized`), so a frame where only the
+# view moved repaints the canvas alone, over the page Blitz kept.
+fts-audio-ui.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 

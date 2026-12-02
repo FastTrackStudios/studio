@@ -23,6 +23,7 @@
 
 pub mod arrangement_view;
 mod canvas;
+mod moving;
 mod geometry;
 mod presence;
 mod painted;
