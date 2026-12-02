@@ -689,7 +689,7 @@ frames --release -- --nocapture`, airlock M4, 5120x1440, 103 tracks), the
 page is kept on every frame of every move, rows included, and both frame
 tests pass:
 
-| | mean (layout, scene) | 99% under | longest | page painted |
+| | median (layout, scene) | 99% under | longest | page painted |
 |---|---|---|---|---|
 | scroll down | 1.61 ms (0.01, 1.60) | 1.74 | 1.74 | 0 of 60 |
 | scroll up | 1.47 ms (0.01, 1.47) | 1.53 | 1.53 | 0 of 60 |
@@ -701,3 +701,52 @@ tests pass:
 
 The longest rows-shorter frame is the first one: the rows coming on screen
 recorded once (11331 commands, against 5003 to 6334 on the others).
+
+Those rows numbers hid the frame's work: the harness ran the handlers and
+renders before it started timing. Timed (`FrameCost::work`, now part of
+`cpu()`), each rows notch rendered the whole arrangement: 21.3 ms of work,
+a 22.9 ms median. Scroll and zoom do no work (0.00 ms): they move the
+canvas alone.
+
+The rows' zoom then became the view's (`timeline::View::rows`, the action
+`timeline.set_rows`), moved here first like scroll and zoom
+(`timeline-view/src/moving.rs`). The canvas draws the rows taller at once
+(`arrangement_canvas::Plan`). Past the frame's 2 ms recording budget, a
+page's last recording stands in, stretched. While the rows move, a track's
+head always stands in, because laying `tcp.row` out at a new height costs
+about 3 ms (0.19 ms at a size it has seen). Same command and machine, every
+phase 0.00 ms of work and the page kept:
+
+| | median | longest | the frames that move the rows |
+|---|---|---|---|
+| rows taller | 1.35 ms | 3.46 | 2.35 to 3.46 ms (12 notches to the most, 3x) |
+| rows shorter | 1.42 ms | 13.81 | 2.47 to 4.22 ms; 13.81 once, when about 40 rows come on screen for the first time |
+
+The medians are of 60 notches, most of them at the limit, where nothing
+moves; the moving frames are the third column. Once the wheel rests (120 ms),
+the view renders once at the new height (about 21 ms) and records the
+heads (about 3 ms, then 0.2 ms each).
+
+Items are now recorded at their size on every frame, never a recording
+stretched (old Studio resized its boxes on every frame; only waveforms
+built from new detail waited). The zoom costs the same (1.53 ms in, 1.64
+ms out). Rows shorter's longest frame is 18.87 ms, when rows come on screen
+for the first time.
+
+### On the screen (2026-12-02, airlock, 2560x1440 at 144 Hz)
+
+`view-bench arrangement --fixture stress` (release, `FTS_FPS_LOG=1`; it
+now opens fullscreen), the wheel posted through CoreGraphics at 3 ms
+intervals (about 330 notches a second), Ctrl for zoom, Alt for rows:
+
+| | frames a second | frame, mean | worst | page kept |
+|---|---|---|---|---|
+| scroll | 112-116 | 4.0-5.8 ms | 8-19 ms | all but 1 a second |
+| zoom | 108-115 | 1.2-5.4 ms | 7-16 ms | all but 1 a second |
+| rows | 105-116 | 4.5-6.2 ms | 8-12 ms | all but 1 a second |
+
+- The shell paces frames to `FTS_MAX_FPS`, 30 unless it's set, and nothing
+  sets it, so as shipped every window draws at most about 34 frames a
+  second. These runs set `FTS_MAX_FPS=0` (unpaced); 240 gave the same.
+- At a quarter of the pixels (1280x720) the rate was the same (110-117), so
+  the ceiling isn't the GPU's fill. It's not found yet.

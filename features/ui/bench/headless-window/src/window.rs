@@ -207,8 +207,12 @@ impl Headless {
             mods: self.held,
             element: Default::default(),
         };
+        let started = std::time::Instant::now();
         self.document.handle_ui_event(UiEvent::Wheel(event));
-        self.frame_cost(now_ms)
+        let handled = started.elapsed();
+        let mut cost = self.frame_cost(now_ms);
+        cost.work += handled;
+        cost
     }
 
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
@@ -300,19 +304,21 @@ impl Headless {
     /// size layout gave it (a page laid out to fit), and what that sets
     /// runs, and is drawn, before the picture is taken.
     /// One frame as the window's shell makes it, without rasterizing:
-    /// what's due run first (handlers, tasks, renders: the window runs them
-    /// before a frame too, untimed here), then laying out (`resolve`) and
+    /// what's due run first (`work`: handlers, tasks, renders, as the
+    /// window runs them before a frame), then laying out (`resolve`) and
     /// building the scene (`scene`: the page's boxes and text, the custom
     /// widgets' scenes), each timed. The window's own split (`LAST_*_MICROS`)
     /// times the same two, the scene encoded for the GPU rather than
     /// recorded.
     pub fn frame_cost(&mut self, now_ms: f64) -> FrameCost {
         self.now_ms = now_ms;
+        let started = std::time::Instant::now();
         for _ in 0..8 {
             if !self.document.poll(None) {
                 break;
             }
         }
+        let work = started.elapsed();
         let started = std::time::Instant::now();
         self.document.inner_mut().resolve(now_ms);
         let resolve = started.elapsed();
@@ -330,7 +336,7 @@ impl Headless {
             let mut inner = self.document.inner_mut();
             blitz_paint::paint_scene(&mut scene, &mut inner, 1.0, w, h, 0, 0);
         }
-        FrameCost { resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
+        FrameCost { work, resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
     }
 
     pub fn pixels(&mut self) -> Picture {
@@ -546,6 +552,9 @@ mod tests {
 /// What one frame cost the window to make ([`Headless::frame_cost`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FrameCost {
+    /// Handling what came in and rendering what it changed (the event's
+    /// handlers, tasks, components): the window does it before each frame.
+    pub work: std::time::Duration,
     pub resolve: std::time::Duration,
     pub scene: std::time::Duration,
     /// How many drawing commands the scene came to.
@@ -557,9 +566,10 @@ pub struct FrameCost {
 }
 
 impl FrameCost {
-    /// Laying out and building the scene together.
+    /// The frame's whole time on the CPU: handling and rendering, laying
+    /// out and building the scene.
     #[must_use]
     pub fn cpu(&self) -> std::time::Duration {
-        self.resolve + self.scene
+        self.work + self.resolve + self.scene
     }
 }

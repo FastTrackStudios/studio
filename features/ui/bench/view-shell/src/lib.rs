@@ -180,6 +180,9 @@ pub struct Host {
     /// The host counts the frames the window presents ([`Bench::presented`]);
     /// without, each tick is a frame (headless, tests).
     pub presents: bool,
+    /// A window of its own size rather than the whole screen (a window
+    /// opens borderless fullscreen unless this says so).
+    pub windowed: bool,
     /// Where the arrangement's waveforms come from, if anywhere.
     pub peaks: Option<media::PeakStoreRef>,
     /// Whether each item's media is here, if anyone says.
@@ -202,6 +205,7 @@ impl Host {
             next_frame,
             bench: Rc::new(RefCell::new(None)),
             presents: false,
+            windowed: false,
             peaks: None,
             media: None,
             pictures: None,
@@ -594,7 +598,10 @@ pub fn Shell() -> Element {
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 match bench.view() {
-                    View::Arrangement => rsx! { ArrangementPanel {} },
+                    // In a window, a scroll or a zoom moves only the canvas
+                    // until the view rests, as in the app; headless (tests),
+                    // the document hears each at once.
+                    View::Arrangement => rsx! { ArrangementPanel { view_settle_ms: if bench.host.presents { 120 } else { 0 } } },
                     View::Mixer => rsx! { MixerPanelHere {} },
                     View::Progress => rsx! { ProgressPanel {} },
                     View::Transport => rsx! { TransportPanel {} },

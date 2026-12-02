@@ -351,3 +351,24 @@ fn a_double_click_on_the_tempo_band_adds_a_tempo_point() {
     assert_eq!(view.project().tempo.points().len(), points + 1, "one tempo point added");
 }
 
+
+/// Every zoom and scroll is an action a script can send (`timeline.set_zoom`,
+/// `scroll_to`, `scroll_tracks`, `set_rows`): each moves what's drawn as
+/// the wheel would.
+#[test]
+fn every_zoom_and_scroll_is_an_action() {
+    use timeline::TimelineAction::{ScrollTo, ScrollTracks, SetRows, SetZoom};
+    let mut view = opened();
+    let lane = format!("lane:{}", song::BASS.0);
+    let height = |view: &Mounted| view.geometry().get(&lane).expect("the bass lane").rect.h;
+    let before = height(&view);
+    view.run(Edit::Timeline(SetRows { rows: 2.0 })).expect("the rows twice as tall");
+    assert!((height(&view) - (before - 1.0) * 2.0 - 1.0).abs() < 1.5, "twice as tall: {} from {before}", height(&view));
+    view.run(Edit::Timeline(SetZoom { zoom: 50.0 })).expect("zoomed out");
+    assert_eq!(view.at(10.0, song::BASS).0 - view.at(0.0, song::BASS).0, 500.0, "50 pixels a second");
+    view.run(Edit::Timeline(ScrollTo { at: 4.0 })).expect("scrolled across");
+    view.run(Edit::Timeline(ScrollTracks { top: 100.0 })).expect("scrolled down");
+    let visible = view.geometry().visible;
+    assert_eq!((visible.x, visible.y), (200.0, 100.0), "4 s across at 50 px a second, 100 px down");
+    assert!(view.run(Edit::Timeline(SetRows { rows: 9.0 })).is_err(), "out of range: refused");
+}

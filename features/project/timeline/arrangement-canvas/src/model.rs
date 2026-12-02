@@ -36,6 +36,9 @@ pub struct Row {
     pub layers: Vec<Layer>,
     /// What moves with time in its slots (an envelope lane's curve).
     pub follow: Option<Follow>,
+    /// Whether its height follows the rows' zoom ([`Camera::rows`]): a
+    /// track's row does; an envelope lane keeps its own.
+    pub scales: bool,
 }
 
 /// A band across a row at the view's width: its top within the row and its
@@ -202,6 +205,11 @@ pub struct Camera {
     /// The lanes' box, logical pixels (right of the panel).
     pub width: f64,
     pub height: f64,
+    /// How many times taller than laid out the rows that follow the rows'
+    /// zoom ([`Row::scales`]) are drawn: 1, as laid out. A rows' zoom moved
+    /// since the lanes were laid out is drawn at once ([`Plan`]), until
+    /// they're laid out again at the new height.
+    pub rows: f64,
 }
 
 impl Camera {
@@ -215,6 +223,69 @@ impl Camera {
     #[must_use]
     pub fn x_of(&self, at: f64) -> f64 {
         (at - self.scroll) * self.zoom
+    }
+}
+
+/// Where each row is drawn: its top and height with the rows that follow
+/// the rows' zoom [`Camera::rows`] times as tall as laid out (less the pixel
+/// between rows), every row after moved down by as much; what's in a row
+/// drawn in the same share of it.
+pub struct Plan<'a> {
+    rows: &'a [Row],
+    spans: Vec<(f64, f64)>,
+}
+
+impl<'a> Plan<'a> {
+    #[must_use]
+    pub fn of(lanes: &'a Lanes, rows: f64) -> Plan<'a> {
+        let mut spans = Vec::with_capacity(lanes.rows.len());
+        let mut top = lanes.rows.first().map_or(0.0, |row| row.top);
+        for (n, row) in lanes.rows.iter().enumerate() {
+            let height = if row.scales && rows != 1.0 { ((row.height - 1.0) * rows + 1.0).max(1.0) } else { row.height };
+            spans.push((top, height));
+            // What lay between this row and the next, kept.
+            let gap = lanes.rows.get(n + 1).map_or(0.0, |next| next.top - (row.top + row.height));
+            top += height + gap;
+        }
+        Plan { rows: &lanes.rows, spans }
+    }
+
+    /// Row `row`'s top and height, drawn.
+    #[must_use]
+    pub fn span(&self, row: usize) -> (f64, f64) {
+        self.spans[row]
+    }
+
+    /// How many times taller row `row` is drawn than laid out.
+    #[must_use]
+    pub fn share(&self, row: usize) -> f64 {
+        self.spans[row].1 / self.rows[row].height.max(f64::EPSILON)
+    }
+
+    /// The rows' total height, drawn.
+    #[must_use]
+    pub fn height(&self) -> f64 {
+        self.spans.last().map_or(0.0, |(top, height)| top + height)
+    }
+
+    /// The rows drawn across `top..bottom`, by index.
+    #[must_use]
+    pub fn between(&self, top: f64, bottom: f64) -> std::ops::Range<usize> {
+        let first = self.spans.partition_point(|(at, height)| at + height <= top);
+        let end = self.spans.partition_point(|(at, _)| *at < bottom);
+        first..end.max(first)
+    }
+
+    /// Where `y`, laid out (from the first row's top), is drawn: at the
+    /// same share of the row it's in.
+    #[must_use]
+    pub fn y(&self, y: f64) -> f64 {
+        let n = self.rows.partition_point(|row| row.top + row.height <= y);
+        match (self.rows.get(n), self.spans.get(n)) {
+            (Some(row), Some((top, height))) if y >= row.top => top + (y - row.top) * height / row.height.max(f64::EPSILON),
+            (Some(row), Some((top, _))) => top - (row.top - y),
+            _ => y + self.height() - self.rows.last().map_or(0.0, |row| row.top + row.height),
+        }
     }
 }
 

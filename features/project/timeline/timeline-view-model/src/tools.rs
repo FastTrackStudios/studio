@@ -519,7 +519,7 @@ pub const ZOOM_GAIN_FINE: f64 = 800.0;
 /// A sweep shorter than this either way is a click, and frames nothing.
 const SLOP: f64 = 3.0;
 /// The rows' height, as a multiple of the theme's, the view allows.
-pub const ROWS_RANGE: (f32, f32) = (0.4, 3.0);
+pub const ROWS_RANGE: (f32, f32) = (timeline::MIN_ROWS as f32, timeline::MAX_ROWS as f32);
 
 /// The zoom (old Studio's, armed while `z` is held): a drag right zooms
 /// time in and down zooms the rows in, both about where it was pressed; with

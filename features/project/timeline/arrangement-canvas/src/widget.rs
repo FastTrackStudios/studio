@@ -115,7 +115,7 @@ impl blitz_dom::Widget for Widget {
                 // New lanes (an edit), the view moved since the last frame,
                 // or a meter moved.
                 Some(from.0) != lanes
-                    || (from.1.scroll, from.1.zoom, from.1.top) != (camera.scroll, camera.zoom, camera.top)
+                    || (from.1.scroll, from.1.zoom, from.1.top, from.1.rows) != (camera.scroll, camera.zoom, camera.top, camera.rows)
                     || self.levels.as_ref().is_some_and(|levels| levels.changes() != from.3)
                     || self.overlay.as_ref().is_some_and(|overlay| overlay.changes() != from.4)
             })

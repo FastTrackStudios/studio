@@ -49,8 +49,9 @@ fn every_scroll_and_zoom_draws_within_the_240_fps_budget() {
         let median = costs[FRAMES / 2];
         let (p99, max) = (costs[FRAMES * 99 / 100].cpu(), costs[FRAMES - 1].cpu());
         eprintln!(
-            "{name:>13}: {:.2} ms (layout {:.2}, scene {:.2}, {} commands), 99% under {:.2}, longest {:.2}, page painted {page} of {FRAMES}",
+            "{name:>13}: {:.2} ms (work {:.2}, layout {:.2}, scene {:.2}, {} commands), 99% under {:.2}, longest {:.2}, page painted {page} of {FRAMES}",
             ms(median.cpu()),
+            ms(median.work),
             ms(median.resolve),
             ms(median.scene),
             median.commands,
@@ -66,8 +67,9 @@ fn every_scroll_and_zoom_draws_within_the_240_fps_budget() {
     }
 }
 
-/// A notch moves only the canvas (`timeline-view/src/moving.rs`): the
-/// arrangement isn't rendered again, so no element changes and a window
+/// A notch moves only the canvas (`timeline-view/src/moving.rs`), the rows'
+/// zoom too (the canvas draws the rows taller at once,
+/// `arrangement_canvas::Plan`): the arrangement isn't rendered again, so no element changes and a window
 /// keeps its page, repainting the canvas's layer alone (blitz-shell's
 /// `layers_only`). Before Blitz b72a8603 every frame reported a restyle:
 /// nodes Dioxus keeps outside the document held damage nothing cleared.
@@ -89,9 +91,7 @@ fn a_scroll_or_a_zoom_renders_nothing_but_the_canvas() {
         });
         view.hold(Modifiers::empty());
         eprintln!("{name}: rendered {rendered:?}, page changed {changed} of 4");
-        if name != "rows" {
-            assert!(!rendered.iter().any(|(part, _)| *part == "arrangement"), "{name} rendered the arrangement: {rendered:?}");
-            assert_eq!(changed, 0, "{name} changed the page");
-        }
+        assert!(!rendered.iter().any(|(part, _)| *part == "arrangement"), "{name} rendered the arrangement: {rendered:?}");
+        assert_eq!(changed, 0, "{name} changed the page");
     }
 }

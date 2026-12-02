@@ -122,6 +122,9 @@ fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
 /// a narrow window, a single sample across several pixels.
 pub const MIN_ZOOM: f64 = 0.01;
 pub const MAX_ZOOM: f64 = 200_000.0;
+/// How tall the tracks may be drawn, times the look's track height.
+pub const MIN_ROWS: f64 = 0.4;
+pub const MAX_ROWS: f64 = 3.0;
 /// The tallest a track can be drawn, in pixels.
 pub const MAX_HEIGHT: u32 = 4_000;
 
@@ -135,6 +138,10 @@ pub struct View {
     /// How far the tracks are scrolled down, in pixels.
     #[serde(default)]
     pub top: f64,
+    /// How tall the tracks are drawn, times the look's track height (the
+    /// rows' zoom): 1 is the look's.
+    #[serde(default = "one")]
+    pub rows: f64,
     /// Folders shown shut.
     #[serde(default)]
     pub folded: Vec<TrackId>,
@@ -157,6 +164,10 @@ fn yes() -> bool {
     true
 }
 
+fn one() -> f64 {
+    1.0
+}
+
 impl Default for View {
     /// 100 pixels a second from the start, snapping on.
     fn default() -> View {
@@ -164,6 +175,7 @@ impl Default for View {
             zoom: 100.0,
             scroll: 0.0,
             top: 0.0,
+            rows: 1.0,
             folded: Vec::new(),
             heights: Vec::new(),
             lanes_shown: Vec::new(),
@@ -333,6 +345,12 @@ impl Timeline {
                 }
                 view.top = *top;
             }
+            TimelineAction::SetRows { rows } => {
+                if !(MIN_ROWS..=MAX_ROWS).contains(rows) {
+                    return Err(TimelineError::RowsOutOfRange { rows: *rows });
+                }
+                view.rows = *rows;
+            }
             TimelineAction::FoldTrack { track, folded } => {
                 view.folded.retain(|id| id != track);
                 if *folded {
@@ -422,6 +440,8 @@ pub enum TimelineAction {
     ScrollTo { at: f64 },
     /// Scroll the tracks down to `top` pixels.
     ScrollTracks { top: f64 },
+    /// Draw the tracks `rows` times the look's track height.
+    SetRows { rows: f64 },
     /// Shut a folder, or open it.
     FoldTrack { track: TrackId, folded: bool },
     /// Draw a track at a height of its own, or the default.
@@ -457,6 +477,7 @@ impl TimelineAction {
             | TimelineAction::ZoomAround { .. }
             | TimelineAction::ScrollTo { .. }
             | TimelineAction::ScrollTracks { .. }
+            | TimelineAction::SetRows { .. }
             | TimelineAction::FoldTrack { .. }
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }
@@ -478,6 +499,8 @@ pub enum TimelineError {
     ZoomOutOfRange { zoom: f64 },
     #[error("tracks can't be scrolled to {top}")]
     BadScroll { top: f64 },
+    #[error("tracks can't be drawn {rows} times their height: {MIN_ROWS} to {MAX_ROWS}")]
+    RowsOutOfRange { rows: f64 },
     #[error("a track can't be {height} pixels tall")]
     BadHeight { height: u32 },
 }

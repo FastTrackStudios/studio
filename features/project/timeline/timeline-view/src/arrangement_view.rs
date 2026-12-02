@@ -378,9 +378,9 @@ pub fn ArrangementView(
     // The edit cursor, as a signal its own leaf reads (as the playhead's).
     let edit_at = timeline.presence.edit_cursor as f32;
     let edit_position = use_memo(use_reactive!(|edit_at| edit_at));
-    // Horizontal zoom is the window's View (`timeline`); vertical zoom, a
-    // multiplier on the TCP/arrange shared row pitch (REAPER's "track
-    // height" zoom), is this panel's own: no contract keeps it.
+    // Both zooms are the window's View (`timeline`): time's, and the rows'
+    // (`View::rows`, a multiple of the look's track height, REAPER's
+    // "track height" zoom).
     *document_view.borrow_mut() = timeline.view.clone();
     let view = moving.borrow_mut().settle(&timeline.view);
     // What's moved here and not yet sent (the last send arrived): sent now.
@@ -391,7 +391,13 @@ pub fn ArrangementView(
     }
     let pixels_per_second = view.zoom as f32;
     let band_count = bands(key_and_chords);
-    let mut vzoom = use_signal(|| 1.0f32);
+    // The rows' zoom the lanes are laid out at (this render's), and the one
+    // moved to since: the canvas draws the rows that many times taller
+    // until the view renders again (`arrangement_canvas::Plan`).
+    let rows_laid = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
+    let rows_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
+    rows_laid.set(view.rows);
+    rows_moved.set(view.rows);
     // What a tool asked for, done: its edits run, the rows' height set.
     // A scroll or a zoom, here first: the view moved, the canvas told,
     // the pointer's mapping and the tools' scene with it; the document
@@ -399,16 +405,21 @@ pub fn ArrangementView(
     let move_view = {
         let resting = resting.clone();
         let (moving, scene, aim, scrolled, bounds, document_view) = (moving.clone(), scene.clone(), aim.clone(), scrolled.clone(), bounds.clone(), document_view.clone());
+        let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
         use_callback(move |action: timeline::TimelineAction| {
             let current = scene.borrow().timeline.view.clone();
             let Some(next) = moving.borrow_mut().apply(&current, &action) else { return };
             let (width, height, furthest) = bounds.get();
+            // The rows drawn taller or shorter than laid out scroll as far.
+            let rows = next.rows / rows_laid.get().max(f64::EPSILON);
             let across = (next.scroll * next.zoom).max(0.0);
-            let down = next.top.clamp(0.0, furthest);
+            let down = next.top.clamp(0.0, furthest * rows);
             scrolled.set((across, down));
-            aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height });
+            rows_moved.set(next.rows);
+            aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height, rows });
             {
                 let mut held = scene.borrow_mut();
+                held.rows = next.rows as f32;
                 held.timeline.view = next;
                 (held.across, held.down) = (across, down);
             }
@@ -442,6 +453,18 @@ pub fn ArrangementView(
             }
         })
     };
+    // The rows' zoom moved here first, as a scroll is: `factor` times as
+    // tall as now, or to `to`.
+    let zoom_rows = {
+        let scene = scene.clone();
+        use_callback(move |(factor, to): (f64, Option<f64>)| {
+            let now = scene.borrow().timeline.view.rows;
+            let rows = to.unwrap_or(now * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS);
+            if (now - rows).abs() > f64::EPSILON {
+                move_view.call(timeline::TimelineAction::SetRows { rows });
+            }
+        })
+    };
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         for act in acts {
             match act {
@@ -451,10 +474,7 @@ pub fn ArrangementView(
                     move_view.call(action);
                 }
                 timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
-                timeline_view_model::tools::Act::Rows(factor) => {
-                    let mut rows = vzoom;
-                    rows.set((rows() * factor).clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
-                }
+                timeline_view_model::tools::Act::Rows(factor) => zoom_rows.call((f64::from(factor), None)),
                 timeline_view_model::tools::Act::Rename(track) => {
                     let mut typing = renaming;
                     typing.set(Some(gesture::Renaming { track, typed: String::new() }));
@@ -463,16 +483,11 @@ pub fn ArrangementView(
                     let mut retyped = retyping;
                     retyped.set(Some(typing));
                 }
-                timeline_view_model::tools::Act::RowsTo(to) => {
-                    let mut rows = vzoom;
-                    if (rows() - to).abs() > f32::EPSILON {
-                        rows.set(to.clamp(timeline_view_model::tools::ROWS_RANGE.0, timeline_view_model::tools::ROWS_RANGE.1));
-                    }
-                }
+                timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
             }
         }
     };
-    let row_h = crate::tcp::row_height(&look) * vzoom();
+    let row_h = crate::tcp::row_height(&look) * view.rows as f32;
 
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
     let mut item_list = timeline_view_model::items(&project, Some(&timeline));
@@ -689,10 +704,11 @@ pub fn ArrangementView(
     }
     let lanes_h = (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H).max(0.0);
     let aim_at = {
-        let aim = aim.clone();
+        let (aim, rows_laid, rows_moved) = (aim.clone(), rows_laid.clone(), rows_moved.clone());
         move |(across, down): (f64, f64)| {
             let zoom = f64::from(pixels_per_second).max(f64::EPSILON);
-            aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H) });
+            let rows = rows_moved.get() / rows_laid.get().max(f64::EPSILON);
+            aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H), rows });
         }
     };
     // Where the view is scrolled: the view's own state (nothing scrolls
@@ -817,7 +833,7 @@ pub fn ArrangementView(
         held.timeline = timeline.clone();
         held.timeline.view = view.clone();
         held.pixels_per_second = f64::from(pixels_per_second);
-        held.rows = vzoom();
+        held.rows = view.rows as f32;
     }
     let tools = use_hook({
         let scene = scene.clone();
@@ -885,7 +901,7 @@ pub fn ArrangementView(
             glyph: String::new(),
             active: false,
             color: None,
-            on_click: EventHandler::new(move |_| vzoom.set((vzoom() * 0.8).max(0.4))),
+            on_click: EventHandler::new(move |_| zoom_rows.call((0.8, None))),
         },
         ToolbarAction {
             id: "vzoom-in".to_string(),
@@ -893,7 +909,7 @@ pub fn ArrangementView(
             glyph: String::new(),
             active: false,
             color: None,
-            on_click: EventHandler::new(move |_| vzoom.set((vzoom() * 1.25).min(3.0))),
+            on_click: EventHandler::new(move |_| zoom_rows.call((1.25, None))),
         },
         ToolbarAction {
             id: "vzoom-reset".to_string(),
@@ -901,7 +917,7 @@ pub fn ArrangementView(
             glyph: String::new(),
             active: false,
             color: None,
-            on_click: EventHandler::new(move |_| vzoom.set(1.0)),
+            on_click: EventHandler::new(move |_| zoom_rows.call((1.0, Some(1.0)))),
         },
     ];
 

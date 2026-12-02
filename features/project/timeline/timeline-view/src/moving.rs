@@ -1,4 +1,4 @@
-//! Scroll and zoom moved here first, as old Studio's widget did: a wheel
+//! Scroll and zoom (time's and the rows') moved here first, as old Studio's widget did: a wheel
 //! notch, a pan or a zoom changes the view this window draws at once (the
 //! canvas paints it on its next frame), and the document, which is shared
 //! and slower, is told the latest view at most once per round trip. A
@@ -7,9 +7,10 @@
 
 use timeline::{TimelineAction, View};
 
-/// What of a view a move changes: where it's scrolled and zoomed.
-fn place(view: &View) -> (f64, f64, f64) {
-    (view.scroll, view.zoom, view.top)
+/// What of a view a move changes: where it's scrolled, and how far time and
+/// the rows are zoomed.
+fn place(view: &View) -> (f64, f64, f64, f64) {
+    (view.scroll, view.zoom, view.top, view.rows)
 }
 
 /// A view move under way.
@@ -18,12 +19,12 @@ pub(crate) struct Moving {
     /// The view as moved here, ahead of the document's.
     local: Option<View>,
     /// What was last sent, until the document has it.
-    sent: Option<(f64, f64, f64)>,
+    sent: Option<(f64, f64, f64, f64)>,
 }
 
 /// Whether `action` only moves the view (where it's scrolled and zoomed).
 pub(crate) fn moves_view(action: &TimelineAction) -> bool {
-    matches!(action, TimelineAction::ScrollTo { .. } | TimelineAction::ScrollTracks { .. } | TimelineAction::SetZoom { .. } | TimelineAction::ZoomAround { .. })
+    matches!(action, TimelineAction::ScrollTo { .. } | TimelineAction::ScrollTracks { .. } | TimelineAction::SetZoom { .. } | TimelineAction::ZoomAround { .. } | TimelineAction::SetRows { .. })
 }
 
 impl Moving {
@@ -38,7 +39,7 @@ impl Moving {
             self.local = None;
         }
         match &self.local {
-            Some(local) => View { scroll: local.scroll, zoom: local.zoom, top: local.top, ..document.clone() },
+            Some(local) => View { scroll: local.scroll, zoom: local.zoom, top: local.top, rows: local.rows, ..document.clone() },
             None => document.clone(),
         }
     }
@@ -66,6 +67,9 @@ impl Moving {
         }
         if local.scroll != document.scroll {
             actions.push(TimelineAction::ScrollTo { at: local.scroll });
+        }
+        if local.rows != document.rows {
+            actions.push(TimelineAction::SetRows { rows: local.rows });
         }
         if local.top != document.top {
             actions.push(TimelineAction::ScrollTracks { top: local.top });
@@ -116,8 +120,20 @@ mod tests {
     }
 
     #[test]
+    fn the_rows_zoom_moves_here_and_is_sent_with_the_rest() {
+        let mut moving = Moving::default();
+        let document = view(0.0, 0.0);
+        let drawn = moving.apply(&document, &TimelineAction::SetRows { rows: 1.5 }).expect("taller");
+        let drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 30.0 }).expect("and down");
+        assert_eq!((moving.settle(&document).rows, drawn.rows), (1.5, 1.5), "drawn taller at once");
+        assert_eq!(moving.sends(&document), [TimelineAction::SetRows { rows: 1.5 }, TimelineAction::ScrollTracks { top: 30.0 }], "the rows before the scroll they're scrolled at");
+        assert!(moving.apply(&drawn, &TimelineAction::SetRows { rows: 9.0 }).is_none(), "out of range: refused");
+    }
+
+    #[test]
     fn only_scrolls_and_zooms_move_the_view_here() {
         assert!(moves_view(&TimelineAction::ZoomAround { factor: 1.25, at: 3.0 }));
+        assert!(moves_view(&TimelineAction::SetRows { rows: 2.0 }));
         assert!(!moves_view(&TimelineAction::SetEditCursor { at: 3.0 }));
     }
 }

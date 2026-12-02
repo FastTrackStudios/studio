@@ -9,7 +9,7 @@ use view_fixtures::{Desk, Fixture};
 use view_shell::View;
 
 const USAGE: &str = "view-bench <arrangement | mixer | progress | transport | video | signal> [--fixture <empty | one-track | song | stress | guitar | vocal | synth>] \
-                     [--session <folder | file.session | file.rpp>] [--headless [--frames <n>]]";
+                     [--session <folder | file.session | file.rpp>] [--windowed] [--headless [--frames <n>]]";
 
 /// What to show.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,13 +34,15 @@ pub struct Options {
     pub headless: bool,
     /// Frames drawn headless: two seconds at 60 Hz unless given.
     pub frames: u32,
+    /// A window of its own rather than the whole screen.
+    pub windowed: bool,
 }
 
 impl Options {
     pub fn parse(args: &[String]) -> Result<Options, String> {
         let mut view = None;
         let mut from = From::Fixture("song".into());
-        let (mut headless, mut frames) = (false, 120);
+        let (mut headless, mut frames, mut windowed) = (false, 120, false);
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -50,6 +52,7 @@ impl Options {
                 }
                 "--session" => from = From::Session(PathBuf::from(args.next().ok_or("--session takes a folder, a .session or a .rpp")?)),
                 "--headless" => headless = true,
+                "--windowed" => windowed = true,
                 "--frames" => frames = args.next().and_then(|n| n.parse().ok()).ok_or("--frames takes a number")?,
                 "-h" | "--help" => return Err(USAGE.into()),
                 flag if flag.starts_with("--") => return Err(format!("{flag}? {USAGE}")),
@@ -61,6 +64,7 @@ impl Options {
             from,
             headless,
             frames,
+            windowed,
         })
     }
 }
@@ -121,6 +125,8 @@ mod tests {
         let options = Options::parse(&args("arrangement --fixture stress")).expect("parses");
         assert_eq!((options.view, options.from), (View::Arrangement, From::Fixture("stress".into())));
         assert_eq!(Options::parse(&args("mixer")).expect("parses").from, From::Fixture("song".into()), "song unless told");
+        assert!(!options.windowed, "the whole screen unless told");
+        assert!(Options::parse(&args("arrangement --windowed")).expect("parses").windowed);
     }
 
     #[test]

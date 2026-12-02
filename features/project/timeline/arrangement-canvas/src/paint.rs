@@ -14,6 +14,9 @@ use crate::model::{Camera, Fill, Lanes};
 /// A recording, kept by reference.
 type Recorded = Arc<Vec<RenderCommand>>;
 
+/// A recording and the size it was recorded at.
+type AtSize = ((f64, f64), Recorded);
+
 /// How many recordings it keeps before it starts again: several screens'
 /// worth (a zoom records every visible item at each new width).
 const KEPT: usize = 16_384;
@@ -22,8 +25,9 @@ const KEPT: usize = 16_384;
 /// edge never shows.
 const MARGIN: f64 = 64.0;
 
-/// How long a frame may spend recording, seconds; past it, items stand in
-/// stretched (2 ms, old Studio's `FINE_BUDGET`).
+/// How long a frame may spend recording, seconds; past it, what was
+/// recorded at another size stands in stretched (2 ms, old Studio's
+/// `FINE_BUDGET`).
 const BUDGET: f64 = 0.002;
 
 /// How far an item cut to the view is recorded past it either way, pixels.
@@ -34,9 +38,10 @@ const STEP: f64 = 512.0;
 #[derive(Default)]
 pub struct Painter {
     kept: HashMap<(u64, &'static str, u32, u32), Recorded>,
-    /// Each item's last whole recording and its width: what stands in,
-    /// stretched, for one there was no time to record.
-    latest: HashMap<(u64, &'static str), (u32, Recorded)>,
+    /// Each page instance's last whole recording and its size: what stands
+    /// in, stretched, for one there was no time to record at a new size
+    /// (an item zoomed, a row made taller).
+    latest: HashMap<(u64, &'static str), AtSize>,
     /// The pages it recorded with: another look starts again.
     pages: Option<theme::pages::Pages>,
     /// The strips' levels, for the heads' meters.
@@ -51,7 +56,7 @@ pub struct Painter {
 pub struct Painted {
     pub placed: usize,
     pub recorded: usize,
-    /// Items placed stretched, to be recorded exactly on a later frame:
+    /// Pages placed stretched, to be recorded exactly on a later frame:
     /// another frame is wanted.
     pub pending: usize,
 }
@@ -85,6 +90,9 @@ impl Painter {
         if self.kept.len() > KEPT {
             self.kept.clear();
         }
+        if self.latest.len() > KEPT {
+            self.latest.clear();
+        }
         let mut painted = Painted::default();
         let started = Instant::now();
         let window = Affine::scale(scale);
@@ -95,20 +103,26 @@ impl Painter {
         let lanes_h = (camera.height - lanes.top).max(0.0);
         let y0 = lanes.top - camera.top;
         scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
-        let rows = lanes.rows_between(camera.top, camera.top + lanes_h);
+        // Where each row is drawn: as laid out, or taller or shorter by a
+        // rows' zoom moved since.
+        let plan = crate::model::Plan::of(lanes, camera.rows);
+        // The rows' zoom moving: the heads stand in until the lanes are laid
+        // out at the new height.
+        let moving = camera.rows != 1.0;
+        let rows = plan.between(camera.top, camera.top + lanes_h);
         let (left_s, right_s) = camera.seconds();
 
         // Each row's ground, at the view's width: it doesn't scroll across.
         for index in rows.clone().filter(|index| lanes.rows[*index].follow.is_none()) {
-            let row = &lanes.rows[index];
-            let recorded = self.recorded(lanes, row.key, row.page, (camera.width, row.height), &row.values, row.fill.as_ref(), &mut painted);
-            scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + row.top)));
+            let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
+            let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, (camera.width, height), &row.values, row.fill.as_ref(), (started, false), &mut painted);
+            scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top)) * fit);
             painted.placed += 1;
         }
 
         // The grid over the grounds, a line each, one recording per kind:
         // bars thinned to 16 px apart, beats where they're 12 apart.
-        let ground = (lanes.height() - camera.top).min(lanes_h);
+        let ground = (plan.height() - camera.top).min(lanes_h);
         if ground > 0.0 {
             for (at, bar) in grid(&lanes.bars, lanes.beats_per_bar, (left_s, right_s), camera.zoom) {
                 let page = if bar { "grid.bar" } else { "grid.beat" };
@@ -122,22 +136,22 @@ impl Painter {
         // A row with something that moves with time (an envelope lane and
         // its curve) over the grid, recorded again for where the view is now.
         for index in rows.clone() {
-            let row = &lanes.rows[index];
+            let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
             let Some(follow) = &row.follow else { continue };
             let (follow, now) = (follow.clone(), *camera);
             let fill: Fill = std::rc::Rc::new(move |canvas, slot| follow(canvas, slot, &now));
             let key = row.key ^ key_of(&((camera.scroll * camera.zoom).round() as i64, camera.zoom.to_bits()));
-            let recorded = self.recorded(lanes, key, row.page, (camera.width, row.height), &row.values, Some(&fill), &mut painted);
-            scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + row.top)));
+            let (recorded, fit) = self.fitted(lanes, (key, row.key), row.page, (camera.width, height), &row.values, Some(&fill), (started, false), &mut painted);
+            scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top)) * fit);
             painted.placed += 1;
         }
 
         // Each row's bands (its take lanes), at the view's width.
         for index in rows.clone() {
-            let row = &lanes.rows[index];
+            let (row, (top, _), share) = (&lanes.rows[index], plan.span(index), plan.share(index));
             for layer in &row.layers {
-                let recorded = self.recorded(lanes, layer.key, layer.page, (camera.width, layer.height), &layer.values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + row.top + layer.top)));
+                let (recorded, fit) = self.fitted(lanes, (layer.key, layer.key), layer.page, (camera.width, layer.height * share), &layer.values, None, (started, false), &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top + layer.top * share)) * fit);
                 painted.placed += 1;
             }
         }
@@ -145,12 +159,12 @@ impl Painter {
         // The spans under the items (a comp's areas), then the items over
         // them, culled by row and time.
         for index in rows.clone() {
-            let row = &lanes.rows[index];
+            let row = (plan.span(index), plan.share(index));
             for shown in &lanes.under[lanes.under_on(index)] {
-                self.place(lanes, shown, row, camera, (device, y0), started, scene, &mut painted);
+                self.place(lanes, shown, row, camera, (device, y0), scene, &mut painted);
             }
             for shown in &lanes.items[lanes.items_on(index)] {
-                self.place(lanes, shown, row, camera, (device, y0), started, scene, &mut painted);
+                self.place(lanes, shown, row, camera, (device, y0), scene, &mut painted);
             }
         }
 
@@ -163,9 +177,9 @@ impl Painter {
             if x + dot.size.0 < 0.0 || x - dot.size.0 > camera.width {
                 continue;
             }
-            let row = &lanes.rows[dot.row];
+            let (top, height) = plan.span(dot.row);
             let recorded = self.recorded(lanes, dot.key, dot.page, dot.size, &dot.values, None, &mut painted);
-            let at = (x - dot.size.0 / 2.0, y0 + row.top + row.height * dot.down - dot.size.1 / 2.0);
+            let at = (x - dot.size.0 / 2.0, y0 + top + height * dot.down - dot.size.1 / 2.0);
             scene.append_shared(&recorded, device * Affine::translate(at));
             painted.placed += 1;
         }
@@ -182,11 +196,11 @@ impl Painter {
                     (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
                 };
                 let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
-                let top = y0 + over.top;
-                if right <= left || left > camera.width || top > camera.height || top + over.height < lanes.top {
+                let (top, bottom) = (y0 + plan.y(over.top), y0 + plan.y(over.top + over.height));
+                if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
                     continue;
                 }
-                let size = ((right - left).round().max(1.0), over.height.max(1.0));
+                let size = ((right - left).round().max(1.0), (bottom - top).max(1.0));
                 let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
                 scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
                 painted.placed += 1;
@@ -218,11 +232,11 @@ impl Painter {
         if lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
             for index in rows.clone() {
-                let row = &lanes.rows[index];
+                let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
                 let Some(head) = &row.head else { continue };
-                let recorded = self.recorded(lanes, head.key, head.page, (lanes.panel, row.height - 1.0), &head.values, None, &mut painted);
-                let at = window * Affine::translate((0.0, y0 + row.top));
-                scene.append_shared(&recorded, at);
+                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, (lanes.panel, height - 1.0), &head.values, None, (started, moving), &mut painted);
+                let at = window * Affine::translate((0.0, y0 + top));
+                scene.append_shared(&recorded, at * fit);
                 painted.placed += 1;
                 if let (Some(meter), Some(levels)) = (&head.meter, &self.levels)
                     && let Some(level) = levels.get(&meter.strip)
@@ -230,12 +244,12 @@ impl Painter {
                     paint_meter(scene, at, meter, level);
                 }
             }
-            let bottom = y0 + lanes.height();
+            let bottom = y0 + plan.height();
             if let Some(foot) = &lanes.foot
                 && bottom < camera.height
             {
-                let recorded = self.recorded(lanes, foot.key, foot.page, (lanes.panel, (camera.height - bottom).ceil()), &foot.values, None, &mut painted);
-                scene.append_shared(&recorded, window * Affine::translate((0.0, bottom)));
+                let (recorded, fit) = self.fitted(lanes, (foot.key, foot.key), foot.page, (lanes.panel, (camera.height - bottom).ceil()), &foot.values, None, (started, moving), &mut painted);
+                scene.append_shared(&recorded, window * Affine::translate((0.0, bottom)) * fit);
                 painted.placed += 1;
             }
             scene.pop_layer();
@@ -307,12 +321,12 @@ impl Painter {
         painted
     }
 
-    /// One span on `row` (an item, or a span under the items): culled by
+    /// One span on a row drawn at `row` (its top and height) and `share`
+    /// times as tall as laid out (an item, or a span under the items): culled by
     /// time, cut to the view when it's much longer, recorded at its pixel
-    /// size or, past the frame's recording time, its last recording
-    /// stretched.
+    /// size.
     #[allow(clippy::too_many_arguments)]
-    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, row: &crate::model::Row, camera: &Camera, (device, y0): (Affine, f64), started: Instant, scene: &mut anyrender::Scene, painted: &mut Painted) {
+    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, ((row_top, row_height), share): ((f64, f64), f64), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
         let (left_s, right_s) = camera.seconds();
         let end = item.start + item.length;
         if end < left_s || item.start > right_s {
@@ -329,38 +343,52 @@ impl Painter {
             (x0, x1)
         };
         let width = (to - from).round().max(1.0);
-        let (top, height) = item.band.unwrap_or((1.0, row.height - 3.0));
+        let (top, height) = item.band.map_or((1.0, row_height - 3.0), |(top, height)| (top * share, height * share));
         let height = height.max(1.0);
         let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
-        let at = device * Affine::translate((from.round(), y0 + row.top + top));
+        let at = device * Affine::translate((from.round(), y0 + row_top + top));
         let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
-        // Out of this frame's time to record: the item's last recording
-        // stretched to its width now, recorded exactly on a later frame (old
-        // Studio's zoom, `FINE_BUDGET`).
-        if !self.kept.contains_key(&exact)
-            && started.elapsed().as_secs_f64() > BUDGET
-            && let Some((drawn, recorded)) = self.latest.get(&(item.key, item.page)).cloned()
-        {
-            scene.append_shared(&recorded, at * Affine::scale_non_uniform(width / f64::from(drawn.max(1)), 1.0));
-            painted.pending += 1;
-            painted.placed += 1;
-            return;
-        }
+        // Always at its size now, never a recording stretched: a zoom
+        // resizes every item each frame, as old Studio's did (its boxes
+        // were replayed under the zoom; only waveforms built from new detail
+        // waited for a later frame).
         let recorded = if let Some(recorded) = self.kept.get(&exact) {
             recorded.clone()
         } else {
             let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
             self.recorded(lanes, key, item.page, (width, height), &values, item.fill.as_ref(), painted)
         };
-        if (from, to) == (x0, x1) {
-            self.latest.insert((item.key, item.page), (width as u32, recorded.clone()));
-        }
         scene.append_shared(&recorded, at);
         painted.placed += 1;
     }
 
     /// Page `page` at `size` with `values` (`key` naming them), recorded
     /// once.
+    #[allow(clippy::too_many_arguments)]
+    /// `page` at `size`, recorded ([`Painter::recorded`], by `key`), and
+    /// the identity; or, past this frame's time to record, its last
+    /// recording (by `stand_in`, at any size) and how to stretch it to
+    /// `size`, counted pending so the exact one is recorded on a later frame.
+    /// `held`: it stands in whatever the time, until the lanes are laid out
+    /// again (a page a new size costs a lot to lay out, a track's head
+    /// about 3 ms, drawn while the rows' zoom moves).
+    #[allow(clippy::too_many_arguments)]
+    fn fitted(&mut self, lanes: &Lanes, (key, stand_in): (u64, u64), page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, (started, held): (Instant, bool), painted: &mut Painted) -> (Recorded, Affine) {
+        let exact = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
+        if !self.kept.contains_key(&exact)
+            && (held || started.elapsed().as_secs_f64() > BUDGET)
+            && let Some(((width, height), recorded)) = self.latest.get(&(stand_in, page)).cloned()
+        {
+            if !held {
+                painted.pending += 1;
+            }
+            return (recorded, Affine::scale_non_uniform(size.0 / width.max(1.0), size.1 / height.max(1.0)));
+        }
+        let recorded = self.recorded(lanes, key, page, size, values, fill, painted);
+        self.latest.insert((stand_in, page), (size, recorded.clone()));
+        (recorded, Affine::IDENTITY)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn recorded(&mut self, lanes: &Lanes, key: u64, page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, painted: &mut Painted) -> Recorded {
         let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);

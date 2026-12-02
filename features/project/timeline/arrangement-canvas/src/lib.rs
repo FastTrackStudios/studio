@@ -34,7 +34,7 @@ mod widget;
 
 pub use self::meters::Levels;
 pub use self::overlay::{Over, Overlay};
-pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Row, Shown};
+pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Shown};
 pub use self::paint::{Painter, Painted};
 pub use self::cursor::Play;
 pub use self::widget::{Aim, Canvas};
