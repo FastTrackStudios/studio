@@ -24,6 +24,7 @@ fn session() -> Lanes {
                 key: track << 16 | n,
                 fill: None,
                 band: None,
+                wave: None,
             });
         }
     }
@@ -105,7 +106,7 @@ fn lanes_with_takes_and_an_envelope(seen: std::rc::Rc<std::cell::RefCell<Vec<f64
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.envelope", values: envelope, key: 1, fill: None, head: None, layers: Vec::new(), follow: Some(follow), scales: false });
     let take = |n: usize| Layer { top: 35.0 * n as f64, height: 35.0, page: "lane.take", values: Values::new().num("take.index", n as f64).num("take.count", 2.0), key: n as u64 };
     lanes.rows.push(Row { top: 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 2, fill: None, head: None, layers: vec![take(0), take(1)], follow: None, scales: true });
-    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band };
+    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None };
     lanes.under.push(span(2.0, "comp.area", Some((35.0, 35.0))));
     lanes.items.push(span(1.0, "item.audio", None));
     // Envelope points: one on screen, one far off it.
@@ -204,4 +205,60 @@ fn a_rows_zoom_moved_since_the_lanes_were_laid_out_is_drawn_at_once() {
     // 19 rows of 71 px on screen as laid out, 10 of 141 twice as tall: 9
     // rows fewer, each its ground and 8 items.
     assert!(as_laid - taller >= 9 * 9, "fewer rows on screen: {taller} placed, {as_laid} as laid out");
+}
+
+/// A wave that counts what it's asked for: every column at half loudness,
+/// once `here`.
+struct Counted {
+    asked: std::rc::Rc<std::cell::Cell<usize>>,
+    here: std::rc::Rc<std::cell::Cell<bool>>,
+    length: f64,
+}
+
+impl arrangement_canvas::Wave for Counted {
+    fn key(&self) -> u64 {
+        u64::from(self.here.get())
+    }
+    fn length(&self) -> f64 {
+        self.length
+    }
+    fn columns(&self, _from: f64, _step: f64, out: &mut [f32]) -> bool {
+        if !self.here.get() {
+            return false;
+        }
+        self.asked.set(self.asked.get() + out.len());
+        out.fill(0.5);
+        true
+    }
+}
+
+/// An item's waveform is kept as old Studio kept it: only the part on
+/// screen is ever read, a zoom within a level and a scroll back read
+/// nothing, a scroll on reads only what came on screen, and peaks that
+/// arrive late are drawn once they're here.
+#[test]
+fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
+    let (asked, here) = (std::rc::Rc::new(std::cell::Cell::new(0)), std::rc::Rc::new(std::cell::Cell::new(false)));
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+    let wave: std::rc::Rc<dyn arrangement_canvas::Wave> = std::rc::Rc::new(Counted { asked: asked.clone(), here: here.clone(), length: 240.0 });
+    let values = Values::new().text("item.name", "Take").flag("item.labelled", true);
+    lanes.items.push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave) });
+    let mut painter = Painter::new();
+    let mut paint = |scroll: f64, zoom: f64| {
+        painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
+        asked.get()
+    };
+    assert_eq!(paint(0.0, 100.0), 0, "peaks not here: nothing read, nothing kept");
+    here.set(true);
+    // The item is recorded cut to the view and a step (512 px) either side,
+    // 4,840 + 1,024 + 64 px: at 100 px a second and 1/128 s a column, about
+    // 7,588 columns, a chunk either side at most; never the item's 30,720.
+    let first = paint(0.0, 100.0);
+    assert!((7_588..=7_588 + 2 * 257).contains(&first), "{first} columns read for what's recorded");
+    assert_eq!(paint(0.0, 120.0), first, "a zoom within the level reads nothing");
+    let scrolled = paint(10.0, 100.0);
+    assert!(scrolled > first && scrolled - first <= 10 * 128 + 257, "a scroll on reads what came on screen: {}", scrolled - first);
+    assert_eq!(paint(0.0, 100.0), scrolled, "and back reads nothing");
+    assert!(paint(0.0, 400.0) > scrolled, "another level is read");
 }

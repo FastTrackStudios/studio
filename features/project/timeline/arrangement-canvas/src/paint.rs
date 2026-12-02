@@ -1,7 +1,9 @@
 //! A frame of the lanes: each page instance recorded once at its size and
 //! placed by reference.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -48,6 +50,8 @@ pub struct Painter {
     levels: Option<crate::Levels>,
     /// The pages over the lanes for the people here.
     overlay: Option<crate::Overlay>,
+    /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
+    waves: Rc<RefCell<crate::Waves>>,
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -346,6 +350,8 @@ impl Painter {
         let (top, height) = item.band.map_or((1.0, row_height - 3.0), |(top, height)| (top * share, height * share));
         let height = height.max(1.0);
         let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
+        // What its waveform is drawn from: recorded again when its peaks arrive.
+        let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
         let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
         // Always at its size now, never a recording stretched: a zoom
@@ -356,15 +362,28 @@ impl Painter {
             recorded.clone()
         } else {
             let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
-            self.recorded(lanes, key, item.page, (width, height), &values, item.fill.as_ref(), painted)
+            // Its waveform from what's kept of it, the part this recording
+            // shows (from where it's cut) at this zoom; its other slots its own.
+            let fill: Option<Fill> = match &item.wave {
+                Some(wave) => {
+                    let (wave, waves, own) = (wave.clone(), self.waves.clone(), item.fill.clone());
+                    let (cut, zoom) = ((from - x0) / camera.zoom.max(f64::EPSILON), camera.zoom);
+                    Some(Rc::new(move |canvas: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
+                        if slot.name == "peaks" {
+                            waves.borrow_mut().draw(&*wave, canvas, slot, (cut, zoom));
+                        } else if let Some(own) = &own {
+                            own(canvas, slot);
+                        }
+                    }))
+                }
+                None => item.fill.clone(),
+            };
+            self.recorded(lanes, key, item.page, (width, height), &values, fill.as_ref(), painted)
         };
         scene.append_shared(&recorded, at);
         painted.placed += 1;
     }
 
-    /// Page `page` at `size` with `values` (`key` naming them), recorded
-    /// once.
-    #[allow(clippy::too_many_arguments)]
     /// `page` at `size`, recorded ([`Painter::recorded`], by `key`), and
     /// the identity; or, past this frame's time to record, its last
     /// recording (by `stand_in`, at any size) and how to stretch it to
@@ -389,6 +408,8 @@ impl Painter {
         (recorded, Affine::IDENTITY)
     }
 
+    /// Page `page` at `size` with `values` (`key` naming them), recorded
+    /// once.
     #[allow(clippy::too_many_arguments)]
     fn recorded(&mut self, lanes: &Lanes, key: u64, page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, painted: &mut Painted) -> Recorded {
         let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);

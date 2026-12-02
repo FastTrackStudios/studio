@@ -107,6 +107,10 @@ pub struct Shown {
     /// (a comp area on one take lane); none: an item's place, a pixel
     /// below the row's top to three above its bottom.
     pub band: Option<(f64, f64)>,
+    /// Its audio, drawn in its page's `%peaks` slot from what the canvas
+    /// keeps of it ([`crate::Waves`]): none for an item with no audio, or
+    /// whose slot its own fill draws.
+    pub wave: Option<Rc<dyn crate::Wave>>,
 }
 
 /// Everything on the lanes, in content space: rows down, seconds across.

@@ -93,7 +93,7 @@ pub(crate) fn lanes(
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)) });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -111,6 +111,7 @@ pub(crate) fn lanes(
             .unwrap_or(false);
         let values = item_values(look, item, colour, offline, 1.0);
         let preview = previews.get(&item.guid).cloned();
+        let mut wave: Option<Rc<dyn arrangement_canvas::Wave>> = None;
         let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
             (Some(preview), _) => {
                 let length = item.length.as_seconds();
@@ -124,18 +125,13 @@ pub(crate) fn lanes(
             }
             (None, Some((waves, media))) => match media::PeakStore::peaks(&*waves.store, media) {
                 Some(peaks) => {
-                    let (offset, length, rate) = (item.offset.as_seconds(), item.length.as_seconds(), item.rate);
-                    // Its waveform is drawn again (counted for whoever watches).
+                    // Its waveform, handed to the canvas, which keeps it a
+                    // level and a chunk at a time (counted for whoever watches).
                     if let Some(renders) = &renders {
                         renders.waveforms.set(renders.waveforms.get() + 1);
                     }
-                    // The waveform at the width the item is recorded at.
-                    (Some(Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| {
-                        if slot.name == "peaks" {
-                            let points = timeline_view_model::waveform::points_for(slot.rect.width() as f32);
-                            crate::slots::waveform(canvas, slot, &timeline_view_model::waveform::waveform(&peaks, offset, length, rate, points));
-                        }
-                    })), version)
+                    wave = Some(Rc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
+                    (None, version)
                 }
                 None => (None, 0),
             },
@@ -152,6 +148,7 @@ pub(crate) fn lanes(
             values,
             fill,
             band: None,
+            wave,
         });
     }
     // The panel under the last row, where a double-click adds a track.
@@ -159,6 +156,29 @@ pub(crate) fn lanes(
     lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes
+}
+
+/// An item's audio from its media's peaks: the part it plays, at its rate.
+struct PeaksWave {
+    peaks: std::sync::Arc<media::MediaPeaks>,
+    offset: f64,
+    length: f64,
+    rate: f64,
+}
+
+impl arrangement_canvas::Wave for PeaksWave {
+    fn key(&self) -> u64 {
+        key_of((std::sync::Arc::as_ptr(&self.peaks) as usize, self.offset.to_bits(), self.length.to_bits(), self.rate.to_bits()))
+    }
+
+    fn length(&self) -> f64 {
+        self.length
+    }
+
+    fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
+        timeline_view_model::waveform::columns(&self.peaks, (self.offset, self.rate), from, step, out);
+        true
+    }
 }
 
 /// What's drawn on the rows besides their grounds and items.

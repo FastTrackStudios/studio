@@ -29,6 +29,7 @@ mod meters;
 mod overlay;
 mod model;
 mod paint;
+mod wave;
 pub mod ruler;
 mod widget;
 
@@ -36,5 +37,6 @@ pub use self::meters::Levels;
 pub use self::overlay::{Over, Overlay};
 pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Shown};
 pub use self::paint::{Painter, Painted};
+pub use self::wave::{Wave, Waves};
 pub use self::cursor::Play;
 pub use self::widget::{Aim, Canvas};
