@@ -1284,5 +1284,13 @@
                   div [data-anchor=lyrics:2 data-kind=lyrics data-bar=10 data-beat= data-section= data-name=] @156,502 453x10
                   div [data-anchor=lyrics:3 data-kind=lyrics data-bar=18 data-beat= data-section= data-name=] @167,710 451x10
                   div [data-anchor=lyrics:4 data-kind=lyrics data-bar=22 data-beat= data-section= data-name=] @167,830 445x10
+                  div [data-anchor=measure-number:1 data-kind=measure-number data-bar=1 data-beat= data-section= data-name=] @123,237 5x7
+                  div [data-anchor=measure-number:2 data-kind=measure-number data-bar=5 data-beat= data-section= data-name=] @123,326 5x8
+                  div [data-anchor=measure-number:3 data-kind=measure-number data-bar=9 data-beat= data-section= data-name=] @123,446 5x8
+                  div [data-anchor=measure-number:4 data-kind=measure-number data-bar=13 data-beat= data-section= data-name=] @123,556 10x7
+                  div [data-anchor=measure-number:5 data-kind=measure-number data-bar=17 data-beat= data-section= data-name=] @123,655 10x7
+                  div [data-anchor=measure-number:6 data-kind=measure-number data-bar=21 data-beat= data-section= data-name=] @123,764 10x7
+                  div [data-anchor=measure-number:7 data-kind=measure-number data-bar=25 data-beat= data-section= data-name=] @123,884 10x8
+                  div [data-anchor=measure-number:8 data-kind=measure-number data-bar=29 data-beat= data-section= data-name=] @123,1173 10x7
                   div [data-engraved-press=] @32,40 756x2163
           div [] @0,1159 820x21 "chart · measuring…"

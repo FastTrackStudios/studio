@@ -11,12 +11,12 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use engraver::api::pipeline::{ChartPipeline, Preset, PresetOptions};
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
 use engraver::layout::chart::select::{Kind, node_at, selectables};
 use engraver::scene::metadata_keys;
 use keyflow_lang::edit::{ChordBar, Slot};
+use engraver::layout::PageMargins;
 use engraver::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, LayoutMode};
 use engraver::style::MStyle;
 
@@ -37,6 +37,13 @@ pub const FIT_MARGIN: f64 = 16.0;
 /// An A4 page's width, points: what [`fit_width`] fits before engraving.
 pub const A4_WIDTH: f64 = 595.0;
 
+/// The narrowest a reflowed chart is laid out, points: narrower, its
+/// print-sized header and symbols wouldn't fit; it is fitted down instead.
+pub const READING_WIDTH: f64 = 420.0;
+
+/// Below this width (points) a reflowed line holds two bars, not four.
+const TWO_BARS_BELOW: f64 = 560.0;
+
 /// The smallest a printed page is shown before the chart is laid out at
 /// the room's own width instead (a phone, a tablet in portrait).
 pub const SMALLEST_PAGE: f64 = 0.75;
@@ -46,10 +53,11 @@ pub const SMALLEST_PAGE: f64 = 0.75;
 pub enum Room {
     /// The printed page (A4), shown at `zoom`: print equals screen.
     Page { zoom: f64 },
-    /// The room's width, `width` points, at 100%: the engraver lays the
-    /// music out again as one column that width (its responsive preset:
-    /// screen sizes by breakpoint, no page breaks): the performer's reading
-    /// on a phone.
+    /// The room's width, `width` points: the master rhythm chart laid out
+    /// again as one column (no page breaks), at least [`READING_WIDTH`]
+    /// points wide and two bars a line when narrow, then fitted to the
+    /// room, so a phone reads the same chart as the page, its print sizes
+    /// shrunk only as far as the width needs.
     Reflow { width: f64 },
 }
 
@@ -117,10 +125,14 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     let (mode, config, scale) = match room {
         Room::Page { zoom } => (LayoutMode::paginated_a4(), ChartLayoutConfig::master_rhythm().with_page_offsets(true), SCALE * zoom),
         Room::Reflow { width } => {
-            let options = PresetOptions { viewport_pt: width, zoom: 1.0, page_offsets: true, ..PresetOptions::for_screen(width, 1.0) };
-            let (mode, config) = ChartPipeline::resolve_preset(Preset::Responsive, options);
+            // The master rhythm chart, the same as the page, in a column:
+            // screen margins (room on the left for the section badges).
+            let laid = width.max(READING_WIDTH);
+            let mut config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
+            config.margins = PageMargins { top: 24.0, right: 12.0, bottom: 24.0, left: 64.0 };
+            config.max_measures_per_system = if laid < TWO_BARS_BELOW { 2 } else { 4 };
             // Placed below, fitted to the room's width.
-            (mode, config, 0.0)
+            (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }
     };
     let started = Instant::now();
@@ -320,6 +332,13 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
                         ("pushed".into(), Value::Flag(pushed)),
                     ],
                 )
+            }
+            // A bar's number sits left of the bar it numbers (before the
+            // clef, outside every bar's box).
+            (Kind::MeasureNumber, _) => {
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                (format!("{kind}:{n}"), first_bar_right_of(&out, &rect).map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
             }
             // A section's label (its badge, its note) sits left of the
             // section's first bar: that bar's section is the label's.

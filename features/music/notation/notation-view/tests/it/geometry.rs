@@ -149,3 +149,17 @@ fn every_section_label_names_its_section_and_its_first_bar() {
         }
     }
 }
+
+
+#[test]
+fn every_measure_number_names_the_bar_it_numbers() {
+    for (name, text) in fixtures() {
+        let geometry = engrave(&text, 1, Room::FULL).unwrap().geometry;
+        let numbers: Vec<_> = geometry.of_kind("measure-number").collect();
+        assert!(!numbers.is_empty(), "{name} has measure numbers");
+        for number in numbers {
+            let bar = geometry.get(&format!("bar:{}", number.num("bar") as u32)).unwrap_or_else(|| panic!("{name}: {} names no bar", number.id));
+            assert!(bar.rect.x > number.rect.x && (bar.rect.y - number.rect.y).abs() < 60.0, "{name}: {} is beside bar {}", number.id, bar.num("number"));
+        }
+    }
+}

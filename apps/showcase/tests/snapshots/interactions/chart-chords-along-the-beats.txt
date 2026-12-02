@@ -1,0 +1,72 @@
+presence: Presence { edit_cursor: 0.0, time_selection: None, loop_range: None, tracks: [], items: [], marks: [], razor: [] }
+playhead: 20.870
+item 116 on track 115: 0.000 s, 164.534 s long
+section Intro
+  bar 1: D@1
+  bar 2: Gmaj7@1
+  bar 3: Bm7@1 A@3
+  bar 4: G@1 r@3
+section Verse 1
+  bar 5: D@1
+  bar 6: D@1
+  bar 7: C@1 D@2
+  bar 8: Gmaj7@1
+  bar 9: Bm7@1 A@3
+  bar 10: G@1 D'@3
+  bar 11: Em7@1
+  bar 12: A7sus4@1
+  bar 13: D@1 D/F#@3
+  bar 14: G@1 A@4
+  bar 15: Bm7@1
+  bar 16: G@1 A@2 Asus4@3 A@4
+section Pre-Chorus
+  bar 17: Em7@1 F#m7@3
+  bar 18: G@1 A@3
+  bar 19: Bm7@1 A/C#@3
+  bar 20: D@1 D@1.5 r@2 E@3 E@4
+  bar 21: G@1 A@2.5 A@3
+  bar 22: Asus4@1
+section Chorus
+  bar 23: D@1
+  bar 24: A/C#@1
+  bar 25: Bm7@1
+  bar 26: G@1
+  bar 27: D@1
+  bar 28: A/C#@1
+  bar 29: G@1 A@2
+  bar 30: D'@1
+  bar 31: Em7@1 A@3
+  bar 32: Bm7@1 A@3
+  bar 33: G@1 r@3
+  bar 34: A7@1
+  bar 35: Em7@1 A@3
+  bar 36: Bm7@1 A@3
+  bar 37: G@1 r@3
+  bar 38: A7@1
+section Verse 2
+  bar 39: D@1
+  bar 40: D@1
+  bar 41: Gmaj7@1
+  bar 42: Gmaj7@1
+  bar 43: Bm7@1 A@3
+  bar 44: G@1 D'@3
+  bar 45: Em7@1
+  bar 46: A7sus4@1
+  bar 47: D@1 D/F#@3
+  bar 48: G@1 A@4
+  bar 49: Bm7@1
+  bar 50: G@1 A@2 Asus4@3 A@4
+section Bridge
+  bar 51: Bb@1 key F
+  bar 52: F/A@1
+  bar 53: Gm7@1
+  bar 54: C7sus4@1
+  bar 55: C7@1
+section Last Chorus 
+  bar 56: E@1 key E
+  bar 57: B/D#@1
+  bar 58: C#m7@1
+  bar 59: A@1
+section Outro
+  bar 60: E@1 E@1.5 E@2 r@3
+  bar 61: E@1

@@ -55,6 +55,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the status line", "[data-notation-status]"),
     ("the page's press layer", "[data-engraved-press]"),
     ("bar {bar} of the chart", "[data-kind=bar][data-bar={bar}]"),
+    ("the number of bar {bar}", "[data-kind=measure-number][data-bar={bar}]"),
     ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
     ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
@@ -91,6 +92,13 @@ struct Tools {
 }
 
 impl Tools {
+    /// The selection, what is typed and the input mode: what a key the
+    /// chart uses changes.
+    fn state(&self) -> (gesture::Editing, modes::Input) {
+        let context = self.context.borrow();
+        (context.editing.clone(), context.input.clone())
+    }
+
     fn new() -> Tools {
         let context: Shared = Rc::new(RefCell::new(Context::default()));
         let host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], profile());
@@ -208,19 +216,25 @@ pub fn EngravedPage(
                 focus();
             },
             onkeydown: move |event: KeyboardEvent| {
-                event.prevent_default();
                 let (name, held) = (event.key().to_string(), held_of(&event.modifiers()));
+                let before = keyed.0.state();
                 let effects = keyed.0.host.borrow_mut().input(&keyed.1, &Raw::Key { name: name.clone(), held });
-                if effects.holding.is_some() || !effects.commit.is_empty() {
-                    apply(effects.commit);
-                    return;
+                let commit = if effects.holding.is_some() || !effects.commit.is_empty() {
+                    effects.commit
+                } else {
+                    // No tool holds the input: the chart's tool takes the key.
+                    match keyed.0.keyboard.borrow_mut().key(&name, tools::held_of(held)) {
+                        tool::Out::Commit(actions) => actions,
+                        _ => Vec::new(),
+                    }
+                };
+                // A key the chart used stops here; any other (Space to play,
+                // the window's own keys) goes on to the window.
+                if !commit.is_empty() || keyed.0.state() != before {
+                    event.prevent_default();
+                    event.stop_propagation();
                 }
-                // No tool holds the input: the chart's tool takes the key.
-                let out = keyed.0.keyboard.borrow_mut().key(&name, tools::held_of(held));
-                apply(match out {
-                    tool::Out::Commit(actions) => actions,
-                    _ => Vec::new(),
-                });
+                apply(commit);
             },
             {status_line(&look, &status)}
             div {
@@ -259,6 +273,8 @@ pub fn EngravedPage(
                         "data-engraved-press": "",
                         style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:pointer;",
                         onmousedown: move |event: MouseEvent| {
+                            // A press on the chart is the chart's (the window's mouse map doesn't see it).
+                            event.stop_propagation();
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
@@ -272,7 +288,10 @@ pub fn EngravedPage(
                             }
                             apply(effects.commit);
                         },
+                        onclick: move |event: MouseEvent| event.stop_propagation(),
+                        ondoubleclick: move |event: MouseEvent| event.stop_propagation(),
                         onmouseup: move |event: MouseEvent| {
+                            event.stop_propagation();
                             let c = event.element_coordinates();
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);

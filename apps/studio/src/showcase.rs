@@ -363,7 +363,8 @@ impl Window for ShowWindow {
         [
             format!("{:?}", studio.project()),
             // This person's presence, and what's drawn selected that only a
-            // panel holds (the MIDI editor's notes, the chart's picked beat).
+            // panel holds (the MIDI editor's notes; the chart's selection,
+            // caret and what's typed: its tool's marks, and its status line).
             format!(
                 "{:?} {:?}",
                 timeline.presence,
@@ -371,7 +372,9 @@ impl Window for ShowWindow {
                     .tree()
                     .elements
                     .iter()
-                    .filter(|e| e.attr("data-selected") == Some("true") && (e.attr("data-note").is_some() || e.attr("data-beat").is_some()))
+                    .filter(|e| {
+                        (e.attr("data-selected") == Some("true") && e.attr("data-note").is_some()) || e.attr("data-tool").is_some() || e.attr("data-notation-status").is_some()
+                    })
                     .map(|e| (e.attrs.clone(), e.rect))
                     .collect::<Vec<_>>()
             ),

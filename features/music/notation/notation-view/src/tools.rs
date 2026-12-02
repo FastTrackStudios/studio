@@ -29,7 +29,7 @@ use crate::modes::{self, Input as NoteInput, Model};
 pub const ID: &str = "keyflow.chart";
 
 /// The kinds of anchor a press lands on.
-pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics"];
+pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics", "measure-number"];
 
 /// What the tool works over and where it is, shared with the view: the
 /// view keeps `page` and `model` current; the tool keeps the rest.
@@ -94,7 +94,11 @@ impl ChartTool {
         if !entering.mode().is_input()
             && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
         {
-            entering.state.cursor = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+            // The input's cursor, and what it acts on (a chord's quality
+            // stepped, say), is the selection's.
+            let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+            entering.state.cursor = at;
+            entering.state.selected = Some(at);
         }
         let model = context.model.clone();
         if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::key(model, &entering, name, held)) {
