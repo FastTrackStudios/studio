@@ -48,6 +48,9 @@ fn keys_read_and_write_old_studios_notation() {
     assert_eq!(keys("<CR>"), keys("<enter>"));
     assert_eq!(keys("<D-z>").0[0].modifiers.meta, true);
     assert_eq!(keys("<C-->").0[0].key, "-");
+    assert_eq!(keys("<S-j>"), keys("J"), "Shift and a letter is the capital the keyboard sends");
+    assert_eq!(keys("<S-J>"), keys("J"));
+    assert_eq!(keys("<C-S-j>").0[0].key, "j", "with Ctrl it stays the letter with Shift held");
     for notation in ["<C-S-s>", "g g", "<space>", "<A-left>", "?"] {
         assert_eq!(keys(notation).to_string(), notation, "round trip");
     }
@@ -217,6 +220,43 @@ fn a_group_is_named_by_its_label() {
     let first = bindings.continuations(&Context::Main, &Keys(vec![]));
     assert!(first.iter().any(|next| next.chord.key == "g" && next.next == Next::Group), "g opens g g");
     assert!(after(&bindings, UseProfile { name: None }).continuations(&Context::Global, &keys("z")).is_empty(), "no profile in use");
+}
+
+#[test]
+fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
+    for command in [
+        Command::PlayStop,
+        Command::StepTrack { by: -1, extend: true },
+        Command::MoveCursorBars { by: 2 },
+        Command::GoToMarker { number: 3 },
+        Command::RecallScreenset { slot: 4 },
+        Command::ToggleSnap,
+    ] {
+        let call = command.call();
+        assert!(call.name.starts_with(command::PREFIX), "{}", call.name);
+        assert_eq!(Command::of_call(&call), Some(command), "{}", call.name);
+    }
+    assert_eq!(Command::StepTrack { by: 1, extend: false }.call().to_value(), {
+        let call: Call = serde_json::from_str(r#"{"action": "command.step_track", "by": 1, "extend": false}"#).unwrap();
+        call.to_value()
+    });
+    let by_default: Call = serde_json::from_str(r#"{"action": "command.step_track", "by": 1}"#).unwrap();
+    assert_eq!(Command::of_call(&by_default), Some(Command::StepTrack { by: 1, extend: false }), "extend left out");
+    assert_eq!(Command::of_call(&Call::new("transport.play")), None, "an action is no command");
+    assert_eq!(Command::of_call(&Call::new("command.fly")), None);
+    assert_eq!(Command::of_call(&Call::new("command.step_track")), None, "missing its step");
+}
+
+#[test]
+fn a_command_can_be_bound_like_an_action() {
+    let bound = mine().apply(&BindKeys { profile: "Mine".into(), binding: Binding { run: Command::StepTrack { by: 1, extend: false }.call(), ..binding("j", Context::Main, "x") } }, &known);
+    let bound = bound.expect("a command binds");
+    let Lookup::Run(found) = bound.lookup(&Context::Main, &keys("j")) else { panic!("j runs") };
+    assert_eq!(Command::of_call(&found.run), Some(Command::StepTrack { by: 1, extend: false }));
+    assert_eq!(
+        mine().apply(&BindKeys { profile: "Mine".into(), binding: binding("j", Context::Main, "command.fly") }, &known),
+        Err(KeyError::UnknownAction { name: "command.fly".into() })
+    );
 }
 
 #[test]

@@ -397,12 +397,12 @@ mod tests {
             Lookup::Run(binding) => binding.run.name.clone(),
             other => panic!("{notation}: {other:?}"),
         };
-        assert_eq!(runs("<space>"), "40044", "play/stop");
-        assert_eq!(runs("<C-z>"), "40029", "undo");
-        assert_eq!(runs("<C-S-z>"), "40030", "redo");
-        assert_eq!(runs("<delete>"), "40697", "delete");
-        assert_eq!(runs("<plus>"), "1012", "zoom in");
-        assert_eq!(runs("<minus>"), "1011", "zoom out");
+        assert_eq!(runs("<space>"), "command.play_stop", "play/stop");
+        assert_eq!(runs("<C-z>"), "command.undo", "undo");
+        assert_eq!(runs("<C-S-z>"), "command.redo", "redo");
+        assert_eq!(runs("<delete>"), "command.delete_selected_items", "delete");
+        assert_eq!(runs("<plus>"), "command.zoom_in", "zoom in");
+        assert_eq!(runs("<minus>"), "command.zoom_out", "zoom out");
         assert_eq!(keys.lookup(&Context::Main, &Keys::parse("z").expect("keys")), Lookup::Prefix, "z opens the zoom tree");
     }
 }

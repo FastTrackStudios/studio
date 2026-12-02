@@ -4,9 +4,10 @@
 //! action it runs, as the file names it), each which-key tree flattened
 //! into the key sequences its leaves are at.
 //!
-//! A binding runs what its file says: a named action (`transport.play`)
-//! or a REAPER action id (`40044`), which whoever runs the binding
-//! resolves (the app knows what a play/stop toggle means now). Mouse
+//! A binding runs what its file says: a named action (`transport.play`),
+//! or for a REAPER action id (`40044`) the Studio command it asks for
+//! (`command.play_stop`, [`crate::commands`]; an id with no command yet
+//! stays as written, and is listed as not yet). Mouse
 //! wheel bindings have no place in the contract and are not read.
 
 use std::collections::BTreeMap;
@@ -29,11 +30,16 @@ pub fn context(ctx: &KeybindContext) -> Context {
     }
 }
 
-/// What a binding runs: the action as the file names it, with no arguments.
-fn run(action: &str) -> Call {
-    Call {
-        name: action.to_owned(),
-        args: BTreeMap::new(),
+/// What a binding runs: the Studio command the file's id asks for
+/// ([`crate::commands`]), else the action as the file names it, with no
+/// arguments (a named action, or an id not done yet).
+fn run(action: &str, context: &Context) -> Call {
+    match crate::commands::command(action, context) {
+        Some(command) => command.call(),
+        None => Call {
+            name: action.to_owned(),
+            args: BTreeMap::new(),
+        },
     }
 }
 
@@ -53,10 +59,11 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
     };
     for def in bindings {
         let Some(keys) = Keys::parse(&def.keys) else { continue };
+        let context = def.context.as_ref().map_or(Context::Global, context);
         put(Binding {
             keys,
-            context: def.context.as_ref().map_or(Context::Global, context),
-            run: run(&def.action),
+            run: run(&def.action, &context),
+            context,
             description: def.desc.clone(),
         });
     }
@@ -64,7 +71,7 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
         put(Binding {
             keys,
             context: Context::Global,
-            run: run(&action),
+            run: run(&action, &Context::Global),
             description: Some(label),
         });
     }

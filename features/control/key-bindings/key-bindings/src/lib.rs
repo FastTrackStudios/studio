@@ -21,6 +21,10 @@
 //!   [`Label`]s, `z` "Zoom") or the binding it completes (old
 //!   `architect_input::which_key::menu`).
 //!
+//! - [`Command`]: Studio's own commands, what a key asks of the window
+//!   where it depends on what's shown (play/stop, the next track); a
+//!   binding runs one or an action.
+//!
 //! Which action names exist is `actions`', which is above this crate: so
 //! the rule is given a way to ask (`is_action`), and `actions::is_action`
 //! is that way.
@@ -28,6 +32,8 @@
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+pub mod command;
 
 use alloc::{
     string::{String, ToString},
@@ -38,6 +44,8 @@ use core::fmt;
 use action_call::Call;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+pub use self::command::Command;
 
 /// Modifier keys held with a key.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -124,6 +132,14 @@ fn chord(inside: &str) -> Option<Chord> {
         }
     }
     let key = key.to_lowercase_named();
+    // `<S-j>` is the capital `J` a keyboard sends: one spelling for both.
+    let mut letter = key.chars();
+    if let (Some(one), None) = (letter.next(), letter.next())
+        && one.is_alphabetic()
+        && modifiers == (Modifiers { shift: true, ..Modifiers::default() })
+    {
+        return Some(Chord { key: one.to_uppercase().collect(), modifiers: Modifiers::default() });
+    }
     (!key.is_empty()).then_some(Chord { key, modifiers })
 }
 
@@ -193,7 +209,8 @@ pub enum Context {
     Custom(String),
 }
 
-/// Keys in a context running an action.
+/// Keys in a context running an action, or one of Studio's own
+/// [`Command`]s (`command.step_track`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Binding {
     pub keys: Keys,
@@ -399,7 +416,7 @@ impl KeyBindings {
                 if binding.keys.0.is_empty() {
                     return Err(KeyError::NoKeys);
                 }
-                if !is_action(&binding.run.name) {
+                if !is_action(&binding.run.name) && Command::of_call(&binding.run).is_none() {
                     return Err(KeyError::UnknownAction {
                         name: binding.run.name.clone(),
                     });
