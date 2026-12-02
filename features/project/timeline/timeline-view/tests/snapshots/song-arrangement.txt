@@ -335,6 +335,4 @@
                             div [data-edge=end] @8337,938 12x67
                             div [data-fade=in] @343,938 8x6
                             div [data-fade=out] @8335,938 8x6
-                          div [data-cursor=cursor.edit] @743,156 24x2034
-                          div [data-cursor=cursor.play] @343,156 1x2034
           div [] @0,779 1280x21 "arrangement · measuring…"

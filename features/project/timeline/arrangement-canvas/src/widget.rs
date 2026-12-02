@@ -41,7 +41,7 @@ impl Aim {
 
 /// A frame painted: what it was drawn from (the lanes by identity, the
 /// camera), at what size in device pixels, and the scene.
-type Frame = ((usize, Camera), (u32, u32), anyrender::Scene);
+type Frame = ((usize, Camera, Option<(f64, f64)>), (u32, u32), anyrender::Scene);
 
 struct Widget {
     lanes: Rc<RefCell<Option<Rc<Lanes>>>>,
@@ -54,7 +54,12 @@ struct Widget {
     /// changes (a window resized: the view's own box follows).
     size: Rc<Cell<(f64, f64)>>,
     resized: Told,
+    /// Where the play cursor is, when the view shows one.
+    play: Option<crate::cursor::Play>,
 }
+
+/// How far a full trail reaches behind the play cursor, pixels.
+const TRAIL: f64 = 90.0;
 
 /// Who a widget tells that its size changed (set by its component).
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
@@ -78,7 +83,8 @@ impl blitz_dom::Widget for Widget {
             told();
         }
         let Some((lanes, camera)) = self.wanted(logical) else { return anyrender::Scene::new() };
-        let drawn = (Rc::as_ptr(&lanes) as usize, camera);
+        let play = self.play.as_ref().map(|play| play.at(web_time::Instant::now(), camera.zoom, TRAIL));
+        let drawn = (Rc::as_ptr(&lanes) as usize, camera, play);
         if let Some((from, size, scene)) = &self.kept
             && !self.pending
             && *from == drawn
@@ -87,7 +93,7 @@ impl blitz_dom::Widget for Widget {
             return scene.clone();
         }
         let mut scene = anyrender::Scene::new();
-        self.pending = self.painter.paint(&lanes, &camera, scale, &mut scene).pending > 0;
+        self.pending = self.painter.paint(&lanes, &camera, play, scale, &mut scene).pending > 0;
         self.kept = Some((drawn, (width, height), scene.clone()));
         scene
     }
@@ -96,11 +102,18 @@ impl blitz_dom::Widget for Widget {
         // Items still to record exactly, or the view moved since the last
         // frame (a scroll between renders).
         let lanes = self.lanes.borrow().as_ref().map(|lanes| Rc::as_ptr(lanes) as usize);
-        self.pending
+        self.requires_redraw()
+            || self.pending
             || self.kept.as_ref().zip(self.aim.get()).is_some_and(|((from, _, _), camera)| {
                 // New lanes (an edit), or the view moved since the last frame.
                 Some(from.0) != lanes || (from.1.scroll, from.1.zoom, from.1.top) != (camera.scroll, camera.zoom, camera.top)
             })
+    }
+
+    /// Frames at the display's rate while the play cursor moves (or its
+    /// trail catches up after a stop).
+    fn requires_redraw(&self) -> bool {
+        self.play.as_ref().is_some_and(|play| play.moving(web_time::Instant::now()))
     }
 }
 
@@ -117,6 +130,9 @@ pub fn Canvas(
     aim: Aim,
     #[props(default)] moved: Option<ReadSignal<u64>>,
     #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
+    /// Where the play cursor is (fed from the transport); none: no cursor.
+    #[props(default)]
+    play: Option<crate::cursor::Play>,
     #[props(default)] style: String,
 ) -> Element {
     let shared = use_hook(|| Rc::new(RefCell::new(None::<Rc<Lanes>>)));
@@ -149,10 +165,10 @@ pub fn Canvas(
         drawn.set(drawn.get() + 1);
     }
     let widget = use_hook({
-        let (shared, aim, size, resized) = (shared.clone(), aim.clone(), size.clone(), resized.clone());
+        let (shared, aim, size, resized, play) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), play.clone());
         // In a texture of its own: a scroll or a zoom (the aim moved, no
         // element changed) repaints this alone, over the page Blitz kept.
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter: Painter::new(), kept: None, pending: false, size, resized }))
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter: Painter::new(), kept: None, pending: false, size, resized, play }))
     });
     rsx! {
         object {

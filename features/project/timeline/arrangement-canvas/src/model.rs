@@ -76,16 +76,19 @@ pub struct Lanes {
     /// The track panel's width, left of the lanes (none: 0): the rows'
     /// heads are drawn there, scrolled down with them, never across.
     pub panel: f64,
-    /// The edit cursor and the playhead, seconds.
+    /// The edit cursor and the time selection, seconds.
     pub edit: Option<f64>,
-    pub play: Option<f64>,
+    pub selection: Option<(f64, f64)>,
+    /// The cursors' colours, the look's: the play cursor (where the audio
+    /// is), the edit cursor (where you are), and the selection's.
+    pub colours: Colours,
 }
 
 impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, edit: None, play: None }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -137,5 +140,21 @@ impl Camera {
     #[must_use]
     pub fn x_of(&self, at: f64) -> f64 {
         (at - self.scroll) * self.zoom
+    }
+}
+
+/// The cursors' colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Colours {
+    pub play: peniko::Color,
+    pub edit: peniko::Color,
+    pub selection: peniko::Color,
+}
+
+impl Default for Colours {
+    /// Old Studio's: the play cursor yellow, the edit cursor and the
+    /// selection blue.
+    fn default() -> Colours {
+        Colours { play: peniko::Color::from_rgba8(0xfa, 0xcc, 0x15, 0xff), edit: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff), selection: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff) }
     }
 }

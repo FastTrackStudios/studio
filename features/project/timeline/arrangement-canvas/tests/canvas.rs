@@ -42,7 +42,7 @@ fn a_frame_places_only_what_is_on_screen() {
     let mut painter = Painter::new();
     let mut scene = anyrender::Scene::new();
     // 20 s across at 242 px/s: about 4 items a row, 19 rows down.
-    let painted = painter.paint(&lanes, &camera(0.0, 242.0), 1.0, &mut scene);
+    let painted = painter.paint(&lanes, &camera(0.0, 242.0), Some((5.0, 90.0)), 1.0, &mut scene);
     let rows = lanes.rows_between(0.0, 1320.0).len();
     assert_eq!(rows, 19);
     // Each row's ground and its 4 or 5 items, and the ruler's ticks: ten
@@ -51,7 +51,7 @@ fn a_frame_places_only_what_is_on_screen() {
     assert!(ticks < 200 && painted.placed < rows * 6 + ticks + 60, "{painted:?}, {ticks} ticks");
     // The same frame again records nothing.
     let mut again = anyrender::Scene::new();
-    assert_eq!(painter.paint(&lanes, &camera(0.0, 242.0), 1.0, &mut again).recorded, 0);
+    assert_eq!(painter.paint(&lanes, &camera(0.0, 242.0), Some((5.0, 90.0)), 1.0, &mut again).recorded, 0);
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn a_scroll_records_nothing_new_and_a_frame_fits_the_budget() {
     let time = |painter: &mut Painter, camera: Camera| {
         let started = Instant::now();
         let mut scene = anyrender::Scene::new();
-        let painted = painter.paint(&lanes, &camera, 1.0, &mut scene);
+        let painted = painter.paint(&lanes, &camera, Some((5.0, 90.0)), 1.0, &mut scene);
         (started.elapsed().as_secs_f64() * 1e3, painted)
     };
     let (cold, _) = time(&mut painter, camera(0.0, 60.0));

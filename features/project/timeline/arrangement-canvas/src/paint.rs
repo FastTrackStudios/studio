@@ -60,7 +60,9 @@ impl Painter {
 
     /// The lanes as the camera sees them, at `scale` device pixels a
     /// logical one, into `scene`.
-    pub fn paint(&mut self, lanes: &Lanes, camera: &Camera, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+    /// `play` is where the play cursor is drawn now and how long its trail
+    /// is, pixels ([`crate::Play::at`]).
+    pub fn paint(&mut self, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
         if self.pages.as_ref() != Some(&lanes.pages) {
             self.kept.clear();
             self.latest.clear();
@@ -153,12 +155,12 @@ impl Painter {
             }
         }
 
-        // The edit cursor, then the playhead over it.
-        for (at, page) in [(lanes.edit, "cursor.edit"), (lanes.play, "cursor.play")] {
-            let Some(at) = at.filter(|at| (left_s..=right_s).contains(at)) else { continue };
-            let recorded = self.recorded(lanes, 0, page, (2.0, lanes_h), &theme::pages::Values::new(), None, &mut painted);
-            scene.append_shared(&recorded, device * Affine::translate((camera.x_of(at).floor(), lanes.top)));
-            painted.placed += 1;
+        // The time selection and the edit cursor, then the play cursor over
+        // them (where the audio is reads over where you left off).
+        let x_of = |at: f64| camera.x_of(at);
+        crate::cursor::paint_edit(scene, device, lanes.edit, lanes.selection, (lanes.colours.edit, lanes.colours.selection), x_of, lanes.top, camera.height, 0.0);
+        if let Some((at, trail)) = play {
+            crate::cursor::paint_play(scene, device, crate::cursor::Look::of(lanes.colours.play), trail, camera.x_of(at), lanes.top, camera.height, 0.0);
         }
         scene.pop_layer();
 

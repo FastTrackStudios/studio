@@ -1093,6 +1093,8 @@ dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
  "theme",
+ "timeline-editing",
+ "web-time",
 ]
 
 [[package]]
@@ -17903,6 +17905,7 @@ dependencies = [
  "view-fixtures",
  "view-shell",
  "view-test",
+ "web-time",
 ]
 
 [[package]]

@@ -832,25 +832,7 @@ fn ArrangeCanvas(
                 }
             }
 
-            // Edit cursor, then play cursor on top (REAPER's own
-            // z-order — the playhead reads over a coincident edit
-            // cursor since it's the one that's usually moving). Each
-            // is its own leaf component so the ~30Hz position ticks
-            // re-render a single 1px div, not this whole tree — see
-            // `PositionCursor`'s doc.
-            PositionCursor {
-                position: edit_position,
-                pixels_per_second,
-                height: content_h,
-                role: "cursor.edit",
-                person: Some(me.clone()),
-            }
-            PositionCursor {
-                position: play_position,
-                pixels_per_second,
-                height: content_h,
-                role: "cursor.play",
-            }
+            // The cursors are the canvas's (`arrangement_canvas::cursor`).
         }
     }
 }
@@ -1170,6 +1152,9 @@ pub fn ArrangementView(
     // Where the canvas is looking: set by a render, and by a scroll or a zoom
     // between renders (`moving`).
     let aim = use_hook(arrangement_canvas::Aim::new);
+    // Where the play cursor is: fed from the transport by a leaf of its own
+    // (no element: the canvas draws it, gliding between reports).
+    let play = use_hook(arrangement_canvas::Play::new);
     // Scroll and zoom move the view here first (old Studio's widget did):
     // the canvas paints them on its next frame, and the document is told at
     // most once per round trip (`crate::moving`).
@@ -1460,7 +1445,7 @@ pub fn ArrangementView(
     let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
-        let from = CanvasFrom { spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
+        let from = CanvasFrom { edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.peek().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
@@ -1471,6 +1456,10 @@ pub fn ArrangementView(
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+                lanes.edit = Some(timeline.presence.edit_cursor);
+                lanes.selection = timeline.presence.time_selection.map(|range| (range.start, range.end));
+                let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
+                lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
                 let lanes = std::rc::Rc::new(lanes);
                 *held = Some((from, lanes.clone()));
                 lanes
@@ -1863,9 +1852,11 @@ pub fn ArrangementView(
                 // The lanes painted by themselves (grid, grounds, items),
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
+                PlayFeed { position: play_position, play: play.clone() }
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
                     aim: aim.clone(),
+                    play: Some(play.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
                     onsize: move |(width, height): (f64, f64)| {
@@ -2741,6 +2732,8 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
 /// What the lanes' canvas was built from: built again when any of it changes.
 #[derive(PartialEq)]
 struct CanvasFrom {
+    edit: f64,
+    selection: Option<(f64, f64)>,
     spans: Vec<timeline_view_model::folds::Span>,
     depths: Vec<u32>,
     folded: Vec<track::TrackId>,
@@ -2755,4 +2748,12 @@ struct CanvasFrom {
     bars: Vec<f64>,
     beats: u32,
     top: f32,
+}
+
+/// The transport's position, told to the canvas's play cursor: a leaf of
+/// its own, so the playhead moving renders nothing else, and no element.
+#[component]
+fn PlayFeed(position: ReadSignal<f32>, play: arrangement_canvas::Play) -> Element {
+    play.report(f64::from(position()), web_time::Instant::now());
+    rsx! {}
 }
