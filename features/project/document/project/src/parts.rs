@@ -204,7 +204,7 @@ impl From<Parts> for ProjectState {
         // and the tempo map, so a tempo edit and a move merged from two
         // people come out where both say.
         let tempo = project.tempo.clone();
-        project.items = project.pinned_items(Some(&tempo));
+        project.pin_items(Some(&tempo), |_| true);
         project
     }
 }
