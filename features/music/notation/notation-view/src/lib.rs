@@ -238,7 +238,7 @@ pub fn EngravedPage(
                         div {
                             key: "{n}",
                             style: "position:absolute; left:0; top:{sheet.top}px; width:{sheet.width}px; height:{sheet.height}px; line-height:0; pointer-events:none;",
-                            dangerous_inner_html: paper(&look, sheet),
+                            dangerous_inner_html: paper(&look, sheet, shown.painted.as_deref()),
                         }
                     }
                     if let Some(rect) = playing {
@@ -316,46 +316,26 @@ fn named_number(anchor: &Anchor, name: &str) -> String {
     }
 }
 
-/// The paper (`notation.paper`) with the engraving over its slot
-/// `engraving`; a white sheet when no pack draws the paper. The slot is
-/// painted onto the page's canvas by its owner; until the engraver paints
-/// through a canvas (#1139), its page is placed over the slot's box.
-fn paper(look: &Look, sheet: &engraving::Page) -> String {
-    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |_, _| {});
-    match drawn {
-        Some(drawn) => match drawn.slots.iter().find(|(name, _)| name == "engraving") {
-            Some((_, at)) => format!(
-                "<div style=\"position:relative; width:{w}px; height:{h}px;\"><div style=\"position:absolute; inset:0;\">{paper}</div><div style=\"position:absolute; left:{x}px; top:{y}px;\">{music}</div></div>",
-                w = sheet.width,
-                h = sheet.height,
-                paper = drawn.svg,
-                x = at.x0,
-                y = at.y0,
-                music = placed(&sheet.svg, 0.0, 0.0, at.width(), at.height()),
-            ),
-            None => drawn.svg,
-        },
-        None => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
-    }
-}
-
-/// An engraved page's `<svg>` placed in a slot: at `x, y`, `width` ×
-/// `height`, its view box kept (so it scales to the slot).
-fn placed(svg: &str, x: f64, y: f64, width: f64, height: f64) -> String {
-    let Some(open) = svg.find("<svg") else { return String::new() };
-    let close = svg[open..].find('>').map_or(svg.len(), |at| open + at);
-    let mut head = svg[open..close].to_owned();
-    for (name, value) in [("width", width), ("height", height)] {
-        let key = format!(" {name}=\"");
-        if let Some(at) = head.find(&key) {
-            let start = at + key.len();
-            let end = head[start..].find('"').map_or(head.len(), |e| start + e);
-            head.replace_range(start..end, &format!("{value:.2}"));
+/// The paper (`notation.paper`) with the engraving painted in its slot
+/// `engraving` through Frame's canvas (`engraving_canvas`), as every page's
+/// slot is painted; a white sheet with the page's SVG when no pack draws
+/// the paper.
+fn paper(look: &Look, sheet: &engraving::Page, painted: Option<&engraving_canvas::Painted>) -> String {
+    let (x, y, w, h) = sheet.area;
+    let area = kurbo::Rect::new(x, y, x + w, y + h);
+    let mut filled = false;
+    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |canvas, slot| {
+        if slot.name == "engraving"
+            && let Some(painted) = painted
+        {
+            painted.paint_in(area, canvas, slot.rect, slot.at);
+            filled = true;
         }
+    });
+    match drawn {
+        Some(drawn) if filled => drawn.svg,
+        _ => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
     }
-    head.push_str(&format!(" x=\"{x:.2}\" y=\"{y:.2}\""));
-    // An XML prolog can't sit inside another SVG.
-    format!("{}{}", head, &svg[close..])
 }
 
 /// A page of the look over `rect` (the pointer passing through).

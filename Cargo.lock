@@ -5156,6 +5156,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "engraving-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "engraver",
+ "frame",
+ "keyflow-lang",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "skrifa 0.26.6",
+]
+
+[[package]]
 name = "ensure-cov"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10723,7 +10736,9 @@ dependencies = [
  "chord-chart",
  "dioxus",
  "engraver",
+ "engraving-canvas",
  "keyflow-lang",
+ "kurbo 0.13.1",
  "tempo-map",
  "theme",
  "tool",

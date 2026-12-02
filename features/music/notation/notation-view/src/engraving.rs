@@ -88,17 +88,38 @@ pub struct Page {
     pub top: f64,
     pub width: f64,
     pub height: f64,
-    /// The page as SVG, sized in pixels.
+    /// The page as SVG, sized in pixels: what a view without the paper page
+    /// draws.
     pub svg: String,
+    /// The page's region of the laid-out scene, points: what
+    /// [`Engraved::painted`] paints into the paper's slot.
+    pub area: (f64, f64, f64, f64),
 }
 
 /// A chart engraved: its pages and their geometry.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Engraved {
     pub pages: Vec<Page>,
     pub geometry: Geometry,
+    /// The chart as the engraver's paint tier draws it, for a Frame page's
+    /// slot (`engraving_canvas`): the same engraver a MIDI item's notation
+    /// uses (#1139).
+    pub painted: Option<std::rc::Rc<engraving_canvas::Painted>>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
+}
+
+impl std::fmt::Debug for Engraved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engraved").field("pages", &self.pages.len()).field("geometry", &self.geometry.revision).field("millis", &self.millis).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Engraved {
+    fn eq(&self, other: &Self) -> bool {
+        // The same engraving: the same pages and geometry.
+        self.pages == other.pages && self.geometry == other.geometry
+    }
 }
 
 /// The engine, with its fonts and style: built once (the fonts are baked
@@ -157,7 +178,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic))
             .serialize(&layout.scene);
         let (width, height) = (page.width * scale, page.height * scale);
-        pages.push(Page { top, width, height, svg: sized(&svg, width, height) });
+        pages.push(Page { top, width, height, svg: sized(&svg, width, height), area: (page.x_offset, page.y_offset, page.width, page.height) });
         top += height + PAGE_GAP;
     }
     let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - PAGE_GAP).max(0.0));
@@ -169,7 +190,10 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         anchors: anchors(&layout, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale),
         axes: Vec::new(),
     };
-    Ok(Engraved { pages, geometry, millis: started.elapsed().as_secs_f64() * 1_000.0 })
+    // The same layout, painted by the paint tier (a page a theme draws holds
+    // it in its slot). Without the fonts it isn't painted; the SVG still is.
+    let painted = engraving_canvas::Painted::record(&layout.scene, None).ok().map(std::rc::Rc::new);
+    Ok(Engraved { pages, geometry, painted, millis: started.elapsed().as_secs_f64() * 1_000.0 })
 }
 
 /// A sheet of the layout: where it sits in the scene and its size, points.

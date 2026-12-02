@@ -121,6 +121,7 @@ effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engine-readings = { path = "features/session/telemetry/engine-readings" }
 engraver = { path = "features/music/engraving/engraver" }
+engraving-canvas = { path = "features/music/engraving/engraving-canvas" }
 eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-engine = { path = "features/dsp/eq/eq-engine" }
