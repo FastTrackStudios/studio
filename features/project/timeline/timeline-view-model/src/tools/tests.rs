@@ -422,3 +422,44 @@ fn the_profile_hands_the_panel_to_the_panel_tool_and_its_number_to_the_reorder_t
     assert_eq!(on(-100.0, 300.0, 2), Some(PANEL), "the empty panel, twice");
     assert_eq!(on(-100.0, 300.0, 1), None, "the empty panel, once: nothing");
 }
+
+/// The bands under the ruler, as the view publishes them: markers, tempo
+/// (the song's own mark at 0: its tempo chip, then its meter's), key.
+fn bands_geometry() -> Geometry {
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let mut geometry = geometry();
+    geometry.anchors.extend([
+        Anchor::new("band:markers", "band", r(0.0, -80.0, 2000.0, 20.0)).with("band", Value::Text("markers".into())),
+        Anchor::new("band:tempo", "band", r(0.0, -60.0, 2000.0, 20.0)).with("band", Value::Text("tempo".into())),
+        Anchor::new("band:tempo@tempo:0", "band@tempo", r(0.0, -60.0, 28.0, 20.0)).inside("band:tempo").with("index", Value::Num(-1.0)),
+        Anchor::new("band:tempo@signature:0", "band@signature", r(30.0, -60.0, 28.0, 20.0)).inside("band:tempo").with("index", Value::Num(-1.0)),
+        Anchor::new("band:key", "band", r(0.0, -40.0, 2000.0, 20.0)).with("band", Value::Text("key".into())),
+    ]);
+    geometry
+}
+
+#[test]
+fn a_click_on_the_markers_band_seeks_and_double_clicks_on_the_song_bands_type_or_add() {
+    let scene = scene();
+    let mut bands = Bands::new(scene.clone());
+    let none = tool::Held::default();
+    let geometry = bands_geometry();
+    assert_eq!(bands.input(&geometry, &press(Point { x: 350.0, y: -70.0 }, none)), Out::Commit(vec![Act::Edit(crate::gesture::seek(350.0, PPS as f32))]));
+    let typing = |out: Out<Act>| match out {
+        Out::Commit(acts) => match acts.as_slice() {
+            [Act::Retype(typing)] => Some(typing.what.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    assert_eq!(typing(bands.input(&geometry, &press_n(Point { x: 40.0, y: -50.0 }, none, 2))), Some(crate::song_lanes::Retype::Signature { index: None }), "the song's meter");
+    let project = scene.borrow().project.clone();
+    let bar = crate::gesture::bar_seconds(crate::ruler(&project).bpm, crate::ruler(&project).beats_per_bar);
+    assert_eq!(
+        bands.input(&geometry, &press_n(Point { x: 900.0, y: -50.0 }, none, 2)),
+        Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(&project, crate::song_lanes::on_bar(9.0, bar)))]),
+        "a tempo point on the bar"
+    );
+    assert_eq!(typing(bands.input(&geometry, &press_n(Point { x: 900.0, y: -30.0 }, none, 2))), Some(crate::song_lanes::Retype::Key { at: crate::song_lanes::on_bar(9.0, bar) }));
+    assert_eq!(bands.input(&geometry, &press(Point { x: 900.0, y: -30.0 }, none)), Out::Nothing, "a single click on the key band does nothing");
+}

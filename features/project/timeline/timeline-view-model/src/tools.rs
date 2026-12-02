@@ -45,6 +45,9 @@ pub enum Act {
     RowsTo(f32),
     /// Start typing this track's name (the view's own, never sent).
     Rename(TrackId),
+    /// Start typing on a band under the ruler (a tempo, a meter, a key, a
+    /// chord: the view's own until it's done).
+    Retype(crate::song_lanes::Retyping),
 }
 
 impl Act {
@@ -163,6 +166,8 @@ pub fn profile(bindings: &Bindings) -> Profile {
         .chain([
             Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
             Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            // The bands under the ruler, a click or a double-click.
+            Pick { over: "band".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Left, clicks: None }, tool: BANDS.to_owned() },
             Pick { over: "envelope-lane@foot".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: LANE_HEIGHT.to_owned() },
             Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: ENVELOPE.to_owned() },
             // The middle button pans, wherever in the lanes it's pressed.
@@ -952,6 +957,62 @@ impl Tool for Panel {
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The bands tool's id.
+pub const BANDS: &str = "fts.bands";
+
+/// The bands under the ruler, as the view publishes them (`band`, its
+/// `band` field the band's name; a tempo mark's chips `band@tempo` and
+/// `band@signature`, their `index` the tempo point's, -1 the song's own): a
+/// click on the regions' or the markers' band moves the playhead there
+/// (the ruler's own click); a double-click on a tempo or a meter types it
+/// again, elsewhere on the tempo band adds a tempo point on that bar, on
+/// the key band types a key there, on the chord band types the chord there.
+pub struct Bands {
+    scene: SceneRef,
+}
+
+impl Bands {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Bands {
+        Bands { scene }
+    }
+}
+
+impl Tool for Bands {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        BANDS
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        let Input::Press { at, clicks, .. } = input else { return if matches!(input, Input::Cancel) { Out::Cancel } else { Out::Nothing } };
+        let under = geometry.at(*at);
+        let Some(band) = under.iter().find(|anchor| anchor.kind == "band").map(|anchor| anchor.text("band").to_owned()) else { return Out::Nothing };
+        let scene = self.scene.borrow();
+        let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
+        let ruler = crate::ruler(&scene.project);
+        let bar = crate::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
+        let index = |kind: &str| under.iter().find(|anchor| anchor.kind == kind).map(|anchor| usize::try_from(anchor.num("index") as i64).ok());
+        let retype = |what: crate::song_lanes::Retype| Out::Commit(vec![Act::Retype(crate::song_lanes::Retyping { what, typed: String::new(), song: crate::song_lanes::SongHead::of(&scene.project) })]);
+        match (band.as_str(), *clicks) {
+            ("regions" | "markers", 1) => Out::Commit(vec![Act::Edit(crate::gesture::seek(at.x as f32, scene.pixels_per_second as f32))]),
+            ("tempo", 2) => match (index("band@signature"), index("band@tempo")) {
+                (Some(index), _) => retype(crate::song_lanes::Retype::Signature { index }),
+                (None, Some(index)) => retype(crate::song_lanes::Retype::Tempo { index }),
+                (None, None) => Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(&scene.project, crate::song_lanes::on_bar(seconds, bar)))]),
+            },
+            ("key", 2) => retype(crate::song_lanes::Retype::Key { at: crate::song_lanes::on_bar(seconds, bar) }),
+            ("chords", 2) => retype(crate::song_lanes::retype_chords_at(&scene.project, seconds)),
+            _ => Out::Nothing,
         }
     }
 }

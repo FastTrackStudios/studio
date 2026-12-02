@@ -456,6 +456,10 @@ pub fn ArrangementView(
                     let mut typing = renaming;
                     typing.set(Some(gesture::Renaming { track, typed: String::new() }));
                 }
+                timeline_view_model::tools::Act::Retype(typing) => {
+                    let mut retyped = retyping;
+                    retyped.set(Some(typing));
+                }
                 timeline_view_model::tools::Act::RowsTo(to) => {
                     let mut rows = vzoom;
                     if (rows() - to).abs() > f32::EPSILON {
@@ -650,7 +654,7 @@ pub fn ArrangementView(
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let lanes_now = {
         let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.peek().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
@@ -742,7 +746,27 @@ pub fn ArrangementView(
             let waveform = !offline && item_page(&item.kind, true) == "item.audio" && media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
             crate::geometry::Media { offline: offline.then(|| id.0.clone()), waveform }
         };
+        // The bands under the ruler, and the tempo band's chips (each tempo
+        // mark's tempo, its meter 30 px on), as the canvas draws them.
+        let band_top = -(RULER_H + band_count * MARKER_BAND_H) + RULER_H;
+        let names: &[&'static str] = if key_and_chords { &["regions", "markers", "tempo", "key", "chords"] } else { &["regions", "markers", "tempo"] };
+        let band_rows: Vec<(&'static str, f32, f32)> = names.iter().enumerate().map(|(n, name)| (*name, band_top + n as f32 * MARKER_BAND_H, MARKER_BAND_H)).collect();
+        let chips: Vec<(&'static str, Option<usize>, f64, f64)> = {
+            let typing = retyping.read().clone();
+            let typed = |what: &song_lanes::Retype| typing.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
+            song_lanes::tempo_marks(&project)
+                .iter()
+                .flat_map(|mark| {
+                    let left = mark.at * f64::from(pixels_per_second);
+                    let bpm = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
+                    let meter = typed(&song_lanes::Retype::Signature { index: mark.index }).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
+                    [("tempo", mark.index, left, crate::bands::chip_width(&bpm, false)), ("signature", mark.index, left + 30.0, crate::bands::chip_width(&meter, false))]
+                })
+                .collect()
+        };
         let laid = crate::geometry::Laid {
+            bands: &band_rows,
+            chips: &chips,
             rows: &pointer_rows,
             colours: &colours,
             items: &item_list,
@@ -794,6 +818,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::LaneHeight::new()),
                     Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
@@ -1295,107 +1320,8 @@ pub fn ArrangementView(
                         style: "position:relative; left:-{across_px}px; top:-{down_px}px; width:{row_w + content_w}px; \
                                 height:{RULER_H + band_count * MARKER_BAND_H + content_h}px;",
 
-                        // Ruler row — sticky to the top; scrolls
-                        // horizontally with everything else.
-                        div {
-                            style: "display:flex; flex-direction:row; position:absolute; left:0; \
-                                    top:{down_px}px; z-index:15; height:{RULER_H}px; \
-                                    width:{row_w + content_w}px;",
-                            // The corner: sticky to the left WITHIN the
-                            // already-sticky-top ruler, so it alone stays
-                            // put in both directions — the one patch that
-                            // needs to, since it sits over the TCP column.
-                            div {
-                                style: "position:relative; left:{across_px}px; z-index:2; flex:0 0 auto; \
-                                        width:{row_w}px; height:{RULER_H}px; line-height:0;",
-                            }
-                            div {
-                                "data-ruler": "time",
-                                style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
-                                // Its click (seek) and drag (time) are the ruler
-                                // tool's (#1138), through the lanes' handlers.
-                                // (The canvas paints the ruler under this box.)
-                            }
-                        }
-
-                        // Regions lane, then Markers lane — REAPER's own
-                        // default ruler layout (two fixed lanes above the
-                        // track area; `Marker::lane`/`Region::lane` only
-                        // add MORE lanes past v7.62, out of scope here).
-                        // What the Organize toolbar's Count In/=START/
-                        // section/=END buttons actually write
-                        // (`session::keyflow::actions::dispatch` against
-                        // the real `daw-standalone` backend, not REAPER).
-                        // Both sticky to the top just below the ruler,
-                        // same nested-sticky-corner trick, so the whole
-                        // stack reads as one frozen header while still
-                        // scrolling horizontally with the timeline.
-                        //
-                        // Clicking either lane's empty space also moves
-                        // the edit cursor — same behavior as the ruler
-                        // itself (REAPER's `MM_CTX_MARKERLANES` has no
-                        // unmodified override, so the base ruler-click
-                        // behavior applies there too).
-                        for (lane_index, label, lane_top) in [
-                            ("regions", "Regions", RULER_H),
-                            ("markers", "Markers", RULER_H + MARKER_BAND_H),
-                        ] {
-                            {
-                                let _ = label;
-                                rsx! {
-                                div {
-                                    key: "{lane_index}",
-                                    style: "display:flex; flex-direction:row; position:absolute; left:0; \
-                                            top:{down_px + lane_top}px; z-index:14; height:{MARKER_BAND_H}px; \
-                                            width:{row_w + content_w}px;",
-                                    div {
-                                        style: "position:relative; left:{across_px}px; z-index:2; flex:0 0 auto; \
-                                                width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;",
-                                    }
-                                    div {
-                                        style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
-                                        onclick: move |evt: MouseEvent| {
-                                            let x = evt.element_coordinates().x as f32;
-                                            run(Some(gesture::seek(x, pixels_per_second)));
-                                        },
-                                        // (The canvas paints the band and what's on it.)
-                                    }
-                                }
-                                }
-                            }
-                        }
-
-                        // The song's tempo and key, under the markers.
-                        SongBands {
-                            tempo: song_lanes::tempo_marks(&project),
-                            keys: song_lanes::key_marks(&project),
-                            chords: song_lanes::chord_marks(&project),
-                            top: RULER_H + 2.0 * MARKER_BAND_H,
-                            scrolled: (across_px, down_px),
-                            key_and_chords,
-                            row_w,
-                            content_w,
-                            pixels_per_second,
-                            bar_seconds: bar_secs,
-                            retyping: retyping(),
-                            on_add_tempo: {
-                                let project = project.clone();
-                                move |at: f64| run(Some(song_lanes::add_tempo_point(&project, at)))
-                            },
-                            on_retype: {
-                                let song = song_lanes::SongHead::of(&project);
-                                move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new(), song: song.clone() }))
-                            },
-                            // A chord typed where the band was double-clicked:
-                            // the chart's chord there, or a first chart.
-                            on_chords: {
-                                let project = project.clone();
-                                move |at: f64| {
-                                    let what = song_lanes::retype_chords_at(&project, at);
-                                    retyping.set(Some(song_lanes::Retyping { what, typed: String::new(), song: song_lanes::SongHead::of(&project) }));
-                                }
-                            },
-                        }
+                        // (The ruler and the bands under it are the canvas's: a
+                        // press there is the ruler tool's or the bands tool's.)
 
                         // (The track panel is the canvas's: its rows' controls are
                         // pressed through the published geometry, the panel tool's.)
@@ -1462,172 +1388,12 @@ fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
     timeline_view_model::bindings::Held { ctrl: held.ctrl() || held.meta(), shift: held.shift(), alt: held.alt() }
 }
 
-/// The song's tempo and key bands under the ruler, sticky as the regions
-/// and markers are: each tempo change with its meter, each key change. A
-/// double-click on the tempo band adds a tempo point there; on a meter or a
-/// key, starts typing a new one (shown as it's typed).
-#[component]
-fn SongBands(
-    tempo: Vec<song_lanes::TempoMark>,
-    keys: Vec<song_lanes::KeyMark>,
-    chords: Vec<song_lanes::ChordMark>,
-    top: f32,
-    /// How far the view is scrolled across and down: the bands stay at the
-    /// top, their heads at the left.
-    scrolled: (f32, f32),
-    /// Whether the key and chord bands show.
-    key_and_chords: bool,
-    row_w: f32,
-    content_w: f32,
-    pixels_per_second: f32,
-    /// A bar's length: tempo points and key changes land on the nearest bar.
-    bar_seconds: f64,
-    retyping: Option<song_lanes::Retyping>,
-    on_add_tempo: EventHandler<f64>,
-    on_retype: EventHandler<song_lanes::Retype>,
-    on_chords: EventHandler<f64>,
-) -> Element {
-    let look = use_look();
-    let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
-    let band = |n: f32| {
-        format!(
-            "display:flex; flex-direction:row; position:absolute; left:0; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px;",
-            scrolled.1 + top + n * MARKER_BAND_H,
-            row_w + content_w
-        )
-    };
-    let head = format!("position:relative; left:{}px; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;", scrolled.0);
-    let _ = (&keys, &chords, &look, content_w);
-    // The bands are the canvas's (`crate::bands`): these rows only take the
-    // presses, finding the chip under one by its time.
-    let tempo_at = {
-        let tempo = tempo.clone();
-        let retyping = retyping.clone();
-        move |x: f64| -> Option<song_lanes::Retype> {
-            let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
-            tempo.iter().rev().find_map(|mark| {
-                let left = mark.at * f64::from(pixels_per_second);
-                let bpm = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
-                let meter = typed(&song_lanes::Retype::Signature { index: mark.index }).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
-                let on = |from: f64, text: &str| x >= from && x <= from + crate::bands::chip_width(text, false);
-                if on(left + 30.0, &meter) {
-                    Some(song_lanes::Retype::Signature { index: mark.index })
-                } else if on(left, &bpm) {
-                    Some(song_lanes::Retype::Tempo { index: mark.index })
-                } else {
-                    None
-                }
-            })
-        }
-    };
-    rsx! {
-        div { style: "{band(0.0)}",
-            div { style: "{head}" }
-            div {
-                "data-song-band": "tempo",
-                style: "position:relative; flex:1 1 auto; overflow:hidden;",
-                ondoubleclick: move |evt: MouseEvent| {
-                    let x = evt.element_coordinates().x;
-                    match tempo_at(x) {
-                        Some(what) => on_retype.call(what),
-                        None => on_add_tempo.call(song_lanes::on_bar(x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds)),
-                    }
-                },
-            }
-        }
-        if key_and_chords {
-        div { style: "{band(1.0)}",
-            div { style: "{head}" }
-            div {
-                "data-song-band": "key",
-                style: "position:relative; flex:1 1 auto; overflow:hidden;",
-                ondoubleclick: move |evt: MouseEvent| {
-                    let at = song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds);
-                    on_retype.call(song_lanes::Retype::Key { at });
-                },
-            }
-        }
-        div { style: "{band(2.0)}",
-            div { style: "{head}" }
-            div {
-                "data-song-band": "chords",
-                style: "position:relative; flex:1 1 auto; overflow:hidden;",
-                ondoubleclick: move |evt: MouseEvent| on_chords.call(f64::from(evt.element_coordinates().x as f32 / pixels_per_second.max(f32::EPSILON))),
-            }
-        }
-        }
-    }
-}
-
 /// How wide a chip is for its text: about 6 px a character at the pages'
 /// 9 px semibold, and its padding.
 fn chip_width(text: &str) -> f32 {
     text.chars().count() as f32 * 6.0 + 10.0
 }
 
-/// A mark on a song band (a tempo, a meter, a key, a chord), drawn by its
-/// page; `attribute` is the `data-` name a script finds it by.
-#[component]
-fn Chip(
-    role: &'static str,
-    text: String,
-    #[props(default)] typing: bool,
-    left: f32,
-    attribute: (&'static str, String),
-    /// A tempo point's time (`data-at`).
-    #[props(default)]
-    at: Option<String>,
-    /// A chord's bar (`data-chord-bar`).
-    #[props(default)]
-    bar: Option<u32>,
-    #[props(default)] ondoubleclick: Option<EventHandler<MouseEvent>>,
-) -> Element {
-    let look = use_look();
-    let width = chip_width(&text) + if typing { 6.0 } else { 0.0 };
-    let drawn = painted::draw(&look, role, (width, MARKER_BAND_H - 4.0), &Values::new().text("mark.text", &text).flag("mark.typing", typing), &format!("{role}-{left}"));
-    let (name, value) = attribute;
-    let pointer = if ondoubleclick.is_some() { "auto" } else { "none" };
-    rsx! {
-        div {
-            "data-tempo-point": if name == "data-tempo-point" { "{value}" },
-            "data-signature": if name == "data-signature" { "{value}" },
-            "data-key": if name == "data-key" { "{value}" },
-            "data-key-typing": if name == "data-key-typing" { "" },
-            "data-chord": if name == "data-chord" { "{value}" },
-            "data-chords-typing": if name == "data-chords-typing" { "" },
-            "data-chord-bar": bar.map(|bar| bar.to_string()),
-            "data-at": at,
-            style: "position:absolute; left:{left}px; top:2px; width:{width}px; height:{MARKER_BAND_H - 4.0}px; line-height:0; pointer-events:{pointer};",
-            ondoubleclick: move |evt| {
-                if let Some(handler) = ondoubleclick {
-                    handler.call(evt);
-                }
-            },
-            dangerous_inner_html: "{drawn.svg}",
-        }
-    }
-}
-
-/// A region or a marker on its band, drawn by `band.region` or
-/// `band.marker`, its own colour when it has one.
-#[component]
-fn Mark(role: &'static str, label: String, color: Option<u32>, left: f32, width: f32) -> Element {
-    let look = use_look();
-    let values = Values::new()
-        .text("marker.label", &label)
-        .flag("marker.has_color", color.is_some())
-        .color("marker.color", color.map_or(look.ruler.marker, rgb));
-    let drawn = painted::draw(&look, role, (width, MARKER_BAND_H - 4.0), &values, &format!("{role}-{left}"));
-    rsx! {
-        div {
-            title: "{label}",
-            style: "position:absolute; left:{left}px; top:2px; width:{width}px; height:{MARKER_BAND_H - 4.0}px; line-height:0; pointer-events:none;",
-            dangerous_inner_html: "{drawn.svg}",
-        }
-    }
-}
-
-/// A browser's name in the tool bar, drawn by `browser.head`.
 #[component]
 fn BrowserHead(label: &'static str) -> Element {
     let look = use_look();

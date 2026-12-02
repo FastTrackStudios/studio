@@ -65,7 +65,7 @@ fn empty_lane_alt_dragged_selects_that_time() {
 #[test]
 fn a_click_on_the_ruler_moves_the_playhead_there() {
     let mut view = opened();
-    let (x, y, _, h) = view.find("data-ruler", "time").expect("the ruler");
+    let (x, y, _, h) = view.anchor("ruler").expect("the ruler");
     let zoom = view.timeline().view.zoom as f32;
     view.click((x + 10.0 * zoom, y + h / 2.0));
     assert_eq!(view.applied(), [Edit::Transport(TransportAction::Seek { seconds: 10.0 })]);
@@ -204,7 +204,7 @@ fn ctrl_click_adds_an_item_to_the_selection() {
 #[test]
 fn a_drag_across_the_ruler_selects_that_time() {
     let mut view = opened();
-    let (x, y, _, h) = view.find("data-ruler", "time").expect("the ruler");
+    let (x, y, _, h) = view.anchor("ruler").expect("the ruler");
     let zoom = view.timeline().view.zoom as f32;
     view.drag((x + 2.0 * zoom, y + h / 2.0), (x + 6.0 * zoom, y + h / 2.0));
     let range = view.timeline().presence.time_selection.expect("a time selection");
@@ -292,7 +292,7 @@ fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
     assert_eq!(selected.len(), 1, "the lighting item selected");
     let lanes = view.find("data-lanes", "origin").expect("the lanes");
     view.wheel((lanes.0 + 200.0, 400.0), 10.0);
-    let (rx, ry, _, rh) = view.find("data-ruler", "time").expect("the ruler");
+    let (rx, ry, _, rh) = view.anchor("ruler").expect("the ruler");
     view.click((rx + 400.0, ry + rh / 2.0));
     assert_eq!(view.timeline().presence.items, selected, "still selected");
 }
@@ -334,3 +334,16 @@ fn a_shut_folder_shows_its_childrens_items_merged_on_its_lane() {
     assert!(view.anchor_of("item", "name", "Kick Intro").is_none(), "the kick's lane is folded away");
 }
 
+
+/// The bands under the ruler are the canvas's, pressed through their
+/// published anchors (the bands tool): a double-click on the tempo band
+/// clear of its chips adds a tempo point there.
+#[test]
+fn a_double_click_on_the_tempo_band_adds_a_tempo_point() {
+    let mut view = opened();
+    let points = view.project().tempo.points().len();
+    let (x, y, _, h) = view.anchor("band:tempo").expect("the tempo band");
+    let at = (x + 600.0, y + h / 2.0);
+    view.click(at).click(at);
+    assert_eq!(view.project().tempo.points().len(), points + 1, "one tempo point added");
+}

@@ -44,6 +44,14 @@ pub(crate) struct Laid<'a> {
     pub renaming: Option<TrackId>,
     /// The ruler, above the lanes: its top (negative) and height.
     pub ruler: (f32, f32),
+    /// The bands under the ruler, above the lanes: each one's name
+    /// (`regions`, `markers`, `tempo`, `key`, `chords`), top (negative) and
+    /// height.
+    pub bands: &'a [(&'static str, f32, f32)],
+    /// The tempo band's chips: what each is (`tempo`, `signature`), its
+    /// tempo point (none: the song's own), where it starts and how wide it
+    /// is, pixels.
+    pub chips: &'a [(&'static str, Option<usize>, f64, f64)],
     /// The content's size, and what's on screen of it.
     pub size: (f32, f32),
     pub visible: (f32, f32, f32, f32),
@@ -85,6 +93,19 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     }
     let (ruler_top, ruler_h) = laid.ruler;
     anchors.push(Anchor::new("ruler", "ruler", rect(0.0, f64::from(ruler_top), f64::from(laid.size.0), f64::from(ruler_h))));
+    for (name, top, height) in laid.bands {
+        anchors.push(Anchor::new(format!("band:{name}"), "band", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height))).with("band", Value::Text((*name).to_owned())));
+        if *name == "tempo" {
+            for (kind, index, x, width) in laid.chips {
+                let n = index.map_or(0, |index| index + 1);
+                anchors.push(
+                    Anchor::new(format!("band:tempo@{kind}:{n}"), format!("band@{kind}"), rect(*x, f64::from(*top) + 2.0, *width, f64::from(*height) - 4.0))
+                        .inside("band:tempo")
+                        .with("index", Value::Num(index.map_or(-1.0, |index| index as f64))),
+                );
+            }
+        }
+    }
     // The track panel's rows, and their page's hit areas (`@number`…).
     let (panel_w, rows) = (f64::from(laid.panel.0), laid.panel.1);
     for (track, top, height, targets) in rows {

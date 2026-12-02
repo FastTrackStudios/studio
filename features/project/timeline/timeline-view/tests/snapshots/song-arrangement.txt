@@ -24,10 +24,6 @@
                           text [] @0,0 0x0 "Row reset"
                   object [data-lanes-canvas= data-drawn=1] @0,30 1280x749
                     div [data-lanes=origin] @343,156 3497x2004
-                        div [data-ruler=time] @343,30 11497x26
-                        div [data-song-band=tempo] @343,96 11497x20
-                        div [data-song-band=key] @343,116 11497x20
-                        div [data-song-band=chords] @343,136 11497x20
                         div [data-presence=track data-person=You data-track-name=Drums] @343,156 11497x70
                         div [data-presence=item data-person=You data-item-name=Bass Intro] @343,441 800x67
           div [] @0,779 1280x21 "arrangement · measuring…"
