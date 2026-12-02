@@ -6952,6 +6952,7 @@ dependencies = [
  "old-session",
  "project",
  "rpp",
+ "session-history",
  "session-text",
  "thiserror 2.0.21",
 ]

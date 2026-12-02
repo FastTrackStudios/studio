@@ -22,3 +22,5 @@ thiserror.workspace = true
 [dev-dependencies]
 # `just golden`: the importer that builds the fixture from the source.
 old-session.workspace = true
+# The open bench: a session folder opened as the app opens one.
+session-history.workspace = true
