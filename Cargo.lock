@@ -78,7 +78,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -641,7 +641,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -1700,7 +1700,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1711,7 +1711,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -1750,7 +1750,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1761,7 +1761,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -1773,7 +1773,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -1795,7 +1795,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1818,7 +1818,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -3625,7 +3625,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 
 [[package]]
 name = "delay"
@@ -6036,7 +6036,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=665cd81b72c81abe21f7adddf0b8d5a7545ad415#665cd81b72c81abe21f7adddf0b8d5a7545ad415"
+source = "git+https://github.com/FastTrackStudios/frame?rev=68abcf570b80e0ac705d481de5103c4c939c271e#68abcf570b80e0ac705d481de5103c4c939c271e"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -16863,7 +16863,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=b72a8603e8f6922f0b18a742a251c707bb40a934#b72a8603e8f6922f0b18a742a251c707bb40a934"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

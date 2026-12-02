@@ -750,3 +750,31 @@ intervals (about 330 notches a second), Ctrl for zoom, Alt for rows:
   second. These runs set `FTS_MAX_FPS=0` (unpaced); 240 gave the same.
 - At a quarter of the pixels (1280x720) the rate was the same (110-117), so
   the ceiling isn't the GPU's fill. It's not found yet.
+
+### The screen at its full rate (2026-12-02, airlock, 2560x1440 at 144 Hz)
+
+`/tmp`'s wheel driver posting about 330 notches a second over `view-bench
+arrangement --fixture stress` (release, fullscreen, `FTS_FPS_LOG=1`):
+
+- Old Studio drew the same way (a Blitz custom widget, vello, vsync at
+  latency 1) and its notes say about 105-120 fps. It kept a 4 ms ticker
+  asking for frames "while anything moves".
+- Unpaced, a scroll drew 119-122 fps with vsync: a frame was asked for only
+  when an event changed something, so a refresh now and then found none
+  waiting. With `FTS_FORCE_REDRAW=1` it drew 142-144 fps with vsync, and
+  259-410 without (`FTS_PRESENT=immediate`).
+- Now the canvas asks for a frame at every refresh for 150 ms after the view
+  last moved (old Studio's ticker): a scroll draws **140-143 fps with vsync**,
+  every refresh.
+- Blitz 8ad7c624: desktop windows are unpaced unless `FTS_MAX_FPS` says (it
+  was 30 unless set). Frame 68abcf5: a page laid out at a new size is 10x
+  faster (`tcp.row` 3.04 to 0.29 ms), so a track's head is always recorded
+  at its height through a rows' zoom, never stretched.
+
+Without vsync (`FTS_PRESENT=immediate`), what the arrangement can do:
+
+| | frames a second | frame, mean | worst |
+|---|---|---|---|
+| scroll | 401-433 | 2.1-2.3 ms | 8.7 ms |
+| zoom | 259-364 | 2.6-3.7 ms | 12.8 ms |
+| rows (heads always exact) | 266-402 | 2.3-3.6 ms | 27.4 ms, rows coming on screen |

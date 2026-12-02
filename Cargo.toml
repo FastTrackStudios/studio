@@ -475,7 +475,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 # Frame, the design and control-surface engine, from its own repository
 # (the owner's call: not carried in this tree), pinned by rev with the
 # features old Studio's view crates used.
-frame = { git = "https://github.com/FastTrackStudios/frame", rev = "665cd81b72c81abe21f7adddf0b8d5a7545ad415", features = ["host-scene", "live", "theme"] }
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "68abcf570b80e0ac705d481de5103c4c939c271e", features = ["host-scene", "live", "theme"] }
 # Dioxus at old Studio's (and Frame's, and architect's) revision.
 dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
 # The faces' drawing: anyrender command lists (Frame's and Blitz's versions).
@@ -605,13 +605,13 @@ dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.
 baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }
 # Blitz from the FTS fork, one revision across all blitz crates, and
 # anyrender from the same one.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
@@ -619,13 +619,13 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "b72a8603e8f6922f0b18a742a251c707bb40a934" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }

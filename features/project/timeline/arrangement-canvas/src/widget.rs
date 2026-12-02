@@ -61,7 +61,18 @@ struct Widget {
     levels: Option<crate::Levels>,
     /// The pages over the lanes for the people here.
     overlay: Option<crate::Overlay>,
+    /// When the view last moved: frames are asked for at every refresh
+    /// for [`KEEP_MOVING`] after.
+    moved: Option<web_time::Instant>,
 }
+
+/// How long after the view last moved a frame is asked for at every
+/// refresh (old Studio's 4 ms ticker, "while anything moves"): asked only
+/// when an event changes something, a refresh now and then found no frame
+/// waiting, and a scroll ran at about 120 frames a second on a 144 Hz
+/// screen. A frame where nothing changed is the kept page and the kept
+/// scene, under a millisecond.
+const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// How far a full trail reaches behind the play cursor, pixels.
 const TRAIL: f64 = 90.0;
@@ -99,6 +110,9 @@ impl blitz_dom::Widget for Widget {
         {
             return scene.clone();
         }
+        if self.kept.as_ref().is_none_or(|(from, _, _)| from.1 != drawn.1) {
+            self.moved = Some(web_time::Instant::now());
+        }
         let mut scene = anyrender::Scene::new();
         self.pending = self.painter.paint(&lanes, &camera, play, scale, &mut scene).pending > 0;
         self.kept = Some((drawn, (width, height), scene.clone()));
@@ -111,6 +125,7 @@ impl blitz_dom::Widget for Widget {
         let lanes = self.lanes.borrow().as_ref().map(|lanes| Rc::as_ptr(lanes) as usize);
         self.requires_redraw()
             || self.pending
+            || self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
             || self.kept.as_ref().zip(self.aim.get()).is_some_and(|((from, _, _), camera)| {
                 // New lanes (an edit), the view moved since the last frame,
                 // or a meter moved.
@@ -193,7 +208,7 @@ pub fn Canvas(
             if let Some(overlay) = &overlay {
                 painter.show_overlay(overlay.clone());
             }
-            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter, kept: None, pending: false, size, resized, play, levels, overlay }))
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter, kept: None, pending: false, size, resized, play, levels, overlay, moved: None }))
         }
     });
     rsx! {

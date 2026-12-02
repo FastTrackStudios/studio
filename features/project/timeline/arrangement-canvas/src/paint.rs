@@ -110,9 +110,6 @@ impl Painter {
         // Where each row is drawn: as laid out, or taller or shorter by a
         // rows' zoom moved since.
         let plan = crate::model::Plan::of(lanes, camera.rows);
-        // The rows' zoom moving: the heads stand in until the lanes are laid
-        // out at the new height.
-        let moving = camera.rows != 1.0;
         let rows = plan.between(camera.top, camera.top + lanes_h);
         let (left_s, right_s) = camera.seconds();
 
@@ -238,7 +235,7 @@ impl Painter {
             for index in rows.clone() {
                 let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
                 let Some(head) = &row.head else { continue };
-                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, (lanes.panel, height - 1.0), &head.values, None, (started, moving), &mut painted);
+                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, (lanes.panel, height - 1.0), &head.values, None, (started, true), &mut painted);
                 let at = window * Affine::translate((0.0, y0 + top));
                 scene.append_shared(&recorded, at * fit);
                 painted.placed += 1;
@@ -252,7 +249,7 @@ impl Painter {
             if let Some(foot) = &lanes.foot
                 && bottom < camera.height
             {
-                let (recorded, fit) = self.fitted(lanes, (foot.key, foot.key), foot.page, (lanes.panel, (camera.height - bottom).ceil()), &foot.values, None, (started, moving), &mut painted);
+                let (recorded, fit) = self.fitted(lanes, (foot.key, foot.key), foot.page, (lanes.panel, (camera.height - bottom).ceil()), &foot.values, None, (started, false), &mut painted);
                 scene.append_shared(&recorded, window * Affine::translate((0.0, bottom)) * fit);
                 painted.placed += 1;
             }
@@ -388,19 +385,17 @@ impl Painter {
     /// the identity; or, past this frame's time to record, its last
     /// recording (by `stand_in`, at any size) and how to stretch it to
     /// `size`, counted pending so the exact one is recorded on a later frame.
-    /// `held`: it stands in whatever the time, until the lanes are laid out
-    /// again (a page a new size costs a lot to lay out, a track's head
-    /// about 3 ms, drawn while the rows' zoom moves).
+    /// `crisp`: recorded at its size whatever the time, never stretched (a
+    /// track's head: its buttons and name stay crisp through a rows' zoom).
     #[allow(clippy::too_many_arguments)]
-    fn fitted(&mut self, lanes: &Lanes, (key, stand_in): (u64, u64), page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, (started, held): (Instant, bool), painted: &mut Painted) -> (Recorded, Affine) {
+    fn fitted(&mut self, lanes: &Lanes, (key, stand_in): (u64, u64), page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, (started, crisp): (Instant, bool), painted: &mut Painted) -> (Recorded, Affine) {
         let exact = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
         if !self.kept.contains_key(&exact)
-            && (held || started.elapsed().as_secs_f64() > BUDGET)
+            && !crisp
+            && started.elapsed().as_secs_f64() > BUDGET
             && let Some(((width, height), recorded)) = self.latest.get(&(stand_in, page)).cloned()
         {
-            if !held {
-                painted.pending += 1;
-            }
+            painted.pending += 1;
             return (recorded, Affine::scale_non_uniform(size.0 / width.max(1.0), size.1 / height.max(1.0)));
         }
         let recorded = self.recorded(lanes, key, page, size, values, fill, painted);
