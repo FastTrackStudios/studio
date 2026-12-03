@@ -1,0 +1,31 @@
+[package]
+name = "signal-live"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal Live: the bass rig on stage, one screen — stacks, the playing patch's blocks and faces, and the footswitches"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "signal-live"
+path = "src/main.rs"
+
+[dependencies]
+# The engine, with the rig on it.
+studio-engine.workspace = true
+# The profile (stacks, patches, switches) and the machine's setup.
+signal-performance.workspace = true
+signal.workspace = true
+parameters.workspace = true
+sound-card.workspace = true
+time.workspace = true
+transport.workspace = true
+telemetry = { workspace = true, features = ["setup"] }
+tracing.workspace = true
+futures-timer.workspace = true
+dioxus.workspace = true
+app-shell.workspace = true
+app-shell-native.workspace = true

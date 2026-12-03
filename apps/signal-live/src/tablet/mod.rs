@@ -1,0 +1,200 @@
+//! Old Studio's tablet Perform screen (`guitar-ui/src/tablet/mod.rs`,
+//! `TabletRemote`), on this rig: the frame — top bar, the sidebar (the
+//! profile) beside the main area, the foot bar — with Perform's main area:
+//! the chain where the routing grid was, and docked at its foot the
+//! switches, or the FX row while a block is picked.
+//!
+//! Cut from the old layout: Build, Edit and Setup (their foot tabs too),
+//! the macro bar and its toggle, the browser and its toggle, the sidebar's
+//! Preset and Setlist modes and its browser, TONE3000 and captures, the
+//! gig's performer screen, the switches' Full / Compact / Hidden menu and
+//! its stored mode, the FX row's preset bar.
+
+#[allow(dead_code)]
+mod colors;
+mod fx_row;
+mod marks;
+#[allow(dead_code)]
+mod shell;
+mod sidebar;
+#[allow(dead_code)]
+mod switches;
+#[allow(dead_code)]
+mod tokens;
+mod topbar;
+
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+use app_shell::{WindowId, ui::AppShell};
+use dioxus::prelude::*;
+
+use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
+use self::tokens::*;
+use crate::adapter::{Live, Rig};
+
+thread_local! {
+    // layout:allow(static) the rig, handed from `main` to the root app-shell builds (fn pointers take no arguments)
+    static LIVE: RefCell<Option<Rc<Live>>> = const { RefCell::new(None) };
+}
+
+/// Open the window, and run until it's closed.
+pub fn run(live: Live) {
+    LIVE.with(|slot| *slot.borrow_mut() = Some(Rc::new(live)));
+    let config = app_shell_native::Config {
+        title: "Signal Live".into(),
+        size: (1440.0, 900.0),
+        app_id: Some("signal-live".into()),
+        // SIGNAL_LIVE_CONTROL=<name>: answer `shot <path.png>` on a local socket.
+        control: std::env::var("SIGNAL_LIVE_CONTROL").ok(),
+        ..app_shell_native::Config::default()
+    };
+    app_shell_native::launch(main_window, popout, config);
+}
+
+fn popout(_: WindowId) -> Element {
+    rsx! {}
+}
+
+fn main_window() -> Element {
+    let Some(live) = LIVE.with(|slot| slot.borrow().clone()) else {
+        return rsx! { "No rig." };
+    };
+    rsx! {
+        div { style: "position:absolute; inset:0; display:flex;",
+            AppShell { title: "Signal Live".to_string(), window: WindowId::main(),
+                div { style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
+                    Root { live: Shared(live) }
+                }
+            }
+        }
+    }
+}
+
+/// The rig, as a prop (never changes, so always equal).
+#[derive(Clone)]
+struct Shared(Rc<Live>);
+
+impl PartialEq for Shared {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[component]
+fn Root(live: Shared) -> Element {
+    let rig = use_context_provider(|| Rig::new(live.0.clone()));
+    let ticking = rig.clone();
+    use_future(move || {
+        let rig = ticking.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(Duration::from_millis(100)).await;
+                rig.tick();
+            }
+        }
+    });
+    rsx! { TabletRemote {} }
+}
+
+#[component]
+fn TabletRemote() -> Element {
+    let rig = use_context::<Rig>();
+    let mut sidebar = use_signal(|| true);
+    let mut docked = use_signal(|| true);
+    // The FX row: the picked block's controls, in the switches' place — a
+    // block picked brings it up, nothing picked puts the switches back.
+    let mut fx_on = use_signal(|| false);
+    let selected = rig.selected;
+    let mut was_picked = use_signal(|| false);
+    use_effect(move || {
+        let picked = selected().is_some();
+        if picked == *was_picked.peek() {
+            return;
+        }
+        was_picked.set(picked);
+        fx_on.set(picked);
+        docked.set(!picked);
+    });
+    let toast = rig.toast.read().clone();
+    let letting_go = rig.clone();
+    rsx! {
+        Frame {
+            topbar::TopBar {
+                sidebar: sidebar(),
+                on_sidebar: move |()| sidebar.toggle(),
+            }
+            Middle {
+                if sidebar() {
+                    Sidebar {
+                        div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;",
+                            sidebar::ProfileView {}
+                        }
+                    }
+                }
+                Main {
+                    div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;",
+                        fx_row::BlockRow {}
+                    }
+                    if fx_on() {
+                        Dock { fx_row::FxRow {} }
+                    } else if docked() {
+                        Dock { switches::TouchSwitches {} }
+                    }
+                }
+            }
+            TabletFoot {
+                switches: docked(),
+                on_switches: move |()| {
+                    docked.toggle();
+                    if docked() {
+                        fx_on.set(false);
+                        letting_go.select(None);
+                    }
+                },
+                fx: fx_on(),
+                on_fx: move |()| {
+                    fx_on.toggle();
+                    if fx_on() {
+                        docked.set(false);
+                    }
+                },
+            }
+            if let Some((text, _)) = toast {
+                div { style: "position: absolute; left: 0; right: 0; top: 64px; z-index: 70; display: flex; justify-content: center; pointer-events: none;",
+                    div { style: "padding: 14px 24px; border-radius: {R_MD}; background: {SHEET_2}; border: 1px solid {RULE_STRONG}; color: {INK}; font-size: 17px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.5);", "{text}" }
+                }
+            }
+        }
+    }
+}
+
+// ── Foot bar ───────────────────────────────────────────────────────────────
+
+/// The old foot bar, Perform's part of it: the Perform tab, and the dock's
+/// two toggles (the switches or the FX row, one at a time).
+#[component]
+fn TabletFoot(switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+    let perform = true;
+    rsx! {
+        FootBar {
+            FootButton { label: "Perform", on: perform, pin: false, onclick: move |_| {},
+                path { d: "M5 3.5v11l9-5.5Z", fill: ink(perform) }
+            }
+            Rule {}
+            span { style: "flex: 1;" }
+            Group {
+                FootButton { label: "Switches", on: switches, pin: true, grouped: true,
+                    onclick: move |_| on_switches.call(()),
+                    rect { x: "2", y: "5", width: "4", height: "8", rx: "1", fill: "none", stroke: ink(switches), stroke_width: "1.4" }
+                    rect { x: "7", y: "5", width: "4", height: "8", rx: "1", fill: "none", stroke: ink(switches), stroke_width: "1.4" }
+                    rect { x: "12", y: "5", width: "4", height: "8", rx: "1", fill: "none", stroke: ink(switches), stroke_width: "1.4" }
+                }
+                FootButton { label: "FX", on: fx, pin: true, grouped: true, onclick: move |_| on_fx.call(()),
+                    circle { cx: "5", cy: "6", r: "2.2", fill: "none", stroke: ink(fx), stroke_width: "1.4" }
+                    circle { cx: "13", cy: "12", r: "2.2", fill: "none", stroke: ink(fx), stroke_width: "1.4" }
+                    path { d: "M2 6h0.8M7.2 6H16M2 12h8.8M15.2 12H16", stroke: ink(fx), stroke_width: "1.4", stroke_linecap: "round" }
+                }
+            }
+        }
+    }
+}

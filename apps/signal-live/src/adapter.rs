@@ -1,0 +1,271 @@
+//! What the old tablet screens called through the rig client
+//! (`RigClient`, `guitar::proto::*`), done here on the profile and the
+//! engine's rig: the reads they drew from, and the actions they sent.
+
+use std::{
+    rc::Rc,
+    sync::{Arc, mpsc},
+    time::{Duration, Instant},
+};
+
+use dioxus::prelude::*;
+use parameters::{Normalized, Parameter};
+use signal_performance::{Outcome, PatchId, PerformAction, Profile, StackId};
+use studio_engine::rig::RigControl;
+
+use crate::{logic, rig};
+
+/// What the screen plays and edits, handed over by `main`.
+pub struct Live {
+    pub engine: &'static studio_engine::Engine,
+    pub control: Arc<RigControl>,
+    /// The profile, to save (debounced on the saver's thread).
+    pub saves: mpsc::Sender<Profile>,
+    pub device: String,
+    pub block: u32,
+    pub rate: u32,
+    pub profile: Profile,
+}
+
+/// A switch held down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Press {
+    pub switch: usize,
+    pub at: Instant,
+    /// Its hold already fired.
+    pub held: bool,
+}
+
+/// The audio light's readings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Health {
+    /// `None` until the first reading, which is the baseline (start-up's glitches don't light it red).
+    pub xruns: Option<u64>,
+    pub last_xrun: Option<Instant>,
+    pub round_trip_ms: f64,
+    pub dropped: u64,
+    /// The output meter, in dBFS, falling slowly.
+    pub peak_db: f32,
+}
+
+impl Health {
+    /// No xrun in the last five seconds.
+    #[must_use]
+    pub fn ok(&self) -> bool {
+        self.last_xrun.is_none_or(|at| at.elapsed() > Duration::from_secs(5))
+    }
+
+    /// The output meter, 0..1 over 60 dB.
+    #[must_use]
+    pub fn level(&self) -> f64 {
+        f64::from(((self.peak_db + 60.0) / 60.0).clamp(0.0, 1.0))
+    }
+}
+
+/// The rig as the screens see it: context, cheap to clone.
+#[derive(Clone)]
+pub struct Rig {
+    pub live: Rc<Live>,
+    pub profile: Signal<Profile>,
+    /// The block picked in the chain (the old routing selection).
+    pub selected: Signal<Option<String>>,
+    pub health: Signal<Health>,
+    pub toast: Signal<Option<(String, Instant)>>,
+    pub pressed: Signal<Option<Press>>,
+    pub taps: Signal<logic::TapTempo>,
+}
+
+impl PartialEq for Rig {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.live, &other.live)
+    }
+}
+
+impl Rig {
+    /// Made once, in the root (its signals are the root's).
+    pub fn new(live: Rc<Live>) -> Self {
+        let profile = live.profile.clone();
+        Rig {
+            live,
+            profile: Signal::new(profile),
+            selected: Signal::new(None),
+            health: Signal::new(Health::default()),
+            toast: Signal::new(None),
+            pressed: Signal::new(None),
+            taps: Signal::new(logic::TapTempo::default()),
+        }
+    }
+
+    // ── Actions ────────────────────────────────────────────────────────────
+
+    /// A main-row switch went down.
+    pub fn switch_down(&self, switch: usize) {
+        let mut pressed = self.pressed;
+        pressed.set(Some(Press { switch, at: Instant::now(), held: false }));
+    }
+
+    /// A main-row switch came up: a tap, unless its hold already fired.
+    pub fn switch_up(&self, switch: usize) {
+        let mut pressed = self.pressed;
+        let press = pressed.take();
+        if let Some(press) = press.filter(|press| press.switch == switch && !press.held) {
+            let hold = logic::is_hold(press.at.elapsed());
+            self.perform(PerformAction::Press { switch, hold });
+        }
+    }
+
+    /// The pointer left a switch: the press is let go, nothing fires.
+    pub fn switch_left(&self, switch: usize) {
+        let mut pressed = self.pressed;
+        if pressed.peek().is_some_and(|press| press.switch == switch && !press.held) {
+            pressed.set(None);
+        }
+    }
+
+    /// A hold-row tile tapped: that switch's hold.
+    pub fn hold(&self, switch: usize) {
+        self.perform(PerformAction::Press { switch, hold: true });
+    }
+
+    pub fn play_stack(&self, stack: &StackId) {
+        self.perform(PerformAction::PlayStack { stack: stack.clone() });
+    }
+
+    pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
+        self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+    }
+
+    /// Pick a block in the chain (`None`: let it go).
+    pub fn select(&self, block: Option<String>) {
+        let mut selected = self.selected;
+        selected.set(block);
+    }
+
+    /// Does `action` on the profile, and what it says on the rig.
+    pub fn perform(&self, action: PerformAction) {
+        let mut profile = self.profile;
+        let outcome = profile.write().apply(action.clone());
+        match outcome {
+            Ok(Outcome::Play(playing)) => {
+                let id = rig::patch_id(&playing.stack.0, &playing.patch.0);
+                if !self.live.control.play(&id) {
+                    tracing::warn!(%id, "the rig has no such patch");
+                }
+                self.save();
+            }
+            Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
+            Ok(Outcome::Tap) => {
+                let mut taps = self.taps;
+                let bpm = taps.write().tap(Instant::now());
+                if let Some(bpm) = bpm {
+                    profile.write().tempo_bpm = bpm;
+                    self.save();
+                }
+            }
+            Ok(Outcome::Tuner) => {
+                let mut toast = self.toast;
+                toast.set(Some(("Tuner not in this build".into(), Instant::now())));
+            }
+            Ok(Outcome::Nothing) => {}
+            Err(why) => tracing::warn!(%why, ?action, "refused"),
+        }
+    }
+
+    /// Bypass block `block` of the playing patch (`None`: flip it), on the rig and in the profile.
+    pub fn set_bypass(&self, block: &str, bypass: Option<bool>) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let id = rig::playing_id(&profile);
+        let Some(found) = rig::block_mut(&mut profile, block) else {
+            tracing::warn!(%block, "no such block in the playing patch");
+            return;
+        };
+        found.bypass = bypass.unwrap_or(!found.bypass);
+        self.live.control.bypass(&id, block, found.bypass);
+        drop(profile);
+        self.save();
+    }
+
+    /// Set parameter `key` of block `block` of the playing patch, on the rig and in the profile.
+    pub fn set_parameter(&self, block: &str, key: &str, value: f64) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let id = rig::playing_id(&profile);
+        let Some(found) = rig::block_mut(&mut profile, block) else { return };
+        found.params.insert(key.to_owned(), value);
+        if !self.live.control.set(&id, block, key, value) {
+            tracing::warn!(%id, %block, %key, "the rig has no such block");
+        }
+        drop(profile);
+        self.save();
+    }
+
+    /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
+    pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
+        let key = signal::parameter_key(&parameter.id);
+        let now = self.value(block, &key, parameter);
+        self.set_parameter(block, &key, stepped(parameter, now, delta));
+    }
+
+    fn save(&self) {
+        if self.live.saves.send(self.profile.peek().clone()).is_err() {
+            tracing::error!("the profile saver stopped");
+        }
+    }
+
+    // ── Reads ──────────────────────────────────────────────────────────────
+
+    /// A parameter's value as the profile has it now.
+    #[must_use]
+    pub fn value(&self, block: &str, key: &str, parameter: &Parameter) -> f64 {
+        let profile = self.profile.peek();
+        rig::blocks(&profile).into_iter().find(|b| b.id == block).and_then(|b| b.params.get(key).copied()).unwrap_or(parameter.default)
+    }
+
+    /// Ten times a second: the meter, the device's health, a hold that's
+    /// reached its time, the toast's end.
+    pub fn tick(&self) {
+        let peak = self.live.control.take_peak();
+        let status = self.live.engine.device_status();
+        let now = Instant::now();
+        let mut signal = self.health;
+        let mut health = signal.peek().clone();
+        if health.xruns.is_some_and(|seen| seen != status.xruns) {
+            health.last_xrun = Some(now);
+        }
+        health.xruns = Some(status.xruns);
+        health.dropped = status.input_dropped;
+        health.round_trip_ms = f64::from(status.latency.input_frames + status.latency.output_frames) / f64::from(self.live.rate.max(1)) * 1000.0;
+        let db = if peak > 0.0 { 20.0 * peak.log10() } else { -90.0 };
+        health.peak_db = db.max(health.peak_db - 3.0).max(-90.0);
+        if *signal.peek() != health {
+            signal.set(health);
+        }
+        let mut pressed = self.pressed;
+        let press = *pressed.peek();
+        if let Some(press) = press
+            && !press.held
+            && logic::is_hold(press.at.elapsed())
+        {
+            pressed.set(Some(Press { held: true, ..press }));
+            self.perform(PerformAction::Press { switch: press.switch, hold: true });
+        }
+        let mut toast = self.toast;
+        if toast.peek().as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(2)) {
+            toast.set(None);
+        }
+    }
+}
+
+/// `value` moved `delta` of its range (a stepped one by one step, either way).
+fn stepped(parameter: &Parameter, value: f64, delta: f64) -> f64 {
+    let at = parameter.normalize(value).get();
+    match parameter.step_count() {
+        Some(steps) if steps > 1 => {
+            let step = 1.0 / f64::from(steps - 1);
+            let position = (at / step).round() + delta.signum();
+            parameter.plain(Normalized::new(position * step))
+        }
+        _ => parameter.plain(Normalized::new(at + delta)),
+    }
+}
