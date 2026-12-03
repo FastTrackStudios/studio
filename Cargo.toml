@@ -325,6 +325,7 @@ setlist-files = { path = "features/setlists/setlists/setlist-files" }
 show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
+show-import = { path = "features/lighting/shows/show-import" }
 show-player = { path = "features/lighting/shows/show-player" }
 showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }

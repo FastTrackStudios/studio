@@ -20,12 +20,13 @@ use item::{Item, ItemId};
 use light_arena::{Alloc, Arena, GlobalMap, List, Map};
 use light_colour::Ref;
 use light_show::recipe::RecipeApply;
-use light_show::{Cue, CuePlayer, CueValue, Recipe, RecipeRef, Show, SpeedMasters};
+use light_show::{Cue, CuePlayer, CueValue, Recipe, RecipeRef, Show, SpeedMasters, TriggerBus};
 use lighting_item::{Blend, ClipContent, ClipId, ContributionRef, LightingItem, PresetKind};
 use tempo_map::TempoMap;
 use time::{SampleRate, Seconds};
 
 use crate::items::Lists;
+use crate::list::bars_at;
 use crate::live::{Frame, seconds_of};
 use crate::stage::{Stage, default_speeds};
 
@@ -39,6 +40,16 @@ struct Prepared {
     player: CuePlayer,
     /// Who it plays on, sorted, when its lane names someone.
     on: Option<Vec<ChanId>>,
+    /// When it starts, on the show clock: its one-shot effects count from
+    /// there. `None` inside a nested item.
+    taken: Option<f32>,
+}
+
+/// The show-clock time of `seconds`.
+fn take_time(seconds: f64) -> f32 {
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let taken = seconds as f32;
+    taken
 }
 
 /// What a frame reads and changes, besides its working memory.
@@ -56,8 +67,17 @@ struct State {
     hand: Option<HandTake>,
     /// Every clip that can play, by item and path.
     clips: Vec<Prepared>,
+    /// The hit clips, each a trigger at its clip's start: old Studio's
+    /// trigger bus, advanced frame by frame with the playhead.
+    triggers: TriggerBus,
+    /// The frame evaluated last, to tell a jump from play.
+    last_k: Option<u64>,
     silent: bool,
 }
+
+/// How far before a jump's frame the hits are replayed, in frames: a hit
+/// fired then may still ring (`live::HIT_TAIL`'s reasoning).
+const HIT_TAIL: u64 = 80;
 
 /// A track's lighting items as they play now, and the memory to evaluate
 /// them in.
@@ -116,6 +136,7 @@ impl ItemLights {
             .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item.clone(), read)))
             .collect();
         let clips = prepare(stage, lists, &items, tempo);
+        let triggers = hits(stage, &items, tempo);
         let hand = hand.and_then(|(list, cue)| {
             let taken = lists.get(&list)?.iter().find(|(id, _)| *id == cue)?.1.clone();
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -139,6 +160,8 @@ impl ItemLights {
             items,
             clips,
             hand,
+            triggers,
+            last_k: None,
             silent: false,
         };
         let frame = Frame::new(&stage.table.universes());
@@ -175,6 +198,8 @@ impl ItemLights {
             items: Vec::new(),
             clips: Vec::new(),
             hand: None,
+            triggers: TriggerBus::new(Vec::new()),
+            last_k: None,
             silent: true,
         };
         ItemLights {
@@ -202,6 +227,12 @@ impl ItemLights {
         if self.state.silent {
             return &self.frame;
         }
+        let again = self.state.last_k == Some(k);
+        let jumped = self.state.last_k.is_none_or(|last| last + 1 != k) && !again;
+        self.state.last_k = Some(k);
+        if jumped {
+            self.state.replay_hits(k, &mut self.arena);
+        }
         self.arena.reset();
         let alloc = Alloc::Arena(&self.arena);
         let State {
@@ -214,6 +245,7 @@ impl ItemLights {
             items,
             clips,
             hand,
+            triggers,
             ..
         } = &mut self.state;
         let at = seconds_of(k, *rate, *hz);
@@ -227,6 +259,13 @@ impl ItemLights {
             alloc,
             ..stage.show(speeds)
         };
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let clock = at.0 as f32;
+        // The hits: what rings, added over everything below.
+        if !again {
+            triggers.advance(bars_at(tempo, at), clock);
+        }
+        let ringing = triggers.output_in(&show, clock);
         // Every contribution, in stacking order: by priority, then items
         // and their clips as walked (a stable sort, by insertion).
         let mut found: List<'_, Found> = alloc.list();
@@ -254,8 +293,6 @@ impl ItemLights {
             });
         }
         let seconds_per_beat = 60.0 / bpm.max(1.0);
-        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        let clock = at.0 as f32;
         let mut out: Map<'_, (ChanId, Attribute), f32> = alloc.map();
         let mut intents = alloc.map();
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
@@ -318,6 +355,11 @@ impl ItemLights {
         for (key, value) in defaults.get() {
             out.entry(key.clone()).or_insert(*value);
         }
+        // Hits sum over everything: two landing together are two hits.
+        for (key, delta) in ringing {
+            *out.entry(key).or_insert(0.0) += delta;
+        }
+        triggers.retire(&show, clock);
         let parked = std::collections::BTreeMap::new();
         let bytes = encode_in(&stage.table, &out, &intents, &parked, alloc);
         let frame = &mut self.frame;
@@ -358,6 +400,99 @@ impl crate::tick::Evaluate for ItemLights {
     }
 }
 
+impl State {
+    /// After a jump to frame `k`: the hits as play-through has them
+    /// ringing there, the bus replayed from a little before. Allocates
+    /// nothing.
+    fn replay_hits(&mut self, k: u64, arena: &mut Arena) {
+        let from = k.saturating_sub(HIT_TAIL);
+        self.triggers.locate(bars_at(&self.tempo, seconds_of(from.saturating_sub(1), self.rate, self.hz)));
+        for j in from..k {
+            let at = seconds_of(j, self.rate, self.hz);
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let (clock, bpm) = (at.0 as f32, self.tempo.tempo_at(at) as f32);
+            if let Some(song) = self.speeds.get_mut("Song") {
+                *song = bpm;
+            }
+            self.triggers.advance(bars_at(&self.tempo, at), clock);
+            arena.reset();
+            let show = Show {
+                alloc: Alloc::Arena(arena),
+                ..self.stage.show(&self.speeds)
+            };
+            self.triggers.retire(&show, clock);
+        }
+    }
+}
+
+/// The hit clips of `items` as triggers, each at its clip's start on its
+/// target, its shape the library's FX palette of that name. A hit whose
+/// shape isn't in the library is left out.
+fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap) -> TriggerBus {
+    let mut triggers = Vec::new();
+    for (item, read) in items {
+        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        for lane in read.lanes.iter().filter(|lane| !lane.muted) {
+            for clip in read.clips_in_order(lane.id).filter(|clip| !clip.muted) {
+                let ClipContent::Effect { effect, .. } = &clip.content else { continue };
+                let Some(target) = clip.target.as_ref().or(lane.target.as_ref()) else { continue };
+                let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else { continue };
+                let beats = origin + clip.start / item.rate.max(f64::MIN_POSITIVE);
+                let at = tempo.seconds_at(time::Beats(beats));
+                if at.0 < item.position || at.0 >= item.end() {
+                    continue;
+                }
+                let bars = bars_at(tempo, at);
+                let mut recipe = shape.clone();
+                recipe.target = target.selection();
+                let trigger = serde_json::json!({
+                    "at": { "bar": bars.bar, "beat": bars.beat },
+                    "name": effect,
+                    "hold": false,
+                    "recipe": recipe,
+                });
+                triggers.extend(serde_json::from_value::<light_show::Trigger>(trigger).ok());
+            }
+        }
+    }
+    let mut bus = TriggerBus::new(triggers);
+    let speeds = default_speeds();
+    bus.prepare(&stage.show(&speeds));
+    bus
+}
+
+/// The cues a palettes clip is played as: the clips it follows on its lane,
+/// oldest first (each that tracks reaching back to the one before), then
+/// its own, each a cue that blocks unless its clip tracks, fading over its
+/// clip's fade in at `bpm`.
+fn chain<'c>(read: &'c LightingItem, clip: &'c lighting_item::Clip, on: &patch::Selection, show: &Show<'_>, beams: &std::collections::BTreeMap<String, light_show::library::Beam>, bpm: f64) -> (Vec<Cue>, Vec<&'c lighting_item::Clip>) {
+    let mut clips = vec![clip];
+    let mut at = clip;
+    while (at.tracks || std::ptr::eq(at, clip)) && clips.len() <= lighting_item::MAX_NESTING * 4 {
+        let Some(before) = read.follows(at) else { break };
+        clips.push(before);
+        at = before;
+        if !before.tracks {
+            break;
+        }
+    }
+    clips.reverse();
+    let cues = clips
+        .iter()
+        .filter_map(|c| {
+            let palettes = c.content.set()?;
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let fade_secs = (c.fade_in * 60.0 / bpm.max(1.0)) as f32;
+            Some(Cue {
+                block: !c.tracks,
+                fade_secs,
+                ..crate::items::palettes_cue(palettes, on.clone(), show, beams)
+            })
+        })
+        .collect();
+    (cues, clips)
+}
+
 /// Every clip of `items` that can play, its content taken and prepared,
 /// sorted by item and path.
 fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: &TempoMap) -> Vec<Prepared> {
@@ -374,13 +509,50 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
         let bpm = tempo.tempo_at(Seconds(item.position)) as f32;
         speeds.insert("Song".to_string(), bpm);
         let show = stage.show(&speeds);
+        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let taken_at = |clip: &lighting_item::Clip| take_time(tempo.seconds_at(time::Beats(origin + clip.start / item.rate.max(f64::MIN_POSITIVE))).0);
         read.leaves(&nested, &mut |c: ContributionRef<'_>| {
-            if let Some((player, on)) = taken(&c, lists, &show, &stage.beams) {
+            let own = match c.path {
+                [id] => read.clip(*id),
+                _ => None,
+            };
+            // A clip of the item itself that follows another plays as the
+            // chain of them, as a cue list takes each cue in turn.
+            if let [id] = c.path
+                && c.content.is_set()
+                && let Some(clip) = read.clip(*id)
+                && read.follows(clip).is_some()
+            {
+                let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
+                let on = c.target.map_or_else(everyone, lighting_item::Target::selection);
+                let bpm = tempo.tempo_at(tempo.seconds_at(time::Beats(origin + clip.start)));
+                let (cues, from) = chain(read, clip, &on, &show, &stage.beams, bpm);
+                let mut player = CuePlayer::new(cues.clone());
+                for before in &from {
+                    player.set_clock(taken_at(before));
+                    player.go(&show);
+                }
+                player.prepare(&show);
+                let mut chans = light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles);
+                chans.sort_unstable();
+                chans.dedup();
+                clips.push(Prepared {
+                    item: index,
+                    path: c.path.to_vec(),
+                    player,
+                    on: c.target.map(|_| chans),
+                    taken: Some(taken_at(clip)),
+                });
+                return;
+            }
+            let taken_time = own.map(taken_at);
+            if let Some((player, on)) = taken(&c, lists, &show, &stage.beams, taken_time.unwrap_or(0.0)) {
                 clips.push(Prepared {
                     item: index,
                     path: c.path.to_vec(),
                     player,
                     on,
+                    taken: taken_time,
                 });
             }
         });
@@ -398,10 +570,14 @@ fn taken(
     lists: &Lists,
     show: &Show<'_>,
     beams: &std::collections::BTreeMap<String, light_show::library::Beam>,
+    take_at: f32,
 ) -> Option<(CuePlayer, Option<Vec<ChanId>>)> {
     let target = c.target.map(lighting_item::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match c.content {
+        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => crate::items::palettes_cue(palettes, target.clone().unwrap_or_else(everyone), show, beams),
+        // A hit rings on the trigger bus, not as a clip's cue.
+        ClipContent::Effect { effect, .. } if crate::items::fires_once(effect, show) => return None,
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
         ClipContent::Look { look } => Cue {
             recipes: vec![RecipeRef::Look { look: look.clone() }],
@@ -423,7 +599,7 @@ fn taken(
             }],
             ..Cue::default()
         },
-        ClipContent::Preset { kind, name } => {
+        ClipContent::Preset { kind, name, .. } => {
             let on = target.clone().unwrap_or_else(everyone);
             match kind {
                 PresetKind::Colour if show.palettes.splits.iter().any(|split| &split.name == name) => Cue {
@@ -438,6 +614,7 @@ fn taken(
                     recipes: vec![RecipeRef::Inline(Recipe::new(on, RecipeApply::FocusPoint(Ref::Named(name.clone()))))],
                     ..Cue::default()
                 },
+                PresetKind::Set => return None,
                 PresetKind::Beam => {
                     let beam = beams.get(name)?;
                     let chans = light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles);
@@ -454,6 +631,7 @@ fn taken(
         ClipContent::Item { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![cue]);
+    player.set_clock(take_at);
     player.go(show);
     player.prepare(show);
     let on = target.as_ref().map(|selection| {

@@ -94,7 +94,7 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     });
     add(&mut a, Clip {
         priority: 1,
-        ..clip(5, 3, 0.0, 64.0, ClipContent::Preset { kind: PresetKind::Colour, name: colour })
+        ..clip(5, 3, 0.0, 64.0, ClipContent::Preset { kind: PresetKind::Colour, name: colour, palettes: Default::default() })
     });
     add(&mut a, Clip {
         looped: true,
@@ -107,7 +107,7 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     };
     add(&mut nested, clip(1, 2, 0.0, 8.0, effect(effects[2], None)));
     if let Some(focus) = focus {
-        add(&mut nested, clip(2, 3, 2.0, 4.0, ClipContent::Preset { kind: PresetKind::Position, name: focus }));
+        add(&mut nested, clip(2, 3, 2.0, 4.0, ClipContent::Preset { kind: PresetKind::Position, name: focus, palettes: Default::default() }));
     }
     let mut c = LightingItem {
         lanes,

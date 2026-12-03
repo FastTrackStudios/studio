@@ -15585,6 +15585,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-import"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "item",
+ "light-fixture",
+ "light-frames",
+ "light-show",
+ "lighting-data",
+ "lighting-item",
+ "marker",
+ "patch",
+ "project",
+ "serde",
+ "serde_json",
+ "session-text",
+ "show",
+ "show-cook",
+ "song-map",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "show-player"
 version = "0.1.0"
 dependencies = [

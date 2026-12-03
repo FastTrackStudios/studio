@@ -98,6 +98,7 @@ fn a_colour_preset_clip_colours_its_fixtures_and_a_beam_preset_sets_its_values()
         &preset(ClipContent::Preset {
             kind: PresetKind::Colour,
             name: "Deep Blue".into(),
+            palettes: Default::default(),
         }),
     );
     assert!(at(&blue, Attribute::ColorAdd { channel: ColorChannel::Blue }) > 200, "{blue:?}");
@@ -107,6 +108,7 @@ fn a_colour_preset_clip_colours_its_fixtures_and_a_beam_preset_sets_its_values()
         &preset(ClipContent::Preset {
             kind: PresetKind::Beam,
             name: "Flicker".into(),
+            palettes: Default::default(),
         }),
     );
     assert_eq!(at(&flicker, Attribute::Strobe), 128);
@@ -115,6 +117,7 @@ fn a_colour_preset_clip_colours_its_fixtures_and_a_beam_preset_sets_its_values()
         &preset(ClipContent::Preset {
             kind: PresetKind::Beam,
             name: "Nowhere".into(),
+            palettes: Default::default(),
         }),
     );
     assert_eq!(at(&unknown, Attribute::Strobe), 0, "a preset the library hasn't contributes nothing");

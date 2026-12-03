@@ -169,7 +169,10 @@ impl LightingItem {
                 let (at, level) = match beat {
                     Some(beat) => {
                         let t = beat - clip.start;
-                        let level = outer.level * clip.intensity * envelope(t, clip.length, clip.fade_in, clip.fade_out);
+                        // A crossfade is the player's to make, from the clip
+                        // before; the level doesn't also rise from nothing.
+                        let fade_in = if self.follows(clip).is_some() { 0.0 } else { clip.fade_in };
+                        let level = outer.level * clip.intensity * envelope(t, clip.length, fade_in, clip.fade_out);
                         let mut at = clip.offset + t * clip.speed;
                         if clip.looped
                             && let Some(period) = clip.loop_beats.or_else(|| self.content_length(clip, nested)).filter(|p| *p > 0.0)
@@ -183,7 +186,7 @@ impl LightingItem {
                 let mut path = outer.path;
                 path[outer.depth] = clip.id;
                 let depth = outer.depth + 1;
-                let target = lane.target.as_ref().or(outer.target);
+                let target = clip.target.as_ref().or(lane.target.as_ref()).or(outer.target);
                 match &clip.content {
                     ClipContent::Item { item } => {
                         if outer.visited[..outer.depth].contains(item) {
@@ -216,6 +219,27 @@ impl LightingItem {
                 }
             }
         }
+    }
+
+    /// The clip `clip` takes over from: for a palettes clip that tracks
+    /// or fades in, the palettes clip before it on its lane that ends
+    /// where it starts. A fade in is then a crossfade from that clip (as a
+    /// cue fades from the one before: every attribute the two share moves
+    /// from one to the other; one only the old one set falls to rest), and
+    /// a clip that tracks keeps what that one set and it doesn't. Found by
+    /// a pass over the clips, allocating nothing.
+    #[must_use]
+    pub fn follows(&self, clip: &Clip) -> Option<&Clip> {
+        if !(clip.tracks || clip.fade_in > 0.0) || !clip.content.is_set() {
+            return None;
+        }
+        self.clips.values().find(|before| {
+            before.lane == clip.lane
+                && before.id != clip.id
+                && !before.muted
+                && before.content.is_set()
+                && (before.end() - clip.start).abs() < 1e-9
+        })
     }
 
     fn content_length(&self, clip: &Clip, nested: &Nested<'_>) -> Option<f64> {

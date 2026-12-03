@@ -57,6 +57,75 @@ pub fn lists(show: &[show::CueList]) -> Lists {
         .collect()
 }
 
+/// Whether the library's effect `name` fires once (a hit: a bump and
+/// its decay) rather than looping: such an effect clip rings on the
+/// trigger bus, over everything, added to what's under it.
+#[must_use]
+pub fn fires_once(name: &str, show: &Show<'_>) -> bool {
+    show.library.get(name).is_some_and(|recipe| recipe.timing.once)
+}
+
+/// A palettes clip as the cue part old Studio wrote for the same thing: one
+/// step applying the level, the colour (or split) and the focus point on
+/// `on`, then each effect on `on` (the recipes read from the same JSON an
+/// old song file holds, so the cue engine takes them the same way), and a
+/// beam preset as direct values.
+#[must_use]
+pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, show: &Show<'_>, beams: &BTreeMap<String, light_show::library::Beam>) -> Cue {
+    let lighting_item::Palettes {
+        colour,
+        position,
+        beam,
+        level,
+        effects,
+    } = palettes;
+    let target = serde_json::to_value(&on).unwrap_or_default();
+    let mut apply = Vec::new();
+    if let Some(level) = level {
+        apply.push(serde_json::json!({ "Dimmer": level }));
+    }
+    if let Some(colour) = colour {
+        let split = show.palettes.splits.iter().any(|split| &split.name == colour);
+        apply.push(if split { serde_json::json!({ "Split": colour }) } else { serde_json::json!({ "Color": colour }) });
+    }
+    if let Some(position) = position {
+        apply.push(serde_json::json!({ "FocusPoint": position }));
+    }
+    let mut recipes: Vec<RecipeRef> = Vec::new();
+    if !apply.is_empty() {
+        let step = serde_json::json!({
+            "steps": [{ "apply": apply, "ease": "Linear", "transition": 0.0, "width": 1.0 }],
+            "target": target,
+        });
+        recipes.extend(serde_json::from_value::<RecipeRef>(step).ok());
+    }
+    for lighting_item::EffectRef { effect, bars, params } in effects {
+        let mut named = serde_json::json!({ "effect": effect, "target": target });
+        if let Some(bars) = bars {
+            named["bars"] = serde_json::json!(bars);
+        }
+        if !params.is_empty() {
+            named["params"] = serde_json::json!(params);
+        }
+        recipes.extend(serde_json::from_value::<RecipeRef>(named).ok());
+    }
+    let values = beam
+        .as_ref()
+        .and_then(|name| beams.get(name))
+        .map(|beam| {
+            light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles)
+                .into_iter()
+                .flat_map(|chan| beam.values.iter().map(move |(attr, value)| CueValue { chan, attr: attr.clone(), value: *value }))
+                .collect()
+        })
+        .unwrap_or_default();
+    Cue {
+        recipes,
+        values,
+        ..Cue::default()
+    }
+}
+
 /// What one contribution sets, before its level and blend.
 fn content(
     contribution: &Contribution,
@@ -69,6 +138,9 @@ fn content(
     let target = contribution.target.as_ref().map(lighting_item::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match &contribution.content {
+        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => palettes_cue(palettes, target.clone().unwrap_or_else(everyone), show, beams),
+        // A hit rings on the trigger bus, not as a clip's cue.
+        ClipContent::Effect { effect, .. } if fires_once(effect, show) => return None,
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
         ClipContent::Look { look } => Cue {
             recipes: vec![RecipeRef::Look { look: look.clone() }],
@@ -90,7 +162,7 @@ fn content(
             }],
             ..Cue::default()
         },
-        ClipContent::Preset { kind, name } => {
+        ClipContent::Preset { kind, name, .. } => {
             let on = target.clone().unwrap_or_else(everyone);
             match kind {
                 PresetKind::Colour if show.palettes.splits.iter().any(|split| &split.name == name) => Cue {
@@ -105,6 +177,7 @@ fn content(
                     recipes: vec![RecipeRef::Inline(Recipe::new(on, RecipeApply::FocusPoint(Ref::Named(name.clone()))))],
                     ..Cue::default()
                 },
+                PresetKind::Set => return None,
                 PresetKind::Beam => {
                     let beam = beams.get(name)?;
                     let chans = light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles);
@@ -121,6 +194,8 @@ fn content(
         ClipContent::Item { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![cue]);
+    // Taken at the clip's start: its one-shot effects count from there.
+    player.set_clock(clock - elapsed);
     player.go(show);
     player.tick(elapsed);
     player.set_clock(clock);
