@@ -48,47 +48,54 @@ fn assert_rgb(venue: &Venue, dmx: &DmxUniverses, chan: u32, dimmer: u8, rgb: [u8
     }
 }
 
-/// The amber tree pars: dimmer 153 (0.6), RGB 255/135/15 (1.0, 0.53, 0.06).
-#[test]
-fn the_chorus_tree_pars_read_amber() {
-    let (venue, dmx) = (room138(), chorus());
-    for chan in [27, 28, 31, 34] {
-        assert_rgb(&venue, &dmx, chan, 153, [255, 135, 15]);
-    }
+/// The frame's bytes for `chan`'s `attr`, 0 to 1.
+fn byte(venue: &Venue, dmx: &DmxUniverses, chan: u32, attr: &fixture::Attribute) -> f32 {
+    let patch = venue.patch().by_chan(chan).unwrap();
+    let offset = patch.map.offset_of(attr).unwrap_or_else(|| panic!("chan {chan} has {attr:?}"));
+    let universe = dmx.snapshot()[&patch.address.universe];
+    let at = usize::from(patch.address.start_channel - 1 + offset);
+    f32::from(universe[at]) / 255.0
 }
 
-/// The warm-white tree pars: dimmer 204, RGB 255/229/111.
+/// Every tree par draws the level and colour its bytes say; in the
+/// recital show's chorus they're a split, not one colour (voyager
+/// f2941105: all eight pars are colour, a Fire split on the big moments).
 #[test]
-fn the_chorus_singer_pars_read_warm_white() {
+fn the_chorus_tree_pars_draw_their_own_split() {
+    use fixture::{Attribute, ColorChannel};
     let (venue, dmx) = (room138(), chorus());
-    for chan in [29, 30, 32, 33] {
-        assert_rgb(&venue, &dmx, chan, 204, [255, 229, 111]);
+    let mut colours = Vec::new();
+    for chan in 27..=34 {
+        let r = resolved(&venue, &dmx, chan);
+        assert_near(chan, "dimmer", r.dimmer, byte(&venue, &dmx, chan, &Attribute::Dimmer));
+        for (i, (name, channel)) in [("red", ColorChannel::Red), ("green", ColorChannel::Green), ("blue", ColorChannel::Blue)].into_iter().enumerate() {
+            assert_near(chan, name, r.color[i], byte(&venue, &dmx, chan, &Attribute::ColorAdd { channel }));
+        }
+        colours.push(r.color.map(|c| (c * 255.0).round() as u8));
     }
+    colours.sort_unstable();
+    colours.dedup();
+    assert!(colours.len() > 1, "the chorus's tree pars are a split: {colours:?}");
 }
 
-/// The movers' wheel byte 87 is the yellow slot (80-95), drawn in the
-/// slot's colour at dimmer 191.
+/// The movers draw the gel their wheel byte names, at their level.
 #[test]
 fn the_chorus_movers_take_their_wheel_slot_colour() {
+    use fixture::Attribute;
     let (venue, dmx) = (room138(), chorus());
     for chan in 35..=38 {
         let patch = venue.patch().by_chan(chan).unwrap();
-        let slot = patch
+        let wheel = byte(&venue, &dmx, chan, &Attribute::ColorWheel { slot: 0 });
+        let gel = patch
             .profile
-            .wheel
-            .iter()
-            .find(|s| s.byte == 87)
-            .unwrap_or_else(|| panic!("chan {chan}: a wheel slot centred on 87"));
-        assert_eq!(slot.name, "yellow", "chan {chan}: byte 87 is the yellow gel");
+            .wheel_colour((wheel * 255.0).round() as u8)
+            .unwrap_or_else(|| panic!("chan {chan}: the wheel byte is a slot"));
         let r = resolved(&venue, &dmx, chan);
-        assert_near(chan, "dimmer", r.dimmer, 191.0 / 255.0);
+        assert_near(chan, "dimmer", r.dimmer, byte(&venue, &dmx, chan, &Attribute::Dimmer));
         assert!(r.has_color, "chan {chan}: the wheel colours the beam");
-        let [red, green, blue] = r.color;
-        assert!(
-            red > 0.9 && green > 0.6 && blue < 0.3,
-            "chan {chan}: the yellow gel draws yellow, got {:?}",
-            r.color
-        );
+        for i in 0..3 {
+            assert_near(chan, "the gel", r.color[i], gel[i]);
+        }
     }
 }
 

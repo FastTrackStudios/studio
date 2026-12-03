@@ -215,7 +215,12 @@ pub fn adopt_scene_materials(
     mut commands: Commands,
     fresh: Query<
         (Entity, &MeshMaterial3d<StandardMaterial>),
-        (Added<MeshMaterial3d<StandardMaterial>>, Without<Fixture>),
+        (
+            Added<MeshMaterial3d<StandardMaterial>>,
+            Without<Fixture>,
+            // A lens is lit by its emitter, not a body part to adopt.
+            Without<crate::spawn::LensGlass>,
+        ),
     >,
     parents: Query<&ChildOf>,
     roots: Query<(), With<FixtureBody>>,

@@ -83,6 +83,8 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
         position,
         beam,
         level,
+        direction,
+        nudge,
         effects,
     } = palettes;
     let target = serde_json::to_value(&on).unwrap_or_default();
@@ -96,6 +98,12 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
     }
     if let Some(position) = position {
         apply.push(serde_json::json!({ "FocusPoint": position }));
+    }
+    if let Some(direction) = direction {
+        apply.push(serde_json::json!({ "FocusDirection": direction }));
+    }
+    if let Some(nudge) = nudge {
+        apply.push(serde_json::json!({ "FocusDelta": nudge }));
     }
     let mut recipes: Vec<RecipeRef> = Vec::new();
     if !apply.is_empty() {

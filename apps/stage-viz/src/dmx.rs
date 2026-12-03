@@ -205,15 +205,17 @@ impl DmxUniverses {
                         ColorChannel::Red => resolved.color[0] = f,
                         ColorChannel::Green => resolved.color[1] = f,
                         ColorChannel::Blue => resolved.color[2] = f,
-                        // White/Amber/UV/Lime add into all three channels as
-                        // a cheap approximation — there's no real colour-
-                        // mixing model here yet, just enough to make a
-                        // white/amber channel visibly lighten the RGB.
-                        // Summed here and added once the loop is done:
-                        // added in place, a white charted before the
-                        // red, green and blue was overwritten by them,
-                        // and a tower's warm lamps drew dark.
-                        ColorChannel::White | ColorChannel::Amber => white += f * 0.6,
+                        // White and amber are their own emitter: kept
+                        // apart (`warm`) so a lamp whose warm blinder and
+                        // colour ring are separate LEDs draws them apart,
+                        // and added to the colour once the loop is done,
+                        // as the warm amber the real lamps show (the
+                        // tower test video: a warm lamp is a saturated
+                        // amber disc, not a grey one). Summed, not set:
+                        // set in place, a white charted before the red,
+                        // green and blue was overwritten by them, and a
+                        // tower's warm lamps drew dark.
+                        ColorChannel::White | ColorChannel::Amber => white += f,
                         _ => {}
                     }
                     resolved.has_color = true;
@@ -237,9 +239,11 @@ impl DmxUniverses {
                 _ => {}
             }
         }
+        resolved.rgb = resolved.color;
+        resolved.warm = white.min(1.0);
         if white > 0.0 {
-            for c in &mut resolved.color {
-                *c = (*c + white).min(1.0);
+            for (c, tint) in resolved.color.iter_mut().zip(WARM_TINT) {
+                *c = tint.mul_add(resolved.warm, *c).min(1.0);
             }
         }
         // A fixture whose personality has no Dimmer channel at all (a bare
@@ -271,6 +275,22 @@ impl DmxUniverses {
     #[must_use]
     pub fn resolve_patch(&self, patch: &crate::venue::Patch) -> ResolvedAttributes {
         let mut resolved = self.resolve(&patch.address, &patch.map);
+        // A lamp also shows its fixture's own colour (a tower's bar
+        // colour lights all six lamps): the higher of the two.
+        if let Some(wide) = &patch.wide {
+            let whole = self.resolve(&patch.address, wide);
+            if whole.has_color {
+                for (c, w) in resolved.color.iter_mut().zip(whole.color) {
+                    *c = c.max(w);
+                }
+                // The ring (the colour LEDs) the same way; the blinder too.
+                for (c, w) in resolved.rgb.iter_mut().zip(whole.rgb) {
+                    *c = c.max(w);
+                }
+                resolved.warm = resolved.warm.max(whole.warm);
+                resolved.has_color = true;
+            }
+        }
         if let Some(gel) = resolved
             .color_wheel
             .and_then(|byte| patch.profile.wheel_colour(byte))
@@ -288,6 +308,10 @@ impl DmxUniverses {
     }
 }
 
+/// The colour a warm white or amber LED shows, as the phone saw the
+/// Room 138 towers' blinders (`IMG_5836`): a deep amber-gold, not white.
+pub const WARM_TINT: [f32; 3] = [1.0, 0.62, 0.18];
+
 /// A fixture's live-resolved state for one frame, in the visualizer's own
 /// units (0-1 for dimmer/colour, degrees for pan/tilt).
 ///
@@ -299,6 +323,11 @@ pub struct ResolvedAttributes {
     pub pan_deg: f32,
     pub tilt_deg: f32,
     pub color: [f32; 3],
+    /// The red, green and blue emitters alone (`color` less the warm).
+    pub rgb: [f32; 3],
+    /// The warm white / amber emitter's level, 0-1: a blinder lamp's own
+    /// LED, drawn apart from its colour ring.
+    pub warm: f32,
     pub has_color: bool,
     /// The zoom byte as a fraction, when the personality has one.
     /// Decoded from the wire like everything else, so a zoom the
@@ -331,6 +360,8 @@ impl Default for ResolvedAttributes {
             pan_deg: 0.0,
             tilt_deg: 0.0,
             color: [0.0, 0.0, 0.0],
+            rgb: [0.0, 0.0, 0.0],
+            warm: 0.0,
             has_color: false,
             zoom: None,
             strobe: None,

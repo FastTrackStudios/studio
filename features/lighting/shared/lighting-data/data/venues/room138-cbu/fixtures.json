@@ -17,7 +17,7 @@
     "position": {
       "x": -3.6,
       "y": 1.52,
-      "z": 0.4572
+      "z": 1.5242
     },
     "quat": {
       "w": 0.70711,
@@ -57,7 +57,7 @@
     "position": {
       "x": -3.6,
       "y": 1.52,
-      "z": 0.6706
+      "z": 1.3108
     },
     "quat": {
       "w": 0.70711,
@@ -97,7 +97,7 @@
     "position": {
       "x": -3.6,
       "y": 1.52,
-      "z": 0.884
+      "z": 1.0974
     },
     "quat": {
       "w": 0.70711,
@@ -137,7 +137,7 @@
     "position": {
       "x": -3.6,
       "y": 1.52,
-      "z": 1.0974
+      "z": 0.884
     },
     "quat": {
       "w": 0.70711,
@@ -177,7 +177,7 @@
     "position": {
       "x": -3.6,
       "y": 1.52,
-      "z": 1.3108
+      "z": 0.6706
     },
     "quat": {
       "w": 0.70711,
@@ -217,7 +217,7 @@
     "position": {
       "x": -3.6,
       "y": 1.52,
-      "z": 1.5242
+      "z": 0.4572
     },
     "quat": {
       "w": 0.70711,
@@ -257,7 +257,7 @@
     "position": {
       "x": -2.05,
       "y": 1.52,
-      "z": 0.4572
+      "z": 1.5242
     },
     "quat": {
       "w": 0.70711,
@@ -297,7 +297,7 @@
     "position": {
       "x": -2.05,
       "y": 1.52,
-      "z": 0.6706
+      "z": 1.3108
     },
     "quat": {
       "w": 0.70711,
@@ -337,7 +337,7 @@
     "position": {
       "x": -2.05,
       "y": 1.52,
-      "z": 0.884
+      "z": 1.0974
     },
     "quat": {
       "w": 0.70711,
@@ -377,7 +377,7 @@
     "position": {
       "x": -2.05,
       "y": 1.52,
-      "z": 1.0974
+      "z": 0.884
     },
     "quat": {
       "w": 0.70711,
@@ -417,7 +417,7 @@
     "position": {
       "x": -2.05,
       "y": 1.52,
-      "z": 1.3108
+      "z": 0.6706
     },
     "quat": {
       "w": 0.70711,
@@ -457,7 +457,7 @@
     "position": {
       "x": -2.05,
       "y": 1.52,
-      "z": 1.5242
+      "z": 0.4572
     },
     "quat": {
       "w": 0.70711,
@@ -497,7 +497,7 @@
     "position": {
       "x": 0.75,
       "y": 1.52,
-      "z": 0.4572
+      "z": 1.5242
     },
     "quat": {
       "w": 0.70711,
@@ -537,7 +537,7 @@
     "position": {
       "x": 0.75,
       "y": 1.52,
-      "z": 0.6706
+      "z": 1.3108
     },
     "quat": {
       "w": 0.70711,
@@ -577,7 +577,7 @@
     "position": {
       "x": 0.75,
       "y": 1.52,
-      "z": 0.884
+      "z": 1.0974
     },
     "quat": {
       "w": 0.70711,
@@ -617,7 +617,7 @@
     "position": {
       "x": 0.75,
       "y": 1.52,
-      "z": 1.0974
+      "z": 0.884
     },
     "quat": {
       "w": 0.70711,
@@ -657,7 +657,7 @@
     "position": {
       "x": 0.75,
       "y": 1.52,
-      "z": 1.3108
+      "z": 0.6706
     },
     "quat": {
       "w": 0.70711,
@@ -697,7 +697,7 @@
     "position": {
       "x": 0.75,
       "y": 1.52,
-      "z": 1.5242
+      "z": 0.4572
     },
     "quat": {
       "w": 0.70711,
@@ -737,7 +737,7 @@
     "position": {
       "x": 2.59,
       "y": 1.52,
-      "z": 0.4572
+      "z": 1.5242
     },
     "quat": {
       "w": 0.70711,
@@ -777,7 +777,7 @@
     "position": {
       "x": 2.59,
       "y": 1.52,
-      "z": 0.6706
+      "z": 1.3108
     },
     "quat": {
       "w": 0.70711,
@@ -817,7 +817,7 @@
     "position": {
       "x": 2.59,
       "y": 1.52,
-      "z": 0.884
+      "z": 1.0974
     },
     "quat": {
       "w": 0.70711,
@@ -857,7 +857,7 @@
     "position": {
       "x": 2.59,
       "y": 1.52,
-      "z": 1.0974
+      "z": 0.884
     },
     "quat": {
       "w": 0.70711,
@@ -897,7 +897,7 @@
     "position": {
       "x": 2.59,
       "y": 1.52,
-      "z": 1.3108
+      "z": 0.6706
     },
     "quat": {
       "w": 0.70711,
@@ -937,7 +937,7 @@
     "position": {
       "x": 2.59,
       "y": 1.52,
-      "z": 1.5242
+      "z": 0.4572
     },
     "quat": {
       "w": 0.70711,
@@ -2185,8 +2185,9 @@
   },
   {
     "address": 401,
-    "beam_angle_deg": null,
-    "chan": 77,
+    "beam_angle_deg": 30.0,
+    "cell": 1,
+    "chan": 61,
     "eulers": {
       "x": 0.0,
       "y": 0.0,
@@ -2194,12 +2195,11 @@
     },
     "global_address": 401,
     "manufacturer": "",
-    "mode": "28ch",
-    "model": "RockStrip 252",
-    "name": "RockStrip 1",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 1",
     "patched": true,
     "position": {
-      "x": -2.25,
+      "x": -2.6963,
       "y": -1.9,
       "z": 0.05
     },
@@ -2210,19 +2210,296 @@
       "z": 0.0
     },
     "size": {
-      "x": 1.02,
+      "x": 0.1275,
       "y": 0.067,
       "z": 0.065
     },
     "tags": [
-      "Luminaire_LED_Bar"
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
     ],
-    "universe": 1
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 2,
+    "chan": 62,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 2",
+    "patched": true,
+    "position": {
+      "x": -2.5688,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 3,
+    "chan": 63,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 3",
+    "patched": true,
+    "position": {
+      "x": -2.4413,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 4,
+    "chan": 64,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 4",
+    "patched": true,
+    "position": {
+      "x": -2.3138,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 5,
+    "chan": 65,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 5",
+    "patched": true,
+    "position": {
+      "x": -2.1862,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 6,
+    "chan": 66,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 6",
+    "patched": true,
+    "position": {
+      "x": -2.0587,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 7,
+    "chan": 67,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 7",
+    "patched": true,
+    "position": {
+      "x": -1.9312,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 401,
+    "beam_angle_deg": 30.0,
+    "cell": 8,
+    "chan": 68,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 401,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 1 · 8",
+    "patched": true,
+    "position": {
+      "x": -1.8037,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
   },
   {
     "address": 429,
-    "beam_angle_deg": null,
-    "chan": 78,
+    "beam_angle_deg": 30.0,
+    "cell": 1,
+    "chan": 69,
     "eulers": {
       "x": 0.0,
       "y": 0.0,
@@ -2230,12 +2507,11 @@
     },
     "global_address": 429,
     "manufacturer": "",
-    "mode": "28ch",
-    "model": "RockStrip 252",
-    "name": "RockStrip 2",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 1",
     "patched": true,
     "position": {
-      "x": -0.75,
+      "x": -1.1963,
       "y": -1.9,
       "z": 0.05
     },
@@ -2246,18 +2522,373 @@
       "z": 0.0
     },
     "size": {
-      "x": 1.02,
+      "x": 0.1275,
       "y": 0.067,
       "z": 0.065
     },
     "tags": [
-      "Luminaire_LED_Bar"
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
     ],
-    "universe": 1
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 2,
+    "chan": 70,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 2",
+    "patched": true,
+    "position": {
+      "x": -1.0688,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 3,
+    "chan": 71,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 3",
+    "patched": true,
+    "position": {
+      "x": -0.9413,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 4,
+    "chan": 72,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 4",
+    "patched": true,
+    "position": {
+      "x": -0.8137,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 5,
+    "chan": 73,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 5",
+    "patched": true,
+    "position": {
+      "x": -0.6863,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 6,
+    "chan": 74,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 6",
+    "patched": true,
+    "position": {
+      "x": -0.5587,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 7,
+    "chan": 75,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 7",
+    "patched": true,
+    "position": {
+      "x": -0.4313,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 429,
+    "beam_angle_deg": 30.0,
+    "cell": 8,
+    "chan": 76,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 429,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 2 · 8",
+    "patched": true,
+    "position": {
+      "x": -0.3037,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": -0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
   },
   {
     "address": 457,
-    "beam_angle_deg": null,
+    "beam_angle_deg": 30.0,
+    "cell": 1,
+    "chan": 77,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 1",
+    "patched": true,
+    "position": {
+      "x": 0.3037,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 2,
+    "chan": 78,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 2",
+    "patched": true,
+    "position": {
+      "x": 0.4313,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 3,
     "chan": 79,
     "eulers": {
       "x": 0.0,
@@ -2266,12 +2897,11 @@
     },
     "global_address": 457,
     "manufacturer": "",
-    "mode": "28ch",
-    "model": "RockStrip 252",
-    "name": "RockStrip 3",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 3",
     "patched": true,
     "position": {
-      "x": 0.75,
+      "x": 0.5587,
       "y": -1.9,
       "z": 0.05
     },
@@ -2282,19 +2912,218 @@
       "z": 0.0
     },
     "size": {
-      "x": 1.02,
+      "x": 0.1275,
       "y": 0.067,
       "z": 0.065
     },
     "tags": [
-      "Luminaire_LED_Bar"
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
     ],
-    "universe": 1
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 4,
+    "chan": 80,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 4",
+    "patched": true,
+    "position": {
+      "x": 0.6863,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 5,
+    "chan": 81,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 5",
+    "patched": true,
+    "position": {
+      "x": 0.8137,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 6,
+    "chan": 82,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 6",
+    "patched": true,
+    "position": {
+      "x": 0.9413,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 7,
+    "chan": 83,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 7",
+    "patched": true,
+    "position": {
+      "x": 1.0688,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 457,
+    "beam_angle_deg": 30.0,
+    "cell": 8,
+    "chan": 84,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 457,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 3 · 8",
+    "patched": true,
+    "position": {
+      "x": 1.1963,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
   },
   {
     "address": 485,
-    "beam_angle_deg": null,
-    "chan": 80,
+    "beam_angle_deg": 30.0,
+    "cell": 1,
+    "chan": 85,
     "eulers": {
       "x": 0.0,
       "y": 0.0,
@@ -2302,12 +3131,11 @@
     },
     "global_address": 485,
     "manufacturer": "",
-    "mode": "28ch",
-    "model": "RockStrip 252",
-    "name": "RockStrip 4",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 1",
     "patched": true,
     "position": {
-      "x": 2.25,
+      "x": 1.8037,
       "y": -1.9,
       "z": 0.05
     },
@@ -2318,13 +3146,289 @@
       "z": 0.0
     },
     "size": {
-      "x": 1.02,
+      "x": 0.1275,
       "y": 0.067,
       "z": 0.065
     },
     "tags": [
-      "Luminaire_LED_Bar"
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
     ],
-    "universe": 1
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 2,
+    "chan": 86,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 2",
+    "patched": true,
+    "position": {
+      "x": 1.9312,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 3,
+    "chan": 87,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 3",
+    "patched": true,
+    "position": {
+      "x": 2.0587,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 4,
+    "chan": 88,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 4",
+    "patched": true,
+    "position": {
+      "x": 2.1862,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 5,
+    "chan": 89,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 5",
+    "patched": true,
+    "position": {
+      "x": 2.3138,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 6,
+    "chan": 90,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 6",
+    "patched": true,
+    "position": {
+      "x": 2.4413,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 7,
+    "chan": 91,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 7",
+    "patched": true,
+    "position": {
+      "x": 2.5688,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 485,
+    "beam_angle_deg": 30.0,
+    "cell": 8,
+    "chan": 92,
+    "eulers": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "global_address": 485,
+    "manufacturer": "",
+    "model": "Strip Section",
+    "name": "RockStrip 4 · 8",
+    "patched": true,
+    "position": {
+      "x": 2.6963,
+      "y": -1.9,
+      "z": 0.05
+    },
+    "quat": {
+      "w": 0.4782648683127035,
+      "x": 0.8782156430728345,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.1275,
+      "y": 0.067,
+      "z": 0.065
+    },
+    "tags": [
+      "Luminaire_LED_Bar",
+      "Bars",
+      "RockStrips"
+    ],
+    "universe": 1,
+    "wired_as": "RockStrip 252 28ch"
   }
 ]

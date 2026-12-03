@@ -88,6 +88,10 @@ pub fn stage(sources: &Sources<'_>, song: &OldSong, translation: &Translation) -
     for (name, shape) in &translation.hit_shapes {
         profile.effects.insert(name.clone(), serde_json::from_value(shape.clone())?);
     }
+    // Raw values the cues set, each as a beam preset a clip names.
+    for (name, beam) in &translation.raw_beams {
+        stage.beams.insert(name.clone(), serde_json::from_value(beam.clone())?);
+    }
     Ok(stage)
 }
 
@@ -185,6 +189,11 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
     project.fixtures = venue.fixtures;
     project.patch = venue.patch;
     project.show.library = light_show::contract::library_to_contract(&stage.profile, Some(&stage.palettes));
+    project.show.library.beams = stage
+        .beams
+        .iter()
+        .map(|(name, beam)| (name.clone(), show::Json(serde_json::to_string(beam).expect("a beam serializes"))))
+        .collect();
     project.show.library.scenes = scenes
         .iter()
         .map(|(name, palettes)| (name.clone(), show::Json(serde_json::to_string(palettes).expect("palettes serialize"))))

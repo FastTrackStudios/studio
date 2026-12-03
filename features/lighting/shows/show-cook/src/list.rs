@@ -119,7 +119,15 @@ impl<'a> ListPlayer<'a> {
             *values.entry(key).or_insert(0.0) += delta;
         }
         self.triggers.retire(&show, clock);
-        let intents = self.playbacks.of_class(Class::Song).map(|song| song.output_intents(&show)).unwrap_or_default();
+        let mut intents = self.playbacks.of_class(Class::Song).map(|song| song.output_intents(&show)).unwrap_or_default();
+        // A hit that sets a fixture's emitters directly is what that
+        // fixture shows while it rings (old viz `playback.rs`, the recital
+        // show, voyager f2941105).
+        for (chan, attr) in &keys {
+            if matches!(attr, fixture::Attribute::ColorAdd { .. }) {
+                intents.remove(chan);
+            }
+        }
         let parked: BTreeMap<(u16, u16), u8> = BTreeMap::new();
         let mut universes = Universes::new();
         universes.set_channels(encode(

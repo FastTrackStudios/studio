@@ -48,7 +48,7 @@ fn the_sessions_stage_plays_the_frames_the_venues_does() {
 
 /// With the safety stage at a 3 Hz venue ceiling (a school's), the translated show
 /// has no fixture flashing faster than the ceiling anywhere in the song;
-/// without it, old Studio's show did in 17 stretches (light-frames' safety
+/// without it, old Studio's show did in 18 stretches (light-frames' safety
 /// test).
 #[test]
 fn with_the_safety_stage_no_fixture_flashes_faster_than_three_hertz() {

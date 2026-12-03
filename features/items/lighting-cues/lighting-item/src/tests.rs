@@ -539,6 +539,9 @@ fn palettes() -> ClipContent {
         position: Some("Audience".into()),
         beam: None,
         level: Some(0.72),
+        direction: None,
+        // A nod down and toward the audience, over the focus point.
+        nudge: Some(patch::Vec3 { x: 0.0, y: -0.5, z: 0.25 }),
         effects: vec![EffectRef {
             effect: "sway".into(),
             bars: Some(2.0),

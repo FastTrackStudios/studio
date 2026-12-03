@@ -371,8 +371,11 @@ fn solve_colors<'a>(
             ColorChannel::Blue => 2,
             _ => continue,
         };
+        // Clamped here, as every byte is at output: a hit's deltas sum
+        // past the ends (a red base plus red +1 is 2, green -1 is -1),
+        // and the solver reads such a triple as some other colour.
         if let Some(cell) = triples.entry(*chan).or_default().get_mut(slot) {
-            *cell = Some(value);
+            *cell = Some(value.clamp(0.0, 1.0));
         }
     }
     for (chan, rgb) in triples {
@@ -398,6 +401,21 @@ fn solve_colors<'a>(
                 wheel: None,
             },
         );
+    }
+    // A colour (an intent or the triple) only ever says red, green and
+    // blue; a raw value on any other emitter (a hit's `ColorAdd White`)
+    // is light added on top of whatever the solve made of that colour.
+    // The solve owns every `ColorAdd` channel of the fixture, so a raw
+    // white left out of it would never reach the wire.
+    for (chan, color) in &mut out {
+        for (channel, level) in color.emitters.iter_mut().flatten() {
+            if matches!(channel, ColorChannel::Red | ColorChannel::Green | ColorChannel::Blue) {
+                continue;
+            }
+            if let Some(&value) = values.get(&(*chan, Attribute::ColorAdd { channel: *channel })) {
+                *level = (*level + value).clamp(0.0, 1.0);
+            }
+        }
     }
     out
 }

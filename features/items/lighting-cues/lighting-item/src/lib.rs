@@ -379,6 +379,15 @@ pub struct Palettes {
     /// The intensity, 0 to 1.
     #[serde(default)]
     pub level: Option<f64>,
+    /// An aim as a direction in the room, every beam parallel to it
+    /// (where a focus point would make them converge): the cue engine's
+    /// `FocusDirection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<patch::Vec3>,
+    /// The aim moved by this much, in metres, over whatever it is: the cue
+    /// engine's `FocusDelta` (a nod down, a lean toward the audience).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nudge: Option<patch::Vec3>,
     /// Effects over the palettes, in order (a later one wins where two
     /// set the same thing).
     #[serde(default)]
@@ -398,6 +407,10 @@ impl Palettes {
             || self.effects.iter().any(|e| e.effect.trim().is_empty())
         {
             return Err(LightingItemError::NoName);
+        }
+        let finite = |v: &patch::Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
+        if [self.direction, self.nudge].iter().flatten().any(|v| !finite(v)) {
+            return Err(LightingItemError::BadParameter);
         }
         if let Some(level) = self.level
             && !(0.0..=1.0).contains(&level)

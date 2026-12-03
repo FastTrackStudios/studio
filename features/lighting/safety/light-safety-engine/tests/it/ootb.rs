@@ -1,6 +1,6 @@
 //! Out of the Black's golden frames (old Studio's show, which the
 //! translation reproduces) through the strobe ceiling: before it, one
-//! fixture or more flashes faster than 3 Hz in 17 stretches
+//! fixture or more flashes faster than 3 Hz in 18 stretches (the recital show, voyager f2941105)
 //! (`light-frames`' `safety` test); after it, in none.
 
 use dmx_encode::{PatchTable, VenueFixture};
@@ -55,7 +55,7 @@ fn out_of_the_black_flashes_no_faster_than_three_hertz_after_the_clamp() {
         dimmers.len(),
         golden.frames.len()
     );
-    assert_eq!(before, 17, "light-frames' safety test counts 17");
+    assert_eq!(before, 18, "light-frames' safety test counts 18");
     assert_eq!(after, 0, "{:?}", flashing(&golden, &kinds, STROBE_CEILING_HZ));
     assert!(changed > 0);
 }

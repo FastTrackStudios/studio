@@ -567,6 +567,11 @@ pub struct Patch {
     /// chart repeats). Lamp 0 is the fixture itself: its level, strobe
     /// and shared colour, and none of the repeated channels.
     pub cell: Option<(u8, Vec<fixture::Attribute>)>,
+    /// For a lamp of a fixture patched lamp by lamp: the fixture-wide
+    /// copies of the colour its lamps repeat (a ZQ tower's channels 9-11),
+    /// which light every lamp as the real fixture does. The lamp shows the
+    /// higher of its own and the fixture's, channel by channel.
+    pub wide: Option<fixture::ChannelMap>,
 }
 
 impl Patch {
@@ -640,6 +645,34 @@ fn address_gaps(venue: &Venue) -> Vec<Option<u16>> {
 /// repeated attribute (red 7 times beside warm white's 6) has its first
 /// copy as the fixture's own, kept by cell 0 (the fixture itself) and by
 /// no lamp.
+/// The fixture-wide copy of each colour channel a chart repeats once per
+/// lamp and once more for the whole fixture (the first copy, by offset):
+/// what `keep_cell` leaves off every lamp but the fixture's own.
+fn wide_colour(map: &fixture::ChannelMap) -> fixture::ChannelMap {
+    let mut counts: Vec<(fixture::Attribute, u8)> = Vec::new();
+    for (_, attr) in &map.channels {
+        match counts.iter_mut().find(|(a, _)| a == attr) {
+            Some((_, n)) => *n = n.saturating_add(1),
+            None => counts.push((attr.clone(), 1)),
+        }
+    }
+    let repeated: Vec<u8> = counts.iter().map(|(_, n)| *n).filter(|n| *n > 1).collect();
+    let shared = |count: u8| repeated.iter().any(|n| n.saturating_add(1) == count);
+    let mut channels: Vec<(u16, fixture::Attribute)> = map.channels.clone();
+    channels.sort_by_key(|(offset, _)| *offset);
+    let mut taken: Vec<fixture::Attribute> = Vec::new();
+    channels.retain(|(_, attr)| {
+        let colour = matches!(attr, fixture::Attribute::ColorAdd { .. });
+        let count = counts.iter().find(|(a, _)| a == attr).map_or(0, |(_, n)| *n);
+        if !colour || !shared(count) || taken.contains(attr) {
+            return false;
+        }
+        taken.push(attr.clone());
+        true
+    });
+    fixture::ChannelMap { channels, ..map.clone() }
+}
+
 fn keep_cell(map: &mut fixture::ChannelMap, cell: u8) -> Vec<fixture::Attribute> {
     let mut counts: Vec<(fixture::Attribute, u8)> = Vec::new();
     for (_, attr) in &map.channels {
@@ -704,6 +737,7 @@ impl PatchTable {
                 } else {
                     crate::fixture_library::profile_for("", &f.wired_as, gap)?
                 };
+                let wide = f.cell.filter(|cell| *cell > 0).map(|_| wide_colour(&found.profile.map));
                 let cell = f
                     .cell
                     .map(|cell| (cell, keep_cell(&mut found.profile.map, cell)));
@@ -716,6 +750,7 @@ impl PatchTable {
                     mode: found.mode,
                     confidence: found.confidence,
                     cell,
+                    wide,
                 })
             })
             .collect();

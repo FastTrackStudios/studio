@@ -2,38 +2,64 @@
 8	0	OUT OF THE BLACK (hits on blackout)
 40	0	· intro goes big
 56	0	· intro phrase 2
-75	1	Verse 1
+75	0	Verse 1
 123	0	Chorus
-155	0	· Chorus lift
+131	0	· Chorus bass in 1
+139	0	· Chorus bass out 2
+147	0	· Chorus bass in 2
+155	0	· Chorus bass out 3
+163	0	· Chorus bass in 3
+171	0	· Chorus bass out 4
+179	0	· Chorus bass in 4
+179	0	· Chorus last line
 187	0	Instrumental (hits on blackout)
-203	1	Verse 2
+203	0	Verse 2
+251	6	· Verse 2 climb
 267	0	Interlude (hits on ember, blackout)
 283	0	Chorus (2)
-315	0	· Chorus (2) lift
+291	0	· Chorus (2) bass in 1
+299	0	· Chorus (2) bass out 2
+307	0	· Chorus (2) bass in 2
+315	0	· Chorus (2) bass out 3
+323	0	· Chorus (2) bass in 3
+331	0	· Chorus (2) bass out 4
+339	0	· Chorus (2) bass in 4
 347	0	Hook (hits on ember, blackout)
 363	0	· Hook lift blackout
 379	0	Band In (hits on blackout)
 411	0	Interlude (2) (hits on blackout)
 425	0	· band out blackout
 427	0	Chorus (3)
-459	0	· Chorus (3) lift
+435	0	· Chorus (3) bass in 1
+443	0	· Chorus (3) bass out 2
+451	0	· Chorus (3) bass in 2
+459	0	· Chorus (3) bass out 3
+467	0	· Chorus (3) bass in 3
+475	0	· Chorus (3) bass out 4
+483	0	· Chorus (3) bass in 4
 487	0	· Chorus (3) strobe
-491	2	Bridge  Instrumental
-523	0.4	Bridge
-543	1.5	Breakdown - Dropped
-575	0.3	· bass in
+491	0	Bridge  Instrumental
+523	1.5	Bridge
+543	1	Breakdown - Dropped
+575	0	· bass in
+583	0	· riser
 591	0	Breakdown - FULL
 615	0	· FULL peak
+643	0	· FULL fill
 647	0	Hook (2) (hits on red blackout)
-679	0	· Hook (2) lift blackout
+679	0	· Hook (2) lift
 711	0	Hits (hits on blackout)
+711	0	· Hits beams
 743	0	Breakdown
 775	0	· backbeat
-807	0	SWELL (hits on ember, blackout)
-815	1	· swell
-827	0	· swell peak
+807	0.5	SWELL (hits on ember, blackout)
+815	8	· swell
+831	0	· swell peak
+835	0	· swell hold
 843	0	Stop blackout
-847	0	END
-855	4	blackout
+847	6	END
+859	3	blackout
 862	1	safe
+862	1	safe
+862.5	1	reset
 862.5	1	reset

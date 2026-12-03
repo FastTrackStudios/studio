@@ -31,8 +31,13 @@ fn the_show_is_an_ignition_folder_of_tracks_with_its_scenes_as_items() {
     assert_eq!((tracks[0].id, tracks[0].name.as_str(), tracks[0].parent), (show_import::project::IGNITION, "Ignition", None));
     assert!(tracks[1..].iter().all(|t| t.parent == Some(show_import::project::IGNITION)));
     let names: Vec<&str> = tracks[1..].iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(&names[..9], ["Looks", "Movers", "Wash", "Fill", "Back", "Floor", "Bars", "Audience", "Key"]);
-    assert!(names[9..].iter().all(|n| n.starts_with("Hits ")));
+    // A track per target the show aims at: a role, roles together (the
+    // trees as one colour layer), or a part of one (a mover by where it is).
+    assert_eq!(&names[..8], ["Looks", "Movers", "Key + Fill", "Wash", "Back", "Floor", "Bars", "Audience"]);
+    assert!(names.contains(&"Movers (x < -2.8)"), "{names:?}");
+    // The hits' tracks last.
+    let first_hits = names.iter().position(|n| n.starts_with("Hits ")).expect("hits tracks");
+    assert!(names[first_hits..].iter().all(|n| n.starts_with("Hits ")), "{names:?}");
     // On the ruler, the sections; the cues are the scenes, not markers.
     assert!(project.marks.markers().is_empty());
     assert_eq!(project.marks.regions().len(), 21);

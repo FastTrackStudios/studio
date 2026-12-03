@@ -285,6 +285,21 @@
       ],
       "fov_deg": 60.0,
       "about": "The back of the crowd, at eye height."
+    },
+    {
+      "name": "Phone",
+      "eye": [
+        -0.7,
+        -7.534,
+        1.709
+      ],
+      "look": [
+        -0.7,
+        0.0,
+        1.241
+      ],
+      "fov_deg": 49.3,
+      "about": "Where the Room 138 lighting test video (IMG_5836, 2026-11-22) was filmed from: fitted to the towers' lamps and the curtain in its frames (9 px rms at 960x540), so a render here lines up with the video for tuning."
     }
   ],
   "favourites": [

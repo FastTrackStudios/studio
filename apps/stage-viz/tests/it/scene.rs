@@ -84,15 +84,16 @@ fn patched(venue: &Venue) -> BTreeSet<usize> {
 #[test]
 fn room138_spawns_a_fixture_for_every_patched_fixture() {
     let venue = room138();
-    assert_eq!(venue.fixtures.len(), 60, "room138's fixtures.json");
-    let resolved = (0..60).filter(|i| venue.patch().get(*i).is_some()).count();
-    assert_eq!(resolved, 60, "every fixture in room138 resolves to a channel map");
+    // The recital rig (voyager, f2941105): RockStrips as 8 sections each.
+    assert_eq!(venue.fixtures.len(), 88, "room138's fixtures.json");
+    let resolved = (0..88).filter(|i| venue.patch().get(*i).is_some()).count();
+    assert_eq!(resolved, 88, "every fixture in room138 resolves to a channel map");
     // Four towers are patched lamp by lamp: each tower's own record (lamp
     // 0) is its level and colour, drawn by its lamps.
     let lamp_zero = venue.fixtures.iter().filter(|f| f.cell == Some(0)).count();
     assert_eq!(lamp_zero, 4);
     let expected = patched(&venue);
-    assert_eq!(expected.len(), 56);
+    assert_eq!(expected.len(), 84);
 
     let mut app = scene(venue, &DmxUniverses::new());
     app.update();
@@ -160,7 +161,8 @@ fn the_golden_lights_the_rig_its_bytes_light() {
         .into_iter()
         .filter(|i| {
             let p = venue.patch().get(*i).unwrap();
-            let live = dmx.resolve(&p.address, &p.map);
+            // As the viewer reads it: a lamp lit by its tower's colour too.
+            let live = dmx.resolve_patch(p);
             let open = live.strobe.is_none_or(|s| s <= 0.0);
             let coloured = !live.has_color || live.color.iter().any(|c| *c > 0.0);
             live.dimmer > 0.02 && open && coloured

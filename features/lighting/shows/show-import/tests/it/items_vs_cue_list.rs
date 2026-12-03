@@ -63,7 +63,8 @@ fn items_vs_cue_list() {
     let frames: usize = std::env::var("UPTO").ok().and_then(|u| u.parse().ok()).unwrap_or(12_965);
     let stage = Arc::new(imported.stage.clone());
     let (mut items, kinds, start) = lights();
-    let reference = cue_list_frames(stage.clone(), &imported.tempo, frames, start);
+    // GOLDEN=1: against old Studio's recording instead of the cue list.
+    let reference = if std::env::var("GOLDEN").is_ok() { crate::plays_as_old::golden() } else { cue_list_frames(stage.clone(), &imported.tempo, frames, start) };
     let mut names = BTreeMap::new();
     for (chan, p) in stage.table.iter() {
         for (offset, attr) in &p.map.channels {

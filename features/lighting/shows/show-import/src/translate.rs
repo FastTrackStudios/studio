@@ -101,6 +101,10 @@ pub struct Translation {
     pub not_carried: Vec<NotCarried>,
     /// The cues whose fade the clips carry (each `"name" (seconds)`).
     pub faded: Vec<String>,
+    /// Raw values a cue's step set (a gobo slot, a lamp's warm white), each
+    /// set as a beam preset for the show's library (`{"values": [...]}`):
+    /// a palettes clip names it as its beam.
+    pub raw_beams: BTreeMap<String, Value>,
 }
 
 /// How much of the old song came across.
@@ -126,7 +130,11 @@ pub struct Counts {
 /// A role's part of one cue, as it comes to one palettes clip.
 #[derive(Debug, Default)]
 struct Part {
+    /// The target's lane name (a role's name, or the roles of a union).
     role: String,
+    target: Option<Target>,
+    /// Raw values, as the old recipe wrote them: `[attribute, value]`.
+    raw: Vec<Value>,
     palettes: Palettes,
     /// Where the cue first runs one of the role's effects, among its
     /// effects.
@@ -145,8 +153,37 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
     let starts = crate::clock::bar_starts(&bars);
     out.end_beat = end_beat;
     sections(song, &mut out);
-    let beats: Vec<f64> = song.cues.iter().map(|c| beat_of(&starts, c.resolved.bar, c.resolved.beat)).collect();
+    // Cues at the same place are one take, their recipes in order: two
+    // cues on one beat (a look and its beams) both land there.
+    let mut cues: Vec<OldCue> = Vec::new();
+    let mut beats: Vec<f64> = Vec::new();
+    // How many of the song's cues each take is.
+    let mut sizes: Vec<usize> = Vec::new();
+    for cue in &song.cues {
+        let beat = beat_of(&starts, cue.resolved.bar, cue.resolved.beat);
+        match (cues.last_mut(), beats.last()) {
+            (Some(last), Some(at)) if (beat - at).abs() < 1e-9 => {
+                last.name = format!("{} + {}", last.name, cue.name.trim_start_matches("· "));
+                last.fade_secs = last.fade_secs.max(cue.fade_secs);
+                last.recipes.extend(cue.recipes.iter().cloned());
+                last.values.extend(cue.values.iter().cloned());
+                if last.timing.as_ref().is_none_or(Value::is_null) {
+                    last.timing.clone_from(&cue.timing);
+                }
+                if let Some(n) = sizes.last_mut() {
+                    *n += 1;
+                }
+            }
+            _ => {
+                cues.push(cue.clone());
+                beats.push(beat);
+                sizes.push(1);
+            }
+        }
+    }
     let mut roles: Vec<String> = Vec::new();
+    // Each lane's target, by its name.
+    let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     let mut clips: Vec<Clip> = Vec::new();
     let mut next_id = 1_u32;
     let mut id = || {
@@ -160,7 +197,7 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
     let mut current_look: Option<usize> = None;
     // The cues with a fade: carried as their clips' fades in.
     let mut faded: Vec<String> = Vec::new();
-    for (i, cue) in song.cues.iter().enumerate() {
+    for (i, cue) in cues.iter().enumerate() {
         let start = beats[i];
         let end = beats.get(i + 1).copied().unwrap_or(end_beat).min(end_beat);
         if end <= start {
@@ -196,9 +233,13 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
         out.cue_marks.push((start, cue.name.clone()));
         // Each role's part, in the order the cue first names the role.
         let mut parts: Vec<Part> = Vec::new();
-        let part_of = |parts: &mut Vec<Part>, role: &str| -> usize {
+        let part_of = |parts: &mut Vec<Part>, role: &str, target: &Target| -> usize {
             parts.iter().position(|p| p.role == role).unwrap_or_else(|| {
-                parts.push(Part { role: role.to_string(), ..Part::default() });
+                parts.push(Part {
+                    role: role.to_string(),
+                    target: Some(target.clone()),
+                    ..Part::default()
+                });
                 parts.len() - 1
             })
         };
@@ -220,22 +261,22 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
                         });
                     }
                 }
-                Ok(Recipe::Steps { role, apply }) => {
-                    let at = part_of(&mut parts, &role);
+                Ok(Recipe::Steps { role, target, apply }) => {
+                    let at = part_of(&mut parts, &role, &target);
                     let part = &mut parts[at];
                     part.reordered |= !part.palettes.effects.is_empty();
-                    merge(&mut part.palettes, apply);
+                    merge(&mut part.palettes, &mut part.raw, apply);
                     out.counts.recipes_carried += 1;
-                    note_role(&mut roles, &role);
+                    note_role(&mut roles, &mut targets, &role, &target);
                 }
-                Ok(Recipe::Effect { role, effect }) => {
+                Ok(Recipe::Effect { role, target, effect }) => {
                     out.counts.effects += 1;
                     out.counts.effects_carried += 1;
                     out.counts.recipes_carried += 1;
-                    let at = part_of(&mut parts, &role);
+                    let at = part_of(&mut parts, &role, &target);
                     parts[at].first_effect.get_or_insert(out.counts.effects);
                     parts[at].palettes.effects.push(effect);
-                    note_role(&mut roles, &role);
+                    note_role(&mut roles, &mut targets, &role, &target);
                 }
                 Err(why) => {
                     carried = false;
@@ -273,6 +314,18 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
                 clip.length = end - clip.start;
             }
         }
+        // One looks lane: a look named twice in a take is that look once,
+        // and of two different looks the later is the one that shows.
+        looks.dedup();
+        if looks.len() > 1 {
+            for look in &looks[..looks.len() - 1] {
+                out.not_carried.push(NotCarried {
+                    what: format!("cue {:?}: look {look:?}", cue.name),
+                    why: "a later look in the same take is over it on the one looks lane".into(),
+                });
+            }
+            looks.drain(..looks.len() - 1);
+        }
         for look in looks {
             current_look = Some(clips.len());
             clips.push(Clip {
@@ -295,6 +348,17 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
             }
             let lane = role_lane(&roles, &role);
             current.insert(role.clone(), clips.len());
+            let mut palettes = part.palettes;
+            if !part.raw.is_empty() {
+                if palettes.beam.is_some() {
+                    out.not_carried.push(NotCarried {
+                        what: format!("cue {:?}: raw values on {role} beside a beam preset", cue.name),
+                        why: "a palettes clip names one beam preset".into(),
+                    });
+                } else {
+                    palettes.beam = Some(raw_beam(&part.raw, &mut out.raw_beams));
+                }
+            }
             clips.push(Clip {
                 fade_in: fade,
                 tracks,
@@ -306,19 +370,21 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
                     ClipContent::Preset {
                         kind: PresetKind::Set,
                         name: cue.name.trim_start_matches("· ").to_string(),
-                        palettes: part.palettes,
+                        palettes,
                     },
                 )
             });
         }
-        out.counts.cues_carried += usize::from(carried);
+        if carried {
+            out.counts.cues_carried += sizes[i];
+        }
     }
     out.faded = faded;
     out.counts.role_lanes = roles.len();
     let mut lanes = vec![Lane::new(LOOKS, "Looks")];
     for (i, role) in roles.iter().enumerate() {
         lanes.push(Lane {
-            target: Some(Target::Role(role.clone())),
+            target: targets.get(role).cloned(),
             ..Lane::new(LaneId(FIRST_ROLE + u32::try_from(i).unwrap_or(0)), role.clone())
         });
     }
@@ -352,10 +418,89 @@ fn sections(song: &OldSong, out: &mut Translation) {
     out.counts.sections = song.sections.len();
 }
 
-fn note_role(roles: &mut Vec<String>, role: &str) {
+fn note_role(roles: &mut Vec<String>, targets: &mut BTreeMap<String, Target>, role: &str, target: &Target) {
     if !roles.iter().any(|r| r == role) {
         roles.push(role.to_string());
+        targets.insert(role.to_string(), target.clone());
     }
+}
+
+/// What a lane aimed at `target` is called: a role's name, the roles of a
+/// union (`Key + Fill`), the side of a half (`Audience, front`).
+fn target_name(target: &Target) -> String {
+    match target {
+        Target::Role(name) | Target::Group(name) | Target::Tag(name) => name.clone(),
+        Target::Fixtures(chans) => format!("Fixtures {chans:?}"),
+        Target::Union(all) => all.iter().map(target_name).collect::<Vec<_>>().join(" + "),
+        Target::Half { .. } => {
+            // A half of a half on one axis is a range: `Movers (x -2.8 to -0.65)`.
+            let (base, axis, lo, hi) = half_range(target);
+            let axis = match axis {
+                patch::Axis::X => "x",
+                patch::Axis::Y => "y",
+                patch::Axis::Z => "z",
+            };
+            let base = target_name(base);
+            match (lo, hi) {
+                (Some(lo), Some(hi)) => format!("{base} ({axis} {lo} to {hi})"),
+                (Some(lo), None) => format!("{base} ({axis} > {lo})"),
+                (None, Some(hi)) => format!("{base} ({axis} < {hi})"),
+                (None, None) => base,
+            }
+        }
+    }
+}
+
+/// A run of halves on one axis as the target under them and the range
+/// they leave: the low end (`>`), the high end (`<`).
+fn half_range(target: &Target) -> (&Target, patch::Axis, Option<f64>, Option<f64>) {
+    let Target::Half { of, axis, cmp, at } = target else {
+        return (target, patch::Axis::X, None, None);
+    };
+    let (base, inner_axis, mut lo, mut hi) = match of.as_ref() {
+        Target::Half { axis: inner, .. } if inner == axis => half_range(of),
+        _ => (of.as_ref(), *axis, None, None),
+    };
+    if inner_axis != *axis {
+        return (of.as_ref(), *axis, None, None);
+    }
+    match cmp {
+        patch::Cmp::Lt | patch::Cmp::Le => hi = Some(hi.map_or(*at, |h: f64| h.min(*at))),
+        patch::Cmp::Gt | patch::Cmp::Ge => lo = Some(lo.map_or(*at, |l: f64| l.max(*at))),
+    }
+    (base, *axis, lo, hi)
+}
+
+/// The library beam preset holding `raw` (named for what it sets, the
+/// same set always the same name).
+fn raw_beam(raw: &[Value], beams: &mut BTreeMap<String, Value>) -> String {
+    let values = Value::Array(raw.to_vec());
+    if let Some((name, _)) = beams.iter().find(|(_, b)| b.get("values") == Some(&values)) {
+        return name.clone();
+    }
+    let parts: Vec<String> = raw
+        .iter()
+        .map(|pair| {
+            let attr = pair.get(0).map(|a| match a {
+                Value::String(s) => s.clone(),
+                Value::Object(o) => o.iter().next().map(|(k, v)| match v.as_object().and_then(|v| v.values().next()) {
+                    Some(inner) => format!("{k} {}", inner.as_str().map_or_else(|| inner.to_string(), str::to_string)),
+                    None => k.clone(),
+                }).unwrap_or_default(),
+                other => other.to_string(),
+            });
+            let level = pair.get(1).and_then(Value::as_f64).unwrap_or(0.0);
+            format!("{} {:.0}%", attr.unwrap_or_default(), level * 100.0)
+        })
+        .collect();
+    let mut name = format!("raw: {}", parts.join(", "));
+    let mut n = 2;
+    while beams.contains_key(&name) {
+        name = format!("raw: {} ({n})", parts.join(", "));
+        n += 1;
+    }
+    beams.insert(name.clone(), serde_json::json!({ "values": values }));
+    name
 }
 
 fn role_lane(roles: &[String], role: &str) -> LaneId {
@@ -365,17 +510,14 @@ fn role_lane(roles: &[String], role: &str) -> LaneId {
 /// One cue recipe, read.
 enum Recipe {
     Look(String),
-    Steps { role: String, apply: Vec<(String, Value)> },
-    Effect { role: String, effect: EffectRef },
+    Steps { role: String, target: Target, apply: Vec<(String, Value)> },
+    Effect { role: String, target: Target, effect: EffectRef },
 }
 
-fn role_of(recipe: &Value) -> Result<String, String> {
-    recipe
-        .get("target")
-        .and_then(|t| t.get("Role"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .ok_or_else(|| "its target is not one role".to_string())
+/// A recipe's target, and the name of the lane it plays on.
+fn role_of(recipe: &Value) -> Result<(String, Target), String> {
+    let target = recipe.get("target").and_then(target_of).ok_or_else(|| "its target has a form an item can't name".to_string())?;
+    Ok((target_name(&target), target))
 }
 
 fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
@@ -384,13 +526,20 @@ fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
         return if keys.len() == 1 { Ok(Recipe::Look(look.to_string())) } else { Err("a look with more than its name".into()) };
     }
     if let Some(effect) = recipe.get("effect").and_then(Value::as_str) {
-        if let Some(extra) = keys.iter().find(|k| !matches!(**k, "effect" | "target" | "bars")) {
+        if let Some(extra) = keys.iter().find(|k| !matches!(**k, "effect" | "target" | "bars" | "tricks")) {
             return Err(format!("an effect with {extra:?}, which a clip's effect doesn't carry"));
         }
+        let tricks = match recipe.get("tricks") {
+            None => None,
+            Some(t) => Some(serde_json::from_value::<Vec<lighting_item::Trick>>(t.clone()).map_err(|e| format!("tricks {t}: {e}"))?),
+        };
+        let (role, target) = role_of(recipe)?;
         return Ok(Recipe::Effect {
-            role: role_of(recipe)?,
+            role,
+            target,
             effect: EffectRef {
                 bars: recipe.get("bars").and_then(Value::as_f64),
+                tricks,
                 ..EffectRef::named(effect)
             },
         });
@@ -413,23 +562,36 @@ fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
         let Some((key, value)) = entry.as_object().and_then(|o| o.iter().next()) else {
             return Err(format!("an apply that isn't one attribute: {entry}"));
         };
-        if !matches!(key.as_str(), "Dimmer" | "Color" | "Split" | "FocusPoint" | "Beam") {
+        if !matches!(key.as_str(), "Dimmer" | "Color" | "Split" | "FocusPoint" | "Beam" | "FocusDirection" | "FocusDelta" | "Raw") {
             return Err(format!("{key}, which a palettes clip doesn't carry"));
         }
         apply.push((key.clone(), value.clone()));
     }
-    Ok(Recipe::Steps { role: role_of(recipe)?, apply })
+    let (role, target) = role_of(recipe)?;
+    Ok(Recipe::Steps { role, target, apply })
 }
 
-/// A step's attributes onto a role's palettes (a later one wins).
-fn merge(palettes: &mut Palettes, apply: Vec<(String, Value)>) {
+/// A step's attributes onto a role's palettes (a later one wins), its raw
+/// values kept apart (`[attribute, value]` each).
+fn merge(palettes: &mut Palettes, raw: &mut Vec<Value>, apply: Vec<(String, Value)>) {
+    let vec3 = |v: &Value| serde_json::from_value::<patch::Vec3>(v.clone()).ok();
     for (key, value) in apply {
         let name = value.as_str().map(str::to_string);
         match key.as_str() {
             "Dimmer" => palettes.level = value.as_f64(),
             "Color" | "Split" => palettes.colour = name,
-            "FocusPoint" => palettes.position = name,
+            // A point and a direction are two ways to aim: the later wins.
+            "FocusPoint" => {
+                palettes.position = name;
+                palettes.direction = None;
+            }
+            "FocusDirection" => {
+                palettes.direction = vec3(&value);
+                palettes.position = None;
+            }
+            "FocusDelta" => palettes.nudge = vec3(&value),
             "Beam" => palettes.beam = name,
+            "Raw" => raw.extend(value.as_array().into_iter().flatten().cloned()),
             _ => {}
         }
     }

@@ -489,6 +489,16 @@ impl ItemLights {
         for (key, value) in defaults.get() {
             out.entry(key.clone()).or_insert(*value);
         }
+        // A hit that sets a fixture's emitters directly (a lamp's ring
+        // red, its blinder alone) is what that fixture shows while it
+        // rings: the cue's colour beneath isn't solved over the hit's
+        // values (old Studio's viz `playback.rs`, the recital show,
+        // voyager f2941105).
+        for (chan, attr) in ringing.keys() {
+            if matches!(attr, Attribute::ColorAdd { .. }) {
+                intents.remove(chan);
+            }
+        }
         // Hits sum over everything: two landing together are two hits.
         for (key, delta) in ringing {
             *out.entry(key).or_insert(0.0) += delta;

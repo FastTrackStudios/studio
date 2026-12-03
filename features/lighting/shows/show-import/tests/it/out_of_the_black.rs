@@ -37,26 +37,28 @@ fn every_cue_effect_and_hit_comes_across_or_is_listed() {
     for n in &imported.translation.not_carried {
         println!("not carried: {}: {}", n.what, n.why);
     }
-    assert_eq!((c.cues, c.hits, c.sections), (39, 1095, 21));
-    assert_eq!(c.effects, 62);
+    // The recital show (voyager f2941105), generated from the stems.
+    assert_eq!((c.cues, c.hits, c.sections), (65, 1197, 21));
+    assert_eq!(c.effects, 54);
     assert_eq!(c.effects_carried, c.effects);
     assert_eq!(c.looks_carried, c.looks);
     assert_eq!(c.hits_carried, c.hits);
     assert_eq!(c.recipes_carried, c.recipes);
     assert_eq!(c.cues_carried, c.cues);
-    // Left out: the drum markers, one look's place over what its cue
-    // tracks, and the cues' fades (old Studio's timeline never ran them:
-    // each cue landed at once, so a clip that crossfaded would play what
-    // the show never did).
-    assert_eq!(imported.translation.faded.len(), 10, "{:?}", imported.translation.faded);
+    // Carried as written: each cue's fade is its clips' fade in. The two
+    // `safe` and two `reset` cues at the end are pairs at one place, a take
+    // each.
+    println!("faded: {:?}", imported.translation.faded);
+    assert_eq!(imported.translation.faded.len(), FADED, "{:?}", imported.translation.faded);
+    // Left out: the drum markers (the hits' input), the cues' per-class
+    // fade timing (a clip crossfades every attribute over one time), and
+    // one cue whose steps follow its effects on the movers.
     let left: Vec<&str> = imported.translation.not_carried.iter().map(|n| n.what.as_str()).collect();
-    assert_eq!(
-        left,
-        [
-            "cue \"· Hook (2) lift blackout\": its look over what it tracks",
-            "882 drum markers (kick, snare, crash, tom, stop)"
-        ]
-    );
+    let per_class = left.iter().filter(|w| w.contains("per-class timing")).count();
+    assert_eq!(per_class, 7, "{left:?}");
+    assert!(left.contains(&"cue \"· riser\": the order of Movers's steps and effects"), "{left:?}");
+    assert!(left.contains(&"882 drum markers (kick, snare, crash, tom, stop)"), "{left:?}");
+    assert_eq!(left.len(), 9, "{left:?}");
 }
 
 #[test]
@@ -88,3 +90,6 @@ fn the_project_round_trips_through_the_engines_document() {
     assert_eq!(back.show, imported.project.show);
     assert_eq!(back.items, imported.project.items);
 }
+
+/// The takes of the recital show with a fade.
+const FADED: usize = 9;

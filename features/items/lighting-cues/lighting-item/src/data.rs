@@ -490,8 +490,15 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
                     position,
                     beam,
                     level,
+                    direction,
+                    nudge,
                     effects,
                 } = palettes;
+                for (field, v) in [("direction", direction), ("nudge", nudge)] {
+                    if let Some(v) = v {
+                        put(k(field), KindValue::Text(vec3_text(v)));
+                    }
+                }
                 for (field, name) in [("colour", colour), ("position", position), ("beam", beam)] {
                     if let Some(name) = name {
                         put(k(field), KindValue::Text(name.clone()));
@@ -654,6 +661,17 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
     Some(lighting)
 }
 
+/// A point or direction as its field holds it: `x y z`.
+fn vec3_text(v: &patch::Vec3) -> String {
+    alloc::format!("{} {} {}", v.x, v.y, v.z)
+}
+
+fn vec3_of(text: &str) -> Option<patch::Vec3> {
+    let mut parts = text.split_whitespace().map(|p| p.parse::<f64>().ok());
+    let v = patch::Vec3 { x: parts.next()??, y: parts.next()??, z: parts.next()?? };
+    parts.next().is_none().then_some(v)
+}
+
 /// A preset's palettes from its clip's fields (none for a single preset).
 fn palettes_of(fields: &BTreeMap<&str, &KindValue>) -> Option<Palettes> {
     let get = |field: &str| fields.get(field).copied();
@@ -685,11 +703,17 @@ fn palettes_of(fields: &BTreeMap<&str, &KindValue>) -> Option<Palettes> {
         entry.trick_preset = trick_preset;
         entry.timing = timing;
     }
+    let vec3 = |field: &str| match get(field) {
+        None => Some(None),
+        Some(value) => vec3_of(text(value)?).map(Some),
+    };
     Some(Palettes {
         colour: name("colour")?,
         position: name("position")?,
         beam: name("beam")?,
         level,
+        direction: vec3("direction")?,
+        nudge: vec3("nudge")?,
         effects: effects.into_values().collect(),
     })
 }

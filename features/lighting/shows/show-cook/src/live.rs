@@ -270,7 +270,17 @@ impl Lights {
         // where landing leaves it a rounding short.
         let wall_dt = if std::mem::take(&mut state.hand_starts) { 0.0 } else { wall_dt };
         state.playbacks.entries[1].player.tick_holding(wall_dt);
-        let (mut values, intents) = state.playbacks.output_in(&show, state.defaults.get());
+        let (mut values, mut intents) = state.playbacks.output_in(&show, state.defaults.get());
+        // A hit that sets a fixture's emitters directly (a lamp's ring
+        // red, its blinder alone) is what that fixture shows while it
+        // rings: the cue's colour beneath isn't solved over the hit's
+        // values (old Studio's viz `playback.rs`, the recital show,
+        // voyager f2941105).
+        for (chan, attr) in ringing.keys() {
+            if matches!(attr, Attribute::ColorAdd { .. }) {
+                intents.remove(chan);
+            }
+        }
         // Hits sum over the show: two landing together are two hits.
         for (key, delta) in ringing {
             *values.entry(key).or_insert(0.0) += delta;

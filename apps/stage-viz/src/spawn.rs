@@ -373,7 +373,30 @@ pub const MOTOR_DEG_PER_SEC: f32 = 200.0;
 /// on is only more light on the floor.
 // r[impl viz.body-glow] - the lens carries the light, the housing stays dark
 #[derive(Component)]
-pub struct EmitterLens(pub Handle<StandardMaterial>);
+pub struct EmitterLens(
+    pub Handle<StandardMaterial>,
+    pub Option<Handle<StandardMaterial>>,
+);
+
+/// A lens's glass mesh (the disc, and a ring-faced lamp's ring): its
+/// material is the emitter's own, which `update_beams` lights, and is
+/// never taken over as one of the fixture's body parts
+/// (`gdtf_assets::adopt_scene_materials`). Taken over, the glass drew
+/// with a copy nobody lit, and no lens in the rig ever glowed.
+#[derive(Component)]
+pub struct LensGlass;
+
+/// How hot a ring-faced lamp's warm disc runs ([`crate::fixture_profile::ring_face`]):
+/// a blinder, seen head on, is the brightest thing in the room — the
+/// test video's warm lamp blooms across the curtain behind it.
+const WARM_FACE_GLOW: f32 = 40.0;
+/// And its colour ring: the LEDs round the blinder, which read as a
+/// ring of colour, not a glare.
+const RING_GLOW: f32 = 14.0;
+/// The warm disc's share of a ring-faced lens: the ring is the rest.
+const RING_INNER: f32 = 0.62;
+/// How far out of a ring-faced lamp's root its glass hangs, metres.
+const RING_GLASS_OUT: f32 = 0.16;
 
 /// How hot a lit lens runs relative to the colour it emits: enough to
 /// read as the source at the room's exposure and to bloom a little at
@@ -389,6 +412,10 @@ const LENS_GLOW: f32 = 8.0;
 pub struct EmitterState {
     /// `None` when the fixture is dark.
     pub color: Option<[f32; 3]>,
+    /// The warm white emitter's level, and the colour emitters', at the
+    /// frame's level — a ring-faced lens's disc and ring.
+    pub warm: f32,
+    pub ring: [f32; 3],
     /// The beam half-angle: the 50% edge, the bright shaft.
     pub half_angle_deg: f32,
     /// The field half-angle: the 10% edge, where the spill's outer cone
@@ -1368,6 +1395,10 @@ pub fn spawn_venue(
     // One mesh asset per model, shared by every fixture of the type.
     let mut shared_meshes = gdtf_geometry::SharedMeshes::new(&mut meshes);
     let lens_disc = shared_meshes.assets.add(Mesh::from(Circle::new(1.0)));
+    // A ring-faced lamp's colour ring, round its disc (`RING_INNER`).
+    let lens_ring = shared_meshes
+        .assets
+        .add(Mesh::from(Annulus::new(RING_INNER, 1.0)));
     // Zipped with `shadowed` rather than indexed by `index`: `shadowed` was
     // built one-for-one with `venue.fixtures` just above, and iterating
     // the pair keeps that correspondence in the type instead of relying on
@@ -1724,26 +1755,73 @@ pub fn spawn_venue(
             } else {
                 (size.x.min(size.y).max(0.04) * 0.42).max(0.05)
             };
+            // A warm blinder in a ring of colour LEDs: the disc is the
+            // blinder, and a ring round it carries the colour.
+            let ringed = crate::fixture_profile::ring_face(model);
+            let ring_material = ringed.then(|| {
+                standard.add(StandardMaterial {
+                    base_color: Color::srgb(0.02, 0.02, 0.02),
+                    perceptual_roughness: 0.4,
+                    double_sided: true,
+                    cull_mode: None,
+                    ..default()
+                })
+            });
+            let disc_scale = if ringed { radius * RING_INNER } else { radius };
+            // A ring-faced lamp's generated profile has its beam at the
+            // middle of the body, so its glass is put at the front of the
+            // body, where the camera can see it, not just past the beam.
+            // A ring-faced lamp's glass hangs from the fixture itself,
+            // out of the front of its body along the record's own aim
+            // (its -Z): the generated profile's beam node does not face
+            // the room, so glass hung from it was edge-on to the house.
+            let glass_parent = if gdtf.is_some() && !ringed {
+                emitter
+            } else {
+                root
+            };
+            let glass_at = Vec3::NEG_Z
+                * if ringed {
+                    // Past the head's face: the generated profile hangs
+                    // its head 67 mm out from the root and the beam
+                    // 44 mm past that.
+                    RING_GLASS_OUT
+                } else if gdtf.is_some() {
+                    0.004
+                } else {
+                    size.z.mul_add(0.5, 0.006)
+                };
+            if let Some(ring) = &ring_material {
+                commands.spawn((
+                    LensGlass,
+                    Mesh3d(lens_ring.clone()),
+                    MeshMaterial3d(ring.clone()),
+                    Transform {
+                        translation: glass_at,
+                        rotation: Quat::from_rotation_y(core::f32::consts::PI),
+                        scale: Vec3::splat(radius),
+                    },
+                    ChildOf(glass_parent),
+                ));
+            }
             commands.spawn((
+                LensGlass,
                 Mesh3d(lens_disc.clone()),
                 MeshMaterial3d(lens_material.clone()),
                 Transform {
                     // A profile's emitter is already at the glass; a
                     // placeholder's is at the middle of its box.
-                    translation: Vec3::NEG_Z
-                        * if gdtf.is_some() {
-                            0.004
-                        } else {
-                            size.z.mul_add(0.5, 0.006)
-                        },
+                    translation: glass_at,
                     rotation: Quat::from_rotation_y(core::f32::consts::PI),
-                    scale: Vec3::splat(radius),
+                    scale: Vec3::splat(disc_scale),
                 },
                 // A placeholder's emitter is its scaled body: the glass
                 // hangs from the fixture itself so it keeps its size.
-                ChildOf(if gdtf.is_some() { emitter } else { root }),
+                ChildOf(glass_parent),
             ));
-            commands.entity(emitter).insert(EmitterLens(lens_material));
+            commands
+                .entity(emitter)
+                .insert(EmitterLens(lens_material, ring_material));
             let mut spill = commands.spawn((
                 FixtureSpill,
                 SpotLight {
@@ -1927,10 +2005,13 @@ pub fn update_live_fixtures(
             _ => (live.pan_deg, live.tilt_deg),
         };
         motors.insert(index, (pan_deg, tilt_deg));
+        let level = if color.is_some() { live.dimmer } else { 0.0 };
         *slot = Some(Live {
             pan: Quat::from_axis_angle(Vec3::Z, pan_deg.to_radians()),
             tilt: Quat::from_axis_angle(Vec3::X, tilt_deg.to_radians()),
             color,
+            warm: live.warm * level,
+            ring: live.rgb.map(|c| c * level),
             zoom: live.zoom,
             lumens: crate::fixture_profile::rig_lumens(manufacturer, model),
         });
@@ -2003,6 +2084,8 @@ pub fn update_live_fixtures(
         match resolved.get(emitter.fixture).and_then(|o| o.as_ref()) {
             Some(live) => {
                 state.color = live.color;
+                state.warm = live.warm;
+                state.ring = live.ring;
                 // The emitter's own optics, zoomed by the wire.
                 state.half_angle_deg = zoomed_half_angle_deg(optics.beam_half_deg, live.zoom);
                 state.field_half_angle_deg =
@@ -2013,7 +2096,11 @@ pub fn update_live_fixtures(
                 // r[impl viz.exposure] - real lumens in when the profile has them
                 state.lumens = photometry.and_then(|p| p.flux).unwrap_or(live.lumens);
             }
-            None => state.color = None,
+            None => {
+                state.color = None;
+                state.warm = 0.0;
+                state.ring = [0.0; 3];
+            }
         }
     }
 }
@@ -2022,6 +2109,10 @@ struct Live {
     pan: Quat,
     tilt: Quat,
     color: Option<[f32; 3]>,
+    /// The warm emitter and the colour emitters apart, at the frame's
+    /// level: what a ring-faced lens draws (zero when dark).
+    warm: f32,
+    ring: [f32; 3],
     zoom: Option<f32>,
     lumens: f32,
 }
@@ -2113,14 +2204,31 @@ pub fn update_beams(
     let _ = time.elapsed_secs();
 
     for (state, global, children, bar, lens) in &emitters {
-        if let Some(EmitterLens(handle)) = lens {
-            let emissive = state.color.map_or(LinearRgba::BLACK, |c| {
-                LinearRgba::rgb(c[0] * LENS_GLOW, c[1] * LENS_GLOW, c[2] * LENS_GLOW)
-            });
+        if let Some(EmitterLens(handle, ring)) = lens {
+            // A ring-faced lamp: the disc is its warm blinder alone, the
+            // ring its colour LEDs; any other lens shows the one colour.
+            let emissive = match ring {
+                Some(_) => {
+                    let [r, g, b] = crate::dmx::WARM_TINT.map(|t| t * state.warm * WARM_FACE_GLOW);
+                    LinearRgba::rgb(r, g, b)
+                }
+                None => state.color.map_or(LinearRgba::BLACK, |c| {
+                    LinearRgba::rgb(c[0] * LENS_GLOW, c[1] * LENS_GLOW, c[2] * LENS_GLOW)
+                }),
+            };
             if standard.get(handle).is_some_and(|m| m.emissive != emissive)
                 && let Some(mut m) = standard.get_mut(handle)
             {
                 m.emissive = emissive;
+            }
+            if let Some(ring) = ring {
+                let [r, g, b] = state.ring.map(|c| c * RING_GLOW);
+                let emissive = LinearRgba::rgb(r, g, b);
+                if standard.get(ring).is_some_and(|m| m.emissive != emissive)
+                    && let Some(mut m) = standard.get_mut(ring)
+                {
+                    m.emissive = emissive;
+                }
             }
         }
         let Some(children) = children else { continue };

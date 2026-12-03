@@ -780,6 +780,16 @@ pub fn is_hazer(model: &str) -> bool {
     mo.contains("haze") || mo.contains("hazer") || mo.contains("fog")
 }
 
+/// Whether a model's face is a warm blinder inside a ring of colour
+/// LEDs, drawn apart: the warm white lights the disc, the red, green and
+/// blue light a ring round it. The Room 138 tower lamps (`CBU Tower
+/// Blinder Ring`), as the test video shows them: one lamp at full warm is
+/// a blinding amber disc, all six in green are six green rings.
+#[must_use]
+pub fn ring_face(model: &str) -> bool {
+    model.to_ascii_lowercase().contains("blinder ring")
+}
+
 /// Widest a field half-angle is allowed to be: a Bevy spot light's
 /// outer cone stops just short of a hemisphere.
 pub const MAX_FIELD_HALF_ANGLE_DEG: f32 = 80.0;
