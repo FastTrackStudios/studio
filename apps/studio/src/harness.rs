@@ -589,6 +589,9 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
 /// fold Keys open                a folder opened (or shut) in this person's view
 /// scroll-to 280                 this person's view scrolled to 280 s
 /// show 285 "Violin 1"           scrolled across and down so that place is on screen
+/// hold ctrl                     keys held for the moves and presses after (hold: none)
+/// key-down Control / key-up Control   a key pressed and held, let go
+/// expect-cursor Crosshair       the cursor the window shows where the pointer is
 /// items "Violin 1"              a track's items, where each starts and ends, in the log
 /// play / stop                   the engine's transport
 /// sync 10                       everyone's copy the engine's, within 10 heartbeats
@@ -787,6 +790,29 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             Ok(())
         }
         "scroll-to" => harness.timeline(who, TimelineAction::ScrollTo { at: number(words.get(1), "seconds")? }),
+        "hold" => {
+            // Keys held for the pointer's moves and presses after this.
+            let held = held(rest(1));
+            let person = harness.person(who)?;
+            person.window.hold(held);
+            Ok(())
+        }
+        "key-down" | "key-up" => {
+            let key = word(&words, 1, "the key")?;
+            let person = harness.person(who)?;
+            if words[0] == "key-down" {
+                person.window.key_down(key, now_ms());
+            } else {
+                person.window.key_up(key, now_ms());
+            }
+            Ok(())
+        }
+        "expect-cursor" => {
+            let want = word(&words, 1, "the cursor")?;
+            let person = harness.person(who)?;
+            let have = person.window.cursor();
+            (have.eq_ignore_ascii_case(want)).then_some(()).ok_or_else(|| format!("the cursor is {have}, not {want}"))
+        }
         "show" => {
             // The view scrolled across to a little before the time and down
             // to the track's row, both: what a person scrolls to before

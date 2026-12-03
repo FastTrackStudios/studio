@@ -1628,13 +1628,18 @@ pub fn ArrangementView(
                             // moved stays drawn where it was let go until the
                             // build that has it there is (`Ghost`).
                             let moved = matches!(*mine.peek(), Some(timeline::Gesture::Item { .. })) && !effects.commit.is_empty();
+                            let had = mine.peek().is_some();
                             if moved && keep_ghost {
                                 ghost_up.set(Ghost::Asked);
-                            } else if mine.peek().is_some() {
+                            } else if had {
                                 mine.set(None);
                             }
-                            if let (Some(handler), Some(tool)) = (on_gesture, holding) {
-                                handler.call((tool, None));
+                            // Told it's over: the tool held, or the gesture a
+                            // tool that takes up none was in the middle of.
+                            if let Some(handler) = on_gesture
+                                && (holding.is_some() || had)
+                            {
+                                handler.call((holding.unwrap_or(timeline::Tool::Pointer), None));
                             }
                             // What the tool did: an edit, or a click's selection.
                             acted(live(effects));
@@ -1697,6 +1702,10 @@ pub fn ArrangementView(
                                 let scene = scene.borrow();
                                 match (scene.holding, at) {
                                     (Some(tool), _) => (tool, scene.gesture.clone()),
+                                    // A gesture a tool that takes up no timeline
+                                    // tool is in the middle of (tracks dragged in
+                                    // the panel): drawn and sent the same.
+                                    (None, _) if scene.gesture.is_some() => (timeline::Tool::Pointer, scene.gesture.clone()),
                                     (None, Some(at)) => (timeline_view_model::tools::tool_of(&scene, &geometry, at, tool_held_of(&evt)), None),
                                     (None, None) => (timeline::Tool::Pointer, None),
                                 }

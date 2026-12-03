@@ -277,6 +277,13 @@ impl Headless {
 
     // ── what's there ─────────────────────────────────────────────────────
 
+    /// The cursor the window would show where the pointer is now, by name
+    /// (`Crosshair`, `Default`): what the element under it asks for.
+    #[must_use]
+    pub fn cursor(&self) -> String {
+        format!("{:?}", self.document.inner().get_cursor().unwrap_or_default())
+    }
+
     /// Every element that carries a `data-` attribute or text of its own,
     /// with its box: what a script points at, and what a structural
     /// snapshot is written from.

@@ -459,8 +459,30 @@ fn holding_ctrl_shows_the_razor_cursor() {
     view.click(at);
     view.move_to(at, false);
     assert_eq!(cursor(&view), "grab", "over the bass's item, the hand that moves it");
+    assert_eq!(view.cursor(), "Grab", "and the window shows it");
     view.key_down("Control", Modifiers::CONTROL);
     assert_eq!(cursor(&view), "crosshair", "Ctrl held: the razor");
+    view.hold(Modifiers::CONTROL).move_to((at.0 + 1.0, at.1), false);
+    assert_eq!(view.cursor(), "Crosshair", "the window shows the razor's");
     view.key_up("Control", Modifiers::empty());
     assert_eq!(cursor(&view), "grab", "let go: the hand again");
+}
+
+/// A track dragged in the panel shows where it would land as it goes
+/// (everyone's `drag.tracks` page, this person's own included), and the
+/// line is gone once it's let go.
+#[test]
+fn a_track_dragged_in_the_panel_shows_where_it_would_land() {
+    let mut view = opened();
+    let from = tcp_control(&view, "Bass", "number");
+    let (x, y, _, _) = tcp_row(&view, "Kick");
+    view.move_to(from, false).down(from);
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        view.move_to((from.0 + (x + 4.0 - from.0) * t, from.1 + (y + 4.0 - from.1) * t), true);
+    }
+    let gesture = view.gesture();
+    assert!(matches!(gesture, Some(timeline::Gesture::Tracks { .. })), "where it would land, as the gesture: {gesture:?}");
+    view.up((x + 4.0, y + 4.0));
+    assert_eq!(view.gesture(), None, "let go: gone");
 }
