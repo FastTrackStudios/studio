@@ -192,3 +192,153 @@ fn the_window_is_drawn_in_the_theme_the_workspace_names_and_one_it_cant_find_is_
     assert_eq!(look(&mut window), ("fts".to_owned(), "console".to_owned()));
     assert_eq!(refused(&mut window), None);
 }
+
+// ── an ultrawide: the mixer beside the arrangement (old Studio's rule) ──
+
+/// The screensets whose arrangement is over the mixer on a desk.
+const ARRANGEMENT_OVER_THE_MIXER: [&str; 3] = ["Session", "Edit", "Collaborate"];
+
+#[test]
+fn on_an_ultrawide_the_mixer_is_beside_the_arrangement_at_its_width() {
+    for name in ARRANGEMENT_OVER_THE_MIXER {
+        let space = screen::wide_layout(screen::holds(name).expect("this window shows it"));
+        let Some(Node::Split { axis, share, first, second, .. }) = &space.center else {
+            panic!("{name}: a split in the centre");
+        };
+        assert_eq!(*axis, dock_model::dockspace::Axis::Row, "{name}: side by side, the arrangement the full height");
+        assert_eq!(*share, Share::Second(screen::MIXER_BESIDE), "{name}: the mixer {} px wide", screen::MIXER_BESIDE);
+        let kind = |node: &Node| {
+            let stacks = node.stacks();
+            assert_eq!(stacks.len(), 1, "{name}: one panel each side");
+            let panel = stacks[0].tabs[0];
+            space.panels.iter().find(|each| each.id == panel).map(|each| each.kind.clone()).expect("a panel of the space")
+        };
+        assert_eq!((kind(first).as_str(), kind(second).as_str()), ("arrangement", "mixer"), "{name}: the arrangement left, the mixer right");
+        let desk = screen::layout(screen::holds(name).unwrap());
+        assert_eq!(space.of_kind("transport").count(), desk.of_kind("transport").count(), "{name}: the top as on a desk");
+    }
+}
+
+#[test]
+fn on_an_ultrawide_every_other_screenset_is_as_on_a_desk() {
+    for (name, holds) in screen::LAYOUTS {
+        if ARRANGEMENT_OVER_THE_MIXER.contains(&name) {
+            continue;
+        }
+        let (wide, desk) = (screen::wide_layout(holds), screen::layout(holds));
+        let kinds = |space: &dock_model::dockspace::Dockspace| space.panels.iter().map(|panel| panel.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(&wide), kinds(&desk), "{name}: the same panels");
+        let axis = |space: &dock_model::dockspace::Dockspace| match &space.center {
+            Some(Node::Split { axis, share, .. }) => Some((*axis, *share)),
+            _ => None,
+        };
+        assert_eq!(axis(&wide), axis(&desk), "{name}: laid out the same");
+    }
+}
+
+/// The form class the window's dock shows, and whether the shown layout
+/// has the mixer beside (a row) or under (a column) the arrangement.
+fn class_and_mixer(window: &mut Window) -> (dock_model::screenset::FormClass, Option<dock_model::dockspace::Axis>) {
+    window.does(|screen| {
+        let dock = screen.dock().expect("the dock is built");
+        let class = *dock.class.peek();
+        let axis = dock.sets.peek().shown(class).and_then(|space| match &space.center {
+            Some(Node::Split { axis, .. }) => Some(*axis),
+            _ => None,
+        });
+        (class, axis)
+    })
+}
+
+#[test]
+fn a_5120_by_1440_window_opens_the_session_with_the_mixer_on_the_right() {
+    use dock_model::{dockspace::Axis, screenset::FormClass};
+    let (_room, cody) = person();
+    let mut window = Window::open_sized(cody, None, "Session", Some((5120, 1440)));
+    assert_eq!(class_and_mixer(&mut window), (FormClass::Wide, Some(Axis::Row)));
+}
+
+#[test]
+fn a_16_by_9_window_keeps_the_mixer_under_the_arrangement() {
+    use dock_model::{dockspace::Axis, screenset::FormClass};
+    for size in [(1920, 1080), (2560, 1440), (3440, 1440)] {
+        let (_room, cody) = person();
+        let mut window = Window::open_sized(cody, None, "Session", Some(size));
+        assert_eq!(class_and_mixer(&mut window), (FormClass::Desk, Some(Axis::Column)), "{size:?}");
+    }
+}
+
+#[test]
+fn a_window_with_no_size_given_is_a_desk() {
+    use dock_model::{dockspace::Axis, screenset::FormClass};
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody, None, "Session");
+    assert_eq!(class_and_mixer(&mut window), (FormClass::Desk, Some(Axis::Column)));
+}
+
+#[test]
+fn an_ultrawide_switching_screensets_keeps_the_mixer_beside() {
+    use dock_model::{dockspace::Axis, screenset::FormClass};
+    let (_room, cody) = person();
+    let mut window = Window::open_sized(cody, None, "Session", Some((5120, 1440)));
+    window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Mix".into()))));
+    window.settle();
+    assert_eq!(class_and_mixer(&mut window).0, FormClass::Wide);
+    window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Edit".into()))));
+    window.settle();
+    assert_eq!(class_and_mixer(&mut window), (FormClass::Wide, Some(Axis::Row)), "Edit: the mixer beside");
+}
+
+/// Drawn: where the mixer and the lanes really are, in a window Blitz lays
+/// out (`cargo test -p studio --features showcase --test layout`).
+#[cfg(feature = "showcase")]
+mod drawn {
+    use super::*;
+    use studio::screen::{App, Platform, WindowSize};
+
+    fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn now_ms() -> f64 {
+        0.0
+    }
+
+    /// The lanes' box and the mixer's (left, top, width, height) in a
+    /// `size` window on the Session.
+    fn boxes(size: (u32, u32)) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+        let (_room, cody) = person();
+        let platform = Platform {
+            kind: "headless",
+            studio: cody,
+            hub: None,
+            now_ms,
+            next_frame: never,
+            screen: Rc::new(RefCell::new(None)),
+            screenset: "Session".into(),
+            presents: false,
+            themes: None,
+        };
+        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
+        let mut window = headless_window::Headless::new(vdom, size, 0.0);
+        window.settle(16.0);
+        let lanes = window.find("[data-lanes]").expect("the lanes are drawn");
+        let mixer = window.find("[data-mixer]").expect("the mixer is drawn");
+        (lanes, mixer)
+    }
+
+    #[test]
+    fn at_5120_by_1440_the_mixer_is_right_of_the_lanes_and_as_tall() {
+        let ((lx, ly, lw, lh), (mx, my, mw, mh)) = boxes((5120, 1440));
+        assert!(mx >= lx + lw - 1.0, "the mixer ({mx}) right of the lanes (ending {})", lx + lw);
+        assert!(my < ly + lh && ly < my + mh, "side by side: they share rows");
+        assert!(mw <= screen::MIXER_BESIDE + 1.0, "the mixer at most {} wide: {mw}", screen::MIXER_BESIDE);
+        assert!(lh > 1000.0, "the arrangement nearly the window's height: {lh}");
+    }
+
+    #[test]
+    fn at_1920_by_1080_the_mixer_is_under_the_lanes() {
+        let ((_, ly, _, lh), (_, my, _, _)) = boxes((1920, 1080));
+        assert!(my >= ly + lh - 1.0, "the mixer ({my}) under the lanes (ending {})", ly + lh);
+    }
+}

@@ -1158,7 +1158,7 @@ pub fn App() -> Element {
 
     let starting = screen.studio().borrow().workspace().clone();
     let sets = use_signal(move || screensets(&starting));
-    let class = use_signal(|| FormClass::Desk);
+    let class = use_window_class();
     let dock = use_dock_provider(sets, class, catalog());
     use_hook({
         let screen = screen.clone();
@@ -1452,7 +1452,7 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         .iter()
         .filter_map(|set| {
             let holds = holds(&set.name)?;
-            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds));
+            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds)).with(FormClass::Wide, wide_layout(holds));
             Some(match set.slot {
                 Some(slot) => made.in_slot(slot),
                 None => made,
@@ -1465,6 +1465,54 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         sets.recall(id);
     }
     sets
+}
+
+/// The window's size as it changes, logical px: the native window's, put
+/// in context by its host (`native.rs`, from app-shell's measure). A host
+/// without one (headless) gives a [`WindowSize`] instead, or nothing.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Viewport(pub Signal<(f64, f64)>);
+
+/// The dock's form class, followed as the window is resized: an ultrawide
+/// ([`FormClass::desk_window`]) shows each screenset's wide layout, any
+/// other desk window its desk one. Each class keeps its own working copy
+/// (a divider dragged), so turning wide and back loses nothing.
+fn use_window_class() -> Signal<FormClass> {
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let measured = move || match (viewport, given) {
+        (Some(Viewport(size)), _) => FormClass::desk_window(size().0, size().1),
+        (None, Some(WindowSize(w, h))) => FormClass::desk_window(f64::from(w), f64::from(h)),
+        (None, None) => FormClass::Desk,
+    };
+    let mut class = use_signal(measured);
+    use_effect(move || {
+        let now = measured();
+        if *class.peek() != now {
+            class.set(now);
+        }
+    });
+    class
+}
+
+/// The mixer's width beside the arrangement on an ultrawide, logical px:
+/// old Studio's (`apps/studio/src/stage.rs:46`, `MIXER_WIDTH`).
+pub const MIXER_BESIDE: f32 = 1070.0;
+
+/// The layout a screenset holding `holds` shows on an ultrawide: where the
+/// arrangement is over the mixer, the mixer beside it on its right,
+/// [`MIXER_BESIDE`] wide, and the arrangement the full height (old
+/// Studio's main window, `apps/studio/src/stage.rs:126-131`); any other
+/// screenset as on a desk.
+pub fn wide_layout(holds: Holds) -> Dockspace {
+    let Holds { centre: "arrangement", under: Some(("mixer", _)), .. } = holds else {
+        return layout(holds);
+    };
+    let mut space = layout(Holds { under: None, ..holds });
+    let arrangement = space.of_kind("arrangement").next().map(|panel| panel.id).expect("the arrangement is in the centre");
+    let (_, stack) = space.locate(arrangement).expect("just opened");
+    space.open("mixer", Place::Stack(stack, Zone::Split(Side::Right, Share::Second(MIXER_BESIDE)))).expect("a split beside the arrangement");
+    space
 }
 
 /// The top edge's height where a screenset holds the transport, pixels:
