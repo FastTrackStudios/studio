@@ -327,10 +327,11 @@ impl Window for ShowWindow {
 
     fn tree(&mut self) -> Tree {
         let tree = self.screen.tree();
-        match self.handles.geometry.borrow().clone() {
-            Some(geometry) => showcase_kit::point::with_anchors(tree, &geometry, self.screen.size()),
-            None => tree,
-        }
+        // What the arrangement's and the mixer's canvases draw, as anchors.
+        [self.handles.geometry.borrow().clone(), self.handles.mixer_geometry.borrow().clone()]
+            .into_iter()
+            .flatten()
+            .fold(tree, |tree, geometry| showcase_kit::point::with_anchors(tree, &geometry, self.screen.size()))
     }
 
     fn vocabulary(&self) -> &Vocabulary {

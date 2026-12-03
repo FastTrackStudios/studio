@@ -778,3 +778,18 @@ Without vsync (`FTS_PRESENT=immediate`), what the arrangement can do:
 | scroll | 401-433 | 2.1-2.3 ms | 8.7 ms |
 | zoom | 259-364 | 2.6-3.7 ms | 12.8 ms |
 | rows (heads always exact) | 266-402 | 2.3-3.6 ms | 27.4 ms, rows coming on screen |
+
+### The mixer as one painted widget (2026-12-02, airlock, 2560x1440 at 144 Hz)
+
+`view-bench mixer --fixture stress` (release, fullscreen, `FTS_FPS_LOG=1`),
+scrolled sideways about 330 notches a second:
+
+| | before (strip elements, native scroll) | after (`mixer-canvas`) |
+|---|---|---|
+| no vsync (`FTS_PRESENT=immediate`) | 109-111 fps, 7.4 ms, page painted every frame | 300-344 fps, 2.8-3.3 ms, page kept |
+| vsync | not measured | 141-145 fps (every refresh) |
+
+A strip's page is recorded once for its fields that don't move
+(`Values::static_key`); its meters, fader and buttons are painted live
+over it each frame (`Pages::live`). A meter moving, the pointer's hover
+and a sideways scroll all repaint the mixer's own layer, never the page.

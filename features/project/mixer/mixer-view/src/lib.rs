@@ -36,12 +36,14 @@ pub use components::mixer::{ChannelStripPreview, MixerPanel};
 pub const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
 
 /// What can be pointed at in the mixer, by name: `(phrase, find)`, for a
-/// script (`showcase`'s vocabulary); see `timeline_view::POINTING`.
+/// script (`showcase`'s vocabulary); see `timeline_view::POINTING`. The
+/// strips are one painted widget: they're found by the anchors the mixer
+/// publishes (`showcase_kit::point::with_anchors`).
 pub const POINTING: &[(&str, &str)] = &[
     ("the mixer", "[data-mixer]"),
-    ("the strip of track {track}", "[data-strip][data-track-name={track}]"),
-    ("the fader of track {track}", "[data-strip][data-track-name={track}] [data-control=fader]"),
-    ("the mixer mute of track {track}", "[data-strip][data-track-name={track}] [data-control=mute]"),
-    ("the mixer solo of track {track}", "[data-strip][data-track-name={track}] [data-control=solo]"),
+    ("the strip of track {track}", "[data-anchor=strip][data-name={track}]"),
+    ("the fader of track {track}", "[data-anchor=strip][data-name={track}] [data-area=fader]"),
+    ("the mixer mute of track {track}", "[data-anchor=strip][data-name={track}] [data-area=mute]"),
+    ("the mixer solo of track {track}", "[data-anchor=strip][data-name={track}] [data-area=solo]"),
     ("the FX slot {name}", "[data-fx-slot-named={name}]"),
 ];

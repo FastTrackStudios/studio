@@ -360,6 +360,8 @@ pub struct Bench {
     /// What the arrangement last published of what it draws, in its lanes'
     /// own coordinates: what a test or a script aims by (`tool::Geometry`).
     pub geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the mixer last published of what it draws (its strips).
+    pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     /// What the arrangement costs, taken into each frame-rate report.
     pub arrangement_meter: timeline_view::ArrangementMeter,
     meter: Rc<RefCell<Meter>>,
@@ -389,6 +391,7 @@ impl Bench {
             presets: Signal::new(signal::Presets::default()),
             preset_edits: Signal::new(Vec::new()),
             geometry: Rc::new(RefCell::new(None)),
+            mixer_geometry: Rc::new(RefCell::new(None)),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
@@ -848,7 +851,8 @@ fn MixerPanelHere() -> Element {
     use_context_provider(|| bench.renders.faces.clone());
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
-    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute } }
+    let published = bench.mixer_geometry.clone();
+    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry) } }
 }
 
 #[component]

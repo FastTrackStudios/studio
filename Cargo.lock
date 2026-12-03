@@ -10160,6 +10160,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixer-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "frame",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "theme",
+ "web-time",
+]
+
+[[package]]
 name = "mixer-store"
 version = "0.1.0"
 dependencies = [
@@ -10178,9 +10195,11 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "kurbo 0.13.1",
  "level-scale",
  "lucide-dioxus",
  "mixer",
+ "mixer-canvas",
  "mixer-store",
  "mixer-view-model",
  "project",
@@ -10188,6 +10207,7 @@ dependencies = [
  "theme",
  "theme-widget",
  "timeline",
+ "tool",
  "tracing",
  "track",
 ]

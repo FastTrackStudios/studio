@@ -1,175 +1,156 @@
             div [data-mixer=] @0,0 1280x779
                 h2 [] @12,6 29x16 "Mixer"
                 span [] @1227,7 41x15 "13 tracks"
-                    div [data-testid=mcp-1] @0,29 86x750
-                        div [data-testid=folder-Drums] @0,29 86x22
-                      div [data-strip=1 data-track-name=Drums] @0,51 86x728
-                          object [data-drawn=2] @0,51 86x728
-                        div [data-control=fader] @28,179 30x522
-                        div [data-control=pan] @31,152 24x25
-                        div [data-control=mute] @33,125 21x20
-                        div [data-control=solo] @33,103 21x20
-                        div [data-control=arm] @33,725 20x20
-                        div [data-control=fx] @7,55 72x22
-                        div [data-control=routing] @29,79 28x22
-                        div [data-control=name] @0,741 86x26
-                        div [data-control=folder] @0,767 14x12
-                        div [data-control=clip] @28,179 30x5
-                    div [data-testid=mcp-2] @86,29 86x750
-                      div [data-strip=2 data-track-name=Kick] @86,51 86x728
-                          object [data-drawn=2] @86,51 86x728
-                        div [data-control=fader] @114,179 30x522
-                        div [data-control=pan] @117,152 24x25
-                        div [data-control=mute] @119,125 21x20
-                        div [data-control=solo] @119,103 21x20
-                        div [data-control=arm] @119,725 20x20
-                        div [data-control=fx] @93,55 72x22
-                        div [data-control=routing] @115,79 28x22
-                        div [data-control=name] @86,741 86x26
-                        div [data-control=folder] @86,767 14x12
-                        div [data-control=clip] @114,179 30x5
-                    div [data-testid=mcp-3] @172,29 86x750
-                      div [data-strip=3 data-track-name=Snare] @172,51 86x728
-                          object [data-drawn=2] @172,51 86x728
-                        div [data-control=fader] @200,179 30x522
-                        div [data-control=pan] @203,152 24x25
-                        div [data-control=mute] @205,125 21x20
-                        div [data-control=solo] @205,103 21x20
-                        div [data-control=arm] @205,725 20x20
-                        div [data-control=fx] @179,55 72x22
-                        div [data-control=routing] @201,79 28x22
-                        div [data-control=name] @172,741 86x26
-                        div [data-control=folder] @172,767 14x12
-                        div [data-control=clip] @200,179 30x5
-                    div [data-testid=mcp-4] @258,29 86x750
-                      div [data-strip=4 data-track-name=Overheads] @258,51 86x728
-                          object [data-drawn=2] @258,51 86x728
-                        div [data-control=fader] @286,179 30x522
-                        div [data-control=pan] @289,152 24x25
-                        div [data-control=mute] @291,125 21x20
-                        div [data-control=solo] @291,103 21x20
-                        div [data-control=arm] @291,725 20x20
-                        div [data-control=fx] @265,55 72x22
-                        div [data-control=routing] @287,79 28x22
-                        div [data-control=name] @258,741 86x26
-                        div [data-control=folder] @258,767 14x12
-                        div [data-control=clip] @286,179 30x5
-                    div [data-testid=mcp-5] @344,29 86x750
-                      div [data-strip=5 data-track-name=Bass] @344,51 86x728
-                          object [data-drawn=2] @344,51 86x728
-                        div [data-control=fader] @372,179 30x522
-                        div [data-control=pan] @375,152 24x25
-                        div [data-control=mute] @377,125 21x20
-                        div [data-control=solo] @377,103 21x20
-                        div [data-control=arm] @377,725 20x20
-                        div [data-control=fx] @351,55 72x22
-                        div [data-control=routing] @373,79 28x22
-                        div [data-control=name] @344,741 86x26
-                        div [data-control=folder] @344,767 14x12
-                        div [data-control=clip] @372,179 30x5
-                    div [data-testid=mcp-6] @430,29 86x750
-                        div [data-testid=folder-Guitars] @430,29 86x22
-                      div [data-strip=6 data-track-name=Guitars] @430,51 86x728
-                          object [data-drawn=2] @430,51 86x728
-                        div [data-control=fader] @458,179 30x522
-                        div [data-control=pan] @461,152 24x25
-                        div [data-control=mute] @463,125 21x20
-                        div [data-control=solo] @463,103 21x20
-                        div [data-control=arm] @463,725 20x20
-                        div [data-control=fx] @437,55 72x22
-                        div [data-control=routing] @459,79 28x22
-                        div [data-control=name] @430,741 86x26
-                        div [data-control=folder] @430,767 14x12
-                        div [data-control=clip] @458,179 30x5
-                    div [data-testid=mcp-7] @516,29 86x750
-                      div [data-strip=7 data-track-name=Guitar L] @516,51 86x728
-                          object [data-drawn=2] @516,51 86x728
-                        div [data-control=fader] @544,179 30x522
-                        div [data-control=pan] @547,152 24x25
-                        div [data-control=mute] @549,125 21x20
-                        div [data-control=solo] @549,103 21x20
-                        div [data-control=arm] @549,725 20x20
-                        div [data-control=fx] @523,55 72x22
-                        div [data-control=routing] @545,79 28x22
-                        div [data-control=name] @516,741 86x26
-                        div [data-control=folder] @516,767 14x12
-                        div [data-control=clip] @544,179 30x5
-                    div [data-testid=mcp-8] @602,29 86x750
-                      div [data-strip=8 data-track-name=Guitar R] @602,51 86x728
-                          object [data-drawn=2] @602,51 86x728
-                        div [data-control=fader] @630,179 30x522
-                        div [data-control=pan] @633,152 24x25
-                        div [data-control=mute] @635,125 21x20
-                        div [data-control=solo] @635,103 21x20
-                        div [data-control=arm] @635,725 20x20
-                        div [data-control=fx] @609,55 72x22
-                        div [data-control=routing] @631,79 28x22
-                        div [data-control=name] @602,741 86x26
-                        div [data-control=folder] @602,767 14x12
-                        div [data-control=clip] @630,179 30x5
-                    div [data-testid=mcp-9] @688,29 86x750
-                      div [data-strip=9 data-track-name=Keys] @688,51 86x728
-                          object [data-drawn=2] @688,51 86x728
-                        div [data-control=fader] @716,179 30x522
-                        div [data-control=pan] @719,152 24x25
-                        div [data-control=mute] @721,125 21x20
-                        div [data-control=solo] @721,103 21x20
-                        div [data-control=arm] @721,725 20x20
-                        div [data-control=fx] @695,55 72x22
-                        div [data-control=routing] @717,79 28x22
-                        div [data-control=name] @688,741 86x26
-                        div [data-control=folder] @688,767 14x12
-                        div [data-control=clip] @716,179 30x5
-                    div [data-testid=mcp-10] @774,29 86x750
-                      div [data-strip=10 data-track-name=Vocal] @774,51 86x728
-                          object [data-drawn=2] @774,51 86x728
-                        div [data-control=fader] @802,179 30x522
-                        div [data-control=pan] @805,152 24x25
-                        div [data-control=mute] @807,125 21x20
-                        div [data-control=solo] @807,103 21x20
-                        div [data-control=arm] @807,725 20x20
-                        div [data-control=fx] @781,55 72x22
-                        div [data-control=routing] @803,79 28x22
-                        div [data-control=name] @774,741 86x26
-                        div [data-control=folder] @774,767 14x12
-                        div [data-control=clip] @802,179 30x5
-                    div [data-testid=mcp-11] @860,29 86x750
-                      div [data-strip=11 data-track-name=Harmony] @860,51 86x728
-                          object [data-drawn=2] @860,51 86x728
-                        div [data-control=fader] @888,179 30x522
-                        div [data-control=pan] @891,152 24x25
-                        div [data-control=mute] @893,125 21x20
-                        div [data-control=solo] @893,103 21x20
-                        div [data-control=arm] @893,725 20x20
-                        div [data-control=fx] @867,55 72x22
-                        div [data-control=routing] @889,79 28x22
-                        div [data-control=name] @860,741 86x26
-                        div [data-control=folder] @860,767 14x12
-                        div [data-control=clip] @888,179 30x5
-                    div [data-testid=mcp-12] @946,29 86x750
-                      div [data-strip=12 data-track-name=Click] @946,51 86x728
-                          object [data-drawn=2] @946,51 86x728
-                        div [data-control=fader] @974,179 30x522
-                        div [data-control=pan] @977,152 24x25
-                        div [data-control=mute] @979,125 21x20
-                        div [data-control=solo] @979,103 21x20
-                        div [data-control=arm] @979,725 20x20
-                        div [data-control=fx] @953,55 72x22
-                        div [data-control=routing] @975,79 28x22
-                        div [data-control=name] @946,741 86x26
-                        div [data-control=folder] @946,767 14x12
-                        div [data-control=clip] @974,179 30x5
-                    div [data-testid=mcp-1201] @1032,29 86x750
-                      div [data-strip=1201 data-track-name=Lights] @1032,51 86x728
-                          object [data-drawn=2] @1032,51 86x728
-                        div [data-control=fader] @1060,179 30x522
-                        div [data-control=pan] @1063,152 24x25
-                        div [data-control=mute] @1065,125 21x20
-                        div [data-control=solo] @1065,103 21x20
-                        div [data-control=arm] @1065,725 20x20
-                        div [data-control=fx] @1039,55 72x22
-                        div [data-control=routing] @1061,79 28x22
-                        div [data-control=name] @1032,741 86x26
-                        div [data-control=folder] @1032,767 14x12
-                        div [data-control=clip] @1060,179 30x5
+                object [data-strips-canvas=] @0,29 1280x750
+                div [data-strips=origin data-geometry=mixer] @0,29 1280x750
+                  anchor [data-anchor=strip data-anchor-id=strip:1 data-name=Drums data-track=1] @0,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:1@solo data-area=solo] @32,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:1@mute data-area=mute] @32,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:1@arm data-area=arm] @33,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:1@routing data-area=routing] @29,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:1@fx data-area=fx] @7,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:1@pan data-area=pan] @31,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:1@clip data-area=clip] @28,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:1@fader data-area=fader] @28,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:1@folder data-area=folder] @0,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:1@name data-area=name] @0,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:1 data-name=Drums] @0,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:2 data-name=Kick data-track=2] @86,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:2@solo data-area=solo] @118,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:2@mute data-area=mute] @118,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:2@arm data-area=arm] @119,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:2@routing data-area=routing] @115,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:2@fx data-area=fx] @93,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:2@pan data-area=pan] @117,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:2@clip data-area=clip] @114,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:2@fader data-area=fader] @114,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:2@folder data-area=folder] @86,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:2@name data-area=name] @86,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:2 data-name=Kick] @86,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:3 data-name=Snare data-track=3] @172,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:3@solo data-area=solo] @204,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:3@mute data-area=mute] @204,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:3@arm data-area=arm] @205,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:3@routing data-area=routing] @201,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:3@fx data-area=fx] @179,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:3@pan data-area=pan] @203,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:3@clip data-area=clip] @200,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:3@fader data-area=fader] @200,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:3@folder data-area=folder] @172,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:3@name data-area=name] @172,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:3 data-name=Snare] @172,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:4 data-name=Overheads data-track=4] @258,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:4@solo data-area=solo] @290,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:4@mute data-area=mute] @290,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:4@arm data-area=arm] @291,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:4@routing data-area=routing] @287,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:4@fx data-area=fx] @265,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:4@pan data-area=pan] @289,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:4@clip data-area=clip] @286,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:4@fader data-area=fader] @286,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:4@folder data-area=folder] @258,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:4@name data-area=name] @258,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:4 data-name=Overheads] @258,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:5 data-name=Bass data-track=5] @344,29 86x750
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:5@solo data-area=solo] @376,81 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:5@mute data-area=mute] @376,103 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:5@arm data-area=arm] @377,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:5@routing data-area=routing] @373,57 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:5@fx data-area=fx] @351,33 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:5@pan data-area=pan] @375,130 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:5@clip data-area=clip] @372,157 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:5@fader data-area=fader] @372,157 30x544
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:5@folder data-area=folder] @344,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:5@name data-area=name] @344,741 86x26
+                  anchor [data-anchor=strip data-anchor-id=strip:6 data-name=Guitars data-track=6] @430,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:6@solo data-area=solo] @462,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:6@mute data-area=mute] @462,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:6@arm data-area=arm] @463,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:6@routing data-area=routing] @459,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:6@fx data-area=fx] @437,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:6@pan data-area=pan] @461,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:6@clip data-area=clip] @458,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:6@fader data-area=fader] @458,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:6@folder data-area=folder] @430,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:6@name data-area=name] @430,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:6 data-name=Guitars] @430,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:7 data-name=Guitar L data-track=7] @516,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:7@solo data-area=solo] @548,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:7@mute data-area=mute] @548,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:7@arm data-area=arm] @549,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:7@routing data-area=routing] @545,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:7@fx data-area=fx] @523,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:7@pan data-area=pan] @547,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:7@clip data-area=clip] @544,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:7@fader data-area=fader] @544,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:7@folder data-area=folder] @516,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:7@name data-area=name] @516,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:7 data-name=Guitar L] @516,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:8 data-name=Guitar R data-track=8] @602,51 86x728
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:8@solo data-area=solo] @634,103 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:8@mute data-area=mute] @634,125 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:8@arm data-area=arm] @635,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:8@routing data-area=routing] @631,79 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:8@fx data-area=fx] @609,55 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:8@pan data-area=pan] @633,152 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:8@clip data-area=clip] @630,179 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:8@fader data-area=fader] @630,179 30x522
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:8@folder data-area=folder] @602,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:8@name data-area=name] @602,741 86x26
+                  anchor [data-anchor=step data-anchor-id=step:8 data-name=Guitar R] @602,29 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:9 data-name=Keys data-track=9] @688,29 86x750
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:9@solo data-area=solo] @720,81 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:9@mute data-area=mute] @720,103 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:9@arm data-area=arm] @721,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:9@routing data-area=routing] @717,57 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:9@fx data-area=fx] @695,33 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:9@pan data-area=pan] @719,130 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:9@clip data-area=clip] @716,157 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:9@fader data-area=fader] @716,157 30x544
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:9@folder data-area=folder] @688,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:9@name data-area=name] @688,741 86x26
+                  anchor [data-anchor=strip data-anchor-id=strip:10 data-name=Vocal data-track=10] @774,29 86x750
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:10@solo data-area=solo] @806,81 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:10@mute data-area=mute] @806,103 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:10@arm data-area=arm] @807,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:10@routing data-area=routing] @803,57 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:10@fx data-area=fx] @781,33 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:10@pan data-area=pan] @805,130 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:10@clip data-area=clip] @802,157 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:10@fader data-area=fader] @802,157 30x544
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:10@folder data-area=folder] @774,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:10@name data-area=name] @774,741 86x26
+                  anchor [data-anchor=strip data-anchor-id=strip:11 data-name=Harmony data-track=11] @860,29 86x750
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:11@solo data-area=solo] @892,81 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:11@mute data-area=mute] @892,103 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:11@arm data-area=arm] @893,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:11@routing data-area=routing] @889,57 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:11@fx data-area=fx] @867,33 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:11@pan data-area=pan] @891,130 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:11@clip data-area=clip] @888,157 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:11@fader data-area=fader] @888,157 30x544
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:11@folder data-area=folder] @860,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:11@name data-area=name] @860,741 86x26
+                  anchor [data-anchor=strip data-anchor-id=strip:12 data-name=Click data-track=12] @946,29 86x750
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:12@solo data-area=solo] @978,81 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:12@mute data-area=mute] @978,103 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:12@arm data-area=arm] @979,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:12@routing data-area=routing] @975,57 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:12@fx data-area=fx] @953,33 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:12@pan data-area=pan] @977,130 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:12@clip data-area=clip] @974,157 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:12@fader data-area=fader] @974,157 30x544
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:12@folder data-area=folder] @946,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:12@name data-area=name] @946,741 86x26
+                  anchor [data-anchor=strip data-anchor-id=strip:1201 data-name=Lights data-track=1201] @1032,29 86x750
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:1201@solo data-area=solo] @1064,81 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:1201@mute data-area=mute] @1064,103 21x20
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:1201@arm data-area=arm] @1065,725 20x20
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:1201@routing data-area=routing] @1061,57 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:1201@fx data-area=fx] @1039,33 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:1201@pan data-area=pan] @1063,130 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:1201@clip data-area=clip] @1060,157 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:1201@fader data-area=fader] @1060,157 30x544
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:1201@folder data-area=folder] @1032,767 14x12
+                    anchor [data-anchor=strip@name data-anchor-id=strip:1201@name data-area=name] @1032,741 86x26
           div [] @0,779 1280x21 "mixer · measuring…"

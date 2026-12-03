@@ -1,0 +1,445 @@
+//! The mixer as one painted widget (old Studio's painted mixer; the
+//! arrangement's canvas, `arrangement-canvas`, for strips): every channel
+//! strip a page of the look's pack, painted by Frame into one texture of
+//! its own, so a scroll or a meter moving repaints this widget alone over
+//! the page the window kept.
+//!
+//! A strip's page is recorded once for what it shows that doesn't move
+//! ([`theme::pages::Values::static_key`]) and its size; what does move (its
+//! meters, its fader and buttons, the spec's live fields) is painted over
+//! that recording each frame ([`theme::pages::Pages::live`]). The meters
+//! come through a shared handle ([`Meters`]), set as often as they're
+//! measured: a meter moving asks for a frame, never a render or an element.
+//! A sideways scroll is the camera's ([`Aim`]), not the window's.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use anyrender::PaintScene as _;
+use anyrender::recording::RenderCommand;
+use dioxus::prelude::*;
+use dioxus_native_dom::CustomWidgetAttr;
+use kurbo::{Affine, Rect};
+use theme::pages::{Pages, Values};
+
+/// A strip to draw: its page's fields (every one, the live ones too), a
+/// number for its other fields ([`Values::static_key`]), its strip's id
+/// (what its meter is found by), and the folder step over it, if any.
+#[derive(Clone)]
+pub struct Strip {
+    pub guid: String,
+    pub values: Values,
+    pub key: u64,
+    pub step: Option<Step>,
+}
+
+/// A folder's step over a strip (`mcp.step`): its fields and their number.
+#[derive(Clone)]
+pub struct Step {
+    pub values: Values,
+    pub key: u64,
+}
+
+/// Every strip, left to right, each `width` wide; a step is `step_h` tall
+/// over its strip.
+#[derive(Clone)]
+pub struct Strips {
+    pub pages: Pages,
+    pub ink: peniko::Color,
+    pub strips: Vec<Strip>,
+    pub width: f64,
+    pub step_h: f64,
+}
+
+/// The page a strip is drawn by, and its folder step's.
+pub const STRIP: &str = "mcp.strip";
+pub const STEP: &str = "mcp.step";
+
+impl Strips {
+    /// How wide all of them are.
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        self.strips.len() as f64 * self.width
+    }
+
+    /// The strips `left..right` (pixels from the first's left) meets, by index.
+    #[must_use]
+    pub fn between(&self, left: f64, right: f64) -> std::ops::Range<usize> {
+        let width = self.width.max(1.0);
+        let first = (left / width).floor().max(0.0) as usize;
+        let end = ((right / width).ceil().max(0.0) as usize).min(self.strips.len());
+        first.min(end)..end
+    }
+}
+
+/// Where the mixer is looked at from: scrolled `scroll` pixels along, and
+/// its box.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Camera {
+    pub scroll: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// What each strip's meter reads, mapped to its travel (0 to 1): the
+/// spec's `meter.*` fields.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Reading {
+    pub left: f64,
+    pub right: f64,
+    pub hold_left: f64,
+    pub hold_right: f64,
+    pub peak: f64,
+    pub clip: bool,
+}
+
+/// Every strip's meter, by its strip's id; shared between whoever feeds
+/// them and the canvas, with a count that moves on each change.
+#[derive(Clone, Default)]
+pub struct Meters {
+    by_strip: Rc<RefCell<HashMap<String, Reading>>>,
+    changes: Rc<Cell<u64>>,
+}
+
+impl PartialEq for Meters {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.by_strip, &other.by_strip)
+    }
+}
+
+impl Meters {
+    #[must_use]
+    pub fn new() -> Meters {
+        Meters::default()
+    }
+
+    /// Strip `guid`'s meter now; a change moves [`Self::changes`].
+    pub fn set(&self, guid: &str, reading: Reading) {
+        let mut by_strip = self.by_strip.borrow_mut();
+        if by_strip.get(guid) != Some(&reading) {
+            by_strip.insert(guid.to_owned(), reading);
+            self.changes.set(self.changes.get().wrapping_add(1));
+        }
+    }
+
+    #[must_use]
+    pub fn get(&self, guid: &str) -> Reading {
+        self.by_strip.borrow().get(guid).copied().unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn changes(&self) -> u64 {
+        self.changes.get()
+    }
+}
+
+/// The strip and the hit area the pointer is over, shared with the surface
+/// that sees it: the painter draws that strip with its page's `ui.hover`, and
+/// a change asks for a frame, never a render.
+#[derive(Clone, Default)]
+pub struct Hover {
+    over: Rc<RefCell<Option<(String, &'static str)>>>,
+    changes: Rc<Cell<u64>>,
+}
+
+impl PartialEq for Hover {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.over, &other.over)
+    }
+}
+
+impl Hover {
+    #[must_use]
+    pub fn new() -> Hover {
+        Hover::default()
+    }
+
+    /// Over strip `guid`'s area `area`, or nothing.
+    pub fn set(&self, over: Option<(String, &'static str)>) {
+        if *self.over.borrow() != over {
+            *self.over.borrow_mut() = over;
+            self.changes.set(self.changes.get().wrapping_add(1));
+        }
+    }
+
+    /// The area the pointer is over on strip `guid`.
+    #[must_use]
+    pub fn on(&self, guid: &str) -> Option<&'static str> {
+        self.over.borrow().as_ref().filter(|(over, _)| over == guid).map(|(_, area)| *area)
+    }
+
+    #[must_use]
+    pub fn changes(&self) -> u64 {
+        self.changes.get()
+    }
+}
+
+/// The strips to draw, shared with whoever builds them: set during their
+/// render, read by the widget at its next paint (no render of its own in
+/// between, so what a render shows is what the next frame paints).
+#[derive(Clone, Default)]
+pub struct Shown(Rc<RefCell<Option<Rc<Strips>>>>);
+
+impl PartialEq for Shown {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Shown {
+    #[must_use]
+    pub fn new() -> Shown {
+        Shown::default()
+    }
+
+    /// Draw `strips` from the next frame on.
+    pub fn set(&self, strips: Rc<Strips>) {
+        *self.0.borrow_mut() = Some(strips);
+    }
+}
+
+/// Where the mixer is, shared with whatever scrolls it between renders.
+#[derive(Clone, Default)]
+pub struct Aim(Rc<Cell<Option<Camera>>>);
+
+impl PartialEq for Aim {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Aim {
+    #[must_use]
+    pub fn new() -> Aim {
+        Aim::default()
+    }
+
+    pub fn set(&self, camera: Camera) {
+        self.0.set(Some(camera));
+    }
+
+    #[must_use]
+    pub fn get(&self) -> Option<Camera> {
+        self.0.get()
+    }
+}
+
+/// A recording, kept by reference.
+type Recorded = Arc<Vec<RenderCommand>>;
+
+/// How many recordings the painter keeps before it starts again.
+const KEPT: usize = 4_096;
+
+/// The painter's memory between frames: every page's still parts, recorded.
+#[derive(Default)]
+pub struct Painter {
+    kept: HashMap<(u64, &'static str, u32, u32), Recorded>,
+    pages: Option<Pages>,
+}
+
+/// What a frame did: pages placed, and recorded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Painted {
+    pub placed: usize,
+    pub recorded: usize,
+}
+
+impl Painter {
+    #[must_use]
+    pub fn new() -> Painter {
+        Painter::default()
+    }
+
+    /// The strips the camera sees, at `scale` device pixels a logical one,
+    /// each strip's live parts with its meter's reading.
+    pub fn paint(&mut self, strips: &Strips, camera: &Camera, (meters, hover): (Option<&Meters>, Option<&Hover>), scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        if self.pages.as_ref() != Some(&strips.pages) {
+            self.kept.clear();
+            self.pages = Some(strips.pages.clone());
+        }
+        if self.kept.len() > KEPT {
+            self.kept.clear();
+        }
+        let mut painted = Painted::default();
+        let window = Affine::scale(scale);
+        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, 0.0, camera.width, camera.height));
+        for index in strips.between(camera.scroll, camera.scroll + camera.width) {
+            let strip = &strips.strips[index];
+            let x = index as f64 * strips.width - camera.scroll;
+            let mut top = 0.0;
+            if let Some(step) = &strip.step {
+                let size = (strips.width, strips.step_h);
+                let recorded = self.recorded(strips, step.key, STEP, size, &step.values, &mut painted);
+                scene.append_shared(&recorded, window * Affine::translate((x, 0.0)));
+                top = strips.step_h;
+            }
+            let size = (strips.width, (camera.height - top).max(1.0));
+            let at = window * Affine::translate((x, top));
+            // The pointer over one of its areas: its page's hover look (a
+            // field it's recorded with: this strip alone is recorded again).
+            let over = hover.and_then(|hover| hover.on(&strip.guid));
+            let (values, key) = match over {
+                Some(area) => (strip.values.clone().text("ui.hover", area), strip.key ^ area.len() as u64 ^ (u64::from(area.as_bytes()[0]) << 40)),
+                None => (strip.values.clone(), strip.key),
+            };
+            let recorded = self.recorded(strips, key, STRIP, size, &values, &mut painted);
+            scene.append_shared(&recorded, at);
+            let reading = meters.map(|meters| meters.get(&strip.guid)).unwrap_or_default();
+            let values = values
+                .num("meter.left", reading.left)
+                .num("meter.right", reading.right)
+                .num("meter.hold_left", reading.hold_left)
+                .num("meter.hold_right", reading.hold_right)
+                .num("meter.peak", reading.peak)
+                .flag("meter.clip", reading.clip);
+            strips.pages.live(STRIP, size, &values, &mut frame::theme::runtime::AnyRender(scene), at);
+            painted.placed += 1;
+        }
+        scene.pop_layer();
+        painted
+    }
+
+    fn recorded(&mut self, strips: &Strips, key: u64, page: &'static str, size: (f64, f64), values: &Values, painted: &mut Painted) -> Recorded {
+        let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
+        if let Some(recorded) = self.kept.get(&at) {
+            return recorded.clone();
+        }
+        let mut recording = anyrender::Scene::new();
+        strips.pages.record(page, size, values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY, strips.ink, &mut |_, _| {});
+        painted.recorded += 1;
+        let recorded = Arc::new(recording.flattened());
+        self.kept.insert(at, recorded.clone());
+        recorded
+    }
+}
+
+/// How long after the mixer last moved a frame is asked for at every
+/// refresh (the arrangement's, old Studio's "while anything moves").
+const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// A frame painted: what it was drawn from (the strips by identity, the
+/// camera, the meters' change count), its size, and the scene.
+type Frame = ((usize, Camera, u64, u64), (u32, u32), anyrender::Scene);
+
+struct Widget {
+    strips: Rc<RefCell<Option<Rc<Strips>>>>,
+    aim: Aim,
+    meters: Option<Meters>,
+    hover: Option<Hover>,
+    painter: Painter,
+    kept: Option<Frame>,
+    size: Rc<Cell<(f64, f64)>>,
+    resized: Told,
+    moved: Option<web_time::Instant>,
+}
+
+/// Who a widget tells that its size changed (set by its component).
+type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
+impl blitz_dom::Widget for Widget {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+        let logical = (f64::from(width) / scale, f64::from(height) / scale);
+        if self.size.replace(logical) != logical
+            && let Some(told) = self.resized.borrow().clone()
+        {
+            told();
+        }
+        let Some(strips) = self.strips.borrow().clone() else { return anyrender::Scene::new() };
+        let camera = Camera { width: logical.0, height: logical.1, ..self.aim.get().unwrap_or_default() };
+        let drawn = (Rc::as_ptr(&strips) as usize, camera, self.meters.as_ref().map_or(0, Meters::changes), self.hover.as_ref().map_or(0, Hover::changes));
+        if let Some((from, size, scene)) = &self.kept
+            && *from == drawn
+            && *size == (width, height)
+        {
+            return scene.clone();
+        }
+        if self.kept.as_ref().is_none_or(|(from, _, _)| from.1.scroll != camera.scroll) {
+            self.moved = Some(web_time::Instant::now());
+        }
+        let mut scene = anyrender::Scene::new();
+        self.painter.paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        self.kept = Some((drawn, (width, height), scene.clone()));
+        scene
+    }
+
+    fn needs_redraw(&self) -> bool {
+        let strips = self.strips.borrow().as_ref().map(|strips| Rc::as_ptr(strips) as usize);
+        self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
+            || self.kept.as_ref().is_some_and(|((ptr, camera, changes, hovered), _, _)| {
+                Some(*ptr) != strips
+                    || self.aim.get().is_some_and(|aim| aim.scroll != camera.scroll)
+                    || self.meters.as_ref().is_some_and(|meters| meters.changes() != *changes)
+                    || self.hover.as_ref().is_some_and(|hover| hover.changes() != *hovered)
+            })
+    }
+}
+
+/// The strips `strips` holds, painted by themselves into the box `style`
+/// gives them, as `aim` says the mixer is scrolled. `onsize` is told the
+/// size layout gave it.
+#[component]
+pub fn Canvas(
+    strips: Shown,
+    aim: Aim,
+    #[props(default)] meters: Option<Meters>,
+    #[props(default)] hover: Option<Hover>,
+    #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
+    #[props(default)] style: String,
+) -> Element {
+    let size = use_hook(|| Rc::new(Cell::new((0.0, 0.0))));
+    let resized: Told = use_hook(|| Rc::new(RefCell::new(None::<Rc<dyn Fn()>>)));
+    let mut told = use_signal(|| (0.0f64, 0.0f64));
+    {
+        let schedule = dioxus::dioxus_vdom::schedule_update_any();
+        let scope = dioxus::dioxus_vdom::current_scope_id();
+        *resized.borrow_mut() = Some(Rc::new(move || schedule(scope)));
+        let now = size.get();
+        if now != *told.peek() && now.0 > 0.0 {
+            told.set(now);
+            if let Some(onsize) = onsize {
+                onsize.call(now);
+            }
+        }
+    }
+    // New strips reach the widget through the shared cell; it notices and
+    // asks for a frame (`needs_redraw`). No attribute changes: an element
+    // changing restyles the page, and the window then paints all of it.
+    let widget = use_hook({
+        let (shared, aim, meters, hover, size, resized) = (strips.0.clone(), aim.clone(), meters.clone(), hover.clone(), size.clone(), resized.clone());
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { strips: shared, aim, meters, hover, painter: Painter::new(), kept: None, size, resized, moved: None }))
+    });
+    rsx! {
+        object {
+            "data-strips-canvas": "",
+            data: widget,
+            style: "display:block; pointer-events:none; {style}",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strips(count: usize) -> Strips {
+        let strip = |n: usize| Strip { guid: format!("{n}"), values: Values::new().text("track.name", &format!("Track {n}")), key: n as u64, step: None };
+        Strips { pages: Pages::fts(), ink: peniko::Color::WHITE, strips: (0..count).map(strip).collect(), width: 86.0, step_h: 22.0 }
+    }
+
+    #[test]
+    fn only_the_strips_on_screen_are_drawn_and_each_is_recorded_once() {
+        let strips = strips(100);
+        let mut painter = Painter::new();
+        let camera = Camera { scroll: 0.0, width: 860.0, height: 600.0 };
+        let first = painter.paint(&strips, &camera, (None, None), 1.0, &mut anyrender::Scene::new());
+        assert_eq!((first.placed, first.recorded), (10, 10), "ten strips across 860 px");
+        let meters = Meters::new();
+        meters.set("3", Reading { left: 0.8, right: 0.6, ..Reading::default() });
+        let again = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
+        assert_eq!(again.recorded, 0, "a meter moving records nothing: it's painted live");
+        let scrolled = painter.paint(&strips, &Camera { scroll: 43.0, ..camera }, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
+        assert_eq!((scrolled.placed, scrolled.recorded), (11, 1), "half a strip along: one more on screen, recorded once");
+    }
+}

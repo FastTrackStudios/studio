@@ -1391,6 +1391,7 @@ pub fn ArrangementView(
                     // `visible` the scroll) is placed against in the window.
                     div {
                         "data-lanes": "origin",
+                        "data-geometry": "arrangement",
                         style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
                     }
                     // Everyone's presence, this person's own included:

@@ -113,10 +113,11 @@ impl Screen {
     /// canvas draws as its anchors (`showcase_kit::point::with_anchors`).
     pub fn tree(&self) -> Tree {
         let tree = self.window.tree();
-        match self.bench.geometry.borrow().clone() {
-            Some(geometry) => showcase_kit::point::with_anchors(tree, &geometry, self.window.size()),
-            None => tree,
-        }
+        // What the arrangement's and the mixer's canvases draw, as anchors.
+        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone()]
+            .into_iter()
+            .flatten()
+            .fold(tree, |tree, geometry| showcase_kit::point::with_anchors(tree, &geometry, self.window.size()))
     }
 
     pub fn pixels(&mut self) -> Picture {

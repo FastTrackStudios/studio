@@ -171,6 +171,8 @@ pub struct Screen {
     /// What the arrangement last published of what its canvas draws (its
     /// anchors): what a script's words find there.
     pub geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// What the mixer last published of what it draws (its strips).
+    pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
     /// The key profile in use, and the sequence being typed (`z` …).
     keys: Rc<key_bindings::KeyBindings>,
     sequence: Rc<RefCell<key_sequence::Sequence>>,
@@ -280,6 +282,7 @@ impl Screen {
             frames: Rc::new(Cell::new(0)),
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
+            mixer_geometry: Rc::default(),
             keys: Rc::new(crate::keys::bindings()),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
@@ -1743,7 +1746,8 @@ fn MixerPanelHere() -> Element {
     use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
-    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute } }
+    let published = screen.mixer_geometry.clone();
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry) } }
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

@@ -306,10 +306,11 @@ impl Room for Fast {
 impl Window for Fast {
     fn tree(&mut self) -> Tree {
         let tree = self.screen.tree();
-        match self.bench.geometry.borrow().clone() {
-            Some(geometry) => showcase_kit::point::with_anchors(tree, &geometry, self.screen.size()),
-            None => tree,
-        }
+        // What the arrangement's and the mixer's canvases draw, as anchors.
+        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone()]
+            .into_iter()
+            .flatten()
+            .fold(tree, |tree, geometry| showcase_kit::point::with_anchors(tree, &geometry, self.screen.size()))
     }
 
     fn screen(&mut self) -> &mut Headless {

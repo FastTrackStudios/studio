@@ -264,7 +264,9 @@ fn match_from(pieces: &[(bool, String)], lower: &str, text: &str, at: usize) -> 
 /// box is given back as it was.
 #[must_use]
 pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> Tree {
-    let Some(at) = tree.elements.iter().position(|element| element.attr("data-lanes") == Some("origin")) else { return tree };
+    // The box the geometry is laid out in: the element naming its view
+    // (`data-geometry`), or the arrangement's lanes (`data-lanes=origin`).
+    let Some(at) = tree.elements.iter().position(|element| element.attr("data-geometry") == Some(geometry.view.as_str())).or_else(|| tree.elements.iter().position(|element| element.attr("data-lanes") == Some("origin"))) else { return tree };
     let origin = tree.elements[at].clone();
     let (left, top, width, height) = origin.rect;
     let visible = geometry.visible;

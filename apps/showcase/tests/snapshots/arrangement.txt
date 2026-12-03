@@ -23,7 +23,7 @@
                     div [data-toolbar=vzoom-reset] @672,4 75x22
                           text [] @0,0 0x0 "Row reset"
                   object [data-lanes-canvas= data-drawn=2] @0,30 1280x749
-                    div [data-lanes=origin] @343,156 937x623
+                    div [data-lanes=origin data-geometry=arrangement] @343,156 937x623
                       anchor [data-anchor=lane data-anchor-id=lane:1 data-track=1 data-name=Drums] @343,156 8937x70
                       anchor [data-anchor=lane data-anchor-id=lane:2 data-track=2 data-name=Kick] @343,227 8937x70
                         anchor [data-anchor=item data-anchor-id=item:110 data-selected=false data-name=Kick Intro data-kind=audio data-start=0 data-length=8 data-track-name=Kick data-waveform=1024] @343,228 800x67
