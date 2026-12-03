@@ -444,6 +444,8 @@ impl Mix {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
         }
+        // Every track's lighting player follows, then the show is built once.
+        let hold = self.lighting.hold();
         for ((id, kind), player) in &self.players {
             let muted = plays
                 .iter()
@@ -465,6 +467,7 @@ impl Mix {
             let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
             player.follow(&items, &song);
         }
+        drop(hold);
     }
 
     /// The graph couldn't be built as the project describes: said on the
