@@ -26,6 +26,10 @@ pub trait Ahead: Send {
     fn print(&mut self) -> u64;
     /// The loop the transport wraps at now, if it loops.
     fn wrap(&self) -> Option<Wrap>;
+    /// The chunk last rendered has been handed over (or thrown away): what
+    /// held anything for the render may let it go now, and not before, so
+    /// whoever takes it back finds every chunk rendered already handed over.
+    fn handed_over(&mut self) {}
 }
 
 /// How the render ahead runs (old `AheadPrefs`), in frames.
@@ -106,6 +110,14 @@ impl AheadThread {
             })
             .expect("the render ahead's thread starts");
         AheadThread { control, thread: Some(thread) }
+    }
+}
+
+impl AheadThread {
+    /// Its thread, to wake (an edit: look now, not at the next rest's end).
+    #[must_use]
+    pub fn thread(&self) -> Option<std::thread::Thread> {
+        self.thread.as_ref().map(|handle| handle.thread().clone())
     }
 }
 
@@ -226,6 +238,7 @@ impl Worker {
             self.counters.frames.fetch_add(frames as u64, Ordering::Relaxed);
             if self.control.generation.load(Ordering::Acquire) != generation {
                 spare.push(chunk);
+                self.ahead.handed_over();
                 continue;
             }
             chunk.generation = generation;
@@ -235,9 +248,11 @@ impl Worker {
             chunk.frames = frames;
             if let Err(rtrb::PushError::Full(chunk)) = self.rings.filled.push(chunk) {
                 spare.push(chunk);
+                self.ahead.handed_over();
                 continue;
             }
             place.advance(frames, next);
+            self.ahead.handed_over();
         }
     }
 }

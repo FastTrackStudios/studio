@@ -5,7 +5,7 @@
 //! `daw/audio/src/io/realtime.rs` at `6985ad98f`, which did Linux only).
 //!
 //! - **macOS**: the thread gets the time-constraint policy for the device's
-//!   block (`thread_policy_set`: its period, half of it to compute, the
+//!   block (`thread_policy_set`: its period, 90% of it to compute, the
 //!   block as its constraint), then joins the audio device's IO workgroup
 //!   when there is one ([`Workgroup::of_default_output`]), so the system
 //!   schedules it with the device's own thread, on the performance cores.
@@ -29,12 +29,14 @@ pub enum Role {
     /// A worker of the graph, running a block's steps beside the audio
     /// thread: as urgent as it (the block waits for it), a step below it.
     Worker,
-    /// The render ahead: above every ordinary thread, below the audio
-    /// threads, which it must never hold up. A thread of throughput, not of
-    /// a deadline: on macOS it gets the user-interactive QoS class (the
-    /// performance cores), never the time-constraint policy, which throttles
-    /// a thread that computes longer than it said, as one rendering ahead
-    /// flat out does (measured: 28x slower than real time, not 0.7x).
+    /// The render ahead: a thread of throughput, not of a deadline, below
+    /// the audio threads, which it must never hold up. On macOS it gets the
+    /// user-interactive QoS class (the performance cores), never the
+    /// time-constraint policy, which throttles a thread that computes longer
+    /// than it said, as one rendering ahead flat out does (measured: 10x then
+    /// 28x slower than real time, against 3.8x as user-interactive). On
+    /// Linux, normal scheduling niced to -10, never real-time (a busy
+    /// real-time thread starves the desktop).
     Ahead,
 }
 
@@ -175,6 +177,9 @@ pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Work
     }
     #[cfg(target_os = "linux")]
     {
+        if role == Role::Ahead {
+            return Promoted { granted: linux::niced() };
+        }
         Promoted {
             granted: linux::promote(role.priority()),
         }
@@ -190,6 +195,28 @@ pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Work
 #[cfg(target_os = "linux")]
 mod linux {
     use super::Granted;
+
+    /// How far up the render ahead's thread is niced: ahead of ordinary
+    /// threads, never real-time.
+    pub(super) const NICE: i32 = -10;
+
+    /// The render ahead's thread on Linux: normal scheduling, niced up
+    /// where the system allows it. Never `SCHED_FIFO`: it computes flat out
+    /// whenever it is behind, and a real-time thread doing that holds every
+    /// ordinary thread (the window, the desktop) off its core until the
+    /// kernel's real-time throttling (95% by default) lets them in.
+    pub(super) fn niced() -> Granted {
+        // SAFETY: the calling thread's own id and priority.
+        let ok = unsafe {
+            let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+            libc::setpriority(libc::PRIO_PROCESS, tid, NICE) == 0
+        };
+        if ok {
+            Granted::Normal(format!("nice {NICE}: a thread of throughput"))
+        } else {
+            Granted::Normal(format!("nice {NICE} refused ({}): a thread of throughput", std::io::Error::last_os_error()))
+        }
+    }
 
     pub(super) fn promote(priority: i32) -> Granted {
         let param = libc::sched_param { sched_priority: priority };
@@ -309,7 +336,15 @@ mod mac {
         let period = period.max(Duration::from_micros(500));
         let mut policy = libc::thread_time_constraint_policy {
             period: ticks(period),
-            computation: ticks(period / 2),
+            // 90% of the block, not half: a mix needing more than half its
+            // block on one thread trips the kernel's real-time fail-safe,
+            // which demotes the thread, and a demoted worker holds the
+            // device thread up until it too is demoted: measured (the mix
+            // bench's bad bus, Buffer Guard off, 64 frames, load 10): 51 to
+            // 132 blocks in 6 s at half, about 1,210 at 90%, 4,450 at
+            // normal priority. A mix that fits sees no difference (608
+            // blocks of 3,004 late at 90%, 654 to 685 at half).
+            computation: ticks(period * 9 / 10),
             constraint: ticks(period),
             preemptible: 1,
         };

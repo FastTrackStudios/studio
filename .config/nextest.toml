@@ -1,0 +1,11 @@
+# Tests that need the machine to themselves run one at a time.
+[test-groups]
+serial = { max-threads = 1 }
+
+# A live MIDI note's frame depends on the computer's MIDI thread delivering
+# it while the test's clock reads its time: under a full parallel run it
+# lands a frame late about one run in six (Buffer Guard off on both sides
+# too: measured on voyager, 2026-12-02).
+[[profile.default.overrides]]
+filter = 'package(studio-engine) & binary(midi_in)'
+test-group = 'serial'

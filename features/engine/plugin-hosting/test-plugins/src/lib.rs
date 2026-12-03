@@ -97,6 +97,12 @@ fn build_bundles() -> Result<Bundles, String> {
     let good = root.join("good");
     let crashing = root.join("crashing");
     let changing = root.join("changing");
+    // nextest runs each test in a process of its own: the bundles are laid
+    // out by one process at a time (a lock beside them), or two tear each
+    // other's folders down ("Directory not empty", "No such file").
+    std::fs::create_dir_all(&root).map_err(|why| format!("making {}: {why}", root.display()))?;
+    let lock = std::fs::File::create(root.join(".lock")).map_err(|why| format!("the bundles' lock: {why}"))?;
+    lock.lock().map_err(|why| format!("taking the bundles' lock: {why}"))?;
     Ok(Bundles {
         gain_delay: lay_out(&gain_delay, &good, "FTS Test Gain Delay", GAIN_DELAY)?,
         synth: lay_out(&synth, &good, "FTS Test Synth", SYNTH)?,
@@ -171,6 +177,14 @@ fn lay_out(library: &Path, folder: &Path, name: &str, id: &str) -> Result<PathBu
     let fail = |why: std::io::Error| format!("laying out {name}: {why}");
     std::fs::create_dir_all(folder).map_err(fail)?;
     let bundle = folder.join(format!("{name}.clap"));
+    // Already laid out from this very library: left alone, so a test in
+    // another process loading it never finds it half replaced.
+    let laid = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join(name) } else { bundle.clone() };
+    let same = |a: &Path, b: &Path| matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b);
+    let plist_same = !cfg!(target_os = "macos") || std::fs::read_to_string(bundle.join("Contents").join("Info.plist")).is_ok_and(|text| text == info_plist(name, id));
+    if same(library, &laid) && plist_same {
+        return Ok(bundle);
+    }
     let staging = folder.join(format!(".{name}.{}.clap", std::process::id()));
     if cfg!(target_os = "macos") {
         let executable = staging.join("Contents").join("MacOS");

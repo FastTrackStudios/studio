@@ -29,12 +29,42 @@ const RATE: SampleRate = SampleRate::constant(48_000);
 /// slot), its input a virtual keyboard, monitored as `monitoring` says;
 /// the keyboard to play.
 fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+    keys_guarded(monitoring, clock, None)
+}
+
+/// [`keys`]; with `guard` (`Some(on)`), Buffer Guard there (blocks of
+/// 2,048 ahead), on or off, and a second synth track (track 2) playing a
+/// part from the timeline: rendered ahead, the keyboard's track live.
+fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+    let guarded = guard.is_some();
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
+        buffer_guard: guarded.then_some(studio_engine::BufferGuard { block: 2_048, window_ms: 200 }),
         ..Config::default()
     })
     .unwrap();
+    if let Some(on) = guard {
+        let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": on})).unwrap();
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::from_value(body).unwrap(),
+            })
+            .unwrap();
+        let mut part = midi_item::MidiItem::new();
+        for n in 0..8i64 {
+            part.notes.insert(midi_item::NoteId(n as u64), midi_item::Note::new(n * midi_item::TICKS_PER_QUARTER / 2, midi_item::TICKS_PER_QUARTER / 2, 48 + n as u8, 90));
+        }
+        engine
+            .project
+            .execute_all(vec![
+                TrackAction::AddTrack { track: Track::new(TrackId(2), "Pad") }.into(),
+                item::ItemAction::AddItem { item: part.item(item::ItemId(2), TrackId(2), 0.0, 4.0) }.into(),
+                add_block(effect_chains::Owner::Track(TrackId(2)), effect_block(20, "fts:synth", "fts:synth")),
+            ])
+            .unwrap();
+    }
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!("studio-engine-test-{}-{n} Keys", std::process::id());
@@ -96,6 +126,29 @@ fn by_hand(note: MidiEvent, blocks: u32) -> Vec<f32> {
     out
 }
 
+/// [`play_c`] with the pad sounding before the note: the blocks from
+/// 11 ms on, the left channel.
+fn play_c_with_song(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32) -> Vec<f32> {
+    use transport::Transport as _;
+    engine.transport.execute(transport::TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(transport::TransportAction::Play).unwrap();
+    // A few blocks in, the pad rendered ahead.
+    for _ in 0..8 {
+        let _ = block(engine);
+    }
+    clock.set(1_000);
+    let _ = block(engine);
+    clock.set(3_500);
+    keyboard.send(&[0x90, 60, 100]).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while ports.arrived() == 0 {
+        assert!(std::time::Instant::now() < deadline, "the note didn't arrive");
+        std::thread::yield_now();
+    }
+    clock.set(11_000);
+    (0..blocks).flat_map(|_| block(engine)).collect()
+}
+
 /// Play middle C on the keyboard at `at_us` on the test's clock, after a
 /// block rendered at 1 ms; render the blocks from 11 ms on.
 fn play_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32) -> Vec<f32> {
@@ -147,4 +200,30 @@ fn a_track_not_monitored_doesn_t_hear_its_input() {
     // Auto and not armed: not heard.
     let heard = play_c(&engine, &ports, &mut keyboard, &clock, 2);
     assert!(heard.iter().all(|sample| *sample == 0.0), "auto monitoring, not armed");
+}
+
+/// The case Signal lives on: an instrument played from a keyboard while
+/// the rest of the song plays rendered ahead (Buffer Guard on, a second
+/// synth playing its part from the timeline in blocks of 2,048). A track
+/// whose input is heard is live, so the note sounds on the very frame it
+/// does with Buffer Guard off: 120 frames into the block after it arrived,
+/// the block's latency and nothing more, frame for frame the same song.
+#[test]
+fn a_note_played_while_the_rest_plays_ahead_sounds_on_its_frame() {
+    let heard = |guarded: bool| {
+        let clock = Clock::manual(0);
+        let (engine, ports, mut keyboard) = keys_guarded(Monitoring::On, &clock, Some(guarded));
+        let before = play_c_with_song(&engine, &ports, &mut keyboard, &clock, 6);
+        let health = engine.audio_health().unwrap_or_default();
+        (before, health)
+    };
+    let (off, off_health) = heard(false);
+    assert_eq!(off_health.ahead_restarts, 0, "off: nothing ahead");
+    let (on, health) = heard(true);
+    assert_eq!(health.ahead_restarts, 1, "the pad was rendered ahead");
+    assert_eq!(health.ahead_underruns, 0);
+    let worst = off.iter().zip(&on).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
+    let first = off.iter().zip(&on).position(|(a, b)| (a - b).abs() >= 1e-5);
+    assert!(worst < 1e-5, "Buffer Guard parts from the song by {worst}, from frame {first:?} (blocks of {BLOCK}); {health:?}");
+    assert!(on.iter().any(|s| *s != 0.0), "it sounds");
 }

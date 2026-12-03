@@ -405,3 +405,37 @@ fn a_block_across_the_loops_end_plays_on_round_it() {
     assert_eq!(count(&counters.restarts), 1, "the restart that began it, no other");
     assert_eq!(p.window(Wrap::advanced(wrap, 160.0, 128), 128, wrap), Heard::Took(Some(5)), "and on from round the loop");
 }
+
+/// An underrun mid-run: the block plays what it has, then fades each
+/// signal from its last value to silence over a few frames (never a
+/// step), counts it, and fades back in when the render ahead catches up;
+/// allocating nothing.
+#[test]
+fn an_underrun_fades_out_and_back_in_and_is_counted() {
+    let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
+    let (mut p, mut rings) = Player::sized(control.clone(), counters.clone(), 128, 4, 0, 64);
+    p.restart(0.0, 128, 0);
+    let g = p.generation();
+    // Past the run's start, and a steady 0.5 up to frame 4096 + 192.
+    p.skip_whole(STARTUP as usize, None);
+    let _ = rings.filled.push(chunk(g, 0, STARTUP, 192, 0.5));
+    let at = STARTUP as f64;
+    let mut out = Vec::with_capacity(2 * 128 * 2);
+    architect::rt::assert_no_alloc(|| {
+        for b in 0..2u64 {
+            p.window(at + (b * 128) as f64, 128, None);
+            out.extend_from_slice(&p.heard().master);
+        }
+    });
+    assert_eq!(counters.underruns.load(Ordering::Relaxed), 1);
+    let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+    assert!(left[..192].iter().all(|s| *s == 0.5));
+    let step = left.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0_f32, f32::max);
+    assert!(step < 0.5 / 32.0, "a step of {step}: faded, not cut");
+    assert_eq!(left[192 + UNDERRUN_FADE..], vec![0.0; 256 - 192 - UNDERRUN_FADE][..], "then silence");
+    // Back: faded in from silence.
+    let _ = rings.filled.push(chunk(g, 0, STARTUP + 256, 512, 0.5));
+    p.window(at + 256.0, 128, None);
+    let back: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
+    assert!(back[0] < 0.05 && back[127] == 0.5, "faded in: {} .. {}", back[0], back[127]);
+}

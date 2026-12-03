@@ -446,7 +446,17 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         let shared = Arc::new(guard::Shared::default());
         let control = Arc::new(render_ahead_player::Control::default());
         let counters = Arc::new(render_ahead_player::Counters::default());
-        let (ahead_player, rings) = render_ahead_player::Player::sized(control.clone(), counters.clone(), config.block_frames as usize, 64, 0, 128);
+        let (ahead_player, rings) = render_ahead_player::Player::sized(
+            control.clone(),
+            counters.clone(),
+            config.block_frames as usize,
+            // A lane per live input fed from ahead: never more than the
+            // graph holds processors, so the window never grows on the
+            // device's thread.
+            config.capacity,
+            0,
+            128,
+        );
         let ahead = guard::EngineAhead {
             pass: player.ahead_pass(workers),
             shared: shared.clone(),
@@ -457,6 +467,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             clock: 0,
             scratch: Vec::new(),
             taken: 0,
+            holding: false,
         };
         let mut prefs = render_ahead_player::Prefs::at(config.rate.hz());
         let window = (u64::from(settings.window_ms) * u64::from(config.rate.hz()) / 1_000) as usize;
@@ -475,6 +486,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
                 let _ = realtime_thread::promote_current(realtime_thread::Role::Ahead, guard_period, None);
             }),
         );
+        if let Some(waker) = thread.thread() {
+            let _ = shared.waker.set(waker);
+        }
         let guarded = guard::Guarded::new(shared.clone(), ahead_player, nodes[&Role::Transport], matches!(config.output, Output::Offline));
         (shared, counters, thread, guarded)
     });

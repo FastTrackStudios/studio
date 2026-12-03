@@ -78,6 +78,11 @@ struct Shared {
     /// longest wait since it was last read, ns.
     waits: AtomicU64,
     longest_wait: AtomicU64,
+    /// A step that panicked (a processor's own fault), on whichever thread
+    /// ran it: counted done all the same, so nobody waits on it for ever,
+    /// and raised again on the real-time thread once every claimed step of
+    /// its job is done.
+    panicked: Mutex<Option<Box<dyn std::any::Any + Send>>>,
 }
 
 /// The priority the workers are to take: real-time for blocks of `period`,
@@ -183,6 +188,7 @@ impl Pool {
             granted: Mutex::new(vec![None; workers]),
             waits: AtomicU64::new(0),
             longest_wait: AtomicU64::new(0),
+            panicked: Mutex::new(None),
         });
         let handles: Vec<JoinHandle<()>> = (0..workers)
             .map(|n| {
@@ -261,6 +267,13 @@ impl Pool {
             }
             self.block_wait += u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX).max(1);
         }
+        // Every claimed step is done: a step's panic is the caller's now.
+        if let Ok(mut held) = shared.panicked.try_lock()
+            && let Some(payload) = held.take()
+        {
+            drop(held);
+            std::panic::resume_unwind(payload);
+        }
     }
 }
 
@@ -294,8 +307,14 @@ fn claim_and_run(shared: &Shared, generation: u32) {
         // SAFETY: a step of this generation is claimed, so `job` is this
         // generation's and lives until every claimed step is done.
         if let Some(job) = unsafe { *shared.job.get() } {
-            // SAFETY: as above.
-            unsafe { (*job).run(index) };
+            // SAFETY: as above. A panicking step is still counted done (or
+            // the real-time thread would wait for it for ever, or unwind
+            // while workers still run steps of its job).
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { (*job).run(index) }));
+            if let Err(payload) = ran {
+                let mut held = shared.panicked.lock().unwrap_or_else(PoisonError::into_inner);
+                held.get_or_insert(payload);
+            }
         }
         shared.done.fetch_add(1, Ordering::Release);
     }
@@ -354,6 +373,32 @@ mod tests {
         fn run(&self, index: usize) {
             self.0[index].fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    struct Panics(Vec<AtomicU32>, usize);
+
+    impl Steps for Panics {
+        fn run(&self, index: usize) {
+            self.0[index].fetch_add(1, Ordering::Relaxed);
+            assert!(index != self.1, "step {index} panics");
+        }
+    }
+
+    /// A step that panics, whichever thread runs it, never leaves the job
+    /// waiting: every other step runs, and the panic comes out of `run` on
+    /// the calling thread once they all have; the pool works on after.
+    #[test]
+    fn a_step_that_panics_is_raised_on_the_caller_after_the_rest() {
+        let mut pool = Pool::new(3);
+        for bad in [0, 5, 31] {
+            let steps = Panics((0..32).map(|_| AtomicU32::new(0)).collect(), bad);
+            let raised = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pool.run(&steps, 32)));
+            assert!(raised.is_err(), "step {bad}'s panic is raised");
+            assert!(steps.0.iter().all(|n| n.load(Ordering::Relaxed) == 1), "every step ran once");
+        }
+        let counts = Counts((0..16).map(|_| AtomicU32::new(0)).collect());
+        pool.run(&counts, 16);
+        assert!(counts.0.iter().all(|n| n.load(Ordering::Relaxed) == 1), "the pool works on");
     }
 
     /// Every step of every job runs exactly once, whatever the workers.

@@ -58,6 +58,9 @@ struct Args {
     warm_seconds: f64,
     record: bool,
     profile: String,
+    /// The device's thread and the graph's workers made real-time (as a
+    /// sound card's are), or left at normal priority.
+    realtime: bool,
 }
 
 fn args() -> Args {
@@ -85,6 +88,7 @@ fn args() -> Args {
         warm_seconds: 2.0,
         record: false,
         profile: "release-fast".into(),
+        realtime: true,
     };
     let mut instrument = false;
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -112,6 +116,7 @@ fn args() -> Args {
             "--warm" => a.warm_seconds = value().parse().expect("--warm S"),
             "--instrument" => instrument = true,
             "--record" => a.record = true,
+            "--rt" => a.realtime = value() != "off",
             // The cargo profile it was built in, as the command said it.
             "--profile" => a.profile = value(),
             // cargo bench's own.
@@ -304,7 +309,8 @@ fn main() {
         output: Output::Null,
         block_frames: a.block,
         workers: a.workers,
-        on_audio_thread: Some(promote),
+        on_audio_thread: a.realtime.then_some(promote as fn()),
+        realtime_workers: Some(a.realtime),
         capacity: 64 + a.scenario.tracks * (8 + a.scenario.processors + a.scenario.sends) + 16,
         // The baseline has no Buffer Guard at all (its graph sized for the
         // device's block alone), not one that is off.
@@ -374,7 +380,7 @@ fn main() {
         .collect();
     let us = |ns: u64| ns as f64 / 1e3;
     let report = Report {
-        case: a.case.clone(),
+        case: if a.realtime { a.case.clone() } else { format!("{} (no real-time threads)", a.case) },
         machine: machine(),
         profile: if cfg!(debug_assertions) { format!("{} (debug assertions)", a.profile) } else { a.profile.clone() },
         commit: commit(),
