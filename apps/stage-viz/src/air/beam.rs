@@ -8,7 +8,7 @@ use bevy::{
     transform::components::{GlobalTransform, Transform},
 };
 
-use crate::air::math::{Profile, peak_candela};
+use light_beams::{Profile, peak_candela};
 
 /// One beam in the air: put it on an entity with a [`Transform`]. The lens
 /// is at the entity's origin and the beam shines along its −Z, as a Bevy
@@ -103,8 +103,8 @@ pub struct GpuBeam {
 impl GpuBeam {
     /// The beam's cone, as the shader builds it.
     #[must_use]
-    pub fn cone(&self) -> crate::air::math::Cone {
-        crate::air::math::Cone::from_lens(
+    pub fn cone(&self) -> light_beams::Cone {
+        light_beams::Cone::from_lens(
             self.lens_range.truncate(),
             self.axis_tan_edge.truncate(),
             self.up_lens_radius.w,

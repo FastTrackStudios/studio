@@ -15,8 +15,6 @@
 
 pub mod beam;
 pub mod gobo;
-/// The beam's mathematics: `light-beams`, the CPU copy of `shaders/scatter.wesl`.
-pub use light_beams as math;
 pub mod quality;
 pub mod render;
 
@@ -44,7 +42,7 @@ use bevy::{
 
 pub use beam::{Beam, Gobo};
 pub use gobo::{GoboLayer, gobo_image};
-pub use math::Sphere;
+use light_beams::Sphere;
 pub use quality::{AirResolution, BeamTier, GoboInAir, Governor, Quality};
 
 /// Draws every [`Beam`] in the air for every camera with a [`BeamCamera`].

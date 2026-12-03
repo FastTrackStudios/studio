@@ -22,10 +22,11 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use crate::air::{
     Beam, BeamCamera, BeamGobos, BeamHazeBanks, BeamOccluder, BeamTier, BeamsPlugin, Gobo,
-    GoboLayer, Haze, Quality, Sphere, gobo_image,
+    GoboLayer, Haze, Quality, gobo_image,
 };
 
 use crate::fixture_profile::is_hazer;
+use light_beams::Sphere;
 use crate::gobo::{GoboLibrary, GoboProjector, PRISM_FACETS};
 use crate::haze::HazeLevel;
 use crate::spawn::{

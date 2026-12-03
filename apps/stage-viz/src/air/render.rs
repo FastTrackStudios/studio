@@ -51,10 +51,10 @@ use bevy::{
     transform::components::GlobalTransform,
 };
 
+use light_beams::{MAX_OCCLUDERS, Sphere, sphere_meets_cone};
 use crate::air::{
     BeamCamera, BeamGobos, BeamHazeBanks, BeamOccluder,
     beam::{Beam, GpuBeam},
-    math::{MAX_OCCLUDERS, Sphere, sphere_meets_cone},
     quality::{AirResolution, BeamTier, GoboInAir},
 };
 
