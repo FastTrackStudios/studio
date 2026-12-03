@@ -1,0 +1,466 @@
+//! The performance bench (#932): a complicated song made from a few
+//! numbers (`benchmark-scenarios`), played by the engine on the null
+//! device in real time, its clock thread made real-time as a sound card's
+//! is, and every device block timed against its deadline. Prints a table
+//! and one JSON line; `--record` appends the line to
+//! `perf/results/<machine>.jsonl`.
+//!
+//! ```sh
+//! cargo bench -p studio-engine --bench mix -- --tracks 200 --items 40 --processors 4 \
+//!     --weight medium --sends 1 --folders 8 --live 2 --block 128 --seconds 20
+//! cargo bench -p studio-engine --bench mix -- --case live-instrument --tracks 200 --instrument
+//! ```
+//!
+//! `--instrument` adds a synth track played live from a virtual MIDI
+//! keyboard (a chord of four notes every 120 ms, each held 240 ms) while
+//! the rest of the mix plays. `--ahead on` asks for render-ahead (the
+//! device setting); the line says what was asked.
+
+use std::{
+    io::Write as _,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use benchmark_scenarios::{Report, Scenario, Weight};
+use project::Project as _;
+use studio_engine::{Config, Engine, Output};
+use transport::{Transport as _, TransportAction};
+
+const RATE: u32 = 48_000;
+/// Each piece of media: a few seconds of a moving tone, stereo.
+const MEDIA_SECONDS: f64 = 4.0;
+
+/// The device block's length, for the clock thread's promotion.
+static PERIOD_NS: AtomicU64 = AtomicU64::new(2_666_667);
+
+/// On the null device's clock thread, before its first block: made
+/// real-time for the device's block, as a sound card's thread is.
+fn promote() {
+    let period = Duration::from_nanos(PERIOD_NS.load(Ordering::Relaxed));
+    let _ = realtime_thread::promote_current(realtime_thread::Role::Audio, period, None);
+}
+
+struct Args {
+    case: String,
+    scenario: Scenario,
+    block: u32,
+    workers: Option<usize>,
+    ahead: bool,
+    /// Buffer Guard's block and window.
+    guard_block: u32,
+    window_ms: u32,
+    play_seconds: f64,
+    warm_seconds: f64,
+    record: bool,
+    profile: String,
+}
+
+fn args() -> Args {
+    let mut a = Args {
+        case: "mix".into(),
+        scenario: Scenario {
+            tracks: 64,
+            items_per_track: 16,
+            processors: 2,
+            weight: Weight::Medium,
+            sends: 1,
+            folder_size: 8,
+            live: 0,
+            live_instrument: None,
+            seconds: 60.0,
+            folder_processors: 0,
+            master_processors: 0,
+        },
+        block: 128,
+        workers: None,
+        ahead: false,
+        guard_block: 1_024,
+        window_ms: 200,
+        play_seconds: 10.0,
+        warm_seconds: 2.0,
+        record: false,
+        profile: "release-fast".into(),
+    };
+    let mut instrument = false;
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let mut it = words.iter();
+    while let Some(word) = it.next() {
+        let mut value = || it.next().cloned().unwrap_or_default();
+        match word.as_str() {
+            "--case" => a.case = value(),
+            "--tracks" => a.scenario.tracks = value().parse().expect("--tracks N"),
+            "--items" => a.scenario.items_per_track = value().parse().expect("--items N (per track)"),
+            "--processors" => a.scenario.processors = value().parse().expect("--processors N (per track)"),
+            "--weight" => a.scenario.weight = Weight::named(&value()).expect("--weight light|medium|heavy"),
+            "--sends" => a.scenario.sends = value().parse().expect("--sends N (per track)"),
+            "--folders" => a.scenario.folder_size = value().parse().expect("--folders N (tracks per folder, 0 none)"),
+            "--live" => a.scenario.live = value().parse().expect("--live N (armed, monitored tracks)"),
+            "--folder-fx" => a.scenario.folder_processors = value().parse().expect("--folder-fx N (reverbs per folder)"),
+            "--master-fx" => a.scenario.master_processors = value().parse().expect("--master-fx N (reverbs on the master)"),
+            "--song" => a.scenario.seconds = value().parse().expect("--song SECONDS"),
+            "--block" => a.block = value().parse().expect("--block FRAMES"),
+            "--workers" => a.workers = Some(value().parse().expect("--workers N")),
+            "--ahead" | "--guard" => a.ahead = value() == "on",
+            "--guard-block" => a.guard_block = value().parse().expect("--guard-block FRAMES"),
+            "--window" => a.window_ms = value().parse().expect("--window MS"),
+            "--seconds" => a.play_seconds = value().parse().expect("--seconds S (measured)"),
+            "--warm" => a.warm_seconds = value().parse().expect("--warm S"),
+            "--instrument" => instrument = true,
+            "--record" => a.record = true,
+            // The cargo profile it was built in, as the command said it.
+            "--profile" => a.profile = value(),
+            // cargo bench's own.
+            "--bench" => {}
+            other => panic!("unknown argument {other}"),
+        }
+    }
+    if instrument {
+        a.scenario.live_instrument = Some(0);
+    }
+    a
+}
+
+/// Four pieces of media in the bench's own folder (under `target/`),
+/// written once.
+fn media() -> Vec<String> {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bench-media");
+    std::fs::create_dir_all(&folder).expect("the bench's media folder");
+    (0..4u32)
+        .map(|m| {
+            let path = folder.join(format!("tone-{m}.wav"));
+            if !path.exists() {
+                let spec = hound::WavSpec {
+                    channels: 2,
+                    sample_rate: RATE,
+                    bits_per_sample: 32,
+                    sample_format: hound::SampleFormat::Float,
+                };
+                let mut writer = hound::WavWriter::create(&path, spec).expect("a WAV file");
+                let frames = (MEDIA_SECONDS * f64::from(RATE)) as u32;
+                for n in 0..frames {
+                    let t = n as f32 / RATE as f32;
+                    let sample = 0.1 * (t * (110.0 + 55.0 * m as f32) * std::f32::consts::TAU + (t * 0.7).sin()).sin();
+                    writer.write_sample(sample).expect("a sample");
+                    writer.write_sample(-sample).expect("a sample");
+                }
+                writer.finalize().expect("the WAV file closed");
+            }
+            path.display().to_string()
+        })
+        .collect()
+}
+
+/// A virtual keyboard the engine lists as a MIDI input, and the input's
+/// place among the computer's inputs.
+#[cfg(unix)]
+fn keyboard(engine: &Engine) -> (midir::MidiOutputConnection, u8) {
+    use midi_device::{Direction, MidiDevice as _, MidiDeviceAction};
+    use midir::os::unix::VirtualOutput as _;
+    let name = format!("studio bench keys {}", std::process::id());
+    let keys = midir::MidiOutput::new("studio bench").expect("the MIDI driver").create_virtual(&name).expect("a virtual source");
+    let ports = Arc::new(midi_ports::MidiPorts::new("studio bench", midi_ports::Clock::monotonic()).expect("the MIDI driver answers"));
+    let listed = ports.state();
+    let inputs: Vec<_> = listed.ports.iter().filter(|port| port.direction == Direction::Input).collect();
+    let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
+    ports
+        .execute(MidiDeviceAction::EnableInput {
+            port: inputs[device].id.clone(),
+            enabled: true,
+        })
+        .expect("the input opens");
+    engine.open_midi(ports);
+    (keys, u8::try_from(device).expect("fewer than 256 inputs"))
+}
+
+/// Chords on the keyboard until `stop`: four notes every 120 ms, each
+/// held 240 ms. How many notes it played.
+#[cfg(unix)]
+fn play_keys(mut keys: midir::MidiOutputConnection, stop: Arc<AtomicBool>) -> u64 {
+    let chords: [[u8; 4]; 4] = [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]];
+    let mut notes = 0u64;
+    let mut held: Vec<u8> = Vec::new();
+    let mut n = 0usize;
+    while !stop.load(Ordering::Relaxed) {
+        for note in held.drain(..) {
+            let _ = keys.send(&[0x80, note, 0]);
+        }
+        for note in chords[n % chords.len()] {
+            let _ = keys.send(&[0x90, note, 96]);
+            notes += 1;
+            held.push(note);
+        }
+        n += 1;
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    for note in held {
+        let _ = keys.send(&[0x80, note, 0]);
+    }
+    notes
+}
+
+/// The process's CPU time so far (user and system).
+fn process_cpu() -> Duration {
+    // SAFETY: `getrusage` fills the struct it's handed; a zeroed one is valid.
+    let usage = unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        libc::getrusage(libc::RUSAGE_SELF, &mut usage);
+        usage
+    };
+    let tv = |t: libc::timeval| Duration::new(t.tv_sec as u64, (t.tv_usec as u32) * 1_000);
+    tv(usage.ru_utime) + tv(usage.ru_stime)
+}
+
+/// Each core's (busy, total) ticks so far, as the system counts them.
+#[cfg(target_os = "macos")]
+fn core_ticks() -> Vec<(u64, u64)> {
+    unsafe extern "C" {
+        fn mach_host_self() -> u32;
+        fn host_processor_info(host: u32, flavor: i32, count: *mut u32, info: *mut *mut i32, info_count: *mut u32) -> i32;
+    }
+    const PROCESSOR_CPU_LOAD_INFO: i32 = 2;
+    let (mut count, mut info, mut info_count) = (0u32, std::ptr::null_mut::<i32>(), 0u32);
+    // SAFETY: the kernel hands back `count` cores of four tick counters
+    // (user, system, idle, nice); the few bytes are left to the process.
+    unsafe {
+        if host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &mut count, &mut info, &mut info_count) != 0 || info.is_null() {
+            return Vec::new();
+        }
+        let ticks = std::slice::from_raw_parts(info.cast::<u32>(), (count * 4) as usize);
+        ticks
+            .chunks_exact(4)
+            .map(|c| {
+                let busy = u64::from(c[0]) + u64::from(c[1]) + u64::from(c[3]);
+                (busy, busy + u64::from(c[2]))
+            })
+            .collect()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn core_ticks() -> Vec<(u64, u64)> {
+    let stat = std::fs::read_to_string("/proc/stat").unwrap_or_default();
+    stat.lines()
+        .filter(|line| line.starts_with("cpu") && line.as_bytes().get(3).is_some_and(u8::is_ascii_digit))
+        .map(|line| {
+            let n: Vec<u64> = line.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+            let idle = n.get(3).copied().unwrap_or(0) + n.get(4).copied().unwrap_or(0);
+            let total: u64 = n.iter().sum();
+            (total - idle, total)
+        })
+        .collect()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn core_ticks() -> Vec<(u64, u64)> {
+    Vec::new()
+}
+
+fn machine() -> String {
+    let mut name = [0u8; 256];
+    // SAFETY: the buffer is as long as said.
+    unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
+    let end = name.iter().position(|b| *b == 0).unwrap_or(0);
+    let host = String::from_utf8_lossy(&name[..end]).to_lowercase();
+    host.split('.').next().unwrap_or("unknown").to_string()
+}
+
+fn commit() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short=9", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn set_render_ahead(engine: &Engine, on: bool) {
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": on})).expect("an object");
+    let action = actions::Action::from_value(body).expect("render_ahead.set_render_ahead");
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action,
+        })
+        .expect("the setting");
+}
+
+fn main() {
+    let a = args();
+    let load_average = {
+        let mut loads = [0f64; 3];
+        // SAFETY: three slots, as asked.
+        unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) };
+        loads[0]
+    };
+    PERIOD_NS.store(u64::from(a.block) * 1_000_000_000 / u64::from(RATE), Ordering::Relaxed);
+    let media = media();
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        block_frames: a.block,
+        workers: a.workers,
+        on_audio_thread: Some(promote),
+        capacity: 64 + a.scenario.tracks * (8 + a.scenario.processors + a.scenario.sends) + 16,
+        // The baseline has no Buffer Guard at all (its graph sized for the
+        // device's block alone), not one that is off.
+        buffer_guard: a.ahead.then_some(studio_engine::BufferGuard {
+            block: a.guard_block,
+            window_ms: a.window_ms,
+        }),
+        ..Config::default()
+    })
+    .expect("the engine starts on the null device");
+    set_render_ahead(&engine, a.ahead);
+    let mut scenario = a.scenario.clone();
+    #[cfg(unix)]
+    let keys = scenario.live_instrument.map(|_| {
+        let (keys, device) = keyboard(&engine);
+        scenario.live_instrument = Some(device);
+        keys
+    });
+    let opened = Instant::now();
+    let (actions, layout) = scenario.actions(&media);
+    engine.project.execute_all(actions).expect("the song builds");
+    let open_ms = opened.elapsed().as_secs_f64() * 1e3;
+    let song = scenario.seconds;
+    for action in [
+        TransportAction::SetMetronome { on: false },
+        TransportAction::SetLoopRange { start: 0.0, end: song },
+        TransportAction::SetLooping { on: true },
+        TransportAction::Seek { seconds: 0.0 },
+        TransportAction::Play,
+    ] {
+        engine.transport.execute(action).expect("the transport");
+    }
+    let heard = engine.device_heard().expect("the null device");
+    std::thread::sleep(Duration::from_secs_f64(a.warm_seconds));
+    let _ = engine.audio_health();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
+    let player = keys.map(|keys| {
+        let stop = stop.clone();
+        std::thread::spawn(move || play_keys(keys, stop))
+    });
+    heard.times().reset();
+    let (cpu0, cores0, wall0) = (process_cpu(), core_ticks(), Instant::now());
+    if std::env::var_os("BENCH_TRACE").is_some() {
+        for _ in 0..a.play_seconds as u64 {
+            std::thread::sleep(Duration::from_secs(1));
+            let h = engine.audio_health().unwrap_or_default();
+            println!("trace: fill {:.0} ms, aim {:.0} ms, underruns {}, restarts {}, rewinds {}, load {:.2}", h.ahead_ms, h.ahead_aim_ms, h.ahead_underruns, h.ahead_restarts, h.ahead_rewinds, h.ahead_load);
+        }
+    } else {
+        std::thread::sleep(Duration::from_secs_f64(a.play_seconds));
+    }
+    let (cpu1, cores1, wall) = (process_cpu(), core_ticks(), wall0.elapsed());
+    let times = heard.times().summary();
+    let health = engine.audio_health().unwrap_or_default();
+    stop.store(true, Ordering::Relaxed);
+    #[cfg(unix)]
+    let notes = player.map_or(0, |p| p.join().unwrap_or(0));
+    #[cfg(not(unix))]
+    let notes = 0;
+
+    let per_core: Vec<f64> = cores0
+        .iter()
+        .zip(&cores1)
+        .map(|((b0, t0), (b1, t1))| if t1 > t0 { (b1 - b0) as f64 / (t1 - t0) as f64 } else { 0.0 })
+        .collect();
+    let us = |ns: u64| ns as f64 / 1e3;
+    let report = Report {
+        case: a.case.clone(),
+        machine: machine(),
+        profile: if cfg!(debug_assertions) { format!("{} (debug assertions)", a.profile) } else { a.profile.clone() },
+        commit: commit(),
+        block_frames: a.block,
+        rate: RATE,
+        workers: a.workers.unwrap_or_else(graph_engine::workers_for_this_machine),
+        render_ahead: a.ahead,
+        tracks: layout.tracks.len() + layout.folders.len() + layout.returns.len() + usize::from(layout.instrument.is_some()),
+        items: layout.items,
+        effects: layout.effects,
+        sends: layout.sends,
+        live: scenario.live,
+        live_instrument: layout.instrument.is_some(),
+        open_ms,
+        seconds: wall.as_secs_f64(),
+        blocks: times.blocks,
+        deadline_us: f64::from(a.block) * 1e6 / f64::from(RATE),
+        p50_us: us(times.p50_ns),
+        p99_us: us(times.p99_ns),
+        p999_us: us(times.p999_ns),
+        worst_us: us(times.worst_ns),
+        mean_us: us(times.mean_ns),
+        missed: times.missed,
+        late_worst_us: us(times.late_worst_ns),
+        cpu_cores: (cpu1 - cpu0).as_secs_f64() / wall.as_secs_f64(),
+        per_core,
+        notes,
+        load_average,
+        guard_block: if a.ahead { a.guard_block } else { 0 },
+        window_ms: if a.ahead { a.window_ms } else { 0 },
+        ahead_underruns: health.ahead_underruns,
+        ahead_restarts: health.ahead_restarts,
+        ahead_load: health.ahead_load,
+    };
+    let (worst, p999) = report.of_deadline();
+    println!(
+        "{} on {} ({}, {}), {} frames at {} Hz, {} workers, render-ahead {}",
+        report.case,
+        report.machine,
+        report.profile,
+        report.commit,
+        report.block_frames,
+        report.rate,
+        report.workers,
+        if report.render_ahead { "on" } else { "off" }
+    );
+    println!(
+        "song: {} tracks, {} items, {} effects, {} sends, {} live{}; built in {:.0} ms",
+        report.tracks,
+        report.items,
+        report.effects,
+        report.sends,
+        report.live,
+        if report.live_instrument { format!(", a live instrument ({} notes)", report.notes) } else { String::new() },
+        report.open_ms
+    );
+    println!(
+        "{} blocks over {:.1} s, deadline {:.0} µs: p50 {:.0} µs, p99 {:.0} µs, p99.9 {:.0} µs ({:.0}%), worst {:.0} µs ({:.0}%), missed {}, latest wake {:.0} µs",
+        report.blocks,
+        report.seconds,
+        report.deadline_us,
+        report.p50_us,
+        report.p99_us,
+        report.p999_us,
+        p999 * 100.0,
+        report.worst_us,
+        worst * 100.0,
+        report.missed,
+        report.late_worst_us
+    );
+    println!("loudest sample handed to the device: {:.3} (the mix sounds)", heard.loudest());
+    let cores: Vec<String> = report.per_core.iter().map(|c| format!("{:.0}", c * 100.0)).collect();
+    println!("cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start", report.cpu_cores, cores.join(" "), report.load_average);
+    if report.render_ahead {
+        println!(
+            "buffer guard: blocks of {} ahead, window {} ms; {} restarts, {} underruns, rendering ahead at {:.2} of real time",
+            report.guard_block, report.window_ms, report.ahead_restarts, report.ahead_underruns, report.ahead_load
+        );
+    }
+    println!("{}", report.line());
+    if a.record {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../perf/results").join(format!("{}.jsonl", report.machine));
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("perf/results");
+        let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&file).expect("the results file");
+        writeln!(out, "{}", report.line()).expect("the line written");
+        println!("recorded in {}", file.display());
+    }
+    drop(engine);
+}

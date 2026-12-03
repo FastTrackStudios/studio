@@ -33,6 +33,8 @@ use std::{
 mod automate;
 pub mod colours;
 mod effects;
+mod guard;
+pub use guard::BufferGuard;
 use chart_heard as heard;
 mod meters;
 mod mixdown;
@@ -178,6 +180,11 @@ pub struct Config {
     /// sound card, the null device), not offline. What they were given is
     /// in the audio health (`worker_priority`).
     pub realtime_workers: Option<bool>,
+    /// Buffer Guard ([`guard`]): the tracks nothing live touches rendered
+    /// ahead in blocks of their own. `None`: the engine has none (every
+    /// offline render, and the mixdown's copies); `Some`: it can, from when
+    /// the render-ahead setting turns it on (`render_ahead.set_render_ahead`).
+    pub buffer_guard: Option<BufferGuard>,
 }
 
 impl Default for Config {
@@ -195,6 +202,7 @@ impl Default for Config {
             on_audio_thread: None,
             workers: None,
             realtime_workers: None,
+            buffer_guard: None,
         }
     }
 }
@@ -287,6 +295,8 @@ pub struct Engine {
     workers: usize,
     /// What the audio callback's thread was given, as the health says it.
     audio_priority: Arc<Mutex<String>>,
+    /// Buffer Guard, when the engine has it.
+    guard: Option<Guard>,
     mix: Arc<Mutex<Mix>>,
     /// Every strip's levels, as readers read them.
     meters: Meters,
@@ -347,6 +357,14 @@ pub struct Engine {
     midi_clock: midi_ports::Clock,
 }
 
+/// Buffer Guard's control side: what it shares with the block and the
+/// thread rendering ahead (stopped when the engine is dropped).
+struct Guard {
+    shared: Arc<guard::Shared>,
+    counters: Arc<render_ahead_player::Counters>,
+    _thread: render_ahead_player::AheadThread,
+}
+
 #[doc(inline)]
 pub use prepare::{ChartNote, ChartSource, PrepareOptions, PrepareReport};
 
@@ -364,8 +382,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
 /// [`start_hosting`] with a host another engine shares (the mixdown's
 /// copies of the song use the live engine's).
 fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine, DeviceError> {
+    // The graph's blocks: the device's, or the guard's where longer.
     let format = Format {
-        max_frames: config.block_frames,
+        max_frames: config.buffer_guard.map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
         channels: config.channels,
         events: 64,
     };
@@ -421,6 +440,48 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     })));
     let said = audio_priority.clone();
     let mut asked = !promotes_itself;
+    // Buffer Guard: the player of what's rendered ahead, and the thread
+    // rendering it, over the graph's ahead pass.
+    let guard = config.buffer_guard.map(|settings| {
+        let shared = Arc::new(guard::Shared::default());
+        let control = Arc::new(render_ahead_player::Control::default());
+        let counters = Arc::new(render_ahead_player::Counters::default());
+        let (ahead_player, rings) = render_ahead_player::Player::sized(control.clone(), counters.clone(), config.block_frames as usize, 64, 0, 128);
+        let ahead = guard::EngineAhead {
+            pass: player.ahead_pass(workers),
+            shared: shared.clone(),
+            transport: Arc::new(Traced(transport.clone())),
+            transport_slot: nodes[&Role::Transport].slot(),
+            guard: settings.block as usize,
+            rate: config.rate,
+            clock: 0,
+            scratch: Vec::new(),
+            taken: 0,
+        };
+        let mut prefs = render_ahead_player::Prefs::at(config.rate.hz());
+        let window = (u64::from(settings.window_ms) * u64::from(config.rate.hz()) / 1_000) as usize;
+        prefs.depth = window.max(settings.block as usize);
+        prefs.floor = prefs.floor.min(prefs.depth);
+        prefs.chunk = settings.block as usize;
+        let guard_period = std::time::Duration::from_secs_f64(f64::from(settings.block) / f64::from(config.rate.hz().max(1)));
+        let thread = render_ahead_player::AheadThread::start(
+            Box::new(ahead),
+            rings,
+            control,
+            counters.clone(),
+            prefs,
+            config.rate.hz(),
+            Box::new(move || {
+                let _ = realtime_thread::promote_current(realtime_thread::Role::Ahead, guard_period, None);
+            }),
+        );
+        let guarded = guard::Guarded::new(shared.clone(), ahead_player, nodes[&Role::Transport], matches!(config.output, Output::Offline));
+        (shared, counters, thread, guarded)
+    });
+    let (guard, mut guarded) = match guard {
+        Some((shared, counters, thread, guarded)) => (Some(Guard { shared, counters, _thread: thread }), Some(guarded)),
+        None => (None, None),
+    };
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
         if !asked {
             // Once, on the first block: the thread's own call.
@@ -438,7 +499,12 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             let _ = record_midi.push(block.start + u64::from(event.offset), u16::try_from(slot).unwrap_or(u16::MAX), event.bytes);
         });
         // Never too long: the device's blocks are at most the graph's longest.
-        let _ = player.process_into::<Audio>(block, outlet, out);
+        match guarded.as_mut() {
+            Some(guarded) => guarded.block(&mut player, block, outlet, out),
+            None => {
+                let _ = player.process_into::<Audio>(block, outlet, out);
+            }
+        }
         // What nodes sent to the MIDI ports this block, stamped to it.
         midi_in.after(block.frames, block.rate.hz());
     };
@@ -515,9 +581,11 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         rate: config.rate,
         effects: BTreeMap::new(),
         hosting,
-        max_frames: config.block_frames,
+        max_frames: format.max_frames,
         channels: config.channels,
         uncommitted: false,
+        guard: guard.as_ref().map(|guard| guard.shared.clone()),
+        ahead: std::collections::BTreeSet::new(),
         input,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
@@ -593,6 +661,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         config,
         workers,
         audio_priority,
+        guard,
         mix,
         meters,
         device: warmed(device),

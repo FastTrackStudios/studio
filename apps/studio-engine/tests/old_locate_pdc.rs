@@ -35,7 +35,10 @@
 //! place is heard on exactly the same frames. Matching old Studio would
 //! take the transport knowing the song's latency and the master hearing
 //! the locate before the audio it fades (an input the graph doesn't
-//! compensate). Render-ahead is not built: its two tests stay ignored.
+//! compensate). Its two render-ahead tests run with Buffer Guard on (one graph, so
+//! the delay lines are the graph's own after a locate, not a second
+//! renderer's gone stale). The one with a latent plug-in stays ignored,
+//! as in old Studio, for the reason on it.
 
 use std::path::{Path, PathBuf};
 
@@ -107,6 +110,8 @@ fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) ->
         output: Output::Offline,
         block_frames: BLOCK as u32,
         rate: SampleRate::constant(SR),
+        // Buffer Guard there to turn on (`play`): blocks of 512 ahead.
+        buffer_guard: Some(studio_engine::BufferGuard { block: 512, window_ms: 200 }),
         ..Config::default()
     })
     .unwrap();
@@ -173,9 +178,15 @@ fn sine(hz: f32, amp: f32, seconds: f32) -> Vec<f32> {
 type Edit<'a> = &'a mut dyn FnMut(&Song, usize);
 
 /// `blocks` blocks of `BLOCK` played from 0, the left channel. `ahead`:
-/// with the render ahead (not built: see the module docs).
+/// with Buffer Guard on.
 fn play(song: &Song, ahead: bool, blocks: usize, edit: Edit<'_>) -> Vec<f32> {
-    assert!(!ahead, "render-ahead is not built");
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": ahead})).unwrap();
+    song.engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
+        .unwrap();
     song.transport(TransportAction::Seek { seconds: 0.0 });
     song.transport(TransportAction::Play);
     let mut out = Vec::with_capacity(blocks * BLOCK);
@@ -351,7 +362,6 @@ fn a_locate_while_playing_is_declicked_rendered_whole() {
 }
 
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn a_locate_while_playing_is_declicked_rendered_ahead() {
     a_locate_while_playing_is_declicked("declicked-ahead", true);
 }
@@ -392,9 +402,15 @@ fn a_locate_is_declicked_where_it_is_heard_rendered_whole() {
 }
 
 /// Ignored in old Studio too: "render ahead + delay compensation: each
-/// renderer's delay lines are stale after a locate".
+/// renderer's delay lines are stale after a locate". Still so with Buffer
+/// Guard: the compensating delay lines on the tracks ahead have been fed
+/// up to the render ahead's frontier (as far as the window, a different
+/// amount each run), so after a locate the block played whole reads their
+/// future for the latency's length before the master's declick begins: a
+/// click of 0.1 to 1.0 at the jump. The fix is #941's: paths ahead
+/// compensated by rendering them earlier, not by delay lines.
 #[test]
-#[ignore = "not built: render-ahead (ignored in old Studio too: render ahead + delay compensation, each renderer's delay lines stale after a locate)"]
+#[ignore = "Buffer Guard + delay compensation: a locate reads the ahead paths' delay lines from the frontier (#941: compensate ahead paths by rendering early)"]
 fn a_locate_is_declicked_where_it_is_heard_rendered_ahead() {
     a_locate_is_declicked_where_it_is_heard("heard-ahead", true);
 }

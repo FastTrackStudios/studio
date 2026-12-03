@@ -31,8 +31,17 @@ mod pool;
 pub use pool::{WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
 mod compile;
 mod outlet;
+#[cfg(test)]
+mod ahead_tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    cell::UnsafeCell,
+    collections::{BTreeMap, HashMap},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
 
 use architect::rt::{self, BlockRecorder, BlockStats, Meter};
 use audio::Audio;
@@ -116,14 +125,21 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
     };
     let processor = GraphProcessor {
         max_frames: format.max_frames,
-        slots: (0..capacity).map(|_| None).collect(),
-        schedule: Schedule::default(),
+        core: Arc::new(Core {
+            slots: (0..capacity).map(|_| UnsafeCell::new(None)).collect(),
+            schedule: UnsafeCell::new(Schedule::default()),
+            owner: AtomicBool::new(false),
+            rendering: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+        }),
         updates: take_updates,
         returns: give_back,
         thread,
         late,
         applied: 0,
         pool,
+        held: false,
+        format,
     };
     (controller, processor)
 }
@@ -143,30 +159,81 @@ struct Node {
 /// What the real-time side runs: one step per processor, in order.
 #[derive(Default)]
 struct Schedule {
-    steps: Vec<Step>,
+    steps: Vec<UnsafeCell<Step>>,
     latency: u32,
     /// The steps by depth (one past the deepest step feeding it), each
     /// depth's in schedule order: what can run side by side ([`pool`]).
     depths: Vec<Vec<usize>>,
+    /// The connections from a node rendered ahead into a live one: run by
+    /// the ahead pass into its lanes, or, the graph run whole, into the
+    /// live node's input as any connection is.
+    feeds: Vec<UnsafeCell<FeedLink>>,
+    /// How many lanes the feeds sum into: one per live input fed from
+    /// ahead.
+    lanes: usize,
+    /// The live nodes' outputs the ahead pass is handed instead (the
+    /// transport's timeline: [`GraphController::set_substitute`]).
+    subs: Vec<Sub>,
+    /// The live steps and the ahead ones, each in schedule order, and the
+    /// live ones by depth.
+    live: Vec<usize>,
+    ahead: Vec<usize>,
+    live_depths: Vec<Vec<usize>>,
+    ahead_depths: Vec<Vec<usize>>,
 }
+
+// SAFETY: a schedule is read by the real-time thread and the ahead pass at
+// once only while the ahead pass holds its steps ([`Core`]): each then
+// touches only its own steps (`live` or `ahead`) and the feeds (the ahead
+// pass's alone), through their cells; nothing changes its shape meanwhile.
+unsafe impl Sync for Schedule {}
 
 struct Step {
     slot: usize,
-    /// Every connection into this processor, in the order they were made.
+    /// Every connection into this processor, in the order they were made
+    /// (but the feeds).
     links: Vec<Link>,
+    /// Its connections from nodes rendered ahead (indices into the
+    /// schedule's feeds), and the lanes they sum into, by input.
+    feeds: Vec<usize>,
+    lanes: Vec<(usize, usize)>,
+}
+
+/// A connection from a node rendered ahead into a live node's input, and
+/// the lane it sums into there.
+struct FeedLink {
+    link: Link,
+    lane: usize,
+}
+
+/// A live node's output the ahead pass is handed in its place.
+struct Sub {
+    slot: usize,
+    output: usize,
+    kind: Kind,
+}
+
+/// Where a connection sits in a schedule: a step's, or a feed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkAt {
+    Step(usize, usize),
+    Feed(usize),
 }
 
 struct Link {
     from: usize,
     output: usize,
     input: usize,
+    /// Into a node rendered ahead from a live one: the ahead pass reads
+    /// its substitute `n` instead.
+    sub: Option<usize>,
     delay: Option<Delayed>,
     /// Where the same delayed connection was in the schedule this one
     /// replaces, so what's in flight in its delay carries over.
-    carry: Option<(usize, usize)>,
+    carry: Option<LinkAt>,
     /// The same connection at another delay: what its line still holds is
     /// moved into this one, so the path jumps by the difference and no more.
-    transfer: Option<(usize, usize)>,
+    transfer: Option<LinkAt>,
     /// A sound connection's delay, in place of `delay`: one that changes
     /// fades as the old engine's did ([`audio_line`]), never a cut.
     audio: Option<audio_line::AudioLine>,
@@ -202,6 +269,10 @@ struct NodeInfo {
     latency: u32,
     outlet: bool,
     meter: Meter,
+    /// Asked to be rendered ahead ([`GraphController::set_ahead`]).
+    ahead: bool,
+    /// Its outputs are handed to the ahead pass in its place.
+    substitute: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -226,9 +297,9 @@ pub struct GraphController {
     free: Vec<u32>,
     generations: Vec<u32>,
     /// The delayed connections in the schedule last sent, and where.
-    running: HashMap<(Edge, u32), (usize, usize)>,
+    running: HashMap<(Edge, u32), LinkAt>,
     /// Each connection's place and delay in the running schedule.
-    placed: HashMap<Edge, (usize, usize, u32)>,
+    placed: HashMap<Edge, (LinkAt, u32)>,
     /// Processors whose latency changed since the last commit.
     regranted: Vec<NodeId>,
     order: Vec<NodeId>,
@@ -293,6 +364,8 @@ impl GraphController {
                 latency,
                 outlet,
                 meter,
+                ahead: false,
+                substitute: false,
             },
         );
         self.staged.push(node);
@@ -313,6 +386,55 @@ impl GraphController {
             }
         }
         Ok(())
+    }
+
+    /// Processor `id` rendered ahead of the playhead (`true`) or with the
+    /// device's block (`false`, as every node starts), from the next
+    /// commit. Asked, not promised: a node fed by a live one (but a
+    /// substitute's outputs) is live, and so is one that feeds a live node
+    /// anything but sound ([`Self::is_ahead`]). An outlet read after each
+    /// device block must not be asked: what reads it is the caller's to
+    /// know (a MIDI outlet nothing plays out may be ahead with its track).
+    pub fn set_ahead(&mut self, id: NodeId, ahead: bool) -> Result<(), GraphError> {
+        self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?.ahead = ahead;
+        Ok(())
+    }
+
+    /// Live processor `id`'s outputs are handed to the ahead pass in its
+    /// place (the transport's timeline: the ahead pass is told where each
+    /// of its blocks is), so the nodes it feeds can still be rendered
+    /// ahead.
+    pub fn set_substitute(&mut self, id: NodeId) -> Result<(), GraphError> {
+        self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?.substitute = true;
+        Ok(())
+    }
+
+    /// Whether node `id` is rendered ahead as the next commit will have it.
+    pub fn is_ahead(&self, id: NodeId) -> bool {
+        self.sides().get(&id).copied().unwrap_or(false)
+    }
+
+    /// Each node's side: ahead if asked, but any fed by a live node (a
+    /// substitute's outputs aside), and any feeding a live node anything
+    /// but sound.
+    fn sides(&self) -> HashMap<NodeId, bool> {
+        let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute)).collect();
+        loop {
+            let mut changed = false;
+            for edge in &self.edges {
+                let (from, to) = (ahead[&edge.from], ahead[&edge.to]);
+                if !from && to && !self.nodes[&edge.from].substitute {
+                    ahead.insert(edge.to, false);
+                    changed = true;
+                } else if from && !to && self.kind(edge) != Some(Kind::of::<Audio>()) {
+                    ahead.insert(edge.from, false);
+                    changed = true;
+                }
+            }
+            if !changed {
+                return ahead;
+            }
+        }
     }
 
     /// The latency the graph compensates for processor `id`.
@@ -402,85 +524,78 @@ impl GraphController {
         let pairs: Vec<(NodeId, NodeId)> = self.edges.iter().map(|edge| (edge.from, edge.to)).collect();
         let plan = compile::plan(&nodes, &pairs);
 
+        let sides = self.sides();
         let mut running = HashMap::new();
         let mut placed = HashMap::new();
-        let mut steps = Vec::with_capacity(plan.order.len());
+        let mut steps: Vec<Step> = Vec::with_capacity(plan.order.len());
+        let mut feeds: Vec<FeedLink> = Vec::new();
+        let mut subs: Vec<Sub> = Vec::new();
+        let mut lanes: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut ahead_steps: Vec<bool> = Vec::with_capacity(plan.order.len());
         for (s, id) in plan.order.iter().enumerate() {
-            let mut links = Vec::new();
+            let to_ahead = sides.get(id).copied().unwrap_or(false);
+            ahead_steps.push(to_ahead);
+            let mut step = Step {
+                slot: id.slot() as usize,
+                links: Vec::new(),
+                feeds: Vec::new(),
+                lanes: Vec::new(),
+            };
             for (n, edge) in self.edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
                 let delay = plan.delays.get(n).copied().unwrap_or(0);
-                let kind = self.kind(edge);
-                placed.insert(*edge, (s, links.len(), delay));
-                let before = self.placed.get(edge).copied();
-                // Sound: a line that changes its delay without a click.
-                let was = before.map(|(_, _, was)| was);
-                if kind == Some(processor::Kind::of::<Audio>()) && (delay > 0 || was.is_some_and(|was| was != delay)) {
-                    if delay > 0 {
-                        running.insert((*edge, delay), (s, links.len()));
+                let from_ahead = sides.get(&edge.from).copied().unwrap_or(false);
+                let fed = from_ahead && !to_ahead;
+                let at = if fed { LinkAt::Feed(feeds.len()) } else { LinkAt::Step(s, step.links.len()) };
+                let mut link = self.link(edge, delay, at, &mut running, &mut placed);
+                if fed {
+                    let count = lanes.len();
+                    let lane = *lanes.entry((s, edge.input)).or_insert(count);
+                    if !step.lanes.contains(&(lane, edge.input)) {
+                        step.lanes.push((lane, edge.input));
                     }
-                    let carry = self.running.get(&(*edge, delay)).copied().filter(|_| was == Some(delay));
-                    let (line, transfer) = match was {
-                        Some(was) if was != delay => (
-                            audio_line::AudioLine::changing(was, delay, &self.format),
-                            before.map(|(at, link, _)| (at, link)),
-                        ),
-                        _ => (audio_line::AudioLine::new(delay, &self.format), None),
-                    };
-                    links.push(Link {
-                        from: edge.from.slot() as usize,
-                        output: edge.output,
-                        input: edge.input,
-                        delay: None,
-                        carry,
-                        transfer,
-                        audio: Some(line),
-                        ran: false,
-                    });
+                    step.feeds.push(feeds.len());
+                    feeds.push(FeedLink { link, lane });
                     continue;
                 }
-                let (delayed, carry) = match (delay, kind) {
-                    (1.., Some(kind)) => {
-                        running.insert((*edge, delay), (s, links.len()));
-                        let delayed = Delayed {
-                            line: DelayLine::new(kind, delay, &self.format),
-                            scratch: PortBuffer::new(kind, &self.format),
-                        };
-                        (Some(delayed), self.running.get(&(*edge, delay)).copied())
-                    }
-                    _ => (None, None),
-                };
-                // The same connection, delayed differently before: carry
-                // what its old line holds into this one.
-                let transfer = match (carry, before) {
-                    (None, Some((at, link, was))) if was > 0 && was != delay && delayed.is_some() => Some((at, link)),
-                    _ => None,
-                };
-                links.push(Link {
-                    from: edge.from.slot() as usize,
-                    output: edge.output,
-                    input: edge.input,
-                    delay: delayed,
-                    carry,
-                    transfer,
-                    audio: None,
-                    ran: false,
-                });
+                if to_ahead && !from_ahead {
+                    let (slot, output) = (edge.from.slot() as usize, edge.output);
+                    let n = if let Some(n) = subs.iter().position(|sub| sub.slot == slot && sub.output == output) {
+                        n
+                    } else {
+                        let kind = self.kind(edge).unwrap_or(Kind::of::<Audio>());
+                        subs.push(Sub { slot, output, kind });
+                        subs.len() - 1
+                    };
+                    link.sub = Some(n);
+                }
+                step.links.push(link);
             }
-            steps.push(Step {
-                slot: id.slot() as usize,
-                links,
-            });
+            steps.push(step);
         }
 
-        // Each step's depth: one past the deepest step feeding it.
+        // Each step's depth: one past the deepest step feeding it (feeds
+        // too: the graph run whole runs them in their live step).
         let mut depths: Vec<Vec<usize>> = Vec::new();
-        let fed = steps.iter().map(|step| (step.slot, step.links.iter().map(|link| link.from)));
+        let fed = steps.iter().map(|step| {
+            let from: Vec<usize> = step.links.iter().map(|link| link.from).chain(step.feeds.iter().map(|f| feeds[*f].link.from)).collect();
+            (step.slot, from)
+        });
         for (s, depth) in depths_of(fed).into_iter().enumerate() {
             if depths.len() <= depth {
                 depths.resize_with(depth + 1, Vec::new);
             }
             depths[depth].push(s);
         }
+        let live: Vec<usize> = (0..steps.len()).filter(|s| !ahead_steps[*s]).collect();
+        let ahead: Vec<usize> = (0..steps.len()).filter(|s| ahead_steps[*s]).collect();
+        let side = |ahead: bool| -> Vec<Vec<usize>> {
+            depths
+                .iter()
+                .map(|depth| depth.iter().copied().filter(|s| ahead_steps[*s] == ahead).collect::<Vec<usize>>())
+                .filter(|depth| !depth.is_empty())
+                .collect()
+        };
+        let (live_depths, ahead_depths) = (side(false), side(true));
 
         let inserts: Vec<(usize, Option<Node>)> = self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect();
         let granted = inserts.iter().filter_map(|(_, node)| node.as_ref().map(|node| node.id)).chain(self.regranted.drain(..));
@@ -491,9 +606,16 @@ impl GraphController {
             removals: self.removed.iter().map(|id| (id.slot() as usize, None)).collect(),
             inserts,
             schedule: Schedule {
-                steps,
+                steps: steps.into_iter().map(UnsafeCell::new).collect(),
                 latency: plan.latency,
                 depths,
+                lanes: lanes.len(),
+                feeds: feeds.into_iter().map(UnsafeCell::new).collect(),
+                subs,
+                live,
+                ahead,
+                live_depths,
+                ahead_depths,
             },
             grants,
         });
@@ -506,6 +628,56 @@ impl GraphController {
         self.order = plan.order;
         self.latency = plan.latency;
         Ok(())
+    }
+
+    /// The connection `edge` delayed by `delay`, at `at` in the schedule
+    /// being made: what its line holds carried over from the running one.
+    fn link(&self, edge: &Edge, delay: u32, at: LinkAt, running: &mut HashMap<(Edge, u32), LinkAt>, placed: &mut HashMap<Edge, (LinkAt, u32)>) -> Link {
+        let kind = self.kind(edge);
+        placed.insert(*edge, (at, delay));
+        let before = self.placed.get(edge).copied();
+        let was = before.map(|(_, was)| was);
+        let plain = |delay, carry, transfer, audio| Link {
+            from: edge.from.slot() as usize,
+            output: edge.output,
+            input: edge.input,
+            sub: None,
+            delay,
+            carry,
+            transfer,
+            audio,
+            ran: false,
+        };
+        // Sound: a line that changes its delay without a click.
+        if kind == Some(processor::Kind::of::<Audio>()) && (delay > 0 || was.is_some_and(|was| was != delay)) {
+            if delay > 0 {
+                running.insert((*edge, delay), at);
+            }
+            let carry = self.running.get(&(*edge, delay)).copied().filter(|_| was == Some(delay));
+            let (line, transfer) = match was {
+                Some(was) if was != delay => (audio_line::AudioLine::changing(was, delay, &self.format), before.map(|(at, _)| at)),
+                _ => (audio_line::AudioLine::new(delay, &self.format), None),
+            };
+            return plain(None, carry, transfer, Some(line));
+        }
+        let (delayed, carry) = match (delay, kind) {
+            (1.., Some(kind)) => {
+                running.insert((*edge, delay), at);
+                let delayed = Delayed {
+                    line: DelayLine::new(kind, delay, &self.format),
+                    scratch: PortBuffer::new(kind, &self.format),
+                };
+                (Some(delayed), self.running.get(&(*edge, delay)).copied())
+            }
+            _ => (None, None),
+        };
+        // The same connection, delayed differently before: carry what its
+        // old line holds into this one.
+        let transfer = match (carry, before) {
+            (None, Some((at, was))) if was > 0 && was != delay && delayed.is_some() => Some(at),
+            _ => None,
+        };
+        plain(delayed, carry, transfer, None)
     }
 
     fn kind(&self, edge: &Edge) -> Option<Kind> {
@@ -636,33 +808,89 @@ impl graph::Graph for GraphController {
 
 // ── the real-time side ──────────────────────────────────────────────────
 
+/// What the real-time half and the ahead pass share: the processors, the
+/// schedule, and who runs the steps rendered ahead.
+///
+/// The hand-over, with no lock and no wait on the real-time side: the
+/// real-time thread hands the ahead steps over by setting `owner`
+/// ([`GraphProcessor::hand_over`]), and asks for them back by clearing it
+/// ([`GraphProcessor::take_back`]); the ahead pass says it is rendering by
+/// setting `rendering` before it looks at `owner`, and the real-time thread
+/// holds them again only once it has cleared `owner` and seen `rendering`
+/// clear (both sequentially consistent: one of the two always sees the
+/// other). Changes to the schedule are taken in only while the real-time
+/// thread holds everything.
+struct Core {
+    slots: Vec<UnsafeCell<Option<Node>>>,
+    schedule: UnsafeCell<Schedule>,
+    owner: AtomicBool,
+    rendering: AtomicBool,
+    /// Counted up at each schedule taken in: the ahead pass sizes its
+    /// lanes again.
+    generation: AtomicU64,
+}
+
+// SAFETY: see [`Core`] and [`Schedule`]: a node is touched only by the
+// side running its step, and the schedule changes only while the real-time
+// thread holds everything.
+unsafe impl Sync for Core {}
+
+/// What a live block reads in place of the connections from nodes rendered
+/// ahead: lane `n`'s frames for the block, interleaved stereo (`None`:
+/// silence).
+pub trait LaneSource {
+    fn lane(&self, lane: usize) -> Option<&[f32]>;
+}
+
+/// No lanes: silence where the nodes ahead would be.
+struct NoLanes;
+
+impl LaneSource for NoLanes {
+    fn lane(&self, _: usize) -> Option<&[f32]> {
+        None
+    }
+}
+
+/// How a step's inputs are filled.
+enum Fill<'a> {
+    /// The graph run whole: every connection from its node.
+    Whole,
+    /// A live step: its feeds from the lanes.
+    Live(&'a dyn LaneSource),
+    /// An ahead step: a substitute's outputs from these.
+    Ahead(&'a [PortBuffer]),
+}
+
 /// The real-time half. One thread owns it and calls
 /// [`process`](Self::process) once per block.
 pub struct GraphProcessor {
     max_frames: u32,
-    slots: Vec<Option<Node>>,
-    schedule: Schedule,
+    core: Arc<Core>,
     updates: rtrb::Consumer<Box<Update>>,
     returns: rt::GiveBack<Box<Update>>,
     thread: BlockRecorder,
     late: BlockRecorder,
     applied: u64,
     pool: pool::Pool,
+    /// The ahead pass holds the ahead steps (as this side last knew).
+    held: bool,
+    format: Format,
 }
 
 /// One depth of a block: the steps a [`pool::Pool`] runs side by side.
 struct Depth<'a> {
-    slots: *mut Option<Node>,
-    len: usize,
-    steps: *mut Step,
+    core: &'a Core,
+    schedule: &'a Schedule,
     indices: &'a [usize],
+    fill: &'a Fill<'a>,
     block: &'a Block,
     budget: u64,
 }
 
 // SAFETY: the steps of one depth touch disjoint data: each its own node
-// (`slots[step.slot]`, mutably) and its own links, and the outputs of the
-// nodes feeding it (earlier depths, read only); a node is in one step only.
+// (`slots[step.slot]`, mutably), its own links and feeds, and the outputs
+// of the nodes feeding it (earlier depths, read only); a node is in one
+// step only.
 unsafe impl Sync for Depth<'_> {}
 
 impl pool::Steps for Depth<'_> {
@@ -670,7 +898,7 @@ impl pool::Steps for Depth<'_> {
         let s = self.indices[index];
         // SAFETY: see `Sync` above: step `s` is run once in this depth, and
         // nothing else touches it or its node while it runs.
-        unsafe { run(self.slots, self.len, &mut *self.steps.add(s), self.block, self.budget) }
+        unsafe { run(self.core, self.schedule, s, self.fill, self.block, self.budget) }
     }
 }
 
@@ -680,41 +908,70 @@ impl GraphProcessor {
         self.pool.workers()
     }
 
-    /// Run one block through the whole graph. Real-time safe: no
-    /// allocation, no freeing, no lock, no waiting.
+    /// Run one block through the whole graph; while the ahead pass holds
+    /// its steps, only the live ones, silence where the nodes ahead feed
+    /// them. Real-time safe: no allocation, no freeing, no lock, no
+    /// waiting.
     pub fn process(&mut self, block: &Block) -> Result<(), TooLong> {
+        self.process_with(block, None)
+    }
+
+    /// One block of the live steps only, the nodes ahead read from `lanes`,
+    /// whether or not the ahead pass still holds its steps (a block playing
+    /// what was rendered ahead to its end, the steps already back): no
+    /// change is taken in, the lanes being the running schedule's.
+    /// Real-time safe.
+    pub fn process_live(&mut self, block: &Block, lanes: &dyn LaneSource) -> Result<(), TooLong> {
+        self.process_with(block, Some(lanes))
+    }
+
+    fn process_with(&mut self, block: &Block, lanes: Option<&dyn LaneSource>) -> Result<(), TooLong> {
         if block.frames > self.max_frames {
             return Err(TooLong {
                 frames: block.frames,
                 max: self.max_frames,
             });
         }
+        if self.held && !self.core.owner.load(Ordering::SeqCst) && !self.core.rendering.load(Ordering::SeqCst) {
+            self.held = false;
+        }
         let budget = block.budget_nanos();
-        let slots = &mut self.slots;
-        let schedule = &mut self.schedule;
+        let core = &*self.core;
+        // Live steps alone with lanes given, or while the ahead pass holds
+        // its steps (silence where they feed); else the whole graph.
+        let live_only = lanes.is_some() || self.held;
+        let lanes = lanes.unwrap_or(&NoLanes);
+        let held = live_only;
         let (updates, returns, applied) = (&mut self.updates, &mut self.returns, &mut self.applied);
         let max_frames = self.max_frames;
         let pool = &mut self.pool;
         self.thread.time(budget, || {
-            while let Ok(update) = updates.pop() {
-                apply(slots, schedule, update, returns, max_frames);
-                *applied += 1;
-            }
-            let (ptr, len) = (slots.as_mut_ptr(), slots.len());
-            if pool.workers() == 0 {
-                for step in &mut schedule.steps {
-                    // SAFETY: one step at a time, on this thread.
-                    unsafe { run(ptr, len, step, block, budget) };
+            if !held {
+                while let Ok(update) = updates.pop() {
+                    // SAFETY: nothing else touches the schedule or the
+                    // slots: the ahead pass holds nothing.
+                    unsafe { apply(core, update, returns, max_frames) };
+                    *applied += 1;
                 }
+            }
+            // SAFETY: read only here; its cells are written by whoever runs them.
+            let schedule = unsafe { &*core.schedule.get() };
+            let fill = if held { Fill::Live(lanes) } else { Fill::Whole };
+            if pool.workers() == 0 {
+                let one = |s: usize| {
+                    // SAFETY: one step at a time, on this thread; an ahead
+                    // step only when nothing else holds it.
+                    unsafe { run(core, schedule, s, &fill, block, budget) }
+                };
+                if held { schedule.live.iter().copied().for_each(one) } else { (0..schedule.steps.len()).for_each(one) }
                 return;
             }
-            let steps = schedule.steps.as_mut_ptr();
-            for indices in &schedule.depths {
+            for indices in if held { &schedule.live_depths } else { &schedule.depths } {
                 let depth = Depth {
-                    slots: ptr,
-                    len,
-                    steps,
+                    core,
+                    schedule,
                     indices,
+                    fill: &fill,
                     block,
                     budget,
                 };
@@ -729,11 +986,84 @@ impl GraphProcessor {
     /// what a device's callback does each block. Real-time safe.
     pub fn process_into<M: Media>(&mut self, block: &Block, outlet: NodeId, out: &mut M::Buffer) -> Result<(), TooLong> {
         self.process(block)?;
+        self.read_outlet::<M>(block, outlet, out);
+        Ok(())
+    }
+
+    /// [`process_live`](Self::process_live), then outlet `outlet` into `out`.
+    pub fn process_live_into<M: Media>(&mut self, block: &Block, lanes: &dyn LaneSource, outlet: NodeId, out: &mut M::Buffer) -> Result<(), TooLong> {
+        self.process_live(block, lanes)?;
+        self.read_outlet::<M>(block, outlet, out);
+        Ok(())
+    }
+
+    fn read_outlet<M: Media>(&self, block: &Block, outlet: NodeId, out: &mut M::Buffer) {
         M::clear(out, block.frames);
         if let Some(from) = self.output::<M>(outlet, 0) {
             M::merge(out, from, block.frames);
         }
-        Ok(())
+    }
+
+    /// Hand the steps rendered ahead to the ahead pass, from the next
+    /// block on: the live blocks run the rest. Refused (`false`) with
+    /// changes waiting to be taken in, or nothing to render ahead. Real-time
+    /// safe.
+    pub fn hand_over(&mut self) -> bool {
+        if self.held {
+            return true;
+        }
+        // SAFETY: read only.
+        let schedule = unsafe { &*self.core.schedule.get() };
+        if !self.updates.is_empty() || schedule.ahead.is_empty() {
+            return false;
+        }
+        self.core.owner.store(true, Ordering::SeqCst);
+        self.held = true;
+        true
+    }
+
+    /// Ask for the steps rendered ahead back: the ahead pass renders no
+    /// more, and once its last render is done ([`holds_everything`]) this
+    /// side runs everything again. Never waits. Real-time safe.
+    ///
+    /// [`holds_everything`]: Self::holds_everything
+    pub fn take_back(&mut self) -> bool {
+        self.core.owner.store(false, Ordering::SeqCst);
+        if self.held && !self.core.rendering.load(Ordering::SeqCst) {
+            self.held = false;
+        }
+        !self.held
+    }
+
+    /// Whether this side runs every step (the ahead pass holds none).
+    pub fn holds_everything(&self) -> bool {
+        !self.held
+    }
+
+    /// Whether changes are waiting to be taken in.
+    pub fn changes_waiting(&self) -> bool {
+        !self.updates.is_empty()
+    }
+
+    /// Whether the running schedule has steps to render ahead.
+    pub fn has_ahead(&self) -> bool {
+        // SAFETY: read only.
+        !unsafe { &*self.core.schedule.get() }.ahead.is_empty()
+    }
+
+    /// The other half of the steps: what a thread rendering ahead runs,
+    /// its independent steps on `workers` threads of its own beside it (0:
+    /// all on its own thread; the output is the same bit for bit). One at
+    /// a time: two rendering at once break the hand-over.
+    pub fn ahead_pass(&self, workers: usize) -> AheadPass {
+        AheadPass {
+            core: Arc::clone(&self.core),
+            format: self.format,
+            lanes: Vec::new(),
+            subs: Vec::new(),
+            generation: u64::MAX,
+            pool: pool::Pool::new(workers),
+        }
     }
 
     /// Record how late the thread was woken for this block, against the
@@ -743,9 +1073,10 @@ impl GraphProcessor {
     }
 
     /// Output `port` of `node` as kind `M`, as the last block left it: how
-    /// the device loop reads an outlet.
+    /// the device loop reads an outlet (a live node).
     pub fn output<M: Media>(&self, node: NodeId, port: usize) -> Option<&M::Buffer> {
-        let found = self.slots.get(node.slot() as usize)?.as_ref()?;
+        // SAFETY: read only, of a node this side runs.
+        let found = unsafe { &*self.core.slots.get(node.slot() as usize)?.get() }.as_ref()?;
         if found.id != node {
             return None;
         }
@@ -759,44 +1090,163 @@ impl GraphProcessor {
 
     /// The latency of the schedule running now.
     pub fn latency(&self) -> u32 {
-        self.schedule.latency
+        // SAFETY: read only.
+        unsafe { &*self.core.schedule.get() }.latency
+    }
+}
+
+/// The steps rendered ahead, run by a thread of their own in blocks of
+/// its own size (the guard's), at the timeline position it is told: what
+/// each live input fed from them gets is summed into a lane
+/// ([`lane`](Self::lane)), and the live nodes they read (the transport's
+/// timeline) are handed in by the caller ([`process`](Self::process)).
+pub struct AheadPass {
+    core: Arc<Core>,
+    format: Format,
+    lanes: Vec<PortBuffer>,
+    subs: Vec<PortBuffer>,
+    generation: u64,
+    /// Its own workers, at normal priority: they never hold the device's
+    /// block up.
+    pool: pool::Pool,
+}
+
+impl AheadPass {
+    /// Start rendering: `false` (render nothing) unless the real-time side
+    /// has handed the ahead steps over and not asked for them back. Sizes
+    /// its lanes to a new schedule (allocating only then). Pair it with
+    /// [`end`](Self::end).
+    pub fn begin(&mut self) -> bool {
+        self.core.rendering.store(true, Ordering::SeqCst);
+        if !self.core.owner.load(Ordering::SeqCst) {
+            self.core.rendering.store(false, Ordering::SeqCst);
+            return false;
+        }
+        let generation = self.core.generation.load(Ordering::Acquire);
+        if generation != self.generation {
+            self.generation = generation;
+            // SAFETY: read only; it changes only while this side holds nothing.
+            let schedule = unsafe { &*self.core.schedule.get() };
+            let audio = Kind::of::<Audio>();
+            self.lanes = (0..schedule.lanes).map(|_| PortBuffer::new(audio, &self.format)).collect();
+            self.subs = schedule.subs.iter().map(|sub| PortBuffer::new(sub.kind, &self.format)).collect();
+        }
+        true
+    }
+
+    /// Done rendering for now: the real-time side may take the steps back.
+    pub fn end(&mut self) {
+        self.core.rendering.store(false, Ordering::SeqCst);
+    }
+
+    /// One block of the steps rendered ahead (between [`begin`] and
+    /// [`end`], at most the graph's longest block): each substitute output
+    /// filled by `fill(slot, output, buffer)` first, then every ahead step,
+    /// then the feeds into their lanes.
+    ///
+    /// [`begin`]: Self::begin
+    /// [`end`]: Self::end
+    pub fn process(&mut self, block: &Block, fill: &mut dyn FnMut(u32, usize, &mut PortBuffer)) {
+        let frames = block.frames.min(self.format.max_frames);
+        let block = &Block::new(block.start, frames, block.rate);
+        let budget = block.budget_nanos();
+        // SAFETY: read only; this side holds the ahead steps and the feeds.
+        let schedule = unsafe { &*self.core.schedule.get() };
+        for (buffer, sub) in self.subs.iter_mut().zip(&schedule.subs) {
+            buffer.clear(frames);
+            fill(sub.slot as u32, sub.output, buffer);
+        }
+        for lane in &mut self.lanes {
+            lane.clear(frames);
+        }
+        let fill = Fill::Ahead(&self.subs);
+        if self.pool.workers() == 0 {
+            for &s in &schedule.ahead {
+                // SAFETY: the ahead steps are this side's while it holds them.
+                unsafe { run(&self.core, schedule, s, &fill, block, budget) };
+            }
+        } else {
+            for indices in &schedule.ahead_depths {
+                let depth = Depth {
+                    core: &self.core,
+                    schedule,
+                    indices,
+                    fill: &fill,
+                    block,
+                    budget,
+                };
+                self.pool.run(&depth, indices.len());
+            }
+            self.pool.end_block();
+        }
+        for feed in &schedule.feeds {
+            // SAFETY: the feeds are this side's; their sources are ahead
+            // nodes, run above.
+            let feed = unsafe { &mut *feed.get() };
+            let Some(Some(from)) = self.core.slots.get(feed.link.from).map(|slot| unsafe { &*slot.get() }) else { continue };
+            let (Some(source), Some(lane)) = (from.outputs.get(feed.link.output), self.lanes.get_mut(feed.lane)) else { continue };
+            pass(&mut feed.link, source, lane, frames);
+        }
+    }
+
+    /// How many lanes it fills.
+    pub fn lanes(&self) -> usize {
+        self.lanes.len()
+    }
+
+    /// Lane `n` as the last block left it.
+    pub fn lane(&self, n: usize) -> Option<&audio::AudioBuffer> {
+        self.lanes.get(n)?.get::<Audio>()
     }
 }
 
 /// Take one change in: swap the removed processors out and the new ones in,
 /// swap the schedule, carry over what's in flight in unchanged delays, and
 /// send the box back holding everything replaced.
-fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Update>, returns: &mut rt::GiveBack<Box<Update>>, max_frames: u32) {
+///
+/// # Safety
+///
+/// Nothing else touches the core's slots or schedule meanwhile.
+unsafe fn apply(core: &Core, mut update: Box<Update>, returns: &mut rt::GiveBack<Box<Update>>, max_frames: u32) {
     for (slot, held) in update.removals.iter_mut().chain(update.inserts.iter_mut()) {
-        if let Some(place) = slots.get_mut(*slot) {
-            std::mem::swap(place, held);
+        if let Some(place) = core.slots.get(*slot) {
+            // SAFETY: the caller's.
+            std::mem::swap(unsafe { &mut *place.get() }, held);
         }
     }
+    // SAFETY: the caller's.
+    let schedule = unsafe { &mut *core.schedule.get() };
     std::mem::swap(schedule, &mut update.schedule);
     let old = &mut update.schedule;
-    for link in schedule.steps.iter_mut().flat_map(|step| step.links.iter_mut()) {
-        if let Some((s, l)) = link.carry
-            && let Some(previous) = old.steps.get_mut(s).and_then(|step| step.links.get_mut(l))
+    let steps = schedule.steps.iter_mut().flat_map(|step| step.get_mut().links.iter_mut());
+    let feeds = schedule.feeds.iter_mut().map(|feed| &mut feed.get_mut().link);
+    for link in steps.chain(feeds) {
+        if let Some(at) = link.carry
+            && let Some(previous) = link_at(old, at)
         {
             std::mem::swap(&mut link.delay, &mut previous.delay);
             std::mem::swap(&mut link.audio, &mut previous.audio);
             link.ran = previous.ran;
-        } else if let Some((s, l)) = link.transfer
-            && let Some(next) = link.audio.as_mut()
+        } else if let Some(at) = link.transfer
+            && link.audio.is_some()
         {
-            match old.steps.get(s).and_then(|step| step.links.get(l)) {
+            match link_at(old, at) {
                 // It played: its sound changes over, faded.
                 Some(previous) if previous.ran => {
-                    if let Some(line) = &previous.audio {
+                    if let (Some(next), Some(line)) = (link.audio.as_mut(), &previous.audio) {
                         next.take_over(line);
                     }
                     link.ran = true;
                 }
                 // Never played: nothing to fade from.
-                _ => next.settle(),
+                _ => {
+                    if let Some(next) = link.audio.as_mut() {
+                        next.settle();
+                    }
+                }
             }
-        } else if let Some((s, l)) = link.transfer
-            && let Some(Some(previous)) = old.steps.get_mut(s).and_then(|step| step.links.get_mut(l)).map(|link| link.delay.as_mut())
+        } else if let Some(at) = link.transfer
+            && let Some(Some(previous)) = link_at(old, at).map(|link| link.delay.as_mut())
             && let Some(next) = link.delay.as_mut()
         {
             transfer(previous, next, max_frames);
@@ -805,17 +1255,25 @@ fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Up
     // Every processor whose compensation changed hears it before this
     // block, so it moves on the same frame as the paths around it.
     for (slot, frames) in &update.grants {
-        if let Some(Some(node)) = slots.get_mut(*slot) {
+        // SAFETY: the caller's.
+        if let Some(Some(node)) = core.slots.get(*slot).map(|slot| unsafe { &mut *slot.get() }) {
             node.processor.compensate(*frames);
             node.recorder.set_latency(*frames);
         }
     }
+    core.generation.fetch_add(1, Ordering::Release);
     // The queue back has room for every change in flight.
     returns.give(update);
 }
 
-/// One processor's turn: fill its inputs from what feeds them, empty its
-/// outputs, and time one `process` call.
+/// The connection at `at` in `schedule`.
+fn link_at(schedule: &mut Schedule, at: LinkAt) -> Option<&mut Link> {
+    match at {
+        LinkAt::Step(s, l) => schedule.steps.get_mut(s)?.get_mut().links.get_mut(l),
+        LinkAt::Feed(f) => Some(&mut schedule.feeds.get_mut(f)?.get_mut().link),
+    }
+}
+
 /// Move what `from`'s line still holds into `into`'s, in blocks of up to
 /// `max_frames`: `from` is played out with nothing behind it and `into` is
 /// fed what comes out, its own output dropped. A line that got longer by Δ
@@ -833,59 +1291,97 @@ fn transfer(from: &mut Delayed, into: &mut Delayed, max_frames: u32) {
     }
 }
 
-/// # Safety
-///
-/// `slots` points at `len` slots; while this runs nothing else touches
-/// `slots[step.slot]`, and nothing writes the slots `step`'s links read.
-unsafe fn run(slots: *mut Option<Node>, len: usize, step: &mut Step, block: &Block, budget: u64) {
-    let frames = block.frames;
-    if step.slot >= len {
+/// `source` through `link` (its delay, faded or not) into `input`.
+fn pass(link: &mut Link, source: &PortBuffer, input: &mut PortBuffer, frames: u32) {
+    link.ran = true;
+    if let Some(line) = &mut link.audio {
+        input.merge_from(line.run(source, frames), frames);
         return;
     }
-    // SAFETY: the caller's: this step's node is ours alone.
-    let node = unsafe { &mut *slots.add(step.slot) };
-    if let Some(node) = node.as_mut() {
-        node.inputs.iter_mut().for_each(|input| input.clear(frames));
-        node.outputs.iter_mut().for_each(|output| output.clear(frames));
+    match &mut link.delay {
+        None => input.merge_from(source, frames),
+        Some(Delayed { line, scratch }) => {
+            scratch.clear(frames);
+            scratch.merge_from(source, frames);
+            line.apply(scratch, frames);
+            input.merge_from(scratch, frames);
+        }
     }
-    for link in &mut step.links {
-        if link.from >= len || link.from == step.slot {
-            continue;
+}
+
+/// Lane `samples` (interleaved stereo) added into `input`.
+fn add_lane(input: &mut PortBuffer, samples: &[f32], frames: u32) {
+    let Some(buffer) = input.get_mut::<Audio>() else { return };
+    let frames = (frames as usize).min(buffer.frames()).min(samples.len() / 2);
+    for c in 0..buffer.channels().min(2) {
+        let channel = buffer.channel_mut(c);
+        for (k, sample) in channel.iter_mut().enumerate().take(frames) {
+            *sample += samples[k * 2 + c];
         }
-        // SAFETY: the caller's: a feeding node is only read while we run.
-        let (to, from) = unsafe { (&mut *slots.add(step.slot), &*slots.add(link.from)) };
-        let (Some(to), Some(from)) = (to.as_mut(), from.as_ref()) else {
-            continue;
-        };
-        let (Some(source), Some(input)) = (from.outputs.get(link.output), to.inputs.get_mut(link.input)) else {
-            continue;
-        };
-        link.ran = true;
-        if let Some(line) = &mut link.audio {
-            input.merge_from(line.run(source, frames), frames);
-            continue;
-        }
-        match &mut link.delay {
-            None => input.merge_from(source, frames),
-            Some(Delayed { line, scratch }) => {
-                scratch.clear(frames);
-                scratch.merge_from(source, frames);
-                line.apply(scratch, frames);
-                input.merge_from(scratch, frames);
+    }
+}
+
+/// One processor's turn: fill its inputs from what feeds them, empty its
+/// outputs, and time one `process` call.
+///
+/// # Safety
+///
+/// While this runs nothing else touches step `s`, its node, or its feeds,
+/// and nothing writes the nodes its links read.
+unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block: &Block, budget: u64) {
+    let frames = block.frames;
+    let Some(step) = schedule.steps.get(s) else { return };
+    // SAFETY: the caller's: this step is ours alone.
+    let step = unsafe { &mut *step.get() };
+    let Some(cell) = core.slots.get(step.slot) else { return };
+    // SAFETY: the caller's: this step's node is ours alone.
+    let Some(node) = (unsafe { &mut *cell.get() }).as_mut() else { return };
+    node.inputs.iter_mut().for_each(|input| input.clear(frames));
+    node.outputs.iter_mut().for_each(|output| output.clear(frames));
+    // What comes from the nodes ahead first, then the live connections:
+    // a bus sums in the same order split or whole, so the two agree to the
+    // bit (a graph with nothing ahead sums exactly as it always has).
+    match fill {
+        Fill::Whole => {
+            for &f in &step.feeds {
+                // SAFETY: the graph runs whole: the feeds are this side's.
+                let Some(feed) = schedule.feeds.get(f).map(|feed| unsafe { &mut *feed.get() }) else { continue };
+                // SAFETY: as for any connection.
+                let from = core.slots.get(feed.link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
+                let (Some(source), Some(input)) = (from.and_then(|from| from.outputs.get(feed.link.output)), node.inputs.get_mut(feed.link.input)) else { continue };
+                pass(&mut feed.link, source, input, frames);
             }
         }
+        Fill::Live(lanes) => {
+            for &(lane, input) in &step.lanes {
+                if let (Some(samples), Some(input)) = (lanes.lane(lane), node.inputs.get_mut(input)) {
+                    add_lane(input, samples, frames);
+                }
+            }
+        }
+        Fill::Ahead(_) => {}
     }
-    // SAFETY: as above.
-    if let Some(Node {
+    for link in &mut step.links {
+        if link.from == step.slot {
+            continue;
+        }
+        let source = match (link.sub, fill) {
+            (Some(n), Fill::Ahead(subs)) => subs.get(n),
+            _ => {
+                // SAFETY: the caller's: a feeding node is only read while we run.
+                let from = core.slots.get(link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
+                from.and_then(|from| from.outputs.get(link.output))
+            }
+        };
+        let (Some(source), Some(input)) = (source, node.inputs.get_mut(link.input)) else { continue };
+        pass(link, source, input, frames);
+    }
+    let Node {
         processor,
         inputs,
         outputs,
         recorder,
         ..
-    }) = unsafe { &mut *slots.add(step.slot) }.as_mut()
-    {
-        recorder.time(budget, || {
-            processor.process(block, &Inputs::new(inputs), &mut Outputs::new(outputs))
-        });
-    }
+    } = node;
+    recorder.time(budget, || processor.process(block, &Inputs::new(inputs), &mut Outputs::new(outputs)));
 }

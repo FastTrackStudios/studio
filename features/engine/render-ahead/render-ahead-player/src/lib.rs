@@ -15,8 +15,10 @@
 //!   the run it starts at, and where that is on the timeline. Anything not
 //!   foreseen (a locate, play after stop, a changed live set) starts a new
 //!   run ([`Heard::Elsewhere`], [`Player::restart`]). A loop is foreseen: the
-//!   plan wraps where the transport wraps, at the end of the device block
-//!   that reaches the loop's end ([`Course`]).
+//!   plan wraps where the transport wraps, on the loop's end exactly, and
+//!   never once past it ([`Course`]). (Old Studio's transport wrapped at the
+//!   end of the device block that reached the loop's end; the new one wraps
+//!   on the sample.)
 //! - **An edit is heard at once**: a change to what was rendered ahead makes
 //!   a new **edition** from a cut just past the playhead ([`Control::cut`],
 //!   [`Place::rewind`]); the block plays the freshest edition of each frame,
@@ -54,11 +56,15 @@ pub struct Wrap {
 }
 
 impl Wrap {
-    /// Where the transport goes from `at`, a block's end at or past the
-    /// loop's end.
+    /// Where the playhead is `frames` frames on from `at`, as the transport
+    /// moves it: round the loop from its end, if it is before the end.
     #[must_use]
-    pub fn wrapped(self, at: f64) -> f64 {
-        self.start + (at - self.start).rem_euclid(self.end - self.start)
+    pub fn advanced(wrap: Option<Wrap>, at: f64, frames: u64) -> f64 {
+        let ran = at + frames as f64;
+        match wrap.filter(|w| w.end > w.start && at < w.end) {
+            Some(w) if ran >= w.end => w.start + (ran - w.end).rem_euclid(w.end - w.start),
+            _ => ran,
+        }
     }
 }
 
@@ -75,33 +81,17 @@ pub struct Course {
 impl Course {
     /// The next chunk of at most `want` frames: how many to render from
     /// [`at`](Self::at), and where the course stands after them. A chunk
-    /// never runs past the end of the block that wraps the loop; the course
-    /// after that block starts where the transport wraps to.
+    /// never runs past the loop's end; the course after it starts at the
+    /// loop's start, as the transport does. A course already past the end
+    /// plays on (the transport never comes back from there).
     #[must_use]
     pub fn next(self, want: usize, wrap: Option<Wrap>) -> (usize, Course) {
         let block = self.block.max(1);
         let want = want.max(1);
-        let to_boundary = block - self.into_block.min(block - 1);
-        // The end of the first block that ends at or past the loop's end.
-        let wrap_after = wrap.filter(|w| w.end > w.start).map(|w| {
-            let first = self.at + to_boundary as f64;
-            let blocks = ((w.end - first) / block as f64).ceil().max(0.0) as usize;
-            (to_boundary + blocks * block, w)
-        });
-        let frames = wrap_after.map_or(want, |(limit, _)| want.min(limit));
-        let next = match wrap_after {
-            Some((limit, w)) if frames == limit => Course {
-                at: w.wrapped(self.at + limit as f64),
-                block,
-                into_block: 0,
-            },
-            _ => Course {
-                at: self.at + frames as f64,
-                block,
-                into_block: (self.into_block + frames) % block,
-            },
-        };
-        (frames, next)
+        let to_end = wrap.filter(|w| w.end > w.start && self.at < w.end).map(|w| ((w.end - self.at).ceil() as usize).max(1));
+        let frames = to_end.map_or(want, |to_end| want.min(to_end));
+        let at = Wrap::advanced(wrap, self.at, frames as u64);
+        (frames, Course { at, block, into_block: (self.into_block + frames) % block })
     }
 
     /// The course `frames` on, wrapping where the transport would.
@@ -543,6 +533,34 @@ impl Player {
         }
     }
 
+    /// The render ahead renders no more of this run, and what it handed
+    /// over is kept to play: a block plays it to its end ([`covers`]),
+    /// then renders whole from exactly there (Buffer Guard's switch: the
+    /// processors ahead stopped on the frame the block takes them up).
+    ///
+    /// [`covers`]: Self::covers
+    pub fn hold(&mut self) {
+        self.control.paused.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether every frame of the next block of `frames` has been handed
+    /// over, of any edition: what a held run still has to play. Real-time
+    /// safe.
+    pub fn covers(&mut self, frames: usize) -> bool {
+        if self.block != frames {
+            return false;
+        }
+        self.take_handed();
+        self.learn_cuts();
+        let end = self.at + frames as u64;
+        let mut frame = self.at;
+        while frame < end {
+            let Some(pick) = self.pick(frame) else { return false };
+            frame = pick.until.min(end).max(frame + 1);
+        }
+        true
+    }
+
     fn give_back(&mut self, chunk: Box<Chunk>) {
         // Full only if the render ahead made more than POOL: dropped then
         // (off the real-time side's hands at the next hand-over).
@@ -660,9 +678,10 @@ impl Player {
         true
     }
 
-    /// The feed for a live block of `frames` at timeline `start`: the frames
+    /// The feed for a live block of `frames` at timeline `start`, the
+    /// transport looping over `wrap` if it does: the frames
     /// rendered ahead for it, freshest first, silence where there are none.
-    pub fn window(&mut self, start: f64, frames: usize) -> Heard {
+    pub fn window(&mut self, start: f64, frames: usize, wrap: Option<Wrap>) -> Heard {
         if self.block != frames {
             self.restart(start, frames, 0);
         }
@@ -686,7 +705,7 @@ impl Player {
                 let into = (frame - c.first) as usize;
                 (into, c.start + into as f64, c.feed.print, c.edition)
             };
-            let expected = start + (frame - self.at) as f64;
+            let expected = Wrap::advanced(wrap, start, frame - self.at);
             let elsewhere = (its_start - expected).abs() >= SAME_FRAME;
             let other_set = print.is_some_and(|p| p != its_print);
             if elsewhere || other_set {

@@ -65,6 +65,11 @@ pub(crate) struct Mix {
     /// changed, a chain run as one changed) counts again; a value moved
     /// live doesn't.
     pub(crate) made_effects: u64,
+    /// Buffer Guard's shared state, when the engine has it: whether it's
+    /// on, and the print of the tracks ahead.
+    pub(crate) guard: Option<Arc<crate::guard::Shared>>,
+    /// The nodes asked to be rendered ahead, as last committed.
+    pub(crate) ahead: std::collections::BTreeSet<Role>,
 }
 
 /// One effect node in the graph.
@@ -227,6 +232,9 @@ pub(crate) fn wire(
     for connection in project_graph::fixed().connections() {
         graph.connect(nodes[&connection.from], connection.output, nodes[&connection.to], connection.input)?;
     }
+    // The tracks rendered ahead are told where they are by a timeline made
+    // for them (Buffer Guard), not the transport's.
+    graph.set_substitute(nodes[&Role::Transport])?;
     graph.commit()?;
     Ok(nodes)
 }
@@ -350,6 +358,7 @@ impl Mix {
             self.applied = next;
             self.uncommitted = true;
         }
+        self.follow_sides(project);
         // Busy only while the real-time side hasn't run since several
         // changes; what's staged goes with the next commit.
         if self.uncommitted && self.graph.commit().is_ok() {
@@ -443,6 +452,36 @@ impl Mix {
             let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
             player.follow(&items, &song);
         }
+    }
+
+    /// Buffer Guard: each node asked ahead or live as the live set says
+    /// now (none ahead while it's off), and the print of the tracks ahead.
+    pub(crate) fn follow_sides(&mut self, project: &ProjectState) {
+        let Some(guard) = &self.guard else { return };
+        let on = guard.on.load(std::sync::atomic::Ordering::Relaxed);
+        let live = crate::guard::live_tracks(project, &std::collections::BTreeSet::new());
+        let ahead: std::collections::BTreeSet<Role> = if on {
+            self.nodes.keys().filter(|role| crate::guard::asked_ahead(role, project, &live)).copied().collect()
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        use std::sync::atomic::Ordering::{Acquire, Release};
+        let print = crate::guard::print_of(project, &live);
+        // A new live set's print waits for its run (`guard::Shared::pending`).
+        if ahead != self.ahead || guard.pending_set.load(Acquire) {
+            guard.pending.store(print, Release);
+            guard.pending_set.store(true, Release);
+        } else {
+            guard.print.store(print, Release);
+        }
+        if ahead == self.ahead {
+            return;
+        }
+        for (role, node) in &self.nodes {
+            let _ = self.graph.set_ahead(*node, ahead.contains(role));
+        }
+        self.ahead = ahead;
+        self.uncommitted = true;
     }
 
     /// Make `changes`: break, remove, add, connect.

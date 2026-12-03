@@ -43,6 +43,7 @@ use processor::{Inputs, Outputs, Port, Processor};
 use project::ProjectAction;
 use routing::{Channels, Destination, RoutingAction, Send, SendId};
 use serde_json::{Value, json};
+use studio_engine::{BufferGuard, Config, Output};
 use time::Block;
 use track::{TrackAction, TrackId};
 use transport::TransportAction;
@@ -110,7 +111,18 @@ fn split_song(name: &str, ahead: bool, looped: Option<(i64, i64)>) -> Song {
             _making: making,
         })
     })]);
-    let song = Song::new(&format!("ahead-{name}-{ahead}"), BLOCK, Some(&host));
+    // Buffer Guard there to turn on: blocks of 512 ahead against the
+    // device's 128 (the dual buffer), a 200 ms window.
+    let song = Song::configured(
+        &format!("ahead-{name}-{ahead}"),
+        Some(&host),
+        Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            buffer_guard: Some(BufferGuard { block: 512, window_ms: 200 }),
+            ..Config::default()
+        },
+    );
     for (id, name, parent) in [
         (VOCALS, "Vocals", None),
         (LEAD, "Lead", Some(VOCALS)),
@@ -273,7 +285,6 @@ fn silent_blocks(out: &[f32], from: usize, to: usize) -> Vec<usize> {
 /// Once the render ahead has caught up, the dual render plays exactly
 /// what the whole render plays: nothing played short, one run.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn played_ahead_the_song_is_the_same_song() {
     let whole = play("same-whole", false, None, 160, &mut no_edit);
     let dual = play("same-dual", true, None, 160, &mut no_edit);
@@ -285,7 +296,6 @@ fn played_ahead_the_song_is_the_same_song() {
 /// A meter on a track rendered ahead moves with what is heard, block by
 /// block, as it does when everything renders in the callback.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn a_meter_ahead_moves_with_what_is_heard() {
     let whole = play("meter-whole", false, None, 160, &mut no_edit);
     let dual = play("meter-dual", true, None, 160, &mut no_edit);
@@ -302,7 +312,6 @@ fn a_meter_ahead_moves_with_what_is_heard() {
 /// The same over a loop (1,000 to 6,000): the render ahead wraps where the
 /// transport does, so the loop plays on without starting again.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn played_ahead_a_loop_wraps_where_the_transport_does() {
     let whole = play("loop-whole", false, Some((1_000, 6_000)), 220, &mut no_edit);
     let dual = play("loop-dual", true, Some((1_000, 6_000)), 220, &mut no_edit);
@@ -314,7 +323,6 @@ fn played_ahead_a_loop_wraps_where_the_transport_does() {
 /// heard within the guard and a block, not the depth later: about as soon
 /// as rendering everything in the callback hears it.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn an_edit_ahead_is_heard_at_once() {
     const AT: usize = 120;
     let mut turn_down = |s: &Song, b: usize| {
@@ -345,7 +353,6 @@ fn an_edit_ahead_is_heard_at_once() {
 /// A change nothing ahead hears (a live track's fader, a track's name)
 /// throws nothing away.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn a_change_nothing_ahead_hears_throws_nothing_away() {
     let mut edit = |s: &Song, b: usize| {
         if b == 80 {
@@ -368,7 +375,6 @@ fn a_change_nothing_ahead_hears_throws_nothing_away() {
 /// eight moves before every block, 128 frames at 48 kHz being 2.7 ms):
 /// every block plays, nothing short, the render ahead never runs dry.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn a_storm_of_edits_never_plays_short() {
     let mut moves = 0u32;
     let mut edit = |s: &Song, b: usize| {
@@ -400,7 +406,6 @@ fn a_storm_of_edits_never_plays_short() {
 /// Play from stop: the song is the same song from its very first block,
 /// not one frame of silence.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn a_run_starts_without_a_gap() {
     let whole = play("start-whole", false, None, 100, &mut no_edit);
     let dual = play("start-dual", true, None, 100, &mut no_edit);
@@ -413,7 +418,6 @@ fn a_run_starts_without_a_gap() {
 /// plays the new place with every track, and the song is the same song
 /// once the plug-ins ahead (which had heard past the locate) have settled.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn a_locate_starts_again_without_a_gap() {
     const AT: usize = 100;
     let mut locate = |s: &Song, b: usize| {
@@ -436,7 +440,6 @@ fn a_locate_starts_again_without_a_gap() {
 /// tracks ahead play on through both, each new live set's run started in
 /// the callback.
 #[test]
-#[ignore = "not built: render-ahead in the engine (render-ahead-player has the plan, the player, the feed with its lanes and meters, the live set and the ahead thread; the engine renders no tracks ahead: no `Ahead` over a copy of the song, and its graph is not split into an ahead part and a live part fed by the player's window)"]
 fn arming_and_disarming_play_on_without_a_gap() {
     let mut arm = |s: &Song, b: usize| match b {
         80 => s.act(ProjectAction::Mixer(MixerAction::SetRecordArm {
@@ -456,4 +459,49 @@ fn arming_and_disarming_play_on_without_a_gap() {
     assert_eq!(dual.health.ahead_restarts, 3, "play, and each change");
     assert_same_from(&whole.out[..150 * 256], &dual.out[..150 * 256], 110);
     assert_same_from(&whole.out, &dual.out, 200);
+}
+
+// ── Buffer Guard's own ─────────────────────────────────────────────────
+
+/// The largest step from one sample to the next on either channel of
+/// interleaved stereo `out`, from frame `from`: where a click would show.
+fn largest_step(out: &[f32], from: usize) -> (usize, f32) {
+    (from.max(1)..out.len() / 2)
+        .flat_map(|f| (0..2).map(move |c| (f, c)))
+        .map(|(f, c)| (f, (out[f * 2 + c] - out[(f - 1) * 2 + c]).abs()))
+        .fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+}
+
+/// Lead leaves the live set while playing (monitoring off and disarmed,
+/// block 80: it and its Vocals folder go ahead) and comes back (block
+/// 160). Each switch holds the render ahead, plays what it rendered to its
+/// end and runs whole from that very frame, so what is heard is the whole
+/// render's, through both switches: no click, no gap, no frame doubled.
+#[test]
+fn a_track_leaving_and_joining_the_live_set_while_playing_plays_on_without_a_click() {
+    let mut switch = |s: &Song, b: usize| {
+        let live = match b {
+            80 => false,
+            160 => true,
+            _ => return,
+        };
+        s.act(ProjectAction::Mixer(MixerAction::SetMonitoring {
+            id: TrackId(LEAD),
+            monitoring: if live { Monitoring::On } else { Monitoring::Off },
+        }));
+        s.act(ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(LEAD), armed: live }));
+    };
+    let whole = play("switch-whole", false, None, 260, &mut switch);
+    let dual = play("switch-dual", true, None, 260, &mut switch);
+    assert_eq!(silent_blocks(&dual.out, 0, 260), Vec::<usize>::new());
+    assert_eq!(dual.health.ahead_underruns, 0);
+    assert!(dual.health.ahead_restarts >= 3, "play, and a new split after each switch: {}", dual.health.ahead_restarts);
+    let (at_whole, step_whole) = largest_step(&whole.out, 1);
+    let (at, step) = largest_step(&dual.out, 1);
+    assert!(step <= step_whole + 1e-5, "a step of {step} at frame {at}; the whole render's largest is {step_whole} at {at_whole}");
+    // The same song as the whole render, every block, through both
+    // switches (a bus sums what comes from ahead first: the last bit may
+    // differ).
+    let parted: Vec<usize> = (0..260).filter(|b| (b * 256..(b + 1) * 256).any(|i| (whole.out[i] - dual.out[i]).abs() >= 1e-5)).collect();
+    assert_eq!(parted, Vec::<usize>::new(), "blocks where Buffer Guard parts from the whole render");
 }

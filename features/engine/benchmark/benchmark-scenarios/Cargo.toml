@@ -1,0 +1,23 @@
+[package]
+name = "benchmark-scenarios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The performance bench's songs, made from a few numbers as the document's own actions, and its result line"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+audio-item.workspace = true
+effect-chains.workspace = true
+item.workspace = true
+mixer.workspace = true
+plugin-host.workspace = true
+project.workspace = true
+routing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+signal.workspace = true
+track.workspace = true

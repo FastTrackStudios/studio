@@ -949,3 +949,41 @@ fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
         panic!("first difference at sample {k}: {} against {}", played[k], heard[k]);
     }
 }
+
+/// The click through `effect` (and nothing else) for 1.5 s, the engine's
+/// block `block` frames long; the left channel.
+fn through_at(effect: &str, block: u32) -> Vec<f32> {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: block,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, effect));
+    from_the_start(&engine, 72_000)
+}
+
+/// Buffer Guard renders the tracks ahead in blocks of its own (1,024, say)
+/// while the device plays 128: an effect must sound the same at either
+/// block size, or a track sounds different ahead than live. Every built-in
+/// effect is rendered at both and compared bit for bit; the ones that
+/// differ are a finding, named here with how far apart they are, never
+/// hidden by a tolerance. (The effects that need a file to load, the mic
+/// models, a NAM capture and an amp rig, aren't made here.)
+#[test]
+fn every_built_in_effect_sounds_the_same_at_the_devices_block_and_the_guards() {
+    let needs_a_file = ["mic-modeling", "nam", "amp-sim"];
+    let mut differ = Vec::new();
+    for name in studio_engine::registry::ENGINES.iter().chain(studio_engine::registry::BLOCKS).filter(|name| !needs_a_file.contains(name)) {
+        let effect = format!("fts:{name}");
+        let (small, large) = (through_at(&effect, 128), through_at(&effect, 1_024));
+        assert!(small.iter().any(|s| *s != 0.0), "{effect} is heard");
+        let worst = small.iter().zip(&large).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
+        if small.iter().zip(&large).any(|(a, b)| a.to_bits() != b.to_bits()) {
+            let first = small.iter().zip(&large).position(|(a, b)| a.to_bits() != b.to_bits()).unwrap_or(0);
+            differ.push(format!("{effect}: from frame {first}, by up to {worst:.3e}"));
+        }
+    }
+    assert_eq!(differ, Vec::<String>::new(), "effects that sound different at 128 and 1,024 frames");
+}

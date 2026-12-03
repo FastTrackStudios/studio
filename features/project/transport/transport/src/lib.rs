@@ -120,7 +120,20 @@ pub struct TransportState {
     /// [`position_at`](Self::position_at) has the playhead jump there.
     #[serde(default)]
     pub locating: Option<Locate>,
+    /// How many samples of the timeline the playhead moves a frame while
+    /// playing (varispeed; [`MIN_PLAY_RATE`] to [`MAX_PLAY_RATE`]): 1 is the
+    /// song as recorded.
+    #[serde(default = "one")]
+    pub play_rate: f64,
 }
+
+const fn one() -> f64 {
+    1.0
+}
+
+/// The slowest and fastest the transport plays (old Studio's varispeed).
+pub const MIN_PLAY_RATE: f64 = 0.25;
+pub const MAX_PLAY_RATE: f64 = 4.0;
 
 impl TransportState {
     /// Stopped at the start, at `bpm`, with the metronome on.
@@ -135,7 +148,21 @@ impl TransportState {
             metronome: true,
             rate,
             locating: None,
+            play_rate: 1.0,
         }
+    }
+
+    /// The timeline samples `frames` frames of the clock move at the play
+    /// rate (exact at 1).
+    fn ran(&self, frames: u64) -> i64 {
+        let frames = i64::try_from(frames).unwrap_or(i64::MAX);
+        if self.play_rate == 1.0 { frames } else { (frames as f64 * self.play_rate).floor() as i64 }
+    }
+
+    /// The frames of the clock it takes to move `samples` of the timeline
+    /// at the play rate: the first frame at or past them (exact at 1).
+    fn frames_for(&self, samples: u64) -> u64 {
+        if self.play_rate == 1.0 { samples } else { (samples as f64 / self.play_rate).ceil() as u64 }
     }
 
     /// The loop playback goes round from `clock` on, if it does: playing,
@@ -165,8 +192,7 @@ impl TransportState {
         if !self.playing {
             return self.anchor;
         }
-        let elapsed = i64::try_from(clock.saturating_sub(self.anchor_clock)).unwrap_or(i64::MAX);
-        let ran = self.anchor.0.saturating_add(elapsed);
+        let ran = self.anchor.0.saturating_add(self.ran(clock.saturating_sub(self.anchor_clock)));
         match self.active_loop() {
             Some(range) if ran >= range.end.0 => Samples(range.start.0 + (ran - range.end.0) % range.length()),
             _ => Samples(ran),
@@ -186,7 +212,7 @@ impl TransportState {
         }
         let range = self.active_loop()?;
         let to_end = u64::try_from(range.end.0 - self.position_at(from).0).ok()?;
-        let at = from.checked_add(to_end)?;
+        let at = from.checked_add(self.frames_for(to_end))?;
         (at < until).then_some(at)
     }
 
@@ -226,7 +252,7 @@ impl TransportState {
             // Stopped mid-locate: where it was going (its target).
             TransportAction::Stop => Ok(Self {
                 playing: false,
-                anchor: pending.map_or(here, |locate| Samples(locate.to.0 - DECLICK_FRAMES as i64)),
+                anchor: pending.map_or(here, |locate| Samples(locate.to.0 - self.ran(DECLICK_FRAMES))),
                 locating: None,
                 ..moved
             }),
@@ -237,7 +263,7 @@ impl TransportState {
             TransportAction::Seek { seconds } if self.playing => Ok(Self {
                 locating: Some(Locate {
                     at: clock + DECLICK_FRAMES,
-                    to: Samples(self.timeline(seconds)?.0 + DECLICK_FRAMES as i64),
+                    to: Samples(self.timeline(seconds)?.0 + self.ran(DECLICK_FRAMES)),
                 }),
                 ..moved
             }),
@@ -266,6 +292,10 @@ impl TransportState {
             TransportAction::SetLooping { on: true } if self.loop_range.is_none() => Err(TransportError::NoLoopRange),
             TransportAction::SetLooping { on } => Ok(Self { looping: on, ..moved }),
             TransportAction::SetMetronome { on } => Ok(Self { metronome: on, ..moved }),
+            // Not a number, or out of range (zero and backwards among them).
+            TransportAction::SetPlayRate { rate } if !(MIN_PLAY_RATE..=MAX_PLAY_RATE).contains(&rate) => Err(TransportError::PlayRateOutOfRange { rate }),
+            // From here on, at the new rate.
+            TransportAction::SetPlayRate { rate } => Ok(Self { play_rate: rate, ..moved }),
         }
     }
 
@@ -309,6 +339,9 @@ pub enum TransportAction {
     SetLooping { on: bool },
     /// Turn the metronome's click on or off.
     SetMetronome { on: bool },
+    /// Play faster or slower (varispeed), 0.25 to 4 times: 1 is as
+    /// recorded.
+    SetPlayRate { rate: f64 },
 }
 
 /// Why an action was refused.
@@ -327,6 +360,10 @@ pub enum TransportError {
     LoopTooShort { start: f64, end: f64 },
     #[error("there's no loop range to loop: set one first")]
     NoLoopRange,
+    #[error("a play rate of {rate} is outside {MIN_PLAY_RATE} to {MAX_PLAY_RATE}")]
+    PlayRateOutOfRange { rate: f64 },
+    #[error("this engine plays at a rate of 1 only, not {rate}: its item players don't follow a play rate yet")]
+    PlayRateNotPlayed { rate: f64 },
     #[error("the engine is busy, try again")]
     Busy,
 }

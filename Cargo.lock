@@ -1528,6 +1528,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "benchmark-scenarios"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "effect-chains",
+ "item",
+ "mixer",
+ "plugin-host",
+ "project",
+ "routing",
+ "serde",
+ "serde_json",
+ "signal",
+ "track",
+]
+
+[[package]]
 name = "bhtsne"
 version = "0.5.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16524,6 +16541,7 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "automation",
+ "benchmark-scenarios",
  "carrier",
  "carrier-fake",
  "changes",
@@ -16576,6 +16594,7 @@ dependencies = [
  "job-board",
  "jobs",
  "key-bindings",
+ "libc",
  "light-show",
  "lighting-item",
  "lighting-item-document",

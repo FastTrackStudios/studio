@@ -95,6 +95,8 @@ system-clock.workspace = true
 graph-engine.workspace = true
 # The audio thread made real-time on Linux, the workers' workgroup on macOS.
 realtime-thread.workspace = true
+# Buffer Guard: the plan, the player and the thread rendering ahead.
+render-ahead-player.workspace = true
 # The graph a project plays through, and the graph contract it is in.
 graph.workspace = true
 project-graph.workspace = true
@@ -290,13 +292,19 @@ time-conformance.workspace = true
 song-key.workspace = true
 tempo-map.workspace = true
 divan.workspace = true
+# The performance bench's songs and its result line (benches/mix.rs), and
+# the process's CPU and the machine's name.
+benchmark-scenarios.workspace = true
+libc.workspace = true
 # A setlist's songs named by id (tests/setlist.rs).
 song.workspace = true
-# The render-ahead feed and live set (tests/old_render_graph.rs).
-render-ahead-player.workspace = true
 # The drums preset (tests/editing.rs).
 edit-classes-dsp.workspace = true
 
 [[bench]]
 name = "overhead"
+harness = false
+
+[[bench]]
+name = "mix"
 harness = false
