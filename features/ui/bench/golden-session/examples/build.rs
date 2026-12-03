@@ -23,6 +23,8 @@ fn main() {
     let session = folder.join(golden_session::SESSION_FILE);
     std::fs::create_dir_all(&folder).expect("the fixture folder");
     std::fs::write(&session, &built.text).expect("the session file");
+    std::fs::write(folder.join(rebuild::harmony::FILE), &built.harmony).expect("the harmony file");
+    std::fs::write(folder.join(rebuild::GOING_HOME), &built.going_home).expect("Going Home, without its lyrics");
     let mut peak_bytes = 0;
     for (id, bytes) in &built.peaks {
         let path = golden_session::peaks_path(&folder, id);
@@ -49,6 +51,10 @@ fn main() {
     println!("  session text {} bytes ({})", built.text.len(), session.display());
     println!("  peaks of {} played files, {peak_bytes} bytes", built.peaks.len());
     println!("  not carried: {:?}", built.not_carried);
+    println!("  harmony {}", if built.harmony_heard { "read from the bass's audio" } else { "as kept (no audio here)" });
+    for (score, parts) in &built.left_out {
+        println!("  {score}: parts with no orchestra track: {parts:?}");
+    }
     if !stale.is_empty() {
         println!("  peak files no longer made (remove them by hand):\n    {}", stale.join("\n    "));
     }

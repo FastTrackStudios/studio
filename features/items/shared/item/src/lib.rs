@@ -607,6 +607,22 @@ impl Items {
         Ok(next)
     }
 
+    /// Put item `id` back as it was (`None`: not there), whatever an edit
+    /// left: how a holder undoes a refused [`Items::apply_in_place`] from
+    /// the items it named, saved before.
+    pub fn restore(&mut self, id: ItemId, was: Option<Item>) {
+        let list = Arc::make_mut(&mut self.list);
+        let at = list.binary_search_by_key(&id, |item| item.id);
+        match (at, was) {
+            (Ok(at), Some(item)) => list[at] = item,
+            (Ok(at), None) => {
+                list.remove(at);
+            }
+            (Err(at), Some(item)) => list.insert(at, item),
+            (Err(_), None) => {}
+        }
+    }
+
     /// [`Items::apply`], changing these items. Refused, they may be
     /// changed part way: for a holder that drops them on a refusal (a
     /// batch of edits run as one step).

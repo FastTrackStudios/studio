@@ -110,8 +110,9 @@ impl Plan {
     /// do is done already (a track's removal took its sends with it).
     fn push(&mut self, action: impl Into<ProjectAction>) {
         let action = action.into();
-        if let Ok(next) = self.state.apply(&action) {
-            self.state = next;
+        // In place: a copy for each of an import's 25,000 item edits copied
+        // every item each time. A refusal leaves the state as it was.
+        if self.state.apply_mut(&action).is_ok() {
             self.actions.push(action);
         }
     }

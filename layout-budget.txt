@@ -21,7 +21,7 @@
   11 audio-controls
   12 audio-device
    3 audio-device-conformance
-   1 audio-files
+   2 audio-files
   38 audio-item
    3 audio-item-document
    3 audio-item-player
@@ -29,7 +29,7 @@
    1 benchmark-scenarios
   24 carrier
    3 carrier-conformance
-   4 carrier-fake
+   5 carrier-fake
    6 changes
    2 changes-conformance
    0 changes-fake
@@ -214,7 +214,7 @@
    3 peak-store
    5 performance-meter
   40 pitch
-   0 pitch-detection-dsp
+   1 pitch-detection-dsp
   32 pitch-dsp
    3 pitch-engine
    4 placement-dsp
@@ -332,8 +332,8 @@
    3 surface-host
   25 sync
    3 sync-conformance
-   2 sync-fake
-  14 synth
+   3 sync-fake
+  15 synth
    4 synth-dsp
    3 synth-engine
    3 system-clock

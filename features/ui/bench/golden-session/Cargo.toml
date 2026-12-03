@@ -22,3 +22,23 @@ thiserror.workspace = true
 [dev-dependencies]
 # `just golden`: the importer that builds the fixture from the source.
 old-session.workspace = true
+# The inspector: lanes, comps and takes.
+comping.workspace = true
+# The parts `just golden` writes: the harmony read from the bass (YIN over
+# the audio, where it is), the keys and synths as MIDI, their instruments.
+pitch-detection-dsp.workspace = true
+audio-files.workspace = true
+midi-item.workspace = true
+item.workspace = true
+track.workspace = true
+signal.workspace = true
+synth.workspace = true
+effect-chains.workspace = true
+# The orchestra: MusicXML scores read into MIDI items with their notation.
+roxmltree = "0.20"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+spelling.workspace = true
+marker.workspace = true
+song-key.workspace = true
+tempo-map.workspace = true
+time.workspace = true

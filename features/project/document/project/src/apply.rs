@@ -102,6 +102,14 @@ impl ProjectState {
     /// project may be changed part way, so it's dropped (the caller holds
     /// the one from before).
     pub(crate) fn apply_item(mut self, action: &ItemAction) -> Result<ProjectState, ProjectError> {
+        self.apply_item_mut(action)?;
+        Ok(self)
+    }
+
+    /// [`ProjectState::apply_item`] on this project. Refused, it may be
+    /// changed part way: only its items, which [`ProjectState::apply_mut`]
+    /// puts back.
+    fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
         let onto = match action {
             ItemAction::AddItem { item } => Some(item.track),
             ItemAction::MoveItem { track, .. } => Some(*track),
@@ -162,10 +170,38 @@ impl ProjectState {
         }
         // An item edit leaves the tracks as they were.
         let tracks = self.tracks.clone();
-        let mut next = self.settle(&tracks);
+        *self = core::mem::take(self).settle(&tracks);
         let named = item_ids(action);
-        next.pin_items(None, |id| named.contains(&id));
-        Ok(next)
+        self.pin_items(None, |id| named.contains(&id));
+        Ok(())
+    }
+
+    /// `action` applied to this project in place, or why it's refused, the
+    /// project then as it was: what [`ProjectState::apply`] does, without
+    /// copying the project for an item edit (an importer's plan of 25,000
+    /// item edits, each tried on the project it builds, copied every item
+    /// for each). An item edit's named items are saved first and put back
+    /// on a refusal; any other action is applied to a copy.
+    ///
+    /// # Errors
+    /// What [`ProjectState::apply`] refuses.
+    pub fn apply_mut(&mut self, action: &ProjectAction) -> Result<(), ProjectError> {
+        match action {
+            ProjectAction::Item(item) => {
+                let saved: Vec<(item::ItemId, Option<Item>)> = item_ids(item).into_iter().map(|id| (id, self.items.get(id).cloned())).collect();
+                let refused = self.apply_item_mut(item);
+                if refused.is_err() {
+                    for (id, was) in saved {
+                        self.items.restore(id, was);
+                    }
+                }
+                refused
+            }
+            _ => {
+                *self = self.apply(action)?;
+                Ok(())
+            }
+        }
     }
 
     /// The project after `action`, or why it's refused. Undo and redo

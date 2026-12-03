@@ -1511,3 +1511,42 @@ fn an_edit_that_moves_nothing_leaves_the_items_and_a_refusal_leaves_the_start() 
     assert!(start.apply_all(&batch).is_err());
     assert_eq!(start.items.get(ItemId(10)).map(|item| (item.track, item.position)), Some((TrackId(1), 1.0)), "the start is untouched");
 }
+
+/// In place, as `apply` does it: an item edit and a refused one (the
+/// project then exactly as it was, whatever the refusal had changed),
+/// and an action of another kind.
+#[test]
+fn apply_mut_does_what_apply_does_and_a_refusal_changes_nothing() {
+    let refused: Vec<ProjectAction> = vec![
+        ItemAction::AddItem { item: item(10, 1) }.into(),
+        ItemAction::AddItem { item: item(12, 9) }.into(),
+        ItemAction::MoveItem { id: ItemId(10), track: TrackId(9), position: 2.0 }.into(),
+        ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: f64::NAN }.into(),
+        ItemAction::TrimItem { id: ItemId(10), start: 2.5, end: 2.0 }.into(),
+        ItemAction::SetFades { id: ItemId(10), fade_in: 1.5, fade_out: 1.5 }.into(),
+        ItemAction::SplitItem { id: ItemId(10), at: 9.0, new_id: ItemId(20) }.into(),
+        ItemAction::SplitItem { id: ItemId(10), at: 2.0, new_id: ItemId(11) }.into(),
+        ItemAction::RemoveItem { id: ItemId(99) }.into(),
+        MixerAction::SetMute { id: TrackId(9).into(), muted: true }.into(),
+    ];
+    for action in &refused {
+        let mut project = song();
+        let why = project.apply_mut(action).expect_err("refused");
+        assert_eq!(song().apply(action), Err(why), "{action:?}: refused as apply refuses it");
+        assert_eq!(project, song(), "{action:?}: the project is as it was");
+    }
+    let done: Vec<ProjectAction> = vec![
+        ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }.into(),
+        ItemAction::SplitItem { id: ItemId(11), at: 2.0, new_id: ItemId(30) }.into(),
+        ItemAction::AddItem { item: item(5, 2) }.into(),
+        ItemAction::RemoveItem { id: ItemId(10) }.into(),
+        MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into(),
+    ];
+    let mut project = song();
+    let mut expected = song();
+    for action in &done {
+        project.apply_mut(action).expect("done");
+        expected = expected.apply(action).expect("done");
+        assert_eq!(project, expected, "{action:?}");
+    }
+}

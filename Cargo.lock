@@ -6983,13 +6983,29 @@ dependencies = [
 name = "golden-session"
 version = "0.1.0"
 dependencies = [
+ "audio-files",
  "audio-item",
+ "comping",
+ "effect-chains",
+ "item",
+ "marker",
  "media",
+ "midi-item",
  "old-session",
+ "pitch-detection-dsp",
  "project",
+ "roxmltree 0.20.0",
  "rpp",
  "session-text",
+ "signal",
+ "song-key",
+ "spelling",
+ "synth",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -15221,10 +15237,12 @@ name = "session-link"
 version = "0.1.0"
 dependencies = [
  "carrier",
+ "carrier-fake",
  "serde",
  "serde_json",
  "session",
  "sync",
+ "sync-fake",
  "tracing",
 ]
 

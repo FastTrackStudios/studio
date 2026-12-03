@@ -112,6 +112,11 @@ const SIGNAL_BLOCK_ORDER: &str = "signal-block-order";
 pub struct LoroProject {
     doc: LoroDoc,
     undo: UndoManager,
+    /// The last project read from the document, and the document's state
+    /// then: read again only when the document has changed since. A
+    /// window and the engine each read the project every frame, and
+    /// reading 25,000 items out of the document took 0.4 s each time.
+    seen: std::sync::Mutex<Option<(loro::Frontiers, ProjectState)>>,
 }
 
 impl LoroProject {
@@ -121,12 +126,25 @@ impl LoroProject {
         doc.set_peer_id(peer).expect("a peer id");
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
-        LoroProject { doc, undo }
+        LoroProject {
+            doc,
+            undo,
+            seen: std::sync::Mutex::new(None),
+        }
     }
 
     /// The project as this copy has it, made valid by the contract's rules.
     pub fn state(&self) -> ProjectState {
-        view(&self.doc)
+        let now = self.doc.state_frontiers();
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, project)) = seen.as_ref()
+            && *at == now
+        {
+            return project.clone();
+        }
+        let project = view(&self.doc);
+        *seen = Some((now, project.clone()));
+        project
     }
 
     /// Run actions as one step. Returns the bytes of the change, to send
@@ -148,7 +166,7 @@ impl LoroProject {
                 if let Some(ProjectAction::History(history)) = actions.iter().find(|action| matches!(action, ProjectAction::History(_))) {
                     return Err(nothing_to(*history));
                 }
-                let before = view(&self.doc);
+                let before = self.state();
                 let after = before.apply_all(actions)?;
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 self.doc.commit();
@@ -1646,5 +1664,42 @@ mod slots_to_chains {
         let layers = copy.state().effects.chain(owner).map(|chain| chain.lanes.len());
         assert_eq!(layers, Some(2));
         assert!(effect_chains::slots::flat_view(&copy.state().effects).chains().is_empty(), "a chain with layers isn't a slot list");
+    }
+}
+
+#[cfg(test)]
+mod seen {
+    use project::HistoryAction;
+
+    use super::*;
+
+    fn add(id: u64, name: &str) -> ProjectAction {
+        track::TrackAction::AddTrack { track: Track::new(TrackId(id), name) }.into()
+    }
+
+    /// The project kept from the last read is the one a fresh read gives,
+    /// whatever changed the document since: an edit, an undo and a redo,
+    /// changes from another copy.
+    #[test]
+    fn a_kept_read_is_always_what_a_fresh_read_gives() {
+        let mut here = LoroProject::new(1);
+        let fresh = |copy: &LoroProject| view(&copy.doc);
+        assert_eq!(here.state(), fresh(&here));
+        here.execute_all(&[add(1, "Drums")]).unwrap();
+        assert_eq!(here.state(), fresh(&here));
+        assert_eq!(here.state().tracks.len(), 1, "read twice, the same");
+        here.execute_all(&[add(2, "Bass")]).unwrap();
+        here.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert_eq!(here.state(), fresh(&here));
+        assert_eq!(here.state().tracks.len(), 1, "undone");
+        here.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap();
+        assert_eq!(here.state().tracks.len(), 2, "redone");
+        let mut there = LoroProject::new(2);
+        there.execute_all(&[add(3, "Keys")]).unwrap();
+        let theirs = there.missing_from(&here.version());
+        assert_eq!(here.state().tracks.len(), 2);
+        here.import_all(&[theirs]).unwrap();
+        assert_eq!(here.state(), fresh(&here));
+        assert_eq!(here.state().tracks.len(), 3, "the other copy's track arrived");
     }
 }
