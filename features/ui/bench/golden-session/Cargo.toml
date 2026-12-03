@@ -26,3 +26,13 @@ old-session.workspace = true
 session-history.workspace = true
 # The inspector: lanes, comps and takes.
 comping.workspace = true
+# The parts `just golden` writes: the harmony read from the bass (YIN over
+# the audio, where it is), the keys and synths as MIDI, their instruments.
+pitch-detection-dsp.workspace = true
+audio-files.workspace = true
+midi-item.workspace = true
+item.workspace = true
+track.workspace = true
+signal.workspace = true
+synth.workspace = true
+effect-chains.workspace = true

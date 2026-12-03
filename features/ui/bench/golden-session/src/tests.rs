@@ -1,6 +1,8 @@
 #[path = "../rebuild/mod.rs"]
 mod rebuild;
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// The committed fixture opens with no audio anywhere: Unbreakable's
@@ -9,8 +11,8 @@ use super::*;
 #[test]
 fn the_committed_fixture_opens_and_every_played_file_has_its_peaks() {
     let project = project();
-    assert_eq!(project.tracks.all().len(), 139);
-    assert_eq!(project.items.all().len(), 25_334);
+    assert_eq!(project.tracks.all().len(), 144, "the band's 139, then the keys and synths");
+    assert_eq!(project.items.all().len(), 25_367);
     assert_eq!(project.tempo.bpm, 160.0);
     let sections: Vec<&str> = project.marks.regions().iter().filter(|region| region.lane == Some(1)).map(|region| region.name.as_str()).collect();
     assert_eq!(sections.first(), Some(&"IN"));
@@ -61,8 +63,63 @@ fn the_committed_fixture_is_what_the_importer_makes_today() {
     let built = built.unwrap_or_else(|why| panic!("{why}"));
     let committed = session_text_in(&fixture_folder()).expect("the committed session text");
     assert!(built.text == committed, "the session text differs from the importer's: run `just golden` and look at what changed");
+    let harmony = std::fs::read_to_string(fixture_folder().join(rebuild::harmony::FILE)).expect("the committed harmony");
+    assert!(built.harmony == harmony, "the harmony differs: run `just golden`");
     for (id, bytes) in &built.peaks {
         let committed = std::fs::read(peaks_path(&fixture_folder(), id)).unwrap_or_default();
         assert!(*bytes == committed, "{id}'s peaks differ: run `just golden`");
     }
+}
+
+/// The keys and synths: tracks in their folders, an item a section where
+/// each plays, the built-in synth with its patch named and awaiting a pack,
+/// and the lanes the MIDI editor shows (velocities, the pedal, the mod
+/// wheel, the filter).
+#[test]
+fn the_keys_and_synths_are_midi_with_their_lanes() {
+    use midi_item::{Body, Message, MidiItem};
+    let project = project();
+    let named = |name: &str| project.tracks.all().iter().find(|track| track.name == name).unwrap_or_else(|| panic!("a track {name}")).clone();
+    let (keys, synth) = (named("Keys"), named("Synth"));
+    for (part, folder, patch) in [("Piano", &keys, "Grand Piano"), ("Pad", &synth, "Warm Pad"), ("Arp", &synth, "Pluck Arp")] {
+        let track = named(part);
+        assert_eq!(track.parent, Some(folder.id), "{part} is in its folder");
+        let chain = project.effects.chain(effect_chains::Owner::Track(track.id)).unwrap_or_else(|| panic!("{part} has its instrument"));
+        let block = &chain.lanes[0].blocks[0];
+        assert_eq!(block.kind, signal::BlockKind::Signal("synth".into()));
+        assert_eq!(block.name, format!("{patch} {}", rebuild::AWAITING));
+    }
+    let contents = |part: &str| -> Vec<MidiItem> {
+        let track = named(part).id;
+        project.items.on(track).map(|item| MidiItem::from_data(&item.data).expect("a MIDI item")).collect()
+    };
+    let controllers = |items: &[MidiItem], number: u8| -> usize {
+        items.iter().flat_map(|item| item.events.values()).filter(|event| matches!(event.body, Body::Channel { message: Message::Controller { controller, .. }, .. } if controller == number)).count()
+    };
+    let (piano, pad, arp) = (contents("Piano"), contents("Pad"), contents("Arp"));
+    use rebuild::keys::{Kind, kind, sections};
+    let kinds: Vec<Kind> = sections(&project).iter().map(|(name, ..)| kind(name)).collect();
+    assert_eq!(kinds.len(), 14, "IN to OUT");
+    assert_eq!(pad.len(), 14, "the pad plays every section");
+    assert_eq!(piano.len(), kinds.iter().filter(|kind| **kind != Kind::Solo).count(), "the piano sits out the solos");
+    assert_eq!(arp.len(), kinds.iter().filter(|kind| matches!(kind, Kind::Chorus | Kind::Solo | Kind::Outro)).count(), "the arp: the choruses, the solos, the outro");
+    assert!(controllers(&piano, 64) > 300, "a pedal change a bar");
+    assert!(controllers(&pad, 1) >= 42, "the mod wheel, three points a section");
+    assert!(controllers(&arp, 74) >= 18, "the filter");
+    let velocities: BTreeSet<u8> = piano.iter().flat_map(|item| item.notes.values().map(|note| note.velocity)).collect();
+    assert!(velocities.len() > 10, "velocities vary: {velocities:?}");
+    assert!(piano.iter().all(|item| item.events.values().any(|event| event.body == Body::Key { sharps: -1, minor: true })), "each item says D minor");
+}
+
+/// The harmony reads back as it was written, and D minor's chords are
+/// what its scale builds.
+#[test]
+fn the_harmony_reads_as_it_was_written() {
+    use rebuild::harmony::{Quality, from_text, in_d_minor, to_text};
+    let chords = vec![in_d_minor(2), in_d_minor(10), in_d_minor(7), in_d_minor(0), in_d_minor(1), in_d_minor(4)];
+    assert_eq!(chords.iter().map(|chord| chord.name()).collect::<Vec<_>>(), ["Dm", "Bb", "Gm", "C", "Am", "Edim"], "C# is the dominant's");
+    assert_eq!(from_text(&to_text(&chords)).unwrap(), chords);
+    assert_eq!(in_d_minor(3).quality, Quality::Minor, "E flat, off the scale, is read as its neighbour's chord");
+    let committed = std::fs::read_to_string(fixture_folder().join(rebuild::harmony::FILE)).expect("the committed harmony");
+    assert_eq!(from_text(&committed).unwrap().len(), rebuild::harmony::bars());
 }

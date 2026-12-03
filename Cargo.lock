@@ -6947,15 +6947,23 @@ dependencies = [
 name = "golden-session"
 version = "0.1.0"
 dependencies = [
+ "audio-files",
  "audio-item",
  "comping",
+ "effect-chains",
+ "item",
  "media",
+ "midi-item",
  "old-session",
+ "pitch-detection-dsp",
  "project",
  "rpp",
  "session-history",
  "session-text",
+ "signal",
+ "synth",
  "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]

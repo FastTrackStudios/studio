@@ -12,6 +12,7 @@ proxies, no compressed copies. The recording stays on the owner's drives.
 | File | What it is | Size |
 |---|---|---|
 | `unbreakable.session` | the whole session as session text: 139 tracks, 25,334 items, the comps, the sections, the mix the importer carries | 11.9 MB (about 1.4 MB as git stores it) |
+| `harmony.txt` | the harmony the keys and synths follow, a bar a line, read from the bass's audio | 3 KB |
 | `Peaks/**/*.reapeaks` | the waveforms of the 143 files the active takes play: REAPER's peak format, its middle and coarse levels only | 2.4 MB |
 
 ## What it shows
@@ -22,7 +23,12 @@ All of this is carried from the session as it was; nothing is rebuilt.
 - **Bass.** `Clean` (3 takes, a 2-area comp), `Harmonics` (2 takes) and `Crunch` (7 takes, a 16-area comp).
 - **Guitars.** Clean, Rhythm, Lead and Lead Harm doubled left and right, and Solo, each a Main and DI pair grouped for edits, with their takes and comps.
 - **Vocals.** Lead Vocal, Scream and Lead Vocal Oct with their takes and comps.
-- **Song.** 160 BPM in 4/4, 15 sections as regions (IN to OUT), the bus tree.
+- **Song.** 160 BPM in 4/4, 14 sections as regions (IN to OUT) and the whole song as one more, the bus tree.
+
+### Added here (not his recording)
+
+- **Keys and synths, made up.** His sessions of Unbreakable have no keys or synth part, so `just golden` writes one. It follows the song's sections and its harmony (`harmony.txt`: each bar's strongest pitch class in the bass's playing audio, YIN, fitted to D minor, the key his guitar plan names; a reading, not his chart). **Piano** (folder Keys) in both hands, with a sustain-pedal lane (CC 64), out in the solos. **Pad** and **Arp** (folder Synth), with a mod-wheel lane (CC 1) and a filter lane (CC 74). One MIDI item a section on each track, velocities that lean on the downbeats, each item in D minor.
+- **Their instruments are placeholders.** Each track plays the built-in synth (`fts:synth`) with a patch shaped toward the part, named `Grand Piano (awaiting pack)`, `Warm Pad (awaiting pack)`, `Pluck Arp (awaiting pack)`. When the instrument packs exist (#831, #988, #996), the swap is one chain replacement a track.
 
 `cargo run -p golden-session --example inspect [-- <track name>]` prints each track's lanes, comps, the lane or comp that plays, and its items by lane.
 
