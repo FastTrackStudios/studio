@@ -1251,9 +1251,9 @@ pub fn App() -> Element {
                     }
                 }
             },
-            div { style: "flex:1 1 0; min-height:0; display:flex;", DockHost {} }
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
             RefusedLine {}
-            WhichKeyLine {}
+            KeyLine {}
             PerfLine {}
         }
     }
@@ -1953,34 +1953,28 @@ fn OwnPointer(row_w: f32) -> Element {
 }
 
 /// Everyone else's pointers, each in their colour, with their name.
-/// While a sequence waits for its next key, which-key in the key line's
-/// place: what can follow it. Otherwise the key line.
+/// While a sequence waits for its next key, which-key: what can follow
+/// it, floating over the panels' bottom-right corner (it takes no layout
+/// space, so nothing moves). Always there, hidden when nothing waits:
+/// nodes that come and go are what Blitz walks a stale path through.
 #[component]
-fn WhichKeyLine() -> Element {
+fn WhichKeyPopup() -> Element {
     let screen: Screen = use_context();
-    let showing = (screen.which_key)();
-    // Both always there, one hidden: nodes that come and go are what Blitz
-    // walks a stale path through.
-    rsx! {
-        which_key::Panel { showing }
-        KeyLine {}
-    }
+    rsx! { which_key::Panel { showing: (screen.which_key)() } }
 }
 
-/// What the last key did.
+/// What the last key did: always one line high, so it showing (or not)
+/// never moves the panels.
 #[component]
 fn KeyLine() -> Element {
     let screen: Screen = use_context();
     let line = (screen.key_line)();
-    let pending = (screen.which_key)().is_some();
-    let (display, text) = match &line {
-        Some(text) if !pending => ("block", text.as_str()),
-        Some(_) | None => ("none", ""),
-    };
+    let text = line.as_deref().unwrap_or("\u{a0}");
     rsx! {
         div {
-            style: "display:{display}; flex:0 0 auto; padding:2px 8px; color:#a1a1aa; font-size:11px; \
-                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31;",
+            "data-testid": "key-line",
+            style: "flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31; white-space:nowrap; overflow:hidden;",
             "{text}"
         }
     }

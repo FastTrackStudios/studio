@@ -62,7 +62,9 @@ fn the_panel_draws_each_row_and_is_hidden_not_gone_when_nothing_is_pending() {
         rsx! { Panel { showing: None } }
     }
     let html = render(showing);
-    for text in ["z  Zoom", "+Project", "Toggle tracks", "40295", "#71717a"] {
+    let look = theme::Look::fts();
+    let faint = format!("color:{};\">40295", look.chrome.text_faint.css());
+    for text in ["z  Zoom", "+Project", "Toggle tracks", faint.as_str(), "position:absolute", "right:22px", "bottom:16px"] {
         assert!(html.contains(text), "{text} in {html}");
     }
     let html = render(hidden);
