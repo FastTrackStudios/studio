@@ -158,6 +158,9 @@ pub struct TrickPreset {
     pub phase_shape: Option<crate::tricks::FanShape>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase_curve: Option<crate::tricks::Curve>,
+    /// Spread by place in the order or by real distance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread_by: Option<crate::step::SpreadBy>,
     /// Delay and fade, in beats, first unit to last: a static look that
     /// wipes. They are a cue's (`Cue::fan`), not a recipe's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -209,6 +212,9 @@ impl TrickPreset {
         }
         if let Some(curve) = self.phase_curve {
             recipe.timing.phase_curve = curve;
+        }
+        if let Some(by) = self.spread_by {
+            recipe.timing.spread_by = by;
         }
         if let Some(direction) = self.direction {
             recipe.timing.direction = direction;
@@ -278,6 +284,11 @@ impl TrickPreset {
             && own.phase_curve == d.phase_curve
         {
             t.phase_curve = curve;
+        }
+        if let Some(by) = self.spread_by
+            && own.spread_by == d.spread_by
+        {
+            t.spread_by = by;
         }
         t
     }

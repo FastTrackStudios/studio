@@ -2192,13 +2192,18 @@ pub fn plan_recipe(recipe: &Recipe, show: &Show<'_>) -> RecipePlan {
     let layout = crate::selection::layout_of(&recipe.target).or_else(|| preset.and_then(|p| p.grid.as_ref()));
     let plane = canvas_plane_of(recipe);
     let grid = selection_grid(&chans, layout, show.rig, plane.axes());
-    let gu = crate::tricks::apply_all_grid(&tricks, &grid);
+    let mut gu = crate::tricks::apply_all_grid(&tricks, &grid);
+    let timing = recipe.effective_timing(show);
+    // r[impl effects.phase.spread] - by metres, measured once per plan
+    if timing.spread_by == crate::step::SpreadBy::Metres {
+        crate::tricks::measure(&mut gu, show.rig, plane.axes());
+    }
     let inverts = crate::tricks::inverted_grid(&tricks, &gu);
     RecipePlan {
         inverts,
         swing: swing_of(recipe, show),
         gu,
-        timing: recipe.effective_timing(show),
+        timing,
     }
 }
 
@@ -6479,6 +6484,42 @@ mod matricks_tests {
         };
         let emits = expand_recipe(&rows, &show, 0.0);
         assert!(near(value(&emits, 2, &Attribute::Dimmer), 0.1) && near(value(&emits, 3, &Attribute::Dimmer), 0.3));
+    }
+
+    /// Spread by metres: a truss with a gap in it has the gap in the
+    /// chase; an evenly hung one chases exactly as by index.
+    // r[verify effects.phase.spread]
+    #[test]
+    fn a_spread_by_metres_follows_where_the_fixtures_hang() {
+        use crate::step::SpreadBy;
+        let play = |xs: &[f64], by: SpreadBy| -> Vec<Option<f32>> {
+            let rig = Rig::new(xs.iter().zip(1u32..).map(|(x, c)| head(c, *x, 0.0)).collect());
+            let show = Show::new(&[], &rig);
+            let mut recipe = one_step((1..=4).collect(), RecipeApply::Dimmer(0.0), vec![]);
+            recipe.steps = (1..=4u8)
+                .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+                .collect();
+            recipe.timing.phase_spread_deg = 360.0;
+            recipe.timing.spread_by = by;
+            let emits = expand_recipe(&recipe, &show, 0.0);
+            (1..=4).map(|c| value(&emits, c, &Attribute::Dimmer)).collect()
+        };
+        let gap = [0.0, 1.0, 2.0, 6.0];
+        let by_index = play(&gap, SpreadBy::Index);
+        let by_metres = play(&gap, SpreadBy::Metres);
+        assert!(near(by_index[2], 0.3), "{by_index:?}");
+        assert!(
+            near(by_metres[2], 0.2),
+            "the third head is a sixth of the way along, not half: {by_metres:?}"
+        );
+        assert!(near(by_metres[3], 0.4) && near(by_metres[0], 0.1));
+        let even = [0.0, 2.0, 4.0, 6.0];
+        assert_eq!(play(&even, SpreadBy::Metres), play(&even, SpreadBy::Index));
+        // On disk only when set.
+        let json = serde_json::to_string(&Timing::default()).unwrap_or_default();
+        assert!(!json.contains("spread_by"), "{json}");
+        let t: Timing = serde_json::from_str(r#"{"spread_by":"Metres"}"#).unwrap_or_default();
+        assert_eq!(t.spread_by, SpreadBy::Metres);
     }
 
     /// On disk: relative and axis are left out at their defaults.

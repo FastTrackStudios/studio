@@ -814,7 +814,7 @@ fn rows(coords: &[usize]) -> usize {
 /// same sense `Timing::spread_fraction`'s `index / count` is. A unit on
 /// a degenerate axis has coordinate 0 of 1 there and contributes nothing
 /// to a spread on that axis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 // r[impl tricks.grid]
 // r[impl effects.phase.spread] - the position a per-axis spread lands on
 pub struct UnitPos {
@@ -822,6 +822,12 @@ pub struct UnitPos {
     pub y: usize,
     pub z: usize,
     pub count: [usize; 3],
+    /// Where the unit really hangs along each axis, 0 at the first
+    /// unit's end of the rig and 1 at the last's, from the fixtures'
+    /// placements ([`measure`]) — what a spread by distance reads
+    /// instead of `x / count`. `None` where it can't be measured: no
+    /// placement, an axis with no extent, or a grid never measured.
+    pub real: [Option<f32>; 3],
 }
 
 impl UnitPos {
@@ -831,7 +837,30 @@ impl UnitPos {
         y: 0,
         z: 0,
         count: [1, 1, 1],
+        real: [None; 3],
     };
+
+    /// A unit at `(x, y, z)` of a unit grid `count`, not measured.
+    #[must_use]
+    pub const fn at(x: usize, y: usize, z: usize, count: [usize; 3]) -> Self {
+        Self {
+            x,
+            y,
+            z,
+            count,
+            real: [None; 3],
+        }
+    }
+
+    /// Where the unit really hangs along `axis`, 0…1, if measured.
+    #[must_use]
+    pub const fn real_along(&self, axis: Axis) -> Option<f32> {
+        match axis {
+            Axis::X => self.real[0],
+            Axis::Y => self.real[1],
+            Axis::Z => self.real[2],
+        }
+    }
 
     /// This unit's place along `axis`: its coordinate there and how
     /// many units the axis holds — the `(index, count)` a [`Fan`] or
@@ -874,7 +903,7 @@ const fn f32_of(n: usize) -> f32 {
 /// grid — X fastest, then Y, then Z — so `units` read as a plain list is
 /// "every row of the bottom layer left to right, then the next row",
 /// and on a one-truss rig is exactly what [`apply_all`] returns.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 // r[impl tricks.grid]
 // r[impl tricks.spread.blocks-are-units]
 pub struct GridUnits {
@@ -1031,15 +1060,7 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
         }
     }
     sort_row_major(&mut units);
-    let mut pos: Vec<UnitPos> = units
-        .iter()
-        .map(|u| UnitPos {
-            x: u.pos[0],
-            y: u.pos[1],
-            z: u.pos[2],
-            count,
-        })
-        .collect();
+    let mut pos: Vec<UnitPos> = units.iter().map(|u| UnitPos::at(u.pos[0], u.pos[1], u.pos[2], count)).collect();
     for (axis, on) in [Axis::X, Axis::Y, Axis::Z].into_iter().zip(per_line) {
         if on {
             line_ranges(&mut pos, axis);
@@ -1052,6 +1073,45 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
         count,
         sides,
     }
+}
+
+/// Measures where each unit really hangs: for every grid axis, the mean
+/// of its fixtures' coordinates along the room axis `axes` maps it to,
+/// scaled so the units span 0…1 ([`UnitPos::real`]). A unit with no
+/// placed fixture, or an axis along which every unit hangs at one
+/// place, stays unmeasured there. Done once, when a recipe is planned.
+// r[impl tricks.grid.from-space] - real distance, for a spread by metres
+pub fn measure(gu: &mut GridUnits, rig: &Rig, axes: GridAxes) {
+    for (slot, room) in [axes.x, axes.y, axes.z].into_iter().enumerate() {
+        let at: Vec<Option<f64>> = gu
+            .units
+            .0
+            .iter()
+            .map(|unit| {
+                let placed: Vec<f64> = unit.iter().filter_map(|c| rig.placement(*c)).map(|p| room.of(p.position)).collect();
+                (!placed.is_empty()).then(|| placed.iter().sum::<f64>() / f64::from(u32::try_from(placed.len()).unwrap_or(u32::MAX)))
+            })
+            .collect();
+        let lo = at.iter().flatten().copied().fold(f64::INFINITY, f64::min);
+        let hi = at.iter().flatten().copied().fold(f64::NEG_INFINITY, f64::max);
+        let span = hi - lo;
+        for (pos, a) in gu.pos.iter_mut().zip(&at) {
+            let t = a.filter(|_| span > 1e-9).map(|a| narrow((a - lo) / span));
+            if let Some(r) = pos.real.get_mut(slot) {
+                *r = t;
+            }
+        }
+    }
+}
+
+/// A 0…1 fraction of metres, as the `f32` spreads count in.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::as_conversions,
+    reason = "a fraction in 0..=1 fits an f32"
+)]
+const fn narrow(t: f64) -> f32 {
+    t as f32
 }
 
 /// [`Trick::PerLine`] along `axis`: each unit's count there becomes its
@@ -1499,6 +1559,24 @@ impl FanShape {
             Self::EndsIn => 2.0f32.mul_add(t, -1.0).abs(),
         }
     }
+
+    /// [`FanShape::place`] for a unit at a continuous position `t`, 0 at
+    /// the first unit and 1 at the last, of `count` — a place measured
+    /// in metres rather than counted. On evenly spaced units, `t` of
+    /// `index / (count - 1)`, it is `place(index, count)`.
+    #[must_use]
+    pub fn place_at(self, t: f32, count: usize) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        let n = f32_of(count.max(1));
+        let last = f32_of(count.saturating_sub(1));
+        match self {
+            Self::Linear => t,
+            Self::FromFirst => t * last / n,
+            Self::FromLast => t.mul_add(last, 1.0) / n,
+            Self::CentreOut => 1.0 - 2.0f32.mul_add(t, -1.0).abs(),
+            Self::EndsIn => 2.0f32.mul_add(t, -1.0).abs(),
+        }
+    }
 }
 
 /// How values run between the ends of a spread.
@@ -1764,15 +1842,7 @@ mod tests {
         let gu = apply_all_grid(&[], &grid);
         assert_eq!(gu.units.flat(), (1..=16).collect::<Vec<_>>());
         assert_eq!(gu.count, [8, 2, 1]);
-        assert_eq!(
-            gu.pos[9],
-            UnitPos {
-                x: 1,
-                y: 1,
-                z: 0,
-                count: [8, 2, 1]
-            }
-        );
+        assert_eq!(gu.pos[9], UnitPos::at(1, 1, 0, [8, 2, 1]));
     }
 
     /// A line of pars is one row on Y and Z, and a Trick there is a
@@ -1846,15 +1916,7 @@ mod tests {
         assert_eq!(block.units.0[0], vec![1, 2]);
         assert_eq!(block.units.0[3], vec![7, 8]);
         assert_eq!(block.units.0[4], vec![9, 10], "the upstage truss is paired too");
-        assert_eq!(
-            block.pos[4],
-            UnitPos {
-                x: 0,
-                y: 1,
-                z: 0,
-                count: [4, 2, 1]
-            }
-        );
+        assert_eq!(block.pos[4], UnitPos::at(0, 1, 0, [4, 2, 1]));
 
         // Y-Block groups the trusses into one unit per column.
         let column = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Block(2)))], &grid);
@@ -1921,6 +1983,60 @@ mod tests {
         assert_eq!(at(&cols, 3).map(|p| p.along(Axis::Y)), Some((0, 1)));
         assert_eq!(at(&cols, 5).map(|p| p.along(Axis::Y)), Some((1, 2)));
         assert_eq!(serde_json::to_string(&Trick::PerLine).unwrap(), r#""PerLine""#);
+    }
+
+    /// Measuring reads where units really hang: a gap in the truss is a
+    /// gap in `real`; even spacing is `index / (count - 1)`; a unit the
+    /// rig can't place is unmeasured, and so is an axis with no extent.
+    // r[verify tricks.grid.from-space]
+    #[test]
+    fn measuring_reads_where_the_units_really_hang() {
+        let mut fixtures: Vec<FixtureInfo> = [0.0, 1.0, 2.0, 6.0]
+            .iter()
+            .zip(1u32..)
+            .map(|(x, c)| fixture(c, *x, 0.0, 4.0))
+            .collect();
+        fixtures.push(FixtureInfo {
+            placement: None,
+            ..fixture(5, 0.0, 0.0, 0.0)
+        });
+        let rig = Rig::new(fixtures);
+        let chans: Vec<ChanId> = (1..=5).collect();
+        let mut gu = apply_all_grid(&[], &Grid::explicit(&[chans.clone()]));
+        assert!(gu.pos.iter().all(|p| p.real == [None; 3]), "unmeasured until measured");
+        measure(&mut gu, &rig, GridAxes::default());
+        let xs: Vec<Option<f32>> = gu.pos.iter().map(|p| p.real_along(Axis::X)).collect();
+        assert_eq!(xs, vec![Some(0.0), Some(1.0 / 6.0), Some(2.0 / 6.0), Some(1.0), None]);
+        assert!(gu.pos.iter().all(|p| p.real_along(Axis::Y).is_none()), "no extent on Y");
+        // A pair is measured at its middle.
+        let mut pairs = apply_all_grid(&[Trick::Block(2)], &Grid::explicit(&[chans[..4].to_vec()]));
+        measure(&mut pairs, &rig, GridAxes::default());
+        assert_eq!(
+            pairs.pos.iter().map(|p| p.real_along(Axis::X)).collect::<Vec<_>>(),
+            vec![Some(0.0), Some(1.0)]
+        );
+    }
+
+    /// On evenly spaced units, a place measured is the place counted,
+    /// for every shape.
+    // r[verify tricks.fan.shapes]
+    #[test]
+    fn a_shape_places_a_measured_unit_where_it_would_a_counted_one() {
+        for shape in [
+            FanShape::Linear,
+            FanShape::FromFirst,
+            FanShape::FromLast,
+            FanShape::CentreOut,
+            FanShape::EndsIn,
+        ] {
+            for count in 2..9usize {
+                for index in 0..count {
+                    let t = f32_of(index) / f32_of(count - 1);
+                    let (a, b) = (shape.place(index, count), shape.place_at(t, count));
+                    assert!((a - b).abs() < 1e-6, "{shape:?} {index}/{count}: {a} vs {b}");
+                }
+            }
+        }
     }
 
     /// Width wraps a line into rows, so what comes after sees a grid:
