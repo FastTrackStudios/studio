@@ -17942,11 +17942,14 @@ dependencies = [
 name = "signal-performance"
 version = "0.1.0"
 dependencies = [
+ "midi-device",
+ "midi-ports",
  "serde",
  "serde_json",
  "signal",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

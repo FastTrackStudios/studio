@@ -150,8 +150,14 @@ pub struct Binding {
 /// The MIDI message a binding answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Trigger {
-    /// Pressed at a value of 64 or more.
-    ControlChange { cc: u8 },
+    /// Pressed at a value of 64 or more; at any value when `any` (a
+    /// footswitch sending one message a press, its value alternating: old
+    /// Signal's `ButtonAny`).
+    ControlChange {
+        cc: u8,
+        #[serde(default)]
+        any: bool,
+    },
     /// Pressed by a note-on with a velocity above 0.
     Note { note: u8 },
 }
@@ -165,14 +171,14 @@ impl Controller {
         if channel != 0 && status & 0x0F != channel.wrapping_sub(1) {
             return None;
         }
-        let trigger = match status & 0xF0 {
-            0xB0 if value >= 64 => Trigger::ControlChange { cc: data },
-            0x90 if value > 0 => Trigger::Note { note: data },
-            _ => return None,
+        let answers = |trigger: &Trigger| match (status & 0xF0, trigger) {
+            (0xB0, Trigger::ControlChange { cc, any }) => *cc == data && (*any || value >= 64),
+            (0x90, Trigger::Note { note }) => *note == data && value > 0,
+            _ => false,
         };
         self.bindings
             .iter()
-            .find(|b| b.trigger == trigger && b.switch < SWITCHES)
+            .find(|b| answers(&b.trigger) && b.switch < SWITCHES)
             .map(|b| (b.switch, b.hold))
     }
 }
@@ -229,13 +235,16 @@ pub fn owners_default() -> Setup {
         controller: Some(Controller {
             port: "Graviton M1 USB".into(),
             channel: 0,
-            bindings: (0..SWITCHES)
-                .map(|switch| Binding {
+            // His old midi-config.json's ten (CC 101-110, any value): the
+            // main row on 101-105, the hold row on 106-110.
+            bindings: (0..2 * SWITCHES)
+                .map(|n| Binding {
                     trigger: Trigger::ControlChange {
-                        cc: 101 + u8::try_from(switch).expect("five switches"),
+                        cc: 101 + u8::try_from(n).expect("ten messages"),
+                        any: true,
                     },
-                    switch,
-                    hold: false,
+                    switch: n % SWITCHES,
+                    hold: n >= SWITCHES,
                 })
                 .collect(),
         }),

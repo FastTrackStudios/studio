@@ -19,13 +19,31 @@ fn latency_is_two_buffers_plus_the_converters() {
 }
 
 #[test]
-fn a_control_change_presses_at_64_and_above() {
+fn a_control_change_presses_at_64_and_above_unless_any_value_presses() {
+    use signal_performance::setup::{Binding, Controller, Trigger};
+    let at_64 = Controller {
+        port: String::new(),
+        channel: 0,
+        bindings: vec![Binding { trigger: Trigger::ControlChange { cc: 20, any: false }, switch: 0, hold: false }],
+    };
+    assert_eq!(at_64.pressed(0, &[0xB0, 20, 64]), Some((0, false)));
+    assert_eq!(at_64.pressed(0, &[0xB0, 20, 63]), None);
+    // The Graviton: one message a press, its value alternating.
     let graviton = owners_default().controller.unwrap();
     assert_eq!(graviton.pressed(0, &[0xB0, 101, 127]), Some((0, false)));
+    assert_eq!(graviton.pressed(0, &[0xB0, 101, 0]), Some((0, false)));
     assert_eq!(graviton.pressed(0, &[0xB0, 105, 64]), Some((4, false)));
-    assert_eq!(graviton.pressed(0, &[0xB0, 101, 63]), None);
     assert_eq!(graviton.pressed(0, &[0xB0, 7, 127]), None);
     assert_eq!(graviton.pressed(0, &[0xB0, 101]), None);
+}
+
+#[test]
+fn the_gravitons_ten_messages_are_both_rows() {
+    let graviton = owners_default().controller.unwrap();
+    assert_eq!(graviton.pressed(0, &[0xB0, 106, 0]), Some((0, true)), "boost");
+    assert_eq!(graviton.pressed(0, &[0xB0, 107, 127]), Some((1, true)), "tuner");
+    assert_eq!(graviton.pressed(0, &[0xB0, 110, 127]), Some((4, true)), "tap tempo");
+    assert_eq!(graviton.pressed(0, &[0xB0, 111, 127]), None);
 }
 
 #[test]
