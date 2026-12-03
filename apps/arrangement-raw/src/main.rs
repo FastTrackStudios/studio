@@ -71,6 +71,30 @@ fn deepest(s: &Camera, l: &Lanes) -> f64 {
     (l.height() * s.rows - s.height + l.top).max(0.0)
 }
 
+/// Where the song ends, seconds.
+fn song_end(l: &Lanes) -> f64 {
+    l.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max)
+}
+
+/// Bands of rows a screen tall, top to bottom, and the song's length a
+/// screen wide at `zoom`: how many of each, to see every item.
+fn bands(s: &Camera, l: &Lanes, zoom: f64) -> (u32, u32) {
+    let down = (deepest(s, l) / (s.height - l.top).max(1.0)).ceil() as u32 + 1;
+    let across = (song_end(l) * zoom / s.width.max(1.0)).ceil() as u32;
+    (down, across.max(1))
+}
+
+/// Band `n` of a sweep at `zoom` over `frames` frames: every band of rows
+/// panned across the whole song, `frames / bands` frames a band.
+fn swept(n: u32, frames: u32, s: &Camera, l: &Lanes, zoom: f64) -> Camera {
+    let (down, _) = bands(s, l, zoom);
+    let each = (frames / down).max(1);
+    let (band, into) = (n / each, n % each);
+    let top = (f64::from(band) * (s.height - l.top)).min(deepest(s, l));
+    let across = (song_end(l) - s.width / zoom).max(0.0);
+    Camera { zoom, top, scroll: across * f64::from(into) / f64::from(each.max(2) - 1), rows: 1.0, ..*s }
+}
+
 fn phases() -> Vec<Phase> {
     vec![
         Phase { name: "playing", frames: 240, step: |_, s, _| *s },
@@ -87,6 +111,25 @@ fn phases() -> Vec<Phase> {
         Phase { name: "pan fast", frames: 240, step: |n, s, _| Camera { scroll: (s.scroll + panned(n) / s.zoom).max(0.0), ..*s } },
         Phase { name: "zoom in further", frames: 20, step: |n, s, _| zoomed(s, 1.15f64.powi(n as i32 + 1)) },
         Phase { name: "pan fast deep", frames: 240, step: |n, s, _| Camera { scroll: (s.scroll + panned(n) / s.zoom).max(0.0), ..*s } },
+        // The whole session: every row and every item drawn at least once.
+        Phase { name: "whole height down", frames: 300, step: |n, s, l| Camera { zoom: 40.0, scroll: 0.0, rows: 1.0, top: deepest(&Camera { rows: 1.0, ..*s }, l) * f64::from(n) / 299.0, ..*s } },
+        Phase { name: "whole height up", frames: 150, step: |n, s, l| Camera { zoom: 40.0, scroll: 0.0, rows: 1.0, top: deepest(&Camera { rows: 1.0, ..*s }, l) * (1.0 - f64::from(n) / 149.0), ..*s } },
+        Phase { name: "sweep every row band", frames: 540, step: |n, s, l| swept(n, 540, s, l, 40.0) },
+        // At ten times the zoom, a jump a frame to another place in the
+        // song and the rows: nothing there drawn yet.
+        Phase {
+            name: "jump around deep",
+            frames: 240,
+            step: |n, s, l| {
+                let (across, down) = (12u32, bands(s, l, 400.0).0.max(1));
+                let (a, d) = ((n * 7) % across, (n * 5) % down);
+                let top = (f64::from(d) * (s.height - l.top)).min(deepest(&Camera { rows: 1.0, ..*s }, l));
+                Camera { zoom: 400.0, rows: 1.0, top, scroll: (song_end(l) - s.width / 400.0).max(0.0) * f64::from(a) / f64::from(across - 1), ..*s }
+            },
+        },
+        Phase { name: "zoom in at the bottom", frames: 60, step: |n, s, l| zoomed(&Camera { zoom: 40.0, rows: 1.0, top: deepest(&Camera { rows: 1.0, ..*s }, l), scroll: song_end(l) / 2.0, ..*s }, 1.06f64.powi(n as i32 + 1)) },
+        Phase { name: "zoom out at the bottom", frames: 60, step: |n, s, _| zoomed(s, 1.06f64.powi(-(n as i32 + 1))) },
+        Phase { name: "rows zoom at the bottom", frames: 80, step: |n, s, l| Camera { rows: (if n < 40 { 1.02f64.powi(n as i32 + 1) } else { 1.02f64.powi(80 - n as i32 - 1) }).clamp(0.25, 8.0), top: deepest(&Camera { rows: 1.0, ..*s }, l), ..*s } },
     ]
 }
 
@@ -96,7 +139,7 @@ fn phases() -> Vec<Phase> {
 /// A frame: since the last, painting, vello (ms), the painter's sections,
 /// pages placed, pages left for later, the zoom, vello's encoding of the
 /// scene (ms, the CPU's part of vello's).
-type Timed = (f64, f64, f64, [f32; 5], usize, usize, f64, f64, (usize, usize));
+type Timed = (f64, f64, f64, [f32; 5], usize, usize, f64, f64, (usize, usize, usize, usize));
 
 struct App {
     window: Option<Arc<Window>>,
@@ -178,7 +221,7 @@ impl App {
         if self.frame > 1
             && let (Some(since), Some((_, times))) = (since, self.done.last_mut())
         {
-            times.push((since, painted, rendered, drawn.sections, drawn.placed, drawn.pending, self.camera.zoom, encoded, (drawn.fitted, drawn.recorded)));
+            times.push((since, painted, rendered, drawn.sections, drawn.placed, drawn.pending, self.camera.zoom, encoded, (drawn.fitted, drawn.recorded, drawn.instanced.0, drawn.instanced.1)));
         }
     }
 
@@ -191,7 +234,7 @@ impl App {
             let lines: Vec<String> = self
                 .done
                 .iter()
-                .flat_map(|(name, times)| times.iter().enumerate().map(move |(n, t)| format!("{name}\t{n}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{}", t.0, t.1, t.2, t.4, t.5, t.6, t.7, t.8.0, t.8.1)))
+                .flat_map(|(name, times)| times.iter().enumerate().map(move |(n, t)| format!("{name}\t{n}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}", t.0, t.1, t.2, t.4, t.5, t.6, t.7, t.8.0, t.8.1, t.8.2, t.8.3)))
                 .collect();
             if let Err(why) = std::fs::write(&path, lines.join("\n")) {
                 eprintln!("arrangement-raw: {path}: {why}");
@@ -290,7 +333,9 @@ fn main() {
     let look = theme::look::Look::fts();
     let peaks: media::PeakStoreRef = Arc::new(GoldenPeaks(Mutex::new(HashMap::new())));
     let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true));
-    eprintln!("arrangement-raw: {} rows, {} items, {} runs; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
+    let tall = arrangement_canvas::Plan::of(&lanes, 1.0).height();
+    let song = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
+    eprintln!("arrangement-raw: {} rows ({tall:.0} px tall), {} items, {} runs, {song:.0} s long; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
     let camera = Camera { scroll: 0.0, zoom: 40.0, top: 0.0, width: 1.0, height: 1.0, rows: 1.0 };
     let instanced = Rc::new(std::cell::RefCell::new(arrangement_canvas::Instanced::new()));
     let mut renderer = anyrender_vello::VelloWindowRenderer::new();
@@ -310,6 +355,11 @@ fn main() {
                 painter.set_chunked(true);
             } else {
                 painter.draw_instanced(instanced.clone());
+                // Pages fitted on threads of their own (ARRANGEMENT_RAW_FITS=inline: here, within the frame).
+                if std::env::var("ARRANGEMENT_RAW_FITS").as_deref() != Ok("inline") {
+                    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2).max(1));
+                    painter.fit_on(arrangement_canvas::Fitters::new(threads));
+                }
             }
             painter
         },

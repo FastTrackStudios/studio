@@ -118,6 +118,14 @@ pub struct Painter {
     fell_back: usize,
     /// This frame, the instanced items stand as they were: none placed.
     keep_items: bool,
+    /// What the instanced heads were placed for (the lanes, the view's top,
+    /// the rows' zoom, its height); heads left to the scene last time.
+    heads_for: Option<(usize, [u64; 4])>,
+    heads_fell_back: usize,
+    /// The threads that fit pages, when it has them ([`Painter::fit_on`]),
+    /// and what's been asked of them and not come back (by page and spans).
+    fitters: Option<crate::fits::Fitters>,
+    asked_fits: std::collections::HashSet<(u64, &'static str, [(u64, u64); 4])>,
 }
 
 /// Each row's items over spans of time, recorded at one zoom: by row,
@@ -187,6 +195,67 @@ pub(crate) struct Fitted {
     pub(crate) prims: std::cell::OnceCell<Option<Rc<Vec<crate::instanced::Prim>>>>,
 }
 
+/// A page fitted, as it's made (on any thread): [`Fitted`] without what's
+/// kept with it for drawing.
+pub(crate) struct Fit {
+    page: frame::render::canvas::Scaled,
+    slots: Vec<(String, [Inputs; 4], peniko::Color)>,
+    spans: [(f64, f64); 4],
+}
+
+impl From<Fit> for Fitted {
+    fn from(fit: Fit) -> Fitted {
+        Fitted { page: fit.page, slots: fit.slots, spans: fit.spans, prims: std::cell::OnceCell::new() }
+    }
+}
+
+/// `page` fitted over spans holding `inputs`: the spans as asked, then
+/// halves of them where the page changes inside (fades first: a page's
+/// bends are most often there, a handle kept off an item's edge, then the
+/// size). None where it changes however they're split. `tries` counts fits.
+pub(crate) fn search(lanes: &Lanes, page: &'static str, values_at: &dyn Fn(&[f64; 4]) -> theme::pages::Values, mut spans: [(f64, f64); 4], inputs: &[f64; 4], tries: &mut usize) -> Option<Fit> {
+    let order = [2usize, 3, 0, 1];
+    for _ in 0..64 {
+        *tries += 1;
+        if let Some(fit) = fit(lanes, page, values_at, spans, inputs) {
+            return Some(fit);
+        }
+        // The page changes inside: the half holding these inputs.
+        let halve = |(low, high): (f64, f64), at: f64| {
+            let mid = (low + high) / 2.0;
+            if at < mid { (low, mid) } else { (mid, high) }
+        };
+        // Down to a twentieth of a pixel: a page bends at round sizes (a
+        // fade's handle at 2 and 4 px), and a span across one never fits.
+        let splittable = |d: usize| spans[d].1 - spans[d].0 > 0.05;
+        let Some(d) = order.into_iter().find(|d| splittable(*d)) else {
+            if std::env::var_os("ARRANGEMENT_DEBUG_FITS").is_some() {
+                // Which input changes the page's structure here.
+                let count = |x: &[f64; 4]| {
+                    let mut recording = frame::render::canvas::Recording::new();
+                    lanes.pages.paint(page, (x[0], x[1]), &values_at(x), &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, _| frame::render::canvas::mark_slot(canvas));
+                    let kinds: Vec<String> = recording.cmds.iter().map(|c| format!("{:?}", std::mem::discriminant(c))).collect();
+                    (recording.cmds.len(), kinds)
+                };
+                let base: [f64; 4] = spans.map(|(low, _)| low);
+                let (n0, k0) = count(&base);
+                for d in 0..4 {
+                    let mut x = base;
+                    x[d] = spans[d].1;
+                    let (n, k) = count(&x);
+                    if n != n0 || k != k0 {
+                        eprintln!("bend {page} input {d} between {:?} and {:?}: {n0} calls, then {n}", base, x);
+                    }
+                }
+                eprintln!("unfittable {page} at {inputs:?}, spans {spans:?}");
+            }
+            return None;
+        };
+        spans[d] = halve(spans[d], inputs[d]);
+    }
+    None
+}
+
 /// A number as a function of an item's inputs (width, height, fades):
 /// `a + Σ k·input`.
 type Inputs = [f64; 5];
@@ -202,7 +271,7 @@ impl Fitted {
 }
 
 /// The name a page shared by many items is fitted with; each draws its own.
-const STAND_IN: &str = "Item";
+pub(crate) const STAND_IN: &str = "Item";
 
 /// An item's inputs at `zoom`, drawn `size`: width, height, its fades in pixels.
 fn inputs_of(item: &crate::model::Shown, (width, height): (f64, f64), zoom: f64) -> [f64; 4] {
@@ -272,6 +341,9 @@ pub struct Painted {
     pub runs: usize,
     /// Item pages fitted over a new span of sizes (each five recordings).
     pub fitted: usize,
+    /// Pages drawn instanced on the GPU ([`Painter::draw_instanced`]), and
+    /// heads among them.
+    pub instanced: (usize, usize),
 }
 
 impl Painter {
@@ -397,7 +469,14 @@ impl Painter {
                 if let Some(brush) = brush
                     && !matches!(brush, peniko::Brush::Solid(_))
                 {
-                    *counts.entry("  non-solid brush".into()).or_default() += 1;
+                    let what = match brush {
+                        peniko::Brush::Gradient(g) => format!("  gradient {:?} {} stops", std::mem::discriminant(&g.kind), g.stops.len()),
+                        _ => "  image brush".to_owned(),
+                    };
+                    *counts.entry(what).or_default() += 1;
+                    if let peniko::Brush::Gradient(g) = brush {
+                        *counts.entry(format!("  gradient {:?}", g.kind).chars().take(60).collect()).or_default() += 1;
+                    }
                 }
                 if transform.is_some_and(|t| moving(t)) {
                     *counts.entry("  transform scales with inputs".into()).or_default() += 1;
@@ -452,13 +531,17 @@ impl Painter {
         let zoom = camera.zoom.max(f64::EPSILON);
         let camera = &Camera { scroll: (camera.scroll * zoom).round() / zoom, ..*camera };
         self.follow_pages(lanes);
+        let fitted_elsewhere = self.take_fits();
         let mut painted = Painted::default();
+        painted.fitted += fitted_elsewhere;
         let started = Instant::now();
         let mut mark = started;
         self.started = Some(started);
         if with_lanes && let Some(instanced) = &self.instanced {
             let now = (Arc::as_ptr(&lanes.items) as usize, [camera.scroll, camera.zoom, camera.top, camera.rows, camera.width, camera.height].map(f64::to_bits));
-            let same = self.instanced_for == Some(now) && self.fell_back == 0 && instanced.borrow().pending == 0;
+            // (Not while a fit is out: what stands in for it is placed again
+            // when it's back.)
+            let same = self.instanced_for == Some(now) && self.fell_back == 0 && instanced.borrow().pending == 0 && self.asked_fits.is_empty();
             self.instanced_for = Some(now);
             self.keep_items = same;
             if !same {
@@ -499,6 +582,21 @@ impl Painter {
         // Each row's ground, at the view's width: it doesn't scroll across.
         for index in rows.clone().filter(|index| lanes.rows[*index].follow.is_none()) {
             let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
+            // Instanced, a row without a fill of its own is replayed from its
+            // page fitted over heights (no layout at each height of a rows'
+            // zoom); still under the grid, in the scene.
+            if self.instanced.is_some() && row.fill.is_none() {
+                let inputs = [camera.width, height, 0.0, 0.0];
+                let spans = [(camera.width, camera.width), octave(height), (0.0, 0.0), (0.0, 0.0)];
+                let values = || crate::fits::ValuesOf::Fixed(row.values.clone());
+                if let Fitting::Yes(fitted) = self.fitted_page(lanes, ((row.key, row.page), row.page), (inputs, spans), &values, &mut painted) {
+                    let font = lanes.pages.theme_of(row.page).map(|theme| theme.font().clone()).unwrap_or_default();
+                    let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
+                    fitted.page.replay_inputs(&mut canvas, device * Affine::translate((0.0, y0 + top)), &inputs, &font, None, &mut |_, _| {});
+                    painted.placed += 1;
+                    continue;
+                }
+            }
             let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, (camera.width, height), &row.values, row.fill.as_deref().map(|fill| fill as &crate::model::Paints), (started, false), &mut painted);
             scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top)) * fit);
             painted.placed += 1;
@@ -684,12 +782,52 @@ impl Painter {
         // with its strip's meter; under the last, the panel's foot.
         if with_panel && lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+            // Instanced heads stand as they were unless the view moved down,
+            // the rows' zoom changed or a head was left to the scene.
+            let keep_heads = match &self.instanced {
+                Some(instanced) if with_lanes => {
+                    let now = (Arc::as_ptr(&lanes.items) as usize, [camera.top, camera.rows, camera.height, lanes.panel].map(f64::to_bits));
+                    let same = self.heads_for == Some(now) && self.heads_fell_back == 0 && self.asked_fits.is_empty();
+                    self.heads_for = Some(now);
+                    self.heads_fell_back = 0;
+                    instanced.borrow_mut().begin_panel(!same);
+                    same
+                }
+                _ => false,
+            };
             for index in rows.clone() {
                 let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
                 let Some(head) = &row.head else { continue };
                 // Its meter where its page puts it at this height: noted as
                 // it's recorded, kept with the recording.
                 let size = (lanes.panel, height - 1.0);
+                // Instanced, where its page can be (drawn with the items: one
+                // painter drawing both): its meter where the fitted page puts it.
+                if with_lanes
+                    && let Some(instanced) = self.instanced.clone()
+                {
+                    let fitting = self.fitted_head(lanes, head, size, &mut painted);
+                    if let Fitting::Yes(fitted) = fitting
+                        && instanced.borrow_mut().draws(&fitted)
+                    {
+                        let at = window * Affine::translate((0.0, y0 + top));
+                        let inputs = [size.0, size.1, 0.0, 0.0];
+                        if !keep_heads {
+                            let font = lanes.pages.theme_of(head.page).map(|theme| theme.font().clone()).unwrap_or_default();
+                            let clip = window.transform_rect_bbox(Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+                            instanced.borrow_mut().place(&crate::instanced::Placed { page: fitted.clone(), at, inputs, wave: None, rename: None, font, zoom: camera.zoom, clip, fill: None, cut: 0.0 });
+                        }
+                        painted.placed += 1;
+                        painted.instanced.1 += 1;
+                        if let Some(meter) = &head.meter {
+                            let found = fitted.slots.iter().find(|(name, ..)| name == "meter").map(|(_, edges, ink)| (Rect::new(value_at(&edges[0], &inputs), value_at(&edges[1], &inputs), value_at(&edges[2], &inputs), value_at(&edges[3], &inputs)), *ink));
+                            let (rect, ink) = found.unwrap_or((meter.rect, meter.ink));
+                            self.meter_spots.push((at, rect, ink, meter.strip.clone()));
+                        }
+                        continue;
+                    }
+                    self.heads_fell_back += 1;
+                }
                 let found: Rc<std::cell::Cell<Option<(Rect, peniko::Color)>>> = Rc::default();
                 let noting: Rc<crate::model::Paints> = {
                     let found = found.clone();
@@ -711,6 +849,9 @@ impl Painter {
                     let (rect, ink) = self.meters.get(&at_height).copied().unwrap_or((meter.rect, meter.ink));
                     self.meter_spots.push((at, rect, ink, meter.strip.clone()));
                 }
+            }
+            if let Some(instanced) = &self.instanced {
+                instanced.borrow_mut().end_panel();
             }
             let bottom = y0 + plan.height();
             if let Some(foot) = &lanes.foot
@@ -885,14 +1026,12 @@ impl Painter {
         let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
         // A whole item whose slots the canvas fills (its waveform): drawn
-        // from its page fitted to its size, no layout or recording at a new
-        // size, its waveform and name drawn for this frame.
-        // A whole item whose slots the canvas fills (its waveform): drawn
         // from its page fitted to its size. Narrower than a few pixels it's
         // recorded at its size (few sizes, laid out once for every item).
-        // Instanced, every size is drawn from a fitted page: no size is
-        // recorded at all.
-        let fits = (from, to) == (x0, x1) && item.fill.is_none() && (width >= FIT_MIN_PX || self.instanced.is_some());
+        // Instanced, every item is drawn from a fitted page, a piece cut to
+        // the view or one with a fill of its own too: no size is recorded.
+        let whole = (from, to) == (x0, x1) && item.fill.is_none();
+        let fits = (whole && width >= FIT_MIN_PX) || self.instanced.is_some();
         let fitted = if fits { self.fitted_item(lanes, item, (width, height), camera.zoom, painted) } else { Fitting::No };
         if fitted == Fitting::Later {
             // Placed again next frame, when it's fitted.
@@ -909,15 +1048,23 @@ impl Painter {
             let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
             let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
             let rename = (item.look.is_some() && !item.name.is_empty()).then(|| (STAND_IN, item.name.clone()));
-            let placed = crate::instanced::Placed { page: fitted.clone(), at, inputs: inputs_of(item, (width, height), camera.zoom), wave: item.wave.clone(), rename, font, zoom: camera.zoom, clip };
+            let cut = (from - x0) / camera.zoom.max(f64::EPSILON);
+            let placed = crate::instanced::Placed { page: fitted.clone(), at, inputs: inputs_of(item, (width, height), camera.zoom), wave: item.wave.clone(), rename, font, zoom: camera.zoom, clip, fill: item.fill.clone(), cut };
             instanced.borrow_mut().place(&placed);
             painted.placed += 1;
+            painted.instanced.0 += 1;
             return;
         }
         if self.instanced.is_some() {
             self.fell_back += 1;
+            if std::env::var_os("ARRANGEMENT_DEBUG_FALLBACK").is_some() {
+                let why = if (from, to) != (x0, x1) { "cut to the view" } else if item.fill.is_some() { "own fill" } else if fitted == Fitting::No { "unfitted" } else { "not drawable" };
+                eprintln!("fallback {} {why}", item.page);
+            }
         }
-        if let Fitting::Yes(fitted) = fitted {
+        if let Fitting::Yes(fitted) = fitted.clone()
+            && whole
+        {
             let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
             let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
             let inputs = inputs_of(item, (width, height), camera.zoom);
@@ -1189,10 +1336,6 @@ impl Painter {
         // Items alike share one fitted page; an item unlike any, its own.
         let key = (item.look.unwrap_or(item.key), item.page);
         let inputs = inputs_of(item, size, zoom);
-        let held = self.scaled.get(&key);
-        if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(&inputs))) {
-            return Fitting::Yes(fitted.clone());
-        }
         // The octave the size is in; a fade from half its length up to the
         // widest the item can be in that octave (a fade of none, none):
         // items alike share it, split smaller only where the page bends.
@@ -1204,36 +1347,95 @@ impl Painter {
         // (Under a pixel, from its own power of two: a span from a pixel up
         // wouldn't hold it, and it'd be fitted again every frame.)
         let fade = |x: f64| if x <= 0.0 { (0.0, 0.0) } else { (2f64.powf(x.log2().floor()), across.0.max(x)) };
-        let mut spans = [across, down, fade(inputs[2]), fade(inputs[3])];
+        let spans = [across, down, fade(inputs[2]), fade(inputs[3])];
+        let stand_in = item.look.is_some() && !item.name.is_empty();
+        let values = || crate::fits::ValuesOf::Item { values: item.values.clone(), stand_in };
+        self.fitted_page(lanes, (key, item.page), (inputs, spans), &values, painted)
+    }
+
+    /// A head's page fitted over a span of heights holding `size`'s (its
+    /// width the panel's): [`Painter::fitted_page`].
+    fn fitted_head(&mut self, lanes: &Lanes, head: &crate::model::Head, size: (f64, f64), painted: &mut Painted) -> Fitting {
+        let inputs = [size.0, size.1, 0.0, 0.0];
+        let spans = [(size.0, size.0), octave(size.1), (0.0, 0.0), (0.0, 0.0)];
+        let values = || crate::fits::ValuesOf::Fixed(head.values.clone());
+        self.fitted_page(lanes, ((head.key, head.page), head.page), (inputs, spans), &values, painted)
+    }
+
+    /// `page` (by `key`) fitted over `spans` of its inputs, holding
+    /// `inputs`, its values at any inputs from `values_at`: one it has; else
+    /// fitted now, within the frame's time to record ([`BUDGET`]), halves of
+    /// the spans where the page changes inside them (fades first); past that
+    /// time, one of another span drawn past its ends (its own is fitted on a
+    /// later frame). None: the page can't be fitted around these inputs.
+    fn fitted_page(&mut self, lanes: &Lanes, (key, page): ((u64, &'static str), &'static str), (inputs, spans): ([f64; 4], [(f64, f64); 4]), values: &dyn Fn() -> crate::fits::ValuesOf, painted: &mut Painted) -> Fitting {
+        let held = self.scaled.get(&key);
+        if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(&inputs))) {
+            return Fitting::Yes(fitted.clone());
+        }
         let unfitted = (key.0, key.1, spans[0].0.to_bits(), spans[1].0.to_bits());
         if self.unfitted.contains(&unfitted) {
             return Fitting::No;
         }
+        let nearest = held.and_then(|all| all.last()).cloned();
+        // Threads to fit it: asked for, the nearest standing in meanwhile.
+        if self.fitters.is_some() {
+            let asked = (key.0, key.1, spans.map(|(low, high)| (low.to_bits(), high.to_bits())));
+            if !self.asked_fits.contains(&asked) {
+                let job = crate::fits::Job { key, page, spans, inputs, values: values(), lanes: self.shared_lanes(lanes) };
+                if let Some(fitters) = &self.fitters {
+                    fitters.ask(job);
+                }
+                self.asked_fits.insert(asked);
+            }
+            painted.pending += 1;
+            return nearest.map_or(Fitting::Later, Fitting::Yes);
+        }
         let out_of_time = self.hurry && self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
         if out_of_time {
-            return held.and_then(|all| all.last()).map_or(Fitting::Later, |any| Fitting::Yes(any.clone()));
+            return nearest.map_or(Fitting::Later, Fitting::Yes);
         }
-        // The fades halved first, all the way (a page's bends are most often
-        // there: a handle kept off the item's edge), then the size.
-        let order = [2usize, 3, 0, 1];
-        for _ in 0..24 {
-            painted.fitted += 1;
-            if let Some(fitted) = fit(lanes, item, spans, &inputs) {
-                let fitted = Rc::new(fitted);
+        let values = values();
+        let mut tries = 0;
+        let found = search(lanes, page, &|x| values.at(x), spans, &inputs, &mut tries);
+        painted.fitted += tries;
+        match found {
+            Some(fit) => {
+                let fitted = Rc::new(Fitted::from(fit));
                 self.scaled.entry(key).or_default().push(fitted.clone());
-                return Fitting::Yes(fitted);
+                Fitting::Yes(fitted)
             }
-            // The page changes inside: the half holding this item's input.
-            let halve = |(low, high): (f64, f64), at: f64| {
-                let mid = (low + high) / 2.0;
-                if at < mid { (low, mid) } else { (mid, high) }
-            };
-            let splittable = |d: usize| spans[d].1 - spans[d].0 > if d == 1 { 1.0 } else { 2.0 };
-            let Some(d) = order.into_iter().find(|d| splittable(*d)) else { break };
-            spans[d] = halve(spans[d], inputs[d]);
+            None => {
+                self.unfitted.insert(unfitted);
+                Fitting::No
+            }
         }
-        self.unfitted.insert(unfitted);
-        Fitting::No
+    }
+
+    /// Pages the threads have fitted, each kept with its kind (or, where
+    /// none would, remembered so it isn't asked for again).
+    fn take_fits(&mut self) -> usize {
+        let Some(fitters) = &self.fitters else { return 0 };
+        let mut tries = 0;
+        for done in fitters.finished() {
+            tries += done.tries;
+            self.asked_fits.remove(&(done.key.0, done.key.1, done.asked.map(|(low, high)| (low.to_bits(), high.to_bits()))));
+            match done.fit {
+                Some(fit) => self.scaled.entry(done.key).or_default().push(Rc::new(Fitted::from(fit))),
+                None => {
+                    if std::env::var_os("ARRANGEMENT_DEBUG_FALLBACK").is_some() {
+                        eprintln!("unfitted {} spans {:?}", done.key.1, done.asked);
+                    }
+                    self.unfitted.insert((done.key.0, done.key.1, done.asked[0].0.to_bits(), done.asked[1].0.to_bits()));
+                }
+            }
+        }
+        tries
+    }
+
+    /// Fit pages on `fitters`' threads from now on ([`crate::fits`]).
+    pub fn fit_on(&mut self, fitters: crate::fits::Fitters) {
+        self.fitters = Some(fitters);
     }
 
     /// `page` at `size`, recorded ([`Painter::recorded`], by `key`), and
@@ -1283,18 +1485,14 @@ impl Painter {
 /// in pixels), with a stand-in name when items alike share it: recorded at
 /// the spans' low ends, each input moved to its high end in turn, checked
 /// in the middle of every span and at `inputs`, its own.
-fn fit(lanes: &Lanes, item: &crate::model::Shown, spans: [(f64, f64); 4], inputs: &[f64; 4]) -> Option<Fitted> {
+fn fit(lanes: &Lanes, page: &'static str, values_at: &dyn Fn(&[f64; 4]) -> theme::pages::Values, spans: [(f64, f64); 4], inputs: &[f64; 4]) -> Option<Fit> {
     use frame::render::canvas::{Recording, Scaled};
     type Slots = Vec<(String, kurbo::Rect, peniko::Color)>;
-    let shared = item.look.is_some() && !item.name.is_empty();
     let record = |x: &[f64; 4]| -> (Recording, Slots) {
-        let mut values = item.values.clone().num("item.fade_in", x[2]).num("item.fade_out", x[3]);
-        if shared {
-            values = values.text("item.name", STAND_IN);
-        }
+        let values = values_at(x);
         let mut recording = Recording::new();
         let mut slots: Slots = Vec::new();
-        lanes.pages.paint(item.page, (x[0], x[1]), &values, &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
+        lanes.pages.paint(page, (x[0], x[1]), &values, &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
             // Its place, for the slot to be drawn into each frame.
             frame::render::canvas::mark_slot(canvas);
             slots.push((slot.name.to_owned(), slot.rect, slot.ink));
@@ -1339,7 +1537,7 @@ fn fit(lanes: &Lanes, item: &crate::model::Shown, spans: [(f64, f64); 4], inputs
             (name.clone(), [edge(|r| r.x0), edge(|r| r.y0), edge(|r| r.x1), edge(|r| r.y1)], *ink)
         })
         .collect();
-    Some(Fitted { page, slots, spans, prims: std::cell::OnceCell::new() })
+    Some(Fit { page, slots, spans })
 }
 
 /// `commands` with each dashed stroke cut into its dashes once (a stroke

@@ -15,22 +15,27 @@ struct Frame {
 @group(0) @binding(2) var columns: texture_2d<f32>;
 
 struct Instance {
-    @location(0) kind: u32,
+    // Its kind, its paint, a triangle's own edges.
+    @location(0) head: vec4<u32>,
     @location(1) a: vec4<f32>,
     @location(2) b: vec4<f32>,
     @location(3) color: vec4<f32>,
     @location(4) c: vec4<f32>,
     @location(5) clip: vec4<f32>,
+    @location(6) color2: vec4<f32>,
+    @location(7) g: vec4<f32>,
 }
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
-    @location(0) @interpolate(flat) kind: u32,
+    @location(0) @interpolate(flat) head: vec4<u32>,
     @location(1) @interpolate(flat) a: vec4<f32>,
     @location(2) @interpolate(flat) b: vec4<f32>,
     @location(3) @interpolate(flat) color: vec4<f32>,
     @location(4) @interpolate(flat) c: vec4<f32>,
     @location(5) @interpolate(flat) clip: vec4<f32>,
+    @location(6) @interpolate(flat) color2: vec4<f32>,
+    @location(7) @interpolate(flat) g: vec4<f32>,
 }
 
 const RECT_FILL: u32 = 0u;
@@ -39,18 +44,26 @@ const TRIANGLE: u32 = 2u;
 const GLYPH: u32 = 3u;
 const WAVE: u32 = 4u;
 const RAMP: u32 = 5u;
+const LINE: u32 = 6u;
+
+const LINEAR: u32 = 1u;
+const RADIAL: u32 = 2u;
 
 // The bb an instance covers, pixels: its shape and a pixel more (for the
 // smoothed edge), cut to its clip.
 fn bounds(i: Instance) -> vec4<f32> {
+    let kind = i.head.x;
     var bb: vec4<f32>;
-    if i.kind == TRIANGLE {
+    if kind == LINE {
+        let reach = i.c.x * 0.5 + 1.0;
+        bb = vec4<f32>(min(i.a.xy, i.a.zw) - reach, max(i.a.xy, i.a.zw) + reach);
+    } else if kind == TRIANGLE {
         let lo = min(min(i.a.xy, i.a.zw), i.b.xy);
         let hi = max(max(i.a.xy, i.a.zw), i.b.xy);
         bb = vec4<f32>(lo - 1.0, hi + 1.0);
-    } else if i.kind == RECT_STROKE {
+    } else if kind == RECT_STROKE {
         bb = vec4<f32>(i.a.xy - i.c.x - 1.0, i.a.zw + i.c.x + 1.0);
-    } else if i.kind == RECT_FILL {
+    } else if kind == RECT_FILL {
         bb = vec4<f32>(i.a.xy - 1.0, i.a.zw + 1.0);
     } else {
         bb = i.a;
@@ -65,12 +78,14 @@ fn vertex(@builtin(vertex_index) corner: u32, i: Instance) -> Varying {
     let pos = mix(bb.xy, max(bb.zw, bb.xy), corner_xy);
     var out: Varying;
     out.position = vec4<f32>(pos / frame.size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
-    out.kind = i.kind;
+    out.head = i.head;
     out.a = i.a;
     out.b = i.b;
     out.color = i.color;
     out.c = i.c;
     out.clip = i.clip;
+    out.color2 = i.color2;
+    out.g = i.g;
     return out;
 }
 
@@ -104,33 +119,39 @@ fn column(at: i32) -> f32 {
 @fragment
 fn fragment(v: Varying) -> @location(0) vec4<f32> {
     let p = v.position.xy;
+    let kind = v.head.x;
     if p.x < v.clip.x || p.y < v.clip.y || p.x > v.clip.z || p.y > v.clip.w {
         discard;
     }
     var cover = 0.0;
-    if v.kind == RAMP {
+    if kind == RAMP {
         // c: where it's strongest (x), where it's gone (x), how strong:
         // falling off quadratically (cursor.rs's `falloff`).
         let t = clamp((p.x - v.c.x) / (v.c.y - v.c.x), 0.0, 1.0);
         cover = (1.0 - t) * (1.0 - t) * v.c.z;
-    } else if v.kind == RECT_FILL {
+    } else if kind == RECT_FILL {
         let d = rounded(p, (v.a.xy + v.a.zw) * 0.5, (v.a.zw - v.a.xy) * 0.5, v.b);
         cover = clamp(0.5 - d, 0.0, 1.0);
-    } else if v.kind == RECT_STROKE {
+    } else if kind == RECT_STROKE {
         let d = rounded(p, (v.a.xy + v.a.zw) * 0.5, (v.a.zw - v.a.xy) * 0.5, v.b);
         cover = clamp(0.5 - (abs(d) - v.c.x * 0.5), 0.0, 1.0);
-    } else if v.kind == TRIANGLE {
+    } else if kind == TRIANGLE {
         let p0 = v.a.xy;
         let p1 = v.a.zw;
         let p2 = v.b.xy;
-        // Wound either way: the sides measured inward.
-        let winding = sign(side(p2, p0, p1));
-        let d = min(min(side(p, p0, p1), side(p, p1, p2)), side(p, p2, p0)) * winding;
-        cover = clamp(d + 0.5, 0.0, 1.0);
-    } else if v.kind == GLYPH {
+        // Wound either way: the sides measured inward. A side that's the
+        // shape's own is smoothed; one inside it (a fan's) cuts sharply, so
+        // neighbours meet with no seam.
+        let winding = select(-1.0, 1.0, side(p2, p0, p1) >= 0.0);
+        let sides = vec3<f32>(side(p, p0, p1), side(p, p1, p2), side(p, p2, p0)) * winding;
+        let own = vec3<bool>((v.head.z & 1u) != 0u, (v.head.z & 2u) != 0u, (v.head.z & 4u) != 0u);
+        let eased = select(vec3<f32>(1e6), sides + 0.5, own);
+        let inside = all(select(sides >= vec3<f32>(0.0), vec3<bool>(true), own));
+        cover = select(0.0, clamp(min(min(eased.x, eased.y), eased.z), 0.0, 1.0), inside);
+    } else if kind == GLYPH {
         let texel = vec2<i32>(floor(p - v.a.xy) + v.b.xy);
         cover = textureLoad(glyphs, texel, 0).r;
-    } else if v.kind == WAVE {
+    } else if kind == WAVE {
         // b: the chunk's first texel, its column count, a column's width
         // (pixels) and where its first column starts (x, pixels); c: the
         // middle (y) and how far full scale reaches from it.
@@ -142,9 +163,25 @@ fn fragment(v: Varying) -> @location(0) vec4<f32> {
         let reach = amp * v.c.y;
         cover = clamp(reach - abs(p.y - v.c.x) + 0.5, 0.0, 1.0);
     }
+    if kind == LINE {
+        // A segment with round ends, `c.x` wide.
+        let ab = v.a.zw - v.a.xy;
+        let t = clamp(dot(p - v.a.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+        let d = length(p - (v.a.xy + ab * t)) - v.c.x * 0.5;
+        cover = clamp(0.5 - d, 0.0, 1.0);
+    }
     if cover <= 0.0 {
         discard;
     }
+    var color = v.color;
+    if v.head.y == LINEAR {
+        let run = v.g.zw - v.g.xy;
+        let t = clamp(dot(p - v.g.xy, run) / max(dot(run, run), 1e-6), 0.0, 1.0);
+        color = mix(v.color, v.color2, t);
+    } else if v.head.y == RADIAL {
+        let t = clamp((length(p - v.g.xy) - v.g.z) / max(v.g.w - v.g.z, 1e-6), 0.0, 1.0);
+        color = mix(v.color, v.color2, t);
+    }
     // Premultiplied.
-    return vec4<f32>(v.color.rgb * v.color.a, v.color.a) * cover;
+    return vec4<f32>(color.rgb * color.a, color.a) * cover;
 }

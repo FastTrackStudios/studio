@@ -7,8 +7,13 @@
 //! the canvas's levels ([`crate::wave`]). One pipeline, one draw: instance-rate
 //! vertex attributes and textures only, so it runs on WebGL2 as on desktop.
 //!
-//! A page this can't draw (a gradient, a path that isn't a triangle, a
-//! transform that turns) is left to the painter, which records it as before.
+//! Paths are flattened at fixed points along each curve (a point at a
+//! fixed `t` is a fixed blend of the control points, so it stays a function
+//! of the inputs) and filled as fans of triangles, or stroked as segments;
+//! paints are solid or two-stop linear and radial gradients.
+//!
+//! A page this can't draw (an image, a sweep, more stops, a transform that
+//! turns) is left to the painter, which records it as before.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -27,6 +32,16 @@ const TRIANGLE: u32 = 2;
 const GLYPH: u32 = 3;
 const WAVE: u32 = 4;
 const RAMP: u32 = 5;
+const LINE: u32 = 6;
+
+/// Paints (`instanced.wgsl`).
+const SOLID: u32 = 0;
+const LINEAR: u32 = 1;
+const RADIAL: u32 = 2;
+
+/// How many segments a quadratic and a cubic are flattened into.
+const QUAD_STEPS: usize = 8;
+const CUBIC_STEPS: usize = 12;
 
 /// The side of the glyph atlas and of the column texture, texels: the
 /// largest WebGL2 promises.
@@ -45,12 +60,78 @@ const COLUMNS_BUDGET: f64 = 0.002;
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Instance {
     kind: u32,
-    _pad: [u32; 3],
+    /// Its paint ([`SOLID`], [`LINEAR`], [`RADIAL`]).
+    paint: u32,
+    /// A triangle's edges that are the shape's own (smoothed): 1, 2, 4.
+    edges: u32,
+    _pad: u32,
     a: [f32; 4],
     b: [f32; 4],
     color: [f32; 4],
     c: [f32; 4],
     clip: [f32; 4],
+    /// A gradient's other colour, and where it runs: a linear one from
+    /// (x0, y0) to (x1, y1); a radial one about (x, y) from radius r0 to r1.
+    color2: [f32; 4],
+    g: [f32; 4],
+}
+
+/// What fills a primitive.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Paint {
+    Solid([f32; 4]),
+    /// From `c0` at `p0` to `c1` at `p1`, in the call's space.
+    Linear { p0: Point, p1: Point, c0: [f32; 4], c1: [f32; 4] },
+    /// From `c0` at radius `r0` about `centre` to `c1` at `r1`.
+    Radial { centre: Point, r0: f64, r1: f64, c0: [f32; 4], c1: [f32; 4] },
+}
+
+impl Paint {
+    /// `brush` as a paint, or none for one these don't draw.
+    fn of(brush: &peniko::Brush) -> Option<Paint> {
+        let srgb = |c: &peniko::color::DynamicColor| c.to_alpha_color::<peniko::color::Srgb>().components;
+        match brush {
+            peniko::Brush::Solid(color) => Some(Paint::Solid(color.components)),
+            peniko::Brush::Gradient(g) if g.stops.len() == 2 => {
+                let (s0, s1) = (&g.stops[0], &g.stops[1]);
+                let (o0, o1) = (f64::from(s0.offset), f64::from(s1.offset));
+                let (c0, c1) = (srgb(&s0.color), srgb(&s1.color));
+                match &g.kind {
+                    // The stops' offsets moved into where it runs.
+                    peniko::GradientKind::Linear(line) => {
+                        let (a, b) = (line.start, line.end);
+                        Some(Paint::Linear { p0: a.lerp(b, o0), p1: a.lerp(b, o1), c0, c1 })
+                    }
+                    peniko::GradientKind::Radial(radial) if radial.start_center == radial.end_center => {
+                        let (r0, r1) = (f64::from(radial.start_radius), f64::from(radial.end_radius));
+                        Some(Paint::Radial { centre: radial.end_center, r0: r0 + (r1 - r0) * o0, r1: r0 + (r1 - r0) * o1, c0, c1 })
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Its colour (a gradient's first), its paint kind, its other colour and
+    /// where it runs, under `t`, faded by `alpha`.
+    fn placed(&self, t: Affine, alpha: f32) -> ([f32; 4], u32, [f32; 4], [f32; 4]) {
+        let fade = |mut c: [f32; 4]| {
+            c[3] *= alpha;
+            c
+        };
+        match *self {
+            Paint::Solid(c) => (fade(c), SOLID, [0.0; 4], [0.0; 4]),
+            Paint::Linear { p0, p1, c0, c1 } => {
+                let (a, b) = (t * p0, t * p1);
+                (fade(c0), LINEAR, fade(c1), [a.x as f32, a.y as f32, b.x as f32, b.y as f32])
+            }
+            Paint::Radial { centre, r0, r1, c0, c1 } => {
+                let (c, s) = (t * centre, t.as_coeffs()[0].abs());
+                (fade(c0), RADIAL, fade(c1), [c.x as f32, c.y as f32, (r0 * s) as f32, (r1 * s) as f32])
+            }
+        }
+    }
 }
 
 /// An item placed this frame: its fitted page, where (`at`: the page's
@@ -67,13 +148,23 @@ pub(crate) struct Placed {
     /// Pixels a second, in the page's space.
     pub zoom: f64,
     pub clip: Rect,
+    /// What fills its slots of its own (a MIDI item's notes), drawn into
+    /// instances ([`Instancing`]).
+    pub fill: Option<crate::model::Fill>,
+    /// Seconds into the item where the piece drawn starts (an item much
+    /// longer than the view drawn cut to it).
+    pub cut: f64,
 }
 
 /// A page's calls as primitives, their numbers still functions of the inputs.
 #[derive(Debug)]
 pub(crate) enum Prim {
-    Rect { transform: [LinN; 6], rect: [LinN; 8], color: [f32; 4], stroke: Option<LinN> },
-    Triangle { transform: [LinN; 6], points: [[LinN; 2]; 3], color: [f32; 4] },
+    /// `brush`: where its paint is placed, from the call's space.
+    Rect { transform: [LinN; 6], rect: [LinN; 8], paint: Paint, brush: Option<[LinN; 6]>, stroke: Option<LinN> },
+    /// Closed outlines filled (each a fan of triangles).
+    Fill { transform: [LinN; 6], outlines: Vec<Vec<[LinN; 2]>>, paint: Paint, brush: Option<[LinN; 6]> },
+    /// Lines stroked, a segment an instance.
+    Stroke { transform: [LinN; 6], lines: Vec<Vec<[LinN; 2]>>, width: LinN, paint: Paint },
     ClipRect { transform: [LinN; 6], rect: [LinN; 4] },
     Opacity(f32),
     Pop,
@@ -85,6 +176,9 @@ pub(crate) enum Prim {
 #[derive(Debug, Clone)]
 pub(crate) struct Line {
     text: String,
+    /// Cut to its box: the whole text, the rule, the face (Frame's
+    /// `TextCut`); cut again for the width it's drawn at.
+    cut: Option<(String, frame::document::proto::TextTruncate)>,
     spec: FontSpec,
     /// The face, as a number (its key among the names laid out).
     face: u64,
@@ -96,25 +190,14 @@ pub(crate) struct Line {
 
 /// `page` as primitives, or none where it holds a call they can't draw.
 fn compile(page: &frame::render::canvas::Scaled) -> Option<Vec<Prim>> {
-    let solid = |brush: &peniko::Brush| match brush {
-        peniko::Brush::Solid(color) => Some(color.components),
-        _ => None,
-    };
     let mut out = Vec::new();
     let mut slots = 0;
     for call in page.lowered() {
         out.push(match call {
-            Lowered::FillRect { transform, brush, brush_transform: None, rect } => Prim::Rect { transform, rect, color: solid(brush)?, stroke: None },
-            Lowered::StrokeRect { transform, width, brush, rect, .. } => Prim::Rect { transform, rect, color: solid(brush)?, stroke: Some(width) },
-            Lowered::Fill { transform, brush, brush_transform: None, shape, points, .. } => {
-                // A triangle: three points and a close.
-                let els = shape.elements();
-                let triangle = els.len() == 4 && matches!(els[0], PathEl::MoveTo(_)) && matches!(els[1], PathEl::LineTo(_)) && matches!(els[2], PathEl::LineTo(_)) && matches!(els[3], PathEl::ClosePath);
-                if !triangle || points.len() != 3 {
-                    return None;
-                }
-                Prim::Triangle { transform, points: [points[0], points[1], points[2]], color: solid(brush)? }
-            }
+            Lowered::FillRect { transform, brush, brush_transform, rect } => Prim::Rect { transform, rect, paint: Paint::of(brush)?, brush: brush_transform, stroke: None },
+            Lowered::StrokeRect { transform, width, brush, rect, .. } => Prim::Rect { transform, rect, paint: Paint::of(brush)?, brush: None, stroke: Some(width) },
+            Lowered::Fill { transform, brush, brush_transform, shape, points, .. } => Prim::Fill { transform, outlines: flatten(shape, &points, true), paint: Paint::of(brush)?, brush: brush_transform },
+            Lowered::Stroke { transform, width, brush, shape, points, .. } => Prim::Stroke { transform, lines: flatten(shape, &points, false), width, paint: Paint::of(brush)? },
             Lowered::PushClipRect { transform, rect } => Prim::ClipRect { transform, rect: [rect[0], rect[1], rect[2], rect[3]] },
             Lowered::PushClip { transform, shape, points } => {
                 // A rect drawn as a path: its corners.
@@ -128,10 +211,7 @@ fn compile(page: &frame::render::canvas::Scaled) -> Option<Vec<Prim>> {
             Lowered::PushOpacity { alpha, .. } => Prim::Opacity(alpha),
             Lowered::Pop => Prim::Pop,
             Lowered::Text { transform, run, left, top, width } => {
-                if run.cut.is_some() {
-                    return None;
-                }
-                let spec = FontSpec { family: run.family.clone(), weight: run.weight, ..FontSpec::default() };
+                let spec = run.cut.as_ref().map_or_else(|| FontSpec { family: run.family.clone(), weight: run.weight, ..FontSpec::default() }, |cut| cut.spec.clone());
                 let color = run.color.components;
                 let face = {
                     use std::hash::{Hash as _, Hasher as _};
@@ -139,12 +219,78 @@ fn compile(page: &frame::render::canvas::Scaled) -> Option<Vec<Prim>> {
                     format!("{spec:?}").hash(&mut h);
                     h.finish()
                 };
-                Prim::Text { transform, left, top, width, line: Line { text: run.text.clone(), spec, face, size: run.size, spacing: run.letter_spacing, align: run.align, color } }
+                let cut = run.cut.as_ref().map(|cut| (cut.whole.clone(), cut.how));
+                Prim::Text { transform, left, top, width, line: Line { text: run.text.clone(), cut, spec, face, size: run.size, spacing: run.letter_spacing, align: run.align, color } }
             }
             _ => return None,
         });
     }
     Some(out)
+}
+
+/// A blend of points: `Σ w·p`, each coordinate still a function of the inputs.
+fn blend(parts: &[(f64, [LinN; 2])]) -> [LinN; 2] {
+    let mix = |axis: usize| {
+        let mut out = LinN { a: 0.0, k: [0.0; 4] };
+        for (w, p) in parts {
+            out.a += w * p[axis].a;
+            for (k, pk) in out.k.iter_mut().zip(p[axis].k) {
+                *k += w * pk;
+            }
+        }
+        out
+    };
+    [mix(0), mix(1)]
+}
+
+/// `shape`'s subpaths as runs of points (its `points`, functions of the
+/// inputs), curves flattened at fixed steps; `closed`: each run closed
+/// (a fill's outlines), else as drawn (a stroke's lines).
+fn flatten(shape: &BezPath, points: &[[LinN; 2]], closed: bool) -> Vec<Vec<[LinN; 2]>> {
+    let mut runs: Vec<Vec<[LinN; 2]>> = Vec::new();
+    let mut next = points.iter().copied();
+    let mut current: Vec<[LinN; 2]> = Vec::new();
+    let end = |current: &mut Vec<[LinN; 2]>, runs: &mut Vec<Vec<[LinN; 2]>>| {
+        if current.len() >= 2 {
+            runs.push(std::mem::take(current));
+        } else {
+            current.clear();
+        }
+    };
+    for el in shape.elements() {
+        match el {
+            PathEl::MoveTo(_) => {
+                end(&mut current, &mut runs);
+                current.extend(next.next());
+            }
+            PathEl::LineTo(_) => current.extend(next.next()),
+            PathEl::QuadTo(..) => {
+                let (Some(p0), Some(p1), Some(p2)) = (current.last().copied(), next.next(), next.next()) else { continue };
+                for i in 1..=QUAD_STEPS {
+                    let t = i as f64 / QUAD_STEPS as f64;
+                    let u = 1.0 - t;
+                    current.push(blend(&[(u * u, p0), (2.0 * u * t, p1), (t * t, p2)]));
+                }
+            }
+            PathEl::CurveTo(..) => {
+                let (Some(p0), Some(p1), Some(p2), Some(p3)) = (current.last().copied(), next.next(), next.next(), next.next()) else { continue };
+                for i in 1..=CUBIC_STEPS {
+                    let t = i as f64 / CUBIC_STEPS as f64;
+                    let u = 1.0 - t;
+                    current.push(blend(&[(u * u * u, p0), (3.0 * u * u * t, p1), (3.0 * u * t * t, p2), (t * t * t, p3)]));
+                }
+            }
+            PathEl::ClosePath => {
+                if !closed && let Some(first) = current.first().copied() {
+                    current.push(first);
+                }
+                end(&mut current, &mut runs);
+            }
+        }
+    }
+    end(&mut current, &mut runs);
+    let _ = closed;
+    runs
 }
 
 /// The edges (x0, y0, x1, y1) of a path that's an axis-aligned rect.
@@ -323,6 +469,156 @@ fn rasterize(path: &BezPath, (w, h): (usize, usize)) -> Vec<u8> {
     out
 }
 
+/// A canvas that draws into instances (a slot's own fill: a MIDI item's
+/// notes): rects as rounded rects, other shapes as fans or segments, clips
+/// as rects, layers' opacity carried down.
+pub(crate) struct Instancing<'a> {
+    to: &'a mut Instanced,
+    clips: Vec<Rect>,
+    alphas: Vec<f32>,
+    opened: Vec<bool>,
+}
+
+impl<'a> Instancing<'a> {
+    fn new(to: &'a mut Instanced, clip: Rect, alpha: f32) -> Instancing<'a> {
+        Instancing { to, clips: vec![clip], alphas: vec![alpha], opened: Vec::new() }
+    }
+
+    fn now(&self) -> (Rect, f32) {
+        (*self.clips.last().expect("the slot's own"), *self.alphas.last().expect("the slot's own"))
+    }
+
+    fn rect(&mut self, t: Affine, paint: Paint, rect: &kurbo::RoundedRect, stroke: Option<f64>) {
+        let (clip, alpha) = self.now();
+        let s = t.as_coeffs()[0].abs();
+        let r = rect.radii();
+        let (color, paint, color2, g) = paint.placed(t, alpha);
+        let (kind, c) = match stroke {
+            Some(width) => (RECT_STROKE, [(width * s) as f32, 0.0, 0.0, 0.0]),
+            None => (RECT_FILL, [0.0; 4]),
+        };
+        let radii = [r.top_left, r.top_right, r.bottom_right, r.bottom_left].map(|r| (r * s) as f32);
+        self.to.push(Instance { kind, paint, a: f4(t.transform_rect_bbox(rect.rect())), b: radii, color, c, clip: f4(clip), color2, g, ..Instance::default() });
+    }
+}
+
+/// `shape`'s subpaths, flattened, in `t`'s space.
+fn outlines(shape: &BezPath, t: Affine) -> Vec<Vec<Point>> {
+    let mut runs: Vec<Vec<Point>> = Vec::new();
+    kurbo::flatten(shape.iter(), 0.25, |el| match el {
+        PathEl::MoveTo(p) => runs.push(vec![t * p]),
+        PathEl::LineTo(p) => {
+            if let Some(run) = runs.last_mut() {
+                run.push(t * p);
+            }
+        }
+        PathEl::ClosePath => {
+            if let Some(first) = runs.last().and_then(|run| run.first().copied())
+                && let Some(run) = runs.last_mut()
+            {
+                run.push(first);
+            }
+        }
+        _ => {}
+    });
+    runs
+}
+
+/// A path that's an axis-aligned rect: the rect.
+fn as_rect(shape: &BezPath) -> Option<Rect> {
+    let points: Vec<Point> = shape
+        .elements()
+        .iter()
+        .filter_map(|el| match el {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) => Some(*p),
+            PathEl::ClosePath => None,
+            _ => Some(Point::new(f64::NAN, f64::NAN)),
+        })
+        .collect();
+    if !(4..=5).contains(&points.len()) || points.iter().any(|p| p.x.is_nan()) {
+        return None;
+    }
+    let bounds = points.iter().fold(Rect::from_points(points[0], points[0]), |r, p| r.union_pt(*p));
+    points.iter().all(|p| (p.x == bounds.x0 || p.x == bounds.x1) && (p.y == bounds.y0 || p.y == bounds.y1)).then_some(bounds)
+}
+
+impl frame::render::canvas::Canvas for Instancing<'_> {
+    fn fill(&mut self, transform: Affine, _rule: peniko::Fill, brush: &peniko::Brush, brush_transform: Option<Affine>, shape: &BezPath) {
+        let Some(paint) = Paint::of(brush) else { return };
+        if let Some(rect) = as_rect(shape)
+            && transform.as_coeffs()[1] == 0.0
+            && transform.as_coeffs()[2] == 0.0
+            && brush_transform.is_none()
+        {
+            self.rect(transform, paint, &kurbo::RoundedRect::from_rect(rect, 0.0), None);
+            return;
+        }
+        let (clip, alpha) = self.now();
+        let (color, paint, color2, g) = paint.placed(brush_transform.map_or(transform, |b| transform * b), alpha);
+        for ps in outlines(shape, transform) {
+            let n = ps.len();
+            for i in 1..n.saturating_sub(1) {
+                let (p0, p1, p2) = (ps[0], ps[i], ps[i + 1]);
+                let edges = (if i == 1 { 1 } else { 0 }) | 2 | (if i + 2 == n { 4 } else { 0 });
+                self.to.push(Instance { kind: TRIANGLE, paint, edges, a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32], b: [p2.x as f32, p2.y as f32, 0.0, 0.0], color, clip: f4(clip), color2, g, ..Instance::default() });
+            }
+        }
+    }
+
+    fn stroke(&mut self, transform: Affine, style: &kurbo::Stroke, brush: &peniko::Brush, shape: &BezPath) {
+        let Some(paint) = Paint::of(brush) else { return };
+        let (clip, alpha) = self.now();
+        let (color, paint, color2, g) = paint.placed(transform, alpha);
+        let w = (style.width * transform.as_coeffs()[0].abs()) as f32;
+        for ps in outlines(shape, transform) {
+            for pair in ps.windows(2) {
+                self.to.push(Instance { kind: LINE, paint, a: [pair[0].x as f32, pair[0].y as f32, pair[1].x as f32, pair[1].y as f32], color, c: [w, 0.0, 0.0, 0.0], clip: f4(clip), color2, g, ..Instance::default() });
+            }
+        }
+    }
+
+    fn fill_rounded(&mut self, transform: Affine, brush: &peniko::Brush, brush_transform: Option<Affine>, rect: &kurbo::RoundedRect) {
+        let Some(paint) = Paint::of(brush) else { return };
+        self.rect(brush_transform.map_or(transform, |b| transform * b), paint, rect, None);
+    }
+
+    fn stroke_rounded(&mut self, transform: Affine, style: &kurbo::Stroke, brush: &peniko::Brush, rect: &kurbo::RoundedRect) {
+        let Some(paint) = Paint::of(brush) else { return };
+        self.rect(transform, paint, rect, Some(style.width));
+    }
+
+    fn push_clip(&mut self, transform: Affine, shape: &BezPath) {
+        let (clip, _) = self.now();
+        let cut = as_rect(shape).map_or(clip, |rect| clip.intersect(transform.transform_rect_bbox(rect)));
+        self.clips.push(cut);
+        self.opened.push(true);
+    }
+
+    fn push_clip_rounded(&mut self, transform: Affine, rect: &kurbo::RoundedRect) {
+        let (clip, _) = self.now();
+        self.clips.push(clip.intersect(transform.transform_rect_bbox(rect.rect())));
+        self.opened.push(true);
+    }
+
+    fn push_opacity(&mut self, _transform: Affine, alpha: f32, _shape: &BezPath) {
+        let (_, now) = self.now();
+        self.alphas.push(now * alpha.max(0.0));
+        self.opened.push(false);
+    }
+
+    fn pop(&mut self) {
+        match self.opened.pop() {
+            Some(true) => {
+                self.clips.pop();
+            }
+            Some(false) => {
+                self.alphas.pop();
+            }
+            None => {}
+        }
+    }
+}
+
 /// A name laid out glyph by glyph: each glyph's key, pen and outline, and
 /// the line's width.
 type Laid = Arc<(Vec<(u64, f64, Arc<BezPath>)>, f64)>;
@@ -391,6 +687,8 @@ struct Gpu {
     capacity: u64,
     overlay: wgpu::Buffer,
     overlay_capacity: u64,
+    panel: wgpu::Buffer,
+    panel_capacity: u64,
 }
 
 /// The items drawn instanced: the primitives of this frame, and what's kept
@@ -401,6 +699,12 @@ pub struct Instanced {
     /// What's drawn over the items, every frame (the play cursor): its own
     /// buffer, so items that didn't change aren't sent again.
     overlay: Vec<Instance>,
+    /// The track panel's heads: their own list, placed again only when the
+    /// view moves down or the rows' zoom changes (not on a pan).
+    panel: Vec<Instance>,
+    panel_changed: bool,
+    /// Whether what's placed now goes to the panel's list.
+    to_panel: bool,
     /// Whether the instances changed since they were last uploaded.
     changed: bool,
     /// Names laid out, by their text, face, size and spacing (as numbers).
@@ -424,7 +728,7 @@ impl Default for Instanced {
 impl Instanced {
     #[must_use]
     pub fn new() -> Instanced {
-        Instanced { instances: Vec::new(), overlay: Vec::new(), changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
+        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
     }
 
     /// A page's primitives, compiled the first time it's asked for (kept
@@ -448,6 +752,26 @@ impl Instanced {
         }
         self.overlay.clear();
         self.reading = 0.0;
+    }
+
+    /// One primitive, to the list being placed.
+    fn push(&mut self, instance: Instance) {
+        if self.to_panel { self.panel.push(instance) } else { self.instances.push(instance) }
+    }
+
+    /// The panel's heads begin (`again`: placed again; else as they
+    /// stand); what's placed until [`Instanced::end_panel`] goes to them.
+    pub(crate) fn begin_panel(&mut self, again: bool) {
+        if again {
+            self.panel.clear();
+            self.panel_changed = true;
+        }
+        self.to_panel = true;
+    }
+
+    /// Placing goes back to the items.
+    pub(crate) fn end_panel(&mut self) {
+        self.to_panel = false;
     }
 
     /// The play cursor over the items ([`crate::cursor::paint_play`]'s, a
@@ -480,32 +804,66 @@ impl Instanced {
             let clip = *clips.last().expect("the item's own");
             let alpha = *alphas.last().expect("the item's own");
             match prim {
-                Prim::Rect { transform, rect, color, stroke } => {
+                Prim::Rect { transform, rect, paint, brush, stroke } => {
                     let t = placed.at * affine(transform, inputs);
+                    let bt = brush.as_ref().map_or(t, |b| t * affine(b, inputs));
                     let r = t.transform_rect_bbox(Rect::new(at(&rect[0], inputs), at(&rect[1], inputs), at(&rect[2], inputs), at(&rect[3], inputs)));
                     let s = t.as_coeffs()[0].abs();
                     let radii = [at(&rect[4], inputs), at(&rect[5], inputs), at(&rect[6], inputs), at(&rect[7], inputs)].map(|r| (r * s) as f32);
-                    let mut color = *color;
-                    color[3] *= alpha;
+                    let (color, paint, color2, g) = paint.placed(bt, alpha);
                     let (kind, c) = match stroke {
                         Some(width) => (RECT_STROKE, [(at(width, inputs) * s) as f32, 0.0, 0.0, 0.0]),
                         None => (RECT_FILL, [0.0; 4]),
                     };
-                    self.instances.push(Instance { kind, a: f4(r), b: radii, color, c, clip: f4(clip), ..Instance::default() });
+                    self.push(Instance { kind, paint, a: f4(r), b: radii, color, c, clip: f4(clip), color2, g, ..Instance::default() });
                 }
-                Prim::Triangle { transform, points, color } => {
+                Prim::Fill { transform, outlines, paint, brush } => {
                     let t = placed.at * affine(transform, inputs);
-                    let p = points.map(|[x, y]| t * Point::new(at(&x, inputs), at(&y, inputs)));
-                    let mut color = *color;
-                    color[3] *= alpha;
-                    self.instances.push(Instance {
-                        kind: TRIANGLE,
-                        a: [p[0].x as f32, p[0].y as f32, p[1].x as f32, p[1].y as f32],
-                        b: [p[2].x as f32, p[2].y as f32, 0.0, 0.0],
-                        color,
-                        clip: f4(clip),
-                        ..Instance::default()
-                    });
+                    let bt = brush.as_ref().map_or(t, |b| t * affine(b, inputs));
+                    let (color, paint, color2, g) = paint.placed(bt, alpha);
+                    for outline in outlines {
+                        let ps: Vec<Point> = outline.iter().map(|[x, y]| t * Point::new(at(x, inputs), at(y, inputs))).collect();
+                        // A fan from the first point: its sides on the
+                        // outline smoothed, those inside it not (no seams).
+                        let n = ps.len();
+                        for i in 1..n.saturating_sub(1) {
+                            let (p0, p1, p2) = (ps[0], ps[i], ps[i + 1]);
+                            let edges = (if i == 1 { 1 } else { 0 }) | 2 | (if i + 2 == n { 4 } else { 0 });
+                            self.push(Instance {
+                                kind: TRIANGLE,
+                                paint,
+                                edges,
+                                a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32],
+                                b: [p2.x as f32, p2.y as f32, 0.0, 0.0],
+                                color,
+                                clip: f4(clip),
+                                color2,
+                                g,
+                                ..Instance::default()
+                            });
+                        }
+                    }
+                }
+                Prim::Stroke { transform, lines, width, paint } => {
+                    let t = placed.at * affine(transform, inputs);
+                    let w = (at(width, inputs) * t.as_coeffs()[0].abs()) as f32;
+                    let (color, paint, color2, g) = paint.placed(t, alpha);
+                    for line in lines {
+                        let ps: Vec<Point> = line.iter().map(|[x, y]| t * Point::new(at(x, inputs), at(y, inputs))).collect();
+                        for pair in ps.windows(2) {
+                            self.push(Instance {
+                                kind: LINE,
+                                paint,
+                                a: [pair[0].x as f32, pair[0].y as f32, pair[1].x as f32, pair[1].y as f32],
+                                color,
+                                c: [w, 0.0, 0.0, 0.0],
+                                clip: f4(clip),
+                                color2,
+                                g,
+                                ..Instance::default()
+                            });
+                        }
+                    }
                 }
                 Prim::ClipRect { transform, rect } => {
                     let t = placed.at * affine(transform, inputs);
@@ -544,12 +902,18 @@ impl Instanced {
     /// its centre line at half the ink.
     fn slot(&mut self, placed: &Placed, n: usize, (clip, alpha): (Rect, f32), scale: f64) {
         let Some((name, edges, ink)) = placed.page.slots.get(n) else { return };
-        if name != "peaks" {
-            return;
-        }
-        let Some(wave) = &placed.wave else { return };
         let inputs = &placed.inputs;
         let local = Rect::new(crate::paint::value_at(&edges[0], inputs), crate::paint::value_at(&edges[1], inputs), crate::paint::value_at(&edges[2], inputs), crate::paint::value_at(&edges[3], inputs));
+        let wave = placed.wave.as_ref().filter(|_| name == "peaks");
+        if wave.is_none() {
+            // Its own fill draws it, into instances.
+            if let Some(fill) = &placed.fill {
+                let slot = theme::pages::SlotAt { name, rect: local, at: placed.at, ink: *ink };
+                fill(&mut Instancing::new(self, clip, alpha), &slot);
+            }
+            return;
+        }
+        let Some(wave) = wave else { return };
         let slot = placed.at.transform_rect_bbox(local);
         if slot.height() <= 3.0 * scale || slot.width() <= 0.0 {
             return;
@@ -562,8 +926,10 @@ impl Instanced {
         let level = (1.0 / pps.max(1e-9)).log2().floor() as i32;
         let step = 2f64.powi(level);
         let (mid, half) = (slot.y0 + slot.height() / 2.0, slot.height() / 2.0);
-        // The item's seconds in view (its slot cut to the clip).
-        let (first, last) = (((clip.x0 - slot.x0) / pps).max(0.0), ((clip.x1 - slot.x0) / pps).min(wave.length()));
+        // The item's seconds in view (its slot cut to the clip), from where
+        // the piece drawn starts.
+        let cut = placed.cut;
+        let (first, last) = ((cut + (clip.x0 - slot.x0) / pps).max(0.0), (cut + (clip.x1 - slot.x0) / pps).min(wave.length()));
         if last > first {
             let span = CHUNK as f64 * step;
             let (a, b) = ((first / span).floor() as usize, (last / span).ceil() as usize);
@@ -579,9 +945,9 @@ impl Instanced {
                     self.reading += reading.elapsed().as_secs_f64();
                 }
                 let Some((base, count)) = chunk else { continue };
-                let x = slot.x0 + n as f64 * span * pps;
+                let x = slot.x0 + (n as f64 * span - cut) * pps;
                 let width = f64::from(count) * step * pps;
-                self.instances.push(Instance {
+                self.push(Instance {
                     kind: WAVE,
                     a: f4(Rect::new(x, slot.y0, x + width, slot.y1)),
                     b: [base as f32, count as f32, (step * pps) as f32, x as f32],
@@ -593,15 +959,26 @@ impl Instanced {
             }
         }
         let line = Rect::new(slot.x0, mid - 0.015 * half, slot.x1, mid + 0.015 * half);
-        self.instances.push(Instance { kind: RECT_FILL, a: f4(line), color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5], clip: f4(clip), ..Instance::default() });
+        self.push(Instance { kind: RECT_FILL, a: f4(line), color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5], clip: f4(clip), ..Instance::default() });
     }
 
     /// A line of text in its box (`left`, `top`, `width` in the page's
     /// space under `t`), a glyph an instance.
     fn text(&mut self, placed: &Placed, t: Affine, (left, top, width): (f64, f64, f64), line: &Line, (clip, alpha): (Rect, f32), scale: f64) {
-        let text: &str = match &placed.rename {
-            Some((from, to)) if line.text == *from => to,
+        let whole: &str = match (&placed.rename, &line.cut) {
+            (Some((from, to)), Some((whole, _))) if whole == from => to,
+            (_, Some((whole, _))) => whole,
+            (Some((from, to)), None) if line.text == *from => to,
             _ => &line.text,
+        };
+        // Cut again for the width it's drawn at (Frame's way).
+        let cut: Arc<str>;
+        let text: &str = match &line.cut {
+            Some((_, how)) => {
+                cut = placed.font.fit_cached(&line.spec, whole, line.size, line.spacing, width - 2.0, *how);
+                &cut
+            }
+            None => whole,
         };
         if text.is_empty() {
             return;
@@ -644,7 +1021,7 @@ impl Instanced {
             if at.x1 < clip.x0 {
                 continue;
             }
-            self.instances.push(Instance { kind: GLYPH, a: f4(at), b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+            self.push(Instance { kind: GLYPH, a: f4(at), b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
         }
     }
 
@@ -732,6 +1109,16 @@ impl Instanced {
             queue.write_buffer(&gpu.instances, 0, bytemuck::cast_slice(&self.instances));
         }
         self.changed = false;
+        let heads = std::mem::size_of_val(self.panel.as_slice()) as u64;
+        if heads > gpu.panel_capacity {
+            gpu.panel_capacity = heads.next_power_of_two();
+            gpu.panel = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement panel"), size: gpu.panel_capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            self.panel_changed = true;
+        }
+        if self.panel_changed && heads > 0 {
+            queue.write_buffer(&gpu.panel, 0, bytemuck::cast_slice(&self.panel));
+        }
+        self.panel_changed = false;
         let over = std::mem::size_of_val(self.overlay.as_slice()) as u64;
         if over > gpu.overlay_capacity {
             gpu.overlay_capacity = over.next_power_of_two();
@@ -755,6 +1142,10 @@ impl Instanced {
             if bytes > 0 {
                 pass.set_vertex_buffer(0, gpu.instances.slice(..bytes));
                 pass.draw(0..4, 0..self.instances.len() as u32);
+            }
+            if heads > 0 {
+                pass.set_vertex_buffer(0, gpu.panel.slice(..heads));
+                pass.draw(0..4, 0..self.panel.len() as u32);
             }
             if over > 0 {
                 pass.set_vertex_buffer(0, gpu.overlay.slice(..over));
@@ -806,8 +1197,7 @@ impl Gpu {
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("arrangement items"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let attributes = wgpu::vertex_attr_array![0 => Uint32, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4];
-        let attributes: Vec<wgpu::VertexAttribute> = attributes.iter().enumerate().map(|(n, a)| wgpu::VertexAttribute { offset: if n == 0 { 0 } else { 16 * n as u64 }, ..*a }).collect();
+        let attributes = wgpu::vertex_attr_array![0 => Uint32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
         let blend = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("arrangement items"),
@@ -832,7 +1222,8 @@ impl Gpu {
         });
         let instances = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement instances"), size: 1 << 16, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let overlay = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement overlay"), size: 1 << 12, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Gpu { format, pipeline, bind_group, uniform, glyphs, columns, instances, capacity: 1 << 16, overlay, overlay_capacity: 1 << 12 }
+        let panel = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement panel"), size: 1 << 16, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        Gpu { format, pipeline, bind_group, uniform, glyphs, columns, instances, capacity: 1 << 16, overlay, overlay_capacity: 1 << 12, panel, panel_capacity: 1 << 16 }
     }
 }
 
@@ -865,6 +1256,6 @@ mod tests {
 
     #[test]
     fn instances_are_the_size_the_shader_reads() {
-        assert_eq!(std::mem::size_of::<Instance>(), 96);
+        assert_eq!(std::mem::size_of::<Instance>(), 128);
     }
 }

@@ -29,6 +29,7 @@ mod meter;
 mod meters;
 mod overlay;
 mod model;
+mod fits;
 mod instanced;
 mod paint;
 mod record;
@@ -43,6 +44,7 @@ pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, 
 pub use self::paint::{Painter, Painted, Recorded};
 pub use self::record::Recorders;
 pub use self::instanced::Instanced;
+pub use self::fits::Fitters;
 pub use self::wave::{Joined, Wave, Waves};
 pub use self::cursor::{Edits, Play};
 pub use self::widget::{Aim, Canvas};
