@@ -4,9 +4,13 @@
 //! The plan is #882 (Ignition 06).
 //!
 //! - [`StrobeRules`]: how many flashes a second a fixture may make
-//!   (`max_hz`, 3 by default: the usual photosensitivity guidance, the
-//!   plan's answer to its open question 3), and a one-press "no strobes"
-//!   for the room (`enabled: false` closes every shutter strobe).
+//!   (`max_hz`), and a one-press "no strobes" for the room (`enabled:
+//!   false` closes every shutter strobe). **No ceiling by default** (the
+//!   owner, 2026-12-02, answering the plan's open question 3): the default
+//!   is the fastest DMX can carry, so nothing is limited, as on a console;
+//!   a venue that needs one (a school, a broadcast) lowers its ceiling and
+//!   no show can go above it. 3 Hz is the screen and broadcast guidance,
+//!   not a live-lighting norm.
 //! - [`Protected`]: fixtures held between levels (house lights, work
 //!   lights), and whether they stay up through a panic.
 //! - [`OnStop`]: what the rig does when the engine stops.
@@ -30,12 +34,18 @@ use patch::Selection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The default strobe ceiling, flashes a second (#882, open question 3).
-pub const DEFAULT_MAX_HZ: f32 = 3.0;
-
 /// The fastest flashing DMX can carry: at its 44 frames a second
 /// (`dmx-out`'s `MAX_HZ`), one frame on and one off. No ceiling is above it.
 pub const DMX_MAX_FLASH_HZ: f32 = 22.0;
+
+/// The default strobe ceiling, flashes a second: none (the most DMX can
+/// carry). A venue sets a lower one (`set_venue_ceiling`).
+pub const DEFAULT_MAX_HZ: f32 = DMX_MAX_FLASH_HZ;
+
+/// The screen and broadcast photosensitivity guidance (WCAG 2.3.1, TV flash
+/// rules): no more than 3 flashes a second. A venue ceiling to choose, not
+/// the default.
+pub const BROADCAST_MAX_HZ: f32 = 3.0;
 
 /// How fast fixtures may flash, and whether shutter strobes may open.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]

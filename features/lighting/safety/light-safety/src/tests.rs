@@ -20,10 +20,10 @@ fn rules() -> SafetyRules {
 }
 
 #[test]
-fn the_default_is_three_hertz_strobes_on_hold_no_panic() {
+fn the_default_is_no_ceiling_strobes_on_hold_no_panic() {
     let r = rules();
-    assert_eq!(r.strobe, StrobeRules { max_hz: 3.0, enabled: true });
-    assert_eq!(r.venue_ceiling_hz, 3.0);
+    assert_eq!(r.strobe, StrobeRules { max_hz: DMX_MAX_FLASH_HZ, enabled: true });
+    assert_eq!(r.venue_ceiling_hz, DMX_MAX_FLASH_HZ);
     assert_eq!(r.on_stop, OnStop::Hold);
     assert!(!r.panic && r.protected.is_empty());
     assert!(r.actions().is_empty());
@@ -37,8 +37,10 @@ fn set_strobe_sets_the_ceiling_and_the_switch() {
 
 #[test]
 fn set_strobe_above_the_venue_ceiling_is_refused() {
+    let school = rules().apply(&SetVenueCeiling { hz: BROADCAST_MAX_HZ }).unwrap();
+    assert_eq!(school.strobe.max_hz, BROADCAST_MAX_HZ, "a venue lowering its ceiling brings the show's down");
     assert_eq!(
-        rules().apply(&SetStrobe { max_hz: 5.0, enabled: true }),
+        school.apply(&SetStrobe { max_hz: 5.0, enabled: true }),
         Err(SafetyError::AboveVenueCeiling { max_hz: 5.0, ceiling: 3.0 })
     );
 }

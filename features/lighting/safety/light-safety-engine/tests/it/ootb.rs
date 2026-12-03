@@ -39,7 +39,7 @@ fn out_of_the_black_flashes_no_faster_than_three_hertz_after_the_clamp() {
     assert!(!dimmers.is_empty());
     let single = |golden: &Golden| merged(&flashing(golden, &kinds, STROBE_CEILING_HZ));
     let before = single(&golden);
-    let rules = SafetyRules::default();
+    let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
     let mut state = SafetyState::for_channels(dimmers.len());
     let (mut changed, mut limited) = (0usize, 0u64);
     for frame in &mut golden.frames {

@@ -29,7 +29,7 @@ fn flash(flash_hz: usize, seconds: usize, rules: &SafetyRules) -> (Vec<f32>, u32
 
 #[test]
 fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
-    let rules = SafetyRules::default();
+    let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
     let asked: Vec<f32> = (0..HZ * 4).map(|k| if k % 4 < 2 { 1.0 } else { 0.0 }).collect();
     assert_eq!(peak_hz(&asked, HZ), 12);
     let (out, limited) = flash(12, 4, &rules);
@@ -41,7 +41,7 @@ fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
 
 #[test]
 fn a_two_hertz_flash_passes_untouched() {
-    let rules = SafetyRules::default();
+    let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
     let (out, limited) = flash(2, 4, &rules);
     let asked: Vec<f32> = (0..HZ * 4).map(|k| if k % 24 < 12 { 1.0 } else { 0.0 }).collect();
     assert_eq!(out, asked);

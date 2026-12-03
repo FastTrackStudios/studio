@@ -309,9 +309,9 @@ mod tests {
     }
 }
 
-/// The photosensitivity guidance the Ignition plan takes as the default
-/// strobe ceiling (#882, open question 3): flashes a second, per fixture
-/// and for the whole rig.
+/// The screen and broadcast photosensitivity guidance (3 flashes a second),
+/// what a flash report measures against: a show over it wants a strobe
+/// warning. Not a default ceiling (there is none; a venue sets one).
 pub const STROBE_CEILING_HZ: f64 = 3.0;
 
 /// A stretch of frames where a fixture (or the rig) flashes faster than a

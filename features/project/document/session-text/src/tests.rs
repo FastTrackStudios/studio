@@ -2633,7 +2633,7 @@ fn the_rest_of_the_songs_state_is_edited_one_action_each() {
         "a mark on a track that isn't there"
     );
     assert!(text.contains("chart <<CHART\n| Am | F |\n| C | G |\nCHART\n"), "a chart is a heredoc");
-    assert!(text.contains("light-safety {on_stop \"Hold\", panic false, strobe {enabled false, max_hz 2}, venue_ceiling_hz 3}\n"), "{text}");
+    assert!(text.contains("light-safety {on_stop \"Hold\", panic false, strobe {enabled false, max_hz 2}, venue_ceiling_hz 22}\n"), "{text}");
     assert_eq!(
         edit("{enabled false, max_hz 2}", "{enabled false, max_hz 3}"),
         Ok(vec![light_safety::SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }.into()])
@@ -2643,7 +2643,7 @@ fn the_rest_of_the_songs_state_is_edited_one_action_each() {
         Ok(vec![light_safety::SafetyAction::Panic.into()])
     );
     assert!(
-        matches!(edit("max_hz 2}", "max_hz 9}"), Err(TextError { problem: Problem::NotKept { what: "light safety", .. }, .. })),
+        matches!(edit("max_hz 2}", "max_hz 30}"), Err(TextError { problem: Problem::NotKept { what: "light safety", .. }, .. })),
         "a strobe ceiling above the venue's"
     );
 }
