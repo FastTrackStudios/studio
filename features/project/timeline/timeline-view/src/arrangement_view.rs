@@ -269,8 +269,10 @@ pub fn ArrangementView(
     /// leaves them): what a person's presence carries. Honours the scroll.
     #[props(default)]
     on_pointer: Option<EventHandler<Option<timeline_view_model::gesture::PointerAt>>>,
-    /// The lanes scrolled to `(left, top)` pixels: for what a host draws
-    /// over them (pointers) to line up.
+    /// Where the lanes are drawn now: scrolled `left` pixels across, at
+    /// `zoom` pixels a second, told each time the view moves (a scroll or a
+    /// zoom moves it before the document hears): for what a host draws over
+    /// them (its pointer's hairline) to line up.
     #[props(default)]
     on_scroll: Option<EventHandler<(f64, f64)>>,
     /// Everyone else here and what each is doing (their selections, razor
@@ -429,6 +431,9 @@ pub fn ArrangementView(
             let across = (next.scroll * next.zoom).max(0.0);
             let down = next.top.clamp(0.0, furthest * rows);
             scrolled.set((across, down));
+            if let Some(handler) = on_scroll {
+                handler.call((across, next.zoom));
+            }
             rows_moved.set(next.rows);
             aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height, rows: next.rows });
             {
@@ -517,7 +522,19 @@ pub fn ArrangementView(
     // the selection, a fold, the look) change: never for a scroll or a zoom.
     let derived = {
         let held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, Derived)>)));
-        let from = DerivedFrom { project: project.clone(), selected: timeline.presence.items.clone(), shut: shut.clone(), look: std::sync::Arc::as_ptr(&look) as usize };
+        let from = DerivedFrom {
+            project: ProjectState {
+                items: project.items.clone(),
+                tracks: project.tracks.clone(),
+                compings: project.compings.clone(),
+                tempo: project.tempo.clone(),
+                show: project.show.clone(),
+                patch: project.patch.clone(),
+                fixtures: project.fixtures.clone(),
+                ..ProjectState::default()
+            },
+            colours: tracks.iter().map(|strip| (strip.id, strip.color)).collect(),
+            selected: timeline.presence.items.clone(), shut: shut.clone(), look: std::sync::Arc::as_ptr(&look) as usize };
         let mut held = held.borrow_mut();
         match held.as_ref() {
             Some((was, derived)) if *was == from => derived.clone(),
@@ -687,6 +704,7 @@ pub fn ArrangementView(
     let bar_marks = bar_starts.clone();
     let song_marks = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(SongFrom, SongMarks)>)));
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
+    let kept_items = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::canvas::KeptItems>)));
     let lanes_now = {
         // The song's tempo, key and chord marks, read again only when what
         // they're read from changes (the chart's item, the marks, tempo,
@@ -716,7 +734,8 @@ pub fn ArrangementView(
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
-                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>());
+                let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize));
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>(), (items_from, &kept_items));
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
@@ -753,6 +772,18 @@ pub fn ArrangementView(
     let down = view.top.clamp(0.0, f64::from((rows_total - row_h).max(0.0)));
     scrolled.set((across, down));
     aim_at((across, down));
+    // The view moved by the document (a zoom button, a key): the host told,
+    // after this render (a handler setting state mid-render renders again).
+    {
+        let told = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((f64::NAN, f64::NAN))));
+        let now = (across, view.zoom);
+        if told.get() != now {
+            told.set(now);
+            if let Some(handler) = on_scroll {
+                spawn(async move { handler.call(now) });
+            }
+        }
+    }
     bounds.set((f64::from(arrange_w), f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H), f64::from((rows_total - row_h).max(0.0))));
     let (across_px, down_px) = (across as f32, down as f32);
     // The geometry: what the tools read (the host's), and what's published
@@ -1243,7 +1274,7 @@ pub fn ArrangementView(
                                 run(Some(edit));
                             }
                             if let Some(handler) = on_scroll {
-                                handler.call(at);
+                                handler.call((at.0, view.zoom));
                             }
                         }
                     },
@@ -1316,17 +1347,6 @@ pub fn ArrangementView(
                             {
                                 spawn(measure_origin(data, origin.clone()));
                             }
-                            if let Some(handler) = on_pointer {
-                                let at = evt.client_coordinates();
-                                let ((left, top), (across, down)) = (origin.get(), scrolled.get());
-                                let x = at.x - left + across - f64::from(row_w);
-                                let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
-                                // At the zoom and rows drawn now, which a scroll or a zoom
-                                // moves ahead of the render the rows were laid out in.
-                                let pps = scene.borrow().pixels_per_second;
-                                let y = y * rows_laid.get() / rows_moved.get().max(f64::EPSILON);
-                                handler.call(Some(gesture::pointer_at(x, y, pps, &rows)));
-                            }
                             let client = evt.client_coordinates();
                             let at = lanes_at(client.x, client.y);
                             let Some(geometry) = drawn_geometry() else { return };
@@ -1372,6 +1392,19 @@ pub fn ArrangementView(
                                 if let Some(handler) = on_gesture {
                                     handler.call((tool, going));
                                 }
+                            }
+                            // Where the pointer is, at the view as the tool left it
+                            // (a pan moved it under the pointer just now).
+                            if let Some(handler) = on_pointer {
+                                let at = evt.client_coordinates();
+                                let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+                                let x = at.x - left + across - f64::from(row_w);
+                                let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+                                // At the zoom and rows drawn now, which a scroll or a zoom
+                                // moves ahead of the render the rows were laid out in.
+                                let pps = scene.borrow().pixels_per_second;
+                                let y = y * rows_laid.get() / rows_moved.get().max(f64::EPSILON);
+                                handler.call(Some(gesture::pointer_at(x, y, pps, &rows)));
                             }
                         }
                     },
@@ -1653,10 +1686,22 @@ fn as_drawn(published: &std::sync::Arc<::tool::Geometry>, scene: &timeline_view_
     Some(geometry)
 }
 
+/// A number for `parts`.
+fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// What [`Derived`] is made from.
 #[derive(PartialEq)]
 struct DerivedFrom {
+    /// The project's parts it's made from, the rest as a new project's (a
+    /// solo, a fader, a send: none of them).
     project: ProjectState,
+    /// Each track's colour (presence's items are drawn in it).
+    colours: Vec<(mixer::StripId, Option<u32>)>,
     selected: Vec<item::ItemId>,
     shut: Vec<track::TrackId>,
     look: usize,

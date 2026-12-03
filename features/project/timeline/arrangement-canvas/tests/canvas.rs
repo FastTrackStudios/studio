@@ -14,7 +14,7 @@ fn session() -> Lanes {
         lanes.rows.push(Row { top: track as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new().flag("lane.alt", track % 2 == 1), key: track % 2, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
         for n in 0..40u64 {
             let label = format!("Take {n}");
-            lanes.items.push(Shown {
+            std::rc::Rc::make_mut(&mut lanes.items).push(Shown {
                 row: track as usize,
                 start: n as f64 * 6.0,
                 length: 5.0,
@@ -110,7 +110,7 @@ fn lanes_with_takes_and_an_envelope(seen: std::rc::Rc<std::cell::RefCell<Vec<f64
     lanes.rows.push(Row { top: 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 2, fill: None, head: None, layers: vec![take(0), take(1)], follow: None, scales: true });
     let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None, run: None, plays: true };
     lanes.under.push(span(2.0, "comp.area", Some((35.0, 35.0))));
-    lanes.items.push(span(1.0, "item.audio", None));
+    std::rc::Rc::make_mut(&mut lanes.items).push(span(1.0, "item.audio", None));
     // Envelope points: one on screen, one far off it.
     for at in [3.0, 500.0] {
         lanes.dots.push(Dot { row: 0, at, down: 0.5, size: (7.0, 7.0), page: "envelope.point", values: Values::new(), key: 9 });
@@ -247,7 +247,7 @@ fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
     let wave: std::rc::Rc<dyn arrangement_canvas::Wave> = std::rc::Rc::new(Counted { asked: asked.clone(), here: here.clone(), length: 240.0 });
     let values = Values::new().text("item.name", "Take").flag("item.labelled", true);
-    lanes.items.push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave), run: None, plays: true });
+    std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave), run: None, plays: true });
     let mut painter = Painter::new();
     let mut paint = |scroll: f64, zoom: f64| {
         painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
@@ -272,7 +272,7 @@ fn slices(count: u64, length: f64) -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
     for n in 0..count {
-        lanes.items.push(Shown {
+        std::rc::Rc::make_mut(&mut lanes.items).push(Shown {
             row: 0,
             start: n as f64 * length,
             length,
@@ -288,7 +288,7 @@ fn slices(count: u64, length: f64) -> Lanes {
         });
     }
     // One slice drawn differently (selected): a run of its own.
-    lanes.items[5].run = Some(2);
+    std::rc::Rc::make_mut(&mut lanes.items)[5].run = Some(2);
     lanes
 }
 
@@ -296,7 +296,7 @@ fn slices(count: u64, length: f64) -> Lanes {
 fn touching_items_drawn_alike_join_into_runs_and_one_drawn_otherwise_breaks_them() {
     let mut lanes = slices(12, 0.25);
     // A gap past the seamless limit breaks a run too.
-    for item in &mut lanes.items[9..] {
+    for item in &mut std::rc::Rc::make_mut(&mut lanes.items)[9..] {
         item.start += 0.01;
     }
     lanes.join_runs();

@@ -117,6 +117,24 @@ pub struct LoroProject {
     /// window and the engine each read the project every frame, and
     /// reading 25,000 items out of the document took 0.4 s each time.
     seen: std::sync::Mutex<Option<(loro::Frontiers, ProjectState)>>,
+    /// The items as last read from the document, and whether the document's
+    /// items have changed since (told by a subscription): an edit to
+    /// anything else (a solo) reads the project again without reading
+    /// 25,000 items again, which was 0.45 s of every such edit.
+    items: std::sync::Mutex<Option<Vec<Item>>>,
+    items_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    _items_watch: loro::Subscription,
+}
+
+/// A subscription that marks `changed` whenever the document's items
+/// change: an event whose container is the items map or one inside it.
+fn watch_items(doc: &LoroDoc, changed: std::sync::Arc<std::sync::atomic::AtomicBool>) -> loro::Subscription {
+    let items = loro::ContainerTrait::id(&doc.get_map(ITEMS));
+    doc.subscribe_root(std::sync::Arc::new(move |event: loro::event::DiffEvent<'_>| {
+        if event.events.iter().any(|diff| *diff.target == items || diff.path.iter().any(|(id, _)| *id == items)) {
+            changed.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }))
 }
 
 impl LoroProject {
@@ -126,10 +144,15 @@ impl LoroProject {
         doc.set_peer_id(peer).expect("a peer id");
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
+        let items_changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let _items_watch = watch_items(&doc, items_changed.clone());
         LoroProject {
             doc,
             undo,
             seen: std::sync::Mutex::new(None),
+            items: std::sync::Mutex::new(None),
+            items_changed,
+            _items_watch,
         }
     }
 
@@ -142,9 +165,23 @@ impl LoroProject {
         {
             return project.clone();
         }
-        let project = view(&self.doc);
+        let project = view_with(&self.doc, self.items_now());
         *seen = Some((now, project.clone()));
         project
+    }
+
+    /// The document's items: as last read while they haven't changed.
+    fn items_now(&self) -> Vec<Item> {
+        let mut kept = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = self.items_changed.swap(false, std::sync::atomic::Ordering::AcqRel);
+        match kept.as_ref() {
+            Some(items) if !changed => items.clone(),
+            _ => {
+                let items = read_items(&self.doc);
+                *kept = Some(items.clone());
+                items
+            }
+        }
     }
 
     /// Run actions as one step. Returns the bytes of the change, to send
@@ -466,6 +503,11 @@ fn text(fields: &loro::LoroMapValue, name: &str) -> Option<String> {
 /// The project in `doc`, made valid by the contract's rules. A record
 /// missing a field it can't do without (a merge can leave one) is left out.
 fn view(doc: &LoroDoc) -> ProjectState {
+    view_with(doc, read_items(doc))
+}
+
+/// [`view`] with the document's items already read.
+fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
     let tracks: Vec<(String, TrackRecord)> = read_records(doc, TRACKS);
     let tracks: Vec<(TrackId, TrackRecord)> = in_order(
         &read_list(doc, ORDER),
@@ -518,7 +560,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
     let regions = read_records::<Region>(doc, REGIONS).into_iter().map(|(_, region)| region);
     Parts {
         tracks,
-        items: read_items(doc),
+        items,
         tempo,
         marks: Marks::from_parts(markers, regions, lanes),
         sends: read_records::<routing::Send>(doc, SENDS).into_iter().map(|(_, send)| send).collect(),
@@ -1701,5 +1743,53 @@ mod seen {
         here.import_all(&[theirs]).unwrap();
         assert_eq!(here.state(), fresh(&here));
         assert_eq!(here.state().tracks.len(), 3, "the other copy's track arrived");
+    }
+}
+
+#[cfg(test)]
+mod items_kept {
+    use item::ItemAction;
+    use track::{Track, TrackAction, TrackId};
+
+    use super::*;
+
+    /// The project read from `copy` is what a full read of its document says.
+    fn read_whole(copy: &LoroProject) {
+        assert_eq!(copy.state(), view(&copy.doc), "the project kept is what the document says");
+    }
+
+    fn data(text: &str) -> KindData {
+        let mut data = KindData::new();
+        data.insert("source".into(), KindValue::Text(text.into()));
+        data
+    }
+
+    #[test]
+    fn the_items_read_once_are_kept_until_the_documents_items_change_here_or_from_another_copy() {
+        let mut ours = LoroProject::new(1);
+        let mut theirs = LoroProject::new(2);
+        let mut send = |from: &mut LoroProject, actions: Vec<ProjectAction>, to: &mut LoroProject| {
+            let change = from.execute_all(&actions).expect("an edit");
+            to.receive(&[change]).expect("taken in");
+            read_whole(from);
+            read_whole(to);
+        };
+        send(&mut ours, vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Kick") }.into()], &mut theirs);
+        let item = |id: u64, at: f64| Item { data: data("Media/Kick.wav"), ..Item::new(ItemId(id), TrackId(1), "audio", at, 1.0) };
+        send(&mut ours, vec![ItemAction::AddItem { item: item(1, 0.0) }.into(), ItemAction::AddItem { item: item(2, 1.0) }.into()], &mut theirs);
+        assert_eq!(theirs.state().items.all().len(), 2);
+        // Something other than the items (a solo): the items kept, the rest read.
+        send(&mut theirs, vec![mixer::MixerAction::SetSolo { id: TrackId(1), soloed: true }.into()], &mut ours);
+        assert!(ours.state().mixer.strip(TrackId(1)).soloed);
+        // An item's own field, and a field of its kind's data (a map inside it).
+        send(&mut ours, vec![ItemAction::MoveItem { id: ItemId(2), track: TrackId(1), position: 3.0 }.into()], &mut theirs);
+        assert_eq!(theirs.state().items.get(ItemId(2)).map(|item| item.position), Some(3.0));
+        send(&mut theirs, vec![ItemAction::SetItemData { id: ItemId(1), data: data("Media/Kick 2.wav") }.into()], &mut ours);
+        assert_eq!(ours.state().items.get(ItemId(1)).map(|item| item.data.clone()), Some(data("Media/Kick 2.wav")));
+        // Removed, and undone.
+        send(&mut ours, vec![ItemAction::RemoveItem { id: ItemId(1) }.into()], &mut theirs);
+        assert_eq!(theirs.state().items.all().len(), 1);
+        send(&mut ours, vec![ProjectAction::History(HistoryAction::Undo)], &mut theirs);
+        assert_eq!(theirs.state().items.all().len(), 2, "the removal undone, in both");
     }
 }

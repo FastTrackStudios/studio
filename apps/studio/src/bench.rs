@@ -324,13 +324,15 @@ fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen:
     let track = studio.borrow().project().tracks.all().first().map(|track| track.id).ok_or("no tracks")?;
     let soloed = studio.borrow().project().mixer.strip(track).soloed;
     let edit: timeline_view_model::Edit = mixer_view_model::Edit::from(mixer::MixerAction::SetSolo { id: track, soloed: !soloed }).into();
+    let _ = handles.arrangement.report();
     let started = Instant::now();
     window.in_runtime(|| handles.run(edit));
     notes.push(format!("solo run: {:.1} ms", ms(started.elapsed())));
     for n in 1..=4 {
         frame(window, &format!("  solo frame {n}"), notes);
     }
-    notes.push(format!("soloed now: {}", studio.borrow().project().mixer.strip(track).soloed));
+    let report = handles.arrangement.report();
+    notes.push(format!("soloed now: {}; the arrangement meanwhile: {} renders, longest {:.1} ms, lanes built {}, publish longest {:.1} ms", studio.borrow().project().mixer.strip(track).soloed, report.renders, report.render_max_ms, report.lanes_built, report.publish_max_ms));
     Ok(())
 }
 

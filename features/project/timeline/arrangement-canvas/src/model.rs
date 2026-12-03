@@ -154,10 +154,12 @@ pub struct Lanes {
     /// A slot's ink when its page names none.
     pub ink: peniko::Color,
     pub rows: Vec<Row>,
-    pub items: Vec<Shown>,
+    /// Shared by reference: lanes built again for a change to their rows
+    /// alone (a track soloed) keep the items and runs they had.
+    pub items: Rc<Vec<Shown>>,
     /// The items as runs, in order: every item is in one, most alone
     /// ([`Lanes::join_runs`]; none until it's called: each item is drawn).
-    pub runs: Vec<Run>,
+    pub runs: Rc<Vec<Run>>,
     /// Spans drawn on the rows under the items (a comp's areas on their
     /// take lanes), sorted as the items are.
     pub under: Vec<Shown>,
@@ -195,7 +197,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), runs: Vec::new(), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Rc::new(Vec::new()), runs: Rc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -249,7 +251,7 @@ impl Lanes {
             runs.push(self.run_of(first..last, end));
             first = last;
         }
-        self.runs = runs;
+        self.runs = Rc::new(runs);
     }
 
     fn run_of(&self, items: std::ops::Range<usize>, end: f64) -> Run {

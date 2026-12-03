@@ -37,6 +37,7 @@ pub(crate) fn lanes(
     below: &Below<'_>,
     waves: Option<(&Waves, u64)>,
     renders: Option<Rc<Renders>>,
+    (items_from, kept): (u64, &std::cell::RefCell<Option<KeptItems>>),
 ) -> Lanes {
     let mut lanes = Lanes::empty(look.pages.clone());
     lanes.ink = ::theme::pages::paint_of(look.chrome.text);
@@ -101,10 +102,30 @@ pub(crate) fn lanes(
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
     }
+    // The panel under the last row, where a double-click adds a track.
+    lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
+    lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    // The items and their runs, as they were when nothing they're drawn
+    // from has changed (`items_from`: the items, previews and lanes; and
+    // here the rows they're on, the tracks' colours, the peaks): a track
+    // soloed builds its rows again, never 25,000 items.
+    let version = waves.map_or(0, |(_, version)| version);
+    let drawn_from = {
+        let mut heights: Vec<(usize, u64)> = lane_height.iter().map(|(row, each)| (*row, each.to_bits())).collect();
+        heights.sort_unstable();
+        let colours: Vec<(&str, Option<u32>)> = tracks.iter().map(|track| (track.guid.as_str(), track.color)).collect();
+        key_of((items_from, &row_of, heights, colours, version))
+    };
+    if let Some((was, items, runs)) = kept.borrow().as_ref()
+        && *was == drawn_from
+    {
+        (lanes.items, lanes.runs) = (items.clone(), runs.clone());
+        return lanes;
+    }
+    let mut shown_items: Vec<Shown> = Vec::with_capacity(items.len());
     let index: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
     // The real items by id: what a shut folder's spans are made of.
     let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| item.kind != "folder").map(|item| (item.id, item)).collect();
-    let version = waves.map_or(0, |(_, version)| version);
     let waves = waves.map(|(waves, _)| waves);
     for item in items {
         let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
@@ -166,7 +187,7 @@ pub(crate) fn lanes(
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
         let run = fill.is_none().then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
-        lanes.items.push(Shown {
+        shown_items.push(Shown {
             row,
             start: item.position.as_seconds(),
             length: item.length.as_seconds(),
@@ -181,13 +202,15 @@ pub(crate) fn lanes(
             plays: sounds,
         });
     }
-    // The panel under the last row, where a double-click adds a track.
-    lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
-    lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
-    lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    shown_items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    lanes.items = Rc::new(shown_items);
     lanes.join_runs();
+    *kept.borrow_mut() = Some((drawn_from, lanes.items.clone(), lanes.runs.clone()));
     lanes
 }
+
+/// The items and runs a lanes build made, and what they were drawn from.
+pub(crate) type KeptItems = (u64, Rc<Vec<Shown>>, Rc<Vec<arrangement_canvas::Run>>);
 
 /// A track's take lanes: all of them, top first, and those that play (the
 /// lane chosen, or the lanes the chosen comp takes from; every lane when

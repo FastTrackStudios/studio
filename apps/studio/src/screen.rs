@@ -172,8 +172,9 @@ pub struct Screen {
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
     frames: Rc<Cell<u64>>,
-    /// How far the arrangement's lanes are scrolled, `(left, top)`: read
-    /// only by what's drawn over them (the pointers).
+    /// Where the arrangement's lanes are drawn, `(left, zoom)`: scrolled
+    /// `left` pixels across at `zoom` pixels a second. Read only by what's
+    /// drawn over them (the pointer's hairline).
     pub scroll: Signal<(f64, f64)>,
     /// What the arrangement last published of what its canvas draws (its
     /// anchors): what a script's words find there.
@@ -1839,8 +1840,10 @@ fn MidiEditorPanel() -> Element {
 /// Where a time is across the arrangement panel, in pixels: past the
 /// track panel, at the zoom, less the scroll. `None` when it's scrolled
 /// out of sight (under the track panel).
-fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, scrolled_left: f64) -> Option<f64> {
-    let x = f64::from(row_w) + seconds * timeline.view.zoom - scrolled_left;
+fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, (scrolled_left, zoom): (f64, f64)) -> Option<f64> {
+    // The zoom the lanes are drawn at; before they've said, the document's.
+    let zoom = if zoom > 0.0 { zoom } else { timeline.view.zoom };
+    let x = f64::from(row_w) + seconds * zoom - scrolled_left;
     (x >= f64::from(row_w)).then_some(x)
 }
 
@@ -1849,8 +1852,8 @@ fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, scrolled_left: f64) -> Op
 fn OwnPointer(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.pointer);
-    let (left, _) = (screen.scroll)();
-    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, left));
+    let drawn = (screen.scroll)();
+    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
     // Every property in every state: Dioxus doesn't clear one that drops out.
     let (display, left) = match shown {
         Some(x) => ("block", x),
