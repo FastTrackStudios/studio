@@ -63,7 +63,8 @@ pub fn worship_bass() -> Profile {
             "#8b5cf6",
             scene(vec![
                 with("octave", "pitch", &[("semitones", -12.0), ("algo", 6.0), ("mix", 0.7)]),
-                saturate(0.0, 0.35, -3.0),
+                // +2 dB: level with the others (rig_levels: it was 5 dB under).
+                saturate(0.0, 0.35, 2.0),
             ]),
         ),
         // The pentode, just breaking up.
