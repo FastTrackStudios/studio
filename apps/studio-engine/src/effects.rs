@@ -190,7 +190,7 @@ pub struct Making {
 /// Every built-in the registry makes: the engines, the instruments, a
 /// signal chain and the signal blocks that stand alone in a slot.
 pub fn built_ins() -> impl Iterator<Item = &'static str> {
-    ENGINES.iter().chain(&["synth", "sampler", "signal"]).chain(BLOCKS).copied()
+    ENGINES.iter().chain(&["synth", "sampler", "signal", crate::rig::NAME]).chain(BLOCKS).copied()
 }
 
 /// The built-ins that follow the transport: each has a `timeline` input of
@@ -521,6 +521,19 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
             let text = block.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
             let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             made!(signal_chain(&preset, making).map_err(failed)?, collect)
+        }
+        // A live rig: every patch built now, one playing (`crate::rig`).
+        crate::rig::NAME => {
+            let text = block.state.as_deref().ok_or_else(|| failed("its state holds no patches".into()))?;
+            let patches: crate::rig::Patches = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+            let (_, processor) = crate::rig::build(&patches, making).map_err(failed)?;
+            Ok(Made {
+                processor: Box::new(processor),
+                parameters: Box::new(|_: &Values| None),
+                most_latency: 0,
+                collect: Box::new(|| {}),
+                instance: None,
+            })
         }
         block if BLOCKS.contains(&block) => made!(signal_chain(&one_block(block), making).map_err(failed)?, collect),
         other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),

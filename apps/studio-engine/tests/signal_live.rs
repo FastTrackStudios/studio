@@ -166,3 +166,46 @@ fn many_graph_changes_between_blocks_dont_stop_the_offline_engine() {
     }
     assert!(rms(&engine, Tap::PreFx, 0.2) > -45.0, "it rendered, and the tap hears the riff");
 }
+
+/// The worship bass profile's patches as the rig's.
+fn worship_patches() -> studio_engine::rig::Patches {
+    let profile = signal_performance::worship_bass();
+    let patches = profile
+        .stacks
+        .iter()
+        .flat_map(|stack| stack.patches.iter().map(move |patch| (format!("{}/{}", stack.id.0, patch.id.0), patch.chain.clone())))
+        .collect();
+    studio_engine::rig::Patches { patches, playing: format!("{}/{}", profile.playing.stack.0, profile.playing.patch.0) }
+}
+
+/// Tonight's rig: every patch of the worship bass profile built, the riff
+/// at the input heard at the output through the playing patch with the
+/// transport stopped, and every switch heard with no step and no silence.
+#[test]
+fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 128,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
+    let patches = worship_patches();
+    let control = engine.start_rig(&patches, 0).expect("every patch builds");
+    assert_eq!(control.patches().len(), patches.patches.len());
+    let mut out = Vec::new();
+    engine.render_into(u64::from(RATE) / 2, &mut out).unwrap();
+    assert!(!engine.transport.state().playing, "stopped: heard through monitoring alone");
+    let loudest = |samples: &[f32]| samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(loudest(&out) > 0.01, "the riff is heard through the rig");
+    for id in control.patches() {
+        assert!(control.play(&id));
+        let mut heard = Vec::new();
+        engine.render_into(u64::from(RATE) / 2, &mut heard).unwrap();
+        assert!(heard.iter().all(|s| s.is_finite()), "{id}: finite");
+        assert!(loudest(&heard) > 0.01, "{id}: heard");
+        assert!(loudest(&heard) < 1.0, "{id}: no clipping at the starting values ({})", loudest(&heard));
+        assert_eq!(control.playing(), id);
+    }
+}

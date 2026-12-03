@@ -39,6 +39,7 @@ use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod peaks;
+pub mod rig;
 use golden_prepare as prepare;
 mod taps;
 mod parts;

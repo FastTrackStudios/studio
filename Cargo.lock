@@ -17889,6 +17889,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-live"
+version = "0.1.0"
+dependencies = [
+ "app-shell",
+ "app-shell-native",
+ "dioxus",
+ "futures-timer",
+ "parameters",
+ "signal",
+ "signal-performance",
+ "sound-card",
+ "studio-engine",
+ "telemetry",
+ "time 0.1.0",
+ "tracing",
+ "transport",
+]
+
+[[package]]
 name = "signal-model"
 version = "0.1.0"
 dependencies = [
@@ -18988,6 +19007,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "signal-engine",
+ "signal-performance",
  "signal-view-model",
  "song",
  "song-key",

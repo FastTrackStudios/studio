@@ -245,6 +245,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Tonight's rig: the worship bass profile's patches (tests/signal_live.rs).
+signal-performance.workspace = true
 # The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.
 golden-session.workspace = true
 # A track kept live by the song (tests/old_ahead.rs).
