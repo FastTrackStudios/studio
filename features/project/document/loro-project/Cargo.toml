@@ -10,6 +10,8 @@ description = "The project as a Loro document: the layout, every action stored b
 kind = "library"
 
 [dependencies]
+# Spans: a project read and its parts, timed.
+tracing.workspace = true
 project.workspace = true
 track.workspace = true
 item.workspace = true

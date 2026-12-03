@@ -323,8 +323,17 @@ impl Drawn {
 }
 
 /// One instance's fields, in the spec's slot order: what its page binds.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Values(Vec<Value>);
+/// Shared until written: a copy (an item drawn again unchanged) costs a
+/// count, not every field again.
+#[derive(Clone, Debug)]
+pub struct Values(std::sync::Arc<Vec<Value>>);
+
+/// Two copies sharing their fields are equal without looking at them.
+impl PartialEq for Values {
+    fn eq(&self, other: &Values) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
 
 impl Default for Values {
     fn default() -> Self {
@@ -342,7 +351,9 @@ impl Values {
     /// Every field missing.
     #[must_use]
     pub fn new() -> Self {
-        Values(vec![Value::Missing; SCHEMA.names().count()])
+        // Every field missing, shared: the first field set makes it its own.
+        static NONE: std::sync::LazyLock<std::sync::Arc<Vec<Value>>> = std::sync::LazyLock::new(|| std::sync::Arc::new(vec![Value::Missing; SCHEMA.names().count()]));
+        Values(NONE.clone())
     }
 
     /// Field `name` set to `value`.
@@ -353,7 +364,7 @@ impl Values {
     #[must_use]
     pub fn set(mut self, name: &str, value: Value) -> Self {
         let slot = SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).unwrap_or_else(|| panic!("`{name}` is a field of the spec"));
-        if let Some(at) = self.0.get_mut(slot) {
+        if let Some(at) = std::sync::Arc::make_mut(&mut self.0).get_mut(slot) {
             *at = value;
         }
         self
@@ -394,7 +405,7 @@ impl Values {
     /// list for its page.
     #[must_use]
     pub fn named(&self) -> Vec<&str> {
-        SCHEMA.names().zip(&self.0).filter(|(_, v)| !v.is_missing()).map(|(name, _)| name).collect()
+        SCHEMA.names().zip(self.0.iter()).filter(|(_, v)| !v.is_missing()).map(|(name, _)| name).collect()
     }
 
     #[must_use]

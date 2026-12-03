@@ -88,7 +88,21 @@ impl From<Parts> for ProjectState {
     /// parts it depends on. An item whose track is gone is kept, and plays
     /// nowhere until it's moved; a send, strip, chain or envelope whose
     /// owner is gone is dropped.
-    fn from(parts: Parts) -> ProjectState {
+    fn from(mut parts: Parts) -> ProjectState {
+        let items = Items::from_items(core::mem::take(&mut parts.items));
+        ProjectState::from_parts_with_items(parts, items)
+    }
+}
+
+impl ProjectState {
+    /// [`ProjectState::from`] `parts` with its items already `items` (as
+    /// [`Items::from_items`] keeps them: valid, by id), `parts.items`
+    /// ignored: a reader that kept the items it read last, and changed
+    /// only those that changed, has them made valid against the rest
+    /// without copying the others (an item the rules leave as it is stays
+    /// shared).
+    #[must_use]
+    pub fn from_parts_with_items(parts: Parts, items: Items) -> ProjectState {
         let strips: Vec<(TrackId, Strip)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.strip)).collect();
         let looks: Vec<(TrackId, Look)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.look.clone())).collect();
         let overrides: Vec<(TrackId, Timebase)> = parts
@@ -98,7 +112,6 @@ impl From<Parts> for ProjectState {
             .collect();
         let tracks = Tracks::from_tracks(parts.tracks.into_iter().map(|entry| entry.track));
         let timebases = Timebases::from_parts(parts.timebase, overrides, &tracks);
-        let items = Items::from_items(parts.items);
         let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks);
         let mixer = Mixer::from_parts(parts.master, strips, &tracks)
             .with_looks(looks, &tracks)
@@ -175,17 +188,21 @@ impl From<Parts> for ProjectState {
                 project.compings.set(owned.owner, owned.comping);
             }
         }
-        // An item on a lane its track doesn't have is on none.
-        let items = project.items.all().iter().cloned().map(|mut item| {
-            if item
-                .lane
-                .is_some_and(|lane| !project.compings.has_lane(Owner::Track(item.track), lane))
-            {
-                item.lane = None;
-            }
-            item
-        });
-        project.items = Items::from_items(items.collect::<Vec<_>>());
+        // An item on a lane its track doesn't have is on none (only such
+        // an item copied: the rest stay shared).
+        let compings = &project.compings;
+        let lost = |item: &item::Item| item.lane.is_some_and(|lane| !compings.has_lane(Owner::Track(item.track), lane));
+        if project.items.all().iter().any(lost) {
+            let mut items = project.items.clone();
+            items.update(|item| {
+                lost(item).then(|| {
+                    let mut item = item.clone();
+                    item.lane = None;
+                    item
+                })
+            });
+            project.items = items;
+        }
         // An edit group's tracks are tracks, its lanes their lanes.
         let gone: Vec<TrackId> = project
             .editing

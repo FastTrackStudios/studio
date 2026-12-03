@@ -7008,6 +7008,7 @@ dependencies = [
  "effect-chains",
  "golden-template",
  "item",
+ "loro-project",
  "marker",
  "media",
  "midi-item",
@@ -7023,9 +7024,12 @@ dependencies = [
  "song-key",
  "spelling",
  "synth",
+ "telemetry",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "tracing",
+ "tracing-subscriber",
  "track",
  "zip 2.6.1",
 ]
@@ -9387,6 +9391,7 @@ dependencies = [
  "signal",
  "tempo-map",
  "timebase",
+ "tracing",
  "track",
 ]
 

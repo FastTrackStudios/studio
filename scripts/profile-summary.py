@@ -3,13 +3,19 @@ as text: for one thread, each function's inclusive share of the samples (a
 flame graph's widths) and its self share; with --collapsed, the stacks
 folded for inferno-flamegraph (`just profile` makes the SVG).
 
-usage: profile-summary.py PROFILE.json.gz THREAD_NAME [TOP] [--collapsed OUT]
+usage: profile-summary.py PROFILE.json.gz THREAD_NAME [TOP] [--collapsed OUT] [--within NAME]
+
+--within NAME: only the samples with NAME on their stack, and only what
+NAME called (what a function's own time went to). --without NAME: leave
+out the samples with NAME on their stack.
 """
 import bisect, gzip, json, re, sys, collections
 
 path, thread_name = sys.argv[1], sys.argv[2]
 top = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].isdigit() else 60
 collapsed_out = sys.argv[sys.argv.index('--collapsed') + 1] if '--collapsed' in sys.argv else None
+within = sys.argv[sys.argv.index('--within') + 1] if '--within' in sys.argv else None
+without = sys.argv[sys.argv.index('--without') + 1] if '--without' in sys.argv else None
 
 prof = json.load(gzip.open(path))
 syms = json.load(open(path[:-3] + '.syms.json' if path.endswith('.gz') else path + '.syms.json'))
@@ -32,13 +38,11 @@ def lookup(lib_index, address):
     return f"{lib.get('debugName')}+{address:#x}"
 
 def clean(name):
+    """A function's name with its modules' paths dropped (its types and
+    their parameters kept: which `clone` it is matters)."""
     name = re.sub(r'::h[0-9a-f]{16}$', '', name)
-    while True:
-        shorter = re.sub(r'<[^<>]*>', '', name)
-        if shorter == name:
-            break
-        name = shorter
-    return name[:140]
+    name = re.sub(r'\b[a-z_][a-z0-9_]*::', '', name)
+    return name[:160]
 
 threads = [t for t in prof['threads'] if t['name'] == thread_name]
 if not threads:
@@ -75,6 +79,13 @@ for s in samples:
     if s is None:
         continue
     chain = stack_frames(s)
+    if without is not None and without in chain:
+        continue
+    if within is not None:
+        at = next((i for i, name in enumerate(chain) if name == within), None)
+        if at is None:
+            continue
+        chain = chain[:at + 1]
     count += 1
     leaf[chain[0]] += 1
     for name in set(chain):

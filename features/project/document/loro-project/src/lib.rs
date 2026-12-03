@@ -124,6 +124,9 @@ pub struct LoroProject {
     items: std::sync::Mutex<Option<Vec<Item>>>,
     items_changed: std::sync::Arc<std::sync::Mutex<ItemsChanged>>,
     _items_watch: loro::Subscription,
+    /// The top-level parts changed since the project was last read.
+    roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    _roots_watch: loro::Subscription,
 }
 
 /// Which of the document's items changed since they were last read: those
@@ -133,6 +136,14 @@ pub struct LoroProject {
 enum ItemsChanged {
     All,
     Keys(std::collections::BTreeSet<String>),
+}
+
+/// What changed in the document since it was last read: its items (which
+/// of them), and which of its top-level parts (`items`, `tracks`, `song`…).
+#[derive(Debug)]
+struct Changed {
+    items: ItemsChanged,
+    roots: std::collections::BTreeSet<String>,
 }
 
 impl ItemsChanged {
@@ -149,6 +160,27 @@ impl ItemsChanged {
             (ItemsChanged::All, Some(_)) => {}
         }
     }
+}
+
+/// A subscription that notes each top-level part that changes.
+fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>) -> loro::Subscription {
+    doc.subscribe_root(std::sync::Arc::new(move |event: loro::event::DiffEvent<'_>| {
+        let mut roots = roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for diff in &event.events {
+            let root = diff.path.first().map_or(diff.target, |(id, _)| id);
+            match root {
+                loro::ContainerID::Root { name, .. } => {
+                    roots.insert(name.to_string());
+                }
+                // A container that isn't under a root: say the items did,
+                // so the next read is a whole one.
+                loro::ContainerID::Normal { .. } => {
+                    roots.insert(ITEMS.to_owned());
+                    roots.insert(COMPINGS.to_owned());
+                }
+            }
+        }
+    }))
 }
 
 /// A subscription that notes each item that changes: an event on the items
@@ -184,6 +216,8 @@ impl LoroProject {
         undo.set_merge_interval(0); // one step is one undo
         let items_changed = std::sync::Arc::new(std::sync::Mutex::new(ItemsChanged::All));
         let _items_watch = watch_items(&doc, items_changed.clone());
+        let roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = std::sync::Arc::default();
+        let _roots_watch = watch_roots(&doc, roots_changed.clone());
         LoroProject {
             doc,
             undo,
@@ -191,6 +225,8 @@ impl LoroProject {
             items: std::sync::Mutex::new(None),
             items_changed,
             _items_watch,
+            roots_changed,
+            _roots_watch,
         }
     }
 
@@ -203,7 +239,44 @@ impl LoroProject {
         {
             return project.clone();
         }
-        let project = view_with(&self.doc, self.items_now());
+        let roots = std::mem::take(&mut *self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        // Only some items changed (or none), and nothing they're made valid
+        // against: the last read's items, those that changed read again,
+        // the rest of the project read and made valid around them.
+        if let Some((_, was)) = seen.as_ref()
+            && !roots.contains(COMPINGS)
+            && !roots.contains(SONG)
+        {
+            let keys = std::mem::replace(&mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner), ItemsChanged::none());
+            if let ItemsChanged::Keys(keys) = keys {
+                let _span = tracing::info_span!("project.read.partly", items = keys.len(), parts = roots.len()).entered();
+                let mut items = was.items.clone();
+                let map = self.doc.get_map(ITEMS);
+                for key in &keys {
+                    let Ok(id) = key.parse::<u64>() else { continue };
+                    let read = map.get(key).and_then(|value| item_of(key, &value.get_deep_value()));
+                    // As `Items::from_items` keeps an item: valid, its takes by lane.
+                    let read = read.and_then(|item| item::Items::from_items([item]).all().first().cloned());
+                    items.restore(ItemId(id), read);
+                }
+                // The raw items kept for a whole read are now behind: read again then.
+                *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                let project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
+                *seen = Some((now, project.clone()));
+                return project;
+            }
+            *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemsChanged::All;
+        }
+        let mut project = view_with(&self.doc, self.items_now());
+        // Items the same as last read keep being the same list (shared):
+        // whoever compares this project with the last (every view does)
+        // compares one pointer, not 25,000 items, after a change elsewhere.
+        if let Some((_, was)) = seen.as_ref()
+            && !was.items.shares(&project.items)
+            && was.items == project.items
+        {
+            project.items = was.items.clone();
+        }
         *seen = Some((now, project.clone()));
         project
     }
@@ -255,6 +328,9 @@ impl LoroProject {
                 let after = before.apply_all(actions)?;
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 self.doc.commit();
+                // What the rules made of it is what the document now reads
+                // as: kept, so the next read isn't the whole project again.
+                *self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), after));
             }
         }
         Ok(changes_since(&self.doc, &version))
@@ -556,6 +632,15 @@ fn view(doc: &LoroDoc) -> ProjectState {
 
 /// [`view`] with the document's items already read.
 fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
+    let _span = tracing::info_span!("project.read").entered();
+    let parts = read_parts(doc, items);
+    let _span = tracing::info_span!("project.validate").entered();
+    parts.into()
+}
+
+/// The document's parts as they're stored, items already read.
+fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
+    let _span = tracing::info_span!("project.parts").entered();
     let tracks: Vec<(String, TrackRecord)> = read_records(doc, TRACKS);
     let tracks: Vec<(TrackId, TrackRecord)> = in_order(
         &read_list(doc, ORDER),
@@ -614,10 +699,10 @@ fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
         sends: read_records::<routing::Send>(doc, SENDS).into_iter().map(|(_, send)| send).collect(),
         parent_send_off,
         master,
-        effects: read_owned_chains(doc),
+        effects: tracing::info_span!("project.parts.effects").in_scope(|| read_owned_chains(doc)),
         fx: Vec::new(),
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
-        compings: read_records::<comping::Comping>(doc, COMPINGS)
+        compings: tracing::info_span!("project.parts.compings").in_scope(|| read_records::<comping::Comping>(doc, COMPINGS))
             .into_iter()
             .filter_map(|(key, comping)| Some(project::lanes::OwnedComping { owner: owner(&key)?, comping }))
             .collect(),
@@ -626,7 +711,7 @@ fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
         groups,
         snapshots: MixSnapshots::from_parts(snapshots, head),
         timebase,
-        editing: read_editing(doc),
+        editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
         patch: read_patch(doc),
         show: read_show(doc),
@@ -649,7 +734,6 @@ fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
     }
-    .into()
 }
 
 /// A value of the song's, or `None` when it isn't there or a merge left it
@@ -1862,7 +1946,8 @@ mod items_read_again {
         let mut actions: Vec<ProjectAction> = vec![track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Kit") }.into()];
         actions.extend((1..=20).map(|n| ItemAction::AddItem { item: Item::new(ItemId(n), TrackId(1), "audio", n as f64, 0.5) }.into()));
         ours.execute_all(&actions).unwrap();
-        assert_eq!(ours.state(), view(&ours.doc), "all read the first time");
+        assert_eq!(ours.state(), view(&ours.doc), "an edit here reads as the document does");
+        let _ = ours.items_now();
         ours.execute_all(&[
             ItemAction::MoveItem { id: ItemId(3), track: TrackId(1), position: 30.0 }.into(),
             ItemAction::RemoveItem { id: ItemId(5) }.into(),
@@ -1875,10 +1960,25 @@ mod items_read_again {
         let mut theirs = LoroProject::new(2);
         theirs.import_all(&[ours.snapshot()]).unwrap();
         assert_eq!(theirs.state(), view(&theirs.doc));
+        assert_eq!(ours.state(), view(&ours.doc), "and after more edits here");
         let change = ours.execute_all(&[ItemAction::MoveItem { id: ItemId(7), track: TrackId(1), position: 50.0 }.into()]).unwrap();
         theirs.receive(&[change]).unwrap();
         assert_eq!(keys(&theirs), named(&["7"]), "one item arrived");
         assert_eq!(theirs.state(), view(&theirs.doc));
         assert_eq!(theirs.state().items, ours.state().items);
+        // A change to no item (a track renamed): read partly, the items shared.
+        let before = theirs.state();
+        let change = ours.execute_all(&[track::TrackAction::RenameTrack { id: TrackId(1), name: "Drums".into() }.into()]).unwrap();
+        theirs.receive(&[change]).unwrap();
+        let after = theirs.state();
+        assert_eq!(after, view(&theirs.doc), "as a whole read has it");
+        assert!(after.items.shares(&before.items), "the items not read again: the same list");
+        assert_eq!(after.tracks.all()[0].name, "Drums");
+        // Items moved and removed there, together: as a whole read has them.
+        let change = ours
+            .execute_all(&[ItemAction::MoveItem { id: ItemId(8), track: TrackId(1), position: 60.0 }.into(), ItemAction::RemoveItem { id: ItemId(9) }.into()])
+            .unwrap();
+        theirs.receive(&[change]).unwrap();
+        assert_eq!(theirs.state(), view(&theirs.doc));
     }
 }

@@ -22,6 +22,7 @@
 
 
 pub mod arrangement_view;
+pub mod builder;
 mod bands;
 mod canvas;
 mod meter;

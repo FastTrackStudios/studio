@@ -20,6 +20,11 @@ rpp.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The project read out of a document, timed (examples/state_cost.rs).
+loro-project.workspace = true
+tracing-subscriber.workspace = true
+tracing.workspace = true
+telemetry = { workspace = true, features = ["setup"] }
 # `just golden`: the importer that builds the fixture from the source.
 old-session.workspace = true
 # The inspector: lanes, comps and takes.

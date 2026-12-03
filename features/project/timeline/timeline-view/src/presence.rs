@@ -45,11 +45,11 @@ pub(crate) struct Lanes {
 /// A value shared by reference: equal at once to another sharing it (a
 /// leaf's props compared each render without walking 25,000 items).
 #[derive(Debug, Default)]
-pub(crate) struct Shared<T>(std::rc::Rc<T>);
+pub(crate) struct Shared<T>(std::sync::Arc<T>);
 
 impl<T> Shared<T> {
     pub fn new(value: T) -> Shared<T> {
-        Shared(std::rc::Rc::new(value))
+        Shared(std::sync::Arc::new(value))
     }
 }
 
@@ -61,7 +61,7 @@ impl<T> Clone for Shared<T> {
 
 impl<T: PartialEq> PartialEq for Shared<T> {
     fn eq(&self, other: &Shared<T>) -> bool {
-        std::rc::Rc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
     }
 }
 

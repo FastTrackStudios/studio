@@ -70,7 +70,121 @@ pub enum KindValue {
 
 /// A kind's own fields, by name: one field per fact, so two people changing
 /// two fields of one item both keep their change.
-pub type KindData = BTreeMap<String, KindValue>;
+///
+/// Shared until written: a copy of an item shares its fields (a MIDI
+/// item's notes, an audio item's source) with the item it was copied from,
+/// and a write copies only that item's fields. A project of 25,000 items is
+/// copied whole whenever one item changes, and copying every item's fields
+/// with it was most of an edit. It reads as the map it is (`Deref`).
+#[derive(Clone, Default)]
+pub struct KindData(Arc<BTreeMap<String, KindValue>>);
+
+impl KindData {
+    #[must_use]
+    pub fn new() -> KindData {
+        KindData::default()
+    }
+
+    /// Whether this and `other` are one map, shared (no field written
+    /// since one was copied from the other): what a view keeps what it made
+    /// of an item's fields by.
+    #[must_use]
+    pub fn shares(&self, other: &KindData) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl core::ops::Deref for KindData {
+    type Target = BTreeMap<String, KindValue>;
+    fn deref(&self) -> &BTreeMap<String, KindValue> {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for KindData {
+    fn deref_mut(&mut self) -> &mut BTreeMap<String, KindValue> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// Two copies sharing their fields are equal without looking at them.
+impl PartialEq for KindData {
+    fn eq(&self, other: &KindData) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl core::fmt::Debug for KindData {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl From<BTreeMap<String, KindValue>> for KindData {
+    fn from(map: BTreeMap<String, KindValue>) -> KindData {
+        KindData(Arc::new(map))
+    }
+}
+
+impl FromIterator<(String, KindValue)> for KindData {
+    fn from_iter<I: IntoIterator<Item = (String, KindValue)>>(fields: I) -> KindData {
+        KindData(Arc::new(fields.into_iter().collect()))
+    }
+}
+
+impl<const N: usize> From<[(String, KindValue); N]> for KindData {
+    fn from(fields: [(String, KindValue); N]) -> KindData {
+        fields.into_iter().collect()
+    }
+}
+
+impl Extend<(String, KindValue)> for KindData {
+    fn extend<I: IntoIterator<Item = (String, KindValue)>>(&mut self, fields: I) {
+        Arc::make_mut(&mut self.0).extend(fields);
+    }
+}
+
+impl IntoIterator for KindData {
+    type Item = (String, KindValue);
+    type IntoIter = alloc::collections::btree_map::IntoIter<String, KindValue>;
+    fn into_iter(self) -> Self::IntoIter {
+        Arc::try_unwrap(self.0).unwrap_or_else(|shared| (*shared).clone()).into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a KindData {
+    type Item = (&'a String, &'a KindValue);
+    type IntoIter = alloc::collections::btree_map::Iter<'a, String, KindValue>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl Serialize for KindData {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for KindData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<KindData, D::Error> {
+        BTreeMap::deserialize(deserializer).map(KindData::from)
+    }
+}
+
+impl JsonSchema for KindData {
+    fn schema_name() -> alloc::borrow::Cow<'static, str> {
+        <BTreeMap<String, KindValue>>::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        <BTreeMap<String, KindValue>>::json_schema(generator)
+    }
+
+    fn inline_schema() -> bool {
+        <BTreeMap<String, KindValue>>::inline_schema()
+    }
+}
 
 /// How a fade's level moves: REAPER's seven item fade shapes, in its
 /// order (`C_FADEINSHAPE`; old Studio's `daw_proto::FadeShape`,
@@ -569,6 +683,14 @@ impl Items {
         list.sort_by_key(|item| item.id);
         list.dedup_by_key(|item| item.id);
         Items { list: Arc::new(list) }
+    }
+
+    /// Whether this and `other` are one list, shared (neither changed
+    /// since one was copied from the other): what a view keeps what it made
+    /// of the items by.
+    #[must_use]
+    pub fn shares(&self, other: &Items) -> bool {
+        Arc::ptr_eq(&self.list, &other.list)
     }
 
     pub fn all(&self) -> &[Item] {

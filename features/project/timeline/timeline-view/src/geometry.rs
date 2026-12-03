@@ -44,6 +44,10 @@ pub(crate) struct Laid<'a> {
     /// What's known of an item's media: whether it's offline, and whether
     /// its waveform is drawn.
     pub media: &'a dyn Fn(&ItemRow) -> Media,
+    /// Each item's hit areas and waveform slot as last laid out, by what
+    /// they were laid out from ([`Targets`]): an item laid out again only
+    /// when it changed, not on every publish.
+    pub targets: &'a std::cell::RefCell<Targets>,
     /// The track panel, left of the lanes (x negative): its width, and each
     /// row's track, top, height and its page's hit areas.
     pub panel: (f32, &'a [PanelRow]),
@@ -114,7 +118,13 @@ fn near_down(visible: &Rect, y: f64, h: f64) -> bool {
 pub(crate) const TARGETS_MIN_PX: f64 = 16.0;
 
 /// The arrangement's geometry, revision `revision`.
+/// Each item's page's hit areas and its waveform's slot, by the item's
+/// anchor id, with the key of what they were laid out from.
+pub(crate) type Targets = std::collections::HashMap<String, (u64, std::sync::Arc<(Vec<(String, kurbo::Rect)>, Option<kurbo::Rect>)>)>;
+
 pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revision: u64) -> Geometry {
+    let (mut kept_targets, mut targets_now) = (std::mem::take(&mut *laid.targets.borrow_mut()), Targets::new());
+    let look_key = std::ptr::from_ref(look) as usize;
     let visible = {
         let (vx, vy, vw, vh) = laid.visible;
         rect(f64::from(vx), f64::from(vy), f64::from(vw), f64::from(vh))
@@ -302,17 +312,35 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             continue;
         }
         // Its page's hit areas, where the pack puts them, and its waveform's
-        // slot when one is drawn there.
-        let values = crate::arrangement_view::item_values(look, item, track.1, media.offline.is_some() && !media.waveform, laid.pixels_per_second);
-        let page = crate::arrangement_view::item_page(&item.kind, item.media.is_some());
-        let places = look.pages.places(page, (w, h), &values);
-        for (area, at) in places.targets {
+        // slot when one is drawn there: laid out again only when what they're
+        // laid out from changed.
+        let offline = media.offline.is_some() && !media.waveform;
+        let key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (&item.kind, &item.label, item.media.is_some(), item.muted, item.selected, track.1, offline, media.waveform).hash(&mut hasher);
+            (w.to_bits(), h.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), laid.pixels_per_second.to_bits(), look_key).hash(&mut hasher);
+            hasher.finish()
+        };
+        let laid_out = match kept_targets.remove(&id) {
+            Some((was, laid_out)) if was == key => laid_out,
+            _ => {
+                let values = crate::arrangement_view::item_values(look, item, track.1, offline, laid.pixels_per_second);
+                let page = crate::arrangement_view::item_page(&item.kind, item.media.is_some());
+                let places = look.pages.places(page, (w, h), &values);
+                let peaks = media.waveform.then(|| places.slots.iter().find(|(name, _, _)| name == "peaks").map(|(_, at, _)| *at)).flatten();
+                std::sync::Arc::new((places.targets, peaks))
+            }
+        };
+        for (area, at) in &laid_out.0 {
             anchors.push(Anchor::new(format!("{id}@{area}"), format!("item@{area}"), rect(x + at.x0, y + at.y0, at.width(), at.height())).inside(id.clone()));
         }
-        if let (true, Some((_, at, _))) = (media.waveform, places.slots.iter().find(|(name, _, _)| name == "peaks")) {
+        if let Some(at) = laid_out.1 {
             anchors.push(Anchor::new(format!("{id}%peaks"), "item%peaks", rect(x + at.x0, y + at.y0, at.width(), at.height())).inside(id.clone()).with("points", Value::Num(points)));
         }
+        targets_now.insert(id, (key, laid_out));
     }
+    *laid.targets.borrow_mut() = targets_now;
     // This person's selection, razor areas and time selection.
     let selected: Vec<&Anchor> = anchors.iter().filter(|anchor| anchor.kind == "item" && anchor.flag("selected")).collect();
     if let Some(bounds) = selected.iter().map(|anchor| anchor.rect).reduce(|a, b| a.union(&b)) {

@@ -622,3 +622,164 @@ pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
 pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::TrackId> {
     view.lanes_shown.iter().copied().filter(|track| !project.comping(project::lanes::Owner::Track(*track)).lanes().is_empty()).collect()
 }
+
+/// What [`items`] and [`note_previews`] make of each item's fields (its
+/// name, its media, its key, its notes), kept while the item's fields are
+/// the ones it was made from (shared, not written since): an edit to one
+/// item of 25,000 reads that one item's fields again, not all of them.
+#[derive(Default)]
+pub struct ItemsMemo {
+    kept: HashMap<ItemId, Memo>,
+    /// Each track's key, made once.
+    tracks: HashMap<track::TrackId, String>,
+    /// The serial the next memo made gets.
+    next: u64,
+}
+
+/// What one item's fields made.
+struct Memo {
+    data: item::KindData,
+    kind: String,
+    name: String,
+    guid: String,
+    media: Option<media::MediaId>,
+    /// A MIDI item's notes in ticks: start, length, pitch.
+    notes: Option<std::rc::Rc<Vec<(i64, i64, u8)>>>,
+    /// Which making of the item's fields this is: the same while they are.
+    serial: u64,
+}
+
+impl Memo {
+    fn of(item: &item::Item, serial: u64) -> Memo {
+        let notes = (item.kind == midi_item::KIND)
+            .then(|| midi_item::MidiItem::from_data(&item.data))
+            .flatten()
+            .map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
+        Memo {
+            data: item.data.clone(),
+            kind: item.kind.clone(),
+            name: item_name(item),
+            guid: item_guid(item.id),
+            media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
+            notes,
+            serial,
+        }
+    }
+}
+
+impl ItemsMemo {
+    /// The memo of each of `project`'s items, made again for those whose
+    /// fields changed; the rest of what was kept let go.
+    fn update(&mut self, project: &ProjectState) {
+        let mut kept = std::mem::take(&mut self.kept);
+        let next = &mut self.next;
+        self.kept = project
+            .items
+            .all()
+            .iter()
+            .map(|item| {
+                let memo = match kept.remove(&item.id) {
+                    Some(memo) if memo.data.shares(&item.data) && memo.kind == item.kind => memo,
+                    _ => {
+                        *next += 1;
+                        Memo::of(item, *next)
+                    }
+                };
+                (item.id, memo)
+            })
+            .collect();
+    }
+
+    /// [`items`], each item's fields read only when they changed.
+    pub fn items(&mut self, project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
+        self.update(project);
+        let (kept, tracks) = (&self.kept, &mut self.tracks);
+        project
+            .items
+            .all()
+            .iter()
+            .map(|item| {
+                let memo = &kept[&item.id];
+                let track_guid = tracks.entry(item.track).or_insert_with(|| mixer_view_model::guid_of(item.track.into())).clone();
+                ItemRow {
+                    id: item.id,
+                    guid: memo.guid.clone(),
+                    track_guid,
+                    position: Seconds(item.position),
+                    length: Seconds(item.length),
+                    label: Some(memo.name.clone()),
+                    name: memo.name.clone(),
+                    muted: item.muted,
+                    selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
+                    color: None,
+                    kind: memo.kind.clone(),
+                    media: memo.media.clone(),
+                    offset: Seconds(item.offset),
+                    rate: item.rate,
+                    fade_in: item.fade_in.seconds,
+                    fade_out: item.fade_out.seconds,
+                    lane: item.lane,
+                }
+            })
+            .collect()
+    }
+
+    /// Each item's serial, by its key: the same while its fields are (what
+    /// a view keeps what it drew of an item by, past what its row says).
+    #[must_use]
+    pub fn serials(&self) -> HashMap<String, u64> {
+        self.kept.values().map(|memo| (memo.guid.clone(), memo.serial)).collect()
+    }
+
+    /// [`note_previews`], each MIDI item's notes decoded only when they
+    /// changed (call after [`ItemsMemo::items`], which reads them).
+    pub fn note_previews(&mut self, project: &ProjectState) -> HashMap<String, ItemPreview> {
+        project
+            .items
+            .all()
+            .iter()
+            .filter_map(|item| {
+                let memo = self.kept.get(&item.id)?;
+                let notes = memo.notes.as_ref()?;
+                let seconds_a_tick = 60.0 / project.tempo.tempo_at(time::Seconds(item.position)).max(1.0) / midi_item::TICKS_PER_QUARTER as f64;
+                let notes = notes
+                    .iter()
+                    .map(|(start, length, pitch)| NotePreview { pitch: *pitch, start: (*start as f64 * seconds_a_tick) as f32, length: (*length as f64 * seconds_a_tick) as f32 })
+                    .filter(|note| f64::from(note.start) < item.length)
+                    .collect();
+                Some((memo.guid.clone(), ItemPreview::Notes(notes)))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod memo_tests {
+    use super::*;
+
+    fn midi(notes: &[(i64, u8)]) -> item::KindData {
+        let mut content = midi_item::MidiItem::new();
+        content.length = 3840;
+        for (n, (start, pitch)) in notes.iter().enumerate() {
+            content.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(*start, 240, *pitch, 100));
+        }
+        content.write_into(&item::KindData::new())
+    }
+
+    #[test]
+    fn the_memo_makes_what_a_fresh_read_makes_and_reads_only_the_items_that_changed() {
+        let track = track::TrackId(1);
+        let piano = item::Item { data: midi(&[(0, 60), (480, 64)]), ..item::Item::new(ItemId(1), track, midi_item::KIND, 0.0, 4.0) };
+        let other = item::Item { data: midi(&[(0, 48)]), ..item::Item::new(ItemId(2), track, midi_item::KIND, 4.0, 4.0) };
+        let project = ProjectState::from_parts([track::Track::new(track, "Keys")], [piano, other]);
+        let mut memo = ItemsMemo::default();
+        assert_eq!(memo.items(&project, None), items(&project, None));
+        assert_eq!(memo.note_previews(&project), note_previews(&project));
+        let untouched = memo.kept[&ItemId(2)].notes.clone().expect("notes");
+        // One item's notes written: that one read again, the other kept.
+        let edited = project.apply(&project::ProjectAction::Item(item::ItemAction::SetItemData { id: ItemId(1), data: midi(&[(0, 72)]) })).expect("applies");
+        assert_eq!(memo.items(&edited, None), items(&edited, None));
+        assert_eq!(memo.note_previews(&edited), note_previews(&edited), "the written notes, as a fresh read has them");
+        assert!(std::rc::Rc::ptr_eq(&untouched, memo.kept[&ItemId(2)].notes.as_ref().expect("notes")), "the item not written wasn't read again");
+    }
+}

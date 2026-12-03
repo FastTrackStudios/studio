@@ -557,9 +557,9 @@ impl Screen {
             me_signal.set(me);
         }
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
-        if let Some(project) = project
-            && *project_signal.peek() != project
-        {
+        // Read again because its version moved: set without comparing (a
+        // comparison walks every item).
+        if let Some(project) = project {
             self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
             project_signal.set(project);
         }
@@ -1265,6 +1265,9 @@ pub fn App() -> Element {
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
     use_context_provider(|| screen.renders.lanes.clone());
+    // A window on the display's clock makes the arrangement's items apart
+    // from its frames; one on its own clock (headless) in place.
+    use_context_provider(|| timeline_view::builder::Apart(platform.kind == "desktop"));
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 

@@ -1750,7 +1750,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                     item.fade_in = Fade::linear(fade_in * length / 2.0);
                     item.fade_out = Fade::linear(fade_out * length / 2.0);
                     item.muted = muted;
-                    item.data = data;
+                    item.data = data.into();
                     extras.put_on(&mut item);
                     parts.items.push(item);
                 }
