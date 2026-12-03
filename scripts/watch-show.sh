@@ -38,10 +38,18 @@ until "$engine" status >/dev/null 2>&1; do sleep 0.2; done
 
 "$engine" open "$(cd "$session" && pwd)"
 # Universe 1, as sACN to this machine only.
+"$engine" do transport.set_metronome on=false
 "$engine" do dmx_output.add_output \
     'output={"universe":1,"enabled":true,"kinds":[{"kind":"sacn","priority":100,"multicast":false,"unicast":[{"ip":[127,0,0,1],"port":5568}]}],"max_hz":40,"keepalive_hz":1}'
 
-target/debug/stage-viz --venue "$venue" &
+# Fixture models (GDTF) and the band and props, from old Studio's tree when
+# it's on this machine: STAGE_VIZ_OLD=<old Studio checkout>.
+viz_args=()
+old=${STAGE_VIZ_OLD:-/Volumes/build-disk/development/wt/studio-parity-6985ad98f}
+if [ -d "$old/crates/studio-engine/lighting/data/gdtf" ]; then
+    viz_args+=(--gdtf-dir "$old/crates/studio-engine/lighting/data/gdtf" --assets "$old/crates/studio-connect/views/lighting/viz/assets")
+fi
+target/debug/stage-viz --venue "$venue" "${viz_args[@]}" &
 viewer_pid=$!
 "$engine" seek "$from"
 "$engine" play
