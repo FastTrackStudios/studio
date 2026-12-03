@@ -764,7 +764,7 @@ impl Screen {
             Some(actions) => self.run_actions(actions),
             None => {
                 let mut refused = self.refused;
-                refused.set(Some(format!("{description} ({}) isn't served here yet", run.name)));
+                refused.set(Some(format!("{description} isn't served here yet")));
             }
         }
     }
