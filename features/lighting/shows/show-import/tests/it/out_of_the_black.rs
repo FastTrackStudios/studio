@@ -61,7 +61,6 @@ fn every_cue_effect_and_hit_comes_across_or_is_listed() {
 }
 
 #[test]
-#[ignore = "needs the venue's lamp-by-lamp fixtures in the project's patch"]
 fn the_project_round_trips_through_its_session_text() {
     let imported = imported();
     let text = session_text::to_text(&imported.project);

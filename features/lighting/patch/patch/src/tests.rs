@@ -462,3 +462,32 @@ fn a_type_a_fixture_uses_can_be_changed_but_not_taken_away() {
     let unknown = Patch::from_parts("", [Patched::new(Fixture { fixture_type: "Mover".into(), ..par(9) })], [], []);
     assert_eq!(unknown.check_library(&before, &FixtureLibrary::default()), Ok(()), "an unknown type was unknown already");
 }
+
+#[test]
+fn lamps_of_one_fixture_share_its_address_and_are_no_conflict() {
+    // A bar patched lamp by lamp: records 4 (the bar), 5 and 6 (its lamps),
+    // all at 2.1.
+    let mut lamps = patch();
+    for chan in [4, 5, 6] {
+        lamps = lamps
+            .apply(
+                &library(),
+                &AddFixture {
+                    fixture: par(chan),
+                    address: Some(at(2, 1)),
+                    force: true,
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(lamps.conflicts(&library()).len(), 3, "whole fixtures at one address conflict");
+    for (chan, cell) in [(4, 0), (5, 1), (6, 2)] {
+        lamps = lamps.apply(&library(), &SetCell { chan, cell: Some(cell) }).unwrap();
+    }
+    assert_eq!(lamps.get(5).map(|p| p.cell), Some(Some(1)));
+    assert!(lamps.conflicts(&library()).is_empty());
+    // A whole fixture again is a conflict again.
+    let whole = lamps.apply(&library(), &SetCell { chan: 6, cell: None }).unwrap();
+    assert_eq!(whole.get(6).map(|p| p.cell), Some(None));
+    assert_eq!(apply(SetCell { chan: 9, cell: Some(1) }), Err(PatchError::NoSuchFixture { chan: 9 }));
+}

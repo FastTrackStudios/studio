@@ -295,6 +295,9 @@ impl ProjectState {
             if !patched.gel.is_empty() {
                 actions.push(PatchAction::SetGel { chan, gel: patched.gel.clone() }.into());
             }
+            if patched.cell.is_some() {
+                actions.push(PatchAction::SetCell { chan, cell: patched.cell }.into());
+            }
             if !patched.tags.is_empty() {
                 actions.push(PatchAction::SetTags { chan, tags: patched.tags.clone() }.into());
             }

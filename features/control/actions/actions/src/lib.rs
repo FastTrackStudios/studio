@@ -1117,6 +1117,7 @@ actions! {
         SetName "set_name" Changes,
         SetLabel "set_label" Changes,
         SetGel "set_gel" Changes,
+        SetCell "set_cell" Changes,
         SetTags "set_tags" Changes,
         SetPlacement "set_placement" Changes,
         AddFixtureGroup "add_fixture_group" Changes,

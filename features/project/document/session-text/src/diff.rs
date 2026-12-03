@@ -1841,7 +1841,7 @@ impl Plan {
 
 /// A patched fixture's edits, each the patch's own: its type and mode, its
 /// name, addresses (forced: a conflict is kept, and reported), hang,
-/// label, gel and tags.
+/// label, gel, tags and lamp.
 fn fixture_edits(now: &Patched, will: &Patched) -> Vec<ProjectAction> {
     let chan = will.fixture.chan;
     let mut actions: Vec<ProjectAction> = Vec::new();
@@ -1875,6 +1875,9 @@ fn fixture_edits(now: &Patched, will: &Patched) -> Vec<ProjectAction> {
     }
     if now.tags != will.tags {
         actions.push(PatchAction::SetTags { chan, tags: will.tags.clone() }.into());
+    }
+    if now.cell != will.cell {
+        actions.push(PatchAction::SetCell { chan, cell: will.cell }.into());
     }
     actions
 }

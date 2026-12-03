@@ -154,7 +154,8 @@ impl ProjectAction {
                 | PatchAction::SetName { .. }
                 | PatchAction::SetLabel { .. }
                 | PatchAction::SetGel { .. }
-                | PatchAction::SetTags { .. } => "Edit fixture",
+                | PatchAction::SetTags { .. }
+                | PatchAction::SetCell { .. } => "Edit fixture",
                 PatchAction::SetPlacement { .. } => "Hang fixture",
                 PatchAction::AddFixtureGroup { .. }
                 | PatchAction::SetFixtureGroup { .. }
