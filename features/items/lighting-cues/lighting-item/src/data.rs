@@ -38,7 +38,8 @@ use item::{ItemId, KindData, KindValue};
 use show::{CueId, CueListId};
 
 use crate::{
-    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Invert, Lane, LaneId, LightingItem, Palettes, Target, TimingOverride, Trick, preset_name, preset_named,
+    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Invert, InvertScope, Lane, LaneId, LightingItem, Palettes, Side, Target, TimingOverride, Trick,
+    preset_name, preset_named,
 };
 
 fn target_text(target: &Target) -> String {
@@ -198,6 +199,25 @@ fn invert_name(invert: Invert) -> &'static str {
     }
 }
 
+fn side_name(side: Side) -> &'static str {
+    match side {
+        Side::Near => "near",
+        Side::Far => "far",
+    }
+}
+
+fn scope_name(scope: InvertScope) -> &'static str {
+    match scope {
+        InvertScope::Relative => "relative",
+        InvertScope::Absolute => "absolute",
+        InvertScope::Both => "both",
+    }
+}
+
+fn invert_named(name: &str) -> Option<Invert> {
+    [Invert::Pan, Invert::Tilt, Invert::PanTilt, Invert::All].into_iter().find(|i| invert_name(*i) == name)
+}
+
 fn trick_text(trick: &Trick) -> String {
     match trick {
         Trick::Block(n) => format!("block {n}"),
@@ -208,6 +228,12 @@ fn trick_text(trick: &Trick) -> String {
         Trick::Reverse => "reverse".to_string(),
         Trick::Mirror => "mirror".to_string(),
         Trick::Invert(style) => format!("invert {}", invert_name(*style)),
+        Trick::InvertWith { style, side, scope } => {
+            format!("invert {} {} {}", invert_name(*style), side_name(*side), scope_name(*scope))
+        }
+        Trick::ShuffleLines(seed) => format!("shuffle_lines {seed}"),
+        Trick::Width(n) => format!("width {n}"),
+        Trick::PerLine => "per_line".to_string(),
         Trick::OnAxis(axis, inner) => format!("on {} ({})", axis_name(*axis), trick_text(inner)),
         Trick::Pick { index, of: None } => format!("pick {index}"),
         Trick::Pick { index, of: Some(of) } => format!("pick {index} of {of}"),
@@ -237,7 +263,20 @@ fn trick_of(text: &str) -> Option<Trick> {
             },
             None => Trick::Pick { index: arg.parse().ok()?, of: None },
         },
-        "invert" => Trick::Invert([Invert::Pan, Invert::Tilt, Invert::PanTilt, Invert::All].into_iter().find(|i| invert_name(*i) == arg)?),
+        "shuffle_lines" => Trick::ShuffleLines(arg.parse().ok()?),
+        "width" => Trick::Width(arg.parse().ok()?),
+        "per_line" if arg.is_empty() => Trick::PerLine,
+        "invert" => match arg.split_whitespace().collect::<alloc::vec::Vec<_>>().as_slice() {
+            [style] => Trick::Invert(invert_named(style)?),
+            [style, side, scope] => Trick::InvertWith {
+                style: invert_named(style)?,
+                side: [Side::Near, Side::Far].into_iter().find(|s| side_name(*s) == *side)?,
+                scope: [InvertScope::Relative, InvertScope::Absolute, InvertScope::Both]
+                    .into_iter()
+                    .find(|s| scope_name(*s) == *scope)?,
+            },
+            _ => return None,
+        },
         _ => return None,
     })
 }

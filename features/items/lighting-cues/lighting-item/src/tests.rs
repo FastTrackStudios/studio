@@ -830,6 +830,19 @@ fn wings_and_mirror() -> Vec<Trick> {
         Trick::Invert(Invert::PanTilt),
         Trick::Pick { index: 1, of: None },
         Trick::OnAxis(patch::Axis::X, alloc::boxed::Box::new(Trick::Pick { index: 0, of: Some(3) })),
+        Trick::ShuffleLines(9),
+        Trick::Width(4),
+        Trick::OnAxis(patch::Axis::Y, alloc::boxed::Box::new(Trick::PerLine)),
+        Trick::InvertWith {
+            style: Invert::Pan,
+            side: Side::Near,
+            scope: InvertScope::Absolute,
+        },
+        Trick::InvertWith {
+            style: Invert::All,
+            side: Side::Far,
+            scope: InvertScope::Relative,
+        },
     ]
 }
 
@@ -951,7 +964,8 @@ fn matricks_and_fans_round_trip_through_item_data() {
     assert_eq!(
         text("clip.3.tricks"),
         Some(item::KindValue::Text(
-            "wings 2, on y (shuffle 7), block 2, group 3, shift -1, reverse, mirror, invert pan_tilt, pick 1, on x (pick 0 of 3)".into()
+            "wings 2, on y (shuffle 7), block 2, group 3, shift -1, reverse, mirror, invert pan_tilt, pick 1, on x (pick 0 of 3), \
+             shuffle_lines 9, width 4, on y (per_line), invert pan near absolute, invert all far relative".into()
         ))
     );
     assert_eq!(text("clip.3.trick_preset"), Some(item::KindValue::Text("Odds and evens".into())));

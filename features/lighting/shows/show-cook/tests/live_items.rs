@@ -406,3 +406,27 @@ fn a_clip_picks_one_block_of_its_effect() {
     assert!(first[..4].iter().all(|v| *v > 0.0) && first[4..].iter().all(|v| *v == 0.0), "{first:?}");
     assert!(second[..4].iter().all(|v| *v == 0.0) && second[4..].iter().all(|v| *v > 0.0), "{second:?}");
 }
+
+/// A recipe naming a whole trick preset of the stage's finds it through
+/// the stage's show — tricks and timing, live.
+#[test]
+fn a_full_trick_preset_resolves_through_the_stage() {
+    let mut stage = row();
+    stage.trick_presets.insert(
+        "Backwards".into(),
+        light_show::library::TrickPreset {
+            tricks: vec![light_patch::tricks::Trick::Reverse],
+            direction: Some(light_show::Play::Bounce),
+            ..light_show::library::TrickPreset::default()
+        },
+    );
+    let speeds = show_cook::stage::default_speeds();
+    let show = stage.show(&speeds);
+    let recipe = light_show::Recipe {
+        tricks_ref: Some("Backwards".into()),
+        ..stage.profile.effects["shuffled chase"].clone()
+    };
+    assert!(recipe.trick_preset(&show).is_some(), "the stage's show carries its presets");
+    assert_eq!(recipe.effective_tricks(&show).first(), Some(&light_patch::tricks::Trick::Reverse));
+    assert_eq!(recipe.effective_timing(&show).direction, light_show::Play::Bounce);
+}

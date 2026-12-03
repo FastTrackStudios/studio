@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use light_patch::tricks::{Fan, InvertStyle, Trick};
+use light_patch::tricks::{Fan, InvertScope, InvertStyle, Side, Trick};
 use light_show::cue::CueFan;
 use light_show::library::TrickPreset;
 use light_show::{Cue, Play, RecipeRef, Show, Speed};
@@ -29,14 +29,33 @@ pub fn trick(trick: &lighting_item::Trick) -> Trick {
         lighting_item::Trick::Shift(n) => Trick::Shift(*n),
         lighting_item::Trick::Reverse => Trick::Reverse,
         lighting_item::Trick::Mirror => Trick::Mirror,
-        lighting_item::Trick::Invert(style) => Trick::Invert(match style {
-            Invert::Pan => InvertStyle::Pan,
-            Invert::Tilt => InvertStyle::Tilt,
-            Invert::PanTilt => InvertStyle::PanTilt,
-            Invert::All => InvertStyle::All,
-        }),
+        lighting_item::Trick::Invert(style) => Trick::Invert(invert_style(*style)),
+        lighting_item::Trick::InvertWith { style, side, scope } => Trick::InvertWith {
+            style: invert_style(*style),
+            side: match side {
+                lighting_item::Side::Near => Side::Near,
+                lighting_item::Side::Far => Side::Far,
+            },
+            scope: match scope {
+                lighting_item::InvertScope::Relative => InvertScope::Relative,
+                lighting_item::InvertScope::Absolute => InvertScope::Absolute,
+                lighting_item::InvertScope::Both => InvertScope::Both,
+            },
+        },
+        lighting_item::Trick::ShuffleLines(seed) => Trick::ShuffleLines(*seed),
+        lighting_item::Trick::Width(n) => Trick::Width(*n),
+        lighting_item::Trick::PerLine => Trick::PerLine,
         lighting_item::Trick::OnAxis(axis, inner) => Trick::OnAxis(*axis, Box::new(self::trick(inner))),
         lighting_item::Trick::Pick { index, of } => Trick::Pick { index: *index, of: *of },
+    }
+}
+
+fn invert_style(style: Invert) -> InvertStyle {
+    match style {
+        Invert::Pan => InvertStyle::Pan,
+        Invert::Tilt => InvertStyle::Tilt,
+        Invert::PanTilt => InvertStyle::PanTilt,
+        Invert::All => InvertStyle::All,
     }
 }
 
@@ -208,5 +227,43 @@ pub fn fanned(cue: Cue, fan: Option<&ClipFan>) -> Cue {
         }),
         fan_tricks: tricks(chain),
         ..cue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every trick a clip can carry is the cue engine's, the same JSON
+    /// either side.
+    #[test]
+    fn every_clip_trick_is_the_cue_engines_with_the_same_json() {
+        use lighting_item::{InvertScope as Scope, Side as Half, Trick as T};
+        let all = [
+            T::Block(2),
+            T::Group(3),
+            T::Wings(2),
+            T::Shuffle(7),
+            T::ShuffleLines(7),
+            T::Shift(-1),
+            T::Reverse,
+            T::Mirror,
+            T::Invert(Invert::Pan),
+            T::InvertWith {
+                style: Invert::All,
+                side: Half::Near,
+                scope: Scope::Absolute,
+            },
+            T::Width(4),
+            T::PerLine,
+            T::Pick { index: 1, of: Some(3) },
+            T::OnAxis(patch::Axis::Y, Box::new(T::Width(2))),
+        ];
+        for clip in &all {
+            let engine = trick(clip);
+            let (a, b) = (serde_json::to_string(clip).unwrap(), serde_json::to_string(&engine).unwrap());
+            assert_eq!(a, b, "{clip:?}");
+            assert_eq!(serde_json::from_str::<Trick>(&a).unwrap(), engine);
+        }
     }
 }

@@ -154,6 +154,9 @@ pub enum Trick {
     Wings(usize),
     /// A fixed pseudo-random order: the same seed, the same order.
     Shuffle(u32),
+    /// A shuffle giving every line its own order (unlinked): through
+    /// `OnAxis(X, …)` each row is shuffled separately.
+    ShuffleLines(u32),
     /// Rotated by `n` units.
     Shift(isize),
     Reverse,
@@ -161,6 +164,21 @@ pub enum Trick {
     Mirror,
     /// The sign of relative values flipped on the second half of the units.
     Invert(Invert),
+    /// An invert with its side (near or far half) and its values
+    /// (relative ones negated, absolute ones reflected about the
+    /// attribute's centre, or both) spelled out.
+    InvertWith {
+        style: Invert,
+        #[serde(default, skip_serializing_if = "Side::is_far")]
+        side: Side,
+        #[serde(default, skip_serializing_if = "InvertScope::is_relative")]
+        scope: InvertScope,
+    },
+    /// An axis wrapped onto the next every `n` units (grandMA3's width):
+    /// a line of twelve at 4 is three rows of four.
+    Width(usize),
+    /// Every line read on its own range (grandMA3's range per line).
+    PerLine,
     /// The inner trick along one axis of the fixtures' grid.
     OnAxis(patch::Axis, alloc::boxed::Box<Trick>),
     /// One unit kept, the rest dropped (grandMA3's single-position
@@ -180,6 +198,37 @@ pub enum Invert {
     Tilt,
     PanTilt,
     All,
+}
+
+/// Which half an [`Trick::InvertWith`] flips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub enum Side {
+    Near,
+    #[default]
+    Far,
+}
+
+impl Side {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_far(&self) -> bool {
+        *self == Self::Far
+    }
+}
+
+/// Which values an [`Trick::InvertWith`] flips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub enum InvertScope {
+    #[default]
+    Relative,
+    Absolute,
+    Both,
+}
+
+impl InvertScope {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_relative(&self) -> bool {
+        *self == Self::Relative
+    }
 }
 
 /// Which way an effect plays across its units (the cue engine's `Play`,

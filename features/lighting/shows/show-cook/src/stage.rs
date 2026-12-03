@@ -212,6 +212,7 @@ impl Stage {
             bundles: &self.profile.bundles,
             looks: &self.profile.looks,
             named_tricks: &self.profile.tricks,
+            trick_presets: &self.trick_presets,
             ..Show::new(&self.groups, &self.rig)
         }
     }
