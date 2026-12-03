@@ -63,3 +63,42 @@ fn a_copy_reading_apart_answers_at_once_and_catches_up_to_a_read_in_place() {
     assert!(latest.current);
     assert_eq!(latest.project, elsewhere.state(), "both edits, read apart");
 }
+
+/// A copy reading apart (a window's) takes a large first arrival (a
+/// session joined) in on a thread of its own: it answers at once
+/// meanwhile, what arrives meanwhile is kept, and once taken in it's the
+/// copy a copy taking it in place makes.
+#[test]
+fn a_large_first_arrival_is_taken_in_apart_with_what_comes_after() {
+    let elsewhere = ProjectDocument::new(1);
+    // Enough tracks, with long enough names, for a first arrival past what's taken in in place.
+    let tracks: Vec<Track> = (1..=3_000).map(|n| Track::new(TrackId(n), &format!("{n:0>120}"))).collect();
+    elsewhere.execute_all(&ProjectState::from_parts(tracks, []).building_actions()).expect("written");
+    let everything = elsewhere.updates_since(Version::NOTHING).expect("a version").expect("something");
+    assert!(everything.0.len() > 256 * 1024, "large: {} bytes", everything.0.len());
+
+    let window = ProjectDocument::new(2);
+    window.read_apart(2);
+    window.receive(vec![everything]).expect("taken in");
+    // At once, whatever's done meanwhile: then a change made after it.
+    let _ = window.latest();
+    elsewhere.execute_all(&[MixerAction::SetVolume { id: VERB.into(), gain: 0.5 }.into()]).expect("a volume");
+    let since = elsewhere.updates_since(Version(vec![])).expect("a version").expect("all of it again");
+    window.receive(vec![since]).expect("taken in");
+
+    let latest = caught_up_to(&window, |project| project.mixer.strip(VERB).gain == 0.5);
+    assert!(latest.current, "read");
+    assert_eq!(latest.project, elsewhere.state(), "the whole session and the volume after it");
+}
+
+/// `copy`'s latest, asked until it's of now and `done` says so.
+fn caught_up_to(copy: &ProjectDocument, done: impl Fn(&ProjectState) -> bool) -> Latest {
+    let from = std::time::Instant::now();
+    loop {
+        let latest = copy.latest();
+        if (latest.current && done(&latest.project)) || from.elapsed() > std::time::Duration::from_secs(20) {
+            return latest;
+        }
+        std::thread::yield_now();
+    }
+}

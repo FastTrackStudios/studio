@@ -273,6 +273,17 @@ impl LoroProject {
         project
     }
 
+    /// Whether the copy has nothing in it yet (no change made or taken in).
+    pub fn is_empty(&self) -> bool {
+        self.doc.oplog_vv().is_empty()
+    }
+
+    /// How many changes the copy holds (a session opened is thousands; a
+    /// copy that has only taken in a few is cheap to send whole).
+    pub fn changes(&self) -> usize {
+        self.doc.len_changes()
+    }
+
     /// The project as last read, if it has been, whatever has changed since:
     /// never a read.
     pub fn last_read(&self) -> Option<ProjectState> {
@@ -413,8 +424,12 @@ impl LoroProject {
     /// the first that isn't is returned. Loro refuses bytes that aren't
     /// changes before taking anything of them.
     pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
+        let _span = tracing::info_span!("project.receive", changes = changes.len(), bytes = changes.iter().map(Vec::len).sum::<usize>()).entered();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
+            // What this copy has all of already (a whole session sent again
+            // to a copy that has it): told by its header, never decoded (a
+            // session's was 0.4 s to take in again for nothing).
             if self.doc.import(change).is_err() && refused.is_none() {
                 refused = Some(RefusedChange { index });
             }

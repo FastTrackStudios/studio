@@ -12,7 +12,7 @@ const LATE_MS: f64 = 10.0;
 /// The share of the wait the thread was working for it to count.
 const BUSY: f64 = 0.5;
 /// The longest spans named.
-const NAMED: usize = 6;
+const NAMED: usize = 12;
 
 /// The window thread's late frames.
 #[derive(Debug, Default)]
