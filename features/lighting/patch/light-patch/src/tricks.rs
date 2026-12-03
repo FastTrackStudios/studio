@@ -85,6 +85,15 @@ pub enum Trick {
     /// been discovered, not programmed.
     // r[impl tricks.shuffle]
     Shuffle(u32),
+    /// A shuffle that gives every line its own order — grandMA3's
+    /// *unlinked* shuffle. Through `OnAxis(X, …)` each row is shuffled
+    /// separately, so a column breaks up, where `Shuffle` (linked)
+    /// gives every row of one length the same order and a column moves
+    /// as one. Bare, on a list, it is `Shuffle` with the same seed. Seed
+    /// 0 is inert, like `Shuffle(0)`. On disk: `{"ShuffleLines":7}`.
+    // r[impl tricks.shuffle]
+    // r[impl tricks.shuffle.axes]
+    ShuffleLines(u32),
     /// Rotate the selection by `n`, so a pattern moves along the rig
     /// without being re-authored.
     // r[impl tricks.shift]
@@ -420,7 +429,6 @@ impl Trick {
     /// `axis`. `line` says which line, for the Tricks that treat lines
     /// differently.
     fn apply_line(&self, pieces: Vec<Piece>, axis: Axis, line: usize) -> Vec<Piece> {
-        let _ = line;
         match self {
             Self::InvertWith { .. } => pieces,
             Self::Block(n) => block(pieces, *n),
@@ -428,6 +436,7 @@ impl Trick {
             Self::Wings(n) => wings(pieces, *n, axis),
             Self::Mirror => wings(pieces, 2, axis),
             Self::Shuffle(seed) => shuffle(pieces, *seed),
+            Self::ShuffleLines(seed) => shuffle(pieces, line_seed(*seed, line)),
             Self::Shift(n) => shift(pieces, *n),
             Self::Pick { index, of } => pick(pieces, *index, *of),
             Self::Reverse => {
@@ -1241,6 +1250,20 @@ const fn rotate_amount(n: isize, len: usize) -> usize {
     n.rem_euclid(len as isize) as usize
 }
 
+/// The seed line `line` of an unlinked shuffle uses: the seed itself on
+/// the first line (so a list shuffles as `Shuffle` would), mixed with the
+/// line's number after, never 0 unless the seed was.
+fn line_seed(seed: u32, line: usize) -> u32 {
+    if seed == 0 {
+        return 0;
+    }
+    let line = u32::try_from(line).unwrap_or(u32::MAX);
+    match seed ^ line.wrapping_mul(0x9E37_79B9) {
+        0 => 1,
+        mixed => mixed,
+    }
+}
+
 /// Deterministic shuffle.
 ///
 /// A hand-rolled xorshift rather than the `rand` crate, for one reason:
@@ -1783,6 +1806,59 @@ mod tests {
         let scrambled = apply_all_grid(&[Trick::Shuffle(5)], &grid);
         assert_eq!(scrambled.count, [16, 1, 1]);
         assert_eq!(scrambled.units.flat(), apply_all(&all, &[Trick::Shuffle(5)]).flat());
+    }
+
+    /// Linked, every row of a matrix takes the same order, so a column
+    /// moves as one; unlinked, each row its own, so columns break up.
+    /// Either way every row keeps its own fixtures.
+    // r[verify tricks.shuffle]
+    // r[verify tricks.shuffle.axes]
+    #[test]
+    fn an_unlinked_shuffle_orders_every_line_its_own_way() {
+        let rig = matrix4();
+        let all: Vec<ChanId> = (1..=16).collect();
+        let grid = Grid::from_rig(&all, &rig, GridAxes::default());
+        let rows = |trick: Trick| -> Vec<Vec<ChanId>> {
+            let gu = apply_all_grid(&[Trick::OnAxis(Axis::X, Box::new(trick))], &grid);
+            (0..4)
+                .map(|y| {
+                    gu.units
+                        .0
+                        .iter()
+                        .zip(&gu.pos)
+                        .filter(|(_, p)| p.y == y)
+                        .map(|(u, _)| u[0])
+                        .collect()
+                })
+                .collect()
+        };
+        let column = |row: &Vec<ChanId>| -> Vec<ChanId> { row.iter().map(|c| (c - 1) % 4).collect() };
+        let linked = rows(Trick::Shuffle(5));
+        let unlinked = rows(Trick::ShuffleLines(5));
+        for (y, row) in linked.iter().chain(&unlinked).enumerate() {
+            let mut sorted = row.clone();
+            sorted.sort_unstable();
+            let first = u32::try_from(y % 4).unwrap_or(0) * 4 + 1;
+            assert_eq!(sorted, (first..first + 4).collect::<Vec<_>>(), "a row lost its own fixtures");
+        }
+        assert!(
+            linked.iter().all(|r| column(r) == column(&linked[0])),
+            "linked rows differ: {linked:?}"
+        );
+        assert!(
+            unlinked.iter().any(|r| column(r) != column(&unlinked[0])),
+            "unlinked rows agree: {unlinked:?}"
+        );
+        // Bare, on a list, it is `Shuffle`; seed 0 is inert.
+        assert_eq!(
+            apply_all(&ten(), &[Trick::ShuffleLines(42)]),
+            apply_all(&ten(), &[Trick::Shuffle(42)])
+        );
+        assert_eq!(apply_all(&ten(), &[Trick::ShuffleLines(0)]).flat(), ten());
+        let json = r#"[{"ShuffleLines":7},{"Shuffle":7}]"#;
+        let tricks: Vec<Trick> = serde_json::from_str(json).unwrap();
+        assert_eq!(tricks[0], Trick::ShuffleLines(7));
+        assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
     /// A declared layout beats the room, is inspectable, and never loses
