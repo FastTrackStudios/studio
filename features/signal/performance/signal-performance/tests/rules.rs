@@ -32,8 +32,9 @@ fn tap(switch: usize) -> PerformAction {
 #[test]
 fn a_stack_press_plays_its_patch() {
     let mut profile = worship_bass();
-    assert_eq!(profile.apply(tap(1)), Ok(Outcome::Play(playing("drive", "drive"))));
-    assert_eq!(profile.playing_patch().name, "Drive");
+    assert_eq!(profile.apply(tap(1)), Ok(Outcome::Play(playing("moog", "moog"))));
+    assert_eq!(profile.playing_patch().name, "Moog");
+    assert_eq!(profile.apply(tap(4)), Ok(Outcome::Play(playing("flame", "flame"))));
 }
 
 #[test]
@@ -60,7 +61,7 @@ fn play_patch_becomes_the_stacks_playing_patch() {
         patch: PatchId("clean-3".into()),
     };
     profile.apply(action).unwrap();
-    profile.apply(PerformAction::PlayStack { stack: id("sub") }).unwrap();
+    profile.apply(PerformAction::PlayStack { stack: id("moog") }).unwrap();
     assert_eq!(
         profile.apply(PerformAction::PlayStack { stack: id("clean") }),
         Ok(Outcome::Play(playing("clean", "clean-3")))
@@ -71,14 +72,14 @@ fn play_patch_becomes_the_stacks_playing_patch() {
 fn an_empty_switch_does_nothing() {
     let mut profile = worship_bass();
     let before = profile.clone();
-    assert_eq!(profile.apply(PerformAction::Hold { switch: 4 }), Ok(Outcome::Nothing));
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 3 }), Ok(Outcome::Nothing));
     assert_eq!(profile, before);
 }
 
 #[test]
 fn tap_tempo_and_tuner() {
     let mut profile = worship_bass();
-    assert_eq!(profile.apply(tap(4)), Ok(Outcome::Tap));
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 4 }), Ok(Outcome::Tap));
     assert_eq!(profile.apply(PerformAction::Hold { switch: 1 }), Ok(Outcome::Tuner));
 }
 
@@ -144,7 +145,8 @@ fn save_then_load_round_trips() {
 fn worship_bass_validates() {
     let profile = worship_bass();
     assert_eq!(profile.validate(), Ok(()));
-    assert_eq!(profile.stacks.len(), 4);
+    let names: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Clean", "Moog", "Crunch", "Drive", "FLAME"]);
     assert!(
         profile
             .stacks
