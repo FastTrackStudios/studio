@@ -99,7 +99,16 @@ pub struct RigControl {
     /// Blocks the rig processed.
     blocks: Arc<AtomicU64>,
     collect: Vec<effects::Collect>,
+    /// The instrument muted into the chain (the tuner's), tails ringing on.
+    muted: Arc<AtomicBool>,
+    /// What the instrument plays (its first channel, before the mute), and
+    /// the latest [`TUNER_WINDOW`] frames of it read out.
+    heard: Mutex<(rtrb::Consumer<f32>, Vec<f32>)>,
 }
+
+/// Frames of the input the tuner reads: enough for two periods of a
+/// five-string's low B (31 Hz) at 96 kHz.
+pub const TUNER_WINDOW: usize = 8192;
 
 impl RigControl {
     /// The patches, as `stack/patch` ids, in the rig's order.
@@ -154,6 +163,32 @@ impl RigControl {
     /// Blocks processed so far.
     pub fn blocks(&self) -> u64 {
         self.blocks.load(Relaxed)
+    }
+
+    /// Mute the instrument into the chain, or bring it back (with the
+    /// fade): the tuner's silence, under which delays and reverbs ring out
+    /// (old Signal's `set_input_mute`).
+    pub fn mute_input(&self, muted: bool) {
+        self.muted.store(muted, Relaxed);
+    }
+
+    /// Whether the instrument is muted into the chain.
+    pub fn input_muted(&self) -> bool {
+        self.muted.load(Relaxed)
+    }
+
+    /// The latest [`TUNER_WINDOW`] frames the instrument played (fewer at
+    /// first), oldest first, for the tuner to read. Control side.
+    pub fn heard(&self) -> Vec<f32> {
+        let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        let (ring, window) = &mut *heard;
+        let fresh = ring.slots();
+        if let Ok(chunk) = ring.read_chunk(fresh) {
+            window.extend(chunk);
+        }
+        let excess = window.len().saturating_sub(TUNER_WINDOW);
+        window.drain(..excess);
+        window.clone()
     }
 
     fn place(&self, patch: &str, block: &str) -> Option<(usize, usize)> {
@@ -239,6 +274,9 @@ pub fn build(patches: &Patches, making: Making) -> Result<(Arc<RigControl>, RigP
     let wanted = Arc::new(AtomicUsize::new(first));
     let peak = Arc::new(AtomicU32::new(0));
     let blocks = Arc::new(AtomicU64::new(0));
+    let muted = Arc::new(AtomicBool::new(false));
+    // A second's room: a tuner reading a few times a second keeps up.
+    let (taps, ring) = rtrb::RingBuffer::new(making.rate.hz() as usize);
     let control = Arc::new(RigControl {
         wanted: wanted.clone(),
         patches: ids,
@@ -247,6 +285,8 @@ pub fn build(patches: &Patches, making: Making) -> Result<(Arc<RigControl>, RigP
         peak: peak.clone(),
         blocks: blocks.clone(),
         collect,
+        muted: muted.clone(),
+        heard: Mutex::new((ring, Vec::with_capacity(2 * TUNER_WINDOW))),
     });
     let hz = f64::from(making.rate.hz());
     let processor = RigProcessor {
@@ -262,6 +302,9 @@ pub fn build(patches: &Patches, making: Making) -> Result<(Arc<RigControl>, RigP
         blocks,
         playing_work: AudioBuffer::new(2, making.max_frames),
         leaving_work: AudioBuffer::new(2, making.max_frames),
+        muted,
+        level: 1.0,
+        taps,
     };
     *CURRENT.lock().unwrap_or_else(PoisonError::into_inner) = Some(control.clone());
     Ok((control, processor))
@@ -284,6 +327,11 @@ pub struct RigProcessor {
     blocks: Arc<AtomicU64>,
     playing_work: AudioBuffer,
     leaving_work: AudioBuffer,
+    muted: Arc<AtomicBool>,
+    /// The instrument's level into the chain now, fading to 0 or 1.
+    level: f32,
+    /// The instrument's first channel, for the tuner (dropped when full).
+    taps: rtrb::Producer<f32>,
 }
 
 impl RigProcessor {
@@ -328,6 +376,24 @@ impl Processor for RigProcessor {
                 work.channel_mut(n)[..frames].copy_from_slice(&from[..frames]);
             }
             let _ = leaving;
+        }
+        // The instrument for the tuner; then muted into the chain (or
+        // back), with the fade.
+        for &sample in &input.channel(0)[..frames] {
+            if self.taps.push(sample).is_err() {
+                break;
+            }
+        }
+        let target = if self.muted.load(Relaxed) { 0.0 } else { 1.0 };
+        if self.level != target || target == 0.0 {
+            let step = 1.0 / self.fade as f32;
+            for k in 0..frames {
+                self.level = if target > self.level { (self.level + step).min(1.0) } else { (self.level - step).max(0.0) };
+                for n in 0..2 {
+                    self.playing_work.channel_mut(n)[k] *= self.level;
+                    self.leaving_work.channel_mut(n)[k] *= self.level;
+                }
+            }
         }
         if fading {
             let start = self.faded;
@@ -485,6 +551,38 @@ mod tests {
         assert!(step < 0.01, "a step of {step}");
         assert!(heard.iter().all(|s| s.is_finite() && s.abs() < 2.0));
         assert!(control.take_peak() > 0.1, "the rig sounds");
+    }
+
+    /// The tuner's mute fades the instrument out of the chain (no step) and
+    /// back; the tuner hears the instrument all along.
+    #[test]
+    fn the_input_mutes_with_a_fade_and_the_tuner_still_hears_it() {
+        let patches = Patches {
+            patches: vec![("a/1".into(), chain(&[("g", "eq")]))],
+            playing: "a/1".into(),
+        };
+        let (control, mut rig) = build(&patches, making()).expect("the rig builds");
+        let format = Format { max_frames: 128, channels: 2, events: 256 };
+        let mut buffers = processor::Rig::new(&rig, &format);
+        let mut heard = Vec::new();
+        for n in 0..40u64 {
+            if n == 10 {
+                control.mute_input(true);
+            }
+            if let Some(input) = buffers.input::<Audio>(0) {
+                for channel in input.channels_mut() {
+                    channel[..128].fill(0.5);
+                }
+            }
+            buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            heard.extend_from_slice(&buffers.output::<Audio>(0).unwrap().channel(0)[..128]);
+        }
+        let step = heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(step < 0.01, "a step of {step}");
+        assert!(heard[heard.len() - 1].abs() < 1e-4, "silent into the chain");
+        let tuned = control.heard();
+        assert_eq!(tuned.len(), super::TUNER_WINDOW.min(40 * 128));
+        assert!(tuned.iter().all(|s| *s == 0.5), "the tuner hears the instrument, muted or not");
     }
 
     #[test]

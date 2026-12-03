@@ -9,6 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub mod setup;
+pub mod tuner;
 mod starter;
 pub use starter::worship_bass;
 
