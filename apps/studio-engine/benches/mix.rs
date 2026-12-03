@@ -570,7 +570,7 @@ fn main() {
         report.missed,
         report.late_worst_us
     );
-    println!("loudest sample handed to the device: {:.3} (the mix sounds)", heard.loudest());
+    println!("loudest sample handed to the device: {:.3} (the mix sounds); streamed clips short of the reader: {} blocks", heard.loudest(), engine.media_underruns());
     let cores: Vec<String> = report.per_core.iter().map(|c| format!("{:.0}", c * 100.0)).collect();
     println!("cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start", report.cpu_cores, cores.join(" "), report.load_average);
     if report.render_ahead {
