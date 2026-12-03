@@ -13,7 +13,7 @@ use super::*;
 fn the_committed_fixture_opens_and_every_played_file_has_its_peaks() {
     let project = project();
     assert_eq!(project.tracks.all().len(), 166, "the band's 139, the keys and synths' 5, the orchestra's 22");
-    assert_eq!(project.items.all().len(), 25_491);
+    assert_eq!(project.items.all().len(), 25_519);
     assert_eq!(project.tempo.bpm, 160.0);
     let sections: Vec<&str> = project.marks.regions().iter().filter(|region| region.lane == Some(1) && region.end <= 277.5).map(|region| region.name.as_str()).collect();
     assert_eq!(sections.first(), Some(&"IN"));
@@ -256,6 +256,29 @@ mod orchestra {
         let kept = std::fs::read_to_string(fixture_folder().join(rebuild::GOING_HOME)).expect("kept");
         assert!(!kept.contains("<lyric ") && !kept.contains("<lyric>") && !kept.contains("<text>"), "no lyric text kept");
         assert!(customs(&items_of("Trumpet", "Going Home"), "score.part").len() > 10, "three trumpet parts on one track, each note marked");
+    }
+
+    /// The fanfare between the song and the Ode changes meter, and the
+    /// tempo map says so bar by bar; the song is in D minor.
+    #[test]
+    fn the_fanfare_changes_meter_and_the_song_has_its_key() {
+        use tempo_map::TimeSignature;
+        let project = project();
+        let fanfare = project.marks.regions().iter().find(|r| r.name == "Fanfare").expect("its region").clone();
+        let meters: Vec<(u32, u32)> = project
+            .tempo
+            .points()
+            .iter()
+            .filter(|point| point.at >= fanfare.start - 1e-6 && point.at < fanfare.end - 1e-6)
+            .filter_map(|point| point.signature)
+            .map(|TimeSignature { numerator, denominator }| (numerator, denominator))
+            .collect();
+        assert_eq!(meters, [(4, 4), (3, 4), (2, 4), (6, 8), (4, 4)]);
+        let song_key = project.key.changes().first().expect("a key").clone();
+        assert_eq!((song_key.at, song_key.key.root, song_key.key.minor), (1.5, 2, true), "D minor from the song's start");
+        let violins = items_of("Violin 1", "Fanfare");
+        assert!(marks(&violins, NotationKind::Ornament).contains("tremolo"), "the strings' tremolo");
+        assert!(customs(&items_of("Flute", "Fanfare"), "score.slur").len() >= 6, "the woodwinds' arpeggios slurred");
     }
 
     /// Lyrics come out whole, and nothing named like them goes.

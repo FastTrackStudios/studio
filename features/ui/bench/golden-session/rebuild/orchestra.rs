@@ -2,6 +2,9 @@
 //! (Woodwinds, Brass, Percussion, Harp, Strings), and two scores laid on
 //! them, each in its own region after the song with its own tempo and keys:
 //!
+//! 0. **Fanfare** (`fixture/scores/fanfare.musicxml`): eight bars written
+//!    here, changing meter (4/4, 3/4, 2/4, 6/8, 4/4), bridging the song
+//!    and the Ode.
 //! 1. **Ode to Joy** (`fixture/scores/ode-to-joy.musicxml`): Beethoven's
 //!    theme, public domain, orchestrated here so every instrument plays
 //!    (`ode-to-joy.py` says how). 24 bars at 120: D major, then F major.
@@ -156,6 +159,14 @@ pub fn lay(place: &Placement<'_>, tracks: &BTreeMap<&'static str, TrackId>, ids:
     let first = score.measures.first().map_or((4, 4), |m| m.time);
     let meter = TimeSignature { numerator: first.0, denominator: first.1 };
     actions.push(TempoAction::AddTempoPoint { point: TempoPoint { signature: Some(meter), ..TempoPoint::new(place.at, bpm) } }.into());
+    // Each change of meter, a point of the tempo map at its bar, the tempo kept.
+    for pair in score.measures.windows(2) {
+        let (before, now) = (&pair[0], &pair[1]);
+        if now.time != before.time {
+            let meter = TimeSignature { numerator: now.time.0, denominator: now.time.1 };
+            actions.push(TempoAction::AddTempoPoint { point: TempoPoint { signature: Some(meter), ..TempoPoint::new(seconds(now.start), bpm) } }.into());
+        }
+    }
     // Its keys, where they change.
     let mut key_now = None;
     for measure in &score.measures {
