@@ -119,6 +119,10 @@ impl Headless {
     }
 
     fn pointer_event(&self, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        self.pointer_event_of(at, MouseEventButton::Main, buttons)
+    }
+
+    fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
         BlitzPointerEvent {
             id: BlitzPointerId::Mouse,
             is_primary: true,
@@ -130,7 +134,7 @@ impl Headless {
                 client_x: at.0,
                 client_y: at.1,
             },
-            button: MouseEventButton::Main,
+            button,
             buttons,
             mods: self.held,
             details: PointerDetails::default(),
@@ -178,6 +182,27 @@ impl Headless {
         self.nudged = (0.0, 0.0);
         self.pointer = Some(at);
         self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
+    }
+
+    /// The middle button pressed at `at` (a pan, as a person drags one).
+    pub fn middle_down(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::Auxiliary);
+        self.send(UiEvent::PointerDown(event), now_ms);
+    }
+
+    /// The pointer moved to `at` with the middle button held.
+    pub fn middle_move(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::Auxiliary);
+        self.send(UiEvent::PointerMove(event), now_ms);
+    }
+
+    /// The middle button let go at `at`.
+    pub fn middle_up(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::None);
+        self.send(UiEvent::PointerUp(event), now_ms);
     }
 
     /// The wheel turned at `at`: `lines` down (negative: up).

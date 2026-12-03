@@ -979,13 +979,20 @@ impl Screen {
     /// One screen refresh: take in what arrived, send our presence at its
     /// rate, say who we are now and then, move the playhead, measure.
     pub fn tick(&self) {
+        let _span = tracing::info_span!("ui.tick").entered();
         let frame = self.frames.get() + 1;
         self.frames.set(frame);
         let now = self.now();
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
-            hub.receive(now);
-            hub.keep_time(now);
+            {
+                let _span = tracing::info_span!("engine.receive").entered();
+                hub.receive(now);
+            }
+            {
+                let _span = tracing::info_span!("engine.keep_time").entered();
+                hub.keep_time(now);
+            }
             // New peaks, told at most every 150 ms (old Studio's re-cut): a
             // session opening holds a file's peaks after another, and each
             // told draws the arrangement again. The last of a burst is told
@@ -1028,7 +1035,10 @@ impl Screen {
         if let Some(action) = next {
             self.run_action(action);
         }
-        let arrived = self.platform.studio.borrow_mut().receive(now);
+        let arrived = {
+            let _span = tracing::info_span!("session.receive").entered();
+            self.platform.studio.borrow_mut().receive(now)
+        };
         self.meter.borrow_mut().took_in(arrived.frames);
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             self.platform.studio.borrow_mut().send_presence(now);

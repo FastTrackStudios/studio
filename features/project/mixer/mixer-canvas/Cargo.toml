@@ -10,6 +10,8 @@ description = "The mixer as one painted widget: every strip a page of the look, 
 kind = "ui"
 
 [dependencies]
+# One span for each frame painted.
+tracing.workspace = true
 theme.workspace = true
 # Frame's AnyRender canvas: pages recorded into the scene Blitz asks for.
 frame = { workspace = true, features = ["theme", "host-scene"] }

@@ -463,7 +463,12 @@ impl blitz_dom::Widget for Widget {
         }
         let mut scene = anyrender::Scene::new();
         let started = web_time::Instant::now();
+        let span = tracing::info_span!("mixer.paint", placed = tracing::field::Empty, recorded = tracing::field::Empty, live = tracing::field::Empty);
+        let _painting = span.enter();
         let painted = self.painter.paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        span.record("placed", painted.placed);
+        span.record("recorded", painted.recorded);
+        span.record("live", painted.live);
         if let Some(meter) = &self.meter {
             meter.painted(painted, started.elapsed());
         }

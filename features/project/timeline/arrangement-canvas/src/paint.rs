@@ -91,16 +91,33 @@ pub struct Painter {
 /// (Frame's `Scaled`), and where its slots are, the same way.
 struct Fitted {
     page: frame::render::canvas::Scaled,
-    slots: Vec<(String, [frame::render::canvas::Lin; 4], peniko::Color)>,
-    /// The widths and heights it was fitted over.
-    across: (f64, f64),
-    down: (f64, f64),
+    /// Each slot's box, its edges as functions of the inputs.
+    slots: Vec<(String, [Inputs; 4], peniko::Color)>,
+    /// The span of each input it was fitted over: width, height, fade in,
+    /// fade out (pixels).
+    spans: [(f64, f64); 4],
+}
+
+/// A number as a function of an item's inputs (width, height, fades):
+/// `a + Σ k·input`.
+type Inputs = [f64; 5];
+
+fn value_at(lin: &Inputs, inputs: &[f64; 4]) -> f64 {
+    lin[0] + lin[1] * inputs[0] + lin[2] * inputs[1] + lin[3] * inputs[2] + lin[4] * inputs[3]
 }
 
 impl Fitted {
-    fn covers(&self, (width, height): (f64, f64)) -> bool {
-        (self.across.0..=self.across.1).contains(&width) && (self.down.0..=self.down.1).contains(&height)
+    fn covers(&self, inputs: &[f64; 4]) -> bool {
+        self.spans.iter().zip(inputs).all(|((low, high), x)| (*low..=*high).contains(x))
     }
+}
+
+/// The name a page shared by many items is fitted with; each draws its own.
+const STAND_IN: &str = "Item";
+
+/// An item's inputs at `zoom`, drawn `size`: width, height, its fades in pixels.
+fn inputs_of(item: &crate::model::Shown, (width, height): (f64, f64), zoom: f64) -> [f64; 4] {
+    [width, height, item.fades.0 * zoom, item.fades.1 * zoom]
 }
 
 /// The narrowest an item is drawn from a fitted page, pixels: narrower,
@@ -601,15 +618,17 @@ impl Painter {
         if let Fitting::Yes(fitted) = fitted {
             let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
             let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
-            let size = (width, height);
+            let inputs = inputs_of(item, (width, height), camera.zoom);
             let waves = &self.waves;
+            // Drawn with its own name where the page is shared by items alike.
+            let rename = (item.look.is_some() && !item.name.is_empty()).then(|| (STAND_IN, &*item.name));
             // Its waveform in its slot, in its place among the page's drawing.
-            fitted.page.replay_with(&mut canvas, at, size, &font, &mut |canvas, n| {
+            fitted.page.replay_inputs(&mut canvas, at, &inputs, &font, rename, &mut |canvas, n| {
                 let (Some(wave), Some((name, rect, ink))) = (&item.wave, fitted.slots.get(n)) else { return };
                 if name != "peaks" {
                     return;
                 }
-                let rect = kurbo::Rect::new(rect[0].at(size), rect[1].at(size), rect[2].at(size), rect[3].at(size));
+                let rect = kurbo::Rect::new(value_at(&rect[0], &inputs), value_at(&rect[1], &inputs), value_at(&rect[2], &inputs), value_at(&rect[3], &inputs));
                 let slot = theme::pages::SlotAt { name, rect, at, ink: *ink };
                 waves.borrow_mut().draw(&**wave, canvas, &slot, (0.0, camera.zoom));
             });
@@ -652,12 +671,24 @@ impl Painter {
     /// past its ends (its own is fitted on a later frame). None: the page
     /// can't be fitted around this size (it's recorded at it instead).
     fn fitted_item(&mut self, lanes: &Lanes, item: &crate::model::Shown, size: (f64, f64), zoom: f64, painted: &mut Painted) -> Fitting {
-        let held = self.scaled.get(&(item.key, item.page));
-        if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(size))) {
+        // Items alike share one fitted page; an item unlike any, its own.
+        let key = (item.look.unwrap_or(item.key), item.page);
+        let inputs = inputs_of(item, size, zoom);
+        let held = self.scaled.get(&key);
+        if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(&inputs))) {
             return Fitting::Yes(fitted.clone());
         }
-        let (mut across, mut down) = (octave(size.0), octave(size.1));
-        let unfitted = (item.key, item.page, across.0.to_bits(), down.0.to_bits());
+        // The octave the size is in; a fade from half its length up to the
+        // widest the item can be in that octave (a fade of none, none):
+        // items alike share it, split smaller only where the page bends.
+        let (across, down) = (octave(inputs[0]), octave(inputs[1]));
+        // (Never longer than the narrowest the item is in that octave: a
+        // page draws a fade no longer than its item.)
+        // From the power of two at or under its length (items alike share
+        // it, and a page's bends sit at round lengths, a 4 px handle).
+        let fade = |x: f64| if x <= 0.0 { (0.0, 0.0) } else { (octave(x).0, across.0.max(x)) };
+        let mut spans = [across, down, fade(inputs[2]), fade(inputs[3])];
+        let unfitted = (key.0, key.1, spans[0].0.to_bits(), spans[1].0.to_bits());
         if self.unfitted.contains(&unfitted) {
             return Fitting::No;
         }
@@ -665,25 +696,24 @@ impl Painter {
         if out_of_time {
             return held.and_then(|all| all.last()).map_or(Fitting::Later, |any| Fitting::Yes(any.clone()));
         }
-        for _ in 0..8 {
+        // The fades halved first, all the way (a page's bends are most often
+        // there: a handle kept off the item's edge), then the size.
+        let order = [2usize, 3, 0, 1];
+        for _ in 0..24 {
             painted.fitted += 1;
-            if let Some(fitted) = fit(lanes, item, (across, down), zoom, size) {
+            if let Some(fitted) = fit(lanes, item, spans, &inputs) {
                 let fitted = Rc::new(fitted);
-                self.scaled.entry((item.key, item.page)).or_default().push(fitted.clone());
+                self.scaled.entry(key).or_default().push(fitted.clone());
                 return Fitting::Yes(fitted);
             }
-            // The page changes inside: the half holding `size`, across then down.
+            // The page changes inside: the half holding this item's input.
             let halve = |(low, high): (f64, f64), at: f64| {
                 let mid = (low + high) / 2.0;
                 if at < mid { (low, mid) } else { (mid, high) }
             };
-            if across.1 - across.0 > 2.0 {
-                across = halve(across, size.0);
-            } else if down.1 - down.0 > 1.0 {
-                down = halve(down, size.1);
-            } else {
-                break;
-            }
+            let splittable = |d: usize| spans[d].1 - spans[d].0 > if d == 1 { 1.0 } else { 2.0 };
+            let Some(d) = order.into_iter().find(|d| splittable(*d)) else { break };
+            spans[d] = halve(spans[d], inputs[d]);
         }
         self.unfitted.insert(unfitted);
         Fitting::No
@@ -732,48 +762,67 @@ impl Painter {
     }
 }
 
-/// `item`'s page fitted over the widths `across` and heights `down` (its
-/// fades in pixels following the width as the zoom moves them), checked in
-/// the middle of the span and at `size`.
-fn fit(lanes: &Lanes, item: &crate::model::Shown, (across, down): ((f64, f64), (f64, f64)), zoom: f64, size: (f64, f64)) -> Option<Fitted> {
-    use frame::render::canvas::{Lin, Recording, Scaled};
+/// `item`'s page fitted over `spans` of its inputs (width, height, fades
+/// in pixels), with a stand-in name when items alike share it: recorded at
+/// the spans' low ends, each input moved to its high end in turn, checked
+/// in the middle of every span and at `inputs`, its own.
+fn fit(lanes: &Lanes, item: &crate::model::Shown, spans: [(f64, f64); 4], inputs: &[f64; 4]) -> Option<Fitted> {
+    use frame::render::canvas::{Recording, Scaled};
     type Slots = Vec<(String, kurbo::Rect, peniko::Color)>;
-    let record = |(width, height): (f64, f64)| -> (Recording, Slots) {
-        // The zoom this width is drawn at: what its fades are in pixels.
-        let zoom_here = if item.length > 0.0 { width / item.length } else { zoom };
-        let values = item.values.clone().num("item.fade_in", item.fades.0 * zoom_here).num("item.fade_out", item.fades.1 * zoom_here);
+    let shared = item.look.is_some() && !item.name.is_empty();
+    let record = |x: &[f64; 4]| -> (Recording, Slots) {
+        let mut values = item.values.clone().num("item.fade_in", x[2]).num("item.fade_out", x[3]);
+        if shared {
+            values = values.text("item.name", STAND_IN);
+        }
         let mut recording = Recording::new();
         let mut slots: Slots = Vec::new();
-        lanes.pages.paint(item.page, (width, height), &values, &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
+        lanes.pages.paint(item.page, (x[0], x[1]), &values, &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
             // Its place, for the slot to be drawn into each frame.
             frame::render::canvas::mark_slot(canvas);
             slots.push((slot.name.to_owned(), slot.rect, slot.ink));
         });
         (recording, slots)
     };
-    let sizes = [(across.0, down.0), (across.1, down.0), (across.0, down.1)];
-    let mid = ((across.0 + across.1) / 2.0, (down.0 + down.1) / 2.0);
-    let [r0, r1, r2] = sizes.map(record);
-    let (rm, _) = record(mid);
-    let page = Scaled::fit([(sizes[0], &r0.0), (sizes[1], &r1.0), (sizes[2], &r2.0)], (mid, &rm))?;
-    // And at the size drawn now, exactly (a threshold the middle missed).
-    let (rs, _) = record(size);
-    Scaled::fit([(sizes[0], &r0.0), (sizes[1], &r1.0), (sizes[2], &r2.0)], (size, &rs))?;
+    let base: [f64; 4] = spans.map(|(low, _)| low);
+    let moved: Vec<[f64; 4]> = (0..4)
+        .map(|d| {
+            let mut x = base;
+            x[d] = spans[d].1;
+            x
+        })
+        .collect();
+    let mid: [f64; 4] = spans.map(|(low, high)| (low + high) / 2.0);
+    let r0 = record(&base);
+    let rs: Vec<(Recording, Slots)> = moved.iter().map(record).collect();
+    let moved_refs: Vec<(&[f64], &Recording)> = moved.iter().zip(&rs).map(|(x, r)| (&x[..], &r.0)).collect();
+    let (rm, _) = record(&mid);
+    let page = Scaled::fit_with((&base, &r0.0), &moved_refs, (&mid, &rm))?;
+    // And at this item's own inputs, exactly (a threshold the middle missed).
+    let (ri, _) = record(inputs);
+    Scaled::fit_with((&base, &r0.0), &moved_refs, (inputs, &ri))?;
     // Its slots: the same in each, their boxes fitted the same way.
-    if r0.1.len() != r1.1.len() || r0.1.len() != r2.1.len() || r0.1.iter().zip(&r1.1).zip(&r2.1).any(|((a, b), c)| a.0 != b.0 || a.0 != c.0) {
+    if rs.iter().any(|(_, slots)| slots.len() != r0.1.len() || slots.iter().zip(&r0.1).any(|(a, b)| a.0 != b.0)) {
         return None;
     }
     let slots = r0
         .1
         .iter()
-        .zip(&r1.1)
-        .zip(&r2.1)
-        .map(|(((name, a, ink), (_, b, _)), (_, c, _))| {
-            let lin = |f: fn(&kurbo::Rect) -> f64| Lin::fit((f(a), f(b), f(c)), (sizes[0], sizes[1], sizes[2]));
-            (name.clone(), [lin(|r| r.x0), lin(|r| r.y0), lin(|r| r.x1), lin(|r| r.y1)], *ink)
+        .enumerate()
+        .map(|(n, (name, rect, ink))| {
+            let edge = |f: fn(&kurbo::Rect) -> f64| -> Inputs {
+                let mut lin = [0.0; 5];
+                for d in 0..4 {
+                    let step = moved[d][d] - base[d];
+                    lin[d + 1] = if step.abs() > f64::EPSILON { (f(&rs[d].1[n].1) - f(rect)) / step } else { 0.0 };
+                }
+                lin[0] = f(rect) - (0..4).map(|d| lin[d + 1] * base[d]).sum::<f64>();
+                lin
+            };
+            (name.clone(), [edge(|r| r.x0), edge(|r| r.y0), edge(|r| r.x1), edge(|r| r.y1)], *ink)
         })
         .collect();
-    Some(Fitted { page, slots, across, down })
+    Some(Fitted { page, slots, spans })
 }
 
 /// Which part of the canvas a frame paints.

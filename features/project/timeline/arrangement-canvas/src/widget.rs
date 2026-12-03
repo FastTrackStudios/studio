@@ -140,6 +140,21 @@ impl blitz_dom::Widget for Widget {
         let meter = if self.layer == Layer::Lanes { self.meter.clone() } else { None };
         let mut scene = anyrender::Scene::new();
         let started = web_time::Instant::now();
+        let span = tracing::info_span!(
+            "arrangement.paint",
+            layer = match self.layer {
+                Layer::Lanes => "lanes",
+                Layer::Panel => "panel",
+            },
+            moving = tracing::field::Empty,
+            placed = tracing::field::Empty,
+            recorded = tracing::field::Empty,
+            fitted = tracing::field::Empty,
+            undrawn = tracing::field::Empty,
+            runs = tracing::field::Empty,
+            columns = tracing::field::Empty,
+        );
+        let _painting = span.enter();
         // While the view moves, a frame keeps to its time; still, it's whole.
         // (Moving: the view changed since the last frame; the frame after a
         // move finishes what it left.)
@@ -150,6 +165,13 @@ impl blitz_dom::Widget for Widget {
             Layer::Lanes => self.painter.borrow_mut().paint_lanes(&lanes, &camera, scale, &mut scene),
             Layer::Panel => self.painter.borrow_mut().paint_panel(&lanes, &camera, scale, &mut scene),
         };
+        span.record("moving", moving);
+        span.record("placed", painted.placed);
+        span.record("recorded", painted.recorded);
+        span.record("fitted", painted.fitted);
+        span.record("undrawn", painted.pending);
+        span.record("runs", painted.runs);
+        span.record("columns", painted.columns);
         if let Some(meter) = &meter {
             meter.painted(&painted, started.elapsed());
         }
@@ -209,7 +231,10 @@ impl blitz_dom::Widget for Moving {
             return scene.clone();
         }
         let mut scene = anyrender::Scene::new();
-        self.painter.borrow_mut().paint_moving(&lanes, &camera, play, scale, &mut scene);
+        let span = tracing::info_span!("arrangement.paint", layer = "moving", placed = tracing::field::Empty);
+        let _painting = span.enter();
+        let painted = self.painter.borrow_mut().paint_moving(&lanes, &camera, play, scale, &mut scene);
+        span.record("placed", painted.placed);
         self.kept = Some((drawn, (width, height), scene.clone()));
         scene
     }

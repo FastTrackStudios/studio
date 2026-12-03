@@ -39,6 +39,7 @@ pub(crate) fn lanes(
     renders: Option<Rc<Renders>>,
     (items_from, kept): (u64, &std::cell::RefCell<Option<KeptItems>>),
 ) -> Lanes {
+    let _span = tracing::info_span!("arrangement.lanes", rows = plan.len(), items = items.len()).entered();
     let mut lanes = Lanes::empty(look.pages.clone());
     lanes.ink = ::theme::pages::paint_of(look.chrome.text);
     // Each track's row, by its index among the tracks.
@@ -97,7 +98,7 @@ pub(crate) fn lanes(
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None, run: None, plays: true });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Rc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -187,6 +188,10 @@ pub(crate) fn lanes(
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
         let run = fill.is_none().then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
+        // Alike apart from its name, size and fades (whether it has any):
+        // drawn from a page fitted once for all of them.
+        let labelled = item.label.as_deref().is_some_and(|label| !label.is_empty());
+        let look = fill.is_none().then(|| key_of((page, colour, item.selected, item.muted, offline, &item.kind, labelled, item.fade_in > 0.0, item.fade_out > 0.0)));
         shown_items.push(Shown {
             row,
             start: item.position.as_seconds(),
@@ -200,6 +205,8 @@ pub(crate) fn lanes(
             wave,
             run,
             plays: sounds,
+            look,
+            name: Rc::from(item.label.clone().unwrap_or_default()),
         });
     }
     shown_items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));

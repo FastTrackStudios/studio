@@ -33,7 +33,7 @@ default = ["window"]
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:anyrender"]
+showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:anyrender", "dep:tracing-subscriber"]
 
 [dependencies]
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
@@ -49,6 +49,8 @@ headless-window = { workspace = true, optional = true }
 # The golden bench paints its frames on the GPU, offscreen, as the window does.
 anyrender_vello = { workspace = true, optional = true }
 anyrender = { workspace = true, optional = true }
+# The golden bench's trace: every span, written for Perfetto.
+tracing-subscriber = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }

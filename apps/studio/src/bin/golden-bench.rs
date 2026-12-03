@@ -3,18 +3,31 @@
 //! scroll) while it plays, printed as one table (`studio::bench`).
 //!
 //! ```text
-//! golden-bench [--size 5120x1440] [--hz 120] [--screensets Session,Mix] [--rounds 1] [--frames frames.tsv] [--probe <dir>]
+//! golden-bench [--size 5120x1440] [--hz 120] [--screensets Session,Mix] [--rounds 1] [--frames frames.tsv] [--probe <dir>] [--trace trace.json]
 //! ```
 
 use std::path::Path;
 
 fn main() {
-    let _telemetry = telemetry::setup::init("golden-bench");
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // With `--trace <file.json>`, every span kept and written for Perfetto
+    // (warnings still printed); else the telemetry every app starts with.
+    let traced = value(&args, "--trace").map(|to| {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+        use tracing_subscriber::Layer as _;
+        let (layer, written) = studio::trace::trace(std::path::PathBuf::from(to));
+        let printed = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_filter(tracing_subscriber::filter::LevelFilter::WARN);
+        tracing_subscriber::registry().with(layer).with(printed).init();
+        written
+    });
+    let _telemetry = if traced.is_none() { Some(telemetry::setup::init("golden-bench")) } else { None };
     if let Err(why) = run(&args) {
         eprintln!("golden-bench: {why}");
+        drop(traced);
         std::process::exit(1);
     }
+    drop(traced);
 }
 
 fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {

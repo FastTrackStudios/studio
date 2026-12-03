@@ -120,6 +120,12 @@ pub struct Shown {
     /// read ([`LANE_MIN_PX`]), only what plays is drawn, the row's whole
     /// height, its band set aside. An item in no lane plays.
     pub plays: bool,
+    /// How it looks apart from its name, size and fades, as a number:
+    /// items alike share one page fitted to those (a track's slices are
+    /// drawn from one), each with its own `name`. None: fitted alone.
+    pub look: Option<u64>,
+    /// Its name, the `item.name` its page shows.
+    pub name: std::rc::Rc<str>,
 }
 
 /// The thinnest a take lane is drawn with its items in it, pixels: thinner,

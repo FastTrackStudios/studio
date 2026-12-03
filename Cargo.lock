@@ -1095,6 +1095,7 @@ dependencies = [
  "peniko 0.6.1",
  "theme",
  "timeline-editing",
+ "tracing",
  "web-time",
 ]
 
@@ -6054,7 +6055,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=6916f50a436f9f9994cfd8a119e7b431b62ca911#6916f50a436f9f9994cfd8a119e7b431b62ca911"
+source = "git+https://github.com/FastTrackStudios/frame?rev=cd3714465d431f5d37b58be05ca6afee699216d9#cd3714465d431f5d37b58be05ca6afee699216d9"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -10240,6 +10241,7 @@ dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
  "theme",
+ "tracing",
  "web-time",
 ]
 
@@ -16589,6 +16591,7 @@ dependencies = [
  "timeline-view-model",
  "tool",
  "tracing",
+ "tracing-subscriber",
  "track",
  "transport",
  "transport-bar",

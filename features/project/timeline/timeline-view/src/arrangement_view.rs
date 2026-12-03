@@ -320,6 +320,7 @@ pub fn ArrangementView(
 ) -> Element {
     Renders::count(|renders| &renders.arrangement);
     let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
+    let _span = tracing::info_span!("arrangement.render").entered();
     let look = use_look();
     use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
@@ -902,7 +903,10 @@ pub fn ArrangementView(
         let last = published.borrow().clone();
         let revision = last.as_ref().map_or(1, |last| last.revision + 1);
         let publishing = web_time::Instant::now();
-        let now = crate::geometry::publish(&look, &timeline, &laid, revision);
+        let now = {
+            let _span = tracing::info_span!("arrangement.publish").entered();
+            crate::geometry::publish(&look, &timeline, &laid, revision)
+        };
         if let Some(meter) = &meter {
             meter.published(publishing.elapsed());
         }
@@ -1444,10 +1448,13 @@ pub fn ArrangementView(
                     // tool zooms (Ctrl), scrolls (plain, Shift the time) and
                     // sets the rows' height (Alt), as the view's own state.
                     onwheel: {
-                        let (lanes_at, tools, drawn_geometry, scene, scrolled) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), scrolled.clone());
+                        let (lanes_at, tools, published, scene, scrolled) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone());
                         move |evt: WheelEvent| {
                             evt.prevent_default();
-                            let Some(geometry) = drawn_geometry() else { return };
+                            // The wheel scrolls and zooms about the pointer at the view as it is
+                            // drawn, and hits nothing: the published geometry as it is (made
+                            // again at every notch of a zoom, it cost tens of milliseconds).
+                            let Some(geometry) = published.borrow().clone() else { return };
                             // The DOM's convention, as a tool's: positive is down
                             // and right.
                             let lines = match evt.delta() {
@@ -1665,15 +1672,18 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
 type DrawnGeometry = std::rc::Rc<dyn Fn() -> Option<std::sync::Arc<::tool::Geometry>>>;
 
 /// What a geometry as drawn was made for: the published one's revision,
-/// and the zoom, rows, scroll across and down it was moved to.
-type GeometryAt = (u64, u64, u64, u64, u64);
+/// and the zoom and rows it was moved to (a scroll moves nothing in it: the
+/// tools take the scroll from the scene).
+type GeometryAt = (u64, u64, u64);
 
 /// `published` (laid out at the last render's zoom and rows, `rows_laid`)
 /// as the view is drawn now (`scene`'s zoom, rows and scroll, which a
 /// scroll or a zoom moves before the next render publishes): what's in the
 /// lanes stretched across by the zoom moved and down by the rows moved;
 /// the track panel (left of 0) and the ruler and bands (above 0) as they
-/// were. Made once for each place the view is moved to, kept in `kept`.
+/// were. Made once for each zoom and rows the view is moved to (never for a
+/// scroll: a pan's every move cloned tens of thousands of anchors), kept in
+/// `kept`.
 fn as_drawn(published: &std::sync::Arc<::tool::Geometry>, scene: &timeline_view_model::tools::Scene, rows_laid: f64, kept: &std::cell::RefCell<Option<(GeometryAt, std::sync::Arc<::tool::Geometry>)>>) -> Option<std::sync::Arc<::tool::Geometry>> {
     let laid_pps = published.axes.first().and_then(|axis| axis.points.get(1)).map_or(1.0, |(px, _)| *px);
     let (zoom, rows) = (scene.timeline.view.zoom.max(f64::EPSILON), f64::from(scene.rows).max(f64::EPSILON));
@@ -1681,7 +1691,7 @@ fn as_drawn(published: &std::sync::Arc<::tool::Geometry>, scene: &timeline_view_
     if (kx - 1.0).abs() < 1e-9 && (ky - 1.0).abs() < 1e-9 {
         return Some(published.clone());
     }
-    let at = (published.revision, zoom.to_bits(), rows.to_bits(), scene.across.to_bits(), scene.down.to_bits());
+    let at = (published.revision, zoom.to_bits(), rows.to_bits());
     if let Some((was, geometry)) = kept.borrow().as_ref()
         && *was == at
     {
@@ -1746,6 +1756,7 @@ struct Derived {
 
 impl Derived {
     fn of(project: &ProjectState, timeline: &Timeline, look: &Look, tracks: &[Track], shut: &[track::TrackId], revision: u64) -> Derived {
+        let _span = tracing::info_span!("arrangement.derive", items = project.items.all().len()).entered();
         let mut items = timeline_view_model::items(project, Some(timeline));
         let spans = timeline_view_model::folds::spans(project, shut);
         items.extend(timeline_view_model::folds::rows(project, &spans, &timeline.presence.items));

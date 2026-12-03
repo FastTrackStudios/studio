@@ -75,6 +75,9 @@ enum Step {
     Lanes { lines: f64, ctrl: bool, alt: bool, shift: bool },
     /// The same, its row in the table named.
     Named(&'static str, f64, bool, bool, bool),
+    /// A middle-button drag across the lanes (the pan, as a person makes
+    /// one), `px` a frame, turning back every `turn` frames: its row named.
+    Pan(&'static str, f32, u32),
     /// `lines` of the wheel over the mixer.
     Mixer { lines: f64 },
     /// Frames with nothing done: the playhead moving alone.
@@ -84,7 +87,7 @@ enum Step {
 impl Step {
     fn name(self) -> &'static str {
         match self {
-            Step::Named(name, ..) => name,
+            Step::Named(name, ..) | Step::Pan(name, ..) => name,
             Step::Lanes { ctrl: true, .. } => "zoom",
             Step::Lanes { alt: true, .. } => "rows zoom",
             Step::Lanes { shift: true, .. } => "scroll across",
@@ -118,6 +121,13 @@ fn script(arrangement: bool, mixer: bool) -> Vec<(Step, u32)> {
         (Step::Named("scroll across deep", 1.0, false, false, true), 60),
         (Step::Named("zoom out from deep", 1.0, true, false, false), 40),
         (Step::Idle, 30),
+        // Panned left and right fast, held with the middle button: at a
+        // working zoom, then far in.
+        (Step::Named("zoom in to work", -1.0, true, false, false), 12),
+        (Step::Pan("pan fast", 300.0, 8), 240),
+        (Step::Named("zoom in further", -1.0, true, false, false), 16),
+        (Step::Pan("pan fast deep", 300.0, 8), 240),
+        (Step::Idle, 30),
         ]);
     }
     if mixer {
@@ -146,17 +156,23 @@ pub struct Frame {
 fn gpu_frame(window: &mut Headless, renderer: &mut anyrender_vello::VelloImageRenderer, pixels: &mut Vec<u8>, now: f64) -> (f64, f64, f64, f64) {
     use anyrender::ImageRenderer as _;
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
-    let (work, resolve) = window.prepare(now);
+    let (work, resolve) = {
+        let _span = tracing::info_span!("bench.prepare").entered();
+        window.prepare(now)
+    };
     let mut encode = std::time::Duration::ZERO;
     let started = Instant::now();
+    let gpu_span = tracing::info_span!("bench.render").entered();
     renderer.render_to_vec(
         |painter| {
+            let _span = tracing::info_span!("bench.encode").entered();
             let at = Instant::now();
             window.paint_into(painter);
             encode = at.elapsed();
         },
         pixels,
     );
+    drop(gpu_span);
     let gpu = started.elapsed().saturating_sub(encode);
     (ms(work), ms(resolve), ms(encode), ms(gpu))
 }
@@ -173,6 +189,8 @@ pub struct Run {
     /// The offscreen renderer's read back of an empty frame, milliseconds:
     /// taken off each frame's `gpu` and total.
     pub readback_ms: f64,
+    /// What the arrangement's canvas did in each phase: by screenset and step.
+    pub phases: Vec<(String, &'static str, timeline_view::ArrangementReport)>,
     /// What a probe found, a line each.
     pub notes: Vec<String>,
 }
@@ -295,12 +313,31 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
         result.readback_ms = readback;
         for _ in 0..options.rounds {
             for (step, frames) in script(lanes.is_some(), mixer.is_some()) {
-                for _ in 0..frames {
+                // What the canvas did in this phase alone.
+                let _ = handles.arrangement.report();
+                let mut pan_x = 0.0f32;
+                for n in 0..frames {
+                    let frame_span = tracing::info_span!("bench.frame", screenset = screenset.as_str(), step = step.name(), n);
+                    let _frame = frame_span.enter();
                     let started = Instant::now();
                     advance(&hub, &mut window, &handles, step_ms);
                     let tick = started.elapsed();
                     let handled = Instant::now();
+                    let input_span = tracing::info_span!("bench.input").entered();
                     match step {
+                        Step::Pan(_, px, turn) => {
+                            let (x, y) = lanes.unwrap_or_default();
+                            if n == 0 {
+                                window.middle_down((x, y), now_ms());
+                            }
+                            // Back and forth: `turn` frames one way, then the other.
+                            let way = if (n / turn.max(1)) % 2 == 0 { -1.0 } else { 1.0 };
+                            pan_x += way * px;
+                            window.middle_move((x + pan_x, y), now_ms());
+                            if n + 1 == frames {
+                                window.middle_up((x + pan_x, y), now_ms());
+                            }
+                        }
                         Step::Lanes { lines, ctrl, alt, shift } | Step::Named(_, lines, ctrl, alt, shift) => {
                             let mut held = blitz_traits::events::Modifiers::empty();
                             held.set(blitz_traits::events::Modifiers::CONTROL, ctrl);
@@ -313,6 +350,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
                         Step::Mixer { lines } => window.wheel(mixer.unwrap_or_default(), lines, now_ms()),
                         Step::Idle => {}
                     }
+                    drop(input_span);
                     let input = handled.elapsed();
                     let (work, resolve, encode, gpu) = gpu_frame(&mut window, &mut renderer, &mut pixels, now_ms());
                     let gpu = (gpu - readback).max(0.0);
@@ -321,10 +359,17 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
                     result.frames.push((screenset.clone(), step.name(), Frame { total, tick: ms(tick), input: ms(input), work, resolve, encode, gpu }));
                     let perf = window.in_runtime(|| handles.perf.peek().clone());
                     if perf.is_some() && perf != last_perf {
-                        result.reports.push((screenset.clone(), perf.clone().unwrap_or_else(|| unreachable!())));
+                        let report = perf.clone().unwrap_or_else(|| unreachable!());
+                        // The window's own report took the canvas's counts
+                        // for its second: they're this phase's too.
+                        if let Some(arrangement) = report.arrangement {
+                            result.phases.push((screenset.clone(), step.name(), arrangement));
+                        }
+                        result.reports.push((screenset.clone(), report));
                         last_perf = perf;
                     }
                 }
+                result.phases.push((screenset.clone(), step.name(), handles.arrangement.report()));
             }
         }
         engine.transport.execute(TransportAction::Stop).map_err(|why| why.to_string())?;
@@ -371,6 +416,18 @@ fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen:
     frame(window, "  then", notes);
     notes.push(format!("razor areas held: {}", studio.borrow().timeline().presence.razor.len()));
     write(window, "razor-after.png")?;
+    // A pan, the middle button held and dragged 600 px left.
+    let before = studio.borrow().timeline().view.scroll;
+    window.middle_down((x, y), now_ms());
+    for n in 1..=6 {
+        window.middle_move((x - 100.0 * n as f32, y), now_ms());
+        frame(window, "  pan", notes);
+    }
+    window.middle_up((x - 600.0, y), now_ms());
+    for _ in 0..30 {
+        frame(window, "  after", notes);
+    }
+    notes.push(format!("pan: the view scrolled from {before:.2} s to {:.2} s", studio.borrow().timeline().view.scroll));
     // A solo, as the track panel's button sends it.
     let track = studio.borrow().project().tracks.all().first().map(|track| track.id).ok_or("no tracks")?;
     let soloed = studio.borrow().project().mixer.strip(track).soloed;
@@ -457,6 +514,34 @@ impl Run {
             row(&mut out, set, step, frames);
         }
         row(&mut out, "all", "all", self.frames.iter().map(|(_, _, f)| f).collect());
+        let _ = writeln!(out);
+        let _ = writeln!(out, "What the arrangement drew in each phase (incomplete: frames that left items undrawn for a later frame):");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "| screenset | step | lanes frames | incomplete | most undrawn | fitted | recorded | paint ms | paint worst ms | renders | render worst ms |");
+        let _ = writeln!(out, "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        let mut seen: Vec<(String, &'static str)> = Vec::new();
+        for (set, step, _) in &self.phases {
+            if seen.iter().any(|(s, n)| s == set && n == step) {
+                continue;
+            }
+            seen.push((set.clone(), step));
+            let all: Vec<_> = self.phases.iter().filter(|(s, n, _)| s == set && n == step).map(|(_, _, r)| r).collect();
+            let sum = |f: fn(&timeline_view::ArrangementReport) -> f64| all.iter().map(|r| f(r)).sum::<f64>();
+            let max = |f: fn(&timeline_view::ArrangementReport) -> f64| all.iter().map(|r| f(r)).fold(0.0, f64::max);
+            let _ = writeln!(
+                out,
+                "| {set} | {step} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.2} | {:.2} | {:.0} | {:.2} |",
+                sum(|r| f64::from(r.canvas.painted)),
+                sum(|r| f64::from(r.canvas.incomplete)),
+                max(|r| r.canvas.undrawn_max as f64),
+                sum(|r| r.canvas.fitted as f64),
+                sum(|r| r.canvas.recorded as f64),
+                max(|r| r.canvas.paint_ms),
+                max(|r| r.canvas.paint_max_ms),
+                sum(|r| f64::from(r.renders)),
+                max(|r| r.render_max_ms)
+            );
+        }
         let _ = writeln!(out);
         let _ = writeln!(out, "The window's screen report, per second (mean / worst second):");
         let _ = writeln!(out);

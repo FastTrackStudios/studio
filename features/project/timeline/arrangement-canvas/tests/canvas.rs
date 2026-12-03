@@ -27,6 +27,8 @@ fn session() -> Lanes {
                 wave: None,
                 run: None,
                 plays: true,
+                look: None,
+                name: std::rc::Rc::from(""),
             });
         }
     }
@@ -108,7 +110,7 @@ fn lanes_with_takes_and_an_envelope(seen: std::rc::Rc<std::cell::RefCell<Vec<f64
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.envelope", values: envelope, key: 1, fill: None, head: None, layers: Vec::new(), follow: Some(follow), scales: false });
     let take = |n: usize| Layer { top: 35.0 * n as f64, height: 35.0, page: "lane.take", values: Values::new().num("take.index", n as f64).num("take.count", 2.0), key: n as u64 };
     lanes.rows.push(Row { top: 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 2, fill: None, head: None, layers: vec![take(0), take(1)], follow: None, scales: true });
-    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None, run: None, plays: true };
+    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None, run: None, plays: true, look: None, name: std::rc::Rc::from("") };
     lanes.under.push(span(2.0, "comp.area", Some((35.0, 35.0))));
     std::rc::Rc::make_mut(&mut lanes.items).push(span(1.0, "item.audio", None));
     // Envelope points: one on screen, one far off it.
@@ -255,7 +257,7 @@ fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
     let wave: std::rc::Rc<dyn arrangement_canvas::Wave> = std::rc::Rc::new(Counted { asked: asked.clone(), here: here.clone(), length: 240.0 });
     let values = Values::new().text("item.name", "Take").flag("item.labelled", true);
-    std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave), run: None, plays: true });
+    std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave), run: None, plays: true, look: None, name: std::rc::Rc::from("") });
     let mut painter = Painter::new();
     let mut paint = |scroll: f64, zoom: f64| {
         painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
@@ -293,6 +295,8 @@ fn slices(count: u64, length: f64) -> Lanes {
             wave: None,
             run: Some(1),
             plays: true,
+            look: None,
+            name: std::rc::Rc::from(""),
         });
     }
     // One slice drawn differently (selected): a run of its own.
@@ -363,7 +367,7 @@ fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8,
     let values = Values::new().text("item.name", name).flag("item.labelled", true).color("item.color", theme::look::Color::rgb(180, 60, 60));
     let mut lanes = Lanes::empty(Pages::fts());
     lanes.rows.push(Row { top: 0.0, height: row, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
-    std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length, page: "item.audio", values: values.clone(), fades: (0.0, 0.0), key: 9, fill: None, band: None, wave: None, run: None, plays: true });
+    std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length, page: "item.audio", values: values.clone(), fades: (0.0, 0.0), key: 9, fill: None, band: None, wave: None, run: None, plays: true, look: None, name: std::rc::Rc::from("") });
     let (w, h) = (1200u32, (row as u32) + 4);
     let camera = Camera { scroll: 0.0, zoom, top: 0.0, width: f64::from(w), height: f64::from(h), rows: 1.0 };
     let paint = |draw: &mut dyn FnMut(&mut anyrender::Scene)| {
@@ -421,7 +425,7 @@ fn the_panel_and_the_lanes_paint_apart() {
     let head = |key| Some(arrangement_canvas::Head { page: "tcp.row", values: Values::new().text("track.name", "Kick"), key, meter: None });
     for n in 0..3u64 {
         lanes.rows.push(Row { top: n as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: n, fill: None, head: head(n), layers: Vec::new(), follow: None, scales: true });
-        std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: n as usize, start: 1.0, length: 2.0, page: "item.audio", values: Values::new(), fades: (0.0, 0.0), key: 100 + n, fill: None, band: None, wave: None, run: None, plays: true });
+        std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: n as usize, start: 1.0, length: 2.0, page: "item.audio", values: Values::new(), fades: (0.0, 0.0), key: 100 + n, fill: None, band: None, wave: None, run: None, plays: true, look: None, name: std::rc::Rc::from("") });
     }
     let mut painter = Painter::new();
     let both = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
@@ -429,4 +433,50 @@ fn the_panel_and_the_lanes_paint_apart() {
     let lanes_only = painter.paint_lanes(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new()).placed;
     assert_eq!(panel, 3, "the three heads");
     assert_eq!(panel + lanes_only, both, "between them, what one frame of both draws");
+}
+
+/// Items alike (one look) share one fitted page, each drawn with its own
+/// name and fades: the picture is each one's page recorded at its size.
+#[test]
+fn items_alike_drawn_from_one_shared_page_are_each_their_own_page() {
+    use anyrender::{ImageRenderer as _, PaintScene as _};
+    let (zoom, row) = (60.0, 70.0);
+    let colour = theme::look::Color::rgb(60, 120, 180);
+    let values = |name: &str| Values::new().text("item.name", name).flag("item.labelled", true).color("item.color", colour);
+    // (start, length, name, fades): one look, three names; the first two
+    // with fades in the same octaves (one page between them), the third not.
+    let items = [(0.5, 4.0, "Kick In 260906_1808-01 (comp take 30)", (0.25, 0.5)), (5.0, 3.4, "Snare", (0.2, 0.4)), (9.0, 3.0, "Tom", (0.1, 1.2))];
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.rows.push(Row { top: 0.0, height: row, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+    for (n, (start, length, name, fades)) in items.iter().enumerate() {
+        std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: *start, length: *length, page: "item.audio", values: values(name), fades: *fades, key: 50 + n as u64, fill: None, band: None, wave: None, run: None, plays: true, look: Some(7), name: std::rc::Rc::from(*name) });
+    }
+    let (w, h) = (1000u32, row as u32 + 4);
+    let camera = Camera { scroll: 0.0, zoom, top: 0.0, width: f64::from(w), height: f64::from(h), rows: 1.0 };
+    let paint = |draw: &mut dyn FnMut(&mut anyrender::Scene)| {
+        let mut scene = anyrender::Scene::new();
+        draw(&mut scene);
+        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+        let mut pixels = Vec::new();
+        renderer.render_to_vec(|painter| painter.append_scene(scene, kurbo::Affine::IDENTITY), &mut pixels);
+        pixels
+    };
+    let mut painter = Painter::new();
+    let shared = paint(&mut |scene| {
+        let painted = painter.paint(&lanes, &camera, None, 1.0, scene);
+        assert_eq!(painted.fitted, 2, "one page for the two alike, one for the third: {painted:?}");
+    });
+    let recorded = paint(&mut |scene| {
+        let mut ground = Lanes::empty(Pages::fts());
+        ground.rows = lanes.rows.clone();
+        Painter::new().paint(&ground, &camera, None, 1.0, scene);
+        let mut canvas = frame::theme::runtime::AnyRender(scene);
+        for (start, length, name, fades) in items {
+            let width = ((start + length) * zoom).round() - (start * zoom).round();
+            let own = values(name).num("item.fade_in", fades.0 * zoom).num("item.fade_out", fades.1 * zoom);
+            lanes.pages.paint("item.audio", (width, row - 3.0), &own, &mut canvas, kurbo::Affine::translate(((start * zoom).round(), 1.0)), lanes.ink, &mut |_, _| {});
+        }
+    });
+    let off = shared.chunks(4).zip(recorded.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2)).count();
+    assert_eq!(off, 0, "{off} pixels differ");
 }
