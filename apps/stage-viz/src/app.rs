@@ -1151,6 +1151,13 @@ fn run_windowed(
     let assets_dir = config.assets_dir.clone();
 
     let mut app = App::new();
+    // Redraw every frame, focused or not: what moves the picture is DMX
+    // arriving on the network, which isn't a window event, so a reactive
+    // loop would freeze until the mouse moved.
+    app.insert_resource(bevy::winit::WinitSettings {
+        focused_mode: bevy::winit::UpdateMode::Continuous,
+        unfocused_mode: bevy::winit::UpdateMode::Continuous,
+    });
     app
         // Before `DefaultPlugins`: an asset source must exist before the
         // asset server is built. See `gdtf_assets`.
