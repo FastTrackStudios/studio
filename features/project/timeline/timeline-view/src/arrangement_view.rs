@@ -372,6 +372,10 @@ pub fn ArrangementView(
     // What's drawn over the lanes for the people here: handed to the
     // canvas by the presence leaves.
     let overlay = use_hook(arrangement_canvas::Overlay::new);
+    // The edit cursor and time selection: set as they change, drawn on the
+    // canvas's moving layer (moving them draws no item again).
+    let edits = use_hook(arrangement_canvas::Edits::new);
+    edits.set(Some(timeline.presence.edit_cursor), timeline.presence.time_selection.map(|range| (range.start, range.end)));
     // Scroll and zoom move the view here first (old Studio's widget did):
     // the canvas paints them on its next frame, and the document is told at
     // most once per round trip (`crate::moving`).
@@ -723,7 +727,7 @@ pub fn ArrangementView(
                 }
             }
         };
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), derived: derived.revision, look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), derived: derived.revision, look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
@@ -739,11 +743,11 @@ pub fn ArrangementView(
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
-                lanes.edit = Some(timeline.presence.edit_cursor);
+                // (The edit cursor and the time selection: the moving layer's.)
                 let typing = retyping.peek().clone();
                 let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: typing.as_ref(), key_and_chords };
                 (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(&look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
-                lanes.selection = timeline.presence.time_selection.map(|range| (range.start, range.end));
+
                 let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
                 lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
                 let lanes = std::rc::Rc::new(lanes);
@@ -1225,6 +1229,7 @@ pub fn ArrangementView(
                     play: Some(play.clone()),
                     levels: Some(levels.clone()),
                     overlay: Some(overlay.clone()),
+                    edits: Some(edits.clone()),
                     meter: meter.as_ref().map(|meter| meter.canvas.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
@@ -1780,8 +1785,6 @@ struct CanvasFrom {
     song: (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>),
     retyping: Option<song_lanes::Retyping>,
     key_and_chords: bool,
-    edit: f64,
-    selection: Option<(f64, f64)>,
     spans: Vec<timeline_view_model::folds::Span>,
     depths: Vec<u32>,
     folded: Vec<track::TrackId>,

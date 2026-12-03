@@ -309,3 +309,42 @@ mod tests {
         assert_eq!(falloff(1.0), 0.0);
     }
 }
+
+/// Where the edit cursor and the time selection are (seconds), shared:
+/// set by the view as they change, drawn by the moving layer over the lanes
+/// (never the lanes: a click moving the edit cursor draws no item again).
+#[derive(Clone, Default)]
+pub struct Edits(Rc<std::cell::Cell<(Option<f64>, Option<(f64, f64)>, u64)>>);
+
+impl PartialEq for Edits {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Edits {
+    #[must_use]
+    pub fn new() -> Edits {
+        Edits::default()
+    }
+
+    /// The edit cursor and the time selection now; a change is counted.
+    pub fn set(&self, edit: Option<f64>, selection: Option<(f64, f64)>) {
+        let (was_edit, was_selection, changes) = self.0.get();
+        if (was_edit, was_selection) != (edit, selection) {
+            self.0.set((edit, selection, changes.wrapping_add(1)));
+        }
+    }
+
+    #[must_use]
+    pub fn get(&self) -> (Option<f64>, Option<(f64, f64)>) {
+        let (edit, selection, _) = self.0.get();
+        (edit, selection)
+    }
+
+    /// How many times they've changed.
+    #[must_use]
+    pub fn changes(&self) -> u64 {
+        self.0.get().2
+    }
+}

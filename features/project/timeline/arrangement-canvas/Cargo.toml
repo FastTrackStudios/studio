@@ -30,3 +30,8 @@ peniko.workspace = true
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
+
+[dev-dependencies]
+# Pictures compared on the CPU: an item drawn from its fitted page against
+# its page recorded at the size.
+anyrender_vello_cpu.workspace = true

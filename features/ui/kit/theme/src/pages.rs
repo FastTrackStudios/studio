@@ -93,6 +93,7 @@ pub fn text(canvas: &mut dyn Canvas, at: Affine, (left, top): (f64, f64), size: 
         family: None,
         letter_spacing: 0.0,
         color,
+        cut: None,
     };
     if canvas.text(at, &run) {
         return;

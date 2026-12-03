@@ -1084,6 +1084,7 @@ name = "arrangement-canvas"
 version = "0.1.0"
 dependencies = [
  "anyrender",
+ "anyrender_vello_cpu",
  "blitz-dom",
  "dioxus",
  "dioxus-native-dom",
@@ -6053,7 +6054,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=68abcf570b80e0ac705d481de5103c4c939c271e#68abcf570b80e0ac705d481de5103c4c939c271e"
+source = "git+https://github.com/FastTrackStudios/frame?rev=6916f50a436f9f9994cfd8a119e7b431b62ca911#6916f50a436f9f9994cfd8a119e7b431b62ca911"
 dependencies = [
  "anyrender",
  "anyrender_svg",

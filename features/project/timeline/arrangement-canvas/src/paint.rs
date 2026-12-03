@@ -64,6 +64,42 @@ pub struct Painter {
     meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
+    /// Each item page's drawing as a function of its size, by what it shows:
+    /// one for each span of sizes it's been drawn in ([`Fitted`]).
+    scaled: HashMap<(u64, &'static str), Vec<Rc<Fitted>>>,
+    /// When this frame began: what it may spend fitting ([`BUDGET`]).
+    started: Option<Instant>,
+    /// Where the last lanes frame put each head's meter (in the window's
+    /// device space, the panel's clip, the slot, its ink, the strip): what
+    /// the moving layer paints levels into ([`Painter::paint_moving`]).
+    meter_spots: Vec<(Affine, Rect, peniko::Color, String)>,
+    /// How many lanes frames have been painted: the moving layer follows.
+    pub generation: u64,
+    /// The edit cursor and time selection, when the moving layer draws them.
+    edits: Option<crate::cursor::Edits>,
+}
+
+/// An item page over a span of sizes: its drawing as a function of its size
+/// (Frame's `Scaled`), and where its slots are, the same way.
+struct Fitted {
+    page: frame::render::canvas::Scaled,
+    slots: Vec<(String, [frame::render::canvas::Lin; 4], peniko::Color)>,
+    /// The widths and heights it was fitted over.
+    across: (f64, f64),
+    down: (f64, f64),
+}
+
+impl Fitted {
+    fn covers(&self, (width, height): (f64, f64)) -> bool {
+        (self.across.0..=self.across.1).contains(&width) && (self.down.0..=self.down.1).contains(&height)
+    }
+}
+
+/// The span a size is fitted over first: the octave it's in (half as long
+/// again either way when that one won't fit), from a pixel up.
+fn octave(n: f64) -> (f64, f64) {
+    let low = 2f64.powf(n.max(1.0).log2().floor());
+    (low, low * 2.0)
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -79,6 +115,8 @@ pub struct Painted {
     pub columns: usize,
     /// Runs of items drawn as one.
     pub runs: usize,
+    /// Item pages fitted over a new span of sizes (each five recordings).
+    pub fitted: usize,
 }
 
 impl Painter {
@@ -90,6 +128,12 @@ impl Painter {
     /// Paint the heads' meters from `levels` from now on.
     pub fn show_levels(&mut self, levels: crate::Levels) {
         self.levels = Some(levels);
+    }
+
+    /// Draw the edit cursor and time selection from `edits`, on the moving
+    /// layer, from now on (not from the lanes).
+    pub fn show_edits(&mut self, edits: crate::cursor::Edits) {
+        self.edits = Some(edits);
     }
 
     /// Paint `overlay`'s pages over the lanes from now on.
@@ -105,6 +149,8 @@ impl Painter {
         if self.pages.as_ref() != Some(&lanes.pages) {
             self.kept.clear();
             self.latest.clear();
+            // Another look: every page fitted under the last is another page.
+            self.scaled.clear();
             self.pages = Some(lanes.pages.clone());
         }
         if self.kept.len() > KEPT {
@@ -117,6 +163,12 @@ impl Painter {
         }
         let mut painted = Painted::default();
         let started = Instant::now();
+        self.started = Some(started);
+        self.meter_spots.clear();
+        self.generation = self.generation.wrapping_add(1);
+        if self.scaled.len() > KEPT {
+            self.scaled.clear();
+        }
         let window = Affine::scale(scale);
         // The lanes are right of the panel: drawn in their own space, moved.
         let device = window * Affine::translate((lanes.panel, 0.0));
@@ -248,29 +300,6 @@ impl Painter {
             painted.placed += 1;
         }
 
-        // The pages over the lanes for the people here (their selections,
-        // razor areas, cursors, gestures, pointers), by layer; a span longer
-        // than the view is cut a margin outside it.
-        if let Some(overlay) = &self.overlay {
-            for over in overlay.pages() {
-                let (x0, x1) = if over.full_width {
-                    (0.0, camera.width)
-                } else {
-                    let x0 = camera.x_of(over.start);
-                    (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
-                };
-                let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
-                let (top, bottom) = (y0 + plan.y(over.top), y0 + plan.y(over.top + over.height));
-                if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
-                    continue;
-                }
-                let size = ((right - left).round().max(1.0), (bottom - top).max(1.0));
-                let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
-                painted.placed += 1;
-            }
-        }
-
         // The lines the bands' edges drop through the lanes (old Studio's
         // `lane_lines`), from under their bands.
         for drop in &lanes.drops {
@@ -285,7 +314,10 @@ impl Painter {
         // The time selection and the edit cursor, then the play cursor over
         // them (where the audio is reads over where you left off).
         let x_of = |at: f64| camera.x_of(at);
-        crate::cursor::paint_edit(scene, device, lanes.edit, lanes.selection, (lanes.colours.edit, lanes.colours.selection), x_of, lanes.top, camera.height, 0.0);
+        if self.edits.is_none() {
+            crate::cursor::paint_edit(scene, device, lanes.edit, lanes.selection, (lanes.colours.edit, lanes.colours.selection), x_of, lanes.top, camera.height, 0.0);
+        }
+        // The play cursor: here only when no moving layer draws it.
         if let Some((at, trail)) = play {
             crate::cursor::paint_play(scene, device, crate::cursor::Look::of(lanes.colours.play), trail, camera.x_of(at), lanes.top, camera.height, 0.0);
         }
@@ -318,11 +350,9 @@ impl Painter {
                 let at = window * Affine::translate((0.0, y0 + top));
                 scene.append_shared(&recorded, at * fit);
                 painted.placed += 1;
-                if let (Some(meter), Some(levels)) = (&head.meter, &self.levels)
-                    && let Some(level) = levels.get(&meter.strip)
-                {
+                if let Some(meter) = &head.meter {
                     let (rect, ink) = self.meters.get(&at_height).copied().unwrap_or((meter.rect, meter.ink));
-                    paint_meter(scene, at, (rect, ink), level);
+                    self.meter_spots.push((at, rect, ink, meter.strip.clone()));
                 }
             }
             let bottom = y0 + plan.height();
@@ -403,6 +433,65 @@ impl Painter {
         painted
     }
 
+    /// What moves over the lanes, as the last lanes frame laid them out: the
+    /// pages for the people here (selections, razor areas, cursors,
+    /// gestures, pointers), the play cursor (`play`, [`crate::Play::at`])
+    /// and the heads' meters at their levels. Its own layer over the lanes,
+    /// painted every frame while any of it moves; the lanes stay as they were.
+    pub fn paint_moving(&mut self, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        let mut painted = Painted::default();
+        let window = Affine::scale(scale);
+        let device = window * Affine::translate((lanes.panel, 0.0));
+        let lanes_h = (camera.height - lanes.top).max(0.0);
+        let _ = lanes_h;
+        let y0 = lanes.top - camera.top;
+        let plan = crate::model::Plan::of(lanes, camera.rows);
+        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
+        // The pages over the lanes for the people here (their selections,
+        // razor areas, cursors, gestures, pointers), by layer; a span longer
+        // than the view is cut a margin outside it.
+        if let Some(overlay) = &self.overlay {
+            for over in overlay.pages() {
+                let (x0, x1) = if over.full_width {
+                    (0.0, camera.width)
+                } else {
+                    let x0 = camera.x_of(over.start);
+                    (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
+                };
+                let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
+                let (top, bottom) = (y0 + plan.y(over.top), y0 + plan.y(over.top + over.height));
+                if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
+                    continue;
+                }
+                let size = ((right - left).round().max(1.0), (bottom - top).max(1.0));
+                let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
+                painted.placed += 1;
+            }
+        }
+
+        if let Some(edits) = &self.edits {
+            let (edit, selection) = edits.get();
+            crate::cursor::paint_edit(scene, device, edit, selection, (lanes.colours.edit, lanes.colours.selection), |at: f64| camera.x_of(at), lanes.top, camera.height, 0.0);
+        }
+        if let Some((at, trail)) = play {
+            crate::cursor::paint_play(scene, device, crate::cursor::Look::of(lanes.colours.play), trail, camera.x_of(at), lanes.top, camera.height, 0.0);
+        }
+        scene.pop_layer();
+        if lanes.panel > 0.0
+            && let Some(levels) = &self.levels
+        {
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+            for (at, rect, ink, strip) in &self.meter_spots {
+                if let Some(level) = levels.get(strip) {
+                    paint_meter(scene, *at, (*rect, *ink), level);
+                }
+            }
+            scene.pop_layer();
+        }
+        painted
+    }
+
     /// One span on a row drawn at `row` (its top and height) and `share`
     /// times as tall as laid out (an item, or a span under the items): culled by
     /// time, cut to the view when it's much longer, recorded at its pixel
@@ -432,6 +521,30 @@ impl Painter {
         // What its waveform is drawn from: recorded again when its peaks arrive.
         let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
+        // A whole item whose slots the canvas fills (its waveform): drawn
+        // from its page fitted to its size, no layout or recording at a new
+        // size, its waveform and name drawn for this frame.
+        if (from, to) == (x0, x1)
+            && item.fill.is_none()
+            && let Some(fitted) = self.fitted_item(lanes, item, (width, height), camera.zoom, painted)
+        {
+            let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
+            let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
+            let size = (width, height);
+            let waves = &self.waves;
+            // Its waveform in its slot, in its place among the page's drawing.
+            fitted.page.replay_with(&mut canvas, at, size, &font, &mut |canvas, n| {
+                let (Some(wave), Some((name, rect, ink))) = (&item.wave, fitted.slots.get(n)) else { return };
+                if name != "peaks" {
+                    return;
+                }
+                let rect = kurbo::Rect::new(rect[0].at(size), rect[1].at(size), rect[2].at(size), rect[3].at(size));
+                let slot = theme::pages::SlotAt { name, rect, at, ink: *ink };
+                waves.borrow_mut().draw(&**wave, canvas, &slot, (0.0, camera.zoom));
+            });
+            painted.placed += 1;
+            return;
+        }
         let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
         // Always at its size, never a recording stretched: a stretched
         // recording stretches the item's name with it (the owner saw it).
@@ -459,6 +572,45 @@ impl Painter {
         };
         scene.append_shared(&recorded, at);
         painted.placed += 1;
+    }
+
+    /// `item`'s page fitted over a span of sizes holding `size` (at
+    /// `zoom`): one it has; else fitted now, within the frame's time to
+    /// record ([`BUDGET`]), the octave of sizes first and halves of it where
+    /// the page changes inside it; past that time, one of another span drawn
+    /// past its ends (its own is fitted on a later frame). None: the page
+    /// can't be fitted around this size (it's recorded at it instead).
+    fn fitted_item(&mut self, lanes: &Lanes, item: &crate::model::Shown, size: (f64, f64), zoom: f64, painted: &mut Painted) -> Option<Rc<Fitted>> {
+        let held = self.scaled.get(&(item.key, item.page));
+        if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(size))) {
+            return Some(fitted.clone());
+        }
+        let out_of_time = self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
+        if out_of_time && let Some(any) = held.and_then(|all| all.last()) {
+            return Some(any.clone());
+        }
+        let (mut across, mut down) = (octave(size.0), octave(size.1));
+        for _ in 0..8 {
+            painted.fitted += 1;
+            if let Some(fitted) = fit(lanes, item, (across, down), zoom, size) {
+                let fitted = Rc::new(fitted);
+                self.scaled.entry((item.key, item.page)).or_default().push(fitted.clone());
+                return Some(fitted);
+            }
+            // The page changes inside: the half holding `size`, across then down.
+            let halve = |(low, high): (f64, f64), at: f64| {
+                let mid = (low + high) / 2.0;
+                if at < mid { (low, mid) } else { (mid, high) }
+            };
+            if across.1 - across.0 > 2.0 {
+                across = halve(across, size.0);
+            } else if down.1 - down.0 > 1.0 {
+                down = halve(down, size.1);
+            } else {
+                break;
+            }
+        }
+        None
     }
 
     /// `page` at `size`, recorded ([`Painter::recorded`], by `key`), and
@@ -502,6 +654,50 @@ impl Painter {
         self.kept.insert(at, recorded.clone());
         recorded
     }
+}
+
+/// `item`'s page fitted over the widths `across` and heights `down` (its
+/// fades in pixels following the width as the zoom moves them), checked in
+/// the middle of the span and at `size`.
+fn fit(lanes: &Lanes, item: &crate::model::Shown, (across, down): ((f64, f64), (f64, f64)), zoom: f64, size: (f64, f64)) -> Option<Fitted> {
+    use frame::render::canvas::{Lin, Recording, Scaled};
+    type Slots = Vec<(String, kurbo::Rect, peniko::Color)>;
+    let record = |(width, height): (f64, f64)| -> (Recording, Slots) {
+        // The zoom this width is drawn at: what its fades are in pixels.
+        let zoom_here = if item.length > 0.0 { width / item.length } else { zoom };
+        let values = item.values.clone().num("item.fade_in", item.fades.0 * zoom_here).num("item.fade_out", item.fades.1 * zoom_here);
+        let mut recording = Recording::new();
+        let mut slots: Slots = Vec::new();
+        lanes.pages.paint(item.page, (width, height), &values, &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
+            // Its place, for the slot to be drawn into each frame.
+            frame::render::canvas::mark_slot(canvas);
+            slots.push((slot.name.to_owned(), slot.rect, slot.ink));
+        });
+        (recording, slots)
+    };
+    let sizes = [(across.0, down.0), (across.1, down.0), (across.0, down.1)];
+    let mid = ((across.0 + across.1) / 2.0, (down.0 + down.1) / 2.0);
+    let [r0, r1, r2] = sizes.map(record);
+    let (rm, _) = record(mid);
+    let page = Scaled::fit([(sizes[0], &r0.0), (sizes[1], &r1.0), (sizes[2], &r2.0)], (mid, &rm))?;
+    // And at the size drawn now, exactly (a threshold the middle missed).
+    let (rs, _) = record(size);
+    Scaled::fit([(sizes[0], &r0.0), (sizes[1], &r1.0), (sizes[2], &r2.0)], (size, &rs))?;
+    // Its slots: the same in each, their boxes fitted the same way.
+    if r0.1.len() != r1.1.len() || r0.1.len() != r2.1.len() || r0.1.iter().zip(&r1.1).zip(&r2.1).any(|((a, b), c)| a.0 != b.0 || a.0 != c.0) {
+        return None;
+    }
+    let slots = r0
+        .1
+        .iter()
+        .zip(&r1.1)
+        .zip(&r2.1)
+        .map(|(((name, a, ink), (_, b, _)), (_, c, _))| {
+            let lin = |f: fn(&kurbo::Rect) -> f64| Lin::fit((f(a), f(b), f(c)), (sizes[0], sizes[1], sizes[2]));
+            (name.clone(), [lin(|r| r.x0), lin(|r| r.y0), lin(|r| r.x1), lin(|r| r.y1)], *ink)
+        })
+        .collect();
+    Some(Fitted { page, slots, across, down })
 }
 
 /// A meter in its slot at `at`: left over right, each a bar from the

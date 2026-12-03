@@ -129,8 +129,10 @@ fn a_rows_moving_slots_are_drawn_for_each_view_and_its_page_recorded_once() {
     let mut paint = |scroll: f64, zoom: f64| painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
     paint(0.0, 100.0);
     assert_eq!(paint(2.5, 100.0).recorded, 0, "a scroll records nothing");
-    assert_eq!(paint(2.5, 150.0).recorded, 2, "a zoom records the item and the comp area at their new widths, not the lane");
-    assert_eq!(*seen.borrow(), [0.0, 2.5, 2.5], "the curve is handed each frame's view");
+    let zoomed = paint(2.5, 150.0);
+    assert_eq!((zoomed.recorded, zoomed.fitted), (0, 2), "a zoom records nothing: the item and the comp area are drawn from their pages fitted over a new span of widths, the lane at the view's width");
+    assert_eq!(paint(2.5, 160.0).fitted, 0, "a zoom within that span fits nothing either");
+    assert_eq!(*seen.borrow(), [0.0, 2.5, 2.5, 2.5], "the curve is handed each frame's view");
 }
 
 #[test]
@@ -155,9 +157,12 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     let levels = arrangement_canvas::Levels::new();
     let mut painter = Painter::new();
     painter.show_levels(levels.clone());
+    // The lanes laid out (where each head's meter is), then the moving
+    // layer over them: the meters are drawn there, never in the lanes.
+    painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
     let commands = |painter: &mut Painter| {
         let mut scene = anyrender::Scene::new();
-        painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
+        painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
         scene.commands.len()
     };
     let silent = commands(&mut painter);
@@ -171,13 +176,14 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
 fn the_overlays_pages_on_screen_are_placed_and_the_rest_are_not() {
     let lanes = lanes_with_takes_and_an_envelope(std::rc::Rc::default());
     let mut painter = Painter::new();
-    let base = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
     let overlay = arrangement_canvas::Overlay::new();
     painter.show_overlay(overlay.clone());
     let span = |start: f64, full_width: bool| arrangement_canvas::Over { page: "selection.item", values: Values::new(), key: 1, start, end: Some(start + 2.0), width: 2.0, top: 71.0, height: 67.0, full_width, layer: 8 };
     overlay.set(0, vec![span(1.0, false), span(500.0, false), span(500.0, true)]);
-    let painted = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
-    assert_eq!(painted.placed, base + 2, "the span on screen and the row-wide one; not the one at 500 s");
+    let lanes_frame = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
+    let moving = painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    assert_eq!(moving.placed, 2, "on the moving layer: the span on screen and the row-wide one; not the one at 500 s");
+    assert_eq!(painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed, lanes_frame, "and none of them in the lanes");
 }
 
 /// A rows' zoom moved since the lanes were laid out is drawn at once: a
@@ -344,4 +350,61 @@ fn a_runs_waveform_is_its_items_where_each_is() {
     assert!(arrangement_canvas::Wave::columns(&joined, 0.0, 0.25, &mut out));
     assert_eq!(out, [0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75]);
     assert_eq!(arrangement_canvas::Wave::length(&joined), 2.0);
+}
+
+/// One item's page on one row at `zoom` (`length` seconds long, named
+/// `name`), drawn by the painter (from its fitted page) and by its page
+/// recorded at that size, each rasterized: the largest difference in any
+/// channel of any pixel, and how many pixels differ by more than a step.
+fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8, usize) {
+    use anyrender::{ImageRenderer as _, PaintScene as _};
+    let values = Values::new().text("item.name", name).flag("item.labelled", true).color("item.color", theme::look::Color::rgb(180, 60, 60));
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.rows.push(Row { top: 0.0, height: row, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+    std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length, page: "item.audio", values: values.clone(), fades: (0.0, 0.0), key: 9, fill: None, band: None, wave: None, run: None, plays: true });
+    let (w, h) = (1200u32, (row as u32) + 4);
+    let camera = Camera { scroll: 0.0, zoom, top: 0.0, width: f64::from(w), height: f64::from(h), rows: 1.0 };
+    let paint = |draw: &mut dyn FnMut(&mut anyrender::Scene)| {
+        let mut scene = anyrender::Scene::new();
+        draw(&mut scene);
+        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+        let mut pixels = Vec::new();
+        renderer.render_to_vec(|painter| painter.append_scene(scene, kurbo::Affine::IDENTITY), &mut pixels);
+        pixels
+    };
+    // The painter: the row's ground, then the item from its fitted page.
+    let mut painter = Painter::new();
+    let fitted = paint(&mut |scene| {
+        painter.paint(&lanes, &camera, None, 1.0, scene);
+    });
+    // The same, the item recorded at its size where the painter put it.
+    let width = (length * zoom).round();
+    let recorded = paint(&mut |scene| {
+        let mut ground = Lanes::empty(Pages::fts());
+        ground.rows = lanes.rows.clone();
+        Painter::new().paint(&ground, &camera, None, 1.0, scene);
+        let mut canvas = frame::theme::runtime::AnyRender(scene);
+        lanes.pages.paint("item.audio", (width, row - 3.0), &values.clone().num("item.fade_in", 0.0).num("item.fade_out", 0.0), &mut canvas, kurbo::Affine::translate((0.0, 1.0)), lanes.ink, &mut |_, _| {});
+    });
+    // The row alone, to be sure the item is there to compare.
+    let ground = paint(&mut |scene| {
+        let mut ground = Lanes::empty(Pages::fts());
+        ground.rows = lanes.rows.clone();
+        Painter::new().paint(&ground, &camera, None, 1.0, scene);
+    });
+    let drawn = ground.chunks(4).zip(recorded.chunks(4)).filter(|(a, b)| a != b).count();
+    assert!(drawn as f64 > width * (row - 6.0) * 0.5, "the item is drawn: {drawn} pixels of its {width} x {row}");
+    let worst = fitted.iter().zip(&recorded).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+    let off = fitted.chunks(4).zip(recorded.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2)).count();
+    (worst, off)
+}
+
+#[test]
+fn an_item_drawn_from_its_fitted_page_is_its_page_recorded_at_that_size() {
+    let long = "Kick In 260906_1808-01 (comp take 30)";
+    // Widths across an octave and its edges, the name whole and cut, rows short and tall.
+    for (length, zoom, row) in [(4.0, 100.0, 70.0), (4.0, 61.3, 70.0), (4.0, 33.0, 70.0), (1.0, 47.0, 70.0), (4.0, 100.0, 140.0), (2.0, 255.9, 96.0), (0.5, 40.0, 70.0)] {
+        let (worst, off) = fitted_against_recorded(long, length, zoom, row);
+        assert!(off == 0, "{length} s at {zoom} px/s in a {row} px row: {off} pixels differ (worst {worst})");
+    }
 }

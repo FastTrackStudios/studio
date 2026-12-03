@@ -40,5 +40,5 @@ pub use self::overlay::{Over, Overlay};
 pub use self::model::{Band, BandMark, Camera, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Run, Shown, LANE_MIN_PX, RUN_PX, SEAMLESS};
 pub use self::paint::{Painter, Painted};
 pub use self::wave::{Joined, Wave, Waves};
-pub use self::cursor::Play;
+pub use self::cursor::{Edits, Play};
 pub use self::widget::{Aim, Canvas};
