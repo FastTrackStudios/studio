@@ -99,6 +99,8 @@ pub struct Translation {
     pub end_beat: f64,
     pub counts: Counts,
     pub not_carried: Vec<NotCarried>,
+    /// The cues whose fade the clips carry (each `"name" (seconds)`).
+    pub faded: Vec<String>,
 }
 
 /// How much of the old song came across.
@@ -124,15 +126,18 @@ pub struct Counts {
 /// A role's part of one cue, as it comes to one palettes clip.
 #[derive(Debug, Default)]
 struct Part {
+    role: String,
     palettes: Palettes,
+    /// Where the cue first runs one of the role's effects, among its
+    /// effects.
+    first_effect: Option<usize>,
     /// The cue's recipe order broke "palettes, then effects" for this
     /// role (an effect before a step on the same role).
     reordered: bool,
 }
 
 /// Translate `song` played to `end_beat` (the song's last beat that
-/// sounds; its sections may run past), at the tempo `bpm_at(beat)` (for a
-/// fade's seconds as beats).
+/// sounds; its sections may run past).
 #[must_use]
 pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> Translation {
     let mut out = Translation::default();
@@ -153,6 +158,8 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
     // Each role's clip now, and the looks lane's, by index in `clips`.
     let mut current: BTreeMap<String, usize> = BTreeMap::new();
     let mut current_look: Option<usize> = None;
+    // The cues with a fade: carried as their clips' fades in.
+    let mut faded: Vec<String> = Vec::new();
     for (i, cue) in song.cues.iter().enumerate() {
         let start = beats[i];
         let end = beats.get(i + 1).copied().unwrap_or(end_beat).min(end_beat);
@@ -163,7 +170,14 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
             });
             continue;
         }
-        let fade = cue.fade_secs * bpm_at(start) / 60.0;
+        // The cue's fade, as the show wrote it: its clips crossfade from
+        // what's before them over it (in beats at the tempo there). Old
+        // Studio's recorder never ran it (it froze the player at the song's
+        // time), so the goldens differ while one runs: a stated difference.
+        let fade = (cue.fade_secs * bpm_at(start) / 60.0).min(end - start);
+        if cue.fade_secs > 0.0 {
+            faded.push(format!("{:?} ({} s)", cue.name, cue.fade_secs));
+        }
         let mut carried = true;
         let tracks = !cue.block;
         if !cue.values.is_empty() {
@@ -180,7 +194,14 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
             });
         }
         out.cue_marks.push((start, cue.name.clone()));
-        let mut parts: BTreeMap<String, Part> = BTreeMap::new();
+        // Each role's part, in the order the cue first names the role.
+        let mut parts: Vec<Part> = Vec::new();
+        let part_of = |parts: &mut Vec<Part>, role: &str| -> usize {
+            parts.iter().position(|p| p.role == role).unwrap_or_else(|| {
+                parts.push(Part { role: role.to_string(), ..Part::default() });
+                parts.len() - 1
+            })
+        };
         let mut looks: Vec<String> = Vec::new();
         for recipe in &cue.recipes {
             out.counts.recipes += 1;
@@ -200,7 +221,8 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
                     }
                 }
                 Ok(Recipe::Steps { role, apply }) => {
-                    let part = parts.entry(role.clone()).or_default();
+                    let at = part_of(&mut parts, &role);
+                    let part = &mut parts[at];
                     part.reordered |= !part.palettes.effects.is_empty();
                     merge(&mut part.palettes, apply);
                     out.counts.recipes_carried += 1;
@@ -210,7 +232,9 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
                     out.counts.effects += 1;
                     out.counts.effects_carried += 1;
                     out.counts.recipes_carried += 1;
-                    parts.entry(role.clone()).or_default().palettes.effects.push(effect);
+                    let at = part_of(&mut parts, &role);
+                    parts[at].first_effect.get_or_insert(out.counts.effects);
+                    parts[at].palettes.effects.push(effect);
                     note_role(&mut roles, &role);
                 }
                 Err(why) => {
@@ -235,7 +259,7 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
         // run on to its end.
         if tracks {
             for (role, at) in &current {
-                if !parts.contains_key(role)
+                if !parts.iter().any(|p| &p.role == role)
                     && let Some(clip) = clips.get_mut(*at)
                     && (clip.end() - start).abs() < 1e-9
                 {
@@ -252,11 +276,17 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
         for look in looks {
             current_look = Some(clips.len());
             clips.push(Clip {
-                fade_in: fade.min(end - start),
+                fade_in: fade,
                 ..Clip::new(id(), LOOKS, start, end - start, ClipContent::Look { look })
             });
         }
-        for (role, part) in parts {
+        // A take sets its palettes lane by lane and then runs its clips'
+        // effects in the order the clips were laid down (by id): the
+        // parts with effects first, in the order the cue runs them, so
+        // the last effect on a fixture two roles share is the cue's last.
+        parts.sort_by_key(|part| part.first_effect.unwrap_or(usize::MAX));
+        for part in parts {
+            let role = part.role;
             if part.reordered {
                 out.not_carried.push(NotCarried {
                     what: format!("cue {:?}: the order of {role}'s steps and effects", cue.name),
@@ -266,7 +296,7 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
             let lane = role_lane(&roles, &role);
             current.insert(role.clone(), clips.len());
             clips.push(Clip {
-                fade_in: fade.min(end - start),
+                fade_in: fade,
                 tracks,
                 ..Clip::new(
                     id(),
@@ -283,6 +313,7 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
         }
         out.counts.cues_carried += usize::from(carried);
     }
+    out.faded = faded;
     out.counts.role_lanes = roles.len();
     let mut lanes = vec![Lane::new(LOOKS, "Looks")];
     for (i, role) in roles.iter().enumerate() {

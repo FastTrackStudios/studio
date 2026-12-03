@@ -11,6 +11,14 @@
 //! target), prepared against the rig, and who the clip plays on. A frame
 //! puts each playing clip's player at the time its content has been
 //! playing (`CuePlayer::set_elapsed`) and reads it in the arena.
+//!
+//! An item's palettes sets and looks played as written are its **cue
+//! stack** (`LightingItem::takes`): one cue per take, played as a cue list
+//! is on the timeline (`live::Lights`): the player as play-through leaves
+//! it once each take has landed, worked out when the lights are built, put
+//! at the frame's time. So what a take doesn't touch tracks, a fixture
+//! dark until a later take moves in black, and an effect riding on a
+//! palette rides on what the stack shows, as the cue list's did.
 
 use std::sync::Arc;
 
@@ -52,12 +60,33 @@ fn take_time(seconds: f64) -> f32 {
     taken
 }
 
+/// One item's cue stack, its takes landed.
+#[derive(Clone)]
+struct Stack {
+    /// Which item (its index in the lights' items).
+    item: usize,
+    /// The clips that play in it, sorted.
+    clips: Vec<ClipId>,
+    /// Each take's start on the timeline, in seconds, and its crossfade,
+    /// in seconds.
+    starts: Vec<f64>,
+    fades: Vec<f32>,
+    /// The player as play-through leaves it once each take has landed,
+    /// by take.
+    landed: Vec<CuePlayer>,
+    /// The player just after each take that crossfades, before it has
+    /// landed (put at the time since the take each frame), by take.
+    fading: Vec<Option<CuePlayer>>,
+}
+
 /// What a frame reads and changes, besides its working memory.
 #[derive(Clone)]
 struct State {
     stage: Arc<Stage>,
     defaults: GlobalMap<(ChanId, Attribute), f32>,
     tempo: TempoMap,
+    /// The tempo map as the cue engine counts beats with it.
+    song: song_map::TempoMap,
     rate: SampleRate,
     hz: u32,
     speeds: SpeedMasters,
@@ -67,6 +96,8 @@ struct State {
     hand: Option<HandTake>,
     /// Every clip that can play, by item and path.
     clips: Vec<Prepared>,
+    /// Each item's cue stack, by item.
+    stacks: Vec<Stack>,
     /// The hit clips, each a trigger at its clip's start: old Studio's
     /// trigger bus, advanced frame by frame with the playhead.
     triggers: TriggerBus,
@@ -112,11 +143,20 @@ pub struct PlayingItems<'s> {
     pub hand: Option<(show::CueListId, show::CueId)>,
 }
 
-/// One contribution found in a frame: its clip, where in its content it
-/// is, and how it stacks.
+/// What a contribution found in a frame plays from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// A prepared clip, by index.
+    Clip(usize),
+    /// An item's cue stack, by index.
+    Stack(usize),
+}
+
+/// One contribution found in a frame: what it plays from, where in its
+/// content it is, and how it stacks.
 #[derive(Clone, Copy)]
 struct Found {
-    clip: usize,
+    clip: Source,
     at: f64,
     level: f64,
     blend: Blend,
@@ -135,8 +175,10 @@ impl ItemLights {
             .filter(|item| item.kind == lighting_item::KIND)
             .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item.clone(), read)))
             .collect();
+        let song = crate::list::song_tempo(tempo);
         let clips = prepare(stage, lists, &items, tempo);
-        let triggers = hits(stage, &items, tempo);
+        let stacks = stacks(stage, &items, tempo, &song, *rate, *hz);
+        let triggers = hits(stage, &items, tempo, &song);
         let hand = hand.and_then(|(list, cue)| {
             let taken = lists.get(&list)?.iter().find(|(id, _)| *id == cue)?.1.clone();
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -154,11 +196,13 @@ impl ItemLights {
             stage: stage.clone(),
             defaults: GlobalMap::collect(stage.defaults.iter().map(|(k, v)| (k.clone(), *v))),
             tempo: (*tempo).clone(),
+            song,
             rate: *rate,
             hz: *hz,
             speeds: default_speeds(),
             items,
             clips,
+            stacks,
             hand,
             triggers,
             last_k: None,
@@ -192,11 +236,13 @@ impl ItemLights {
             stage,
             defaults: GlobalMap::collect([]),
             tempo: TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON),
+            song: song_map::TempoMap::default(),
             rate,
             hz,
             speeds: default_speeds(),
             items: Vec::new(),
             clips: Vec::new(),
+            stacks: Vec::new(),
             hand: None,
             triggers: TriggerBus::new(Vec::new()),
             last_k: None,
@@ -248,11 +294,11 @@ impl ItemLights {
             stage,
             defaults,
             tempo,
-            rate,
-            hz,
+            song,
             speeds,
             items,
             clips,
+            stacks,
             hand,
             triggers,
             ..
@@ -264,6 +310,7 @@ impl ItemLights {
             *song = bpm;
         }
         let show = Show {
+            tempo: Some(&*song),
             alloc,
             ..stage.show(speeds)
         };
@@ -283,9 +330,20 @@ impl ItemLights {
             }
         };
         for (index, (item, read)) in items.iter().enumerate() {
+            let stack = stacks.iter().position(|s| s.item == index);
             read.visit(item, at, tempo, &nested, &mut |c: ContributionRef<'_>| {
-                let Ok(clip) = clips.binary_search_by(|p| (p.item, p.path.as_slice()).cmp(&(index, c.path))) else {
-                    return;
+                let stacked = match (c.path, stack) {
+                    ([id], Some(s)) if stacks[s].clips.binary_search(id).is_ok() => Some(s),
+                    _ => None,
+                };
+                let clip = match stacked {
+                    // The stack plays once, where its first clip is.
+                    Some(s) if found.iter().any(|f| f.clip == Source::Stack(s)) => return,
+                    Some(s) => Source::Stack(s),
+                    None => match clips.binary_search_by(|p| (p.item, p.path.as_slice()).cmp(&(index, c.path))) {
+                        Ok(clip) => Source::Clip(clip),
+                        Err(_) => return,
+                    },
                 };
                 let place = found.iter().rposition(|f| f.priority <= c.priority).map_or(0, |p| p + 1);
                 found.insert(
@@ -305,14 +363,23 @@ impl ItemLights {
         let mut intents = alloc.map();
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
         let (none, floor) = (alloc.set(), alloc.map());
+        let position = bars_at(tempo, at);
         for found in &found {
-            let prepared = &mut clips[found.clip];
-            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            let elapsed = (found.at * seconds_per_beat) as f32;
-            prepared.player.set_elapsed(elapsed);
-            prepared.player.set_clock(clock);
-            let (values, own) = prepared.player.output_in(&show, &none, &floor);
-            let on = prepared.on.as_deref();
+            let (player, on) = match found.clip {
+                Source::Clip(clip) => {
+                    let prepared = &mut clips[clip];
+                    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                    let elapsed = (found.at * seconds_per_beat) as f32;
+                    prepared.player.set_elapsed(elapsed);
+                    (&mut prepared.player, prepared.on.as_deref())
+                }
+                Source::Stack(s) => match stacks[s].at(position, at) {
+                    Some(player) => (player, None),
+                    None => continue,
+                },
+            };
+            player.set_clock(clock);
+            let (values, own) = player.output_in(&show, &none, &floor);
             let plays = |chan: &ChanId| on.is_none_or(|on| on.binary_search(chan).is_ok());
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let level = found.level as f32;
@@ -425,6 +492,7 @@ impl State {
             self.triggers.advance(bars_at(&self.tempo, at), clock);
             arena.reset();
             let show = Show {
+                tempo: Some(&self.song),
                 alloc: Alloc::Arena(arena),
                 ..self.stage.show(&self.speeds)
             };
@@ -436,7 +504,7 @@ impl State {
 /// The hit clips of `items` as triggers, each at its clip's start on its
 /// target, its shape the library's FX palette of that name. A hit whose
 /// shape isn't in the library is left out.
-fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap) -> TriggerBus {
+fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &song_map::TempoMap) -> TriggerBus {
     let mut triggers = Vec::new();
     for (item, read) in items {
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
@@ -465,7 +533,10 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap) -> Trig
     }
     let mut bus = TriggerBus::new(triggers);
     let speeds = default_speeds();
-    bus.prepare(&stage.show(&speeds));
+    bus.prepare(&Show {
+        tempo: Some(song),
+        ..stage.show(&speeds)
+    });
     bus
 }
 
@@ -524,6 +595,10 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 [id] => read.clip(*id),
                 _ => None,
             };
+            // A clip of the cue stack plays in it.
+            if own.is_some_and(lighting_item::Clip::stacks) {
+                return;
+            }
             // A clip of the item itself that follows another plays as the
             // chain of them, as a cue list takes each cue in turn.
             if let [id] = c.path
@@ -649,4 +724,98 @@ fn taken(
         chans
     });
     Some((player, on))
+}
+
+impl Stack {
+    /// The player showing the take under `position` (timeline second
+    /// `at`), put at that time; `None` before the first take. Allocates
+    /// nothing.
+    fn at(&mut self, position: show::Bars, at: Seconds) -> Option<&mut CuePlayer> {
+        let take = self.landed.first()?.index_at(position)?;
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let since = (at.0 - self.starts.get(take)?) as f32;
+        match self.fading.get_mut(take) {
+            Some(Some(fading)) if since < self.fades[take] => {
+                fading.set_elapsed(since.max(0.0));
+                Some(fading)
+            }
+            _ => self.landed.get_mut(take),
+        }
+    }
+}
+
+/// Each item's cue stack: its takes as cues at their places
+/// (`items::stack_cues`), played forward over the frame grid as the cue
+/// list is (`live::landed`: the clock set and the player sought at each
+/// frame a take first shows), a copy kept as each lands; and, for a take
+/// that crossfades, the one before it taken on at its start. Every one
+/// prepared.
+fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &song_map::TempoMap, rate: SampleRate, hz: u32) -> Vec<Stack> {
+    let mut out = Vec::new();
+    for (index, (item, read)) in items.iter().enumerate() {
+        let Some(stack) = crate::items::stack_cues(stage, item, read, tempo, song) else { continue };
+        let crate::items::StackCues { cues, starts, fades, clips } = stack;
+        let takes = cues.len();
+        let mut player = CuePlayer::new(cues);
+        let empty = player.clone();
+        let mut landed: Vec<Option<CuePlayer>> = vec![None; takes];
+        let last = starts.last().copied().unwrap_or(0.0).min(item.end());
+        let mut current: Option<usize> = None;
+        for k in crate::items::stack_frames(item, last, rate, hz) {
+            let at = seconds_of(k, rate, hz);
+            let position = bars_at(tempo, at);
+            let now = player.index_at(position);
+            if now == current {
+                continue;
+            }
+            current = now;
+            let speeds = crate::items::speeds_at(tempo, at);
+            let show = Show {
+                tempo: Some(song),
+                ..stage.show(&speeds)
+            };
+            player.set_clock(take_time(at.0));
+            player.seek(position, &show);
+            if let Some(i) = now
+                && landed.get(i).is_some_and(Option::is_none)
+            {
+                landed[i] = Some(player.clone());
+            }
+        }
+        let mut landed: Vec<CuePlayer> = landed.into_iter().map(|slot| slot.unwrap_or_else(|| empty.clone())).collect();
+        let mut fading = Vec::with_capacity(takes);
+        for (i, fade) in fades.iter().enumerate() {
+            if *fade <= 0.0 {
+                fading.push(None);
+                continue;
+            }
+            let speeds = crate::items::speeds_at(tempo, Seconds(starts[i]));
+            let show = Show {
+                tempo: Some(song),
+                ..stage.show(&speeds)
+            };
+            let mut before = i.checked_sub(1).and_then(|b| landed.get(b)).cloned().unwrap_or_else(|| empty.clone());
+            before.set_clock(take_time(starts[i]));
+            before.go(&show);
+            before.prepare(&show);
+            fading.push(Some(before));
+        }
+        let speeds = default_speeds();
+        let show = Show {
+            tempo: Some(song),
+            ..stage.show(&speeds)
+        };
+        for player in &mut landed {
+            player.prepare(&show);
+        }
+        out.push(Stack {
+            item: index,
+            clips,
+            starts,
+            fades,
+            landed,
+            fading,
+        });
+    }
+    out
 }

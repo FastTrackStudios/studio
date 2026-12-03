@@ -34,6 +34,21 @@ pub struct Contribution {
     pub priority: u8,
 }
 
+/// One take of an item's cue stack ([`LightingItem::takes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Take {
+    /// Where it's taken, in beats of the item's content.
+    pub start: f64,
+    /// Its crossfade from what the stack showed, in beats: the longest
+    /// fade in of the clips starting there.
+    pub fade_in: f64,
+    /// It keeps what the stack showed that its clips don't set (a cue
+    /// that doesn't block).
+    pub tracks: bool,
+    /// The clips whose content is its cue, in the order taken.
+    pub clips: Vec<ClipId>,
+}
+
 /// A fade's level at `t` into a span of `length` with fades `fade_in` and
 /// `fade_out`: linear, as an item's (`item::FadeShape::Linear`).
 fn envelope(t: f64, length: f64, fade_in: f64, fade_out: f64) -> f64 {
@@ -170,8 +185,10 @@ impl LightingItem {
                     Some(beat) => {
                         let t = beat - clip.start;
                         // A crossfade is the player's to make, from the clip
-                        // before; the level doesn't also rise from nothing.
-                        let fade_in = if self.follows(clip).is_some() { 0.0 } else { clip.fade_in };
+                        // before (or, in the cue stack, from what the stack
+                        // showed); the level doesn't also rise from nothing.
+                        let stacked = outer.depth == 0 && clip.stacks();
+                        let fade_in = if stacked || self.follows(clip).is_some() { 0.0 } else { clip.fade_in };
                         let level = outer.level * clip.intensity * envelope(t, clip.length, fade_in, clip.fade_out);
                         let mut at = clip.offset + t * clip.speed;
                         if clip.looped
@@ -240,6 +257,62 @@ impl LightingItem {
                 && before.content.is_set()
                 && (before.end() - clip.start).abs() < 1e-9
         })
+    }
+
+    /// The item's cue stack: its own clips that [stack](Clip::stacks), on
+    /// unmuted lanes, played as one cue list is, so what one leaves and
+    /// the next doesn't touch tracks, and a fixture dark until a later
+    /// take moves in black. A take wherever such a clip starts or ends,
+    /// in time order. One tracks when clips start there, every one of
+    /// them tracks, and every clip ending there hands over to one
+    /// starting on its lane: its cue is the clips starting there. Else
+    /// it blocks: its cue is every stacked clip playing from there on,
+    /// each that tracks after the clips it follows. A cue's clips are in
+    /// the order they were laid down (by start, then by id): a player
+    /// sets their palettes lane by lane, as the item stacks them, then
+    /// runs their effects in this order, a later one over an earlier.
+    /// Where they all end, a take of nothing.
+    #[must_use]
+    pub fn takes(&self) -> Vec<Take> {
+        const NEAR: f64 = 1e-9;
+        let stacked: Vec<&Clip> = self
+            .lanes
+            .iter()
+            .filter(|lane| !lane.muted)
+            .flat_map(|lane| self.clips_in_order(lane.id))
+            .filter(|clip| clip.stacks())
+            .collect();
+        let mut times: Vec<f64> = stacked.iter().flat_map(|clip| [clip.start, clip.end()]).collect();
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| (*a - *b).abs() < NEAR);
+        let mut takes = Vec::with_capacity(times.len());
+        for at in times {
+            let starting: Vec<&Clip> = stacked.iter().copied().filter(|clip| (clip.start - at).abs() < NEAR).collect();
+            let handed_over = |ended: &&Clip| starting.iter().any(|clip| clip.lane == ended.lane);
+            let tracks = !starting.is_empty()
+                && starting.iter().all(|clip| clip.tracks)
+                && stacked.iter().filter(|clip| (clip.end() - at).abs() < NEAR).all(handed_over);
+            let mut clips = Vec::new();
+            if tracks {
+                clips.extend(starting.iter().copied());
+            } else {
+                for clip in stacked.iter().filter(|clip| clip.start < at + NEAR && clip.end() > at + NEAR) {
+                    clips.push(*clip);
+                    let mut here = *clip;
+                    while here.tracks && clips.len() <= self.clips.len() {
+                        let Some(before) = self.follows(here).filter(|before| before.stacks()) else { break };
+                        clips.push(before);
+                        here = before;
+                    }
+                }
+            }
+            clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+            clips.dedup_by_key(|clip| clip.id);
+            let clips = clips.into_iter().map(|clip| clip.id).collect();
+            let fade_in = starting.iter().map(|clip| clip.fade_in).fold(0.0, f64::max);
+            takes.push(Take { start: at, fade_in, tracks, clips });
+        }
+        takes
     }
 
     fn content_length(&self, clip: &Clip, nested: &Nested<'_>) -> Option<f64> {

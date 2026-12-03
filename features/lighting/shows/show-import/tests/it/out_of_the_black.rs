@@ -44,8 +44,11 @@ fn every_cue_effect_and_hit_comes_across_or_is_listed() {
     assert_eq!(c.hits_carried, c.hits);
     assert_eq!(c.recipes_carried, c.recipes);
     assert_eq!(c.cues_carried, c.cues);
-    // Left out: the drum markers, and one look's place over what its cue
-    // tracks.
+    // Left out: the drum markers, one look's place over what its cue
+    // tracks, and the cues' fades (old Studio's timeline never ran them:
+    // each cue landed at once, so a clip that crossfaded would play what
+    // the show never did).
+    assert_eq!(imported.translation.faded.len(), 10, "{:?}", imported.translation.faded);
     let left: Vec<&str> = imported.translation.not_carried.iter().map(|n| n.what.as_str()).collect();
     assert_eq!(
         left,

@@ -55,7 +55,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueId, CueListId};
 
-pub use play::{Contribution, ContributionRef, Nested};
+pub use play::{Contribution, ContributionRef, Nested, Take};
 
 /// What the lighting kind's items say they are.
 pub const KIND: &str = "lighting";
@@ -64,6 +64,8 @@ pub const MIN_SPEED: f64 = 1.0 / 16.0;
 pub const MAX_SPEED: f64 = 16.0;
 /// How deep lighting items may nest inside each other.
 pub const MAX_NESTING: usize = 8;
+/// The priority a clip plays at unless told otherwise (Daslight's normal).
+pub const NORMAL_PRIORITY: u8 = 2;
 
 /// A lane's id within its item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -323,10 +325,12 @@ pub struct Clip {
     /// How far into its content it starts, in beats of content
     /// (Daslight's `POSITION`).
     pub offset: f64,
-    /// On a palettes clip that starts where a palettes clip before it on
-    /// its lane ends, a crossfade from that clip over this many beats
-    /// ([`LightingItem::follows`]); otherwise its level rises from nothing
-    /// over them.
+    /// On a clip of its item's cue stack ([`Clip::stacks`]), the stack's
+    /// crossfade into the take it starts, over this many beats
+    /// ([`LightingItem::takes`]); on another palettes clip that starts
+    /// where a palettes clip before it on its lane ends, a crossfade from
+    /// that clip ([`LightingItem::follows`]); otherwise its level rises
+    /// from nothing over them.
     pub fade_in: f64,
     pub fade_out: f64,
     /// How fast its content plays: 1 as written, 2 twice as fast.
@@ -351,7 +355,9 @@ pub struct Clip {
     /// A palettes clip that tracks takes over from the palettes clip
     /// before it on its lane (ending where it starts) and keeps what it
     /// doesn't set itself, as a cue that doesn't block keeps what the cue
-    /// before it set: [`LightingItem::follows`].
+    /// before it set: [`LightingItem::follows`]. In the item's cue stack
+    /// ([`LightingItem::takes`]) a take tracks when every clip starting
+    /// there tracks (a look's included).
     #[serde(default)]
     pub tracks: bool,
 }
@@ -386,6 +392,25 @@ impl Clip {
     #[must_use]
     pub fn end(&self) -> f64 {
         self.start + self.length
+    }
+
+    /// It plays in its item's cue stack ([`LightingItem::takes`]): a set
+    /// of palettes or a look, unmuted and played as written (full
+    /// intensity, normal speed, the latest-takes-over blend at the normal
+    /// priority, from its start, not looped, no fade out). Its fade in is
+    /// then the stack's crossfade, not a rise of its level.
+    #[must_use]
+    pub fn stacks(&self) -> bool {
+        let one = |x: f64| (x - 1.0).abs() < f64::EPSILON;
+        (self.content.is_set() || matches!(self.content, ClipContent::Look { .. }))
+            && !self.muted
+            && self.blend == Blend::Ltp
+            && self.priority == NORMAL_PRIORITY
+            && one(self.intensity)
+            && one(self.speed)
+            && self.offset == 0.0
+            && !self.looped
+            && self.fade_out == 0.0
     }
 
     fn check(&self) -> Result<(), LightingItemError> {
