@@ -365,11 +365,12 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 fn start(output: Output) -> Result<Engine, String> {
     let started = studio_engine::start(Config {
         output,
-        // Room for a real session: the golden session (159 tracks, 246
-        // effect slots) needs more than the default 512 processors, and
-        // the engine panics when the graph is full. Until the engine
-        // sizes its graph from the project, the app asks for plenty.
-        capacity: 8192,
+        // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
+        // or this device's settings when they open): off by default; its
+        // block and window the setting's defaults (a changed block or window
+        // takes effect at the next start). The graph grows to fit any
+        // session, so the default room is enough to start with.
+        buffer_guard: Some(studio_engine::BufferGuard::default()),
         ..Config::default()
     });
     match (started, output) {

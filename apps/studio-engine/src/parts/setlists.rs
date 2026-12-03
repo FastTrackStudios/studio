@@ -96,6 +96,9 @@ impl Engine {
         if let Some(path) = &config.device_settings {
             *self.settings.lock().unwrap_or_else(PoisonError::into_inner) =
                 Arc::new(Traced(device_settings_file::SettingsFile::open(Some(path), actions::is_action)));
+            // Buffer Guard as this device's settings say (off unless they
+            // say on); its block and window are the engine's from its start.
+            self.set_buffer_guard(self.device_settings().render_ahead.on);
         }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());

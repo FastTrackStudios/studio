@@ -65,10 +65,11 @@ pub struct RenderAhead {
 }
 
 impl Default for RenderAhead {
-    /// On, 200 ms: REAPER's default.
+    /// Off (Buffer Guard waits on its soak and the Linux numbers before it
+    /// is on by default), 200 ms deep when on (REAPER's), blocks of 1,024.
     fn default() -> Self {
         RenderAhead {
-            on: true,
+            on: false,
             depth_ms: 200,
             block_frames: default_block(),
         }
@@ -177,14 +178,14 @@ mod tests {
 
     #[test]
     fn the_default_is_reapers() {
-        assert_eq!(RenderAhead::default(), RenderAhead { on: true, depth_ms: 200, block_frames: 1_024 });
+        assert_eq!(RenderAhead::default(), RenderAhead { on: false, depth_ms: 200, block_frames: 1_024 });
         assert!(DEPTHS.contains(&RenderAhead::default().depth_ms));
         assert!(BLOCKS.contains(&RenderAhead::default().block_frames));
     }
 
     #[test]
     fn set_render_ahead_changes_what_it_names() {
-        let off = RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: None, block_frames: None });
+        let off = RenderAhead { on: true, ..RenderAhead::default() }.apply(&RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: None, block_frames: None });
         assert_eq!(off, RenderAhead { on: false, depth_ms: 200, block_frames: 1_024 });
         let deeper = off.apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None });
         assert_eq!(deeper, RenderAhead { on: false, depth_ms: 400, block_frames: 1_024 });
