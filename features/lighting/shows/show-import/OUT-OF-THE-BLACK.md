@@ -37,17 +37,31 @@ song at 40 Hz from old Studio's own engine, 12,965 frames, deterministic,
 
 ## The translation (`show-import`)
 
-One lighting item on a lighting track, `Out Of The Black · lights`:
+The song is a super scene, in myDMX 5's sense: an **Ignition folder** of
+lighting tracks, stacked, each holding scenes as items, and every scene
+naming what it plays in the show library, so the song can be relinked to
+another library or show and plays that one's scenes of the same names.
 
-| Lane | Clips |
+| Track (in the Ignition folder) | Its scenes (items) |
 |---|---|
-| Looks | a look clip per cue that names a look (15) |
-| Key, Fill, Wash, Back, Floor, Bars, Movers, Audience (each targeting its role) | a preset of kind set per cue that lights the role: its colour, position, level and the effects riding on it; a cue that doesn't block makes clips that track the one before on their lane, and the roles it doesn't touch run on through it; a cue's fade is the clip's fade in (a crossfade from the clip before) |
-| Hits 1–15 | each hit an effect clip on its own target, the effect an FX palette in the show's library that fires once (the 1,095 hits as 2 shapes ... named `bump NN%` / `pulse 7: …`) |
+| Looks | a scene per cue that names a look (15) |
+| Movers, Wash, Fill, Back, Floor, Bars, Audience, Key (each targeting its role) | a scene from each cue that lights the role without tracking, holding the cues that track it: each cue's part is a set clip naming a library scene (`<cue> · <role>`: its colour, position, level and the effects riding on it); a cue's fade is the clip's fade in |
+| Hits 1–15 | a scene per section, each hit an effect clip on its own target, the effect an FX palette in the show's library that fires once (the 1,095 hits as 2 shapes ... named `bump NN%` / `pulse 7: …`) |
 
-Around it: the tempo map from the warp markers (count-in at 159 from beat
-0, a 3/4 bar at bar 19), the 39 cue names as markers, the 21 sections as
-regions, the venue's patch (lamp by lamp) and the show library.
+The library: 103 scenes for the 156 set clips (a part played again is the
+same scene, changed in one place). Around the folder: the tempo map from the
+warp markers (count-in at 159 from beat 0, a 3/4 bar at bar 19), the 21
+sections as regions, the venue's patch (lamp by lamp) and the show library.
+The cues aren't markers: they're where the scenes start, and the clips are
+named after them.
+
+**How the tracks stack:** as one cue stack across every track
+(`show_cook::items::folded`). A scene laid down later takes what it
+touches, and what it doesn't touch carries on, across tracks as within
+one (myDMX: on equal priority, the latest scene wins); scenes one after
+another on a track hand over as clips on a lane do; where scenes start
+together they're taken as laid down. Dimmers within one priority take the
+highest. The hits ring over everything, summed.
 
 | | Old | Carried | Not carried |
 |---|---|---|---|
@@ -60,7 +74,7 @@ regions, the venue's patch (lamp by lamp) and the show library.
 | Drum markers | 882 | | the authoring's input, not lighting (the hits made from them are carried) |
 
 Listed as not carried exactly: cue `· Hook (2) lift blackout`'s look over
-what it tracks (the looks lane is under the role lanes, so the roles it
+what it tracks (the Looks track is under the role tracks, so the roles it
 keeps from the cue before stay over its look).
 
 The session: `fixtures/out-of-the-black.session` (written by
@@ -70,10 +84,11 @@ The session: `fixtures/out-of-the-black.session` (written by
 
 | Comparison | Exact frames |
 |---|---|
-| Translated items vs the old cue list (same evaluator maths, fades left out) | 12,965 / 12,965 |
+| The Ignition folder vs the one item it was cut from (every other frame) | 6,483 / 6,483, byte for byte |
+| Translated items vs the old cue list (same evaluator maths) | 12,554 / 12,965 (the cue list here runs no fades; the 411 frames left are not yet checked against the 10 carried fades) |
 | Old cue list on the rewrite vs the golden, up to the first tempo change (audio 265.4 s) | 10,009 / 10,617 |
-| Translated items (fades carried) vs the golden, the same span | 9,775 / 10,617; 9,728 / 10,357 outside the 53 fade windows |
-| After the first tempo change | 801–924 / 2,348 |
+| Translated items (fades carried) vs the golden, the same span | 9,262 / 10,617; 9,216 / 10,357 outside the 53 fade windows (9,775 before the wings fold, `Wings` folding mirrored fixtures) |
+| After the first tempo change | 801 / 2,348 |
 
 Stated differences, each with its reason:
 - **Fades** (10 cues, 0.3–4 s): carried as written; old Studio's recorder never ran a fade (it froze the player at the song's time).

@@ -694,11 +694,11 @@ fn write_strings(map: &LoroMap, before: &BTreeMap<String, String>, after: &BTree
 }
 
 /// The show's library as one string per entry: `effects/<name>` (and
-/// bundles, looks, tricks, beams) its JSON, `colours` the list's,
+/// bundles, looks, tricks, beams, scenes) its JSON, `colours` the list's,
 /// `palettes` and `name` one each.
 fn library_strings(library: &show::Library) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    for (kind, entries) in [("effects", &library.effects), ("bundles", &library.bundles), ("looks", &library.looks), ("tricks", &library.tricks), ("beams", &library.beams)] {
+    for (kind, entries) in [("effects", &library.effects), ("bundles", &library.bundles), ("looks", &library.looks), ("tricks", &library.tricks), ("beams", &library.beams), ("scenes", &library.scenes)] {
         for (name, json) in entries {
             out.insert(format!("{kind}/{name}"), json.0.clone());
         }
@@ -725,6 +725,7 @@ fn library_of(strings: &BTreeMap<String, String>) -> show::Library {
             Some(("looks", name)) => drop(library.looks.insert(name.into(), json())),
             Some(("tricks", name)) => drop(library.tricks.insert(name.into(), json())),
             Some(("beams", name)) => drop(library.beams.insert(name.into(), json())),
+            Some(("scenes", name)) => drop(library.scenes.insert(name.into(), json())),
             _ => match key.as_str() {
                 "colours" => library.colours = serde_json::from_str(text).unwrap_or_default(),
                 "palettes" => library.palettes = Some(json()),

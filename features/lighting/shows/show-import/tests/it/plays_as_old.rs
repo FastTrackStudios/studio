@@ -89,3 +89,4 @@ pub fn fade_frames(imported: &show_import::Imported) -> Vec<std::ops::Range<usiz
         })
         .collect()
 }
+

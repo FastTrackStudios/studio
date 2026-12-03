@@ -1,5 +1,5 @@
-//! An old song's lighting (its cue list and its hits) as one lighting item:
-//! lanes by role, a set of palettes per cue on each role the cue lights, a
+//! An old song's lighting (its cue list and its hits) as one lighting item
+//! (which [`crate::scenes`] then cuts into scenes on tracks): lanes by role, a set of palettes per cue on each role the cue lights, a
 //! looks lane, and lanes of hits (effect clips whose effect fires once).
 
 use std::collections::BTreeMap;
@@ -91,7 +91,7 @@ pub struct Translation {
     /// The hits' shapes, each an FX palette for the show's library: its
     /// name and the old recipe (`light_show::Recipe` as JSON).
     pub hit_shapes: BTreeMap<String, Value>,
-    /// Each cue's name at its beat (the project's markers).
+    /// Each cue's name at its beat (the scenes carry them as their clips' names).
     pub cue_marks: Vec<(f64, String)>,
     /// Each section: start and end beat, name (the project's regions).
     pub sections: Vec<(f64, f64, String)>,

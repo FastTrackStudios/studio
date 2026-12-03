@@ -303,6 +303,14 @@ pub struct Library {
     /// together), by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub beams: BTreeMap<String, Json>,
+    /// Scenes: a colour, a position, a beam look, a level and the effects
+    /// riding on them, together, by name (`lighting_item::Palettes`). A
+    /// lighting item's set clip that holds no palettes of its own plays the
+    /// scene it names, as a myDMX super scene's block plays a bank's scene:
+    /// changed here, it changes everywhere it plays, and a song moved to
+    /// another library plays that library's scene of the same name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scenes: BTreeMap<String, Json>,
     /// The profile's named colours, each a colour preset.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colours: Vec<Json>,

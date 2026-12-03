@@ -414,9 +414,6 @@ impl Palettes {
         for effect in &self.effects {
             check_matricks(effect.trick_preset.as_ref(), &effect.timing)?;
         }
-        if names.iter().all(|n| n.is_none()) && self.level.is_none() && self.effects.is_empty() {
-            return Err(LightingItemError::NothingInPalettes);
-        }
         Ok(())
     }
 }
@@ -460,7 +457,11 @@ pub enum ClipContent {
     /// or, of kind [`PresetKind::Set`], the `palettes` together (a colour,
     /// a position, a beam look, a level and the effects that ride on
     /// them: the palette × target atom of the Ignition plan, #868), `name`
-    /// then being what the clip is called.
+    /// then being what the clip is called. A set holding no palettes of
+    /// its own plays the show library's scene `name` (`show::Library::
+    /// scenes`), as a myDMX super scene's block plays a bank's scene: the
+    /// scene changed in the library changes everywhere it plays, and the
+    /// song moved to another library plays that library's scene.
     Preset {
         kind: PresetKind,
         name: String,
@@ -1190,8 +1191,6 @@ pub enum LightingItemError {
     TooDeep,
     #[error("there are no clips to group")]
     NothingToGroup,
-    #[error("a set of palettes names at least one palette, a level or an effect")]
-    NothingInPalettes,
     #[error("only a preset of kind set carries palettes")]
     PalettesOnASinglePreset,
     #[error("clip {} has no effect {index} in its palettes", clip.0)]

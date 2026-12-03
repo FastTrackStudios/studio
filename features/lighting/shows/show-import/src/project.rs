@@ -1,6 +1,7 @@
-//! The translated song as a project: a lighting track with the song's
-//! item, the song's clock, its cues and sections on the ruler, the venue's
-//! patch and the show's library.
+//! The translated song as a project: an Ignition folder of lighting
+//! tracks, each holding its scenes as items ([`crate::scenes`]), the song's
+//! clock, its sections on the ruler, the venue's patch and the show's
+//! library.
 
 use std::path::Path;
 
@@ -13,13 +14,12 @@ use tempo_map::TempoMap;
 use time::Seconds;
 use track::{Track, TrackId};
 
+use crate::scenes::{Layer, cut};
 use crate::clock::{AudioPlan, audio_start, bar_starts, song_clock};
 use crate::translate::{OldSong, Translation, translate};
 
-/// The lighting track.
-pub const LIGHTS: TrackId = TrackId(1);
-/// The song's lighting item.
-pub const SONG_ITEM: ItemId = ItemId(1);
+/// The Ignition folder: every lighting track of the show is in it.
+pub const IGNITION: TrackId = TrackId(1);
 
 /// Where an old show's files are.
 #[derive(Debug, Clone)]
@@ -51,6 +51,8 @@ pub enum ImportError {
 #[derive(Debug, Clone)]
 pub struct Imported {
     pub project: ProjectState,
+    /// The show's tracks and their scenes, as the project holds them.
+    pub layers: Vec<Layer>,
     pub translation: Translation,
     /// The venue as a stage, every library laid over the profile: what the
     /// show plays against (the venue's fixtures patched lamp by lamp
@@ -89,6 +91,47 @@ pub fn stage(sources: &Sources<'_>, song: &OldSong, translation: &Translation) -
     Ok(stage)
 }
 
+/// Every set clip's palettes moved into the library as a scene, the clip
+/// left naming it: `<cue> · <track>`, the first cue to light that track
+/// that way. A scene played again (the same palettes on the same track)
+/// is the same library scene, so it's changed in one place.
+fn into_library(layers: &mut [Layer]) -> std::collections::BTreeMap<String, lighting_item::Palettes> {
+    let mut scenes = std::collections::BTreeMap::new();
+    let mut named: std::collections::BTreeMap<(String, String), String> = std::collections::BTreeMap::new();
+    for layer in layers.iter_mut() {
+        for scene in &mut layer.scenes {
+            for clip in scene.item.clips.values_mut() {
+                let lighting_item::ClipContent::Preset {
+                    kind: lighting_item::PresetKind::Set,
+                    name,
+                    palettes,
+                } = &mut clip.content
+                else {
+                    continue;
+                };
+                if palettes.is_empty() {
+                    continue;
+                }
+                let key = (layer.name.clone(), serde_json::to_string(&*palettes).expect("palettes serialize"));
+                let entry = named.entry(key).or_insert_with(|| {
+                    let base = format!("{name} · {}", layer.name);
+                    let mut unique = base.clone();
+                    let mut n = 2;
+                    while scenes.contains_key(&unique) {
+                        unique = format!("{base} ({n})");
+                        n += 1;
+                    }
+                    scenes.insert(unique.clone(), std::mem::take(palettes));
+                    unique
+                });
+                *palettes = lighting_item::Palettes::default();
+                name.clone_from(entry);
+            }
+        }
+    }
+    scenes
+}
+
 /// Import an old show.
 ///
 /// # Errors
@@ -103,32 +146,54 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
     let end_beat = tempo.beats_at(Seconds(end_seconds)).0;
     let translation = translate(&song, end_beat, &|beat| tempo.tempo_at(tempo.seconds_at(time::Beats(beat))));
     let stage = stage(sources, &song, &translation)?;
-    // The item checks itself as it reads back.
-    let item = translation.item.item(SONG_ITEM, LIGHTS, 0.0, end_seconds);
-    if lighting_item::LightingItem::from_data(&item.data).as_ref() != Some(&translation.item) {
-        return Err(ImportError::Item("it doesn't read back as written".into()));
-    }
-    let mut project = ProjectState::from_parts([Track::new(LIGHTS, format!("{} · lights", song.name))], [item]);
-    project.tempo = tempo.clone();
+    let mut layers = cut(&translation.item, &translation.sections);
+    let scenes = into_library(&mut layers);
     let seconds = |beat: f64| tempo.seconds_at(time::Beats(beat)).0;
+    let mut tracks = vec![Track::new(IGNITION, "Ignition")];
+    let mut items = Vec::new();
+    for (n, layer) in layers.iter().enumerate() {
+        let track = TrackId(IGNITION.0 + 1 + n as u64);
+        tracks.push(Track {
+            parent: Some(IGNITION),
+            ..Track::new(track, layer.name.clone())
+        });
+        for scene in &layer.scenes {
+            let id = ItemId(items.len() as u64 + 1);
+            let (from, to) = (seconds(scene.start), seconds(scene.end.min(end_beat)));
+            let item = scene.item.item(id, track, from, to - from);
+            // Each scene checks itself as it reads back.
+            if lighting_item::LightingItem::from_data(&item.data).as_ref() != Some(&scene.item) {
+                return Err(ImportError::Item(format!("a scene on {} doesn't read back as written", layer.name)));
+            }
+            items.push(item);
+        }
+    }
+    let mut project = ProjectState::from_parts(tracks, items);
+    project.tempo = tempo.clone();
     let mut id = 0_u64;
     let mut next = || {
         id += 1;
         MarkId(id)
     };
-    let markers: Vec<Marker> = translation.cue_marks.iter().map(|(beat, name)| Marker::new(next(), seconds(*beat), name.clone())).collect();
     let regions: Vec<Region> = translation
         .sections
         .iter()
         .map(|(from, to, name)| Region::new(next(), seconds(*from), seconds(to.min(end_beat)), name.clone()))
         .collect();
-    project.marks = Marks::from_parts(markers, regions, []);
+    project.marks = Marks::from_parts(Vec::<Marker>::new(), regions, []);
     let venue = show_cook::stage::venue_project(sources.venue, sources.profile, sources.fixtures)?;
     project.fixtures = venue.fixtures;
     project.patch = venue.patch;
     project.show.library = light_show::contract::library_to_contract(&stage.profile, Some(&stage.palettes));
+    project.show.library.scenes = scenes
+        .iter()
+        .map(|(name, palettes)| (name.clone(), show::Json(serde_json::to_string(palettes).expect("palettes serialize"))))
+        .collect();
+    let mut stage = stage;
+    stage.scenes = scenes;
     Ok(Imported {
         project,
+        layers,
         translation,
         stage,
         tempo,

@@ -629,7 +629,8 @@ fn a_clip_takes_a_target_over_its_lanes() {
 fn sets_and_targets_are_refused_when_they_say_nothing() {
     let item = example();
     let add = |content: ClipContent| item.apply(&AddClip { clip: Clip::new(ClipId(20), WASH, 40.0, 4.0, content) });
-    assert_eq!(add(set(Palettes::default())), Err(LightingItemError::NothingInPalettes));
+    // A set of no palettes of its own names the library's scene.
+    assert!(add(set(Palettes::default())).is_ok());
     let level = |level| set(Palettes { level: Some(level), ..Palettes::default() });
     assert_eq!(add(level(1.5)), Err(LightingItemError::IntensityOutOfRange { intensity: 1.5 }));
     assert!(add(level(1.0)).is_ok());

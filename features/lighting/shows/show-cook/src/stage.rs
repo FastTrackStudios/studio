@@ -36,6 +36,9 @@ pub struct Stage {
     /// item's effects: the profile's chains of tricks, or the show
     /// library's presets whole (tricks, phase, speed, direction).
     pub trick_presets: std::collections::BTreeMap<String, light_show::library::TrickPreset>,
+    /// The show library's scenes by name (`show::Library::scenes`): what a
+    /// set clip with no palettes of its own plays.
+    pub scenes: std::collections::BTreeMap<String, lighting_item::Palettes>,
 }
 
 /// Why a stage couldn't be read.
@@ -156,6 +159,7 @@ impl Stage {
             trick_presets: chains_as_presets(&profile.tricks),
             profile,
             beams: std::collections::BTreeMap::new(),
+            scenes: std::collections::BTreeMap::new(),
         })
     }
 
@@ -186,9 +190,11 @@ impl Stage {
         let (profile, palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
         let beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
         let trick_presets = light_show::contract::trick_presets_from_contract(&show.library).unwrap_or_default();
+        let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
         Stage {
             beams,
             trick_presets,
+            scenes,
             defaults: table.defaults(),
             table,
             groups: patch.groups().to_vec(),
@@ -196,6 +202,21 @@ impl Stage {
             palettes,
             roles: light_show::contract::bindings_from_contract(patch.bindings()),
             profile,
+        }
+    }
+
+    /// What a set clip's content plays: its own palettes, or, holding none,
+    /// the library scene it names (none when the library has no such
+    /// scene: it plays nothing). `None` for content that isn't a set.
+    #[must_use]
+    pub fn set_of<'a>(&'a self, content: &'a lighting_item::ClipContent) -> Option<&'a lighting_item::Palettes> {
+        match content {
+            lighting_item::ClipContent::Preset {
+                kind: lighting_item::PresetKind::Set,
+                name,
+                palettes,
+            } if palettes.is_empty() => self.scenes.get(name),
+            other => other.set(),
         }
     }
 

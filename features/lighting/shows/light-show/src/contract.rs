@@ -273,6 +273,7 @@ pub fn library_to_contract(profile: &crate::profile::Profile, palettes: Option<&
         looks: profile.looks.iter().map(|(name, look)| (name.clone(), json(look))).collect(),
         tricks: profile.tricks.iter().map(|(name, tricks)| (name.clone(), json(tricks))).collect(),
         beams: std::collections::BTreeMap::new(),
+        scenes: std::collections::BTreeMap::new(),
         colours: profile.colors.iter().map(json).collect(),
         palettes: palettes.map(json),
     }
