@@ -21022,7 +21022,6 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "key-bindings",
- "theme",
 ]
 
 [[package]]

@@ -46,6 +46,24 @@ fn nothing_typed_or_nothing_following_shows_nothing() {
     assert_eq!(untitled.title, "Project");
 }
 
+/// A look with a colour of its own for each part.
+fn look() -> Look {
+    let css = |c: &str| c.to_owned();
+    Look {
+        surface: css("#222"),
+        border: css("#333"),
+        text: css("#eee"),
+        faint: css("#555"),
+        accent: css("#0af"),
+        font: css("Inter"),
+        size: 12.0,
+        radius: 6.0,
+        unit: 4.0,
+        gap: 6.0,
+        pad: 8.0,
+    }
+}
+
 fn render(app: fn() -> Element) -> String {
     let mut dom = VirtualDom::new(app);
     dom.rebuild_in_place();
@@ -56,15 +74,13 @@ fn render(app: fn() -> Element) -> String {
 fn the_panel_draws_each_row_and_is_hidden_not_gone_when_nothing_is_pending() {
     fn showing() -> Element {
         let which = WhichKey::of(&bindings(), &Context::Main, &Keys::parse("z").expect("keys"), served);
-        rsx! { Panel { showing: which } }
+        rsx! { Panel { showing: which, look: look() } }
     }
     fn hidden() -> Element {
-        rsx! { Panel { showing: None } }
+        rsx! { Panel { showing: None, look: look() } }
     }
     let html = render(showing);
-    let look = theme::Look::fts();
-    let faint = format!("color:{};\">40295", look.chrome.text_faint.css());
-    for text in ["z  Zoom", "+Project", "Toggle tracks", faint.as_str(), "position:absolute", "right:22px", "bottom:16px"] {
+    for text in ["z  Zoom", "+Project", "Toggle tracks", "color:#555;\">40295", "position:absolute", "right:22px", "bottom:16px", "background:#222"] {
         assert!(html.contains(text), "{text} in {html}");
     }
     let html = render(hidden);

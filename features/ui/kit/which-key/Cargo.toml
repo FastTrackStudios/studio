@@ -13,8 +13,6 @@ kind = "ui"
 # The bindings and their continuations (`KeyBindings::continuations`).
 key-bindings.workspace = true
 dioxus.workspace = true
-# The window's look: the popup's colours, type, radius and spacing.
-theme.workspace = true
 
 [dev-dependencies]
 action-call.workspace = true

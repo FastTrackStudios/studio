@@ -1960,7 +1960,22 @@ fn OwnPointer(row_w: f32) -> Element {
 #[component]
 fn WhichKeyPopup() -> Element {
     let screen: Screen = use_context();
-    rsx! { which_key::Panel { showing: (screen.which_key)() } }
+    let look = theme::current::use_look();
+    let (chrome, space) = (&look.chrome, look.spacing);
+    let look = which_key::Look {
+        surface: chrome.surface_raised.css(),
+        border: chrome.border.css(),
+        text: chrome.text.css(),
+        faint: chrome.text_faint.css(),
+        accent: chrome.accent.css(),
+        font: look.type_.ui.clone(),
+        size: look.type_.body,
+        radius: look.radii.panel,
+        unit: space.unit,
+        gap: space.gap,
+        pad: space.pad,
+    };
+    rsx! { which_key::Panel { showing: (screen.which_key)(), look } }
 }
 
 /// What the last key did: always one line high, so it showing (or not)
