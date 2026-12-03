@@ -79,6 +79,8 @@ pub struct Studio {
     shut_once: std::collections::HashSet<track::TrackId>,
     /// The project's version when the folders to shut were last looked for.
     shut_looked: Option<sync::Version>,
+    /// The project wasn't read yet when last pruned against: prune again.
+    prune_behind: bool,
     /// The engine's recorder, where this window can record
     /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
     recorder: Option<std::sync::Arc<dyn Recording>>,
@@ -216,9 +218,10 @@ impl Studio {
             presence_changed: false,
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
+            prune_behind: false,
             who,
         };
-        studio.shut_on_open();
+        studio.prune();
         studio.heartbeat(now_ms);
         studio
     }
@@ -227,8 +230,16 @@ impl Studio {
         &self.who
     }
 
+    /// The project as last read: at once, a moment behind a change from
+    /// elsewhere while its read is made ([`Studio::latest`]).
     pub fn project(&self) -> ProjectState {
-        self.project.state()
+        self.project.latest().project
+    }
+
+    /// The project as last read, and whether it's the project as it is now
+    /// (when not, its read is under way: ask again next frame).
+    pub fn latest(&self) -> project::Latest {
+        self.project.latest()
     }
 
     /// The project's version: what it has seen, a few bytes. The same
@@ -477,14 +488,13 @@ impl Studio {
     /// Shut the folders the golden template shows shut on open (the
     /// utility and reference tracks, the bus tree), each the first time this
     /// window sees it.
-    fn shut_on_open(&mut self) {
+    fn shut_on_open(&mut self, project: &ProjectState) {
         let version = self.shared.version();
         if self.shut_looked.as_ref() == Some(&version) {
             return;
         }
         self.shut_looked = Some(version);
-        let project = self.project.state();
-        let shut = shut_on_open(&project, &SHUT_ON_OPEN, &mut self.shut_once);
+        let shut = shut_on_open(project, &SHUT_ON_OPEN, &mut self.shut_once);
         if !shut.is_empty() {
             let mut view = self.timeline.clone();
             for track in shut {
@@ -499,8 +509,11 @@ impl Studio {
 
     /// Drop from our selection and view what's no longer in the project.
     fn prune(&mut self) {
-        self.shut_on_open();
-        let project = self.project.state();
+        let project::Latest { project, current } = self.project.latest();
+        self.prune_behind = !current;
+        if current {
+            self.shut_on_open(&project);
+        }
         let pruned = self.timeline.prune(
             |track| project.tracks.get(track).is_some(),
             |item| project.items.get(item).is_some(),
@@ -518,7 +531,7 @@ impl Studio {
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
         let arrived = self.host.receive(now_ms);
-        if arrived.changed {
+        if arrived.changed || self.prune_behind {
             self.prune();
         }
         arrived
@@ -592,7 +605,7 @@ fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collec
     let tracks = project.tracks.all();
     tracks
         .iter()
-        .filter(|track| track.parent.is_none() && tracks.iter().any(|inside| inside.parent == Some(track.id)))
+        .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
         .filter(|track| names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())))
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
@@ -606,18 +619,21 @@ mod shut_tests {
     #[test]
     fn the_templates_shut_folders_shut_once_each() {
         let mut project = ProjectState::default();
-        let (mix, inst, refs, drums, kick) = (track::TrackId(1), track::TrackId(2), track::TrackId(3), track::TrackId(4), track::TrackId(5));
+        let (mix, inst, refs, drums, kick, sum) = (track::TrackId(1), track::TrackId(2), track::TrackId(3), track::TrackId(4), track::TrackId(5), track::TrackId(6));
         project.tracks = track::Tracks::from_tracks(vec![
             track::Track::new(mix, "MIX BUS"),
             track::Track { parent: Some(mix), ..track::Track::new(inst, "INST BUS") },
             track::Track::new(refs, "References"),
             track::Track::new(drums, "Drums"),
             track::Track { parent: Some(drums), ..track::Track::new(kick, "Kick") },
+            track::Track { parent: Some(kick), ..track::Track::new(sum, "Sum") },
         ]);
-        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned()];
+        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned(), "Kick".to_owned()];
         let mut seen = std::collections::HashSet::new();
-        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix], "a named folder; an empty track of the name isn't a folder");
+        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix, kick], "named folders, at any depth; an empty track of the name isn't a folder");
         assert!(shut_on_open(&project, &names, &mut seen).is_empty(), "once: opened again, it stays open");
-        assert!(SHUT_ON_OPEN.iter().any(|name| name == "MIX BUS"), "the template's list: {:?}", *SHUT_ON_OPEN);
+        for name in ["MIX BUS", "Kick", "Lead Harm", "Keys"] {
+            assert!(SHUT_ON_OPEN.iter().any(|shut| shut == name), "the template's list has {name}: {:?}", *SHUT_ON_OPEN);
+        }
     }
 }

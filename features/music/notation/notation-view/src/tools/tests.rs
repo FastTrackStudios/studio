@@ -51,7 +51,7 @@ fn shared() -> Shared {
 }
 
 fn press(at: Point, geometry: &Geometry) -> Input {
-    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.clone()).collect(), held: tool::Held::default(), button: tool::Button::Left, clicks: 1 }
+    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.to_string()).collect(), held: tool::Held::default(), button: tool::Button::Left, clicks: 1 }
 }
 
 fn key(name: &str) -> Input {
@@ -141,7 +141,7 @@ fn cancel_clears_the_selection_and_says_so() {
 fn hovering_something_pressable_shows_a_pointer() {
     let mut tool = ChartTool::new(shared());
     let at = Point { x: 155.0, y: -15.0 };
-    let hover = Input::Hover { at, mark: None, anchors: geometry().at(at).into_iter().map(|a| a.id.clone()).collect() };
+    let hover = Input::Hover { at, mark: None, anchors: geometry().at(at).into_iter().map(|a| a.id.to_string()).collect() };
     assert_eq!(tool.input(&geometry(), &hover), Out::Cursor("pointer".into()));
     assert_eq!(tool.input(&geometry(), &Input::Hover { at: Point { x: 900.0, y: 900.0 }, mark: None, anchors: Vec::new() }), Out::Nothing);
 }
@@ -181,7 +181,7 @@ fn a_double_click_on_a_chord_types_it_again() {
     let context = shared();
     let mut tool = ChartTool::new(context.clone());
     let at = Point { x: 155.0, y: -15.0 };
-    let anchors = geometry().at(at).into_iter().map(|a| a.id.clone()).collect();
+    let anchors = geometry().at(at).into_iter().map(|a| a.id.to_string()).collect();
     tool.input(&geometry(), &Input::Press { at, mark: None, anchors, held: tool::Held::default(), button: tool::Button::Left, clicks: 2 });
     let typing = context.borrow().editing.typing.clone().expect("typing");
     assert_eq!((typing.entry, typing.text.as_str()), (gesture::Entry::Chord, "D"), "the chord on beat 3 of bar 2");

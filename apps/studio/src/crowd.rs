@@ -170,10 +170,10 @@ impl Person {
                 let _ = self.studio.execute_all(by, named, now);
             }
         }
-        if (now as u64 / STEP_MS) % 2 == 0 {
+        if (now as u64 / STEP_MS).is_multiple_of(2) {
             self.studio.send_presence(now);
         }
-        if (now as u64 / STEP_MS) % 15 == 0 {
+        if (now as u64 / STEP_MS).is_multiple_of(15) {
             self.studio.heartbeat(now);
         }
     }
@@ -182,7 +182,7 @@ impl Person {
 /// The `kind`th edit, made near `seconds` on `track` (the `n`th this person
 /// makes, so a change made is unmade the next time round).
 fn edit(kind: usize, project: &ProjectState, track: TrackId, seconds: f64, n: u64) -> Vec<ProjectAction> {
-    let back = if n % 2 == 0 { 1.0 } else { -1.0 };
+    let back = if n.is_multiple_of(2) { 1.0 } else { -1.0 };
     let tracks = project.tracks.all();
     let strip = StripId::Track(track);
     match kind {

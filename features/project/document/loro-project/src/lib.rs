@@ -273,6 +273,42 @@ impl LoroProject {
         project
     }
 
+    /// The project as last read, if it has been, whatever has changed since:
+    /// never a read.
+    pub fn last_read(&self) -> Option<ProjectState> {
+        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|(_, project)| project.clone())
+    }
+
+    /// Whether the last read is the project as it is now: [`state`](Self::state)
+    /// then reads nothing.
+    pub fn is_read(&self) -> bool {
+        let now = self.doc.state_frontiers();
+        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|(at, _)| *at == now)
+    }
+
+    /// Which state of the document this copy is at, encoded: two copies at
+    /// the same one read the same project.
+    pub fn at(&self) -> Vec<u8> {
+        self.doc.state_frontiers().encode()
+    }
+
+    /// `project`, read by another copy at `at` (its [`at`](Self::at)), taken as
+    /// this copy's read when this copy is at the same state: a read made on
+    /// another thread saves this one making it. Whether it was taken.
+    pub fn adopt(&self, at: &[u8], project: ProjectState) -> bool {
+        let now = self.doc.state_frontiers();
+        if loro::Frontiers::decode(at).ok().as_ref() != Some(&now) {
+            return false;
+        }
+        // What changed up to here is in the read taken: the next read starts
+        // from it (its items; the raw items kept for a whole read are behind).
+        self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemsChanged::none();
+        *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((now, project));
+        true
+    }
+
     /// The document's items: as last read, with those changed since read
     /// again (all of them the first time, or after a change that didn't
     /// say whose).

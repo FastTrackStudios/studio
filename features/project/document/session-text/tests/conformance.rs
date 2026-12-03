@@ -56,6 +56,10 @@ impl Project for Recorder {
     fn state(&self) -> ProjectState {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).now.clone()
     }
+
+    fn latest(&self) -> project::Latest {
+        project::Latest::now(self.state())
+    }
 }
 
 /// The recorder keeps the contract's promises, so what it records is what

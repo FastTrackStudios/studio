@@ -332,7 +332,7 @@ pub struct Order {
     pub first: Vec<String>,
     pub instruments: Vec<String>,
     pub last: Vec<String>,
-    /// Top-level folders shown shut when a project opens, by name.
+    /// Folders shown shut when a project opens, by name, at any depth.
     pub shut: Vec<String>,
 }
 

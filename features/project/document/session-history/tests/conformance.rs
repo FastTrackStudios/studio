@@ -30,6 +30,10 @@ impl Project for InAFolder {
     fn state(&self) -> ProjectState {
         self.session.state()
     }
+
+    fn latest(&self) -> project::Latest {
+        project::Latest::now(self.state())
+    }
 }
 
 impl TrackList for InAFolder {

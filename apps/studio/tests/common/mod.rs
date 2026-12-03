@@ -302,7 +302,7 @@ impl Window {
             .of_kind(kind)
             .filter_map(|anchor| anchor.fields.iter().find(|(name, _)| name == "name").map(|(_, value)| value.clone()))
             .filter_map(|value| match value {
-                tool::Value::Text(text) => Some(text),
+                tool::Value::Text(text) => Some(text.to_string()),
                 _ => None,
             })
             .collect()

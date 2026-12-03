@@ -487,6 +487,10 @@ impl project::Project for SessionHistory {
     fn state(&self) -> ProjectState {
         SessionHistory::state(self)
     }
+
+    fn latest(&self) -> project::Latest {
+        project::Latest::now(self.state())
+    }
 }
 
 impl track::TrackList for SessionHistory {

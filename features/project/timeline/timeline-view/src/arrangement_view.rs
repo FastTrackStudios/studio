@@ -425,6 +425,8 @@ pub fn ArrangementView(
     let mut moved = use_signal(|| 0u64);
     // When the view last moved, and whether a send is waiting for it to rest.
     let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((std::time::Instant::now(), false))));
+    // When the view was last scrolled or zoomed here, if it has been.
+    let view_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>)));
     // The canvas's box and how far the rows scroll (width, height, the
     // furthest top), and the document's view: what a move between renders
     // reads.
@@ -465,7 +467,7 @@ pub fn ArrangementView(
     // the pointer's mapping and the tools' scene with it; the document
     // told when nothing sent is still on its way.
     let move_view = {
-        let resting = resting.clone();
+        let (resting, view_moved) = (resting.clone(), view_moved.clone());
         let (moving, scene, aim, scrolled, bounds, document_view) = (moving.clone(), scene.clone(), aim.clone(), scrolled.clone(), bounds.clone(), document_view.clone());
         let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
         use_callback(move |action: timeline::TimelineAction| {
@@ -490,6 +492,7 @@ pub fn ArrangementView(
                 (held.across, held.down) = (across, down);
             }
             *moved.write() += 1;
+            view_moved.set(Some(std::time::Instant::now()));
             if view_settle_ms == 0 {
                 for action in moving.borrow_mut().sends(&document_view.borrow()) {
                     run(Some(Edit::Timeline(action)));
@@ -527,14 +530,26 @@ pub fn ArrangementView(
     }
     // The rows' zoom moved here first, as a scroll is: `factor` times as
     // tall as now, or to `to`.
+    // Where on the lanes (px down from their top on screen) a rows' zoom
+    // holds still: the wheel's pointer, when a wheel zooms them.
+    let rows_anchor = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
     let zoom_rows = {
-        let scene = scene.clone();
+        let (scene, rows_anchor) = (scene.clone(), rows_anchor.clone());
         use_callback(move |(factor, to): (f64, Option<f64>)| {
-            let now = scene.borrow().timeline.view.rows;
+            let (now, top) = {
+                let held = scene.borrow();
+                (held.timeline.view.rows, held.down)
+            };
             let rows = to.unwrap_or(now * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS);
             if (now - rows).abs() > f64::EPSILON {
+                // The row under the anchor stays under it: the scroll grows
+                // with the rows (kept in pixels, it slid toward the top).
+                let at = rows_anchor.get().max(0.0);
+                let top = ((top + at) * rows / now.max(f64::EPSILON) - at).max(0.0);
                 move_view.call(timeline::TimelineAction::SetRows { rows });
+                move_view.call(timeline::TimelineAction::ScrollTracks { top });
             }
+            rows_anchor.set(0.0);
         })
     };
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
@@ -790,9 +805,17 @@ pub fn ArrangementView(
     let bar_marks = bar_starts.clone();
     let song_marks = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(SongFrom, SongMarks)>)));
     let published_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
+    // A publish put off while the view moved, and the view at rest since:
+    // read here, so its rest renders this again to publish.
+    let publish_waiting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    let rested = use_signal(|| 0u64);
+    let _ = rested();
     // Whether each file is offline, asked once each, until the peaks change.
     let offline_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((0u64, HashMap::<media::MediaId, bool>::new()))));
-    let targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::geometry::Targets::new())));
+    let kept_geometry = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::geometry::Kept::default())));
+    // Each panel row's hit areas, by its track, with what they were laid
+    // out from: laid out again only when its row changed.
+    let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let kept_items = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::canvas::KeptItems>)));
     let shown_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::canvas::ShownMemo::new())));
@@ -936,9 +959,32 @@ pub fn ArrangementView(
         key_and_chords,
         std::sync::Arc::as_ptr(&look) as usize,
     ));
-    let publish_now = published_from.get() != publish_from || published.borrow().is_none();
+    // While the view moves (a zoom or a scroll in the last
+    // `PUBLISH_REST_MS`), published once it rests: until then the tools read
+    // the last geometry at the zoom drawn (`as_drawn`). A publish for every
+    // notch of a wheel was 50 to 90 ms each on the golden session, every
+    // item's place changed.
+    let changed = published_from.get() != publish_from;
+    // (A window on its own clock, a test's, publishes frame for frame.)
+    let on_display = try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0);
+    let still_moving = on_display && view_settle_ms > 0 && view_moved.get().is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(PUBLISH_REST_MS));
+    let publish_now = (changed && !still_moving) || published.borrow().is_none();
     if publish_now {
         published_from.set(publish_from);
+    } else if changed && !publish_waiting.get() {
+        // Rendered again once the view has rested, to publish then.
+        publish_waiting.set(true);
+        let (view_moved, publish_waiting, mut rested) = (view_moved.clone(), publish_waiting.clone(), rested);
+        spawn(async move {
+            let rest = std::time::Duration::from_millis(PUBLISH_REST_MS);
+            while let Some(since) = view_moved.get().map(|at| at.elapsed())
+                && since < rest
+            {
+                futures_timer::Delay::new(rest - since).await;
+            }
+            publish_waiting.set(false);
+            *rested.write() += 1;
+        });
     }
     if publish_now {
         let colours: Vec<(track::TrackId, Option<u32>)> = tracks
@@ -952,22 +998,31 @@ pub fn ArrangementView(
         // The panel's rows near what's on screen (a screen's height either
         // side): laying out every row's page for its hit areas was most of
         // what publishing still cost.
-        let panel_rows: Vec<crate::geometry::PanelRow> = plan
-            .iter()
-            .filter(|(_, top, height)| top + height >= down_px - h && *top <= down_px + 2.0 * h)
-            .filter_map(|(kind, top, height)| match kind {
-                ArrangeRowKind::Track(i) => match tracks[*i].id {
-                    mixer::StripId::Track(track) => Some((
-                        track,
-                        *top,
-                        *height,
-                        crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, depths[*i], tracks[*i].selected, view.is_folded(track)),
-                    )),
-                    mixer::StripId::Master(_) => None,
-                },
-                ArrangeRowKind::EnvelopeLane { .. } => None,
-            })
-            .collect();
+        let panel_rows: Vec<crate::geometry::PanelRow> = {
+            let mut memo = row_targets_memo.borrow_mut();
+            let mut now = HashMap::new();
+            let rows = plan
+                .iter()
+                .filter(|(_, top, height)| top + height >= down_px - h && *top <= down_px + 2.0 * h)
+                .filter_map(|(kind, top, height)| match kind {
+                    ArrangeRowKind::Track(i) => match tracks[*i].id {
+                        mixer::StripId::Track(track) => {
+                            let from = (tracks[*i].clone(), *i as u32, row_h.to_bits(), depths[*i], view.is_folded(track), std::sync::Arc::as_ptr(&look) as usize);
+                            let targets = match memo.remove(&track) {
+                                Some((was, targets)) if was == from => targets,
+                                _ => std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, depths[*i], tracks[*i].selected, view.is_folded(track))),
+                            };
+                            now.insert(track, (from, targets.clone()));
+                            Some((track, *top, *height, targets))
+                        }
+                        mixer::StripId::Master(_) => None,
+                    },
+                    ArrangeRowKind::EnvelopeLane { .. } => None,
+                })
+                .collect();
+            *memo = now;
+            rows
+        };
         let envelopes: Vec<crate::geometry::EnvelopeLane> = plan
             .iter()
             .filter_map(|(kind, top, height)| match kind {
@@ -1023,7 +1078,7 @@ pub fn ArrangementView(
             })
             .collect();
         let laid = crate::geometry::Laid {
-            targets: &targets_memo,
+            kept: &kept_geometry,
             regions: &region_marks,
             markers: &marker_marks,
             bands: &band_rows,
@@ -1172,6 +1227,7 @@ pub fn ArrangementView(
             onkeydown: {
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 move |evt: KeyboardEvent| {
+                    let _span = tracing::info_span!("arrangement.key").entered();
                     if let Some(typing) = retyping() {
                         evt.prevent_default();
                         evt.stop_propagation();
@@ -1609,7 +1665,7 @@ pub fn ArrangementView(
                     // tool zooms (Ctrl), scrolls (plain, Shift the time) and
                     // sets the rows' height (Alt), as the view's own state.
                     onwheel: {
-                        let (lanes_at, tools, published, scene, scrolled) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone());
+                        let (lanes_at, tools, published, scene, scrolled, rows_anchor) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone(), rows_anchor.clone());
                         move |evt: WheelEvent| {
                             evt.prevent_default();
                             // The wheel scrolls and zooms about the pointer at the view as it is
@@ -1632,6 +1688,8 @@ pub fn ArrangementView(
                             let client = evt.client_coordinates();
                             // Over the track panel: no time under the pointer.
                             let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
+                            // A rows' zoom holds the row under the pointer still.
+                            rows_anchor.set((at.y - scrolled.get().1).max(0.0));
                             let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
                             let across = match evt.delta() {
                                 dioxus::html::geometry::WheelDelta::Lines(lines) => lines.x,
@@ -1881,6 +1939,14 @@ fn as_drawn(published: &std::sync::Arc<::tool::Geometry>, scene: &timeline_view_
     *kept.borrow_mut() = Some((at, geometry.clone()));
     Some(geometry)
 }
+
+/// How long the view rests before what's drawn is published again, ms
+/// (a wheel's notches come a tenth of a second or so apart).
+const PUBLISH_REST_MS: u64 = 300;
+
+/// A panel row's hit areas, with what they were laid out from: its strip,
+/// index, height, depth, whether it's folded, and the look.
+type RowTargets = ((Track, u32, u32, u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
 
 /// A number for `parts`.
 fn key_of_parts(parts: impl std::hash::Hash) -> u64 {

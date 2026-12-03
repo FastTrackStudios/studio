@@ -30,7 +30,7 @@ fn anchor(id: &str, kind: &str, fields: &[(&str, f64)]) -> Anchor {
         kind: kind.into(),
         rect: Rect::default(),
         parent: None,
-        fields: fields.iter().map(|(n, v)| ((*n).to_owned(), Value::Num(*v))).collect(),
+        fields: fields.iter().map(|(n, v)| ((*n).into(), Value::Num(*v))).collect(),
     }
 }
 

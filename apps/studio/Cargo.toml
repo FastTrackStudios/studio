@@ -44,7 +44,7 @@ blitz-traits.workspace = true
 # texture (the arrangement's canvas) is composited over the page Blitz kept,
 # so a scroll repaints the canvas alone. dioxus-native takes blitz-shell
 # without its default features, which compiled that path out.
-blitz-shell = { workspace = true, features = ["custom-widget"] }
+blitz-shell = { workspace = true, features = ["custom-widget", "tracing"] }
 # How long the widgets drawn as layers took, a frame (the scripted run's report).
 fts-audio-ui.workspace = true
 session-people.workspace = true

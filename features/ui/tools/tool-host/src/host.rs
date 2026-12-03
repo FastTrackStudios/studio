@@ -133,7 +133,7 @@ impl<A> Host<A> {
     }
 
     fn anchors(geometry: &Geometry, at: Point) -> Vec<String> {
-        geometry.at(at).into_iter().map(|anchor| anchor.id.clone()).collect()
+        geometry.at(at).into_iter().map(|anchor| anchor.id.to_string()).collect()
     }
 
     fn holding(&self) -> Option<String> {

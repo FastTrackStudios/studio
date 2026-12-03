@@ -126,6 +126,9 @@ pub struct Painter {
     /// and what's been asked of them and not come back (by page and spans).
     fitters: Option<crate::fits::Fitters>,
     asked_fits: std::collections::HashSet<AskedFit>,
+    /// How many looks' pages it has drawn: a fit asked under an earlier
+    /// one is dropped when it comes back.
+    looks: u64,
 }
 
 /// Each row's items over spans of time, recorded at one zoom: by row,
@@ -406,6 +409,14 @@ impl Painter {
             // Another look: every page fitted under the last is another page.
             self.scaled.clear();
             self.unfitted.clear();
+            // And everything else drawn from them: fits still out, chunks,
+            // what's placed instanced.
+            self.asked_fits.clear();
+            self.looks += 1;
+            (self.chunks, self.previous, self.overview) = (Chunks::default(), None, None);
+            (self.instanced_for, self.heads_for) = (None, None);
+            self.moving.clear();
+            self.meters.clear();
             self.pages = Some(lanes.pages.clone());
         }
         if self.kept.len() > KEPT {
@@ -1484,7 +1495,7 @@ impl Painter {
         if self.fitters.is_some() {
             let asked = (key.0, key.1, spans.map(|(low, high)| (low.to_bits(), high.to_bits())));
             if !self.asked_fits.contains(&asked) {
-                let job = crate::fits::Job { key, page, spans, inputs, values: values(), lanes: self.shared_lanes(lanes) };
+                let job = crate::fits::Job { pages: self.looks, key, page, spans, inputs, values: values(), lanes: self.shared_lanes(lanes) };
                 if let Some(fitters) = &self.fitters {
                     fitters.ask(job);
                 }
@@ -1521,6 +1532,9 @@ impl Painter {
         let mut tries = 0;
         for done in fitters.finished() {
             tries += done.tries;
+            if done.pages != self.looks {
+                continue;
+            }
             self.asked_fits.remove(&(done.key.0, done.key.1, done.asked.map(|(low, high)| (low.to_bits(), high.to_bits()))));
             match done.fit {
                 Some(fit) => self.scaled.entry(done.key).or_default().push(Rc::new(Fitted::from(fit))),

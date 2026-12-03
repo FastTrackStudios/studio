@@ -16,6 +16,8 @@ track.workspace = true
 sync.workspace = true
 # The document's layout, shared with `session-history`.
 loro-project.workspace = true
+# The reader's reads, named.
+tracing.workspace = true
 
 [dev-dependencies]
 sync-conformance.workspace = true

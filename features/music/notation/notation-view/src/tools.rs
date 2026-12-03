@@ -131,7 +131,7 @@ impl Tool for ChartTool {
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
                 let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
-                marks.push(mark("typing", "notation.typing", Rect { x: caret.x, y: caret.y - 30.0, w: width, h: 26.0 }, vec![("typed".into(), Value::Text(typed))]));
+                marks.push(mark("typing", "notation.typing", Rect { x: caret.x, y: caret.y - 30.0, w: width, h: 26.0 }, vec![("typed".into(), Value::Text(typed.into()))]));
             }
         }
         marks
@@ -172,7 +172,7 @@ impl Tool for ChartTool {
             }
             Input::Release { at, .. } => {
                 let Some(from) = self.label.take() else { return Out::Nothing };
-                let under: Vec<String> = geometry.at(*at).into_iter().map(|a| a.id.clone()).collect();
+                let under: Vec<String> = geometry.at(*at).into_iter().map(|a| a.id.to_string()).collect();
                 let ids: Vec<&str> = under.iter().map(String::as_str).collect();
                 match gesture::drop(geometry, &from, &ids) {
                     Some(action) => {

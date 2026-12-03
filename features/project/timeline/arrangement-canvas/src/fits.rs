@@ -34,6 +34,9 @@ impl ValuesOf {
 
 /// A page to fit: by its key, over spans holding its inputs.
 pub(crate) struct Job {
+    /// Which look's pages it was asked under ([`crate::paint`]'s count of
+    /// looks): a fit made for a look since left is dropped.
+    pub pages: u64,
     pub key: (u64, &'static str),
     pub page: &'static str,
     pub spans: [(f64, f64); 4],
@@ -44,6 +47,7 @@ pub(crate) struct Job {
 
 /// A page fitted (or found not to fit around its inputs).
 pub(crate) struct Done {
+    pub pages: u64,
     pub key: (u64, &'static str),
     /// The spans it was asked over (what a failure is remembered by).
     pub asked: [(f64, f64); 4],
@@ -118,7 +122,7 @@ fn work(queue: &(Mutex<Queue>, Condvar), send: &mpsc::Sender<Done>) {
         };
         let mut tries = 0;
         let fit = crate::paint::search(&job.lanes, job.page, &|x| job.values.at(x), job.spans, &job.inputs, &mut tries);
-        if send.send(Done { key: job.key, asked: job.spans, fit, tries }).is_err() {
+        if send.send(Done { pages: job.pages, key: job.key, asked: job.spans, fit, tries }).is_err() {
             return;
         }
     }

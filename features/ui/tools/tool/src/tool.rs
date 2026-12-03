@@ -162,7 +162,7 @@ mod tests {
                 .collect()
         }
         fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<MoveBy> {
-            let selected = || geometry.anchors.iter().filter(|a| a.flag("selected")).map(|a| a.id.clone()).collect::<Vec<_>>();
+            let selected = || geometry.anchors.iter().filter(|a| a.flag("selected")).map(|a| a.id.to_string()).collect::<Vec<_>>();
             match input {
                 Input::Hover { mark: Some(_), .. } => Out::Cursor("ew-resize".into()),
                 Input::Press { at, mark: Some(_), .. } => {

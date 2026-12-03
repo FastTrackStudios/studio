@@ -235,7 +235,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
             };
-            let copy = studio_assembly::copy(author.peer());
+            // A window on the display's clock reads changes from elsewhere
+            // apart; headless, in place (what a step drew is what it made).
+            let copy = if options.headless { studio_assembly::copy(author.peer()) } else { studio_assembly::copy_reading_apart(author.peer()) };
             let parts = Parts {
                 project: copy.project,
                 shared: copy.shared,

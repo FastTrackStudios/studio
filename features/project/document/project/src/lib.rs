@@ -539,6 +539,29 @@ pub trait Project {
     /// The project as it is now.
     #[traced(skip)]
     fn state(&self) -> ProjectState;
+
+    /// The project as last read, never waiting for a read (a window's frame
+    /// can't wait 15 ms for 25,000 items): a copy that reads what arrives
+    /// from elsewhere on a thread of its own answers what that thread read
+    /// last, a moment behind; any other copy reads now.
+    #[traced(skip)]
+    fn latest(&self) -> Latest;
+}
+
+/// The project as last read ([`Project::latest`]), and whether that is the
+/// project as it is now. When not, the read is under way: ask again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Latest {
+    pub project: ProjectState,
+    pub current: bool,
+}
+
+impl Latest {
+    /// `project`, read now.
+    #[must_use]
+    pub fn now(project: ProjectState) -> Latest {
+        Latest { project, current: true }
+    }
 }
 
 /// The JSON Schema of [`ProjectAction`]: every action of every part, and undo and redo.

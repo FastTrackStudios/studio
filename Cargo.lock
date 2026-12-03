@@ -1779,6 +1779,7 @@ dependencies = [
  "taffy 0.15.0",
  "thin-vec",
  "thread_local",
+ "tracing",
  "url",
  "usvg 0.48.1",
  "web-time",
@@ -1844,6 +1845,7 @@ dependencies = [
  "futures-util",
  "keyboard-types",
  "rfd",
+ "tracing",
  "wasm-bindgen",
  "web-sys",
  "web-time",
@@ -13241,6 +13243,7 @@ dependencies = [
  "sync-conformance",
  "tempo-map",
  "timebase",
+ "tracing",
  "track",
  "track-conformance",
 ]

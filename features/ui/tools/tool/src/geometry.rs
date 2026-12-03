@@ -1,6 +1,7 @@
 //! What a view publishes of what it draws.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use schemars::JsonSchema;
@@ -38,13 +39,156 @@ impl Rect {
     }
 }
 
+/// A name in a view's geometry: an anchor's id, kind and parent, a field's
+/// name and text. Shared, not copied: a view keeps what it published of a
+/// part that didn't change (166 track rows, their hit areas) and publishes
+/// it again with every edit elsewhere, copying no text. Reads as a `str`.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Name(Arc<str>);
+
+impl Name {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for Name {
+    fn default() -> Name {
+        Name::from("")
+    }
+}
+
+impl core::ops::Deref for Name {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl core::borrow::Borrow<str> for Name {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for Name {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl core::fmt::Debug for Name {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(&*self.0, f)
+    }
+}
+
+impl core::fmt::Display for Name {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&*self.0, f)
+    }
+}
+
+impl From<&str> for Name {
+    fn from(name: &str) -> Name {
+        Name(Arc::from(name))
+    }
+}
+
+impl From<String> for Name {
+    fn from(name: String) -> Name {
+        Name(Arc::from(name))
+    }
+}
+
+impl From<&String> for Name {
+    fn from(name: &String) -> Name {
+        Name::from(name.as_str())
+    }
+}
+
+impl From<&Name> for Name {
+    fn from(name: &Name) -> Name {
+        name.clone()
+    }
+}
+
+impl From<Name> for String {
+    fn from(name: Name) -> String {
+        String::from(&*name.0)
+    }
+}
+
+impl PartialEq<str> for Name {
+    fn eq(&self, other: &str) -> bool {
+        *self.0 == *other
+    }
+}
+
+impl PartialEq<&str> for Name {
+    fn eq(&self, other: &&str) -> bool {
+        *self.0 == **other
+    }
+}
+
+impl PartialEq<String> for Name {
+    fn eq(&self, other: &String) -> bool {
+        *self.0 == **other
+    }
+}
+
+impl PartialEq<Name> for str {
+    fn eq(&self, other: &Name) -> bool {
+        *self == *other.0
+    }
+}
+
+impl PartialEq<Name> for &str {
+    fn eq(&self, other: &Name) -> bool {
+        **self == *other.0
+    }
+}
+
+impl PartialEq<Name> for String {
+    fn eq(&self, other: &Name) -> bool {
+        **self == *other.0
+    }
+}
+
+impl Serialize for Name {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Name {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Name, D::Error> {
+        String::deserialize(deserializer).map(Name::from)
+    }
+}
+
+impl JsonSchema for Name {
+    fn schema_name() -> alloc::borrow::Cow<'static, str> {
+        String::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+
+    fn inline_schema() -> bool {
+        String::inline_schema()
+    }
+}
+
 /// A field's value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Value {
     Flag(bool),
     Num(f64),
-    Text(String),
+    Text(Name),
 }
 
 /// One thing a view draws, published so a tool, an overlay or an
@@ -53,36 +197,36 @@ pub enum Value {
 pub struct Anchor {
     /// The view's own name for it, stable across updates: `item:12`,
     /// `note:4`, `bar:17`, `selection`.
-    pub id: String,
+    pub id: Name,
     /// What kind of thing, in the view's vocabulary: `item`, `lane`,
     /// `note`, `bar`, `selection`; a theme's hit area on a page is
     /// `<kind>@<area>` (`item@trim-start`), under the page's anchor.
-    pub kind: String,
+    pub kind: Name,
     pub rect: Rect,
     /// What it's inside, by id.
     #[serde(default)]
-    pub parent: Option<String>,
+    pub parent: Option<Name>,
     /// What a tool may need without the view's types: `selected`,
     /// `pitch`, `name`.
     #[serde(default)]
-    pub fields: Vec<(String, Value)>,
+    pub fields: Vec<(Name, Value)>,
 }
 
 impl Anchor {
     /// An anchor with no parent and no fields.
     #[must_use]
-    pub fn new(id: impl Into<String>, kind: impl Into<String>, rect: Rect) -> Anchor {
+    pub fn new(id: impl Into<Name>, kind: impl Into<Name>, rect: Rect) -> Anchor {
         Anchor { id: id.into(), kind: kind.into(), rect, parent: None, fields: Vec::new() }
     }
 
     #[must_use]
-    pub fn inside(mut self, parent: impl Into<String>) -> Anchor {
+    pub fn inside(mut self, parent: impl Into<Name>) -> Anchor {
         self.parent = Some(parent.into());
         self
     }
 
     #[must_use]
-    pub fn with(mut self, name: impl Into<String>, value: Value) -> Anchor {
+    pub fn with(mut self, name: impl Into<Name>, value: Value) -> Anchor {
         self.fields.push((name.into(), value));
         self
     }
@@ -110,7 +254,7 @@ impl Anchor {
     #[must_use]
     pub fn text(&self, name: &str) -> &str {
         match self.field(name) {
-            Some(Value::Text(t)) => t.as_str(),
+            Some(Value::Text(t)) => t,
             _ => "",
         }
     }

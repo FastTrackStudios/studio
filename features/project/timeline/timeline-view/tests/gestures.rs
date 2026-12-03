@@ -87,6 +87,27 @@ fn ctrl_wheel_zooms_about_the_time_under_the_pointer() {
     assert!((x - pointer.0).abs() < 1.0, "and the lanes scrolled so it's drawn there: {x} against {}", pointer.0);
 }
 
+/// Alt and the wheel zoom the rows about the pointer: scrolled down, the
+/// track under it stays under it (the scroll grows with the rows; kept in
+/// pixels, the view slid toward the top).
+#[test]
+fn alt_wheel_zooms_the_rows_about_the_track_under_the_pointer() {
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
+    let lanes = view.find("data-lanes", "origin").expect("the lanes");
+    view.wheel((lanes.0 + 200.0, 400.0), 4.0);
+    let pointer = (lanes.0 + 200.0, 500.0);
+    // The track whose lane is drawn under the pointer, by the lanes' boxes on screen.
+    let lane_under = |view: &Mounted| {
+        let ids: Vec<String> = view.geometry().of_kind("lane").map(|anchor| anchor.id.to_string()).collect();
+        ids.into_iter().find(|id| view.anchor(id).is_some_and(|(_, y, _, h)| pointer.1 >= y && pointer.1 < y + h))
+    };
+    let before = lane_under(&view).expect("a track under the pointer");
+    view.hold(Modifiers::ALT).wheel(pointer, -1.0);
+    view.hold(Modifiers::ALT).wheel(pointer, -1.0);
+    assert!(view.timeline().view.rows > 1.1, "the rows taller: {}", view.timeline().view.rows);
+    assert_eq!(lane_under(&view).as_deref(), Some(before.as_str()), "the same track under the pointer");
+}
+
 #[test]
 fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
     let mut view = opened();
@@ -223,7 +244,7 @@ fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
     let areas = view.timeline().presence.razor;
     assert_eq!(areas.len(), 1, "one razor area: {areas:?}");
     let razor = view.geometry().get("razor:0").cloned().expect("drawn, and published");
-    assert_eq!(razor.parent, Some(format!("lane:{}", song::BASS.0)), "on Bass");
+    assert_eq!(razor.parent.as_deref(), Some(format!("lane:{}", song::BASS.0).as_str()), "on Bass");
     let items_before = view.project().items.all().len();
     let (grab, drop) = (view.at(2.0, song::BASS), view.at(6.0, song::BASS));
     view.hold(Modifiers::empty()).drag(grab, drop);

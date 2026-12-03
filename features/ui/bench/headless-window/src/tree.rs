@@ -155,7 +155,7 @@ pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> 
         let (x0, x1) = within(within((x, x + w), clip_x), window_x);
         let (y0, y1) = within(within((y, y + h), clip_y), window_y);
         let placed = (x, y, w, h);
-        let mut attrs = vec![("data-anchor".to_owned(), anchor.kind.clone()), ("data-anchor-id".to_owned(), anchor.id.clone())];
+        let mut attrs = vec![("data-anchor".to_owned(), anchor.kind.to_string()), ("data-anchor-id".to_owned(), anchor.id.to_string())];
         // A page's hit area (`item@start`) and slot (`item%peaks`) by its
         // own name too: a selector's `@` is where it says where to point.
         if let Some((_, area)) = anchor.kind.split_once('@') {
@@ -169,7 +169,7 @@ pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> 
                 tool::Value::Flag(flag) => flag.to_string(),
                 tool::Value::Num(n) if n.fract() == 0.0 => format!("{n:.0}"),
                 tool::Value::Num(n) => n.to_string(),
-                tool::Value::Text(text) => text.clone(),
+                tool::Value::Text(text) => text.to_string(),
             };
             (format!("data-{}", name.replace('_', "-")), value)
         }));

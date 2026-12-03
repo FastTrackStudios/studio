@@ -155,6 +155,8 @@ pub struct Screen {
     freezes: Rc<RefCell<crate::freezes::Freezes>>,
     /// The project's version when it was last read ([`Screen::redraw`]).
     project_version: Rc<RefCell<Option<sync::Version>>>,
+    /// The project last taken was a read behind its version.
+    project_behind: Rc<Cell<bool>>,
     /// Whether the project has a video item: only then is the engine asked
     /// for the picture (which reads its whole project).
     has_video: Rc<std::cell::Cell<bool>>,
@@ -286,6 +288,7 @@ impl Screen {
             freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
             has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
             project_version: Rc::new(RefCell::new(Some(version))),
+            project_behind: Rc::new(Cell::new(false)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
             others: Signal::new(others),
@@ -529,15 +532,19 @@ impl Screen {
         let (project, timeline, others, everyone, me) = {
             let studio = self.platform.studio.borrow();
             let (session, author) = (studio.session(), studio.who().author);
-            // The project read again only when its version moved: reading it
-            // copies all of it, and comparing it walks every part.
+            // The project taken again only when its version moved, or the
+            // last taken was a read behind it (made on the reader's thread:
+            // taken once it's made, never waited for).
             let version = studio.version();
-            let changed = self.project_version.borrow().as_ref() != Some(&version);
-            if changed {
+            let changed = self.project_version.borrow().as_ref() != Some(&version) || self.project_behind.get();
+            let latest = changed.then(|| {
                 *self.project_version.borrow_mut() = Some(version);
-            }
+                let latest = studio.latest();
+                self.project_behind.set(!latest.current);
+                latest.project
+            });
             (
-                changed.then(|| studio.project()),
+                latest,
                 studio.timeline().clone(),
                 drawn(&studio.others()),
                 people::others(&session, author, now, &mut self.seen.borrow_mut()),
@@ -557,10 +564,14 @@ impl Screen {
             me_signal.set(me);
         }
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
-        // Read again because its version moved: set without comparing (a
-        // comparison walks every item).
-        if let Some(project) = project {
-            self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
+        // Taken again: set unless it's the same read (its items one list,
+        // so the comparison doesn't walk them).
+        if let Some(project) = project
+            && !project.same_as(&project_signal.peek())
+        {
+            if !project.items.shares(&project_signal.peek().items) {
+                self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
+            }
             project_signal.set(project);
         }
         if *timeline_signal.peek() != timeline {
@@ -677,6 +688,7 @@ impl Screen {
     /// otherwise), with any sequence begun. True when the key was the
     /// profile's (the window shouldn't use it otherwise).
     pub fn key(&self, chord: key_bindings::Chord, repeat: bool, used: bool) -> bool {
+        let _span = tracing::info_span!("ui.key", repeat).entered();
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
@@ -689,6 +701,12 @@ impl Screen {
                 line.set(Some(format!("{} → {description}", binding.keys)));
                 self.run_binding(binding.run.clone(), &description);
                 true
+            }
+            key_sequence::Pressed::Ignored if repeat => {
+                // A held key repeating, which changed nothing: which-key is
+                // as it was (a held `z` repeats 30 times a second).
+                *self.typed_in.borrow_mut() = context;
+                return true;
             }
             key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => true,
             key_sequence::Pressed::Unhandled => false,
@@ -742,6 +760,7 @@ impl Screen {
 
     /// Which-key: what can follow the sequence pending, or nothing.
     fn show_which_key(&self, context: &key_bindings::Context) {
+        let _span = tracing::info_span!("ui.which_key").entered();
         let pending = self.sequence.borrow().pending();
         let shown = which_key::WhichKey::of(&self.keys, context, &pending, crate::keys::served);
         let mut which = self.which_key;

@@ -352,7 +352,7 @@ impl Mounted {
             Some(tool::Value::Flag(flag)) => flag.to_string() == value,
             _ => false,
         };
-        geometry.of_kind(kind).find(matches).map(|anchor| anchor.id.clone())
+        geometry.of_kind(kind).find(matches).map(|anchor| anchor.id.to_string())
     }
 
     /// The box of the first anchor of `kind` whose field `field` is
