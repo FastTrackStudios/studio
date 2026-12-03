@@ -14,7 +14,6 @@
 //! Ported from old Studio's `ignition-viz` (`src/app.rs`) as a viewer: what
 //! lights the rig is the DMX it is given ([`Input`]), never a show it plays.
 
-use crate::frames::FramesFile;
 use crate::gdtf_geometry::GdtfLibrary;
 use crate::spawn::{
     DmxRes, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings, apply_ambient, resolve_live_dmx,
@@ -44,17 +43,10 @@ use std::sync::Mutex;
 
 /// Where the frames that light the rig come from.
 #[derive(Clone, Debug)]
-pub enum Input {
-    /// sACN and Art-Net off the network: whatever the engine's DMX outlet
-    /// sends, so the picture follows the transport. Listens on universes
-    /// `1..=max_universe` for sACN, and maps Art-Net port addresses back
-    /// to the venue's universes by its `dmx` block.
-    Live { max_universe: u16 },
-    /// A frames file, played from `start` seconds at its own rate (a still
-    /// renders the frame at `start` and holds it).
-    Frames { file: std::sync::Arc<FramesFile>, start: f64 },
-    /// Nothing: the rig dark at its rest values.
-    None,
+pub struct Input {
+    /// sACN universes `1..=max_universe` are listened to; Art-Net port
+    /// addresses map back to the venue's universes by its `dmx` block.
+    pub max_universe: u16,
 }
 
 /// Everything the CLI can set. A plain struct, so `main.rs` stays
@@ -107,6 +99,8 @@ pub struct VizConfig {
     /// upload assets and warm pipelines; grabbing frame 0 catches a
     /// half-built scene.
     pub settle_frames: u32,
+    /// How long a still waits for the first frame on the wire.
+    pub wait: std::time::Duration,
     /// How much GPU to spend per pixel — see `RenderQuality`.
     pub quality: RenderQuality,
     /// Whether a lit fixture's housing glows its own colour — see
@@ -139,6 +133,7 @@ impl VizConfig {
             ambient: 0.15,
             snapshot: None,
             settle_frames: 20,
+            wait: std::time::Duration::from_secs(10),
             show_props: true,
             camera: None,
             cameras: crate::camera::Cameras::default(),
@@ -1078,7 +1073,6 @@ impl Plugin for VizPlugin {
                 Update,
                 (
                     apply_ambient,
-                    play_frames,
                     resolve_live_dmx,
                     update_live_fixtures,
                     update_fixture_bodies,
@@ -1096,78 +1090,39 @@ impl Plugin for VizPlugin {
     }
 }
 
-/// A frames file playing into the universes: from `start` seconds, at the
-/// app's clock unless `hold` (a still holds its one frame).
-#[derive(Resource, Clone)]
-pub struct FramesPlayer {
-    pub file: std::sync::Arc<FramesFile>,
-    pub start: f64,
-    pub hold: bool,
-}
-
-impl FramesPlayer {
-    /// The file's second this frame shows: `start`, plus the app's elapsed
-    /// time unless held.
-    #[must_use]
-    pub fn seconds(&self, elapsed: f64) -> f64 {
-        if self.hold { self.start } else { self.start + elapsed }
-    }
-}
-
-/// Writes the frames file's frame for now into the universes the decoder
-/// reads, every frame. Nothing to do without a file (live input writes
-/// the universes from its own threads).
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a Bevy system takes its parameters by value; `Res` is a handle, not the resource"
-)]
-pub fn play_frames(player: Option<Res<FramesPlayer>>, time: Res<Time>, dmx: Res<DmxRes>) {
-    let Some(player) = player else {
-        return;
-    };
-    let seconds = player.seconds(time.elapsed_secs_f64());
-    let k = player.file.index_at(seconds).min(player.file.len().saturating_sub(1));
-    player.file.write_frame(k, &dmx.0);
-}
-
-/// Opens a window on the venue, lit by `input`, until it is closed.
+/// Opens a window on the venue, lit by what arrives on the wire, until it
+/// is closed; or, for a still, waits for the first frame to arrive and
+/// renders it. The wire is the only input: what the viewer shows is what
+/// was sent.
 pub fn run(config: VizConfig, input: &Input, gdtf: Option<GdtfLibrary>) {
     let dmx = DmxUniverses::new();
-    let player = start_input(&config.venue, input, &dmx, config.snapshot.is_some());
+    start_input(&config.venue, input, &dmx);
     match config.snapshot.clone() {
-        Some(path) => run_snapshot(config, dmx, player, gdtf, &path),
-        None => run_windowed(config, dmx, player, gdtf),
+        Some(path) => {
+            let arrived = wait_for_dmx(&dmx, config.wait);
+            tracing::info!(arrived, wait_secs = config.wait.as_secs_f64(), "stage-viz: still");
+            run_snapshot(config, dmx, gdtf, &path);
+        }
+        None => run_windowed(config, dmx, gdtf),
     }
 }
 
-/// Starts the input: the live listeners' threads, or the frames file's
-/// player (held on its frame for a still).
-#[must_use]
-pub fn start_input(
-    venue: &Venue,
-    input: &Input,
-    dmx: &DmxUniverses,
-    still: bool,
-) -> Option<FramesPlayer> {
-    match input {
-        Input::Live { max_universe } => {
-            dmx::spawn_sacn_listener(dmx.clone(), *max_universe);
-            dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue));
-            None
+/// Whether a frame arrives within `wait`. (An app may read the clock.)
+fn wait_for_dmx(dmx: &DmxUniverses, wait: std::time::Duration) -> bool {
+    let began = std::time::Instant::now();
+    while began.elapsed() < wait {
+        if !dmx.snapshot().is_empty() {
+            return true;
         }
-        Input::Frames { file, start } => {
-            let player = FramesPlayer {
-                file: file.clone(),
-                start: *start,
-                hold: still,
-            };
-            // Written now too, so the first frame drawn is already lit.
-            let k = file.index_at(*start).min(file.len().saturating_sub(1));
-            file.write_frame(k, dmx);
-            Some(player)
-        }
-        Input::None => None,
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    !dmx.snapshot().is_empty()
+}
+
+/// Starts the listeners' threads: sACN and Art-Net, into `dmx`.
+pub fn start_input(venue: &Venue, input: &Input, dmx: &DmxUniverses) {
+    dmx::spawn_sacn_listener(dmx.clone(), input.max_universe);
+    dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue));
 }
 
 /// `IGNITION_FULLSCREEN=1`: borderless fullscreen on display
@@ -1188,7 +1143,6 @@ fn window_mode() -> bevy::window::WindowMode {
 fn run_windowed(
     config: VizConfig,
     dmx: DmxUniverses,
-    player: Option<FramesPlayer>,
     gdtf: Option<GdtfLibrary>,
 ) {
     let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
@@ -1240,9 +1194,6 @@ fn run_windowed(
                 spawn_camera(&mut commands, &mut curves, spec);
             },
         );
-    if let Some(player) = player {
-        app.insert_resource(player);
-    }
     app.run();
 }
 
@@ -1270,8 +1221,7 @@ impl Headless {
     pub fn build(
         config: VizConfig,
         dmx: DmxUniverses,
-        player: Option<FramesPlayer>,
-        gdtf: Option<GdtfLibrary>,
+            gdtf: Option<GdtfLibrary>,
     ) -> Self {
         let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
         let spec = CameraSpec::new(&config, quality);
@@ -1317,9 +1267,6 @@ impl Headless {
             dmx,
             gdtf: Mutex::new(gdtf),
         });
-        if let Some(player) = player {
-            app.insert_resource(player);
-        }
 
         let mut target = Image::new_uninit(
             Extent3d {
@@ -1404,12 +1351,11 @@ impl Headless {
 fn run_snapshot(
     config: VizConfig,
     dmx: DmxUniverses,
-    player: Option<FramesPlayer>,
     gdtf: Option<GdtfLibrary>,
     path: &Path,
 ) {
     let settle_frames = config.settle_frames.max(1);
-    let mut headless = Headless::build(config, dmx, player, gdtf);
+    let mut headless = Headless::build(config, dmx, gdtf);
     for _ in 0..settle_frames {
         headless.step();
     }

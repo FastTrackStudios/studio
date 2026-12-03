@@ -76,8 +76,9 @@ gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 # The `gdtf://` asset source serves a profile's model files out of its zip.
 zip = { version = "8.6", features = ["deflate"], default-features = false }
 image = { version = "0.25.6", default-features = false, features = ["png"] }
-# A frames file: zlib-deflated raw frames.
-flate2 = "1"
 # Live DMX in: what the engine's outlet sends.
 sacn = "0.11.1"
 artnet_protocol = "0.4.4"
+
+[dev-dependencies]
+light-frames.workspace = true

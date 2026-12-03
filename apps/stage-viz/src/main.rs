@@ -1,18 +1,19 @@
 //! The 3D stage viewer. Argument parsing, then `stage_viz::run`.
 //!
 //! ```text
-//! stage-viz --venue <dir>                                   # a window, live sACN/Art-Net
-//! stage-viz --venue <dir> --frames <file> [--at <s>]        # a window, playing a frames file
-//! stage-viz --venue <dir> --frames <file> --at <s> --snapshot out.png [--view house]
+//! stage-viz --venue <dir>                                  # a window, lit by sACN/Art-Net
+//! stage-viz --venue <dir> --snapshot out.png [--view house] [--wait <s>]
 //! ```
 //!
-//! With nothing on the network every fixture just renders dark: the
-//! viewer responds to sACN/Art-Net when it is there and never requires it.
-//! A still never listens: it shows a frames file's frame, or the rig dark.
+//! The wire is its only input, so it can't show anything but what was
+//! sent: run the engine with a DMX output (Art-Net or sACN) and the viewer
+//! shows the engine's output, following the transport. With nothing on the
+//! network every fixture renders dark. A still waits (`--wait`, default 10
+//! s) for the first frame to arrive and renders it.
 
 use bevy::math::Vec3;
 use stage_viz::gdtf_geometry::GdtfLibrary;
-use stage_viz::{FramesFile, Grade, Input, RenderQuality, Venue, ViewPreset, VizConfig, run};
+use stage_viz::{Grade, Input, RenderQuality, Venue, ViewPreset, VizConfig, run};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -45,10 +46,7 @@ struct Args {
     look: Option<Vec3>,
     camera_preset: Option<String>,
     env_lights: Vec<(String, bool)>,
-    frames: Option<PathBuf>,
-    hz: u32,
-    at: f64,
-    universes: Option<Vec<u16>>,
+    wait: std::time::Duration,
     // Every flag given, so the venue's own look fills only the rest.
     given: Vec<String>,
 }
@@ -79,10 +77,7 @@ impl Args {
             look: None,
             camera_preset: None,
             env_lights: Vec::new(),
-            frames: None,
-            hz: 40,
-            at: 0.0,
-            universes: None,
+            wait: std::time::Duration::from_secs(10),
             given: Vec::new(),
         }
     }
@@ -140,17 +135,7 @@ impl Args {
                     cfg.env_lights.push((group.to_string(), parse_switch(state)?));
                 }
                 "--snapshot" => cfg.snapshot = Some(PathBuf::from(next("a path")?)),
-                "--frames" => cfg.frames = Some(PathBuf::from(next("a frames file (zlib raw frames)")?)),
-                "--hz" => cfg.hz = next("frames a second")?.parse()?,
-                "--at" => cfg.at = next("seconds")?.parse()?,
-                "--universes" => {
-                    let list = next("universes, e.g. 1,2")?;
-                    cfg.universes = Some(
-                        list.split(',')
-                            .map(|u| u.trim().parse::<u16>())
-                            .collect::<Result<_, _>>()?,
-                    );
-                }
+                "--wait" => cfg.wait = std::time::Duration::from_secs_f64(next("seconds")?.parse()?),
                 other => anyhow::bail!("unknown argument {other}"),
             }
             cfg.given.push(arg);
@@ -245,6 +230,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         ambient: args.ambient,
         snapshot: args.snapshot.clone(),
         settle_frames: args.settle_frames,
+        wait: args.wait,
         show_props: args.show_props,
         camera: args.eye.zip(args.look),
         cameras,
@@ -263,34 +249,10 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The frames file (`--frames`, at `--at`), else live input in a window,
-/// else nothing (a still never opens a socket).
-fn input(args: &Args, venue: &Venue) -> anyhow::Result<Input> {
-    if let Some(path) = &args.frames {
-        let universes = args.universes.clone().unwrap_or_else(|| venue.declared_universes());
-        let file = FramesFile::read(path, args.hz, &universes)?;
-        anyhow::ensure!(
-            file.index_at(args.at) < file.len(),
-            "--at {} is past the end of {} ({} frames, {:.3} s)",
-            args.at,
-            path.display(),
-            file.len(),
-            file.seconds()
-        );
-        tracing::info!(
-            frames = file.len(),
-            hz = file.hz,
-            universes = ?file.universes,
-            at = args.at,
-            frame = file.index_at(args.at),
-            "stage-viz: frames file"
-        );
-        return Ok(Input::Frames { file: std::sync::Arc::new(file), start: args.at });
-    }
-    if args.snapshot.is_some() {
-        return Ok(Input::None);
-    }
-    Ok(Input::Live { max_universe: args.max_universe })
+/// The listeners: sACN on universes `1..=max_universe`, Art-Net by the
+/// venue's port addresses.
+fn input(args: &Args, _venue: &Venue) -> anyhow::Result<Input> {
+    Ok(Input { max_universe: args.max_universe })
 }
 
 /// Loads the venue's named camera presets and checks `--camera` (if

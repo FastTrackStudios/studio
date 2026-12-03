@@ -147,16 +147,15 @@ fn a_frame_with_one_par_s_dimmer_up_lights_that_par_and_nothing_else() {
     assert!(lit(&mut app).is_empty());
 }
 
-/// The golden's frame at 60 s, through the same path the viewer takes
-/// (`FramesFile::write_frame`): what it lights is what its bytes say.
+/// The golden's frame at 60 s, written into the universes as the
+/// listeners write what arrives: what it lights is what its bytes say.
 #[test]
 fn the_golden_lights_the_rig_its_bytes_light() {
     let venue = room138();
     let path = lighting_data::root().join("data/goldens/out-of-the-black.frames.zz");
-    let file = stage_viz::FramesFile::read(&path, 40, &venue.declared_universes()).unwrap();
-    let k = file.index_at(60.0);
+    let golden = light_frames::Golden::read(&path, 40, &[1]).unwrap();
     let dmx = DmxUniverses::new();
-    file.write_frame(k, &dmx);
+    dmx.write_universe(1, golden.universe(60 * 40, 1).unwrap());
     let expected: BTreeSet<usize> = patched(&venue)
         .into_iter()
         .filter(|i| {

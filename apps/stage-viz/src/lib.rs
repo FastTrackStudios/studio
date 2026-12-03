@@ -4,8 +4,8 @@
 //! Ported from old Studio's visualizer (`ignition-viz`, 6985ad98f) and the
 //! Bevy half of its beam renderer (`ignition-beams`). The layering is the
 //! old one: the modules below the renderer know nothing about Bevy's ECS.
-//! `venue` loads a venue folder, `dmx` receives sACN/Art-Net, `frames`
-//! reads a frames file, `channel_map` resolves a universe against a
+//! `venue` loads a venue folder, `dmx` receives sACN/Art-Net (the only input:
+//! what is drawn is what was sent), `channel_map` resolves a universe against a
 //! fixture's personality. `spawn` is the one place that turns any of that
 //! into entities, and `app` the one place that owns a `bevy::App`.
 //!
@@ -28,7 +28,6 @@ pub mod dmx;
 pub mod environment;
 pub mod fixture_library;
 pub mod fixture_profile;
-pub mod frames;
 pub mod gdtf_assets;
 pub mod gdtf_geometry;
 pub mod gdtf_mesh;
@@ -49,6 +48,5 @@ pub use camera::{
     ActiveCamera, CameraCommand, CameraPreset, CameraSetup, CameraState, CameraTarget, Cameras,
 };
 pub use dmx::{DmxUniverses, ResolvedAttributes};
-pub use frames::FramesFile;
 pub use venue::Venue;
 pub use view::ViewPreset;
