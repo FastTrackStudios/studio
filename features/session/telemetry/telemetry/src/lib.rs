@@ -105,6 +105,18 @@ pub mod metric {
     /// Times its canvas's lanes were laid out again (an edit, never a move of the view).
     pub const UI_ARRANGEMENT_LANES_BUILT: &str = "histogram.ui_arrangement_lanes_built";
 
+    // ── the mixer, inside the screen's report: its canvas's frames ──
+    /// Frames the mixer's canvas painted.
+    pub const UI_MIXER_PAINTED: &str = "histogram.ui_mixer_painted";
+    /// Frames it drew from what the last one drew.
+    pub const UI_MIXER_REUSED: &str = "histogram.ui_mixer_reused";
+    /// How long painting it usually took, in milliseconds (the median).
+    pub const UI_MIXER_PAINT_MS: &str = "histogram.ui_mixer_paint_ms";
+    /// The longest it took, in milliseconds.
+    pub const UI_MIXER_PAINT_MAX_MS: &str = "histogram.ui_mixer_paint_max_ms";
+    /// Strip pages it recorded (a strip new on screen, or changed).
+    pub const UI_MIXER_PAGES_RECORDED: &str = "histogram.ui_mixer_pages_recorded";
+
     /// Every name above, for the test that keeps them unique and well formed.
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
@@ -141,6 +153,11 @@ pub mod metric {
         UI_ARRANGEMENT_RENDER_MAX_MS,
         UI_ARRANGEMENT_PUBLISH_MAX_MS,
         UI_ARRANGEMENT_LANES_BUILT,
+        UI_MIXER_PAINTED,
+        UI_MIXER_REUSED,
+        UI_MIXER_PAINT_MS,
+        UI_MIXER_PAINT_MAX_MS,
+        UI_MIXER_PAGES_RECORDED,
     ];
 }
 

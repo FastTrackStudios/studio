@@ -176,6 +176,70 @@ impl Hover {
     }
 }
 
+/// What the mixer's canvas costs, measured on every frame (the guide's
+/// `observability/screens.md`): whoever reports for the window takes a
+/// [`MixerReport`] about once a second. Plain counts, not reactive state.
+#[derive(Clone, Default)]
+pub struct Meter(Rc<RefCell<MeterCounts>>);
+
+impl PartialEq for Meter {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(Default)]
+struct MeterCounts {
+    reused: u32,
+    paint_ms: Vec<f64>,
+    recorded: u64,
+}
+
+/// The mixer's frames over a stretch of time.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MixerReport {
+    /// Frames drawn as the last was (nothing moved), and frames painted.
+    pub reused: u32,
+    pub painted: u32,
+    /// How long painting usually took, and the longest, milliseconds.
+    pub paint_ms: f64,
+    pub paint_max_ms: f64,
+    /// Pages recorded (a strip new on screen, or changed).
+    pub recorded: u64,
+}
+
+impl Meter {
+    #[must_use]
+    pub fn new() -> Meter {
+        Meter::default()
+    }
+
+    fn reused(&self) {
+        self.0.borrow_mut().reused += 1;
+    }
+
+    fn painted(&self, painted: Painted, took: std::time::Duration) {
+        let mut counts = self.0.borrow_mut();
+        counts.paint_ms.push(took.as_secs_f64() * 1e3);
+        counts.recorded += painted.recorded as u64;
+    }
+
+    /// What was counted since the last report, and start again.
+    #[must_use]
+    pub fn report(&self) -> MixerReport {
+        let mut counts = std::mem::take(&mut *self.0.borrow_mut());
+        counts.paint_ms.sort_by(f64::total_cmp);
+        let painted = counts.paint_ms.len();
+        MixerReport {
+            reused: counts.reused,
+            painted: u32::try_from(painted).unwrap_or(u32::MAX),
+            paint_ms: counts.paint_ms.get(painted / 2).copied().unwrap_or(0.0),
+            paint_max_ms: counts.paint_ms.last().copied().unwrap_or(0.0),
+            recorded: counts.recorded,
+        }
+    }
+}
+
 /// The strips to draw, shared with whoever builds them: set during their
 /// render, read by the widget at its next paint (no render of its own in
 /// between, so what a render shows is what the next frame paints).
@@ -328,6 +392,7 @@ struct Widget {
     aim: Aim,
     meters: Option<Meters>,
     hover: Option<Hover>,
+    meter: Option<Meter>,
     painter: Painter,
     kept: Option<Frame>,
     size: Rc<Cell<(f64, f64)>>,
@@ -353,13 +418,20 @@ impl blitz_dom::Widget for Widget {
             && *from == drawn
             && *size == (width, height)
         {
+            if let Some(meter) = &self.meter {
+                meter.reused();
+            }
             return scene.clone();
         }
         if self.kept.as_ref().is_none_or(|(from, _, _)| from.1.scroll != camera.scroll) {
             self.moved = Some(web_time::Instant::now());
         }
         let mut scene = anyrender::Scene::new();
-        self.painter.paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        let started = web_time::Instant::now();
+        let painted = self.painter.paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        if let Some(meter) = &self.meter {
+            meter.painted(painted, started.elapsed());
+        }
         self.kept = Some((drawn, (width, height), scene.clone()));
         scene
     }
@@ -385,6 +457,9 @@ pub fn Canvas(
     aim: Aim,
     #[props(default)] meters: Option<Meters>,
     #[props(default)] hover: Option<Hover>,
+    /// Told of each frame, for whoever reports what the mixer costs.
+    #[props(default)]
+    meter: Option<Meter>,
     #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
     #[props(default)] style: String,
 ) -> Element {
@@ -407,8 +482,8 @@ pub fn Canvas(
     // asks for a frame (`needs_redraw`). No attribute changes: an element
     // changing restyles the page, and the window then paints all of it.
     let widget = use_hook({
-        let (shared, aim, meters, hover, size, resized) = (strips.0.clone(), aim.clone(), meters.clone(), hover.clone(), size.clone(), resized.clone());
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { strips: shared, aim, meters, hover, painter: Painter::new(), kept: None, size, resized, moved: None }))
+        let (shared, aim, meters, hover, meter, size, resized) = (strips.0.clone(), aim.clone(), meters.clone(), hover.clone(), meter.clone(), size.clone(), resized.clone());
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { strips: shared, aim, meters, hover, meter, painter: Painter::new(), kept: None, size, resized, moved: None }))
     });
     rsx! {
         object {

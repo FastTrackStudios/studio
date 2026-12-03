@@ -157,6 +157,8 @@ pub struct Screen {
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
+    /// What the mixer costs, taken into each report.
+    pub mixer: mixer_view::MixerMeter,
     /// Every strip's levels, for the mixer's meters: the engine's meters
     /// read each frame (none without an engine in this process).
     pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
@@ -274,6 +276,7 @@ impl Screen {
             }),
             perf: Signal::new(None),
             arrangement: timeline_view::ArrangementMeter::new(),
+            mixer: mixer_view::MixerMeter::new(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             refused: Signal::new(None),
@@ -1026,6 +1029,7 @@ impl Screen {
     fn show(&self, report: Option<Perf>) {
         if let Some(mut report) = report {
             report.arrangement = Some(self.arrangement.report());
+            report.mixer = Some(self.mixer.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -1747,7 +1751,7 @@ fn MixerPanelHere() -> Element {
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     let published = screen.mixer_geometry.clone();
-    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry) } }
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(screen.mixer.clone()) } }
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

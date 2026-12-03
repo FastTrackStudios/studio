@@ -48,6 +48,8 @@ pub struct Perf {
     /// What the arrangement did in that time, when one is on screen: its
     /// canvas's frames and the view's own work.
     pub arrangement: Option<timeline_view::ArrangementReport>,
+    /// What the mixer's canvas did in that time, when one is on screen.
+    pub mixer: Option<mixer_view::MixerReport>,
 }
 
 /// One frame's cost, split where the window's shell times it (the FTS Blitz
@@ -92,6 +94,11 @@ impl Perf {
             { metric::UI_ARRANGEMENT_RENDER_MAX_MS } = self.arrangement.map(|a| a.render_max_ms),
             { metric::UI_ARRANGEMENT_PUBLISH_MAX_MS } = self.arrangement.map(|a| a.publish_max_ms),
             { metric::UI_ARRANGEMENT_LANES_BUILT } = self.arrangement.map(|a| u64::from(a.lanes_built)),
+            { metric::UI_MIXER_PAINTED } = self.mixer.map(|m| u64::from(m.painted)),
+            { metric::UI_MIXER_REUSED } = self.mixer.map(|m| u64::from(m.reused)),
+            { metric::UI_MIXER_PAINT_MS } = self.mixer.map(|m| m.paint_ms),
+            { metric::UI_MIXER_PAINT_MAX_MS } = self.mixer.map(|m| m.paint_max_ms),
+            { metric::UI_MIXER_PAGES_RECORDED } = self.mixer.map(|m| m.recorded),
             "screen report"
         );
     }
@@ -125,8 +132,9 @@ impl Perf {
                 a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.recorded, a.renders, a.render_max_ms
             )
         });
+        let mixer = self.mixer.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
         format!(
-            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}",
+            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}{mixer}",
             self.fps(),
             self.frame_ms,
             self.frame_p99_ms,
@@ -259,6 +267,7 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
         messages_in,
         cost: None,
         arrangement: None,
+        mixer: None,
     }
 }
 

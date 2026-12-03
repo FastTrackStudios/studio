@@ -48,6 +48,9 @@ pub fn MixerPanel(
     /// each render: what tools, tests and scripts aim by.
     #[props(default)]
     on_geometry: Option<EventHandler<std::sync::Arc<tool::Geometry>>>,
+    /// What the mixer costs, measured for whoever reports for the window.
+    #[props(default)]
+    meter: Option<mixer_canvas::Meter>,
 ) -> Element {
     let mut folders = mixer_store::use_folder_state();
     let mut measured_h = use_signal(|| Option::<f32>::None);
@@ -298,6 +301,7 @@ pub fn MixerPanel(
                     aim: aim.clone(),
                     meters: Some(meters.clone()),
                     hover: Some(hover.clone()),
+                    meter: meter.clone(),
                     // Its laid-out size is the strips' height: what their
                     // pages, their hit areas and the geometry are laid out at.
                     onsize: {

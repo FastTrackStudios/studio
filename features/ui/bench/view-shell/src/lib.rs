@@ -283,6 +283,8 @@ pub struct FrameRate {
     pub longest_ms: f64,
     /// What the arrangement did in that second, in a window that shows it.
     pub arrangement: Option<timeline_view::ArrangementReport>,
+    /// What the mixer did in that second, in a window that shows it.
+    pub mixer: Option<mixer_view::MixerReport>,
 }
 
 impl FrameRate {
@@ -293,7 +295,8 @@ impl FrameRate {
                 a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.painted, a.canvas.reused, a.canvas.recorded, a.canvas.pending, a.canvas.columns, a.renders, a.render_max_ms, a.lanes_built
             )
         });
-        format!("{} fps, longest frame {:.1} ms{arrangement}", self.frames, self.longest_ms)
+        let mixer = self.mixer.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
+        format!("{} fps, longest frame {:.1} ms{arrangement}{mixer}", self.frames, self.longest_ms)
     }
 }
 
@@ -320,6 +323,7 @@ impl Meter {
             frames: self.frames,
             longest_ms: self.longest_ms,
             arrangement: None,
+            mixer: None,
         };
         *self = Meter {
             since_ms: Some(now_ms),
@@ -364,6 +368,8 @@ pub struct Bench {
     pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     /// What the arrangement costs, taken into each frame-rate report.
     pub arrangement_meter: timeline_view::ArrangementMeter,
+    /// What the mixer costs, taken into each frame-rate report.
+    pub mixer_meter: mixer_view::MixerMeter,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -393,6 +399,7 @@ impl Bench {
             geometry: Rc::new(RefCell::new(None)),
             mixer_geometry: Rc::new(RefCell::new(None)),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
+            mixer_meter: mixer_view::MixerMeter::new(),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -558,8 +565,9 @@ impl Bench {
             // times are the machine's, and a snapshot would differ run to run).
             if self.host.presents {
                 report.arrangement = Some(self.arrangement_meter.report());
+                report.mixer = Some(self.mixer_meter.report());
             }
-            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, arrangement = ?report.arrangement, "frame rate");
+            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, arrangement = ?report.arrangement, mixer = ?report.mixer, "frame rate");
             let mut rate = self.rate;
             rate.set(Some(report));
         }
@@ -852,7 +860,7 @@ fn MixerPanelHere() -> Element {
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     let published = bench.mixer_geometry.clone();
-    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry) } }
+    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(bench.mixer_meter.clone()) } }
 }
 
 #[component]

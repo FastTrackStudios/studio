@@ -28,6 +28,8 @@ mod prelude {
 }
 
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
+/// What the mixer costs, measured (its canvas's), for a host's report.
+pub use mixer_canvas::{Meter as MixerMeter, MixerReport};
 
 /// The compiled Tailwind chrome classes the mixer panel uses. Exported so
 /// a host window can embed it with `document::Style`: a linked stylesheet
