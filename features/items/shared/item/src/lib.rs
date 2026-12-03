@@ -1209,6 +1209,14 @@ pub trait ItemPlayer: Send + Sync {
     /// Play these items from now on: one track's items of this kind, on
     /// `song`'s tempo map.
     fn follow(&self, items: &[&Item], song: &Song<'_>);
+
+    /// A locate to `seconds` is about to be made while playing: read now,
+    /// on the control side, what the first moments there need (media
+    /// streamed from disk), so they play the moment it lands. Nothing to do
+    /// for a kind whose players read nothing slow.
+    fn land(&self, seconds: f64) {
+        let _ = seconds;
+    }
 }
 
 /// Every kind the engine knows, each with its parts. Filled by the

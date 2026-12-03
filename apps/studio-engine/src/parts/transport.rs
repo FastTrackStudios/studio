@@ -169,6 +169,13 @@ impl Engine {
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
         let next = transport::play_started(*started, &action, here, before.playing);
+        // A locate while playing: what is streamed from disk where it lands
+        // is read first, here, so the first blocks there find it.
+        if let transport::TransportAction::Seek { seconds } = action
+            && before.playing
+        {
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).land(seconds);
+        }
         self.transport.execute(action)?;
         *started = next;
         if stopping && let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {

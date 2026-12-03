@@ -291,6 +291,14 @@ pub struct Report {
     pub ahead_underruns: u64,
     pub ahead_restarts: u64,
     pub ahead_load: f64,
+    /// Clip-blocks the media reader hadn't read in time (#990): over the
+    /// whole run, and after the locate when the run located.
+    pub media_short: u64,
+    pub locate_to_s: Option<f64>,
+    pub media_short_after_locate: Option<u64>,
+    /// The files streaming and the memory their windows hold.
+    pub media_windows: usize,
+    pub media_held_mb: f64,
 }
 
 impl Report {

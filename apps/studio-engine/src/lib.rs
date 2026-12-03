@@ -256,6 +256,8 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// The same store, as itself: what its reader holds.
+    streamed: Arc<Traced<media_store::FileStore>>,
     /// The video kind's player part: its decoder, reader and frame pool.
     pub video: VideoItems,
     /// Video recorded into the session: the capture device and the recorder.
@@ -564,7 +566,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         Output::SoundCard | Output::Null => store.streaming(media_store::Streaming::at(config.rate)),
         Output::Offline => store,
     };
-    let media: MediaStoreRef = Arc::new(Traced(store));
+    let store = Arc::new(Traced(store));
+    let streamed = store.clone();
+    let media: MediaStoreRef = store;
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
@@ -665,6 +669,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         mixdown,
         media_folder,
         media,
+        streamed,
         video: video.clone(),
         capture: Mutex::new(Capture {
             device: None,

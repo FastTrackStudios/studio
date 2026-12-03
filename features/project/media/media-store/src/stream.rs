@@ -24,6 +24,10 @@ use media::{Frames, Window};
 /// the next: a tenth of a second at 48 kHz.
 pub const PIECE: u64 = 4_800;
 
+/// Frames ahead of where a window is wanted under which the reader comes
+/// to it first, and how much it reads it then.
+pub const URGENT: u64 = 1_024;
+
 /// What the reader thread and the store share.
 struct Shared {
     windows: Mutex<Vec<(Arc<Window>, Box<dyn Frames>)>>,
@@ -65,6 +69,12 @@ impl Reader {
         self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner).push((window, source));
     }
 
+    /// The windows it fills, and the memory they hold for their frames.
+    pub fn held(&self) -> (usize, usize) {
+        let windows = self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
+        (windows.len(), windows.iter().map(|(window, _)| window.bytes()).sum())
+    }
+
     /// Every window's underruns, those dropped included.
     pub fn underruns(&self) -> u64 {
         let windows = self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
@@ -91,7 +101,17 @@ fn pass(shared: &Shared, scratch: &mut Vec<f32>) -> u64 {
         }
         played
     });
-    windows.iter_mut().map(|(window, source)| window.fill(source.as_mut(), scratch, PIECE)).sum()
+    // The windows least read ahead of where they're wanted first, a little
+    // each (after a locate, every clip at the new place gets its next
+    // frames before any gets more); then everyone a piece.
+    let mut urgent: Vec<(u64, usize)> = windows.iter().enumerate().map(|(n, (window, _))| (window.ahead(), n)).filter(|(ahead, _)| *ahead < URGENT).collect();
+    urgent.sort_unstable();
+    let mut read = 0;
+    for (_, n) in urgent {
+        let (window, source) = &mut windows[n];
+        read += window.fill(source.as_mut(), scratch, URGENT);
+    }
+    read + windows.iter_mut().map(|(window, source)| window.fill(source.as_mut(), scratch, PIECE)).sum::<u64>()
 }
 
 /// A WAV file read where it's asked, as [`crate::read_wav`] reads it
