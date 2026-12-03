@@ -22,6 +22,7 @@ pub const DEFAULT_GOING_HOME: &str = "/home/cody/Downloads/Orchestral Scores/GOI
 
 /// The scores in the fixture: the public-domain passage, and his arrangement as kept (no lyrics).
 pub const ODE_TO_JOY: &str = "scores/ode-to-joy.musicxml";
+pub const FANFARE: &str = "scores/fanfare.musicxml";
 pub const GOING_HOME: &str = "scores/going-home.musicxml";
 
 /// `text` without its lyrics: every `<lyric>` element taken out whole.
@@ -119,10 +120,15 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
         }
     };
     let mut ids = Ids::after(&band);
-    let added = keys::actions(&band, &chords, &mut ids);
+    let mut added = keys::actions(&band, &chords, &mut ids);
+    // The song's key: D minor (his guitar plan's), from its start.
+    added.push(ProjectAction::SongKey(song_key::SongKeyAction::SetKeyChange {
+        change: song_key::KeyChange { at: harmony::SONG.0, key: song_key::Key { root: 2, minor: true, sharps: false } },
+    }));
     let with_keys = band.apply_all(&added).map_err(|why| format!("adding the keys and synths: {why}"))?;
     // The orchestra: the public-domain passage, then his arrangement.
     let fixture = golden_session::fixture_folder();
+    let fanfare = score::read(&fixture.join(FANFARE))?;
     let ode = score::read(&fixture.join(ODE_TO_JOY))?;
     let going_home_text = match std::env::var_os("GOLDEN_GOING_HOME").map_or_else(|| PathBuf::from(DEFAULT_GOING_HOME), PathBuf::from) {
         path if path.is_file() => without_lyrics(&score::file_text(&path)?),
@@ -133,7 +139,7 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
     let mut marks = with_keys.marks.markers().iter().map(|m| m.id.0).chain(with_keys.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
     let mut left_out = Vec::new();
     let mut at = harmony::SONG.1 + 2.0 * harmony::BAR;
-    for (score, region, bars) in [(&ode, "Ode to Joy (Beethoven, orchestrated here)", 8), (&going_home, "Going Home", 16)] {
+    for (score, region, bars) in [(&fanfare, "Fanfare", 4), (&ode, "Ode to Joy (Beethoven, orchestrated here)", 8), (&going_home, "Going Home", 16)] {
         let (actions, laid) = orchestra::lay(&orchestra::Placement { score, region, bars_per_item: bars, at }, &tracks, &mut ids, &mut marks);
         orchestral.extend(actions);
         left_out.push((region.to_owned(), laid.left_out));
