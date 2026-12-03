@@ -114,6 +114,15 @@ const HIT_TAIL: u64 = 80;
 /// them in.
 pub struct ItemLights {
     state: State,
+    /// The safety stage, last before encoding, when one is set
+    /// ([`ItemLights::with_safety`]): its rules and its memory.
+    safety: Option<(light_safety::SafetyRules, light_safety_engine::SafetyState)>,
+    /// What the safety stage did to the last frame.
+    reading: light_safety_engine::SafetyReading,
+    /// The strobe ceiling again over the encoded dimmer bytes, per universe
+    /// slot: a fixture patched lamp by lamp has one dimmer byte for all its
+    /// records (the highest), which can flash though each record doesn't.
+    byte_safety: Vec<(usize, Vec<usize>, light_safety_engine::SafetyState)>,
     arena: Arena,
     frame: Frame,
 }
@@ -210,6 +219,9 @@ impl ItemLights {
         };
         let frame = Frame::new(&stage.table.universes());
         let mut trial = ItemLights {
+            safety: None,
+            byte_safety: Vec::new(),
+            reading: light_safety_engine::SafetyReading::default(),
             state: state.clone(),
             arena: Arena::new(),
             frame: frame.clone(),
@@ -222,6 +234,9 @@ impl ItemLights {
             most = most.max(trial.arena.allocated_bytes());
         }
         ItemLights {
+            safety: None,
+            byte_safety: Vec::new(),
+            reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::with_capacity(most.saturating_mul(2).max(1 << 20)),
             frame,
@@ -249,10 +264,54 @@ impl ItemLights {
             silent: true,
         };
         ItemLights {
+            safety: None,
+            byte_safety: Vec::new(),
+            reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
             frame: Frame::new(&[]),
         }
+    }
+
+    /// These lights with a safety stage: every frame clamped by `rules`
+    /// (the strobe ceiling, protected fixtures, panic) before it's encoded.
+    /// Built on the control side; a frame allocates nothing.
+    #[must_use]
+    pub fn with_safety(mut self, rules: &light_safety::SafetyRules) -> ItemLights {
+        let stage = self.state.stage.clone();
+        let state = light_safety_engine::SafetyState::for_rules(rules, stage.table.iter().map(|(chan, _)| chan), |selection| {
+            light_patch::selection::resolve_with(selection, &stage.groups, &stage.rig, &stage.roles)
+        });
+        self.safety = Some((rules.clone(), state));
+        let mut dimmers: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+        for (_, patched) in stage.table.iter() {
+            for (offset, attribute) in &patched.map.channels {
+                if *attribute != Attribute::Dimmer {
+                    continue;
+                }
+                for address in patched.addresses() {
+                    if let Some(slot) = self.frame.numbers.iter().position(|n| *n == address.universe && address.universe != 0) {
+                        dimmers.entry(slot).or_default().push(usize::from(address.start_channel.saturating_sub(1).saturating_add(*offset)));
+                    }
+                }
+            }
+        }
+        self.byte_safety = dimmers
+            .into_iter()
+            .map(|(slot, mut at)| {
+                at.sort_unstable();
+                at.dedup();
+                let state = light_safety_engine::SafetyState::for_channels(at.len());
+                (slot, at, state)
+            })
+            .collect();
+        self
+    }
+
+    /// What the safety stage did to the last frame evaluated.
+    #[must_use]
+    pub fn safety_reading(&self) -> light_safety_engine::SafetyReading {
+        self.reading
     }
 
     /// The arena's room, in bytes.
@@ -290,6 +349,8 @@ impl ItemLights {
         }
         self.arena.reset();
         let alloc = Alloc::Arena(&self.arena);
+        #[expect(clippy::cast_precision_loss, reason = "frames a second")]
+        let frame_seconds = 1.0 / self.state.hz.max(1) as f32;
         let State {
             stage,
             defaults,
@@ -436,6 +497,9 @@ impl ItemLights {
         }
         triggers.retire(&show, clock);
         let parked = std::collections::BTreeMap::new();
+        if let Some((rules, safety)) = self.safety.as_mut() {
+            self.reading = light_safety_engine::clamp(&mut out, rules, safety, frame_seconds);
+        }
         let bytes = encode_in(&stage.table, &out, &intents, &parked, alloc);
         let frame = &mut self.frame;
         for levels in frame.levels.iter_mut() {
@@ -446,6 +510,11 @@ impl ItemLights {
                 && let Some(byte) = frame.levels[slot].get_mut(usize::from(channel))
             {
                 *byte = level;
+            }
+        }
+        if let Some((rules, _)) = self.safety.as_ref() {
+            for (slot, dimmers, state) in &mut self.byte_safety {
+                light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
             }
         }
         &self.frame

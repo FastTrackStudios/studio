@@ -266,6 +266,10 @@ impl LightingSource {
                     hz: player.hz,
                     hand,
                 })
+                // The safety stage, last before the wire: the plan's default
+                // rules (a 3 Hz strobe ceiling; #882). The project's own
+                // rules reach it when the assembly passes them in.
+                .with_safety(&light_safety::SafetyRules::default())
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
             };

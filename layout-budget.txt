@@ -145,8 +145,8 @@
    3 light-frames
   13 light-patch
    9 light-playback
-  52 light-safety
-   0 light-safety-engine
+  55 light-safety
+   8 light-safety-engine
   12 light-show
    0 light-show-authoring
   26 lighting-data

@@ -45,3 +45,21 @@ fn the_sessions_stage_plays_the_frames_the_venues_does() {
     }
     assert!(differ.is_empty(), "{} frames differ, the first: {:?}", differ.len(), &differ[..differ.len().min(8)]);
 }
+
+/// With the safety stage (the default rules: 3 Hz), the translated show
+/// has no fixture flashing faster than the ceiling anywhere in the song;
+/// without it, old Studio's show did in 17 stretches (light-frames' safety
+/// test).
+#[test]
+fn with_the_safety_stage_no_fixture_flashes_faster_than_three_hertz() {
+    let imported = imported();
+    let mut safe = lights(imported.stage.clone(), &imported).with_safety(&light_safety::SafetyRules::default());
+    let mut raw = Vec::new();
+    for g in 0..12_965 {
+        raw.extend_from_slice(safe.evaluate_at(g as u64, at(imported.audio_start, g), 0.0).universe(1).unwrap());
+    }
+    let frames = light_frames::Golden::from_raw(&raw, 40, &[1]).unwrap();
+    let kinds = light_frames::Kinds::of_patch(&imported.stage.table);
+    let over: Vec<_> = light_frames::flashing(&frames, &kinds, light_frames::STROBE_CEILING_HZ).into_iter().filter(|f| f.channel.is_some()).collect();
+    assert!(over.is_empty(), "{over:?}");
+}

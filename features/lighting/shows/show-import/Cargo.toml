@@ -26,6 +26,7 @@ serde_json.workspace = true
 thiserror = "2"
 
 [dev-dependencies]
+light-safety.workspace = true
 lighting-data.workspace = true
 session-text.workspace = true
 loro-project.workspace = true

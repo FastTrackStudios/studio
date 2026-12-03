@@ -10,6 +10,7 @@ description = "Plays one track's lighting items as DMX on the frame: their clips
 kind = "impl"
 
 [dependencies]
+light-safety.workspace = true
 tempo-map.workspace = true
 track.workspace = true
 item.workspace = true
