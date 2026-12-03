@@ -14,7 +14,7 @@
 //! `beam_shading.js` (`ROLLOFF_GLSL`) and the depth-weighted upsample from
 //! `air_beams.js` (`COMPOSITE_FRAGMENT`). See the crate's README.
 
-import package::shaders::scatter::screen_noise;
+import package::air::shaders::scatter::screen_noise;
 
 /// The same uniform the beams read (`beams.wesl`, `BeamView`).
 struct BeamView {

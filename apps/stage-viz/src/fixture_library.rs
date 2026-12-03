@@ -48,7 +48,16 @@ pub struct Resolved {
 fn library() -> &'static Library {
     static LIBRARY: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
     LIBRARY.get_or_init(|| {
-        let library = Library::load_default();
+        // The fixture types in this tree (`lighting-data`), unless the
+        // working directory has its own `data/fixtures`.
+        let library = if std::path::Path::new(light_fixture::library::DEFAULT_DIR).is_dir() {
+            Library::load_default()
+        } else {
+            let root = lighting_data::root();
+            let mut library = Library::load_dir(root.join(light_fixture::library::DEFAULT_DIR));
+            library.load_aliases(root.join(light_fixture::library::ALIASES_FILE));
+            library
+        };
         for rejected in library.rejected() {
             tracing::warn!(
                 path = %rejected.path.display(),

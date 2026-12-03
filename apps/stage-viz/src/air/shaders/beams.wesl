@@ -19,7 +19,7 @@
 //! pushed out to contain the circle, the two gobo techniques and the soft
 //! knee. See the crate's README.
 
-import package::shaders::scatter::{
+import package::air::shaders::scatter::{
     Beam, Cone, FAR, cone_of, cone_span, scatter, profile, closest_to_axis, gobo_uv, screen_noise,
     lit_spans,
 };
