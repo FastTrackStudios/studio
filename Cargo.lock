@@ -8875,6 +8875,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-frames"
+version = "0.1.0"
+dependencies = [
+ "dmx-encode",
+ "fixture",
+ "flate2",
+ "light-fixture",
+ "light-show",
+ "lighting-data",
+ "serde",
+ "serde_json",
+ "show",
+ "show-cook",
+ "song-map",
+ "tempo-map",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "light-patch"
 version = "0.1.0"
 dependencies = [
