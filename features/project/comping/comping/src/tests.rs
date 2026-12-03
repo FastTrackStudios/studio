@@ -650,3 +650,31 @@ fn check_invariants(comping: &Comping) {
         assert!(pair[0].end <= pair[1].start);
     }
 }
+
+/// Unbreakable's lead vocal: REAPER's areas overlap by their crossfades, so
+/// a swipe leaves a 3.7 ms sliver whose fades, scaled to fit, summed past
+/// its length by a rounding and the comp's own rule refused it.
+#[test]
+fn a_sliver_left_by_a_swipe_keeps_fades_that_fit() {
+    let comping = Comping::from_parts(
+        [Lane::new(l(1), "1"), Lane::new(l(2), "2")],
+        None,
+        [Comp {
+            areas: vec![
+                Area { fade_in: 0.01, fade_out: 0.01, ..Area::new(175.5, 175.513_666_666_666_67, l(1)) },
+                Area { fade_in: 0.01, fade_out: 0.01, ..Area::new(175.503_666_666_666_67, 196.484_791_666_666_67, l(2)) },
+            ],
+            ..Comp::new(c(10), "C1")
+        }],
+        None,
+    );
+    let comp = comping.comp(c(10)).expect("the comp");
+    for area in &comp.areas {
+        assert!(area.fade_in + area.fade_out <= area.length(), "{area:?}");
+    }
+    let rebuilt = comp.areas.iter().try_fold(
+        Comping::from_parts([Lane::new(l(1), "1"), Lane::new(l(2), "2")], None, [Comp::new(c(10), "C1")], None),
+        |comping, area| comping.apply(&AddCompArea { comp: c(10), area: *area }),
+    );
+    assert!(rebuilt.is_ok(), "every area the swipe left is one AddCompArea takes: {rebuilt:?}");
+}

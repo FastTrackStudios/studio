@@ -245,6 +245,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.
+golden-session.workspace = true
 # A track kept live by the song (tests/old_ahead.rs).
 render-ahead.workspace = true
 # The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).

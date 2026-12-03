@@ -6980,6 +6980,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "golden-session"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "media",
+ "old-session",
+ "project",
+ "rpp",
+ "session-text",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "golden-template"
 version = "0.1.0"
 dependencies = [
@@ -16583,6 +16596,7 @@ dependencies = [
  "gate",
  "gate-engine",
  "golden-prepare",
+ "golden-session",
  "golden-template",
  "graph",
  "graph-engine",
