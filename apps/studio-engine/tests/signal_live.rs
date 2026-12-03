@@ -174,6 +174,14 @@ fn worship_patches() -> studio_engine::rig::Patches {
         .stacks
         .iter()
         .flat_map(|stack| stack.patches.iter().map(move |patch| (format!("{}/{}", stack.id.0, patch.id.0), patch.chain.clone())))
+        .map(|(id, mut chain)| {
+            // The owner's captures are on his laptop only: elsewhere, the
+            // scenes without them.
+            for layer in &mut chain.lanes {
+                layer.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()) || block.state.as_deref().is_some_and(|path| std::path::Path::new(path).exists()));
+            }
+            (id, chain)
+        })
         .collect();
     studio_engine::rig::Patches { patches, playing: format!("{}/{}", profile.playing.stack.0, profile.playing.patch.0) }
 }

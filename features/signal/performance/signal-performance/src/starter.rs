@@ -11,7 +11,9 @@ use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch, SwitchBank
 /// Every block is the engine's own effect (each has a face and named
 /// values), each scene gate, comp, its own blocks, EQ, boost and a
 /// limiter; values are starting points, dialled in the block view: the
-/// drives step up the circuits (triode, pentode, transistor, fuzz) with
+/// Clean and Crunch are the owner's Aguilar Tone Hammer captures (Full
+/// Flat; Bethel), the Signal home's `captures/`; the drives step up the
+/// circuits (triode, transistor, fuzz) with
 /// their output trimmed to match, Moog's sub a tracking PLL at 70 %, the
 /// boost +4 dB.
 #[must_use]
@@ -53,8 +55,20 @@ pub fn worship_bass() -> Profile {
     let front = || vec![b("gate", "gate"), b("comp", "comp")];
     let back = || vec![b("eq", "eq"), boost(), limit()];
     let scene = |blocks: Vec<Block>| front().into_iter().chain(blocks).chain(back()).collect::<Vec<_>>();
+    // The owner's Aguilar Tone Hammer captures (NAM), in the Signal home.
+    // `output_db` levels it with the other scenes (rig_levels).
+    let hammer = |file: &str, name: &str, output_db: f64| Block {
+        name: name.into(),
+        state: Some(crate::home().join("captures/Aguilar Tone Hammer").join(file).display().to_string()),
+        ..with("amp", "nam", &[("output_db", output_db)])
+    };
     let stacks = vec![
-        stack("clean", "Clean", "#3b82f6", scene(vec![])),
+        stack(
+            "clean",
+            "Clean",
+            "#3b82f6",
+            scene(vec![hammer("Full Flat - Gain 5, Bass 5, Mid Level 5, Mid Freq 5, Treble 5.nam", "Tone Hammer", 10.0)]),
+        ),
         // A synth bass: a tracking sub (the PLL, an octave down) well under
         // a warm triode.
         stack(
@@ -67,8 +81,8 @@ pub fn worship_bass() -> Profile {
                 saturate(0.0, 0.35, 2.0),
             ]),
         ),
-        // The pentode, just breaking up.
-        stack("crunch", "Crunch", "#f59e0b", scene(vec![saturate(1.0, 0.35, -2.0)])),
+        // The owner's Bethel Tone Hammer capture.
+        stack("crunch", "Crunch", "#f59e0b", scene(vec![hammer("Bethel tone hammer.nam", "Tone Hammer (Bethel)", -5.0)])),
         // The transistor, pushed.
         stack("drive", "Drive", "#f97316", scene(vec![saturate(5.0, 0.6, -5.0)])),
         // The fuzz circuit, nearly flat out.
