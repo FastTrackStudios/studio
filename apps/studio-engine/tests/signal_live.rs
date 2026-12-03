@@ -217,3 +217,40 @@ fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
         assert_eq!(control.playing(), id);
     }
 }
+
+/// The browser's capture swap: the playing scene rebuilt live with another
+/// Tone Hammer capture (the owner's, on his laptop only), heard at once,
+/// nothing lost, the same scene playing.
+#[test]
+fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
+    let profile = signal_performance::worship_bass();
+    let clean = profile.stacks.iter().find(|stack| stack.id.0 == "clean").expect("Clean");
+    let mut chain = clean.patches[0].chain.clone();
+    let Some(hammer) = chain.lanes[0].blocks.iter_mut().find(|block| block.id == "hammer") else { return };
+    let Some(path) = hammer.state.clone().filter(|path| std::path::Path::new(path).exists()) else { return };
+    let other = std::path::Path::new(&path).with_file_name("AGS Med- AGS. Gain 5, Bass 5, Mid 5, Treble 5.nam");
+    if !other.exists() {
+        return;
+    }
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 128,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
+    let control = engine.start_rig(&worship_patches(), 0).expect("every patch builds");
+    assert!(control.play("clean/clean"));
+    let mut before = Vec::new();
+    engine.render_into(u64::from(RATE) / 2, &mut before).unwrap();
+    hammer.state = Some(other.display().to_string());
+    control.replace_patch("clean/clean", &chain).expect("rebuilt live");
+    let mut after = Vec::new();
+    engine.render_into(u64::from(RATE) / 2, &mut after).unwrap();
+    let loudest = |samples: &[f32]| samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(after.iter().all(|s| s.is_finite()));
+    assert!(loudest(&after) > 0.01, "heard after the swap");
+    assert_eq!(control.playing(), "clean/clean");
+    assert_eq!(control.bypassed("clean/clean", "hammer"), Some(false));
+}
