@@ -158,6 +158,16 @@ pub struct Cue {
     // r[impl cues.fan]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fan: Option<CueFan>,
+    /// The fan's own tricks: with any, the fan is laid across the units
+    /// they cut the covered fixtures into (in the order of their grid,
+    /// whatever order the cue's effects play in), each unit sharing one
+    /// delay and fade, instead of fixture by fixture in the first
+    /// recipe's order. grandMA3's MAtricks on a cue's fade and delay.
+    /// (Beside the fan rather than in it while `CueFan` is built by
+    /// field elsewhere; carried inside the fan's JSON in the contract.)
+    // r[impl cues.fan]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fan_tricks: Vec<crate::tricks::Trick>,
     /// How fixtures that go from dark to lit *in this cue* are
     /// pre-positioned while the previous cue is still showing.
     // r[impl cues.mib.mode]
@@ -826,6 +836,32 @@ fn covered_chans(cue: &Cue, show: &Show<'_>) -> Vec<ChanId> {
     order
 }
 
+/// The units a cue's fan is laid across, in order. With no fan tricks,
+/// each covered fixture is its own unit in [`covered_chans`]'s order (the
+/// first recipe's). With them, the covered fixtures in the order their
+/// recipes' targets select them (not the order an effect's own tricks
+/// play them in), as a grid of where they hang, cut by the fan's tricks:
+/// a block or a mirrored pair is one unit, sharing one delay and fade.
+// r[impl cues.fan]
+// r[impl tricks.spread.blocks-are-units]
+fn fan_units(cue: &Cue, show: &Show<'_>) -> Vec<Vec<ChanId>> {
+    let covered = covered_chans(cue, show);
+    if cue.fan_tricks.is_empty() {
+        return covered.into_iter().map(|chan| vec![chan]).collect();
+    }
+    let covers: HashSet<ChanId> = covered.iter().copied().collect();
+    let mut seen = HashSet::new();
+    let mut order: Vec<ChanId> = cue
+        .resolved_recipes(show)
+        .iter()
+        .flat_map(|recipe| crate::selection::resolve_with(&recipe.target, show.groups, show.rig, show.roles))
+        .filter(|chan| covers.contains(chan) && seen.insert(*chan))
+        .collect();
+    order.extend(covered.into_iter().filter(|chan| seen.insert(*chan)));
+    let grid = crate::tricks::Grid::from_rig_in_order(&order, show.rig, crate::tricks::GridAxes::default());
+    crate::tricks::apply_all_grid(&cue.fan_tricks, &grid).units.0
+}
+
 /// How far ahead the pre-positioning look-ahead reads.
 const MAX_LOOKAHEAD: usize = 32;
 
@@ -1437,14 +1473,16 @@ impl CuePlayer {
         }
         let mut unit_delay: HashMap<ChanId, f32> = HashMap::new();
         if let Some(fan) = cue.fan {
-            let order = covered_chans(&cue, show);
-            let count = order.len();
-            for (i, chan) in order.into_iter().enumerate() {
+            let units = fan_units(&cue, show);
+            let count = units.len();
+            for (i, unit) in units.into_iter().enumerate() {
                 let delay = fan.delay.at(i, count) * spb;
                 let fade = (!fan.fade.is_flat() || fan.fade.from > 0.0).then(|| fan.fade.at(i, count) * spb);
-                timing.per_chan.insert(chan, (delay, fade));
-                if delay > 0.0 {
-                    unit_delay.insert(chan, delay);
+                for chan in unit {
+                    timing.per_chan.insert(chan, (delay, fade));
+                    if delay > 0.0 {
+                        unit_delay.insert(chan, delay);
+                    }
                 }
             }
         }
@@ -4150,6 +4188,130 @@ mod tests {
             "phase not from own start: now {first}, third {third}, first two seconds ago {first_two_ago}"
         );
         assert!((first - third).abs() > 0.05, "no offset at all");
+    }
+
+    /// Eight pars in a row, and the Song master at 120 BPM.
+    fn eight() -> (Vec<Group>, SpeedMasters) {
+        let groups = vec![Group {
+            name: "Row".to_string(),
+            chans: (1..=8).collect(),
+        }];
+        (groups, SpeedMasters::from([("Song".to_string(), 120.0)]))
+    }
+
+    /// A chase across the row in a shuffled order: every step lit, so a
+    /// par is dark exactly until its delay has run.
+    fn shuffled_chase() -> Recipe {
+        let lit = |v: f32| Step::new(vec![RecipeApply::Raw(vec![(Attribute::Dimmer, v)])]);
+        Recipe {
+            target: Selection::Group("Row".into()),
+            steps: vec![lit(0.4), lit(0.7), lit(1.0)],
+            timing: Timing {
+                speed: Speed::Hz(1.0),
+                phase_spread_deg: 360.0,
+                ..Default::default()
+            },
+            tricks: vec![crate::tricks::Trick::Shuffle(11)],
+            ..Default::default()
+        }
+    }
+
+    /// When each par of the row first lights, in seconds (to 0.01 s).
+    fn arrivals(cue: Cue) -> Vec<f32> {
+        let (groups, speeds) = eight();
+        let show = with_speeds(&groups, &speeds);
+        let mut player = CuePlayer::new(vec![cue]);
+        player.go(&show);
+        let mut first = [f32::NAN; 8];
+        for step in 0..150 {
+            #[expect(clippy::cast_precision_loss, reason = "a small step count")]
+            let at = step as f32 * 0.01;
+            let out = player.output(&show);
+            for (slot, chan) in first.iter_mut().zip(1..=8) {
+                if slot.is_nan() && out.get(&(chan, Attribute::Dimmer)).copied().unwrap_or(0.0) > 0.0 {
+                    *slot = at;
+                }
+            }
+            player.tick(0.01);
+        }
+        first.to_vec()
+    }
+
+    fn centre_out(tricks: Vec<crate::tricks::Trick>) -> Cue {
+        Cue {
+            name: "Centre out".into(),
+            recipes: vec![shuffled_chase().into()],
+            fan: Some(CueFan {
+                delay: Fan::new(2.0, 0.0), // 1 s to nothing at 120 BPM: swapped
+                fade: Fan::default(),
+            }),
+            fan_tricks: tricks,
+            ..Default::default()
+        }
+    }
+
+    /// The training video's case: a shuffled chase fading in centre-out
+    /// (wings 2, delay 0 → 1 s swapped). The fan has tricks of its own,
+    /// so the centre starts first and the delays follow the wings out to
+    /// the ends, whatever order the shuffle plays the chase in.
+    // r[verify cues.fan]
+    #[test]
+    fn a_fans_own_tricks_order_its_delays_whatever_the_effects_order() {
+        let at = arrivals(centre_out(vec![crate::tricks::Trick::Wings(2)]));
+        assert!(at.iter().all(|t| !t.is_nan()), "every par lights within the second: {at:?}");
+        let first = at.iter().copied().fold(f32::INFINITY, f32::min);
+        assert!(first < 0.02, "the centre starts at once: {at:?}");
+        assert!(at[3] <= first + 1e-6 || at[4] <= first + 1e-6, "a centre par starts first: {at:?}");
+        // Each wing, from its end to the centre, starts later to earlier.
+        let left = [at[0], at[1], at[2], at[3]];
+        let right = [at[7], at[6], at[5], at[4]];
+        for wing in [left, right] {
+            assert!(wing.windows(2).all(|w| w[0] > w[1]), "a wing's delays follow it to the centre: {at:?}");
+        }
+        assert!(at[0] > 0.9 && at[7] > 0.4, "the ends start last: {at:?}");
+        // Without tricks of its own the fan follows the shuffle, and the
+        // wings don't.
+        let shuffled = arrivals(centre_out(Vec::new()));
+        let follows_wings = |at: &[f32]| (0..3).all(|i| at[i] > at[i + 1]) && (4..7).all(|i| at[i] < at[i + 1]);
+        assert!(!follows_wings(&shuffled), "the shuffle played in wing order: {shuffled:?}");
+    }
+
+    /// The fan counts units, not fixtures: a mirrored pair shares one
+    /// delay, and a block of two the next.
+    // r[verify cues.fan]
+    // r[verify tricks.spread.blocks-are-units]
+    #[test]
+    fn a_fan_gives_a_mirrored_pair_or_a_block_one_delay() {
+        let fan = |tricks| Cue {
+            fan: Some(CueFan {
+                delay: Fan::new(0.0, 2.0),
+                fade: Fan::default(),
+            }),
+            ..centre_out(tricks)
+        };
+        let mirrored = arrivals(fan(vec![crate::tricks::Trick::Mirror]));
+        for (a, b) in [(0, 7), (1, 6), (2, 5), (3, 4)] {
+            assert!((mirrored[a] - mirrored[b]).abs() < 1e-6, "pair {a}/{b}: {mirrored:?}");
+        }
+        assert!(mirrored[0] < mirrored[1] && mirrored[1] < mirrored[2] && mirrored[2] < mirrored[3], "{mirrored:?}");
+        let blocks = arrivals(fan(vec![crate::tricks::Trick::Block(2)]));
+        for pair in blocks.chunks(2) {
+            assert!((pair[0] - pair[1]).abs() < 1e-6, "{blocks:?}");
+        }
+        assert!(blocks.chunks(2).map(|p| p[0]).collect::<Vec<_>>().windows(2).all(|w| w[0] < w[1]), "{blocks:?}");
+    }
+
+    /// A fan's tricks ride in the contract inside the fan, and come back.
+    #[test]
+    fn a_fans_tricks_are_carried_inside_its_fan() {
+        let cue = centre_out(vec![crate::tricks::Trick::Wings(2)]);
+        let carried = crate::contract::to_contract(&cue, show::CueId(1));
+        let json = &carried.fan.as_ref().expect("a fan").0;
+        assert!(json.contains(r#""tricks":[{"Wings":2}]"#), "{json}");
+        let back = crate::contract::from_contract(&carried).expect("it reads");
+        assert_eq!((back.fan, back.fan_tricks), (cue.fan, cue.fan_tricks));
+        let plain = crate::contract::to_contract(&centre_out(Vec::new()), show::CueId(1));
+        assert!(!plain.fan.expect("a fan").0.contains("tricks"), "a fan without tricks is as it was");
     }
 
     fn mover_cues(mode: MibMode) -> Vec<Cue> {
