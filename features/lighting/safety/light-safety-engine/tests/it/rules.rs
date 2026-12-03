@@ -1,0 +1,138 @@
+//! The clamp's rule, one case at a time.
+
+use fixture::Attribute;
+use light_safety::{Protected, SafetyAction, SafetyRules};
+use light_safety_engine::{Guard, SafetyReading, SafetyState, clamp};
+use patch::Selection;
+
+use crate::{peak_hz, values};
+
+const HZ: usize = 48;
+const FRAME: f32 = 1.0 / 48.0;
+
+/// A fixture's dimmer flashing at `flash_hz` (half on, half off) for
+/// `seconds`, through the clamp: what comes out, and the readings.
+fn flash(flash_hz: usize, seconds: usize, rules: &SafetyRules) -> (Vec<f32>, u32) {
+    let period = HZ / flash_hz;
+    let mut state = SafetyState::new([1], []);
+    let mut map = values(&[(1, 0.0)], &[]);
+    let mut out = Vec::new();
+    let mut limited = 0;
+    for k in 0..HZ * seconds {
+        let asked = if k % period < period / 2 { 1.0 } else { 0.0 };
+        map.insert((1, Attribute::Dimmer), asked);
+        limited += clamp(&mut map, rules, &mut state, FRAME).strobe_limited;
+        out.push(map[&(1, Attribute::Dimmer)]);
+    }
+    (out, limited)
+}
+
+#[test]
+fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
+    let rules = SafetyRules::default();
+    let asked: Vec<f32> = (0..HZ * 4).map(|k| if k % 4 < 2 { 1.0 } else { 0.0 }).collect();
+    assert_eq!(peak_hz(&asked, HZ), 12);
+    let (out, limited) = flash(12, 4, &rules);
+    let peak = peak_hz(&out, HZ);
+    assert!(peak <= 3, "{peak} flashes in a second");
+    assert_eq!(peak, 3, "it still flashes, at the ceiling");
+    assert!(limited > 0);
+}
+
+#[test]
+fn a_two_hertz_flash_passes_untouched() {
+    let rules = SafetyRules::default();
+    let (out, limited) = flash(2, 4, &rules);
+    let asked: Vec<f32> = (0..HZ * 4).map(|k| if k % 24 < 12 { 1.0 } else { 0.0 }).collect();
+    assert_eq!(out, asked);
+    assert_eq!(limited, 0);
+}
+
+#[test]
+fn a_lower_ceiling_limits_further() {
+    let rules = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 1.0, enabled: true }).unwrap();
+    let (out, _) = flash(12, 4, &rules);
+    assert_eq!(peak_hz(&out, HZ), 1);
+}
+
+#[test]
+fn the_shutter_strobe_is_closed_when_strobes_are_off() {
+    let off = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }).unwrap();
+    let mut state = SafetyState::new([1, 2], []);
+    let mut map = values(&[(1, 1.0)], &[(1, 0.8), (2, 0.4)]);
+    clamp(&mut map, &off, &mut state, FRAME);
+    assert_eq!(map[&(1, Attribute::Strobe)], 0.0);
+    assert_eq!(map[&(2, Attribute::Strobe)], 0.0);
+    assert_eq!(map[&(1, Attribute::Dimmer)], 1.0, "the dimmer is the ceiling's, not the switch's");
+    let mut map = values(&[], &[(1, 0.8)]);
+    clamp(&mut map, &SafetyRules::default(), &mut state, FRAME);
+    assert_eq!(map[&(1, Attribute::Strobe)], 0.8, "strobes on: the shutter is left alone");
+}
+
+fn house() -> (SafetyRules, SafetyState) {
+    let rules = SafetyRules::default()
+        .apply(&SafetyAction::SetProtected {
+            protected: vec![Protected {
+                target: Selection::Chans(vec![9]),
+                max_level: 0.8,
+                min_level: 0.3,
+                survives_blackout: true,
+            }],
+        })
+        .unwrap();
+    let state = SafetyState::for_rules(&rules, [1, 2, 9], |selection| match selection {
+        Selection::Chans(chans) => chans.clone(),
+        _ => Vec::new(),
+    });
+    (rules, state)
+}
+
+#[test]
+fn a_protected_fixture_is_held_to_its_range() {
+    let (rules, mut state) = house();
+    let mut map = values(&[(9, 1.0), (1, 1.0)], &[]);
+    let reading = clamp(&mut map, &rules, &mut state, FRAME);
+    assert_eq!(map[&(9, Attribute::Dimmer)], 0.8);
+    assert_eq!(map[&(1, Attribute::Dimmer)], 1.0);
+    assert_eq!(reading.clamped, 1);
+    let mut map = values(&[(9, 0.0)], &[]);
+    clamp(&mut map, &rules, &mut state, FRAME);
+    assert_eq!(map[&(9, Attribute::Dimmer)], 0.3);
+}
+
+#[test]
+fn protected_house_lights_hold_through_panic() {
+    let (rules, mut state) = house();
+    let rules = rules.apply(&SafetyAction::Panic).unwrap();
+    let mut map = values(&[(9, 0.5), (1, 1.0), (2, 0.6)], &[]);
+    let reading = clamp(&mut map, &rules, &mut state, FRAME);
+    assert_eq!(map[&(9, Attribute::Dimmer)], 0.5);
+    assert_eq!(map[&(1, Attribute::Dimmer)], 0.0);
+    assert_eq!(map[&(2, Attribute::Dimmer)], 0.0);
+    assert!(reading.panic);
+}
+
+#[test]
+fn panic_beats_everything() {
+    let rules = SafetyRules::default().apply(&SafetyAction::Panic).unwrap();
+    // A fixture the state doesn't know, a strobe open, a colour up.
+    let mut state = SafetyState::new([1], []);
+    let mut map = values(&[(1, 1.0), (7, 1.0)], &[(1, 1.0)]);
+    map.insert((1, Attribute::ColorAdd { channel: fixture::ColorChannel::Red }), 1.0);
+    let reading = clamp(&mut map, &rules, &mut state, FRAME);
+    assert!(map.values().all(|v| *v == 0.0), "{map:?}");
+    assert_eq!(reading, SafetyReading { strobe_limited: 0, clamped: 0, panic: true });
+    // Cleared: the programmer's levels come back.
+    let cleared = rules.apply(&SafetyAction::ClearPanic).unwrap();
+    let mut map = values(&[(1, 1.0)], &[]);
+    clamp(&mut map, &cleared, &mut state, FRAME);
+    assert_eq!(map[&(1, Attribute::Dimmer)], 1.0);
+}
+
+#[test]
+fn a_guard_made_by_hand_and_by_rules_agree() {
+    let (_, from_rules) = house();
+    let guard = Guard { min_level: 0.3, max_level: 0.8, survives_blackout: true };
+    let by_hand = SafetyState::new([1, 2, 9], [(9, guard)]);
+    assert_eq!(format!("{from_rules:?}"), format!("{by_hand:?}"));
+}

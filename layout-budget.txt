@@ -66,7 +66,7 @@
    3 device-settings-file
   12 dmx
    3 dmx-artnet
-   9 dmx-encode
+  11 dmx-encode
    8 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
@@ -101,7 +101,7 @@
   19 face
   22 face-form
    1 finale-import
-  72 fixture
+  74 fixture
   26 fts-audio-ui
   38 fts-theme
   30 gate
@@ -137,17 +137,19 @@
    0 keyflow-lsp
    0 kf
   12 level-scale
-  16 light-arena
+  17 light-arena
    1 light-beams
-  15 light-colour
+  16 light-colour
   10 light-effects
-  11 light-fixture
-   1 light-frames
+  12 light-fixture
+   3 light-frames
   13 light-patch
    9 light-playback
+   1 light-safety
+   0 light-safety-engine
   12 light-show
    0 light-show-authoring
-  25 lighting-data
+  26 lighting-data
   28 lighting-item
    3 lighting-item-document
    3 lighting-item-player
@@ -214,7 +216,7 @@
    3 offline-device
    4 old-session
  141 parameters
-  70 patch
+  72 patch
    3 peak-store
    5 performance-meter
   40 pitch

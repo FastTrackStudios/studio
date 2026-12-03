@@ -10899,6 +10899,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-safety"
+version = "0.1.0"
+dependencies = [
+ "patch",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "light-safety-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx-encode",
+ "fixture",
+ "light-arena",
+ "light-fixture",
+ "light-frames",
+ "light-safety",
+ "lighting-data",
+ "patch",
+ "serde_json",
+]
+
+[[package]]
 name = "light-show"
 version = "0.1.0"
 dependencies = [

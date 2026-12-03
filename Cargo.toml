@@ -174,6 +174,8 @@ light-fixture = { path = "features/lighting/fixtures/light-fixture" }
 light-frames = { path = "features/lighting/shared/light-frames" }
 light-patch = { path = "features/lighting/patch/light-patch" }
 light-playback = { path = "features/lighting/shows/light-playback" }
+light-safety = { path = "features/lighting/safety/light-safety" }
+light-safety-engine = { path = "features/lighting/safety/light-safety-engine" }
 light-show = { path = "features/lighting/shows/light-show" }
 light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }

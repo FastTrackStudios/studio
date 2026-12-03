@@ -1,0 +1,278 @@
+//! The safety stage: one frame's values clamped to the `light-safety`
+//! rules, last, before they're encoded. Pure and allocation-free per frame:
+//! its memory ([`SafetyState`]) is made once on the control side.
+//!
+//! **The rule, in order, per fixture:**
+//! 1. **Panic** beats everything: every dimmer and every additive colour to
+//!    0, every shutter strobe closed, except a protected fixture that
+//!    `survives_blackout`, which is held to its range.
+//! 2. **No strobes** (`strobe.enabled == false`): every shutter strobe
+//!    channel (`Attribute::Strobe`) to 0.
+//! 3. **Protected** fixtures: the dimmer held to `min_level..=max_level`.
+//! 4. **The strobe ceiling**: a flash is the dimmer rising from below a
+//!    quarter to half or more (`light_frames::flashing`'s hysteresis). When
+//!    a fixture's next rise would make more than `max_hz` flashes in the
+//!    last second, the dimmer holds its previous level for the frame (the
+//!    flash is suppressed, or delayed until the second has room).
+//!
+//! A fixture the state wasn't made with isn't rate-limited (it has no
+//! memory); in a panic its dimmer still goes to 0. Remake the state when
+//! the rig or the protected list changes ([`SafetyState::new`]).
+//!
+//! [`clamp_dimmer_bytes`] is the strobe rule (and panic) over encoded DMX
+//! bytes, for proving it on recorded frames.
+
+use fixture::{Attribute, ChanId};
+use light_arena::Map;
+use light_safety::{DMX_MAX_FLASH_HZ, SafetyRules};
+use patch::Selection;
+
+/// An intensity at or above this is lit: a flash is a rise to it.
+pub const RISE: f32 = 0.5;
+/// An intensity below this is dark again (the hysteresis).
+pub const FALL: f32 = 0.25;
+
+/// How many flash times a fixture remembers: more than any ceiling allows
+/// in a second (`light_safety::DMX_MAX_FLASH_HZ`).
+pub const FLASH_MEMORY: usize = 24;
+
+const _: () = assert!(DMX_MAX_FLASH_HZ as usize <= FLASH_MEMORY);
+
+/// A protected fixture's range, resolved.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Guard {
+    pub min_level: f32,
+    pub max_level: f32,
+    pub survives_blackout: bool,
+}
+
+/// One fixture's memory: its recent flashes and the level it was last sent.
+#[derive(Debug, Clone)]
+struct Memory {
+    chan: ChanId,
+    guard: Option<Guard>,
+    lit: bool,
+    level: f32,
+    /// When it last flashed, seconds on the state's clock (a ring).
+    flashes: [f64; FLASH_MEMORY],
+    next: usize,
+}
+
+impl Memory {
+    const fn new(chan: ChanId, guard: Option<Guard>) -> Memory {
+        Memory {
+            chan,
+            guard,
+            lit: false,
+            level: 0.0,
+            flashes: [f64::NEG_INFINITY; FLASH_MEMORY],
+            next: 0,
+        }
+    }
+
+    /// Flashes since `since` (exclusive).
+    fn flashes_since(&self, since: f64) -> usize {
+        self.flashes.iter().filter(|t| **t > since).count()
+    }
+}
+
+/// The safety stage's memory, made on the control side with room for every
+/// fixture; [`clamp`] never allocates.
+#[derive(Debug, Clone, Default)]
+pub struct SafetyState {
+    /// Seconds of frames clamped.
+    now: f64,
+    /// By channel.
+    fixtures: Vec<Memory>,
+}
+
+impl SafetyState {
+    /// Memory for `chans`, with `guards` for the protected ones (a channel
+    /// guarded twice keeps the first).
+    #[must_use]
+    pub fn new(chans: impl IntoIterator<Item = ChanId>, guards: impl IntoIterator<Item = (ChanId, Guard)>) -> SafetyState {
+        let mut fixtures: Vec<Memory> = chans.into_iter().map(|chan| Memory::new(chan, None)).collect();
+        fixtures.sort_by_key(|m| m.chan);
+        fixtures.dedup_by_key(|m| m.chan);
+        for (chan, guard) in guards {
+            match fixtures.binary_search_by_key(&chan, |m| m.chan) {
+                Ok(i) => {
+                    fixtures[i].guard.get_or_insert(guard);
+                }
+                Err(i) => fixtures.insert(i, Memory::new(chan, Some(guard))),
+            }
+        }
+        SafetyState { now: 0.0, fixtures }
+    }
+
+    /// Memory for the rig's `chans`, its protected fixtures resolved by
+    /// `resolve` (`light_patch::selection::resolve` against the venue).
+    #[must_use]
+    pub fn for_rules(rules: &SafetyRules, chans: impl IntoIterator<Item = ChanId>, mut resolve: impl FnMut(&Selection) -> Vec<ChanId>) -> SafetyState {
+        let guards: Vec<(ChanId, Guard)> = rules
+            .protected
+            .iter()
+            .flat_map(|p| {
+                let guard = Guard {
+                    min_level: p.min_level,
+                    max_level: p.max_level,
+                    survives_blackout: p.survives_blackout,
+                };
+                resolve(&p.target).into_iter().map(move |chan| (chan, guard))
+            })
+            .collect();
+        SafetyState::new(chans, guards)
+    }
+
+    /// Memory for `count` channels by index, `0..count`: what
+    /// [`clamp_dimmer_bytes`] takes.
+    #[must_use]
+    pub fn for_channels(count: usize) -> SafetyState {
+        SafetyState::new((0..count).map(|i| ChanId::try_from(i).unwrap_or(ChanId::MAX)), [])
+    }
+
+    fn find(&mut self, chan: ChanId) -> Option<&mut Memory> {
+        let i = self.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()?;
+        self.fixtures.get_mut(i)
+    }
+
+    fn guard(&self, chan: ChanId) -> Option<Guard> {
+        let i = self.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()?;
+        self.fixtures[i].guard
+    }
+}
+
+/// What a frame's clamp did: for a status strip and telemetry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SafetyReading {
+    /// Fixtures whose flash was held back this frame.
+    pub strobe_limited: u32,
+    /// Fixtures a protected range moved this frame.
+    pub clamped: u32,
+    pub panic: bool,
+}
+
+/// What the strobe rule needs of the rules and the clock, for one frame.
+#[derive(Clone, Copy)]
+struct Frame {
+    now: f64,
+    /// Flashes before this time don't count.
+    since: f64,
+    allowed: usize,
+    panic: bool,
+}
+
+impl Frame {
+    fn advance(rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> Frame {
+        let step = f64::from(frame_seconds.max(0.0));
+        state.now += step;
+        // A second's frames back, as `light_frames::flashing` counts them:
+        // a flash exactly a second ago is out (half a frame of slack for
+        // the clock's rounding).
+        let window = step.mul_add(-0.5, 1.0);
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a ceiling of 0 to 22 flashes, floored")]
+        let allowed = (rules.strobe.max_hz.max(0.0).floor() as usize).min(FLASH_MEMORY);
+        Frame {
+            now: state.now,
+            since: state.now - window,
+            allowed,
+            panic: rules.panic,
+        }
+    }
+}
+
+/// What the rule did to one intensity.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Passed,
+    Limited,
+    Clamped,
+}
+
+/// One fixture's intensity through panic, its guard and the strobe ceiling.
+fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
+    let mut outcome = Outcome::Passed;
+    let mut out = level;
+    if frame.panic && !memory.guard.is_some_and(|g| g.survives_blackout) {
+        out = 0.0;
+    } else {
+        if let Some(guard) = memory.guard {
+            out = out.clamp(guard.min_level, guard.max_level);
+            if out != level {
+                outcome = Outcome::Clamped;
+            }
+        }
+        if !memory.lit && out >= RISE {
+            if memory.flashes_since(frame.since) >= frame.allowed {
+                // A protected range still holds over a held level.
+                out = memory.guard.map_or(memory.level, |g| memory.level.clamp(g.min_level, g.max_level));
+                outcome = Outcome::Limited;
+            } else {
+                memory.flashes[memory.next] = frame.now;
+                memory.next = (memory.next + 1) % FLASH_MEMORY;
+            }
+        }
+    }
+    if out >= RISE {
+        memory.lit = true;
+    } else if out < FALL {
+        memory.lit = false;
+    }
+    memory.level = out;
+    (out, outcome)
+}
+
+/// Clamp one frame's values (by fixture and attribute, 0 to 1) to `rules`,
+/// `frame_seconds` after the last frame. Allocates nothing.
+pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
+    let frame = Frame::advance(rules, state, frame_seconds);
+    let mut reading = SafetyReading {
+        panic: rules.panic,
+        ..SafetyReading::default()
+    };
+    for ((chan, attribute), value) in values.iter_mut() {
+        match attribute {
+            Attribute::Strobe => {
+                if rules.panic || !rules.strobe.enabled {
+                    *value = 0.0;
+                }
+            }
+            Attribute::Dimmer => match state.find(*chan) {
+                Some(memory) => {
+                    let (out, outcome) = intensity(memory, *value, frame);
+                    *value = out;
+                    reading.strobe_limited += u32::from(outcome == Outcome::Limited);
+                    reading.clamped += u32::from(outcome == Outcome::Clamped);
+                }
+                None if rules.panic => *value = 0.0,
+                None => {}
+            },
+            Attribute::ColorAdd { .. } if rules.panic && !state.guard(*chan).is_some_and(|g| g.survives_blackout) => *value = 0.0,
+            _ => {}
+        }
+    }
+    reading
+}
+
+/// The strobe ceiling and panic over encoded bytes: `dimmers` are the
+/// offsets of dimmer channels in `levels`, and memory `i` of `state`
+/// ([`SafetyState::for_channels`]) is `dimmers[i]`'s. Allocates nothing.
+pub fn clamp_dimmer_bytes(levels: &mut [u8], dimmers: &[usize], rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
+    let frame = Frame::advance(rules, state, frame_seconds);
+    let mut reading = SafetyReading {
+        panic: rules.panic,
+        ..SafetyReading::default()
+    };
+    for (memory, at) in state.fixtures.iter_mut().zip(dimmers) {
+        let Some(byte) = levels.get_mut(*at) else { continue };
+        let (out, outcome) = intensity(memory, f32::from(*byte) / 255.0, frame);
+        // Held or passed levels are bytes already; a clamp rounds.
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 1 scaled to a byte")]
+        let out = (out * 255.0).round() as u8;
+        *byte = out;
+        reading.strobe_limited += u32::from(outcome == Outcome::Limited);
+        reading.clamped += u32::from(outcome == Outcome::Clamped);
+    }
+    reading
+}
+
