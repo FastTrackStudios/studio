@@ -140,6 +140,11 @@ impl blitz_dom::Widget for Widget {
         let meter = if self.layer == Layer::Lanes { self.meter.clone() } else { None };
         let mut scene = anyrender::Scene::new();
         let started = web_time::Instant::now();
+        // While the view moves, a frame keeps to its time; still, it's whole.
+        // (Moving: the view changed since the last frame; the frame after a
+        // move finishes what it left.)
+        let moving = self.kept.as_ref().is_some_and(|(from, _, _)| from.1 != drawn.1);
+        self.painter.borrow_mut().set_hurry(moving);
         // The play cursor, the meters and presence are the moving layer's.
         let painted = match self.layer {
             Layer::Lanes => self.painter.borrow_mut().paint_lanes(&lanes, &camera, scale, &mut scene),

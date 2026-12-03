@@ -67,8 +67,16 @@ pub struct Painter {
     /// Each item page's drawing as a function of its size, by what it shows:
     /// one for each span of sizes it's been drawn in ([`Fitted`]).
     scaled: HashMap<(u64, &'static str), Vec<Rc<Fitted>>>,
+    /// Spans an item's page couldn't be fitted over (its structure changes
+    /// inside it however it's split): recorded at its size there, never
+    /// tried again.
+    unfitted: std::collections::HashSet<(u64, &'static str, u64, u64)>,
     /// When this frame began: what it may spend fitting ([`BUDGET`]).
     started: Option<Instant>,
+    /// Whether the view is moving (a scroll or a zoom under way): only then
+    /// does a frame leave fits to later frames to keep up. A still view is
+    /// drawn whole.
+    hurry: bool,
     /// Where the last lanes frame put each head's meter (in the window's
     /// device space, the panel's clip, the slot, its ink, the strip): what
     /// the moving layer paints levels into ([`Painter::paint_moving`]).
@@ -92,6 +100,28 @@ struct Fitted {
 impl Fitted {
     fn covers(&self, (width, height): (f64, f64)) -> bool {
         (self.across.0..=self.across.1).contains(&width) && (self.down.0..=self.down.1).contains(&height)
+    }
+}
+
+/// The narrowest an item is drawn from a fitted page, pixels: narrower,
+/// it's recorded at its size (a few sizes, each laid out once for all).
+const FIT_MIN_PX: f64 = 16.0;
+
+/// What [`Painter::fitted_item`] found for an item.
+#[derive(Clone)]
+enum Fitting {
+    /// Its page fitted over a span holding its size (or, out of time, one
+    /// it has drawn past its span).
+    Yes(Rc<Fitted>),
+    /// None to be had here: recorded at its size.
+    No,
+    /// None yet, and no time left this frame to fit one: a later frame.
+    Later,
+}
+
+impl PartialEq for Fitting {
+    fn eq(&self, other: &Self) -> bool {
+        matches!((self, other), (Fitting::No, Fitting::No) | (Fitting::Later, Fitting::Later))
     }
 }
 
@@ -128,6 +158,12 @@ impl Painter {
     /// Paint the heads' meters from `levels` from now on.
     pub fn show_levels(&mut self, levels: crate::Levels) {
         self.levels = Some(levels);
+    }
+
+    /// Whether the view is moving now ([`Painter::hurry`]): a moving view's
+    /// frames keep to their time and finish what's left on later frames.
+    pub fn set_hurry(&mut self, hurry: bool) {
+        self.hurry = hurry;
     }
 
     /// Draw the edit cursor and time selection from `edits`, on the moving
@@ -170,6 +206,7 @@ impl Painter {
             self.latest.clear();
             // Another look: every page fitted under the last is another page.
             self.scaled.clear();
+            self.unfitted.clear();
             self.pages = Some(lanes.pages.clone());
         }
         if self.kept.len() > KEPT {
@@ -189,6 +226,9 @@ impl Painter {
         self.generation = self.generation.wrapping_add(1);
         if self.scaled.len() > KEPT {
             self.scaled.clear();
+        }
+        if self.unfitted.len() > KEPT {
+            self.unfitted.clear();
         }
         let window = Affine::scale(scale);
         // The lanes are right of the panel: drawn in their own space, moved.
@@ -547,10 +587,18 @@ impl Painter {
         // A whole item whose slots the canvas fills (its waveform): drawn
         // from its page fitted to its size, no layout or recording at a new
         // size, its waveform and name drawn for this frame.
-        if (from, to) == (x0, x1)
-            && item.fill.is_none()
-            && let Some(fitted) = self.fitted_item(lanes, item, (width, height), camera.zoom, painted)
-        {
+        // A whole item whose slots the canvas fills (its waveform): drawn
+        // from its page fitted to its size. Narrower than a few pixels it's
+        // recorded at its size (few sizes, laid out once for every item).
+        let fits = (from, to) == (x0, x1) && item.fill.is_none() && width >= FIT_MIN_PX;
+        let fitted = if fits { self.fitted_item(lanes, item, (width, height), camera.zoom, painted) } else { Fitting::No };
+        if fitted == Fitting::Later {
+            // No time left this frame to fit it: drawn on a later frame (the
+            // window never waits on a whole screen of fits at once).
+            painted.pending += 1;
+            return;
+        }
+        if let Fitting::Yes(fitted) = fitted {
             let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
             let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
             let size = (width, height);
@@ -603,22 +651,26 @@ impl Painter {
     /// the page changes inside it; past that time, one of another span drawn
     /// past its ends (its own is fitted on a later frame). None: the page
     /// can't be fitted around this size (it's recorded at it instead).
-    fn fitted_item(&mut self, lanes: &Lanes, item: &crate::model::Shown, size: (f64, f64), zoom: f64, painted: &mut Painted) -> Option<Rc<Fitted>> {
+    fn fitted_item(&mut self, lanes: &Lanes, item: &crate::model::Shown, size: (f64, f64), zoom: f64, painted: &mut Painted) -> Fitting {
         let held = self.scaled.get(&(item.key, item.page));
         if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(size))) {
-            return Some(fitted.clone());
-        }
-        let out_of_time = self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
-        if out_of_time && let Some(any) = held.and_then(|all| all.last()) {
-            return Some(any.clone());
+            return Fitting::Yes(fitted.clone());
         }
         let (mut across, mut down) = (octave(size.0), octave(size.1));
+        let unfitted = (item.key, item.page, across.0.to_bits(), down.0.to_bits());
+        if self.unfitted.contains(&unfitted) {
+            return Fitting::No;
+        }
+        let out_of_time = self.hurry && self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
+        if out_of_time {
+            return held.and_then(|all| all.last()).map_or(Fitting::Later, |any| Fitting::Yes(any.clone()));
+        }
         for _ in 0..8 {
             painted.fitted += 1;
             if let Some(fitted) = fit(lanes, item, (across, down), zoom, size) {
                 let fitted = Rc::new(fitted);
                 self.scaled.entry((item.key, item.page)).or_default().push(fitted.clone());
-                return Some(fitted);
+                return Fitting::Yes(fitted);
             }
             // The page changes inside: the half holding `size`, across then down.
             let halve = |(low, high): (f64, f64), at: f64| {
@@ -633,7 +685,8 @@ impl Painter {
                 break;
             }
         }
-        None
+        self.unfitted.insert(unfitted);
+        Fitting::No
     }
 
     /// `page` at `size`, recorded ([`Painter::recorded`], by `key`), and

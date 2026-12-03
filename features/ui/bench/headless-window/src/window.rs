@@ -367,7 +367,11 @@ impl Headless {
     pub fn pixels(&mut self) -> Picture {
         let mut picture = self.paint();
         for _ in 0..4 {
-            if !self.document.poll(None) {
+            // A widget with more to draw (what a moving view's frame left
+            // for the next) is painted again, as a window would on its next
+            // frame.
+            let widgets = self.document.inner().widgets_need_redraw();
+            if !self.document.poll(None) && !widgets {
                 break;
             }
             self.settle(self.now_ms);

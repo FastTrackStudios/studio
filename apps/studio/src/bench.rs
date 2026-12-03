@@ -73,6 +73,8 @@ impl Default for Options {
 enum Step {
     /// `lines` of the wheel over the arrangement's lanes, keys held.
     Lanes { lines: f64, ctrl: bool, alt: bool, shift: bool },
+    /// The same, its row in the table named.
+    Named(&'static str, f64, bool, bool, bool),
     /// `lines` of the wheel over the mixer.
     Mixer { lines: f64 },
     /// Frames with nothing done: the playhead moving alone.
@@ -82,6 +84,7 @@ enum Step {
 impl Step {
     fn name(self) -> &'static str {
         match self {
+            Step::Named(name, ..) => name,
             Step::Lanes { ctrl: true, .. } => "zoom",
             Step::Lanes { alt: true, .. } => "rows zoom",
             Step::Lanes { shift: true, .. } => "scroll across",
@@ -109,6 +112,12 @@ fn script(arrangement: bool, mixer: bool) -> Vec<(Step, u32)> {
         (lanes(-1.0, false, true, false), 10),
         (lanes(1.0, false, false, false), 40),
         (Step::Idle, 60),
+        // Deep: out to the whole song, far in, across while far in, out.
+        (Step::Named("zoom out to the song", 1.0, true, false, false), 30),
+        (Step::Named("zoom in deep", -1.0, true, false, false), 60),
+        (Step::Named("scroll across deep", 1.0, false, false, true), 60),
+        (Step::Named("zoom out from deep", 1.0, true, false, false), 40),
+        (Step::Idle, 30),
         ]);
     }
     if mixer {
@@ -292,7 +301,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
                     let tick = started.elapsed();
                     let handled = Instant::now();
                     match step {
-                        Step::Lanes { lines, ctrl, alt, shift } => {
+                        Step::Lanes { lines, ctrl, alt, shift } | Step::Named(_, lines, ctrl, alt, shift) => {
                             let mut held = blitz_traits::events::Modifiers::empty();
                             held.set(blitz_traits::events::Modifiers::CONTROL, ctrl);
                             held.set(blitz_traits::events::Modifiers::ALT, alt);

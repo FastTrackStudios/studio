@@ -209,9 +209,11 @@ fn a_rows_zoom_moved_since_the_lanes_were_laid_out_is_drawn_at_once() {
     let lanes = session();
     let mut painter = Painter::new();
     let mut scene = anyrender::Scene::new();
-    let as_laid = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene).placed;
+    // Drawn now, or (no time left this frame to fit its page) on the next.
+    let shown = |painted: arrangement_canvas::Painted| painted.placed + painted.pending;
+    let as_laid = shown(painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene));
     let mut scene = anyrender::Scene::new();
-    let taller = painter.paint(&lanes, &Camera { rows: 2.0, ..camera(0.0, 100.0) }, None, 1.0, &mut scene).placed;
+    let taller = shown(painter.paint(&lanes, &Camera { rows: 2.0, ..camera(0.0, 100.0) }, None, 1.0, &mut scene));
     // 19 rows of 71 px on screen as laid out, 10 of 141 twice as tall: 9
     // rows fewer, each its ground and 8 items.
     assert!(as_laid - taller >= 9 * 9, "fewer rows on screen: {taller} placed, {as_laid} as laid out");
