@@ -46,7 +46,9 @@ pub fn worship_bass() -> Profile {
         name: "Limit".into(),
         ..b("limit", "limiter")
     };
-    let front = || vec![b("gate", "gate"), b("comp", "comp")];
+    // The gate low (its own default, -30 dBFS, chokes a bass's sustain):
+    // only the hum between notes.
+    let front = || vec![with("gate", "gate", &[("threshold", GATE_THRESHOLD)]), b("comp", "comp")];
     let back = || vec![b("eq", "eq"), boost(), limit()];
     let scene = |blocks: Vec<Block>| front().into_iter().chain(blocks).chain(back()).collect::<Vec<_>>();
     // The owner's captures (NAM), in the Signal home's `captures/`.
@@ -104,8 +106,12 @@ pub fn worship_bass() -> Profile {
     }
 }
 
+/// A bass's gate threshold, dBFS: only the hum between notes.
+pub(crate) const GATE_THRESHOLD: f64 = -60.0;
+
 /// A stereo chain of `blocks` in one layer.
 fn chain(name: &str, blocks: Vec<Block>) -> Chain {
+    let macros = macros_for(&blocks);
     Chain {
         name: name.into(),
         inputs: 2,
@@ -117,7 +123,43 @@ fn chain(name: &str, blocks: Vec<Block>) -> Chain {
             blocks,
             ..Layer::default()
         }],
-        macros: Vec::new(),
+        macros,
         bypass: false,
     }
+}
+
+/// The macro bar's knobs for a chain of `blocks`: one for each that it has
+/// (old Signal's names), each on one parameter between two plain values,
+/// set where that parameter already is so the first touch doesn't jump.
+pub(crate) fn macros_for(blocks: &[Block]) -> Vec<signal::Macro> {
+    // (knob, block, parameter, value at 0, at 1, the parameter's default)
+    const KNOBS: [(&str, &str, &str, f32, f32, f32); 6] = [
+        ("Gate", "gate", "threshold", -70.0, -30.0, -30.0),
+        ("Comp", "comp", "threshold", 0.0, -36.0, -20.0),
+        ("Pitch", "synth", "mix", 0.0, 1.0, 0.5),
+        ("Drive", "kilt", "input_db", 0.0, 12.0, 0.0),
+        ("Boost", "boost", "output_gain", 0.0, 10.0, 0.0),
+        ("Output", "limit", "in_gain", -12.0, 12.0, 0.0),
+    ];
+    KNOBS
+        .iter()
+        .filter_map(|&(name, block, param, min, max, default)| {
+            let found = blocks.iter().find(|b| b.id == block)?;
+            #[allow(clippy::cast_possible_truncation)]
+            let now = found.params.get(param).map_or(default, |v| *v as f32);
+            let at = f64::from(((now - min) / (max - min)).clamp(0.0, 1.0));
+            Some(signal::Macro {
+                name: name.into(),
+                targets: vec![signal::MacroTarget {
+                    lane: "Main".into(),
+                    block: block.into(),
+                    param: param.into(),
+                    mode: signal::MacroMode::Set,
+                    min,
+                    max,
+                }],
+                value: parameters::Normalized::new(at),
+            })
+        })
+        .collect()
 }

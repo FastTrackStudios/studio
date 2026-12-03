@@ -137,6 +137,8 @@ pub enum PerformError {
     DuplicateStack(StackId),
     #[error("patch {patch:?} appears twice in stack {stack:?}")]
     DuplicatePatch { stack: StackId, patch: PatchId },
+    #[error("the playing patch has no macro {0:?}")]
+    NoMacro(String),
 }
 
 /// Why a profile file couldn't be read or written.
@@ -164,6 +166,57 @@ impl Profile {
     /// The patch playing now. A profile that passed [`Profile::validate`]
     /// always has one.
     #[must_use]
+    /// Turn macro `name` of the playing patch to `value` (0..1): the knob
+    /// and every block value it sets, kept in the profile; what each target
+    /// is now, `(block, parameter, plain value)`, to send to the rig.
+    ///
+    /// # Errors
+    ///
+    /// The playing patch has no macro `name`.
+    /// What a profile saved by an earlier build lacks, filled in, nothing
+    /// it has changed: a gate with no threshold set gets the bass's
+    /// (-60 dBFS; its own default chokes a bass's sustain), a patch with no
+    /// macros gets the macro bar's. True when anything was filled in.
+    pub fn fill_in(&mut self) -> bool {
+        let mut changed = false;
+        for patch in self.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()) {
+            let chain = &mut patch.chain;
+            for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
+                if block.kind == signal::BlockKind::Signal("gate".into()) && !block.params.contains_key("threshold") {
+                    block.params.insert("threshold".into(), starter::GATE_THRESHOLD);
+                    changed = true;
+                }
+            }
+            if chain.macros.is_empty() {
+                let blocks: Vec<signal::Block> = chain.lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect();
+                chain.macros = starter::macros_for(&blocks);
+                changed |= !chain.macros.is_empty();
+            }
+        }
+        changed
+    }
+
+    pub fn set_macro(&mut self, name: &str, value: f64) -> Result<Vec<(String, String, f64)>, PerformError> {
+        let playing = self.playing.clone();
+        let patch = self
+            .stacks
+            .iter_mut()
+            .find(|stack| stack.id == playing.stack)
+            .and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == playing.patch))
+            .ok_or_else(|| PerformError::NoPatch { stack: playing.stack.clone(), patch: playing.patch.clone() })?;
+        let chain = &mut patch.chain;
+        let knob = chain.macros.iter_mut().find(|knob| knob.name == name).ok_or_else(|| PerformError::NoMacro(name.to_owned()))?;
+        knob.value = parameters::Normalized::new(value.clamp(0.0, 1.0));
+        let moved: Vec<(String, String, f64)> =
+            knob.targets.iter().map(|target| (target.block.clone(), target.param.clone(), f64::from(target.at(knob.value)))).collect();
+        for (block, param, plain) in &moved {
+            if let Some(found) = chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).find(|b| &b.id == block) {
+                found.params.insert(param.clone(), *plain);
+            }
+        }
+        Ok(moved)
+    }
+
     pub fn playing_patch(&self) -> &Patch {
         self.find(&self.playing.stack, &self.playing.patch)
             .expect("a validated profile's playing patch exists")

@@ -17944,6 +17944,7 @@ version = "0.1.0"
 dependencies = [
  "midi-device",
  "midi-ports",
+ "parameters",
  "serde",
  "serde_json",
  "signal",

@@ -176,7 +176,19 @@ fn load_profile(path: &Path) -> Profile {
                 return profile;
             }
         }
-        Ok(profile) => return profile,
+        Ok(mut profile) => {
+            // A profile from an earlier build: what it lacks filled in
+            // (the bass's gate, the macros), nothing it has changed; the
+            // file as it was kept beside it first.
+            if profile.fill_in() {
+                let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
+                match std::fs::copy(path, &kept).map_err(|why| why.to_string()).and_then(|_| profile.save(path).map_err(|why| why.to_string())) {
+                    Ok(()) => tracing::info!(kept = %kept.display(), "the profile filled in: the gate's threshold, the macros"),
+                    Err(why) => tracing::warn!(%why, "the filled-in profile wasn't saved; playing it"),
+                }
+            }
+            return profile;
+        }
         Err(why) if path.exists() => {
             let kept = path.with_extension(format!("json.bad-{}", now_seconds()));
             tracing::error!(%why, kept = %kept.display(), "the profile didn't read; starting from the starter profile");

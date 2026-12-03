@@ -10,7 +10,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use midi_device::{MidiDevice as _, PortId};
+use midi_device::PortId;
 
 use crate::setup::Controller;
 
