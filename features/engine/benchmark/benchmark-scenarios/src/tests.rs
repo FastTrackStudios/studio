@@ -70,11 +70,14 @@ fn media_extents_are_how_far_each_file_is_read() {
     let (actions, _) = Scenario { items_per_track: 3, ..scenario() }.actions(&["a.wav".into(), "b.wav".into()]);
     let mut project = project::ProjectState::default();
     for action in actions {
-        if let ProjectAction::Item(add) = action {
-            project.items = project.items.apply(&add).unwrap();
+        match action {
+            ProjectAction::Item(add) => project.items = project.items.apply(&add).unwrap(),
+            ProjectAction::Track(add) => project.tracks = project.tracks.apply(&add).unwrap(),
+            _ => {}
         }
     }
-    let extents = media_extents(&project);
+    let extents = media_extents(&project, false);
+    assert_eq!(media_extents(&project, true), extents, "no comps: everything sounds");
     assert_eq!(extents.keys().cloned().collect::<Vec<_>>(), ["a.wav", "b.wav"]);
     // Items 8/3 s long, from the start of their files.
     assert!(extents.values().all(|s| (s - 8.0 / 3.0).abs() < 1e-9), "{extents:?}");
