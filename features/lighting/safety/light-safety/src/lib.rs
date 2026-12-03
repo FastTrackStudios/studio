@@ -192,25 +192,37 @@ impl SafetyRules {
     /// The actions that make these rules from the default ones.
     #[must_use]
     pub fn actions(&self) -> Vec<SafetyAction> {
+        SafetyRules::default().actions_to(self)
+    }
+
+    /// The actions that make `to` from these rules, in an order the rules
+    /// allow: a venue ceiling going up before the show's strobe ceiling, one
+    /// going down after it. Nothing when they're the same.
+    #[must_use]
+    pub fn actions_to(&self, to: &SafetyRules) -> Vec<SafetyAction> {
         let mut out = Vec::new();
-        let base = SafetyRules::default();
-        if self.venue_ceiling_hz != base.venue_ceiling_hz {
-            out.push(SafetyAction::SetVenueCeiling { hz: self.venue_ceiling_hz });
+        let venue = (to.venue_ceiling_hz.to_bits() != self.venue_ceiling_hz.to_bits()).then_some(SafetyAction::SetVenueCeiling { hz: to.venue_ceiling_hz });
+        let raising = to.venue_ceiling_hz > self.venue_ceiling_hz;
+        if raising {
+            out.extend(venue.clone());
         }
-        if self.strobe != base.strobe {
+        if to.strobe != self.strobe {
             out.push(SafetyAction::SetStrobe {
-                max_hz: self.strobe.max_hz,
-                enabled: self.strobe.enabled,
+                max_hz: to.strobe.max_hz,
+                enabled: to.strobe.enabled,
             });
         }
-        if !self.protected.is_empty() {
-            out.push(SafetyAction::SetProtected { protected: self.protected.clone() });
+        if !raising {
+            out.extend(venue);
         }
-        if self.on_stop != base.on_stop {
-            out.push(SafetyAction::SetOnStop { on_stop: self.on_stop });
+        if to.protected != self.protected {
+            out.push(SafetyAction::SetProtected { protected: to.protected.clone() });
         }
-        if self.panic {
-            out.push(SafetyAction::Panic);
+        if to.on_stop != self.on_stop {
+            out.push(SafetyAction::SetOnStop { on_stop: to.on_stop });
+        }
+        if to.panic != self.panic {
+            out.push(if to.panic { SafetyAction::Panic } else { SafetyAction::ClearPanic });
         }
         out
     }

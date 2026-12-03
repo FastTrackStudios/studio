@@ -141,6 +141,9 @@ fn actions_rebuild_the_rules() {
     .fold(rules(), |r, a| r.apply(a).unwrap());
     let rebuilt = r.actions().iter().fold(rules(), |b, a| b.apply(a).unwrap());
     assert_eq!(rebuilt, r);
+    let back = r.actions_to(&rules()).iter().fold(r.clone(), |b, a| b.apply(a).unwrap());
+    assert_eq!(back, rules());
+    assert!(r.actions_to(&r).is_empty());
 }
 
 #[test]
@@ -176,5 +179,17 @@ proptest! {
             prop_assert!(r.venue_ceiling_hz <= DMX_MAX_FLASH_HZ);
             prop_assert!(r.protected.iter().all(|p| (0.0..=p.max_level).contains(&p.min_level) && p.max_level <= 1.0));
         }
+    }
+}
+
+fn reachable() -> impl Strategy<Value = SafetyRules> {
+    prop::collection::vec(action(), 0..12).prop_map(|actions| actions.iter().fold(rules(), |r, a| r.apply(a).unwrap_or(r)))
+}
+
+proptest! {
+    #[test]
+    fn actions_to_reaches_any_rules_from_any_rules(from in reachable(), to in reachable()) {
+        let reached = from.actions_to(&to).iter().try_fold(from.clone(), |r, a| r.apply(a));
+        prop_assert_eq!(reached, Ok(to));
     }
 }
