@@ -223,6 +223,7 @@ fn a_note_played_while_the_rest_plays_ahead_sounds_on_its_frame() {
     assert_eq!(health.ahead_restarts, 1, "the pad was rendered ahead");
     assert_eq!(health.ahead_underruns, 0);
     let worst = off.iter().zip(&on).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
-    assert!(worst < 1e-5, "Buffer Guard parts from the song by {worst}");
+    let first = off.iter().zip(&on).position(|(a, b)| (a - b).abs() >= 1e-5);
+    assert!(worst < 1e-5, "Buffer Guard parts from the song by {worst}, from frame {first:?} (blocks of {BLOCK}); {health:?}");
     assert!(on.iter().any(|s| *s != 0.0), "it sounds");
 }
