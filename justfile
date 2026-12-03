@@ -66,6 +66,14 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
+# The same, optimised (release-fast: what `just golden-bench` measures): what to
+# judge speed on. `just studio-fast <folder>`
+studio-fast path="" *args="": helpers
+    cargo build --profile release-fast -p studio
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio {{path}} {{args}}
+
 # One view in a window, fast to rebuild: `just bench arrangement --fixture stress`,
 # `just bench mixer --session Song`. The crates around the view build at
 # opt-level 0 (their own keys; nothing else's change): a one-line edit in

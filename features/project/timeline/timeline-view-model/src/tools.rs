@@ -95,8 +95,12 @@ pub struct Scene {
 impl Scene {
     /// Where a point in the lanes is on the screen, from the lanes' left
     /// and the first lane's top: what doesn't move as the view scrolls.
+    /// The track panel (x negative) and the ruler and bands above the lanes
+    /// (y negative) are placed unscrolled in the geometry, so a point there
+    /// is already on the screen: a drag that crosses into them carries on
+    /// smoothly rather than jumping by the scroll.
     fn on_screen(&self, at: Point) -> Point {
-        Point { x: at.x - self.across, y: at.y - self.down }
+        Point { x: if at.x < 0.0 { at.x } else { at.x - self.across }, y: if at.y < 0.0 { at.y } else { at.y - self.down } }
     }
 
     fn rows(&self) -> f32 {
