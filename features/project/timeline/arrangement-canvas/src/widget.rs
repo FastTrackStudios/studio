@@ -224,9 +224,12 @@ impl blitz_dom::Widget for Moving {
         let play = self.play.as_ref().map(|play| play.at(web_time::Instant::now(), camera.zoom, TRAIL));
         let generation = self.painter.borrow().generation;
         let drawn = (generation, camera, play, self.levels.as_ref().map_or(0, crate::Levels::changes), self.overlay.as_ref().map_or(0, crate::Overlay::changes), self.edits.as_ref().map_or(0, crate::cursor::Edits::changes));
+        // Someone's pointer on its way: drawn again however alike.
+        let gliding = self.overlay.as_ref().is_some_and(|overlay| overlay.on_the_way(camera.zoom));
         if let Some((from, size, scene)) = &self.kept
             && *from == drawn
             && *size == (width, height)
+            && !gliding
         {
             return scene.clone();
         }
@@ -254,6 +257,8 @@ impl blitz_dom::Widget for Moving {
     /// trail catches up after a stop).
     fn requires_redraw(&self) -> bool {
         self.play.as_ref().is_some_and(|play| play.moving(web_time::Instant::now()))
+            // Someone's pointer gliding to where they are.
+            || self.overlay.as_ref().is_some_and(|overlay| overlay.on_the_way(self.aim.get().map_or(100.0, |camera| camera.zoom)))
     }
 }
 

@@ -211,7 +211,7 @@ fn over(role: &'static str, values: Values, place: Place, (top, height): (f32, f
         Place::At { at, width } => (at, None, width, false),
         Place::Row => (0.0, None, 0.0, true),
     };
-    Over { page: role, values, key, start, end, width, top: f64::from(top), height: f64::from(height), full_width, layer }
+    Over { page: role, values, key, start, end, width, top: f64::from(top), height: f64::from(height), full_width, layer, glide: None }
 }
 
 /// Everything presence draws for `someone` but their pointer.
@@ -314,7 +314,14 @@ pub(crate) fn pointer(look: &Look, lanes: &Lanes, someone: &Someone) -> Option<S
     let track = spot.track.map_or("", |track| lanes.name_of(track));
     let values = person_values(someone).text("pointer.tool", people::tool_name(tool)).text("pointer.track", track);
     let top = lanes.at(spot).1;
-    Some(Shown { kind: "pointer", person: someone.name.clone(), over: over("cursor.other", values, Place::At { at: spot.seconds, width: f64::from(size.0) }, (top, size.1), 30) })
+    // Gliding from where it was drawn: heard a few dozen times a second.
+    let glide = Some({
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        someone.key.hash(&mut hasher);
+        hasher.finish()
+    });
+    Some(Shown { kind: "pointer", person: someone.name.clone(), over: Over { glide, ..over("cursor.other", values, Place::At { at: spot.seconds, width: f64::from(size.0) }, (top, size.1), 30) } })
 }
 
 fn how_name(how: Reshape) -> &'static str {

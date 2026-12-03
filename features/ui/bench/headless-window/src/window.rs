@@ -243,9 +243,24 @@ impl Headless {
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
     /// to whatever has the focus.
     pub fn key(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Pressed, KeyState::Released], now_ms);
+    }
+
+    /// A key pressed and held, by its name (`"Control"`), with the keys
+    /// held now ([`Headless::hold`]) as the event's.
+    pub fn key_down(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Pressed], now_ms);
+    }
+
+    /// A key let go.
+    pub fn key_up(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Released], now_ms);
+    }
+
+    fn key_as(&mut self, name: &str, states: &[KeyState], now_ms: f64) {
         let single = name.chars().count() == 1;
         let key = if single { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
-        for state in [KeyState::Pressed, KeyState::Released] {
+        for &state in states {
             let event = BlitzKeyEvent {
                 key: key.clone(),
                 code: Code::Unidentified,

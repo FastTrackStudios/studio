@@ -180,7 +180,7 @@ fn the_overlays_pages_on_screen_are_placed_and_the_rest_are_not() {
     let mut painter = Painter::new();
     let overlay = arrangement_canvas::Overlay::new();
     painter.show_overlay(overlay.clone());
-    let span = |start: f64, full_width: bool| arrangement_canvas::Over { page: "selection.item", values: Values::new(), key: 1, start, end: Some(start + 2.0), width: 2.0, top: 71.0, height: 67.0, full_width, layer: 8 };
+    let span = |start: f64, full_width: bool| arrangement_canvas::Over { page: "selection.item", values: Values::new(), key: 1, start, end: Some(start + 2.0), width: 2.0, top: 71.0, height: 67.0, full_width, layer: 8, glide: None };
     overlay.set(0, vec![span(1.0, false), span(500.0, false), span(500.0, true)]);
     let lanes_frame = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
     let moving = painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());

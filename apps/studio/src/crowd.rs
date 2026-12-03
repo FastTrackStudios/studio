@@ -170,9 +170,8 @@ impl Person {
                 let _ = self.studio.execute_all(by, named, now);
             }
         }
-        if (now as u64 / STEP_MS).is_multiple_of(2) {
-            self.studio.send_presence(now);
-        }
+        // Presence every step, as a window sends it (about thirty a second).
+        self.studio.send_presence(now);
         if (now as u64 / STEP_MS).is_multiple_of(15) {
             self.studio.heartbeat(now);
         }

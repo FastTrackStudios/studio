@@ -414,6 +414,9 @@ pub fn ArrangementView(
     // What's drawn over the lanes for the people here: handed to the
     // canvas by the presence leaves.
     let overlay = use_hook(arrangement_canvas::Overlay::new);
+    // Others' pointers glide on a window drawn on the display's clock; one
+    // drawing frame for frame (a test, a harness) draws them where they are.
+    overlay.glide(try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0));
     // The edit cursor and time selection: set as they change, drawn on the
     // canvas's moving layer (moving them draws no item again).
     let edits = use_hook(arrangement_canvas::Edits::new);
@@ -702,6 +705,11 @@ pub fn ArrangementView(
     // a press holds something, read only by the selections leaf.
     let mut mine = use_signal(|| None::<timeline::Gesture>);
     let mut told = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((timeline::Tool::Pointer, false))));
+    // The pointer over the lanes: where it last was (lanes' coordinates),
+    // and the cursor the tool it would take up shows (a leaf of its own:
+    // Ctrl pressed shows the razor's without the arrangement rendering).
+    let last_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<::tool::Point>)));
+    let mut cursor_now = use_signal(|| "default");
     // The lanes of each track whose lanes are shown, top first, and its
     // comp's areas (lane index, start, end): drawn in its row, swiped on.
     let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
@@ -1219,6 +1227,34 @@ pub fn ArrangementView(
         },
     ];
 
+    // Ctrl, Alt or Shift pressed or let go with the pointer still: the
+    // tool it would take up now (Ctrl: the razor), its cursor and presence.
+    let held_changed = {
+        let (scene, drawn_geometry, last_at, told) = (scene.clone(), drawn_geometry.clone(), last_at.clone(), told.clone());
+        std::rc::Rc::new(move |evt: &KeyboardEvent| {
+            if !matches!(evt.key().to_string().as_str(), "Control" | "Alt" | "Shift" | "Meta") {
+                return;
+            }
+            let (Some(at), Some(geometry)) = (last_at.get(), drawn_geometry()) else { return };
+            let held = evt.modifiers();
+            let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
+            let (tool, holding) = {
+                let scene = scene.borrow();
+                (scene.holding.unwrap_or_else(|| timeline_view_model::tools::tool_of(&scene, &geometry, at, keys)), scene.holding.is_some())
+            };
+            let cursor = cursor_of(tool, holding);
+            let mut cursor_now = cursor_now;
+            if *cursor_now.peek() != cursor {
+                cursor_now.set(cursor);
+            }
+            if told.get().0 != tool && !holding {
+                told.set((tool, false));
+                if let Some(handler) = on_gesture {
+                    handler.call((tool, None));
+                }
+            }
+        })
+    };
     rsx! {
         div {
             style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
@@ -1227,8 +1263,10 @@ pub fn ArrangementView(
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
+                let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {
                     let _span = tracing::info_span!("arrangement.key").entered();
+                    held_changed(&evt);
                     if let Some(typing) = retyping() {
                         evt.prevent_default();
                         evt.stop_propagation();
@@ -1285,7 +1323,9 @@ pub fn ArrangementView(
             },
             onkeyup: {
                 let (tools, zoom_dragged) = (tools.clone(), zoom_dragged.clone());
+                let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {
+                    held_changed(&evt);
                     if is_zoom_key(&evt) {
                         tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
                         // Dragged as the zoom tool: `z` was no sequence's
@@ -1571,7 +1611,7 @@ pub fn ArrangementView(
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
                         let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
                         let (lanes_at, tools, drawn_geometry, scene, told) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), told.clone());
-                        let (surface, moves) = (surface.clone(), moves.clone());
+                        let (surface, moves, last_at) = (surface.clone(), moves.clone(), last_at.clone());
                         move |evt: MouseEvent| {
                             // Measured again now and then: what's above the
                             // lanes can change with the pointer inside them.
@@ -1635,6 +1675,11 @@ pub fn ArrangementView(
                                 if let Some(handler) = on_gesture {
                                     handler.call((tool, going));
                                 }
+                            }
+                            last_at.set(at);
+                            let cursor = cursor_of(tool, scene.borrow().holding.is_some());
+                            if *cursor_now.peek() != cursor {
+                                cursor_now.set(cursor);
                             }
                             // Where the pointer is, at the view as the tool left it
                             // (a pan moved it under the pointer just now).
@@ -1725,6 +1770,8 @@ pub fn ArrangementView(
                         lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                     }
+                    // The cursor the tool under the pointer shows, over the lanes.
+                    LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }
                     crate::presence::Pointers {
                         people: everyone,
                         // No items: a pointer is placed by rows alone,
@@ -1745,6 +1792,31 @@ pub fn ArrangementView(
 // `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
 // `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
 // peaks and MIDI notes no contract offers yet.
+
+/// The cursor a tool shows over the lanes (the platform's own shapes: a
+/// razor's is the crosshair), and a held one's.
+fn cursor_of(tool: timeline::Tool, holding: bool) -> &'static str {
+    use timeline::Tool;
+    match tool {
+        Tool::Razor => "crosshair",
+        Tool::Trim | Tool::Fade | Tool::Slip => "ew-resize",
+        Tool::Move if holding => "grabbing",
+        Tool::Move => "grab",
+        Tool::Time => "text",
+        Tool::Swipe => "cell",
+        Tool::Pointer | Tool::Marquee => "default",
+    }
+}
+
+/// Over the lanes, the cursor the tool under the pointer shows: a leaf of
+/// its own, so a new cursor renders only this. Pointer events pass up to
+/// the lanes' own handlers.
+#[component]
+fn LanesCursor(cursor: ReadSignal<&'static str>, left: f32, top: f32, width: f32, height: f32) -> Element {
+    rsx! {
+        div { "data-cursor": "{cursor}", style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; height:{height}px; cursor:{cursor};" }
+    }
+}
 
 /// The button an event was sent for, as a tool reads it.
 fn button_of(evt: &MouseEvent) -> ::tool::Button {

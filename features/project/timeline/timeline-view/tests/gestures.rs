@@ -447,3 +447,20 @@ fn a_drag_let_go_outside_the_window_ends_at_the_next_move() {
     view.hold(Modifiers::empty()).move_to(further, false);
     assert_eq!(view.timeline().presence.razor.first().map(|area| area.range), Some(range), "nothing still held");
 }
+
+/// Holding Ctrl over the lanes shows the razor's cursor, and letting it go
+/// the one before again, without the pointer moving.
+#[test]
+fn holding_ctrl_shows_the_razor_cursor() {
+    let mut view = opened();
+    let cursor = |view: &Mounted| ["default", "crosshair", "grab", "ew-resize", "text"].into_iter().find(|cursor| view.find("data-cursor", cursor).is_some()).expect("the lanes' cursor");
+    let at = view.at(30.0, song::BASS);
+    // Clicked first: the view has the keys.
+    view.click(at);
+    view.move_to(at, false);
+    assert_eq!(cursor(&view), "grab", "over the bass's item, the hand that moves it");
+    view.key_down("Control", Modifiers::CONTROL);
+    assert_eq!(cursor(&view), "crosshair", "Ctrl held: the razor");
+    view.key_up("Control", Modifiers::empty());
+    assert_eq!(cursor(&view), "grab", "let go: the hand again");
+}

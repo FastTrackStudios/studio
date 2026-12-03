@@ -1067,16 +1067,19 @@ impl Painter {
         // The pages over the lanes for the people here (their selections,
         // razor areas, cursors, gestures, pointers), by layer; a span longer
         // than the view is cut a margin outside it.
-        if let Some(overlay) = &self.overlay {
+        if let Some(overlay) = self.overlay.clone() {
+            let now = web_time::Instant::now();
             for over in overlay.pages() {
+                // Someone's pointer on its way from where it was drawn.
+                let (start, over_top) = overlay.placed(&over, now);
                 let (x0, x1) = if over.full_width {
                     (0.0, camera.width)
                 } else {
-                    let x0 = camera.x_of(over.start);
+                    let x0 = camera.x_of(start);
                     (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
                 };
                 let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
-                let (top, bottom) = (y0 + plan.y(over.top), y0 + plan.y(over.top + over.height));
+                let (top, bottom) = (y0 + plan.y(over_top), y0 + plan.y(over_top + over.height));
                 if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
                     continue;
                 }

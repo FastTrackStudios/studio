@@ -224,6 +224,20 @@ impl Mounted {
         self
     }
 
+    /// A key pressed and held (`"Control"`), `held` the keys down with it.
+    pub fn key_down(&mut self, name: &str, held: Modifiers) -> &mut Mounted {
+        self.window.hold(held);
+        self.window.key_down(name, now_ms());
+        self
+    }
+
+    /// A key let go, `held` the keys still down.
+    pub fn key_up(&mut self, name: &str, held: Modifiers) -> &mut Mounted {
+        self.window.hold(held);
+        self.window.key_up(name, now_ms());
+        self
+    }
+
     /// Send `edit` as the view would (an undo, say), then draw what changed.
     pub fn run(&mut self, edit: Edit) -> Result<(), timeline_view_model::Refusal> {
         let bench = self.bench.clone();
