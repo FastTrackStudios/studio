@@ -251,3 +251,98 @@ fn z_let_go_after_dragging_the_zoom_tool_drops_the_sequence() {
     window.does(|screen| screen.key_up(&key, true));
     assert_eq!(which_key(&mut window), None, "the zoom tool had z: no sequence");
 }
+
+/// Drawn: where the which-key popup sits in a window Blitz lays out
+/// (`cargo test -p studio --features showcase --test keys drawn`).
+#[cfg(feature = "showcase")]
+mod drawn {
+    use std::{cell::RefCell, rc::Rc};
+
+    use super::*;
+    use studio::screen::{App, Platform, Screen, WindowSize};
+
+    fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn now_ms() -> f64 {
+        0.0
+    }
+
+    /// The song of `opened`, on the Session, in a `size` window drawn by Blitz.
+    fn drawn(size: (u32, u32)) -> (Room, headless_window::Headless, Screen) {
+        let engine = engine();
+        let song = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+            [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0)],
+        );
+        engine.project.execute_all(song.building_actions()).expect("the song builds");
+        let mut room = Room::new(engine, 0);
+        let cody = room.join(1, "Cody");
+        room.pump();
+        let slot = Rc::new(RefCell::new(None));
+        let platform = Platform {
+            kind: "headless",
+            studio: cody,
+            hub: None,
+            now_ms,
+            next_frame: never,
+            screen: slot.clone(),
+            screenset: "Session".into(),
+            presents: false,
+            themes: None,
+        };
+        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
+        let mut window = headless_window::Headless::new(vdom, size, 0.0);
+        window.settle(16.0);
+        // Painted once: what the panels measure of themselves on their
+        // first frame is laid out again only after a paint.
+        let _ = window.pixels();
+        let screen = slot.borrow().clone().expect("the window made its screen");
+        (room, window, screen)
+    }
+
+    /// A key tapped, as the window's key handler passes it on.
+    fn tap(window: &mut headless_window::Headless, screen: &Screen, key: &str, at_ms: f64) {
+        let chord = studio::keys::chord(key, false, false, false, false).expect("a key");
+        let released = studio::keys::released(key).expect("a key");
+        window.in_runtime(|| {
+            screen.key(chord, false, false);
+            screen.key_up(&released, false);
+        });
+        window.settle(at_ms);
+        let _ = window.pixels();
+    }
+
+    #[test]
+    fn while_a_sequence_waits_which_key_floats_in_the_bottom_right_and_nothing_moves() {
+        let size = (5120, 1440);
+        let (_room, mut window, screen) = drawn(size);
+        let lanes = window.find("[data-lanes]").expect("the lanes are drawn");
+        let key_line = window.find("[data-testid=key-line]").expect("the key line is there from the start");
+
+        tap(&mut window, &screen, "z", 32.0);
+        assert!(window.in_runtime(|| screen.which_key.peek().is_some()), "z waits for its next key");
+        let (x, y, w, h) = window.find("[data-testid=which-key]").expect("which-key is drawn");
+        let (half_w, half_h) = (size.0 as f32 / 2.0, size.1 as f32 / 2.0);
+        assert!(w > 200.0 && h > 40.0, "a card, not a line: {w} x {h}");
+        assert!(x >= half_w && y >= half_h, "in the bottom-right quarter: at {x}, {y}");
+        assert!(x + w <= size.0 as f32 && y + h <= size.1 as f32, "inside the window: to {}, {}", x + w, y + h);
+        assert_eq!(window.find("[data-lanes]"), Some(lanes), "the arrangement's lanes didn't move or shrink");
+
+        let picture = window.pixels();
+        assert_eq!(window.find("[data-lanes]"), Some(lanes), "nor once painted");
+        let still = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("which-key.png");
+        std::fs::write(&still, showcase_kit::film::png(&picture)).expect("the still is written");
+
+        // Escape: the popup goes. Then a key that runs without zooming (j
+        // selects a track): the key line says what it did, and still
+        // nothing moves.
+        tap(&mut window, &screen, "Escape", 48.0);
+        assert!(window.in_runtime(|| screen.which_key.peek().is_none()), "Escape cancelled the sequence");
+        tap(&mut window, &screen, "j", 64.0);
+        assert!(window.in_runtime(|| screen.key_line.peek().is_some()), "the key line says what ran");
+        assert_eq!(window.find("[data-lanes]"), Some(lanes), "the key line showing moved nothing");
+        assert_eq!(window.find("[data-testid=key-line]"), Some(key_line), "the key line where it was, as tall");
+    }
+}
