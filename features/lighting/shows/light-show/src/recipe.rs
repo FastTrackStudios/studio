@@ -647,14 +647,40 @@ impl Recipe {
     // r[impl recipes.tricks]
     #[must_use]
     pub fn effective_tricks(&self, show: &Show<'_>) -> Vec<crate::tricks::Trick> {
-        let mut out: Vec<crate::tricks::Trick> = self
-            .tricks_ref
-            .as_ref()
-            .and_then(|name| show.named_tricks.get(name))
-            .cloned()
-            .unwrap_or_default();
+        let mut out: Vec<crate::tricks::Trick> = match self.trick_preset(show) {
+            Some(preset) => preset.tricks.clone(),
+            None => self
+                .tricks_ref
+                .as_ref()
+                .and_then(|name| show.named_tricks.get(name))
+                .cloned()
+                .unwrap_or_default(),
+        };
         out.extend(self.tricks.iter().cloned());
         out
+    }
+
+    /// The whole trick preset `tricks_ref` names, when the show has one
+    /// by that name — looked up live, so editing the preset changes
+    /// every recipe that names it. A name only the chains pool has is
+    /// not a preset (`effective_tricks` still finds its chain).
+    // r[impl tricks.shared-or-inline] - the reference half, live
+    #[must_use]
+    pub fn trick_preset<'s>(&self, show: &Show<'s>) -> Option<&'s crate::library::TrickPreset> {
+        self.tricks_ref.as_ref().and_then(|name| show.trick_presets.get(name))
+    }
+
+    /// The timing this recipe plays with: its own, over the preset it
+    /// names. The layering is the preset first, then the recipe — for
+    /// the Tricks (the preset's chain, then the inline one) and for the
+    /// timing, where the innermost that sets a value wins: a field the
+    /// recipe's own timing leaves at its default comes from the preset
+    /// (see [`crate::library::TrickPreset::under`]).
+    // r[impl tricks.shared-or-inline]
+    #[must_use]
+    pub fn effective_timing(&self, show: &Show<'_>) -> Timing {
+        self.trick_preset(show)
+            .map_or_else(|| self.timing.clone(), |preset| preset.under(&self.timing))
     }
 
     /// True when this recipe is a phaser rather than a static look.
@@ -1358,6 +1384,12 @@ pub struct Show<'a> {
     /// `Recipe::tricks_ref`.
     // r[impl tricks.shared-or-inline]
     pub named_tricks: &'a BTreeMap<String, Vec<crate::tricks::Trick>>,
+    /// Whole trick presets by name — tricks, phase, speed, direction and
+    /// grid — for a `Recipe::tricks_ref` to name live. Looked up before
+    /// `named_tricks`; empty by default, so a host that has only chains
+    /// plays as before.
+    // r[impl tricks.shared-or-inline]
+    pub trick_presets: &'a BTreeMap<String, crate::library::TrickPreset>,
     /// The operator's size: scales every relative value and every focus
     /// delta at expansion, and an absolute phaser's swing about its
     /// base. `1.0` is as authored; `0.0` is the look with no effect.
@@ -1383,6 +1415,10 @@ pub struct Show<'a> {
 /// No shared Tricks — every `tricks_ref` resolves to nothing.
 // layout:allow(static) an empty map that never changes, not shared state
 pub static NO_NAMED_TRICKS: std::sync::LazyLock<BTreeMap<String, Vec<crate::tricks::Trick>>> = std::sync::LazyLock::new(BTreeMap::new);
+
+/// No trick presets — a `tricks_ref` finds only a chain, if anything.
+// layout:allow(static) an empty map that never changes, not shared state
+pub static NO_TRICK_PRESETS: std::sync::LazyLock<BTreeMap<String, crate::library::TrickPreset>> = std::sync::LazyLock::new(BTreeMap::new);
 
 /// No role bindings — every `Selection::Role` resolves to nothing.
 pub static NO_ROLES: () = ();
@@ -1425,6 +1461,7 @@ impl<'a> Show<'a> {
             tempo: None,
             stage: None,
             named_tricks: &NO_NAMED_TRICKS,
+            trick_presets: &NO_TRICK_PRESETS,
             size: 1.0,
             speed_scale: 1.0,
             sound: SoundLevels::default(),
@@ -2134,6 +2171,8 @@ pub struct RecipePlan {
     /// Per unit, per channel: which values flip.
     inverts: Vec<Vec<crate::tricks::Flip>>,
     swing: HashMap<Attribute, (f32, f32)>,
+    /// The timing the recipe plays with, its trick preset's under its own.
+    timing: Timing,
 }
 
 /// The time-free half of [`expand_recipe_full`] for `recipe` on `show`.
@@ -2148,7 +2187,9 @@ pub fn plan_recipe(recipe: &Recipe, show: &Show<'_>) -> RecipePlan {
     };
     let tricks = recipe.effective_tricks(show);
     let chans = crate::selection::resolve_with(&recipe.target, show.groups, show.rig, show.roles);
-    let layout = crate::selection::layout_of(&recipe.target);
+    // A layout the target declares wins; else the preset's hand-made grid.
+    let preset = recipe.trick_preset(show);
+    let layout = crate::selection::layout_of(&recipe.target).or_else(|| preset.and_then(|p| p.grid.as_ref()));
     let plane = canvas_plane_of(recipe);
     let grid = selection_grid(&chans, layout, show.rig, plane.axes());
     let gu = crate::tricks::apply_all_grid(&tricks, &grid);
@@ -2157,6 +2198,7 @@ pub fn plan_recipe(recipe: &Recipe, show: &Show<'_>) -> RecipePlan {
         inverts,
         swing: swing_of(recipe, show),
         gu,
+        timing: recipe.effective_timing(show),
     }
 }
 
@@ -2235,14 +2277,15 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
     let inverts = &plan.inverts;
     // The recipe's own clock, for generators that are a function of time
     // rather than a place in the step table.
-    let cycles_now = recipe.timing.cycles(secs, show.speeds);
+    let timing = &plan.timing;
+    let cycles_now = timing.cycles(secs, show.speeds);
 
     // `Negative` inverts each attribute about its own swing, so the
     // extremes have to be known before any fixture is resolved. Computed
     // once rather than per fixture — the step table is the same for all
     // of them.
     // r[impl effects.play] - Negative
-    let negative = recipe.timing.direction == Play::Negative;
+    let negative = timing.direction == Play::Negative;
     // Size scales an absolute phaser about the middle of its own swing,
     // which needs the same extremes.
     let scaled_absolute = phaser && (size - 1.0).abs() > 1e-6;
@@ -2262,7 +2305,7 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             (0, 0, 1.0)
         // r[impl effects.play] - Build
         // r[impl effects.play.build-is-a-mode]
-        } else if recipe.timing.direction == Play::Build {
+        } else if timing.direction == Play::Build {
             // Build is not a phase shift of a shared waveform: a fixture
             // arrives when the cycle passes it and *stays* until the
             // wrap, so the selection fills up and then resets. That is a
@@ -2271,12 +2314,12 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             // it is a mode rather than something a step table can say.
             let u = cycles_now - cycles_now.floor();
             // r[impl effects.phase.spread] - per axis, for Build
-            let arrived = u >= recipe.timing.build_fraction_3d(&pos);
+            let arrived = u >= timing.build_fraction_3d(&pos);
             let last = recipe.steps.len().saturating_sub(1);
             if arrived { (last, last, 1.0) } else { (0, 0, 1.0) }
         } else {
             // r[impl effects.phase.spread] - per axis
-            let cycles = recipe.timing.cycles_at_pos(secs, &pos, show.speeds);
+            let cycles = timing.cycles_at_pos(secs, &pos, show.speeds);
             locate(&recipe.steps, cycles)
         };
 
@@ -2534,6 +2577,7 @@ pub fn unresolved(cues: &[Cue], show: &Show<'_>) -> Vec<String> {
             // r[impl tricks.shared-or-inline] - an unknown shared name is reported, never fatal
             if let Some(name) = &recipe.tricks_ref
                 && !show.named_tricks.contains_key(name)
+                && !show.trick_presets.contains_key(name)
             {
                 out.push(format!("cue {:?}: no shared tricks {name:?}", cue.name));
             }
@@ -6317,6 +6361,124 @@ mod matricks_tests {
         };
         assert!(near(step(vec![]), 0.2), "a quarter on, over the longest row");
         assert!(near(step(vec![Trick::PerLine]), 0.3), "half on, over its own");
+    }
+
+    fn presets(entries: Vec<(&str, crate::library::TrickPreset)>) -> BTreeMap<String, crate::library::TrickPreset> {
+        entries.into_iter().map(|(n, p)| (n.to_owned(), p)).collect()
+    }
+
+    /// A recipe names a whole trick preset: its chain comes before the
+    /// recipe's own, and its timing fills what the recipe leaves unset
+    /// — the innermost that sets a value wins.
+    // r[verify tricks.shared-or-inline]
+    #[test]
+    fn a_trick_preset_layers_under_the_recipe() {
+        use crate::library::{FromTo, TrickPreset};
+        use crate::tricks::InvertStyle;
+        let pool = presets(vec![(
+            "Fold",
+            TrickPreset {
+                tricks: vec![Trick::Wings(2)],
+                phase: Some(FromTo { from: 0.0, to: 360.0 }),
+                speed: Some(FromTo { from: 1.0, to: 2.0 }),
+                direction: Some(Play::Reverse),
+                ..TrickPreset::default()
+            },
+        )]);
+        // A chain of the same name loses to the preset.
+        let chains = BTreeMap::from([("Fold".to_string(), vec![Trick::Block(3)])]);
+        let show = Show {
+            trick_presets: &pool,
+            named_tricks: &chains,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        let mut recipe = one_step((1..=6).collect(), RecipeApply::Dimmer(1.0), vec![Trick::Invert(InvertStyle::Pan)]);
+        recipe.tricks_ref = Some("Fold".into());
+        assert_eq!(
+            recipe.effective_tricks(&show),
+            vec![Trick::Wings(2), Trick::Invert(InvertStyle::Pan)]
+        );
+        let t = recipe.effective_timing(&show);
+        assert_eq!((t.phase_spread_deg, t.direction), (360.0, Play::Reverse));
+        assert_eq!((t.speed_from, t.speed_to), (1.0, 2.0));
+        // The recipe's own values win where it sets them.
+        recipe.timing.phase_spread_deg = 90.0;
+        recipe.timing.direction = Play::Bounce;
+        let t = recipe.effective_timing(&show);
+        assert_eq!((t.phase_spread_deg, t.direction), (90.0, Play::Bounce));
+        assert_eq!(t.speed_to, 2.0, "and the rest is still the preset's");
+        // With no preset by that name, the chain is found as before.
+        let chains_only = Show {
+            named_tricks: &chains,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        assert_eq!(recipe.effective_tricks(&chains_only)[0], Trick::Block(3));
+        assert_eq!(recipe.effective_timing(&chains_only), recipe.timing);
+        // Neither has it: reported. A preset alone: not.
+        recipe.tricks_ref = Some("Nope".into());
+        let cue = Cue {
+            name: "c".into(),
+            recipes: vec![recipe.clone().into()],
+            ..Cue::default()
+        };
+        assert!(unresolved(std::slice::from_ref(&cue), &show).iter().any(|p| p.contains("\"Nope\"")));
+        recipe.tricks_ref = Some("Fold".into());
+        let only_preset = Show {
+            trick_presets: &pool,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        let cue = Cue {
+            recipes: vec![recipe.into()],
+            ..cue
+        };
+        assert!(unresolved(&[cue], &only_preset).iter().all(|p| !p.contains("shared tricks")));
+    }
+
+    /// The reference is live: the same recipe over an edited preset
+    /// plays the edit, with no copy to refresh. The preset's grid is the
+    /// layout when the target declares none.
+    // r[verify tricks.shared-or-inline]
+    #[test]
+    fn a_trick_preset_is_read_live() {
+        use crate::library::TrickPreset;
+        let mut recipe = one_step((1..=4).collect(), RecipeApply::Dimmer(0.0), vec![]);
+        recipe.steps = (1..=4u8)
+            .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+            .collect();
+        recipe.timing.phase_spread_deg = 360.0;
+        recipe.tricks_ref = Some("Look".into());
+        let play = |preset: TrickPreset| -> Vec<Option<f32>> {
+            let pool = presets(vec![("Look", preset)]);
+            let show = Show {
+                trick_presets: &pool,
+                ..Show::new(&[], &crate::selection::EMPTY_RIG)
+            };
+            let emits = expand_recipe(&recipe, &show, 0.0);
+            (1..=4).map(|c| value(&emits, c, &Attribute::Dimmer)).collect()
+        };
+        let before = play(TrickPreset::default());
+        let after = play(TrickPreset {
+            tricks: vec![Trick::Reverse],
+            ..TrickPreset::default()
+        });
+        assert!(near(before[0], 0.1) && near(after[0], 0.4), "{before:?} {after:?}");
+        // The preset's grid: two rows of two, so a Y spread steps them.
+        let mut rows = recipe.clone();
+        rows.timing.phase_spread_deg = 0.0;
+        rows.timing.phase_spread_y_deg = 360.0;
+        let pool = presets(vec![(
+            "Look",
+            TrickPreset {
+                grid: Some(vec![vec![1, 2], vec![3, 4]]),
+                ..TrickPreset::default()
+            },
+        )]);
+        let show = Show {
+            trick_presets: &pool,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        let emits = expand_recipe(&rows, &show, 0.0);
+        assert!(near(value(&emits, 2, &Attribute::Dimmer), 0.1) && near(value(&emits, 3, &Attribute::Dimmer), 0.3));
     }
 
     /// On disk: relative and axis are left out at their defaults.

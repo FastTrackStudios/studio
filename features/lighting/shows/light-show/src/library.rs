@@ -127,9 +127,11 @@ pub struct FromTo {
 ///
 /// `tricks` cut the selection (block, group, wings, shuffle, shift,
 /// reverse, mirror, per axis with `OnAxis`); the from–to pairs then land
-/// on the *units* in their shaped order. Applied to a recipe by
-/// [`TrickPreset::apply`]; applied to a cue, `delay` and `fade` become its
-/// fan.
+/// on the *units* in their shaped order. Two ways onto a recipe: copied
+/// by [`TrickPreset::apply`], or named live by the recipe's `tricks_ref`
+/// when the show carries it (`Show::trick_presets`), which layers it
+/// under the recipe ([`TrickPreset::under`]) and follows every edit.
+/// Applied to a cue, `delay` and `fade` become its fan.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrickPreset {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -218,6 +220,66 @@ impl TrickPreset {
             };
             recipe.target = crate::Selection::Layout { of, rows: rows.clone() };
         }
+    }
+
+    /// The timing a recipe plays with this preset under it — the live
+    /// reference's layering. The innermost that sets a value wins: each
+    /// value the recipe's own timing leaves at its default is the
+    /// preset's, and each it sets is its own. Phase is one choice per
+    /// axis (X's offset and spread together), speed one per axis (from
+    /// and to together), direction and the phase's align one each.
+    /// Rate, measure and `once` are always the recipe's: a preset has
+    /// none.
+    // r[impl tricks.shared-or-inline]
+    #[must_use]
+    pub fn under(&self, own: &crate::step::Timing) -> crate::step::Timing {
+        // Exactly the default, as written: a set value never is by accident.
+        fn unset(a: f32, default: f32) -> bool {
+            a.to_bits() == default.to_bits()
+        }
+        let d = crate::step::Timing::default();
+        let mut t = own.clone();
+        if let Some(p) = self.phase
+            && unset(own.phase_offset_deg, d.phase_offset_deg)
+            && unset(own.phase_spread_deg, d.phase_spread_deg)
+        {
+            t.phase_offset_deg = p.from;
+            t.phase_spread_deg = p.to - p.from;
+        }
+        if let Some(p) = self.phase_y
+            && unset(own.phase_spread_y_deg, d.phase_spread_y_deg)
+        {
+            t.phase_spread_y_deg = p.to - p.from;
+        }
+        if let Some(p) = self.phase_z
+            && unset(own.phase_spread_z_deg, d.phase_spread_z_deg)
+        {
+            t.phase_spread_z_deg = p.to - p.from;
+        }
+        // One axis's speed spread: the preset's when the recipe's is 1 → 1.
+        let speed = |preset: Option<FromTo>, from: f32, to: f32| match preset {
+            Some(s) if unset(from, 1.0) && unset(to, 1.0) => (s.from, s.to),
+            _ => (from, to),
+        };
+        (t.speed_from, t.speed_to) = speed(self.speed, own.speed_from, own.speed_to);
+        (t.speed_y_from, t.speed_y_to) = speed(self.speed_y, own.speed_y_from, own.speed_y_to);
+        (t.speed_z_from, t.speed_z_to) = speed(self.speed_z, own.speed_z_from, own.speed_z_to);
+        if let Some(direction) = self.direction
+            && own.direction == d.direction
+        {
+            t.direction = direction;
+        }
+        if let Some(shape) = self.phase_shape
+            && own.phase_shape == d.phase_shape
+        {
+            t.phase_shape = shape;
+        }
+        if let Some(curve) = self.phase_curve
+            && own.phase_curve == d.phase_curve
+        {
+            t.phase_curve = curve;
+        }
+        t
     }
 
     /// The cue fan this preset asks for, when it spreads delay or fade.
