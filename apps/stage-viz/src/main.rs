@@ -64,7 +64,8 @@ impl Args {
             height: 1000,
             haze: 0.6,
             exposure: 0.0,
-            auto_exposure: true,
+            // Off: Bevy's auto exposure faults Apple's GPU (`VizSettings::auto_exposure`).
+            auto_exposure: false,
             grade: Grade::Neutral,
             ambient: 0.15,
             max_universe: 4,

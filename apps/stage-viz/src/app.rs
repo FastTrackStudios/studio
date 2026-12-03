@@ -85,7 +85,12 @@ pub struct VizConfig {
     /// doubles the picture, `-1` halves it.
     pub exposure: f32,
     /// Whether the camera's exposure follows the frame like an eye —
-    /// see `auto_exposure`. On by default; `--auto-exposure off`.
+    /// see `auto_exposure`. Off by default; `--auto-exposure on`. Bevy's
+    /// auto exposure (`compute_histogram`, the "auto_exposure" pass, at
+    /// bevy 948cc82) writes past its buffer on Apple's GPU every frame:
+    /// Metal's shader validation reports the stores, and on airlock's M4
+    /// they faulted the GPU into a hang that only a reboot cleared, twice
+    /// (2026-12-03). Off, validation reports nothing through a whole show.
     pub auto_exposure: bool,
     /// The look applied after tonemapping — see `Grade`.
     pub grade: Grade,
@@ -146,7 +151,7 @@ impl VizConfig {
             camera_preset: None,
             exclude: Vec::new(),
             exposure: 0.0,
-            auto_exposure: true,
+            auto_exposure: false,
             grade: Grade::Neutral,
             screen_content: None,
             canvas_content: std::collections::HashMap::default(),
