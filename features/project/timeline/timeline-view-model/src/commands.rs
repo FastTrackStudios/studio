@@ -116,9 +116,28 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         }
         Command::ZoomIn => edit(gesture::zoom_by(&now.timeline.view, 1.25)),
         Command::ZoomOut => edit(gesture::zoom_by(&now.timeline.view, 0.8)),
+        Command::ZoomRowsIn => edit(rows_by(&now.timeline.view, 1.25)),
+        Command::ZoomRowsOut => edit(rows_by(&now.timeline.view, 0.8)),
+        // A frame (`z z`, `z v`…) is worked out from the lanes' size on
+        // screen, which only the window knows: it frames them itself
+        // (`Command::zoom`), and asks nothing here.
+        Command::ZoomAll
+        | Command::ZoomToggleHorizontal
+        | Command::ZoomSong
+        | Command::ZoomFitTracks
+        | Command::ZoomToggleTracks
+        | Command::ZoomSelection
+        | Command::ZoomItems
+        | Command::ZoomBack
+        | Command::ZoomForward => Vec::new(),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
     }
+}
+
+/// The tracks drawn `factor` times as tall, kept inside the contract's range.
+fn rows_by(view: &timeline::View, factor: f64) -> Edit {
+    TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }.into()
 }
 
 /// The edit cursor to `at`, never before the start.
@@ -328,5 +347,17 @@ mod tests {
         assert_eq!(asked(Command::ZoomIn, &project, &none), edit(gesture::zoom_by(&none.view, 1.25)));
         assert_eq!(asked(Command::ClearSelection, &project, &none).len(), 2, "the selection and the time selection");
         assert_eq!(asked(Command::RecallScreenset { slot: 3 }, &project, &none), [Asked::Screenset(3)]);
+    }
+
+    #[test]
+    fn the_rows_zoom_steps_inside_its_range_and_a_frame_is_the_windows() {
+        let (project, none) = (project(), Timeline::default());
+        assert_eq!(asked(Command::ZoomRowsIn, &project, &none), edit(TimelineAction::SetRows { rows: 1.25 }));
+        assert_eq!(asked(Command::ZoomRowsOut, &project, &none), edit(TimelineAction::SetRows { rows: 0.8 }));
+        let tall = timeline(&[TimelineAction::SetRows { rows: timeline::MAX_ROWS }]);
+        assert_eq!(asked(Command::ZoomRowsIn, &project, &tall), edit(TimelineAction::SetRows { rows: timeline::MAX_ROWS }), "no taller than the most");
+        for frame in [Command::ZoomAll, Command::ZoomFitTracks, Command::ZoomSong, Command::ZoomBack] {
+            assert!(asked(frame, &project, &none).is_empty(), "{frame:?}: framed by the window");
+        }
     }
 }

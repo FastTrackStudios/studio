@@ -189,6 +189,8 @@ pub struct Screen {
     key_context: Rc<RefCell<Option<key_bindings::Context>>>,
     /// The context the sequence pending is typed in.
     typed_in: Rc<RefCell<key_bindings::Context>>,
+    /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
+    zooms: Rc<RefCell<crate::keys::zoom::History>>,
     /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
     /// While a sequence waits for its next key, what can follow it: shown
@@ -298,6 +300,7 @@ impl Screen {
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
+            zooms: Rc::default(),
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
@@ -665,11 +668,40 @@ impl Screen {
         *self.key_context.borrow_mut() = Some(context);
     }
 
-    /// A key gone up: a held first key let go ends its sequence.
-    pub fn key_up(&self, key: &str) {
-        self.sequence.borrow_mut().release(key);
+    /// A key gone up: a held first key let go ends its sequence. `used`:
+    /// a panel used the key while it was down (`z` held and dragged as the
+    /// zoom tool), so it was no sequence's first key: the sequence goes.
+    pub fn key_up(&self, key: &str, used: bool) {
+        let mut sequence = self.sequence.borrow_mut();
+        sequence.release(key);
+        if used && sequence.pending().0.first().is_some_and(|first| first.key == key) {
+            sequence.cancel();
+        }
+        drop(sequence);
         let context = self.typed_in.borrow().clone();
         self.show_which_key(&context);
+    }
+
+    /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
+    /// lanes as last drawn, run as the timeline's view actions.
+    fn frame(&self, zoom: key_bindings::Zoom) {
+        let geometry = self.geometry.borrow().clone();
+        let asked = {
+            let studio = self.platform.studio.borrow();
+            let timeline = studio.timeline();
+            match geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows)) {
+                Some(lanes) => crate::keys::zoom::frame(zoom, &studio.project(), &timeline, &lanes, &mut self.zooms.borrow_mut()),
+                None => Err("the arrangement isn't on screen to zoom".to_owned()),
+            }
+        };
+        match asked {
+            Ok(actions) if actions.is_empty() => {}
+            Ok(actions) => self.run_actions(actions.into_iter().map(Action::from).collect()),
+            Err(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why));
+            }
+        }
     }
 
     /// Which-key: what can follow the sequence pending, or nothing.
@@ -699,6 +731,9 @@ impl Screen {
                 }
             }
             return;
+        }
+        if let Some(zoom) = key_bindings::Command::of_call(&run).and_then(|command| command.zoom()) {
+            return self.frame(zoom);
         }
         if actions::is_action(&run.name) {
             match Action::from_call(run) {
@@ -730,7 +765,7 @@ impl Screen {
             Some(actions) => self.run_actions(actions),
             None => {
                 let mut refused = self.refused;
-                refused.set(Some(format!("{description} ({}) isn't served here yet", run.name)));
+                refused.set(Some(format!("{description} isn't served here yet")));
             }
         }
     }
@@ -1209,8 +1244,10 @@ pub fn App() -> Element {
             onkeyup: {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
+                    // A key a panel used while it was down (the zoom tool
+                    // dragged with `z`) comes with its default prevented.
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
-                        screen.key_up(&key);
+                        screen.key_up(&key, !e.default_action_enabled());
                     }
                 }
             },

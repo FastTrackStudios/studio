@@ -223,6 +223,31 @@ fn a_group_is_named_by_its_label() {
 }
 
 #[test]
+fn every_zoom_command_is_called_by_its_name_and_names_its_frame() {
+    use crate::Zoom;
+    for (command, zoom) in [
+        (Command::ZoomAll, Some(Zoom::All)),
+        (Command::ZoomToggleHorizontal, Some(Zoom::ToggleHorizontal)),
+        (Command::ZoomSong, Some(Zoom::Song)),
+        (Command::ZoomFitTracks, Some(Zoom::FitTracks)),
+        (Command::ZoomToggleTracks, Some(Zoom::ToggleTracks)),
+        (Command::ZoomSelection, Some(Zoom::Selection)),
+        (Command::ZoomItems, Some(Zoom::Items)),
+        (Command::ZoomBack, Some(Zoom::Back)),
+        (Command::ZoomForward, Some(Zoom::Forward)),
+        (Command::ZoomRowsIn, None),
+        (Command::ZoomRowsOut, None),
+        (Command::ZoomIn, None),
+    ] {
+        let call = command.call();
+        assert_eq!(Command::of_call(&call), Some(command), "{}", call.name);
+        assert_eq!(command.zoom(), zoom, "{}", call.name);
+    }
+    assert_eq!(Command::ZoomSong.call().name, "command.zoom_song");
+    assert_eq!(Command::ZoomFitTracks.call().name, "command.zoom_fit_tracks");
+}
+
+#[test]
 fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
     for command in [
         Command::PlayStop,
