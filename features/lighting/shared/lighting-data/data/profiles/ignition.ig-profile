@@ -9217,7 +9217,8 @@
       "tricks": [
         {
           "Wings": 2
-        }
+        },
+        "Reverse"
       ]
     },
     "pair chase": {

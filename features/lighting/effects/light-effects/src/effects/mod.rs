@@ -823,6 +823,102 @@ mod tests {
         }
     }
 
+    /// Every value `recipe` emits on chans `1..=n` at `secs`, by channel
+    /// and attribute, on a bare rig and at one cycle a second.
+    fn sample(recipe: &Recipe, n: u32, secs: f32) -> BTreeMap<(crate::ChanId, String), f32> {
+        use crate::recipe::{Show, expand_recipe};
+        let recipe = Recipe {
+            target: Selection::Chans((1..=n).collect()),
+            timing: Timing {
+                speed: Speed::Hz(1.0),
+                measure: 1.0,
+                ..recipe.timing.clone()
+            },
+            ..recipe.clone()
+        };
+        expand_recipe(&recipe, &Show::new(&[], &crate::selection::EMPTY_RIG), secs)
+            .into_iter()
+            .map(|e| ((e.value.chan, format!("{:?}", e.value.attr)), e.value.value))
+            .collect()
+    }
+
+    /// Every folded effect is symmetric: the first and last fixture do
+    /// the same thing, then the second and second-to-last, at any time
+    /// and at an even or odd count. Before `Wings` folded this was false
+    /// for every one of them — the second wing ran a half-spread behind.
+    // r[verify tricks.wings]
+    #[test]
+    fn every_winged_effect_is_symmetric() {
+        let folded: Vec<(String, Recipe)> = library()
+            .into_iter()
+            .filter(|(_, r)| r.tricks.iter().any(|t| matches!(t, Trick::Wings(_) | Trick::Mirror)))
+            .collect();
+        assert!(folded.len() >= 6, "{}", folded.len());
+        for (name, recipe) in &folded {
+            let inverted = recipe.tricks.iter().any(|t| matches!(t, Trick::Invert(_)));
+            for n in [8u32, 9] {
+                for i in 0..12u8 {
+                    let secs = f32::from(i) * 0.083;
+                    let v = sample(recipe, n, secs);
+                    for c in 1..=n / 2 {
+                        for attr in ["Dimmer", "Pan", "Tilt"] {
+                            let a = v.get(&(c, attr.to_owned()));
+                            let b = v.get(&(n + 1 - c, attr.to_owned()));
+                            let b = if inverted && attr == "Pan" { b.map(|b| -b) } else { b.copied() };
+                            assert_eq!(a.copied(), b, "{name:?}: {attr} of {c} and {} at {secs}s over {n}", n + 1 - c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The outward ones start at the centre: the middle pair is lit (or
+    /// arrived) before the ends are.
+    #[test]
+    fn the_outward_effects_start_at_the_centre() {
+        let lib = library();
+        let first_lit = |name: &str, chan: crate::ChanId| -> u8 {
+            (0..100u8)
+                .find(|i| {
+                    let v = sample(&lib[name], 8, f32::from(*i) * 0.01);
+                    v.get(&(chan, "Dimmer".to_owned())).is_some_and(|d| *d > -0.05)
+                })
+                .unwrap_or(u8::MAX)
+        };
+        for name in ["open out"] {
+            assert!(first_lit(name, 4) < first_lit(name, 1), "{name:?}: the ends arrive first");
+        }
+        // A chase: when, through one cycle, each fixture's light comes on.
+        let rises = |name: &str| -> Vec<u8> {
+            let lit = |i: u8, chan| {
+                sample(&lib[name], 8, f32::from(i) * 0.01)
+                    .get(&(chan, "Dimmer".to_owned()))
+                    .is_some_and(|d| *d > -0.05)
+            };
+            (1..=4)
+                // A rise exactly at the wrap is the start of the cycle.
+                .map(|chan| {
+                    (1..=100u8)
+                        .find(|i| lit(*i, chan) && !lit(i - 1, chan))
+                        .map_or(u8::MAX, |i| i % 100)
+                })
+                .collect()
+        };
+        // Read round the cycle from where it starts: outward is the
+        // centre (chan 4) then 3, 2, 1; inward the reverse.
+        let after = |r: &[u8], from: usize| -> Vec<u8> { r.iter().map(|t| (t + 100 - r[from]) % 100).collect() };
+        let out = rises("mirror chase out");
+        let from_centre = after(&out, 3);
+        assert!(from_centre.windows(2).all(|w| w[0] > w[1]), "mirror chase out runs inward: {out:?}");
+        let inward = rises("mirror chase in");
+        let from_ends = after(&inward, 0);
+        assert!(
+            from_ends.windows(2).all(|w| w[0] < w[1]),
+            "mirror chase in runs outward: {inward:?}"
+        );
+    }
+
     /// The names other crates reach for by hand are still here. The
     /// show author in `ignition-daw` picks these by name, and a rename
     /// here is a panic there.

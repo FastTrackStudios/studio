@@ -369,11 +369,11 @@ fn add_pan(put: Put) {
         },
     );
 
-    // `Wings(2)` splits the selection in half and mirrors the second
-    // half, so with a 180 spread the outermost heads sit at one end of
-    // the wave and the centre pair at the other. A pan sine under that
-    // opens outward from the middle and closes back, like a fan of
-    // beams — and it holds at any rig size because the split is a
+    // `Wings(2)` folds the selection so each head and its mirror share
+    // a phase, so with a 180 spread the outermost pair sits at one end
+    // of the wave and the centre pair at the other. A pan sine under
+    // that opens outward from the middle and closes back, like a fan of
+    // beams — and it holds at any rig size because the fold is a
     // proportion, not a count.
     put(
         "pan fan",

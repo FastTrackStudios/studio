@@ -2065,7 +2065,8 @@ pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expans
 #[derive(Debug, Clone)]
 pub struct RecipePlan {
     gu: crate::tricks::GridUnits,
-    inverts: Vec<Option<crate::tricks::InvertStyle>>,
+    /// Per unit, per channel: which relative values flip.
+    inverts: Vec<Vec<Option<crate::tricks::InvertStyle>>>,
     swing: HashMap<Attribute, (f32, f32)>,
 }
 
@@ -2224,7 +2225,9 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
         // r[impl tricks.spread.blocks-are-units]
         // r[impl color.multi.order]
         let slot = Slot { index, count };
-        let invert = inverts.get(index).copied().flatten();
+        // A folded unit holds a fixture from each side, so the flip is
+        // the channel's, not the unit's.
+        let unit_inverts = inverts.get(index);
         // `locate` and the `Build` branch above only ever hand back
         // indices into a non-empty `recipe.steps` — a recipe with no
         // steps applies nothing, so there is no fixture data to skip to
@@ -2232,7 +2235,8 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
         let Some(to_step) = recipe.steps.get(cur) else {
             continue;
         };
-        for chan in unit.iter().copied() {
+        for (k, chan) in unit.iter().copied().enumerate() {
+            let invert = unit_inverts.and_then(|u| u.get(k)).copied().flatten();
             let to = step_values(to_step, chan, slot, clock, show);
             // Resolving the outgoing step is only worth it mid-transition.
             let from = if blend < 1.0 && prev != cur {
@@ -4526,7 +4530,7 @@ mod grid_tests {
     use crate::canvas::{BitmapChannel, CanvasPlane, CanvasRecipe, Procedural, Quantity, Travel};
     use crate::num::{chan_of, float64_of};
     use crate::selection::{Axis, FixtureInfo, Rig};
-    use crate::tricks::{GridAxes, Trick, apply_all, apply_all_grid, inverted};
+    use crate::tricks::{GridAxes, Trick, apply_all, apply_all_grid};
     use patch::{Placement, Quat, Vec3};
 
     fn fixture(chan: ChanId, x: f64, y: f64) -> FixtureInfo {
@@ -4581,11 +4585,6 @@ mod grid_tests {
             let gu = apply_all_grid(&recipe.tricks, &grid);
             let units = apply_all(&chans, &recipe.tricks);
             assert_eq!(gu.units, units, "{name}: units");
-            assert_eq!(
-                crate::tricks::inverted_grid(&recipe.tricks, &gu),
-                inverted(&recipe.tricks, units.len()),
-                "{name}: inverts"
-            );
             let count = units.len();
             for (index, pos) in gu.pos.iter().enumerate() {
                 assert_eq!(
@@ -4720,9 +4719,8 @@ mod grid_tests {
         assert!(pan(1).abs() > 1.0);
     }
 
-    /// `OnAxis(Y, Wings(2))` on a four-row matrix: the top two rows
-    /// come back in the other order, so a Y spread reads outward from
-    /// the middle — rows 0 and 3 share a phase with the same neighbour.
+    /// `OnAxis(Y, Wings(2))` on a four-row matrix folds the rows: 0 with
+    /// 3 and 1 with 2, so a Y spread reads outward from the middle.
     // r[verify tricks.grid]
     // r[verify tricks.wings]
     // r[verify effects.phase.spread]
@@ -4745,13 +4743,14 @@ mod grid_tests {
             assert_eq!(dimmer_of(&plain, chan_at(0, y)), Some(float_of(y + 1) / 10.0));
             assert_eq!(dimmer_of(&plain, chan_at(3, y)), Some(float_of(y + 1) / 10.0));
         }
-        // With it the lower wing is unchanged and the upper wing runs
-        // outward: row 3 sits where row 2 was, and row 2 where row 3.
+        // With it the rows fold: the outer two share the first place,
+        // the inner two the second, so the spread is symmetric about
+        // the middle of the matrix — two places, half a cycle apart.
         for x in 0..4 {
             assert_eq!(dimmer_of(&wings, chan_at(x, 0)), Some(0.1));
-            assert_eq!(dimmer_of(&wings, chan_at(x, 1)), Some(0.2));
-            assert_eq!(dimmer_of(&wings, chan_at(x, 3)), Some(0.3));
-            assert_eq!(dimmer_of(&wings, chan_at(x, 2)), Some(0.4));
+            assert_eq!(dimmer_of(&wings, chan_at(x, 3)), Some(0.1));
+            assert_eq!(dimmer_of(&wings, chan_at(x, 1)), Some(0.3));
+            assert_eq!(dimmer_of(&wings, chan_at(x, 2)), Some(0.3));
         }
     }
 

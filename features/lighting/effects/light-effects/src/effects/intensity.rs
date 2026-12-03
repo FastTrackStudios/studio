@@ -416,13 +416,19 @@ fn add_fills(put: Put) {
         dimmer("Wash", table(&[0.0, -0.85]), beat(2.0, 360.0, Play::Build), Vec::new()),
     );
 
-    // Opening outward from centre. `Wings(2)` mirrors the back half, so
-    // one definition runs symmetrically — the thing that would otherwise
-    // need two hand-authored builds pointed at each other.
+    // Opening outward from centre. `Wings(2)` folds the rig so each end
+    // and its mirror are one unit, and `Reverse` puts the centre pair
+    // first — a Build arrives in unit order — so one definition fills
+    // symmetrically from the middle out.
     put(
         "open out",
         "the wash filling from the centre to both edges over two bars — a chorus arriving, symmetric rigs",
-        dimmer("Wash", table(&[-0.7, 0.0]), beat(2.0, 360.0, Play::Build), vec![Trick::Wings(2)]),
+        dimmer(
+            "Wash",
+            table(&[-0.7, 0.0]),
+            beat(2.0, 360.0, Play::Build),
+            vec![Trick::Wings(2), Trick::Reverse],
+        ),
     );
 }
 
