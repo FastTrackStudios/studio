@@ -1224,7 +1224,9 @@ fn run_windowed(
                         ..default()
                     }),
                     ..default()
-                }),
+                })
+                // The telemetry subscriber is already installed (`main`).
+                .disable::<bevy::log::LogPlugin>(),
         )
         .add_plugins(VizPlugin {
             config,
