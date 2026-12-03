@@ -89,16 +89,17 @@ impl Patch {
 pub struct RigControl {
     /// The patch asked to play, by its place in [`RigControl::patches`].
     wanted: Arc<AtomicUsize>,
-    /// Each patch's id (`stack/patch`) and its blocks' ids.
-    patches: Vec<(String, Vec<String>)>,
-    /// Each block's values, whole, and where they go.
-    values: Mutex<Vec<Vec<(Values, effects::Parameters)>>>,
-    bypass: Vec<Vec<Arc<AtomicBool>>>,
+    /// What the control side knows of each patch, in the rig's order.
+    tables: Mutex<Vec<Built>>,
+    /// Patches rebuilt, on their way to the audio thread, by place; the
+    /// ones they replace come back on `returns`, freed here.
+    swaps: Mutex<rtrb::Producer<(usize, Box<Patch>)>>,
+    returns: Mutex<rtrb::Consumer<Box<Patch>>>,
+    making: Making,
     /// The output's peak since it was last read, as `f32` bits.
     peak: Arc<AtomicU32>,
     /// Blocks the rig processed.
     blocks: Arc<AtomicU64>,
-    collect: Vec<effects::Collect>,
     /// The instrument muted into the chain (the tuner's), tails ringing on.
     muted: Arc<AtomicBool>,
     /// What the instrument plays (its first channel, before the mute), and
@@ -113,46 +114,47 @@ pub const TUNER_WINDOW: usize = 8192;
 impl RigControl {
     /// The patches, as `stack/patch` ids, in the rig's order.
     pub fn patches(&self) -> Vec<String> {
-        self.patches.iter().map(|(id, _)| id.clone()).collect()
+        self.tables().iter().map(|built| built.id.clone()).collect()
     }
 
     /// Play patch `id` (`stack/patch`), with the fade. False: no such patch.
     pub fn play(&self, id: &str) -> bool {
-        let Some(at) = self.patches.iter().position(|(patch, _)| patch == id) else { return false };
+        let Some(at) = self.tables().iter().position(|built| built.id == id) else { return false };
         self.wanted.store(at, Relaxed);
         true
     }
 
     /// The patch playing (or fading in).
     pub fn playing(&self) -> String {
-        self.patches.get(self.wanted.load(Relaxed)).map(|(id, _)| id.clone()).unwrap_or_default()
+        self.tables().get(self.wanted.load(Relaxed)).map(|built| built.id.clone()).unwrap_or_default()
     }
 
     /// Set `parameter` of block `block` of patch `patch` to `value` (plain,
     /// as the block's contract has it). False: no such block.
     pub fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {
-        let Some((p, b)) = self.place(patch, block) else { return false };
-        let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
-        let (block_values, send) = &mut values[p][b];
+        let mut tables = self.tables();
+        let Some((p, b)) = place(&tables, patch, block) else { return false };
+        let built = &mut tables[p];
+        let (block_values, send) = &mut built.values[b];
         block_values.insert(parameter.to_owned(), value);
         send(block_values);
-        if let Some(collect) = self.collect.get(p) {
-            collect();
-        }
+        (built.collect)();
         true
     }
 
     /// Bypass block `block` of patch `patch`, or put it back.
     pub fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
-        let Some((p, b)) = self.place(patch, block) else { return false };
-        self.bypass[p][b].store(bypass, Relaxed);
+        let tables = self.tables();
+        let Some((p, b)) = place(&tables, patch, block) else { return false };
+        tables[p].bypass[b].store(bypass, Relaxed);
         true
     }
 
     /// Whether block `block` of patch `patch` is bypassed.
     pub fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
-        let (p, b) = self.place(patch, block)?;
-        Some(self.bypass[p][b].load(Relaxed))
+        let tables = self.tables();
+        let (p, b) = place(&tables, patch, block)?;
+        Some(tables[p].bypass[b].load(Relaxed))
     }
 
     /// The output's peak since the last read, linear.
@@ -191,11 +193,110 @@ impl RigControl {
         window.clone()
     }
 
-    fn place(&self, patch: &str, block: &str) -> Option<(usize, usize)> {
-        let p = self.patches.iter().position(|(id, _)| id == patch)?;
-        let b = self.patches[p].1.iter().position(|id| id == block)?;
-        Some((p, b))
+    /// Patch `id` built again as `chain` (blocks added, taken out, moved,
+    /// replaced, a capture changed) and swapped in on the audio thread: if
+    /// it's playing, with the switch's fade, the old one ringing on. Built
+    /// here, on the control side; the patch it replaces is freed here too.
+    ///
+    /// # Errors
+    ///
+    /// No such patch, a block that can't be built, or the audio thread
+    /// hasn't taken the last swaps yet.
+    pub fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), String> {
+        self.collect_returns();
+        let format = format_of(self.making);
+        let (patch, built) = build_patch(id, chain, self.making, &format)?;
+        let mut tables = self.tables();
+        let at = tables.iter().position(|built| built.id == id).ok_or_else(|| format!("no patch {id}"))?;
+        self.swaps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((at, Box::new(patch)))
+            .map_err(|_| "the rig is still taking the last changes".to_owned())?;
+        tables[at] = built;
+        Ok(())
     }
+
+    /// Free the patches the audio thread handed back.
+    fn collect_returns(&self) {
+        let mut returns = self.returns.lock().unwrap_or_else(PoisonError::into_inner);
+        while returns.pop().is_ok() {}
+    }
+
+    fn tables(&self) -> std::sync::MutexGuard<'_, Vec<Built>> {
+        self.tables.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the control side knows of one patch: its id (`stack/patch`), its
+/// blocks' ids, each block's values (whole) and where they go, its bypass
+/// switches, and what collects its effects' leftovers.
+struct Built {
+    id: String,
+    blocks: Vec<String>,
+    values: Vec<(Values, effects::Parameters)>,
+    bypass: Vec<Arc<AtomicBool>>,
+    collect: effects::Collect,
+}
+
+fn place(tables: &[Built], patch: &str, block: &str) -> Option<(usize, usize)> {
+    let p = tables.iter().position(|built| built.id == patch)?;
+    let b = tables[p].blocks.iter().position(|id| id == block)?;
+    Some((p, b))
+}
+
+fn format_of(making: Making) -> Format {
+    Format {
+        max_frames: making.max_frames,
+        channels: 2,
+        events: 256,
+    }
+}
+
+/// Patch `id`'s blocks built for `making`, ready to run, and what the
+/// control side keeps of it. A block that can't be built fails it, named.
+fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format) -> Result<(Patch, Built), String> {
+    let mut stages = Vec::new();
+    let mut values = Vec::new();
+    let mut bypass = Vec::new();
+    let mut blocks = Vec::new();
+    let mut collects = Vec::new();
+    for block in chain.lanes.iter().flat_map(|layer| &layer.blocks) {
+        let Made { processor, parameters, collect, .. } =
+            effects::make(block, None, making).map_err(|why| format!("{id}: block {}: {why:?}", block.id))?;
+        let first = |direction| {
+            processor
+                .ports()
+                .iter()
+                .filter(|port| port.direction == direction)
+                .position(|port| port.kind == Kind::of::<Audio>())
+        };
+        let (Some(input), Some(output)) = (first(Direction::Input), first(Direction::Output)) else {
+            return Err(format!("{id}: block {} takes no sound", block.id));
+        };
+        let block_values: Values = block.params.clone();
+        parameters(&block_values);
+        let off = Arc::new(AtomicBool::new(block.bypass));
+        stages.push(Stage {
+            buffers: processor::Rig::new(processor.as_ref(), format),
+            processor,
+            input,
+            output,
+            bypass: off.clone(),
+        });
+        values.push((block_values, parameters));
+        bypass.push(off);
+        blocks.push(block.id.clone());
+        collects.push(collect);
+    }
+    let built = Built {
+        id: id.to_owned(),
+        blocks,
+        values,
+        bypass,
+        collect: Box::new(move || collects.iter().for_each(|collect| collect())),
+    };
+    Ok((Patch { stages }, built))
 }
 
 /// The rig's patches as its block's state: each `stack/patch` id with its
@@ -217,74 +318,34 @@ pub fn current() -> Option<Arc<RigControl>> {
 /// control (also kept as [`current`]). A block that can't be built fails
 /// the rig, naming it.
 pub fn build(patches: &Patches, making: Making) -> Result<(Arc<RigControl>, RigProcessor), String> {
-    let format = Format {
-        max_frames: making.max_frames,
-        channels: 2,
-        events: 256,
-    };
+    let format = format_of(making);
     let mut built = Vec::new();
-    let mut ids = Vec::new();
-    let mut values = Vec::new();
-    let mut bypass = Vec::new();
-    let mut collect = Vec::new();
+    let mut tables = Vec::new();
     for (id, chain) in &patches.patches {
-        let mut stages = Vec::new();
-        let mut patch_values = Vec::new();
-        let mut patch_bypass = Vec::new();
-        let mut block_ids = Vec::new();
-        let mut collects = Vec::new();
-        for block in chain.lanes.iter().flat_map(|layer| &layer.blocks) {
-            let Made { processor, parameters, collect, .. } =
-                effects::make(block, None, making).map_err(|why| format!("{id}: block {}: {why:?}", block.id))?;
-            let first = |direction| {
-                processor
-                    .ports()
-                    .iter()
-                    .filter(|port| port.direction == direction)
-                    .position(|port| port.kind == Kind::of::<Audio>())
-            };
-            let (Some(input), Some(output)) = (first(Direction::Input), first(Direction::Output)) else {
-                return Err(format!("{id}: block {} takes no sound", block.id));
-            };
-            let block_values: Values = block.params.clone();
-            parameters(&block_values);
-            let off = Arc::new(AtomicBool::new(block.bypass));
-            stages.push(Stage {
-                buffers: processor::Rig::new(processor.as_ref(), &format),
-                processor,
-                input,
-                output,
-                bypass: off.clone(),
-            });
-            patch_values.push((block_values, parameters));
-            patch_bypass.push(off);
-            block_ids.push(block.id.clone());
-            collects.push(collect);
-        }
-        built.push(Patch { stages });
-        ids.push((id.clone(), block_ids));
-        values.push(patch_values);
-        bypass.push(patch_bypass);
-        collect.push(Box::new(move || collects.iter().for_each(|collect| collect())) as effects::Collect);
+        let (patch, table) = build_patch(id, chain, making, &format)?;
+        built.push(Box::new(patch));
+        tables.push(table);
     }
     if built.is_empty() {
         return Err("a rig with no patches".into());
     }
-    let first = ids.iter().position(|(id, _)| *id == patches.playing).unwrap_or(0);
+    let first = tables.iter().position(|table| table.id == patches.playing).unwrap_or(0);
     let wanted = Arc::new(AtomicUsize::new(first));
     let peak = Arc::new(AtomicU32::new(0));
     let blocks = Arc::new(AtomicU64::new(0));
     let muted = Arc::new(AtomicBool::new(false));
     // A second's room: a tuner reading a few times a second keeps up.
     let (taps, ring) = rtrb::RingBuffer::new(making.rate.hz() as usize);
+    let (give, swaps) = rtrb::RingBuffer::new(16);
+    let (returns, taken_back) = rtrb::RingBuffer::new(64);
     let control = Arc::new(RigControl {
         wanted: wanted.clone(),
-        patches: ids,
-        values: Mutex::new(values),
-        bypass,
+        tables: Mutex::new(tables),
+        swaps: Mutex::new(give),
+        returns: Mutex::new(taken_back),
+        making,
         peak: peak.clone(),
         blocks: blocks.clone(),
-        collect,
         muted: muted.clone(),
         heard: Mutex::new((ring, Vec::with_capacity(2 * TUNER_WINDOW))),
     });
@@ -293,6 +354,9 @@ pub fn build(patches: &Patches, making: Making) -> Result<(Arc<RigControl>, RigP
         patches: built,
         playing: first,
         leaving: None,
+        retired: None,
+        swaps,
+        returns,
         faded: 0,
         rung: 0,
         fade: ((FADE_MS / 1000.0 * hz) as u32).max(1),
@@ -312,10 +376,15 @@ pub fn build(patches: &Patches, making: Making) -> Result<(Arc<RigControl>, RigP
 
 /// The rig on the audio thread.
 pub struct RigProcessor {
-    patches: Vec<Patch>,
+    patches: Vec<Box<Patch>>,
     playing: usize,
     /// The patch it switched from, ringing on.
     leaving: Option<usize>,
+    /// The playing patch as it was before it was rebuilt, ringing on (it
+    /// goes back to the control side when it's done).
+    retired: Option<Box<Patch>>,
+    swaps: rtrb::Consumer<(usize, Box<Patch>)>,
+    returns: rtrb::Producer<Box<Patch>>,
     /// Frames of the fade done.
     faded: u32,
     /// Frames the leaving patch has rung since the fade ended.
@@ -335,6 +404,41 @@ pub struct RigProcessor {
 }
 
 impl RigProcessor {
+    /// A patch handed back to the control side to be freed. Real-time safe:
+    /// the ring (64) is emptied at every rebuild; were it ever full, the
+    /// patch is leaked rather than freed on the audio thread.
+    fn give_back(&mut self, patch: Box<Patch>) {
+        if let Err(rtrb::PushError::Full(patch)) = self.returns.push(patch) {
+            std::mem::forget(patch);
+        }
+    }
+
+    /// Patches rebuilt on the control side, swapped in. Real-time safe.
+    fn take_swaps(&mut self) {
+        while let Ok((at, patch)) = self.swaps.pop() {
+            let Some(slot) = self.patches.get_mut(at) else {
+                self.give_back(patch);
+                continue;
+            };
+            let old = std::mem::replace(slot, patch);
+            if at == self.playing {
+                // As a switch: the old one fades out and rings on.
+                if let Some(earlier) = self.retired.take() {
+                    self.give_back(earlier);
+                }
+                self.leaving = None;
+                self.retired = Some(old);
+                self.faded = 0;
+                self.rung = 0;
+            } else {
+                if self.leaving == Some(at) {
+                    self.leaving = None;
+                }
+                self.give_back(old);
+            }
+        }
+    }
+
     /// The input's gain into the playing patch and into the leaving one at
     /// fade frame `at` (equal power).
     fn gains(&self, at: u32) -> (f32, f32) {
@@ -360,16 +464,20 @@ impl Processor for RigProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
         self.blocks.fetch_add(1, Relaxed);
+        self.take_swaps();
         let wanted = self.wanted.load(Relaxed).min(self.patches.len() - 1);
         if wanted != self.playing {
             // A switch mid-fade starts again from the patch now playing.
+            if let Some(retired) = self.retired.take() {
+                self.give_back(retired);
+            }
             self.leaving = Some(self.playing);
             self.playing = wanted;
             self.faded = 0;
             self.rung = 0;
         }
         let Some(input) = inputs.get::<Audio>(0) else { return };
-        let fading = self.faded < self.fade && self.leaving.is_some();
+        let fading = self.faded < self.fade && (self.leaving.is_some() || self.retired.is_some());
         for (work, leaving) in [(&mut self.playing_work, false), (&mut self.leaving_work, true)] {
             for n in 0..work.channels() {
                 let from = input.channel(n.min(input.channels().saturating_sub(1)));
@@ -412,22 +520,31 @@ impl Processor for RigProcessor {
         }
         self.patches[self.playing].run(block, &mut self.playing_work);
         let mut peak = 0.0f32;
-        if let Some(leaving) = self.leaving {
-            if leaving != self.playing {
-                self.patches[leaving].run(block, &mut self.leaving_work);
-                let ringing = (0..2).flat_map(|n| self.leaving_work.channel(n)[..frames].iter()).fold(0.0f32, |m, s| m.max(s.abs()));
-                if !fading {
-                    self.rung += block.frames;
-                }
-                if !fading && (ringing < QUIET || self.rung >= self.tail) {
-                    self.leaving = None;
-                }
-            } else {
+        if self.leaving == Some(self.playing) {
+            self.leaving = None;
+        }
+        let leaving_patch = match (self.retired.as_deref_mut(), self.leaving) {
+            (Some(retired), _) => Some(retired),
+            (None, Some(leaving)) => Some(self.patches[leaving].as_mut()),
+            (None, None) => None,
+        };
+        let mut ringing = false;
+        if let Some(patch) = leaving_patch {
+            patch.run(block, &mut self.leaving_work);
+            ringing = true;
+            let loudest = (0..2).flat_map(|n| self.leaving_work.channel(n)[..frames].iter()).fold(0.0f32, |m, s| m.max(s.abs()));
+            if !fading {
+                self.rung += block.frames;
+            }
+            if !fading && (loudest < QUIET || self.rung >= self.tail) {
                 self.leaving = None;
+                if let Some(retired) = self.retired.take() {
+                    self.give_back(retired);
+                }
             }
         }
         let Some(out) = outputs.get_mut::<Audio>(0) else { return };
-        let ringing = self.leaving.is_some() || fading;
+        let ringing = ringing || fading;
         for n in 0..out.channels() {
             let to = &mut out.channel_mut(n)[..frames];
             let n = n.min(1);
@@ -583,6 +700,41 @@ mod tests {
         let tuned = control.heard();
         assert_eq!(tuned.len(), super::TUNER_WINDOW.min(40 * 128));
         assert!(tuned.iter().all(|s| *s == 0.5), "the tuner hears the instrument, muted or not");
+    }
+
+    /// The playing patch rebuilt with another block, swapped in with the
+    /// fade: no step, the new block answers, the old patch freed on the
+    /// control side.
+    #[test]
+    fn the_playing_patch_rebuilt_is_swapped_in_with_no_step() {
+        let patches = Patches {
+            patches: vec![("a/1".into(), chain(&[("g", "eq")])), ("b/1".into(), chain(&[("g", "eq")]))],
+            playing: "a/1".into(),
+        };
+        let (control, mut rig) = build(&patches, making()).expect("the rig builds");
+        let format = Format { max_frames: 128, channels: 2, events: 256 };
+        let mut buffers = processor::Rig::new(&rig, &format);
+        let mut heard = Vec::new();
+        for n in 0..200u64 {
+            if n == 10 {
+                control.replace_patch("a/1", &chain(&[("g", "eq"), ("c", "comp")])).expect("rebuilt");
+                assert_eq!(control.bypassed("a/1", "c"), Some(false), "the new block answers");
+            }
+            if n == 20 {
+                control.replace_patch("b/1", &chain(&[("x", "gate")])).expect("one not playing");
+            }
+            if let Some(input) = buffers.input::<Audio>(0) {
+                for channel in input.channels_mut() {
+                    channel[..128].fill(0.5);
+                }
+            }
+            buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            heard.extend_from_slice(&buffers.output::<Audio>(0).unwrap().channel(0)[..128]);
+        }
+        let step = heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(step < 0.01, "a step of {step}");
+        assert!(control.replace_patch("z/9", &chain(&[])).is_err());
+        assert!(rig.retired.is_none(), "the old patch rang out and went back");
     }
 
     #[test]
