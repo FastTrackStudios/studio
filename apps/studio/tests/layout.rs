@@ -327,18 +327,23 @@ mod drawn {
         (lanes, mixer)
     }
 
+    // The lanes' box is as tall as every track (it scrolls in its panel),
+    // so the mixer's is what's measured against the window.
+
     #[test]
-    fn at_5120_by_1440_the_mixer_is_right_of_the_lanes_and_as_tall() {
-        let ((lx, ly, lw, lh), (mx, my, mw, mh)) = boxes((5120, 1440));
+    fn at_5120_by_1440_the_mixer_is_right_of_the_lanes_and_the_full_height() {
+        let ((lx, ly, lw, _), (mx, my, mw, mh)) = boxes((5120, 1440));
         assert!(mx >= lx + lw - 1.0, "the mixer ({mx}) right of the lanes (ending {})", lx + lw);
-        assert!(my < ly + lh && ly < my + mh, "side by side: they share rows");
-        assert!(mw <= screen::MIXER_BESIDE + 1.0, "the mixer at most {} wide: {mw}", screen::MIXER_BESIDE);
-        assert!(lh > 1000.0, "the arrangement nearly the window's height: {lh}");
+        assert!(my <= ly, "side by side: the mixer from the arrangement's top ({my}), the lanes under its ruler ({ly})");
+        assert!(mw <= screen::MIXER_BESIDE + 1.0 && mw > screen::MIXER_BESIDE - 40.0, "the mixer about {} wide: {mw}", screen::MIXER_BESIDE);
+        assert!(mh > 1300.0, "the mixer the height under the progress bar: {mh}");
     }
 
     #[test]
     fn at_1920_by_1080_the_mixer_is_under_the_lanes() {
-        let ((_, ly, _, lh), (_, my, _, _)) = boxes((1920, 1080));
-        assert!(my >= ly + lh - 1.0, "the mixer ({my}) under the lanes (ending {})", ly + lh);
+        let ((lx, ly, lw, _), (mx, my, mw, mh)) = boxes((1920, 1080));
+        assert!(my > ly + 400.0, "the mixer ({my}) under the lanes (from {ly})");
+        assert!(mx < lx + lw && lx < mx + mw, "in the same columns");
+        assert!(mw > 1800.0 && mh < 500.0, "the width of the window, under the arrangement: {mw} x {mh}");
     }
 }
