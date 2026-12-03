@@ -926,40 +926,60 @@ impl Instanced {
         let level = (1.0 / pps.max(1e-9)).log2().floor() as i32;
         let step = 2f64.powi(level);
         let (mid, half) = (slot.y0 + slot.height() / 2.0, slot.height() / 2.0);
-        // The item's seconds in view (its slot cut to the clip), from where
-        // the piece drawn starts.
-        let cut = placed.cut;
-        let (first, last) = ((cut + (clip.x0 - slot.x0) / pps).max(0.0), (cut + (clip.x1 - slot.x0) / pps).min(wave.length()));
-        if last > first {
-            let span = CHUNK as f64 * step;
-            let (a, b) = ((first / span).floor() as usize, (last / span).ceil() as usize);
-            for n in a..b {
-                let kept = self.columns.kept.contains_key(&(wave.key(), level, n));
-                if !kept && self.reading > COLUMNS_BUDGET {
-                    self.pending += 1;
-                    continue;
+        // Layers each in their ink (a folder item's drums), else the one.
+        match wave.layers() {
+            Some(layers) => {
+                for (layer, own) in layers {
+                    let color = own.map_or(color, |own| {
+                        let c = own.components;
+                        [c[0], c[1], c[2], c[3] * alpha]
+                    });
+                    self.wave(&**layer, (slot, clip), color, (pps, step, level), placed.cut);
                 }
-                let reading = (!kept).then(std::time::Instant::now);
-                let chunk = self.columns.chunk(&**wave, level, n);
-                if let Some(reading) = reading {
-                    self.reading += reading.elapsed().as_secs_f64();
-                }
-                let Some((base, count)) = chunk else { continue };
-                let x = slot.x0 + (n as f64 * span - cut) * pps;
-                let width = f64::from(count) * step * pps;
-                self.push(Instance {
-                    kind: WAVE,
-                    a: f4(Rect::new(x, slot.y0, x + width, slot.y1)),
-                    b: [base as f32, count as f32, (step * pps) as f32, x as f32],
-                    color,
-                    c: [mid as f32, (0.96 * half) as f32, 0.0, 0.0],
-                    clip: f4(clip),
-                    ..Instance::default()
-                });
             }
+            None => self.wave(&**wave, (slot, clip), color, (pps, step, level), placed.cut),
         }
         let line = Rect::new(slot.x0, mid - 0.015 * half, slot.x1, mid + 0.015 * half);
         self.push(Instance { kind: RECT_FILL, a: f4(line), color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5], clip: f4(clip), ..Instance::default() });
+    }
+
+    /// `wave` in `slot` (target pixels), cut to `clip`, in `color`: a chunk
+    /// of its columns an instance, at `pps` pixels a second (`step` seconds
+    /// a column, at `level`), from `cut` seconds into it.
+    fn wave(&mut self, wave: &dyn Wave, (slot, clip): (Rect, Rect), color: [f32; 4], (pps, step, level): (f64, f64, i32), cut: f64) {
+        let (mid, half) = (slot.y0 + slot.height() / 2.0, slot.height() / 2.0);
+        // The item's seconds in view (its slot cut to the clip), from where
+        // the piece drawn starts.
+        let (first, last) = ((cut + (clip.x0 - slot.x0) / pps).max(0.0), (cut + (clip.x1 - slot.x0) / pps).min(wave.length()));
+        if last <= first {
+            return;
+        }
+        let span = CHUNK as f64 * step;
+        let (a, b) = ((first / span).floor() as usize, (last / span).ceil() as usize);
+        for n in a..b {
+            let kept = self.columns.kept.contains_key(&(wave.key(), level, n));
+            if !kept && self.reading > COLUMNS_BUDGET {
+                self.pending += 1;
+                continue;
+            }
+            let reading = (!kept).then(std::time::Instant::now);
+            let chunk = self.columns.chunk(wave, level, n);
+            if let Some(reading) = reading {
+                self.reading += reading.elapsed().as_secs_f64();
+            }
+            let Some((base, count)) = chunk else { continue };
+            let x = slot.x0 + (n as f64 * span - cut) * pps;
+            let width = f64::from(count) * step * pps;
+            self.push(Instance {
+                kind: WAVE,
+                a: f4(Rect::new(x, slot.y0, x + width, slot.y1)),
+                b: [base as f32, count as f32, (step * pps) as f32, x as f32],
+                color,
+                c: [mid as f32, (0.96 * half) as f32, 0.0, 0.0],
+                clip: f4(clip),
+                ..Instance::default()
+            });
+        }
     }
 
     /// A line of text in its box (`left`, `top`, `width` in the page's

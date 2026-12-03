@@ -1115,6 +1115,7 @@ dependencies = [
  "telemetry",
  "theme",
  "timeline-view",
+ "track",
  "winit 0.30.13",
 ]
 
@@ -18023,6 +18024,7 @@ dependencies = [
  "level-scale",
  "marker",
  "media",
+ "midi-editor-view-model",
  "mixer",
  "mixer-store",
  "mixer-view-model",

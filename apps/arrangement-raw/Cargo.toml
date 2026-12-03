@@ -12,6 +12,8 @@ kind = "app"
 [dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
+# Folders shut by name (ARRANGEMENT_RAW_SHUT).
+track.workspace = true
 # The golden session and its committed peaks.
 golden-session.workspace = true
 media.workspace = true

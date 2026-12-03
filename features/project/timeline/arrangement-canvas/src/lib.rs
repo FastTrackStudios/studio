@@ -45,6 +45,6 @@ pub use self::paint::{Painter, Painted, Recorded};
 pub use self::record::Recorders;
 pub use self::instanced::Instanced;
 pub use self::fits::Fitters;
-pub use self::wave::{Joined, Wave, Waves};
+pub use self::wave::{Joined, Layered, Wave, Waves};
 pub use self::cursor::{Edits, Play};
 pub use self::widget::{Aim, Canvas};

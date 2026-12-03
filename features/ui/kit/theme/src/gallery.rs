@@ -936,6 +936,9 @@ pub const SHOTS: &[Shot] = &[
 
 /// The spec's names no shot can show, each with the reason.
 pub const UNSHOWN: &[(&str, &str)] = &[
+    ("arrange.kick", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
+    ("arrange.snare", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
+    ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
     (
         "strip.touch",

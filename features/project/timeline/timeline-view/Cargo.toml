@@ -18,6 +18,8 @@ chart-reader.workspace = true
 # An envelope point held while it's dragged (its envelope's id).
 automation.workspace = true
 timeline-view-model.workspace = true
+# A track's drum by its name and folders (a shut folder's item draws each drum in its colour).
+midi-editor-view-model.workspace = true
 chart-editing.workspace = true
 mixer-view-model.workspace = true
 # The mixer's state on screen: the track store, where a row's edits go, meter levels, folds.

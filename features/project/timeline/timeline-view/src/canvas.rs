@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
+use midi_editor_view_model::drum_families::{LaneRole, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
@@ -129,6 +130,7 @@ pub(crate) fn lanes(
     // The real items by id: what a shut folder's spans are made of.
     let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| item.kind != "folder").map(|item| (item.id, item)).collect();
     let waves = waves.map(|(waves, _)| waves);
+    let kit = look.hues.kit.map(::theme::pages::paint_of);
     for item in items {
         let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
         // On a track with lanes: in its lane's band when they show; when
@@ -182,13 +184,17 @@ pub(crate) fn lanes(
                 }
                 None => (None, 0),
             },
-            (None, None) if item.kind == "folder" => folded_fill(item, spans, &project_items, waves, version),
+            (None, None) if item.kind == "folder" => {
+                wave = folded_wave(item, spans, &project_items, waves, (below.roles, kit));
+                (None, wave.as_ref().map_or(0, |wave| wave.key()) ^ version)
+            }
             (None, None) => (None, 0),
         };
         let page = item_page(&item.kind, item.media.is_some());
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
-        let run = fill.is_none().then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
+        // (A folder's item never: its drums are drawn apart.)
+        let run = (fill.is_none() && item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
         // Alike apart from its name, size and fades (whether it has any):
         // drawn from a page fitted once for all of them.
         let labelled = item.label.as_deref().is_some_and(|label| !label.is_empty());
@@ -290,6 +296,26 @@ pub(crate) struct Below<'a> {
     pub envelopes: &'a HashMap<String, Vec<EnvelopeLaneView>>,
     /// Each track's take lanes, by its guid: which an item is drawn on.
     pub lanes: &'a HashMap<String, TrackLanes>,
+    /// Each track's drum, by its guid ([`roles`]).
+    pub roles: &'a HashMap<String, LaneRole>,
+}
+
+/// Each of `project`'s tracks' drums, by its guid (old Studio's kit roles):
+/// its folders, nearest first, before its own name.
+pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, LaneRole> {
+    let all = project.tracks.all();
+    all.iter()
+        .map(|track| {
+            let mut folders: Vec<&str> = Vec::new();
+            let mut at = track.parent;
+            for _ in 0..64 {
+                let Some(parent) = at.and_then(|id| project.tracks.get(id)) else { break };
+                folders.push(&parent.name);
+                at = parent.parent;
+            }
+            (mixer_view_model::guid_of(track.id.into()), kit_role(&track.name, &folders))
+        })
+        .collect()
 }
 
 /// An envelope lane: its ground by the pack's `lane.envelope` with its
@@ -346,45 +372,44 @@ pub(crate) struct Heads<'a> {
     pub width: f32,
 }
 
-/// A shut folder's span's fill: at each point, the loudest of its children's
-/// waveforms there (old Studio's `fold_waves`), each child's from its own
-/// media's peaks.
-fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<Stores<'_>>, version: u64) -> (Option<Fill>, u64) {
-    let Some(waves) = waves else { return (None, 0) };
+/// A shut folder's span as its drums, one waveform each over the rest
+/// (old Studio's kit layers): everything else, then the toms, the snare and
+/// the kick on top, each the loudest of its children's waveforms (`fold_waves`),
+/// the drums in their colours (`kit`: the kick's, the snare's, the toms').
+/// A folder that's no kit is one layer in the item's own ink.
+fn folded_wave(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<Stores<'_>>, (roles, kit): (&HashMap<String, LaneRole>, [peniko::Color; 3])) -> Option<Arc<dyn arrangement_canvas::Wave>> {
+    let waves = waves?;
     let start = span_row.position.as_seconds();
-    let Some(span) = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into())) else {
-        return (None, 0);
-    };
-    // Each child: its peaks, where in its media it starts, how long, how fast, and where in the span.
-    let children: Vec<_> = span
-        .items
-        .iter()
-        .filter_map(|id| {
-            let item = items.get(id)?;
-            let peaks = media::PeakStore::peaks(&**waves.store, item.media.clone()?)?;
-            Some((peaks, item.offset.as_seconds(), item.length.as_seconds(), item.rate, item.position.as_seconds() - span.start))
-        })
-        .collect();
-    if children.is_empty() {
-        return (None, 0);
+    let span = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into()))?;
+    // Each child where it starts in the span, by its drum.
+    let mut by_role: Vec<(LaneRole, Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>)> = Vec::new();
+    for id in &span.items {
+        let Some(item) = items.get(id) else { continue };
+        let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else { continue };
+        let role = roles.get(item.track_guid.as_str()).copied().unwrap_or(LaneRole::Other);
+        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate });
+        let at = item.position.as_seconds() - span.start;
+        match by_role.iter_mut().find(|(own, _)| *own == role) {
+            Some((_, members)) => members.push((at, wave)),
+            None => by_role.push((role, vec![(at, wave)])),
+        }
+    }
+    if by_role.is_empty() {
+        return None;
     }
     let length = span.end - span.start;
-    let fill: Fill = Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| {
-        if slot.name != "peaks" {
-            return;
+    let ink = |role: LaneRole| match role {
+        LaneRole::Kick => Some(kit[0]),
+        LaneRole::Snare => Some(kit[1]),
+        LaneRole::Toms => Some(kit[2]),
+        LaneRole::Other => None,
+    };
+    let mut layers: Vec<(Arc<dyn arrangement_canvas::Wave>, Option<peniko::Color>)> = Vec::new();
+    for role in [LaneRole::Other, LaneRole::Toms, LaneRole::Snare, LaneRole::Kick] {
+        if let Some((_, members)) = by_role.iter_mut().find(|(own, _)| *own == role) {
+            members.sort_by(|a, b| a.0.total_cmp(&b.0));
+            layers.push((Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)), ink(role)));
         }
-        let points = timeline_view_model::waveform::points_for(slot.rect.width() as f32);
-        let mut merged = vec![0.0f32; points];
-        for (peaks, offset, child_length, rate, at) in &children {
-            let (first, count) = (((at / length) * points as f64).floor() as usize, ((child_length / length) * points as f64).ceil().max(1.0) as usize);
-            let wave = timeline_view_model::waveform::waveform(peaks, *offset, *child_length, *rate, count);
-            for (n, amp) in wave.into_iter().enumerate() {
-                if let Some(slot) = merged.get_mut(first + n) {
-                    *slot = slot.max(amp);
-                }
-            }
-        }
-        crate::slots::waveform(canvas, slot, &merged);
-    });
-    (Some(fill), version ^ (span.items.len() as u64) << 48)
+    }
+    Some(Arc::new(arrangement_canvas::Layered::new(layers, length)))
 }

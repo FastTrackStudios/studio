@@ -309,6 +309,9 @@ pub const TOKENS: &[Token] = &[
     color("editor.drum_ride", Host, "a ride"),
     color("editor.drum_cymbal", Host, "a cymbal"),
     color("editor.drum_other", Host, "any other piece of a kit"),
+    color("arrange.kick", Host, "a folder item's kick"),
+    color("arrange.snare", Host, "a folder item's snare"),
+    color("arrange.toms", Host, "a folder item's toms"),
     // ── spec 2: the app's areas ───────────────────────────────────────
     // Each falls back to a version 1 token where one means the same, so a
     // version 1 pack keeps its own colours there.

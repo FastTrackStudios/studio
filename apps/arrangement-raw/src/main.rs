@@ -143,7 +143,8 @@ type Timed = (f64, f64, f64, [f32; 5], usize, usize, f64, f64, (usize, usize, us
 
 struct App {
     window: Option<Arc<Window>>,
-    renderer: anyrender_vello::VelloWindowRenderer,
+    /// The window's (taken while a frame renders into it).
+    renderer: Option<anyrender_vello::VelloWindowRenderer>,
     painter: Painter,
     lanes: Rc<Lanes>,
     camera: Camera,
@@ -165,11 +166,27 @@ struct App {
 impl App {
     fn frame(&mut self) {
         let Some(window) = self.window.clone() else { return };
-        let now = Instant::now();
-        let since = self.last.replace(now).map(|last| now.duration_since(last).as_secs_f64() * 1e3);
         let size = window.inner_size();
         let scale = window.scale_factor();
-        let (width, height) = (f64::from(size.width) / scale, f64::from(size.height) / scale);
+        let Some(mut renderer) = self.renderer.take() else { return };
+        self.frame_into((f64::from(size.width) / scale, f64::from(size.height) / scale), scale, &mut |scene| {
+            let mut encoded = 0.0;
+            renderer.render(|painter| {
+                let encoding = Instant::now();
+                painter.append_scene(scene, Affine::IDENTITY);
+                encoded = encoding.elapsed().as_secs_f64() * 1e3;
+            });
+            encoded
+        });
+        self.renderer = Some(renderer);
+    }
+
+    /// One frame of the script at `size` (logical pixels), `scale` device
+    /// pixels a logical one: its step taken, painted, and rendered by
+    /// `render` (which says how long encoding took, ms); timed.
+    fn frame_into(&mut self, (width, height): (f64, f64), scale: f64, render: &mut dyn FnMut(anyrender::Scene) -> f64) {
+        let now = Instant::now();
+        let since = self.last.replace(now).map(|last| now.duration_since(last).as_secs_f64() * 1e3);
         // The script's step.
         let base = Camera { width: (width - self.lanes.panel).max(0.0), height, ..self.camera };
         // ARRANGEMENT_RAW_HOLD=1: the first view, held (to look at, or compare).
@@ -211,12 +228,7 @@ impl App {
         };
         let painted = painting.elapsed().as_secs_f64() * 1e3;
         let rendering = Instant::now();
-        let mut encoded = 0.0;
-        self.renderer.render(|painter| {
-            let encoding = Instant::now();
-            painter.append_scene(scene, Affine::IDENTITY);
-            encoded = encoding.elapsed().as_secs_f64() * 1e3;
-        });
+        let encoded = render(scene);
         let rendered = rendering.elapsed().as_secs_f64() * 1e3;
         if self.frame > 1
             && let (Some(since), Some((_, times))) = (since, self.done.last_mut())
@@ -302,8 +314,8 @@ impl ApplicationHandler for App {
             }
         };
         let size = window.inner_size();
-        self.renderer.resume(window.clone(), size.width, size.height, || {});
-        self.renderer.complete_resume();
+        self.renderer.as_mut().expect("the window's renderer").resume(window.clone(), size.width, size.height, || {});
+        self.renderer.as_mut().expect("the window's renderer").complete_resume();
         window.request_redraw();
         self.window = Some(window);
     }
@@ -311,7 +323,11 @@ impl ApplicationHandler for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => self.renderer.set_size(size.width, size.height),
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.set_size(size.width, size.height);
+                }
+            }
             WindowEvent::RedrawRequested => {
                 self.frame();
                 if self.finished && self.once {
@@ -332,7 +348,9 @@ fn main() {
     let project = golden_session::project();
     let look = theme::look::Look::fts();
     let peaks: media::PeakStoreRef = Arc::new(GoldenPeaks(Mutex::new(HashMap::new())));
-    let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true));
+    // ARRANGEMENT_RAW_SHUT=Drums,Bass: those folders shut (their items drawn as folder items).
+    let shut: Vec<track::TrackId> = std::env::var("ARRANGEMENT_RAW_SHUT").map(|names| names.split(',').filter_map(|name| project.tracks.all().iter().find(|track| track.name == name.trim()).map(|track| track.id)).collect()).unwrap_or_default();
+    let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true, &shut));
     let tall = arrangement_canvas::Plan::of(&lanes, 1.0).height();
     let song = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
     eprintln!("arrangement-raw: {} rows ({tall:.0} px tall), {} items, {} runs, {song:.0} s long; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
@@ -346,7 +364,7 @@ fn main() {
     }
     let mut app = App {
         window: None,
-        renderer,
+        renderer: Some(renderer),
         painter: {
             let mut painter = Painter::new();
             // ARRANGEMENT_RAW_MODE=chunks: rows recorded in chunks and drawn
@@ -377,6 +395,68 @@ fn main() {
         once,
         drawn: None,
     };
+    // `--offscreen`: the script drawn off screen on the GPU (no window, no
+    // presenting, nothing read back; each frame waited for until the GPU
+    // has finished it): the same frames as on the screen, whatever the
+    // screen shows, at ARRANGEMENT_RAW_SIZE (5120x1440).
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--offscreen") {
+        let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE").ok().and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((5120u32, 1440u32));
+        let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
+        {
+            let instanced = instanced.clone();
+            renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
+        }
+        while !app.finished {
+            app.frame_into((f64::from(width), f64::from(height)), 1.0, &mut |scene| {
+                let mut encoded = 0.0;
+                renderer.render_unread(|painter| {
+                    let encoding = Instant::now();
+                    painter.append_scene(scene, Affine::IDENTITY);
+                    encoded = encoding.elapsed().as_secs_f64() * 1e3;
+                });
+                encoded
+            });
+        }
+        return;
+    }
+    // `--shot <file.rgba>`: one frame drawn off screen (no window, nothing
+    // on the screen), at ARRANGEMENT_RAW_SIZE (5120x1440) and
+    // ARRANGEMENT_RAW_AT ("scroll,zoom,top,rows"), written as raw RGBA.
+    if let Some(to) = args.iter().position(|arg| arg == "--shot").and_then(|i| args.get(i + 1)) {
+        let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE").ok().and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((5120u32, 1440u32));
+        let at: Vec<f64> = std::env::var("ARRANGEMENT_RAW_AT").map(|at| at.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_default();
+        let camera = Camera {
+            scroll: at.first().copied().unwrap_or(0.0),
+            zoom: at.get(1).copied().unwrap_or(40.0),
+            top: at.get(2).copied().unwrap_or(0.0),
+            rows: at.get(3).copied().unwrap_or(1.0),
+            width: f64::from(width) - app.lanes.panel,
+            height: f64::from(height),
+        };
+        let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
+        {
+            let instanced = instanced.clone();
+            renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
+        }
+        let mut pixels = Vec::new();
+        // Drawn until nothing's left for a later frame (fits, waveforms).
+        for _ in 0..400 {
+            let mut scene = anyrender::Scene::new();
+            let drawn = app.painter.paint(&app.lanes, &camera, None, 1.0, &mut scene);
+            anyrender::ImageRenderer::render_to_vec(&mut renderer, |painter| painter.append_scene(scene, Affine::IDENTITY), &mut pixels);
+            if drawn.pending == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if let Err(why) = std::fs::write(to, &pixels) {
+            eprintln!("arrangement-raw: {to}: {why}");
+            std::process::exit(1);
+        }
+        eprintln!("arrangement-raw: {width}x{height} RGBA written to {to}");
+        return;
+    }
     let event_loop = match EventLoop::new() {
         Ok(event_loop) => event_loop,
         Err(why) => {
