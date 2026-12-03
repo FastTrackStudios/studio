@@ -204,6 +204,43 @@ fn add_block(owner: Owner, id: u64, effect: &str) -> ProjectAction {
     ProjectAction::Effects(EffectsAction { owner, action })
 }
 
+/// How far into each source file a project's audio items read, seconds,
+/// by the source as the items name it: what generated audio standing in
+/// for a session's media must cover (the owner's recordings aren't in the
+/// repository). `sounding`: only what plays, each track's items through
+/// its comp lanes as the engine cuts them (`audio_item::comp::pieces`),
+/// not every take a lane keeps.
+#[must_use]
+pub fn media_extents(project: &project::ProjectState, sounding: bool) -> std::collections::BTreeMap<String, f64> {
+    use project::lanes::Owner;
+    let mut extents = std::collections::BTreeMap::new();
+    let mut add = |item: &item::Item| {
+        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else { return };
+        let reach = item.offset.max(0.0) + item.length * item.rate.abs().max(f64::MIN_POSITIVE);
+        let extent = extents.entry(audio.source.0.clone()).or_insert(0.0_f64);
+        *extent = extent.max(reach);
+    };
+    if sounding {
+        for track in project.tracks.all() {
+            let on = project.items.on(track.id).filter(|item| item.kind == audio_item::KIND);
+            let lanes = project.compings.get(Owner::Track(track.id));
+            for piece in audio_item::comp::pieces(on, lanes, |item| project.compings.get(Owner::Item(item))) {
+                add(&piece);
+            }
+        }
+    } else {
+        project.items.all().iter().filter(|item| item.kind == audio_item::KIND).for_each(add);
+    }
+    extents
+}
+
+/// Effect slots in every chain of a project (tracks', inputs', items',
+/// the master's): blocks in all their lanes.
+#[must_use]
+pub fn effect_slots(project: &project::ProjectState) -> usize {
+    project.effects.chains().iter().map(|owned| owned.chain.lanes.iter().map(|lane| lane.blocks.len()).sum::<usize>()).sum()
+}
+
 /// One run of the bench: what ran, where, and what the device's blocks
 /// took. Times in microseconds; one JSON line each.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

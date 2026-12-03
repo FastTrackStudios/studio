@@ -61,6 +61,13 @@ struct Args {
     /// The device's thread and the graph's workers made real-time (as a
     /// sound card's are), or left at normal priority.
     realtime: bool,
+    /// The owner's song (the golden session) instead of a made-up one;
+    /// with stand-in audio generated for its media; with REAPER's rule that
+    /// only an armed track monitors; played from this many seconds.
+    golden: bool,
+    generate: bool,
+    monitor_needs_arm: bool,
+    from: f64,
 }
 
 fn args() -> Args {
@@ -89,6 +96,10 @@ fn args() -> Args {
         record: false,
         profile: "release-fast".into(),
         realtime: true,
+        golden: false,
+        generate: false,
+        monitor_needs_arm: false,
+        from: 60.0,
     };
     let mut instrument = false;
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -117,6 +128,10 @@ fn args() -> Args {
             "--instrument" => instrument = true,
             "--record" => a.record = true,
             "--rt" => a.realtime = value() != "off",
+            "--golden" => a.golden = true,
+            "--generate" => a.generate = true,
+            "--monitor-needs-arm" => a.monitor_needs_arm = true,
+            "--from" => a.from = value().parse().expect("--from SECONDS"),
             // The cargo profile it was built in, as the command said it.
             "--profile" => a.profile = value(),
             // cargo bench's own.
@@ -295,6 +310,116 @@ fn set_render_ahead(engine: &Engine, on: bool) {
         .expect("the setting");
 }
 
+/// The golden session written out as a project in the bench's own folder
+/// (under `target/`), its media beside it: the owner's (`GOLDEN_MEDIA`,
+/// linked), generated stand-ins (`--generate`), or none (media offline:
+/// the items are silent).
+fn golden(a: &Args) -> PathBuf {
+    let project = golden_session::project();
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("golden-bench").join("session");
+    std::fs::create_dir_all(&folder).expect("the bench's golden folder");
+    let file = folder.join("unbreakable.json");
+    std::fs::write(&file, serde_json::to_string(&*project).expect("the project as JSON")).expect("written");
+    let real = std::env::var_os(golden_session::MEDIA_ENV).map(PathBuf::from);
+    let extents = benchmark_scenarios::media_extents(&project, true);
+    let (mut files, mut seconds) = (0usize, 0f64);
+    for (source, extent) in &extents {
+        let path = folder.join(source);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("a media folder");
+        }
+        if let Some(real) = &real {
+            let target = real.join(source);
+            if target.exists() && !path.exists() {
+                #[cfg(unix)]
+                let _ = std::os::unix::fs::symlink(&target, &path);
+            }
+            continue;
+        }
+        if !a.generate {
+            continue;
+        }
+        let frames = ((extent + 1.0) * f64::from(RATE)) as u32;
+        let current = hound::WavReader::open(&path).is_ok_and(|reader| reader.duration() >= frames);
+        if !current {
+            stand_in(&path, frames, files as u32);
+        }
+        files += 1;
+        seconds += extent + 1.0;
+    }
+    println!(
+        "golden session: {} media files sounding (of {} referenced); {}",
+        extents.len(),
+        benchmark_scenarios::media_extents(&project, false).len(),
+        if real.is_some() {
+            "the owner's media linked".to_string()
+        } else if a.generate {
+            format!("{files} stand-ins generated or kept ({:.0} min of mono 16-bit audio)", seconds / 60.0)
+        } else {
+            "media offline (the items are silent; the players and effects still run)".to_string()
+        }
+    );
+    file
+}
+
+/// `frames` of stand-in audio at `path`: mono, 16-bit, a tone of its own
+/// with a little noise, so every effect has something to work on.
+fn stand_in(path: &Path, frames: u32, n: u32) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).expect("a stand-in WAV");
+    let hz = 80.0 + 37.0 * (n % 23) as f32;
+    let mut seed = 0x9e37_79b9_u32.wrapping_mul(n + 1);
+    for k in 0..frames {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = (seed as f32 / u32::MAX as f32 - 0.5) * 0.05;
+        let t = k as f32 / RATE as f32;
+        let sample = 0.2 * (t * hz * std::f32::consts::TAU).sin() + noise;
+        writer.write_sample((sample * f32::from(i16::MAX)) as i16).expect("a sample");
+    }
+    writer.finalize().expect("the stand-in closed");
+}
+
+/// REAPER's rule: only an armed track monitors. Every track monitoring
+/// without being armed is set to auto.
+fn monitor_only_armed(engine: &Engine) {
+    use project::Project as _;
+    let state = engine.project.state();
+    let actions: Vec<project::ProjectAction> = state
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| {
+            let strip = state.mixer.strip(track.id);
+            strip.monitoring == mixer::Monitoring::On && !strip.armed
+        })
+        .map(|track| mixer::MixerAction::SetMonitoring { id: track.id, monitoring: mixer::Monitoring::Auto }.into())
+        .collect();
+    println!("monitoring needs arming: {} tracks monitoring unarmed set to auto", actions.len());
+    engine.project.execute_all(actions).expect("monitoring set");
+}
+
+/// The golden session's size, as the bench reports it.
+fn golden_layout(engine: &Engine) -> benchmark_scenarios::Layout {
+    use project::Project as _;
+    let state = engine.project.state();
+    // The effect nodes the engine built (a chain run as one is one).
+    let effects = engine.effects().len();
+    benchmark_scenarios::Layout {
+        tracks: state.tracks.all().iter().map(|track| track.id).collect(),
+        items: state.items.all().len(),
+        effects,
+        sends: state.routing.sends().len(),
+        ..benchmark_scenarios::Layout::default()
+    }
+}
+
 fn main() {
     let a = args();
     let load_average = {
@@ -329,16 +454,29 @@ fn main() {
         scenario.live_instrument = Some(device);
         keys
     });
+    // The golden session's stand-in audio is made before the clock starts.
+    let golden_file = a.golden.then(|| golden(&a));
     let opened = Instant::now();
-    let (actions, layout) = scenario.actions(&media);
-    engine.project.execute_all(actions).expect("the song builds");
+    let (layout, loop_range) = if let Some(file) = &golden_file {
+        engine.open(file).expect("the golden session opens");
+        if a.monitor_needs_arm {
+            monitor_only_armed(&engine);
+        }
+        if let Some(fault) = engine.graph_fault() {
+            panic!("the golden session's graph: {fault}");
+        }
+        (golden_layout(&engine), (a.from, a.from + 60.0))
+    } else {
+        let (actions, layout) = scenario.actions(&media);
+        engine.project.execute_all(actions).expect("the song builds");
+        (layout, (0.0, scenario.seconds))
+    };
     let open_ms = opened.elapsed().as_secs_f64() * 1e3;
-    let song = scenario.seconds;
     for action in [
         TransportAction::SetMetronome { on: false },
-        TransportAction::SetLoopRange { start: 0.0, end: song },
+        TransportAction::SetLoopRange { start: loop_range.0, end: loop_range.1 },
         TransportAction::SetLooping { on: true },
-        TransportAction::Seek { seconds: 0.0 },
+        TransportAction::Seek { seconds: loop_range.0 },
         TransportAction::Play,
     ] {
         engine.transport.execute(action).expect("the transport");
@@ -380,7 +518,13 @@ fn main() {
         .collect();
     let us = |ns: u64| ns as f64 / 1e3;
     let report = Report {
-        case: if a.realtime { a.case.clone() } else { format!("{} (no real-time threads)", a.case) },
+        case: {
+            let mut case = a.case.clone();
+            if a.golden {
+                case = format!("golden{}{}", if a.generate { " (generated audio)" } else { " (media offline)" }, if a.monitor_needs_arm { " (monitoring needs arming)" } else { "" });
+            }
+            if a.realtime { case } else { format!("{case} (no real-time threads)") }
+        },
         machine: machine(),
         profile: if cfg!(debug_assertions) { format!("{} (debug assertions)", a.profile) } else { a.profile.clone() },
         commit: commit(),

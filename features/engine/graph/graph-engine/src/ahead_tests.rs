@@ -368,3 +368,36 @@ fn a_node_feeding_a_live_one_anything_but_sound_is_live() {
     assert!(!g.is_ahead(notes), "its DMX goes to a live outlet");
     assert!(g.is_ahead(source), "its sound reaches a live node: a lane");
 }
+
+/// A processor that says it never may be rendered ahead: live though
+/// asked, and so is everything it feeds; what feeds it stays ahead (its
+/// sound a lane).
+#[test]
+fn a_processor_that_never_goes_ahead_is_live_with_what_it_feeds() {
+    struct Outside;
+    impl Processor for Outside {
+        fn name(&self) -> &'static str {
+            "outside"
+        }
+        fn ports(&self) -> &[Port] {
+            const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+            PORTS
+        }
+        fn never_ahead(&self) -> bool {
+            true
+        }
+        fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
+    }
+    let (mut g, _p) = graph(format(1), 16);
+    let source = g.add(Tone { n: 0, step: 3 }).unwrap();
+    let outside = g.add(Outside).unwrap();
+    let after = g.add(Smear::new(0)).unwrap();
+    g.connect(source, "out", outside, "in").unwrap();
+    g.connect(outside, "out", after, "in").unwrap();
+    for node in [source, outside, after] {
+        g.set_ahead(node, true).unwrap();
+    }
+    assert!(g.is_ahead(source), "what feeds it stays ahead");
+    assert!(!g.is_ahead(outside), "it never goes ahead");
+    assert!(!g.is_ahead(after), "nor what it feeds");
+}

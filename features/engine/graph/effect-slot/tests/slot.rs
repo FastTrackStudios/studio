@@ -223,3 +223,27 @@ fn processing_allocates_nothing_while_another_thread_bypasses_and_sets_the_wet()
     done.store(true, Ordering::Relaxed);
     assert!(toggler.join().unwrap() > 0);
 }
+
+/// A slot says what its effect says about being rendered ahead
+/// (`Processor::never_ahead`): the graph sees the slot, not the effect.
+#[test]
+fn a_slot_never_goes_ahead_when_its_effect_never_may() {
+    struct Outside(bool);
+    impl Processor for Outside {
+        fn name(&self) -> &'static str {
+            "outside"
+        }
+        fn ports(&self) -> &[Port] {
+            const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+            PORTS
+        }
+        fn never_ahead(&self) -> bool {
+            self.0
+        }
+        fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
+    }
+    for never in [true, false] {
+        let (_, slot) = EffectSlot::new(Box::new(Outside(never)), SampleRate::constant(48_000), 2, true, 1.0);
+        assert_eq!(slot.never_ahead(), never);
+    }
+}

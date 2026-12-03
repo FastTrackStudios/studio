@@ -64,6 +64,20 @@ pub fn its_latency_holds_while_it_runs<P: Processor>(new: impl Fn() -> P) {
     );
 }
 
+/// Running doesn't change whether it must stay on the device's block
+/// (`never_ahead`): the graph decides where it runs from what it declared.
+pub fn its_never_ahead_holds_while_it_runs<P: Processor>(new: impl Fn() -> P) {
+    let mut processor = new();
+    let declared = processor.never_ahead();
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut block = Block::new(0, FORMAT.max_frames, SampleRate::constant(48_000));
+    for _ in 0..4 {
+        rig.run(&mut processor, &block);
+        block = block.next();
+    }
+    assert_eq!(processor.never_ahead(), declared, "{}: whether it may be rendered ahead changed while it ran", processor.name());
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it `Fn() -> impl Processor`. One call per test file.
 #[macro_export]
@@ -87,6 +101,11 @@ macro_rules! suite {
             #[test]
             fn its_latency_holds_while_it_runs() {
                 $crate::its_latency_holds_while_it_runs($new);
+            }
+
+            #[test]
+            fn its_never_ahead_holds_while_it_runs() {
+                $crate::its_never_ahead_holds_while_it_runs($new);
             }
         }
     };

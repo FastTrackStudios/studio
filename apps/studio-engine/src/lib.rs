@@ -450,10 +450,11 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             control.clone(),
             counters.clone(),
             config.block_frames as usize,
-            // A lane per live input fed from ahead: never more than the
-            // graph holds processors, so the window never grows on the
-            // device's thread.
-            config.capacity,
+            // A lane per live input fed from ahead: fewer than the graph's
+            // processors, and the graph grows with a project, so room for
+            // 4,096 at least (about 4 MB at 128 frames): the window never
+            // grows on the device's thread.
+            config.capacity.max(4_096),
             0,
             128,
         );
@@ -600,6 +601,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         uncommitted: false,
         guard: guard.as_ref().map(|guard| guard.shared.clone()),
         ahead: std::collections::BTreeSet::new(),
+        fault: None,
         input,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),

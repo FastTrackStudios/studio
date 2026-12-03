@@ -300,6 +300,11 @@ impl Processor for EffectSlot {
         &self.ports
     }
 
+    /// Its effect's: a slot is where its effect runs.
+    fn never_ahead(&self) -> bool {
+        self.effect.never_ahead()
+    }
+
     /// The latency compensated for it: its effect's, or none while it's
     /// bypassed.
     fn latency(&self) -> u32 {

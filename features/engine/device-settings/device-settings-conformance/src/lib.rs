@@ -42,7 +42,7 @@ pub fn each_change_is_answered_and_held<S: DeviceSettingsStore>(new: impl Fn(fn(
     let store = new(IS_ACTION);
     let changes = [
         DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour { behaviour: StopBehaviour::Stay }),
-        DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: Some(400) }),
+        DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: Some(400), block_frames: None }),
         DeviceAction::Output(OutputAction::ChooseOutput {
             output_device: Some("Scarlett".into()),
             sample_rate: Some(48_000),

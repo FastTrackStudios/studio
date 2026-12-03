@@ -37,18 +37,41 @@ pub const MOST_MS: u32 = 2_000;
 /// The depths the Settings page offers, ms, REAPER's default among them.
 pub const DEPTHS: [u32; 4] = [50, 100, 200, 400];
 
+/// The guard blocks taken, frames (Buffer Guard: the tracks ahead are
+/// processed in blocks of this size, whatever the device's).
+pub const FEWEST_BLOCK: u32 = 64;
+pub const MOST_BLOCK: u32 = 8_192;
+
+/// The guard blocks the Settings page offers, frames (Logic's and Studio
+/// One's process buffers among them).
+pub const BLOCKS: [u32; 4] = [256, 512, 1_024, 2_048];
+
+/// The guard block a setting saved before it existed takes.
+const fn default_block() -> u32 {
+    1_024
+}
+
 /// Whether the engine renders ahead, and how far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderAhead {
     pub on: bool,
     /// How far ahead of the playhead, ms: 1 to [`MOST_MS`].
     pub depth_ms: u32,
+    /// The guard block: what the tracks ahead are processed in, frames,
+    /// [`FEWEST_BLOCK`] to [`MOST_BLOCK`] (a setting saved before it
+    /// existed: 1,024).
+    #[serde(default = "default_block")]
+    pub block_frames: u32,
 }
 
 impl Default for RenderAhead {
     /// On, 200 ms: REAPER's default.
     fn default() -> Self {
-        RenderAhead { on: true, depth_ms: 200 }
+        RenderAhead {
+            on: true,
+            depth_ms: 200,
+            block_frames: default_block(),
+        }
     }
 }
 
@@ -59,9 +82,10 @@ impl RenderAhead {
     /// which is the engine's to do when the setting changed.
     pub fn apply(&self, action: &RenderAheadAction) -> RenderAhead {
         match action {
-            RenderAheadAction::SetRenderAhead { on, depth_ms } => RenderAhead {
+            RenderAheadAction::SetRenderAhead { on, depth_ms, block_frames } => RenderAhead {
                 on: on.unwrap_or(self.on),
                 depth_ms: depth_ms.unwrap_or(self.depth_ms).clamp(1, MOST_MS),
+                block_frames: block_frames.unwrap_or(self.block_frames).clamp(FEWEST_BLOCK, MOST_BLOCK),
             },
         }
     }
@@ -72,13 +96,15 @@ impl RenderAhead {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RenderAheadAction {
-    /// Render ahead or not, and how far; either left out stays. Old
-    /// `SESSION_RENDER_AHEAD`.
+    /// Render ahead or not, how far, and in what blocks; any left out
+    /// stays. Old `SESSION_RENDER_AHEAD` (which had no block).
     SetRenderAhead {
         #[serde(default)]
         on: Option<bool>,
         #[serde(default)]
         depth_ms: Option<u32>,
+        #[serde(default)]
+        block_frames: Option<u32>,
     },
 }
 
@@ -151,22 +177,40 @@ mod tests {
 
     #[test]
     fn the_default_is_reapers() {
-        assert_eq!(RenderAhead::default(), RenderAhead { on: true, depth_ms: 200 });
+        assert_eq!(RenderAhead::default(), RenderAhead { on: true, depth_ms: 200, block_frames: 1_024 });
         assert!(DEPTHS.contains(&RenderAhead::default().depth_ms));
+        assert!(BLOCKS.contains(&RenderAhead::default().block_frames));
     }
 
     #[test]
     fn set_render_ahead_changes_what_it_names() {
-        let off = RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: None });
-        assert_eq!(off, RenderAhead { on: false, depth_ms: 200 });
-        let deeper = off.apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400) });
-        assert_eq!(deeper, RenderAhead { on: false, depth_ms: 400 });
+        let off = RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: None, block_frames: None });
+        assert_eq!(off, RenderAhead { on: false, depth_ms: 200, block_frames: 1_024 });
+        let deeper = off.apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None });
+        assert_eq!(deeper, RenderAhead { on: false, depth_ms: 400, block_frames: 1_024 });
+        let bigger = deeper.apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: None, block_frames: Some(2_048) });
+        assert_eq!(bigger, RenderAhead { on: false, depth_ms: 400, block_frames: 2_048 });
     }
 
     #[test]
     fn a_depth_out_of_range_is_held_to_it() {
-        let set = |ms| RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(ms) }).depth_ms;
+        let set = |ms| RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(ms), block_frames: None }).depth_ms;
         assert_eq!((set(0), set(5_000), set(2_000)), (1, MOST_MS, 2_000));
+    }
+
+    #[test]
+    fn a_guard_block_out_of_range_is_held_to_it() {
+        let set = |frames| RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: None, block_frames: Some(frames) }).block_frames;
+        assert_eq!((set(0), set(100_000), set(512)), (FEWEST_BLOCK, MOST_BLOCK, 512));
+    }
+
+    /// A setting saved before the guard block existed loads, with 1,024.
+    #[test]
+    fn a_setting_saved_without_a_block_loads_with_the_default() {
+        let old: RenderAhead = serde_json::from_str(r#"{"on": false, "depth_ms": 100}"#).unwrap();
+        assert_eq!(old, RenderAhead { on: false, depth_ms: 100, block_frames: 1_024 });
+        let action: RenderAheadAction = serde_json::from_str(r#"{"action": "set_render_ahead", "depth_ms": 50}"#).unwrap();
+        assert_eq!(action, RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(50), block_frames: None });
     }
 
     #[test]
@@ -190,7 +234,7 @@ mod tests {
         let action: LiveTrackAction = serde_json::from_str(r#"{"action": "set_track_render_live", "track": 4, "live": true}"#).unwrap();
         assert_eq!(action, LiveTrackAction::SetTrackRenderLive { track: TrackId(4), live: true });
         let action: RenderAheadAction = serde_json::from_str(r#"{"action": "set_render_ahead", "depth_ms": 400}"#).unwrap();
-        assert_eq!(action, RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400) });
+        assert_eq!(action, RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None });
         assert_eq!(serde_json::to_string(&LiveTracks::from_tracks([TrackId(3)])).unwrap(), "[3]");
         assert!(render_ahead_schema().as_object().is_some() && live_track_schema().as_object().is_some());
     }

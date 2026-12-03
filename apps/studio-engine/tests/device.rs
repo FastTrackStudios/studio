@@ -97,7 +97,7 @@ fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
     let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400})).unwrap().unwrap();
-    assert_eq!(answered, json!({"on": false, "depth_ms": 400}), "the group after the change");
+    assert_eq!(answered, json!({"on": false, "depth_ms": 400, "block_frames": 1024}), "the group after the change");
     run(&first, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
     let refused = run(&first, "key_bindings.bind_keys", json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}));
     assert!(matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))), "{refused:?}");

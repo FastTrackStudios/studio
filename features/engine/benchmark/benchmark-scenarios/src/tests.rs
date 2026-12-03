@@ -64,3 +64,21 @@ fn a_result_line_is_one_line_of_json_and_says_its_share_of_the_deadline() {
     assert_eq!(back["per_core"][1], 0.25);
     assert_eq!(report.of_deadline(), (0.5, 0.25));
 }
+
+#[test]
+fn media_extents_are_how_far_each_file_is_read() {
+    let (actions, _) = Scenario { items_per_track: 3, ..scenario() }.actions(&["a.wav".into(), "b.wav".into()]);
+    let mut project = project::ProjectState::default();
+    for action in actions {
+        match action {
+            ProjectAction::Item(add) => project.items = project.items.apply(&add).unwrap(),
+            ProjectAction::Track(add) => project.tracks = project.tracks.apply(&add).unwrap(),
+            _ => {}
+        }
+    }
+    let extents = media_extents(&project, false);
+    assert_eq!(media_extents(&project, true), extents, "no comps: everything sounds");
+    assert_eq!(extents.keys().cloned().collect::<Vec<_>>(), ["a.wav", "b.wav"]);
+    // Items 8/3 s long, from the start of their files.
+    assert!(extents.values().all(|s| (s - 8.0 / 3.0).abs() < 1e-9), "{extents:?}");
+}

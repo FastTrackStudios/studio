@@ -70,6 +70,8 @@ pub(crate) struct Mix {
     pub(crate) guard: Option<Arc<crate::guard::Shared>>,
     /// The nodes asked to be rendered ahead, as last committed.
     pub(crate) ahead: std::collections::BTreeSet<Role>,
+    /// Why the graph couldn't be built whole, the last time it couldn't.
+    pub(crate) fault: Option<String>,
 }
 
 /// One effect node in the graph.
@@ -348,13 +350,20 @@ impl Mix {
                 disconnect: Vec::new(),
                 connect: Vec::new(),
             };
-            self.change(&gone, project).expect("removing nodes the graph holds");
+            if let Err(why) = self.change(&gone, project) {
+                self.fault(&why);
+            }
             self.applied = self.applied.with(&gone);
             self.uncommitted = true;
         }
         let changes = self.applied.changes_to(&next);
         if !changes.is_empty() {
-            self.change(&changes, project).expect("project-graph describes a graph that builds, and it has room");
+            // The graph grows to fit (it is never full); anything else
+            // refused is a fault in what the engine was asked to build:
+            // kept for the app to show, never a panic of the engine.
+            if let Err(why) = self.change(&changes, project) {
+                self.fault(&why);
+            }
             self.applied = next;
             self.uncommitted = true;
         }
@@ -452,6 +461,14 @@ impl Mix {
             let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
             player.follow(&items, &song);
         }
+    }
+
+    /// The graph couldn't be built as the project describes: said on the
+    /// span and kept for the app ([`crate::Engine::graph_fault`]); the
+    /// engine plays on with what was built.
+    pub(crate) fn fault(&mut self, why: &GraphError) {
+        tracing::error!(%why, "the project's graph could not be built whole");
+        self.fault = Some(why.to_string());
     }
 
     /// Buffer Guard: each node asked ahead or live as the live set says

@@ -493,10 +493,24 @@ impl Guarded {
     /// Where the transport put the block it just ran, so where the next
     /// one starts: its last timeline event, on.
     fn follow(&mut self, graph: &GraphProcessor, block: &Block) {
-        // A locate starting: its jump lands a declick on.
+        // A locate starting: the transport lands a declick on, on its
+        // target a declick on. Rendering ahead, the render ahead is told
+        // (the new place rendered from the landing, heard from the landing
+        // plus the graph's latency); else, or refused, the steps come back
+        // and the block runs whole through it.
         self.locating = self.locating.saturating_sub(u64::from(block.frames));
-        if graph.output::<Timeline>(self.transport, 1).is_some_and(|events| !events.is_empty()) {
-            self.locating = transport::DECLICK_FRAMES + u64::from(block.frames);
+        let declick = graph.output::<Timeline>(self.transport, 1).and_then(|events| events.iter().next().copied());
+        if let Some(event) = declick {
+            let declick = transport::DECLICK_FRAMES;
+            let landing = block.start + declick;
+            let to = event.position.0 as f64 + declick as f64;
+            let played = self.player.played();
+            let frame = (played + landing).checked_sub(block.end());
+            let foreseen = self.mode == Mode::Ahead
+                && frame.is_some_and(|frame| self.player.jump(frame, to, frame + u64::from(graph.latency())));
+            if !foreseen {
+                self.locating = declick + u64::from(block.frames);
+            }
         }
         let Some(events) = graph.output::<Timeline>(self.transport, 0) else { return };
         if let Some(last) = events.iter().filter(|event| event.offset < block.frames).last() {
