@@ -406,7 +406,9 @@ impl App {
         let scale = self.scale();
         let Some(free) = &mut self.free else { return };
         free.pointer = at;
-        if let Some(last) = free.panning.replace(at) {
+        // Only while the middle button is held (its press set `panning`).
+        if let Some(last) = free.panning {
+            free.panning = Some(at);
             let (dx, dy) = ((at.0 - last.0) / scale, (at.1 - last.1) / scale);
             let zoom = self.camera.zoom.max(f64::EPSILON);
             self.camera.scroll = (self.camera.scroll - dx / zoom).max(0.0);
