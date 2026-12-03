@@ -322,3 +322,29 @@ fn a_play_rate_the_players_dont_follow_is_refused() {
     assert!(refused.to_string().contains("don't follow a play rate"), "{refused}");
     engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 1.0}))).unwrap();
 }
+
+/// The owner's song (the golden session: 159 tracks, 25,491 items, 246
+/// effect slots) opened in an engine made for 512 processors: it panicked
+/// the app ("Full { capacity: 512 }"). The graph grows to fit, off the
+/// device's thread, and is built whole: no fault; a block renders (its
+/// media is offline: silence, but every player and effect runs).
+#[test]
+fn the_owners_song_opens_in_an_engine_made_for_fewer_processors() {
+    let engine = studio_engine::start(studio_engine::Config {
+        output: studio_engine::Output::Offline,
+        capacity: 512,
+        ..studio_engine::Config::default()
+    })
+    .unwrap();
+    let folder = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("golden-open-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("unbreakable.json");
+    std::fs::write(&path, serde_json::to_string(&*golden_session::project()).unwrap()).unwrap();
+    engine.open(&path).expect("the song opens");
+    assert_eq!(engine.graph_fault(), None, "the graph built whole");
+    assert!(engine.graph_capacity() > 512, "it grew: {}", engine.graph_capacity());
+    let wav = engine.render_wav(512).expect("a block renders");
+    assert!(!wav.is_empty());
+    // Ours, made above.
+    std::fs::remove_dir_all(&folder).unwrap();
+}

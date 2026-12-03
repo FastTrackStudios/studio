@@ -111,6 +111,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         removed: Vec::new(),
         free: (0..capacity as u32).rev().collect(),
         generations: vec![0; capacity],
+        grown: None,
         running: HashMap::new(),
         placed: HashMap::new(),
         regranted: Vec::new(),
@@ -126,7 +127,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
     let processor = GraphProcessor {
         max_frames: format.max_frames,
         core: Arc::new(Core {
-            slots: (0..capacity).map(|_| UnsafeCell::new(None)).collect(),
+            slots: UnsafeCell::new((0..capacity).map(|_| UnsafeCell::new(None)).collect()),
             schedule: UnsafeCell::new(Schedule::default()),
             owner: AtomicBool::new(false),
             rendering: AtomicBool::new(false),
@@ -253,6 +254,9 @@ struct Delayed {
 /// One committed change. It goes to the real-time side and comes back
 /// holding what it replaced, to be dropped on the control side.
 struct Update {
+    /// A larger table of slots, made here, empty: the real-time side moves
+    /// every processor into it and sends the old one back.
+    slots: Option<Vec<UnsafeCell<Option<Node>>>>,
     removals: Vec<(usize, Option<Node>)>,
     inserts: Vec<(usize, Option<Node>)>,
     schedule: Schedule,
@@ -299,6 +303,8 @@ pub struct GraphController {
     removed: Vec<NodeId>,
     free: Vec<u32>,
     generations: Vec<u32>,
+    /// The table of slots grew to this many since the last commit.
+    grown: Option<usize>,
     /// The delayed connections in the schedule last sent, and where.
     running: HashMap<(Edge, u32), LinkAt>,
     /// Each connection's place and delay in the running schedule.
@@ -335,6 +341,9 @@ impl GraphController {
     }
 
     fn insert(&mut self, processor: Box<dyn Processor>, outlet: bool) -> Result<NodeId, GraphError> {
+        if self.free.is_empty() {
+            self.grow()?;
+        }
         let capacity = self.generations.len();
         let slot = self.free.pop().ok_or(GraphError::Full { capacity })?;
         let generation = self.generations.get_mut(slot as usize).map(|generation| {
@@ -375,6 +384,28 @@ impl GraphController {
         );
         self.staged.push(node);
         Ok(id)
+    }
+
+    /// Room for as many processors again (64 at least): the larger table
+    /// of slots goes to the real-time side with the next commit, which
+    /// moves every processor into it (nothing allocated there) and sends
+    /// the old one back to be dropped here. A project is never too big for
+    /// its graph.
+    fn grow(&mut self) -> Result<(), GraphError> {
+        let old = self.generations.len();
+        let new = (old * 2).max(64).min(u32::MAX as usize);
+        if new <= old {
+            return Err(GraphError::Full { capacity: old });
+        }
+        self.generations.resize(new, 0);
+        self.free.extend((old as u32..new as u32).rev());
+        self.grown = Some(new);
+        Ok(())
+    }
+
+    /// How many processors the graph has room for now.
+    pub fn capacity(&self) -> usize {
+        self.generations.len()
     }
 
     /// Remove a processor and its connections. It stops at the next commit.
@@ -609,6 +640,7 @@ impl GraphController {
             .filter_map(|id| self.nodes.get(&id).map(|info| (id.slot() as usize, info.latency)))
             .collect();
         let update = Box::new(Update {
+            slots: self.grown.take().map(|n| (0..n).map(|_| UnsafeCell::new(None)).collect()),
             removals: self.removed.iter().map(|id| (id.slot() as usize, None)).collect(),
             inserts,
             schedule: Schedule {
@@ -827,7 +859,9 @@ impl graph::Graph for GraphController {
 /// other). Changes to the schedule are taken in only while the real-time
 /// thread holds everything.
 struct Core {
-    slots: Vec<UnsafeCell<Option<Node>>>,
+    /// The processors by slot. The table itself is replaced (grown) only
+    /// by [`apply`], while this side holds everything.
+    slots: UnsafeCell<Vec<UnsafeCell<Option<Node>>>>,
     schedule: UnsafeCell<Schedule>,
     owner: AtomicBool,
     rendering: AtomicBool,
@@ -840,6 +874,15 @@ struct Core {
 // side running its step, and the schedule changes only while the real-time
 // thread holds everything.
 unsafe impl Sync for Core {}
+
+impl Core {
+    /// The slots as they stand: read by whichever side runs steps; the
+    /// table changes only in [`apply`], when nothing else runs any.
+    fn slots(&self) -> &[UnsafeCell<Option<Node>>] {
+        // SAFETY: as above.
+        unsafe { &*self.slots.get() }
+    }
+}
 
 /// What a live block reads in place of the connections from nodes rendered
 /// ahead: lane `n`'s frames for the block, interleaved stereo (`None`:
@@ -1082,7 +1125,7 @@ impl GraphProcessor {
     /// the device loop reads an outlet (a live node).
     pub fn output<M: Media>(&self, node: NodeId, port: usize) -> Option<&M::Buffer> {
         // SAFETY: read only, of a node this side runs.
-        let found = unsafe { &*self.core.slots.get(node.slot() as usize)?.get() }.as_ref()?;
+        let found = unsafe { &*self.core.slots().get(node.slot() as usize)?.get() }.as_ref()?;
         if found.id != node {
             return None;
         }
@@ -1189,7 +1232,7 @@ impl AheadPass {
             // SAFETY: the feeds are this side's; their sources are ahead
             // nodes, run above.
             let feed = unsafe { &mut *feed.get() };
-            let Some(Some(from)) = self.core.slots.get(feed.link.from).map(|slot| unsafe { &*slot.get() }) else { continue };
+            let Some(Some(from)) = self.core.slots().get(feed.link.from).map(|slot| unsafe { &*slot.get() }) else { continue };
             let (Some(source), Some(lane)) = (from.outputs.get(feed.link.output), self.lanes.get_mut(feed.lane)) else { continue };
             pass(&mut feed.link, source, lane, frames);
         }
@@ -1214,8 +1257,18 @@ impl AheadPass {
 ///
 /// Nothing else touches the core's slots or schedule meanwhile.
 unsafe fn apply(core: &Core, mut update: Box<Update>, returns: &mut rt::GiveBack<Box<Update>>, max_frames: u32) {
+    // A larger table: every processor moved into it (pointers, no
+    // allocation), the old one sent back.
+    if let Some(grown) = update.slots.as_mut() {
+        // SAFETY: the caller's: nothing else touches the table.
+        let slots = unsafe { &mut *core.slots.get() };
+        for (old, new) in slots.iter_mut().zip(grown.iter_mut()) {
+            std::mem::swap(old.get_mut(), new.get_mut());
+        }
+        std::mem::swap(slots, grown);
+    }
     for (slot, held) in update.removals.iter_mut().chain(update.inserts.iter_mut()) {
-        if let Some(place) = core.slots.get(*slot) {
+        if let Some(place) = core.slots().get(*slot) {
             // SAFETY: the caller's.
             std::mem::swap(unsafe { &mut *place.get() }, held);
         }
@@ -1262,7 +1315,7 @@ unsafe fn apply(core: &Core, mut update: Box<Update>, returns: &mut rt::GiveBack
     // block, so it moves on the same frame as the paths around it.
     for (slot, frames) in &update.grants {
         // SAFETY: the caller's.
-        if let Some(Some(node)) = core.slots.get(*slot).map(|slot| unsafe { &mut *slot.get() }) {
+        if let Some(Some(node)) = core.slots().get(*slot).map(|slot| unsafe { &mut *slot.get() }) {
             node.processor.compensate(*frames);
             node.recorder.set_latency(*frames);
         }
@@ -1339,7 +1392,7 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
     let Some(step) = schedule.steps.get(s) else { return };
     // SAFETY: the caller's: this step is ours alone.
     let step = unsafe { &mut *step.get() };
-    let Some(cell) = core.slots.get(step.slot) else { return };
+    let Some(cell) = core.slots().get(step.slot) else { return };
     // SAFETY: the caller's: this step's node is ours alone.
     let Some(node) = (unsafe { &mut *cell.get() }).as_mut() else { return };
     node.inputs.iter_mut().for_each(|input| input.clear(frames));
@@ -1353,7 +1406,7 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
                 // SAFETY: the graph runs whole: the feeds are this side's.
                 let Some(feed) = schedule.feeds.get(f).map(|feed| unsafe { &mut *feed.get() }) else { continue };
                 // SAFETY: as for any connection.
-                let from = core.slots.get(feed.link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
+                let from = core.slots().get(feed.link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
                 let (Some(source), Some(input)) = (from.and_then(|from| from.outputs.get(feed.link.output)), node.inputs.get_mut(feed.link.input)) else { continue };
                 pass(&mut feed.link, source, input, frames);
             }
@@ -1375,7 +1428,7 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
             (Some(n), Fill::Ahead(subs)) => subs.get(n),
             _ => {
                 // SAFETY: the caller's: a feeding node is only read while we run.
-                let from = core.slots.get(link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
+                let from = core.slots().get(link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
                 from.and_then(|from| from.outputs.get(link.output))
             }
         };

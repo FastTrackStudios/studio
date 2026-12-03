@@ -111,12 +111,44 @@ fn unknown_ports_nodes_and_repeats_are_refused() {
     assert_eq!(graph.disconnect(a, "out", a, "in"), Err(GraphError::NotConnected));
 }
 
+/// Counts its blocks: whether it still runs, and with its own state.
+struct Counting(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+impl Processor for Counting {
+    fn name(&self) -> &'static str {
+        "counting"
+    }
+    fn ports(&self) -> &[Port] {
+        &[]
+    }
+    fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A graph made for 2 holds as many as it's given: past its room it grows,
+/// on the control side, and the real-time side moves every processor into
+/// the larger table at a commit; the ones already running run on, their
+/// state kept (no processor is made again).
 #[test]
-fn a_full_graph_refuses_another_processor() {
-    let (mut graph, _) = graph(FORMAT, 2);
-    graph.add(Stub(AUDIO)).unwrap();
-    graph.add(Stub(AUDIO)).unwrap();
-    assert!(matches!(graph.add(Stub(AUDIO)), Err(GraphError::Full { capacity: 2 })));
+fn a_graph_grows_past_its_first_room_and_everything_runs_on() {
+    use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    let (mut graph, mut processor) = graph(FORMAT, 2);
+    let counts: Vec<Arc<AtomicU32>> = (0..200).map(|_| Arc::new(AtomicU32::new(0))).collect();
+    let block = Block::new(0, FORMAT.max_frames, time::SampleRate::constant(48_000));
+    for (n, count) in counts.iter().enumerate() {
+        graph.add(Counting(count.clone())).unwrap();
+        // Commits along the way: some growths land while it plays.
+        if n % 37 == 0 {
+            graph.commit().unwrap();
+            processor.process(&block).unwrap();
+        }
+    }
+    graph.commit().unwrap();
+    processor.process(&block).unwrap();
+    assert!(graph.capacity() >= 200, "room for every one: {}", graph.capacity());
+    assert!(counts.iter().all(|c| c.load(Ordering::Relaxed) >= 1), "every processor runs");
+    assert_eq!(counts[0].load(Ordering::Relaxed), 7, "the first ran in every block since it was added: the same instance");
 }
 
 #[test]

@@ -204,6 +204,22 @@ fn add_block(owner: Owner, id: u64, effect: &str) -> ProjectAction {
     ProjectAction::Effects(EffectsAction { owner, action })
 }
 
+/// How far into each source file a project's audio items read, seconds,
+/// by the source as the items name it: what generated audio standing in
+/// for a session's media must cover (the owner's recordings aren't in the
+/// repository).
+#[must_use]
+pub fn media_extents(project: &project::ProjectState) -> std::collections::BTreeMap<String, f64> {
+    let mut extents = std::collections::BTreeMap::new();
+    for item in project.items.all().iter().filter(|item| item.kind == audio_item::KIND) {
+        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else { continue };
+        let reach = item.offset.max(0.0) + item.length * item.rate.abs().max(f64::MIN_POSITIVE);
+        let extent = extents.entry(audio.source.0.clone()).or_insert(0.0_f64);
+        *extent = extent.max(reach);
+    }
+    extents
+}
+
 /// One run of the bench: what ran, where, and what the device's blocks
 /// took. Times in microseconds; one JSON line each.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

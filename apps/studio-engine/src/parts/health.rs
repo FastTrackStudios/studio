@@ -146,6 +146,19 @@ impl Engine {
         health.map(|health| self.with_guard(health))
     }
 
+    /// Why the project's graph couldn't be built whole, if it couldn't the
+    /// last time it was followed: for the app to show. (It grows to fit any
+    /// project, so this is a fault, not a size.)
+    pub fn graph_fault(&self) -> Option<String> {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).fault.clone()
+    }
+
+    /// How many processors the graph has room for now (it grows as a
+    /// project needs).
+    pub fn graph_capacity(&self) -> usize {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.capacity()
+    }
+
     /// Buffer Guard's figures, all told, in the health reading.
     fn with_guard(&self, mut health: performance_meter::AudioHealth) -> performance_meter::AudioHealth {
         use std::sync::atomic::Ordering::Relaxed;
