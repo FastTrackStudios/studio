@@ -34,6 +34,11 @@
         </Frame>
         <Frame name="@hits" x=56 y=34 w=34 h=16 bind:visible="h >= 58 && track.folder" />
         <Frame name="@best-comp" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && track.folder" />
+        <Frame name="Lanes" x=56 y=34 w=44 h=16 bind:visible="h >= 58 && !track.folder && !track.armed">
+          <Rectangle name="Lanes face" w=44 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
+          <Text name="Lanes label" w=44 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Lanes</Text>
+        </Frame>
+        <Frame name="@lanes" x=56 y=34 w=44 h=16 bind:visible="h >= 58 && !track.folder && !track.armed" />
         <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed && !track.folder">
           <Rectangle name="Input FX" x=56 y=34 w=34 h=20 fill="#0a0a0c" />
           <Text x=-128 y=39 w=400 h=14 size=10 text-align="center" fill="#71717a">FX</Text>

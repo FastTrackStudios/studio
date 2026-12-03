@@ -313,8 +313,11 @@ mod tests {
 /// Where the edit cursor and the time selection are (seconds), shared:
 /// set by the view as they change, drawn by the moving layer over the lanes
 /// (never the lanes: a click moving the edit cursor draws no item again).
+/// The edit cursor, the time selection, and how many times they've been set.
+type EditsNow = (Option<f64>, Option<(f64, f64)>, u64);
+
 #[derive(Clone, Default)]
-pub struct Edits(Rc<std::cell::Cell<(Option<f64>, Option<(f64, f64)>, u64)>>);
+pub struct Edits(Rc<std::cell::Cell<EditsNow>>);
 
 impl PartialEq for Edits {
     fn eq(&self, other: &Self) -> bool {

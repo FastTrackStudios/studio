@@ -90,8 +90,9 @@ fn ctrl_wheel_zooms_about_the_time_under_the_pointer() {
 #[test]
 fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
     let mut view = opened();
-    // The vocal's lanes are shown: take 2 is the lower half of its row.
-    let (from, to) = (view.at_height(30.0, song::VOCAL, 0.75), view.at_height(34.0, song::VOCAL, 0.75));
+    // The vocal's lanes are shown, stacked under its head (what plays):
+    // take 2 is the lowest, the last fifth of its row.
+    let (from, to) = (view.at_height(30.0, song::VOCAL, 0.9), view.at_height(34.0, song::VOCAL, 0.9));
     view.drag(from, to);
     let swiped = LaneAction { owner: Owner::Track(song::VOCAL), action: comping::CompingAction::AddCompArea { comp: song::COMP, area: Area::new(30.0, 34.0, song::LANE_2) } };
     assert_eq!(view.applied(), [Edit::Project(swiped.into())]);

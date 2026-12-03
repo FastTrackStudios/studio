@@ -41,6 +41,7 @@ pub mod commands;
 pub mod drag;
 pub mod editing_ui;
 pub mod envelope;
+pub mod hits;
 pub mod folds;
 pub mod gesture;
 pub mod people;
@@ -616,21 +617,8 @@ pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
         .collect()
 }
 
-/// The tracks whose lanes are drawn: every track with two or more take
-/// lanes (recorded takes are seen where they were made), and any the view
-/// shows lanes for.
+/// The tracks whose lanes are drawn: those the view shows lanes for (old
+/// Studio's `show_lanes`, toggled from a track's head), each with a lane.
 pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::TrackId> {
-    let mut shown: Vec<track::TrackId> = project
-        .tracks
-        .all()
-        .iter()
-        .map(|track| track.id)
-        .filter(|track| project.comping(project::lanes::Owner::Track(*track)).lanes().len() >= 2)
-        .collect();
-    for track in &view.lanes_shown {
-        if !shown.contains(track) {
-            shown.push(*track);
-        }
-    }
-    shown
+    view.lanes_shown.iter().copied().filter(|track| !project.comping(project::lanes::Owner::Track(*track)).lanes().is_empty()).collect()
 }

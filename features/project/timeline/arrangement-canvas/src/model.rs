@@ -197,6 +197,8 @@ pub struct Lanes {
     pub bands: Vec<Band>,
     pub marks: Vec<BandMark>,
     pub drops: Vec<Drop>,
+    /// Hits on rows (old Studio's hit overlay), in order of row then time.
+    pub hits: Vec<Hit>,
     /// The edit cursor and the time selection, seconds.
     pub edit: Option<f64>,
     pub selection: Option<(f64, f64)>,
@@ -209,7 +211,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Arc::new(Vec::new()), runs: Arc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Arc::new(Vec::new()), runs: Arc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), hits: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -427,6 +429,19 @@ pub struct Band {
 }
 
 /// Something on a band: a region (`start` to `end`, drawn as far as it's on
+/// A hit on a row: a drum's stroke where it plays now, in the drum's ink;
+/// found and not looked at (its flag outlined) or decided; placed by hand
+/// (drawn heavier); a ghost (half the row's height).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub row: usize,
+    pub at: f64,
+    pub ink: peniko::Color,
+    pub auto: bool,
+    pub hand: bool,
+    pub ghost: bool,
+}
+
 /// screen, named at the left of what shows), or a marker or a chip at
 /// `start`, `width` wide.
 #[derive(Clone)]

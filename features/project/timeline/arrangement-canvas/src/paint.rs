@@ -125,7 +125,7 @@ pub struct Painter {
     /// The threads that fit pages, when it has them ([`Painter::fit_on`]),
     /// and what's been asked of them and not come back (by page and spans).
     fitters: Option<crate::fits::Fitters>,
-    asked_fits: std::collections::HashSet<(u64, &'static str, [(u64, u64); 4])>,
+    asked_fits: std::collections::HashSet<AskedFit>,
 }
 
 /// Each row's items over spans of time, recorded at one zoom: by row,
@@ -173,6 +173,13 @@ enum Set {
 /// How long a frame may spend filling in the overview, seconds, past what
 /// it spent on its own chunks.
 const OVERVIEW_BUDGET: f64 = 0.0005;
+
+/// A fit asked of the threads: its page's key and its spans (as bits).
+type AskedFit = (u64, &'static str, [(u64, u64); 4]);
+
+/// A row as a page is placed on it: its top and height, its share of its
+/// laid-out height, and whether its take lanes are folded.
+type OnRow = (((f64, f64), f64), bool);
 
 /// How wide a chunk of a row is, pixels at its zoom.
 const CHUNK_PX: f64 = 2048.0;
@@ -321,6 +328,12 @@ fn chunk_span(lanes: &Lanes, index: usize, zoom: f64, camera: &Camera) -> (i64, 
     let left = camera.scroll * zoom;
     let first = ((left - reach) / CHUNK_PX).floor().max(0.0) as i64;
     (first, ((left + camera.width / across) / CHUNK_PX).floor().max(0.0) as i64)
+}
+
+/// `a` mixed `t` of the way to `b`.
+fn mix(a: peniko::Color, b: peniko::Color, t: f32) -> peniko::Color {
+    let (a, b) = (a.components, b.components);
+    peniko::Color::new([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3]])
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -478,7 +491,7 @@ impl Painter {
                         *counts.entry(format!("  gradient {:?}", g.kind).chars().take(60).collect()).or_default() += 1;
                     }
                 }
-                if transform.is_some_and(|t| moving(t)) {
+                if transform.is_some_and(moving) {
                     *counts.entry("  transform scales with inputs".into()).or_default() += 1;
                 }
             }
@@ -696,8 +709,10 @@ impl Painter {
                 if folded && !run.shown.plays {
                     continue;
                 }
+                // (Runs are in order of start within each band: past the
+                // view here, another band's may still be in it.)
                 if run.shown.start > right_s {
-                    break;
+                    continue;
                 }
                 if run.shown.start + run.shown.length < left_s {
                     continue;
@@ -726,6 +741,10 @@ impl Painter {
                 }
                 recorders.ask(wanted.into_iter().map(|(_, job)| job));
             }
+        }
+        // The hits over the items (old Studio's hit overlay).
+        if !lanes.hits.is_empty() && !self.keep_items {
+            self.paint_hits(lanes, (&plan, rows.clone()), camera, (device, y0), scene);
         }
         painted.sections[2] += mark.elapsed().as_secs_f32() * 1e3;
         mark = Instant::now();
@@ -935,6 +954,78 @@ impl Painter {
             painted.pending += instanced.borrow().pending;
         }
         painted
+    }
+
+    /// The hits on the rows in view, as old Studio drew them: a line down the
+    /// row in the drum's ink at 0.7 (heavier, and nearer white, placed by
+    /// hand; half the row's height, a ghost), a 7 by 5 flag at its top
+    /// (outlined while it's not been looked at), a 5 px handle at its foot
+    /// on a row taller than 30; a hit closer than 6 px to the one before is
+    /// dimmed and has no flag (where they crowd, the zoom shows them as a
+    /// shade). Instanced with the items when they are, else into `scene`.
+    fn paint_hits(&mut self, lanes: &Lanes, (plan, rows): (&crate::model::Plan<'_>, std::ops::Range<usize>), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene) {
+        const CLEAR: f64 = 6.0;
+        let (left_s, right_s) = camera.seconds();
+        let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+        let instanced = self.instanced.clone();
+        for index in rows {
+            let (top, height) = plan.span(index);
+            let first = lanes.hits.partition_point(|hit| hit.row < index || (hit.row == index && hit.at < left_s));
+            let mut last_x = f64::NEG_INFINITY;
+            for hit in lanes.hits[first..].iter().take_while(|hit| hit.row == index && hit.at <= right_s) {
+                let x = camera.x_of(hit.at);
+                let crowded = x - last_x < CLEAR;
+                last_x = x;
+                let (row_top, row_bottom) = (y0 + top, y0 + top + height - 1.0);
+                let bottom = if hit.ghost { row_top + (row_bottom - row_top) / 2.0 } else { row_bottom };
+                let ink = if hit.hand { mix(hit.ink, peniko::Color::WHITE, 0.55) } else { hit.ink };
+                let alpha = if crowded { 0.45 } else { 0.7 };
+                let line = ink.multiply_alpha(alpha);
+                let width = if hit.hand { 1.75 } else { 1.0 };
+                let flag = !crowded && height > 10.0;
+                let flag_at = [kurbo::Point::new(x, row_top), kurbo::Point::new(x + 7.0, row_top + 2.5), kurbo::Point::new(x, row_top + 5.0)];
+                let foot = (!crowded && height > 30.0).then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
+                match &instanced {
+                    Some(instanced) => {
+                        let mut instanced = instanced.borrow_mut();
+                        let to_device = |p: kurbo::Point| device * p;
+                        instanced.fill_rect(device.transform_rect_bbox(Rect::new(x - width / 2.0, row_top, x + width / 2.0, bottom)), line.components, clip);
+                        if flag {
+                            let p = flag_at.map(to_device);
+                            if hit.auto {
+                                for (a, b) in [(p[0], p[1]), (p[1], p[2])] {
+                                    instanced.segment((a, b), device.as_coeffs()[0], ink.components, clip);
+                                }
+                            } else {
+                                instanced.triangle(p, ink.components, clip);
+                            }
+                        }
+                        if let Some(foot) = foot {
+                            instanced.fill_rect(device.transform_rect_bbox(foot), ink.multiply_alpha(0.7).components, clip);
+                        }
+                    }
+                    None => {
+                        use anyrender::PaintScene as _;
+                        scene.fill(peniko::Fill::NonZero, device, line, None, &Rect::new(x - width / 2.0, row_top, x + width / 2.0, bottom));
+                        if flag {
+                            let mut path = kurbo::BezPath::new();
+                            path.move_to(flag_at[0]);
+                            path.line_to(flag_at[1]);
+                            path.line_to(flag_at[2]);
+                            if hit.auto {
+                                scene.stroke(&kurbo::Stroke::new(1.0), device, ink, None, &path);
+                            } else {
+                                path.close_path();
+                                scene.fill(peniko::Fill::NonZero, device, ink, None, &path);
+                            }
+                        }
+                        if let Some(foot) = foot {
+                            scene.fill(peniko::Fill::NonZero, device, ink.multiply_alpha(0.7), None, &foot);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// What moves over the lanes, as the last lanes frame laid them out: the
@@ -1314,7 +1405,7 @@ impl Painter {
 
     /// One run on a row: as one where its items are narrow on average,
     /// else each item.
-    fn place_run(&mut self, lanes: &Lanes, run: &crate::model::Run, ((row, folded), camera): ((((f64, f64), f64), bool), &Camera), (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
+    fn place_run(&mut self, lanes: &Lanes, run: &crate::model::Run, ((row, folded), camera): (OnRow, &Camera), (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
         let count = run.items.len();
         if count > 1 && run.shown.length * camera.zoom / (count as f64) < crate::model::RUN_PX {
             self.place(lanes, &run.shown, (row, folded), camera, (device, y0), scene, painted);

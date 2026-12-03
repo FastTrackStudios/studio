@@ -122,10 +122,15 @@ pub fn plan_rows(
     tracks: &[Track],
     lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
     row_h: f32,
+    takes: &HashMap<String, usize>,
 ) -> Vec<(ArrangeRowKind, f32, f32)> {
     let mut out = Vec::new();
     let mut top = 0.0f32;
     for (i, track) in tracks.iter().enumerate() {
+        // A track whose take lanes show grows by them, under its head
+        // (old Studio's lane stack: the view model's `lane_stack`).
+        let count = takes.get(&track.guid).copied().unwrap_or(0);
+        let row_h = row_h * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
         out.push((ArrangeRowKind::Track(i), top, row_h));
         top += row_h + 1.0;
         if let Some(track_lanes) = lanes.get(&track.guid) {
@@ -137,6 +142,15 @@ pub fn plan_rows(
         }
     }
     out
+}
+
+/// How many take lanes each track shows, by its guid: what its row grows by.
+pub(crate) fn take_lane_counts(project: &ProjectState, view: &timeline::View) -> HashMap<String, usize> {
+    timeline_view_model::lanes_shown(project, view)
+        .iter()
+        .map(|track| (mixer_view_model::guid_of(mixer::StripId::Track(*track)), project.comping(project::lanes::Owner::Track(*track)).lanes().len()))
+        .filter(|(_, count)| *count > 0)
+        .collect()
 }
 
 /// Each track's REAPER-style folder indent — one entry per `tracks[i]`.
@@ -574,9 +588,10 @@ pub fn ArrangementView(
     // arrangement" block exactly — one row list, two renderings, sharing
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
-    let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h);
+    let take_counts = take_lane_counts(&project, &view);
+    let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h, &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
-    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, crate::tcp::row_height(&look));
+    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, crate::tcp::row_height(&look), &take_counts);
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -745,7 +760,7 @@ pub fn ArrangementView(
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
-                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles };
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits };
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
@@ -1741,15 +1756,16 @@ fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
 /// canvas (`arrangement-raw`: a window, vello and the canvas's painter, no
 /// Dioxus or page). With the key and chord bands when `key_and_chords`.
 #[must_use]
-pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRef, key_and_chords: bool, shut: &[track::TrackId]) -> arrangement_canvas::Lanes {
+pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRef, key_and_chords: bool, (shut, with_lanes): (&[track::TrackId], &[track::TrackId])) -> arrangement_canvas::Lanes {
     let mut timeline = Timeline::default();
     timeline.view.folded = shut.to_vec();
+    timeline.view.lanes_shown = with_lanes.to_vec();
     let view = timeline.view.clone();
     let strips = mixer_view_model::strips(project, Some(&timeline));
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
     let derived = Derived::of(project, &timeline, look, &tracks, shut, 1);
     let env_lanes = timeline_view_model::envelope_lanes(project);
-    let base_plan = plan_rows(&tracks, &env_lanes, crate::tcp::row_height(look));
+    let base_plan = plan_rows(&tracks, &env_lanes, crate::tcp::row_height(look), &take_lane_counts(project, &view));
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
         .iter()
         .filter_map(|track| {
@@ -1773,7 +1789,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let bars_to = (derived.end * 2.0).max(600.0);
     let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
-    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles };
+    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits };
     let kept = std::cell::RefCell::new(None);
     let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept));
     lanes.panel = f64::from(row_w);
@@ -1792,7 +1808,10 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
 /// view action, made as a scroll or a zoom makes it, and the view as drawn
 /// now. Set once the view has rendered.
 #[derive(Clone, Default)]
-pub struct Driver(Rc<std::cell::RefCell<Option<(Rc<dyn Fn(timeline::TimelineAction)>, Rc<dyn Fn() -> timeline::View>)>>>);
+pub struct Driver(Rc<std::cell::RefCell<Option<DriverHands>>>);
+
+/// What a [`Driver`] moves the view with, and reads it from.
+type DriverHands = (Rc<dyn Fn(timeline::TimelineAction)>, Rc<dyn Fn() -> timeline::View>);
 
 impl PartialEq for Driver {
     fn eq(&self, other: &Self) -> bool {
@@ -1853,6 +1872,8 @@ struct Derived {
     /// Each track's drum, by its guid ([`crate::canvas::roles`]): every
     /// track's, those inside a shut folder too.
     roles: std::rc::Rc<HashMap<String, midi_editor_view_model::drum_families::LaneRole>>,
+    /// Every edit group's hits where they play now, on their rows.
+    hits: std::rc::Rc<Vec<timeline_view_model::hits::HitMark>>,
 }
 
 impl Derived {
@@ -1886,7 +1907,8 @@ impl Derived {
         let end = items.iter().map(|it| it.position.as_seconds() + it.length.as_seconds()).fold(0.0, f64::max);
         let lanes = std::rc::Rc::new(crate::canvas::track_lanes(project));
         let roles = std::rc::Rc::new(crate::canvas::roles(project));
-        Derived { revision, items: std::rc::Rc::new(items), spans, previews: std::rc::Rc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes, roles }
+        let hits = std::rc::Rc::new(timeline_view_model::hits::hit_marks(project));
+        Derived { revision, items: std::rc::Rc::new(items), spans, previews: std::rc::Rc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes, roles, hits }
     }
 }
 

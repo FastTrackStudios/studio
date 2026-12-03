@@ -63,7 +63,7 @@ fn zoomed(camera: &Camera, factor: f64) -> Camera {
 fn panned(n: u32) -> f64 {
     let (turn, px) = (8u32, 300.0);
     let into = f64::from(n % turn + 1);
-    if (n / turn) % 2 == 0 { into * px } else { (f64::from(turn) - into) * px }
+    if (n / turn).is_multiple_of(2) { into * px } else { (f64::from(turn) - into) * px }
 }
 
 /// The furthest the rows scroll down.
@@ -341,6 +341,63 @@ impl ApplicationHandler for App {
     }
 }
 
+/// `project` with an edit group over its drum tracks and hits at the beats.
+fn with_fake_hits(project: &project::ProjectState) -> project::ProjectState {
+    use editing::{ClassLabel, EditGroup, EditGroupId, Event, EventId, Flag, GroupTrack, Origin, Preset};
+    use midi_editor_view_model::drum_families::{LaneRole, kit_role};
+    let mut project = project.clone();
+    let mut group = EditGroup::new(EditGroupId(900), "Fake hits", Preset::plain());
+    for track in project.tracks.all() {
+        let mut folders = Vec::new();
+        let mut at = track.parent;
+        while let Some(parent) = at.and_then(|id| project.tracks.get(id)) {
+            folders.push(parent.name.as_str());
+            at = parent.parent;
+        }
+        let class = match kit_role(&track.name, &folders) {
+            LaneRole::Kick => "Kick",
+            LaneRole::Snare => "Snare",
+            LaneRole::Toms | LaneRole::Other => continue,
+        };
+        if project.items.on(track.id).next().is_some() {
+            group.tracks.push(GroupTrack::new(track.id, [ClassLabel::new(class)]));
+        }
+    }
+    let beat = 60.0 / 160.0;
+    let mut events = Vec::new();
+    for n in 0..1600u32 {
+        let at = f64::from(n) * beat / 2.0;
+        let (class, ghost) = match n % 8 {
+            0 | 4 => ("Kick", false),
+            2 | 6 => ("Snare", false),
+            5 => ("Snare", true),
+            _ => continue,
+        };
+        let mut flags = std::collections::BTreeSet::new();
+        if ghost {
+            flags.insert(Flag::Ghost);
+        }
+        events.push(Event {
+            id: EventId::new(format!("{class}@{n}")),
+            class: ClassLabel::new(class),
+            at,
+            take: Default::default(),
+            peak_db: -6.0,
+            confidence: 1.0,
+            heard: Default::default(),
+            flags,
+            origin: if n.is_multiple_of(32) { Origin::Manual } else { Origin::Auto },
+            note: String::new(),
+            ride: None,
+            placed: None,
+            velocity: None,
+        });
+    }
+    group.events = events;
+    project.editing = editing::Editing::from_groups([group]);
+    project
+}
+
 fn main() {
     let _telemetry = telemetry::setup::init("arrangement-raw");
     let once = std::env::args().any(|arg| arg == "--once");
@@ -349,8 +406,16 @@ fn main() {
     let look = theme::look::Look::fts();
     let peaks: media::PeakStoreRef = Arc::new(GoldenPeaks(Mutex::new(HashMap::new())));
     // ARRANGEMENT_RAW_SHUT=Drums,Bass: those folders shut (their items drawn as folder items).
-    let shut: Vec<track::TrackId> = std::env::var("ARRANGEMENT_RAW_SHUT").map(|names| names.split(',').filter_map(|name| project.tracks.all().iter().find(|track| track.name == name.trim()).map(|track| track.id)).collect()).unwrap_or_default();
-    let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true, &shut));
+    // ARRANGEMENT_RAW_LANES=In,Out: those tracks' take lanes shown (every track by those names).
+    let named = |var: &str| -> Vec<track::TrackId> {
+        std::env::var(var).map(|names| names.split(',').flat_map(|name| project.tracks.all().iter().filter(|track| track.name == name.trim()).map(|track| track.id).collect::<Vec<_>>()).collect()).unwrap_or_default()
+    };
+    let (shut, with_lanes) = (named("ARRANGEMENT_RAW_SHUT"), named("ARRANGEMENT_RAW_LANES"));
+    // ARRANGEMENT_RAW_FAKE_HITS=1: an edit group over the kit's drum tracks
+    // with a kick on beats 1 and 3, a snare on 2 and 4 and a ghost between,
+    // through the song (the golden session has none detected).
+    let project = if std::env::var_os("ARRANGEMENT_RAW_FAKE_HITS").is_some() { Arc::new(with_fake_hits(&project)) } else { project };
+    let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true, (&shut, &with_lanes)));
     let tall = arrangement_canvas::Plan::of(&lanes, 1.0).height();
     let song = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
     eprintln!("arrangement-raw: {} rows ({tall:.0} px tall), {} items, {} runs, {song:.0} s long; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
@@ -403,6 +468,8 @@ fn main() {
     if args.iter().any(|arg| arg == "--offscreen") {
         let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE").ok().and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((5120u32, 1440u32));
         let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
+        // From the window's base colour, as the window draws.
+        renderer.set_base_color(peniko::Color::WHITE);
         {
             let instanced = instanced.clone();
             renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
@@ -435,6 +502,8 @@ fn main() {
             height: f64::from(height),
         };
         let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
+        // From the window's base colour, as the window draws.
+        renderer.set_base_color(peniko::Color::WHITE);
         {
             let instanced = instanced.clone();
             renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));

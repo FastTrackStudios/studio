@@ -14,6 +14,10 @@ kind = "app"
 telemetry = { workspace = true, features = ["setup"] }
 # Folders shut by name (ARRANGEMENT_RAW_SHUT).
 track.workspace = true
+# Fake hits (ARRANGEMENT_RAW_FAKE_HITS): an edit group over the kit's drums.
+editing.workspace = true
+project.workspace = true
+midi-editor-view-model.workspace = true
 # The golden session and its committed peaks.
 golden-session.workspace = true
 media.workspace = true

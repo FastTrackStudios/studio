@@ -493,7 +493,7 @@ const TCP_ROW: &[&str] = &[
 
 /// Where a track panel row is hit.
 const TCP_TARGETS: &[&str] =
-    &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp"];
+    &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
 
 /// What a track's lane binds.
 const LANE: &[&str] = &["track.color", "track.has_color", "track.selected", "track.tint", "track.mute", "lane.alt", "lane.takes"];

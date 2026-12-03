@@ -930,6 +930,8 @@ impl Panel {
             (Some("envelopes"), _) => crate::envelope::show_envelopes(&scene.project, track),
             (Some("hits"), _) => Some(crate::editing_ui::hits(&scene.project, track)),
             (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
+            // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).
+            (Some("lanes"), _) => Some(Edit::Timeline(timeline::TimelineAction::ShowLanes { track, shown: !scene.timeline.view.lanes_shown.contains(&track) })),
             // Anywhere else on the row: the track selected.
             _ if clicks == 1 => Some(crate::gesture::select_track(track, keys.ctrl || keys.meta)),
             _ => None,

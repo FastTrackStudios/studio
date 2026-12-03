@@ -158,6 +158,7 @@ pub(crate) struct Placed {
 
 /// A page's calls as primitives, their numbers still functions of the inputs.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant, reason = "compiled once a page and read in order: boxing a variant only adds a hop for every item drawn")]
 pub(crate) enum Prim {
     /// `brush`: where its paint is placed, from the call's space.
     Rect { transform: [LinN; 6], rect: [LinN; 8], paint: Paint, brush: Option<[LinN; 6]>, stroke: Option<LinN> },
@@ -772,6 +773,21 @@ impl Instanced {
     /// Placing goes back to the items.
     pub(crate) fn end_panel(&mut self) {
         self.to_panel = false;
+    }
+
+    /// A rect (target pixels), to the list being placed: a hit's line.
+    pub(crate) fn fill_rect(&mut self, rect: Rect, color: [f32; 4], clip: Rect) {
+        self.push(Instance { kind: RECT_FILL, a: f4(rect), color, clip: f4(clip), ..Instance::default() });
+    }
+
+    /// A triangle (target pixels): a hit's flag.
+    pub(crate) fn triangle(&mut self, p: [Point; 3], color: [f32; 4], clip: Rect) {
+        self.push(Instance { kind: TRIANGLE, edges: 7, a: [p[0].x as f32, p[0].y as f32, p[1].x as f32, p[1].y as f32], b: [p[2].x as f32, p[2].y as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+    }
+
+    /// A segment `width` wide (target pixels): a flag's outline.
+    pub(crate) fn segment(&mut self, (p0, p1): (Point, Point), width: f64, color: [f32; 4], clip: Rect) {
+        self.push(Instance { kind: LINE, a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32], c: [width as f32, 0.0, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
     }
 
     /// The play cursor over the items ([`crate::cursor::paint_play`]'s, a

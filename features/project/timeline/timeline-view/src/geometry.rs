@@ -114,7 +114,6 @@ fn near_down(visible: &Rect, y: f64, h: f64) -> bool {
 pub(crate) const TARGETS_MIN_PX: f64 = 16.0;
 
 /// The arrangement's geometry, revision `revision`.
-
 pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revision: u64) -> Geometry {
     let visible = {
         let (vx, vy, vw, vh) = laid.visible;
@@ -219,13 +218,14 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             anchors.push(Anchor::new(format!("{lane}@point:{}", n + 1), "envelope-lane@point", rect(x - 3.5, y - 3.5, 7.0, 7.0)).inside(lane.clone()).with("index", Value::Num((n + 1) as f64)));
         }
     }
-    // Take lanes, each a share of its track's row.
+    // Take lanes, stacked under their track's head (the view model's lane stack).
     for (track, lanes, areas) in laid.take_lanes {
         if let Some((top, height)) = row(*track) {
-            let each = height / lanes.len().max(1) as f64;
+            let band = |n: usize| timeline_view_model::drag::lane_band(height, lanes.len(), n);
             for (n, lane) in lanes.iter().enumerate() {
+                let (lane_top, each) = band(n);
                 anchors.push(
-                    Anchor::new(format!("take:{}:{}", track.0, lane.0), "take-lane", rect(0.0, top + each * n as f64, f64::from(laid.size.0), each))
+                    Anchor::new(format!("take:{}:{}", track.0, lane.0), "take-lane", rect(0.0, top + lane_top, f64::from(laid.size.0), each))
                         .inside(format!("lane:{}", track.0))
                         .with("lane", Value::Num(lane.0 as f64))
                         .with("number", Value::Num((n + 1) as f64)),
@@ -234,7 +234,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             // Its comp's areas, on the lanes they take from.
             for (lane, start, end) in areas {
                 anchors.push(
-                    Anchor::new(format!("comp:{}:{lane}:{start}-{end}", track.0), "comp-area", rect(start * pps, top + each * *lane as f64, ((end - start) * pps).max(1.0), each))
+                    Anchor::new(format!("comp:{}:{lane}:{start}-{end}", track.0), "comp-area", rect(start * pps, top + band(*lane).0, ((end - start) * pps).max(1.0), band(*lane).1))
                         .inside(format!("lane:{}", track.0))
                         .with("lane", Value::Num(*lane as f64))
                         .with("number", Value::Num((*lane + 1) as f64)),
@@ -262,15 +262,15 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&item.track_guid)) {
             match laid.take_lanes.iter().find(|(shown, _, _)| *shown == id) {
                 // Lanes too thin to read: what plays, the row's height (the canvas's rule).
-                Some((_, order, _)) if height / (order.len().max(1) as f64) < arrangement_canvas::LANE_MIN_PX => {
+                Some((_, order, _)) if timeline_view_model::drag::lane_stack(height, order.len()).1 < arrangement_canvas::LANE_MIN_PX => {
                     if !own.plays.contains(&lane) {
                         continue;
                     }
                 }
                 Some((_, order, _)) => {
                     let Some(n) = order.iter().position(|each| *each == lane) else { continue };
-                    let each = height / order.len().max(1) as f64;
-                    (y, h) = (top + each * n as f64 + 1.0, (each - 2.0).max(1.0));
+                    let (lane_top, each) = timeline_view_model::drag::lane_band(height, order.len(), n);
+                    (y, h) = (top + lane_top + 1.0, (each - 2.0).max(1.0));
                 }
                 None if !own.plays.contains(&lane) => continue,
                 None => {}

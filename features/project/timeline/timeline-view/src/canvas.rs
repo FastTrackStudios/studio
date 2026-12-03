@@ -47,7 +47,7 @@ pub(crate) fn lanes(
     // Each track's row, by its index among the tracks.
     let mut row_of = vec![None; tracks.len()];
     // Each row whose take lanes show: how tall each lane is.
-    let mut lane_height: HashMap<usize, f64> = HashMap::new();
+    let mut lane_height: HashMap<usize, (f64, f64)> = HashMap::new();
     for (kind, top, height) in plan {
         let i = match *kind {
             ArrangeRowKind::Track(i) => i,
@@ -82,12 +82,13 @@ pub(crate) fn lanes(
             strip: track.guid.clone(),
         });
         let head = Some(arrangement_canvas::Head { page: "tcp.row", key: key_of(head_values.key()), values: head_values, meter });
-        // Its take lanes when they're shown, each a share of its height,
-        // and its comp's areas on the lanes they take from.
+        // Its take lanes when they're shown, stacked under its head (what
+        // plays, at the track's own height: old Studio's lane stack), and
+        // its comp's areas on the lanes they take from.
         let mut layers = Vec::new();
         if let Some((count, areas)) = takes {
-            let each = f64::from(*height) / count.max(1) as f64;
-            lane_height.insert(lanes.rows.len(), each);
+            let (head, each) = timeline_view_model::drag::lane_stack(f64::from(*height), count);
+            lane_height.insert(lanes.rows.len(), (head, each));
             for n in 0..count {
                 let values = Values::new()
                     .num("take.index", n as f64)
@@ -95,12 +96,12 @@ pub(crate) fn lanes(
                     .flag("take.active", areas.iter().any(|(lane, _, _)| *lane == n))
                     .color("track.color", look.track(own))
                     .flag("track.has_color", own.is_some());
-                layers.push(Layer { top: each * n as f64, height: each, page: "lane.take", key: key_of(values.key()), values });
+                layers.push(Layer { top: head + each * n as f64, height: each, page: "lane.take", key: key_of(values.key()), values });
             }
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Arc::from("") });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Arc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -108,13 +109,34 @@ pub(crate) fn lanes(
     // The panel under the last row, where a double-click adds a track.
     lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    // The hits, on the rows of their tracks shown, in their drum's ink.
+    {
+        let kit = look.hues.kit.map(::theme::pages::paint_of);
+        let other = ::theme::pages::paint_of(look.chrome.text);
+        let row_by_guid: HashMap<&str, usize> = tracks.iter().enumerate().filter_map(|(i, track)| Some((track.guid.as_str(), row_of[i]?))).collect();
+        lanes.hits = below
+            .hits
+            .iter()
+            .filter_map(|mark| {
+                let row = *row_by_guid.get(mixer_view_model::guid_of(mixer::StripId::Track(mark.track)).as_str())?;
+                let ink = match midi_editor_view_model::drum_families::folder_role(&mark.class) {
+                    Some(LaneRole::Kick) => kit[0],
+                    Some(LaneRole::Snare) => kit[1],
+                    Some(LaneRole::Toms) => kit[2],
+                    Some(LaneRole::Other) | None => other,
+                };
+                Some(arrangement_canvas::Hit { row, at: mark.at, ink, auto: mark.auto, hand: mark.hand, ghost: mark.ghost })
+            })
+            .collect();
+        lanes.hits.sort_by(|a, b| a.row.cmp(&b.row).then(a.at.total_cmp(&b.at)));
+    }
     // The items and their runs, as they were when nothing they're drawn
     // from has changed (`items_from`: the items, previews and lanes; and
     // here the rows they're on, the tracks' colours, the peaks): a track
     // soloed builds its rows again, never 25,000 items.
     let version = waves.map_or(0, |(_, version)| version);
     let drawn_from = {
-        let mut heights: Vec<(usize, u64)> = lane_height.iter().map(|(row, each)| (*row, each.to_bits())).collect();
+        let mut heights: Vec<(usize, u64, u64)> = lane_height.iter().map(|(row, (head, each))| (*row, head.to_bits(), each.to_bits())).collect();
         heights.sort_unstable();
         let colours: Vec<(&str, Option<u32>)> = tracks.iter().map(|track| (track.guid.as_str(), track.color)).collect();
         key_of((items_from, &row_of, heights, colours, version))
@@ -135,13 +157,16 @@ pub(crate) fn lanes(
         let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
         // On a track with lanes: in its lane's band when they show; when
         // they don't, only what plays (old Studio drew the sounding lane).
-        let (mut band, mut sounds) = (None, true);
+        // (In its lane, in its take's colour, faint where it doesn't play;
+        // and what plays again in the head over the lanes.)
+        let (mut band, mut sounds, mut in_lane) = (None, true, None);
         if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&item.track_guid)) {
             sounds = plays.contains(&lane);
             match lane_height.get(&row) {
-                Some(each) => {
+                Some((head, each)) => {
                     let Some(n) = order.iter().position(|own| *own == lane) else { continue };
-                    band = Some((each * n as f64 + 1.0, (each - 2.0).max(1.0)));
+                    band = Some((head + each * n as f64 + 1.0, (each - 2.0).max(1.0)));
+                    in_lane = Some((n, *head));
                 }
                 None if !sounds => continue,
                 None => {}
@@ -194,12 +219,15 @@ pub(crate) fn lanes(
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
         // (A folder's item never: its drums are drawn apart.)
-        let run = (fill.is_none() && item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
+        // (Items in a take lane, by their lane and whether they play.)
+        let lane_key = in_lane.map(|(n, _)| (n, sounds));
+        let run = (fill.is_none() && item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind, lane_key)));
         // Alike apart from its name, size and fades (whether it has any):
         // drawn from a page fitted once for all of them.
         let labelled = item.label.as_deref().is_some_and(|label| !label.is_empty());
-        let look = fill.is_none().then(|| key_of((page, colour, item.selected, item.muted, offline, &item.kind, labelled, item.fade_in > 0.0, item.fade_out > 0.0)));
-        shown_items.push(Shown {
+        let alike = |lane_key: Option<(usize, bool)>| fill.is_none().then(|| key_of((page, colour, item.selected, item.muted, offline, &item.kind, labelled, item.fade_in > 0.0, item.fade_out > 0.0, lane_key)));
+        let name: Arc<str> = Arc::from(item.label.clone().unwrap_or_default());
+        let shown = |values: Values, band: Option<(f64, f64)>, plays: bool, (run, look): (Option<u64>, Option<u64>)| Shown {
             row,
             start: item.position.as_seconds(),
             length: item.length.as_seconds(),
@@ -207,16 +235,35 @@ pub(crate) fn lanes(
             key: key_of((&item.guid, values.key(), content)),
             fades: (item.fade_in, item.fade_out),
             values,
-            fill,
+            fill: fill.clone(),
             band,
-            wave,
+            wave: wave.clone(),
             run,
-            plays: sounds,
+            plays,
             look,
-            name: Arc::from(item.label.clone().unwrap_or_default()),
-        });
+            name: name.clone(),
+        };
+        match in_lane {
+            Some((n, head)) => {
+                // In its lane, in its take's colour (faint where it doesn't
+                // play); drawn only while the lanes are tall enough to read.
+                let take = look.tracks.palette[(n * 5 + 3) % look.tracks.palette.len()];
+                let own = values.clone().color("item.color", take).flag("item.muted", item.muted || !sounds);
+                shown_items.push(shown(own, band, false, (run, alike(lane_key))));
+                // What plays, again in the head over the lanes (alone, at
+                // the row's height, when the lanes are too thin to read).
+                if sounds {
+                    let run = (fill.is_none() && item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
+                    shown_items.push(shown(values, Some((1.0, (head - 3.0).max(1.0))), true, (run, alike(None))));
+                }
+            }
+            None => shown_items.push(shown(values, band, sounds, (run, alike(None)))),
+        }
     }
-    shown_items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    // By row, then band (a take lane's items together, so narrow ones join
+    // as runs), then start.
+    let band_top = |shown: &Shown| shown.band.map_or(-1.0, |(top, _)| top);
+    shown_items.sort_by(|a, b| a.row.cmp(&b.row).then(band_top(a).total_cmp(&band_top(b))).then(a.start.total_cmp(&b.start)));
     lanes.items = Arc::new(shown_items);
     lanes.join_runs();
     *kept.borrow_mut() = Some((drawn_from, lanes.items.clone(), lanes.runs.clone()));
@@ -298,6 +345,8 @@ pub(crate) struct Below<'a> {
     pub lanes: &'a HashMap<String, TrackLanes>,
     /// Each track's drum, by its guid ([`roles`]).
     pub roles: &'a HashMap<String, LaneRole>,
+    /// The hits, on their tracks (and the folders over them).
+    pub hits: &'a [timeline_view_model::hits::HitMark],
 }
 
 /// Each of `project`'s tracks' drums, by its guid (old Studio's kit roles):
@@ -382,7 +431,8 @@ fn folded_wave(span_row: &Item, spans: &[timeline_view_model::folds::Span], item
     let start = span_row.position.as_seconds();
     let span = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into()))?;
     // Each child where it starts in the span, by its drum.
-    let mut by_role: Vec<(LaneRole, Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>)> = Vec::new();
+    type Members = Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>;
+    let mut by_role: Vec<(LaneRole, Members)> = Vec::new();
     for id in &span.items {
         let Some(item) = items.get(id) else { continue };
         let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else { continue };

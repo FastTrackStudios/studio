@@ -33,15 +33,18 @@ pub trait Wave: Send + Sync {
     /// Waves drawn over one another in its slot instead, first to last,
     /// each in its own ink (none: the slot's): a folder item's drums, the
     /// kick in red over the snare in blue ([`Layered`]).
-    fn layers(&self) -> Option<&[(Arc<dyn Wave>, Option<peniko::Color>)]> {
+    fn layers(&self) -> Option<&[WaveLayer]> {
         None
     }
 }
 
+/// A wave drawn over others in its ink (none: the slot's) ([`Wave::layers`]).
+pub type WaveLayer = (Arc<dyn Wave>, Option<peniko::Color>);
+
 /// Waves drawn over one another, each in its ink ([`Wave::layers`]); as a
 /// wave of its own, the loudest of them (where layers aren't drawn).
 pub struct Layered {
-    layers: Vec<(Arc<dyn Wave>, Option<peniko::Color>)>,
+    layers: Vec<WaveLayer>,
     length: f64,
     key: u64,
 }
@@ -49,7 +52,7 @@ pub struct Layered {
 impl Layered {
     /// `layers`, first drawn first (under the rest), over `length` seconds.
     #[must_use]
-    pub fn new(layers: Vec<(Arc<dyn Wave>, Option<peniko::Color>)>, length: f64) -> Layered {
+    pub fn new(layers: Vec<WaveLayer>, length: f64) -> Layered {
         let key = {
             use std::hash::{Hash as _, Hasher as _};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -87,7 +90,7 @@ impl Wave for Layered {
         any
     }
 
-    fn layers(&self) -> Option<&[(Arc<dyn Wave>, Option<peniko::Color>)]> {
+    fn layers(&self) -> Option<&[WaveLayer]> {
         Some(&self.layers)
     }
 }
