@@ -1113,6 +1113,37 @@ impl FixtureProfile {
         self
     }
 
+    /// The colour of the wheel slot `byte` selects, as RGB at full
+    /// brightness; `None` for a fixture with no wheel, or a byte in no
+    /// slot.
+    ///
+    /// A slot's byte is the centre of its range, and a slot's range
+    /// reaches halfway to the next centre — or, past the last slot, as
+    /// far as the widest gap between centres reaches — so a byte above
+    /// the slots (a wheel's rotation ranges) selects none.
+    // r[impl color.mix-or-wheel] - a wheel mover draws its slot's gel
+    #[must_use]
+    pub fn wheel_colour(&self, byte: u8) -> Option<[f32; 3]> {
+        let mut centres: Vec<u8> = self.wheel.iter().map(|s| s.byte).collect();
+        centres.sort_unstable();
+        let reach = centres
+            .windows(2)
+            .map(|w| match w {
+                [a, b] => b.saturating_sub(*a).div_ceil(2),
+                _ => 0,
+            })
+            .max()
+            .unwrap_or(u8::MAX);
+        let slot = self
+            .wheel
+            .iter()
+            .min_by_key(|s| s.byte.abs_diff(byte))
+            .filter(|s| s.byte.abs_diff(byte) <= reach)?;
+        let rgb = slot.color.rgb()?.clamped();
+        let peak = rgb.red.max(rgb.green).max(rgb.blue);
+        (peak > 1e-6).then(|| [rgb.red / peak, rgb.green / peak, rgb.blue / peak])
+    }
+
     /// The wheel as `nearest_wheel_slot` wants it.
     #[must_use]
     pub fn wheel_slots(&self) -> Vec<(u8, light_colour::color::Intent)> {

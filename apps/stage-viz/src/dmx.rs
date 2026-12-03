@@ -20,8 +20,6 @@ use std::collections::HashMap;
 // The listeners at the bottom of this file, and nothing else here, need
 // these. They are not compiled for the browser — see the `cfg` there.
 #[cfg(not(target_arch = "wasm32"))]
-use sacn::packet::ACN_SDT_MULTICAST_PORT;
-#[cfg(not(target_arch = "wasm32"))]
 use sacn::receive::SacnReceiver;
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -30,8 +28,10 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 const UNIVERSE_LEN: usize = 512;
-#[cfg(not(target_arch = "wasm32"))]
-const ARTNET_PORT: u16 = 6454;
+/// The standard E1.31 port, where an sACN listener binds by default.
+pub const SACN_PORT: u16 = 5568;
+/// The standard Art-Net port, where an Art-Net listener binds by default.
+pub const ARTNET_PORT: u16 = 6454;
 
 /// Shared live state: one 512-byte frame per universe, last-write-wins
 /// across whichever protocol delivered it. Cheap to clone (`Arc`) — hand a
@@ -68,6 +68,22 @@ impl DmxUniverses {
         // packet's payload is data off the wire, not a place to panic.
         if let (Some(dst), Some(src)) = (frame.get_mut(..n), values.get(..n)) {
             dst.copy_from_slice(src);
+        }
+    }
+
+    /// Stores an sACN packet's property values as `universe`'s frame.
+    ///
+    /// E1.31 carries the DMX start code as its first property value and
+    /// the 512 slots after it, and the `sacn` crate hands all of them
+    /// over (`DMXData::values`). Written as is, the start code landed on
+    /// channel 1 and every fixture read the channel before its own: a
+    /// tree par's dimmer, red, green and blue came off its neighbour's
+    /// last byte, its dimmer, red and green, and the amber the engine
+    /// sent drew teal. A packet with any start code but zero (null, the
+    /// levels) carries no levels and is not a frame.
+    pub fn write_sacn(&self, universe: u16, values: &[u8]) {
+        if let Some((&0, slots)) = values.split_first() {
+            self.write_universe(universe, slots);
         }
     }
 
@@ -205,6 +221,7 @@ impl DmxUniverses {
                 Attribute::Zoom => resolved.zoom = Some(f32::from(v) / 255.0),
                 Attribute::Strobe => resolved.strobe = Some(f32::from(v) / 255.0),
                 Attribute::GoboWheel { .. } => resolved.gobo = Some(v),
+                Attribute::ColorWheel { .. } => resolved.color_wheel = Some(v),
                 // GDTF names the rest of a wheel mover's beam channels
                 // as custom attributes; the two the renderer draws.
                 Attribute::Custom(name) if name.starts_with("Prism") => resolved.prism = Some(v),
@@ -242,6 +259,33 @@ impl DmxUniverses {
         }
         resolved
     }
+
+    /// One patched fixture's state this frame: its channels read off
+    /// its primary address, then its colour wheel's byte turned into the
+    /// slot's colour by the fixture's own wheel table. What
+    /// `spawn::resolve_live_dmx` draws.
+    ///
+    /// A wheel filters the beam, so its colour multiplies whatever the
+    /// fixture mixes, and colours a fixture that mixes nothing. A byte
+    /// in no slot (the wheel spinning) leaves the beam as it is.
+    #[must_use]
+    pub fn resolve_patch(&self, patch: &crate::venue::Patch) -> ResolvedAttributes {
+        let mut resolved = self.resolve(&patch.address, &patch.map);
+        if let Some(gel) = resolved
+            .color_wheel
+            .and_then(|byte| patch.profile.wheel_colour(byte))
+        {
+            if resolved.has_color {
+                for (c, g) in resolved.color.iter_mut().zip(gel) {
+                    *c *= g;
+                }
+            } else {
+                resolved.color = gel;
+                resolved.has_color = true;
+            }
+        }
+        resolved
+    }
 }
 
 /// A fixture's live-resolved state for one frame, in the visualizer's own
@@ -264,6 +308,9 @@ pub struct ResolvedAttributes {
     pub strobe: Option<f32>,
     /// The raw gobo-wheel byte; `gobo.rs` turns it into a slot.
     pub gobo: Option<u8>,
+    /// The raw colour-wheel byte; the fixture's wheel table
+    /// (`DmxUniverses::resolve_patch`) turns it into a colour.
+    pub color_wheel: Option<u8>,
     /// The gobo rotation / position byte as a fraction of a turn, when
     /// the personality has one (`Gobo1Pos`, `Gobo1PosRotate`).
     pub gobo_rotation: Option<f32>,
@@ -288,6 +335,7 @@ impl Default for ResolvedAttributes {
             zoom: None,
             strobe: None,
             gobo: None,
+            color_wheel: None,
             gobo_rotation: None,
             prism: None,
         }
@@ -311,43 +359,102 @@ impl Default for ResolvedAttributes {
 #[cfg(not(target_arch = "wasm32"))]
 /// Spawn the sACN receiver thread.
 ///
-/// Listens on the standard E1.31 multicast port for every universe
-/// 1..=`max_universe` — sACN's own multicast-per-universe model means we
-/// have to subscribe up front rather than just opening one socket, unlike
-/// Art-Net's single broadcast port.
-pub fn spawn_sacn_listener(universes: DmxUniverses, max_universe: u16) {
-    std::thread::spawn(move || {
-        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), ACN_SDT_MULTICAST_PORT);
-        let mut receiver = match SacnReceiver::with_ip(addr, None) {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::warn!(error = ?e, "stage-viz: the sACN receiver did not start; no live sACN input");
-                return;
-            }
-        };
-        let wanted: Vec<u16> = (1..=max_universe.max(1)).collect();
-        if let Err(e) = receiver.listen_universes(&wanted) {
-            tracing::warn!(error = ?e, "stage-viz: sACN could not join its universes");
+/// On the standard port ([`SACN_PORT`]) the `sacn` crate's receiver:
+/// multicast for every universe 1..=`max_universe` — sACN's own
+/// multicast-per-universe model means we have to subscribe up front
+/// rather than just opening one socket, unlike Art-Net's single
+/// broadcast port — and the port shared, so two viewers can watch one
+/// rig.
+///
+/// On any other port, a socket of its own that takes unicast: that
+/// receiver binds the standard port whatever address it is given (and
+/// shares it), so a second viewer meant to stay off a running one's
+/// port took that one's frames instead.
+pub fn spawn_sacn_listener(universes: DmxUniverses, max_universe: u16, port: u16) {
+    if port == SACN_PORT {
+        std::thread::spawn(move || listen_sacn_standard(&universes, max_universe));
+    } else {
+        std::thread::spawn(move || listen_sacn_on(&universes, max_universe, port));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn listen_sacn_standard(universes: &DmxUniverses, max_universe: u16) {
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), SACN_PORT);
+    let mut receiver = match SacnReceiver::with_ip(addr, None) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(error = ?e, "stage-viz: the sACN receiver did not start; no live sACN input");
             return;
         }
-        tracing::info!(max_universe, "stage-viz: sACN listening");
-        loop {
-            match receiver.recv(Some(Duration::from_secs(2))) {
-                Ok(packets) => {
-                    for p in packets {
-                        universes.write_universe(p.universe, &p.values);
-                    }
+    };
+    let wanted: Vec<u16> = (1..=max_universe.max(1)).collect();
+    if let Err(e) = receiver.listen_universes(&wanted) {
+        tracing::warn!(error = ?e, "stage-viz: sACN could not join its universes");
+        return;
+    }
+    tracing::info!(max_universe, port = SACN_PORT, "stage-viz: sACN listening");
+    loop {
+        match receiver.recv(Some(Duration::from_secs(2))) {
+            Ok(packets) => {
+                for p in packets {
+                    universes.write_sacn(p.universe, &p.values);
                 }
-                Err(sacn::error::errors::SacnError::Io(e))
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut =>
-                {
-                    // No data this tick — expected between cues/blackouts.
-                }
-                Err(e) => tracing::debug!(error = ?e, "stage-viz: sACN receive"),
             }
+            Err(sacn::error::errors::SacnError::Io(e))
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                // No data this tick — expected between cues/blackouts.
+            }
+            Err(e) => tracing::debug!(error = ?e, "stage-viz: sACN receive"),
         }
-    });
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn listen_sacn_on(universes: &DmxUniverses, max_universe: u16, port: u16) {
+    let socket = match UdpSocket::bind(("0.0.0.0", port)) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(error = %e, port, "stage-viz: the sACN port did not bind; no live sACN input");
+            return;
+        }
+    };
+    tracing::info!(max_universe, port, "stage-viz: sACN listening (unicast)");
+    let mut buf = [0u8; 1144];
+    loop {
+        let len = match socket.recv_from(&mut buf) {
+            Ok((len, _from)) => len,
+            Err(e) => {
+                tracing::debug!(error = %e, "stage-viz: sACN receive");
+                continue;
+            }
+        };
+        let Some(received) = buf.get(..len) else {
+            continue;
+        };
+        if let Some((universe, values)) = sacn_levels(received)
+            && (1..=max_universe.max(1)).contains(&universe)
+        {
+            universes.write_sacn(universe, &values);
+        }
+    }
+}
+
+/// An E1.31 data packet's universe and property values (start code
+/// first), unless it is preview data, a stream's end, or not a data
+/// packet at all.
+#[cfg(not(target_arch = "wasm32"))]
+fn sacn_levels(packet: &[u8]) -> Option<(u16, Vec<u8>)> {
+    use sacn::packet::{AcnRootLayerProtocol, E131RootLayerData};
+    let parsed = AcnRootLayerProtocol::parse(packet).ok()?;
+    match parsed.pdu.data {
+        E131RootLayerData::DataPacket(data) if !data.preview_data && !data.stream_terminated => {
+            Some((data.universe, data.data.property_values.into_owned()))
+        }
+        _ => None,
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -357,16 +464,16 @@ pub fn spawn_sacn_listener(universes: DmxUniverses, max_universe: u16) {
 /// 15-bit port-address (net/sub-net/universe folded into one number) —
 /// unlike sACN there's no per-universe subscription, every packet that
 /// arrives gets decoded and filed.
-pub fn spawn_artnet_listener(universes: DmxUniverses, by_port: HashMap<u16, u16>) {
+pub fn spawn_artnet_listener(universes: DmxUniverses, by_port: HashMap<u16, u16>, port: u16) {
     std::thread::spawn(move || {
-        let socket = match UdpSocket::bind(("0.0.0.0", ARTNET_PORT)) {
+        let socket = match UdpSocket::bind(("0.0.0.0", port)) {
             Ok(s) => s,
             Err(e) => {
                 tracing::warn!(error = %e, "stage-viz: the Art-Net port did not bind; no live Art-Net input");
                 return;
             }
         };
-        tracing::info!(port = ARTNET_PORT, "stage-viz: Art-Net listening");
+        tracing::info!(port, "stage-viz: Art-Net listening");
         let mut buf = [0u8; 1024];
         loop {
             let (len, _from) = match socket.recv_from(&mut buf) {

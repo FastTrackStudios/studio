@@ -3,4 +3,5 @@
 //! viewer's own systems in a Bevy app with no renderer, and read back by
 //! structure (fixture count, lit count), never by pixels.
 
+mod colour;
 mod scene;

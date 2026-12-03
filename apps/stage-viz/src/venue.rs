@@ -824,9 +824,14 @@ fn inherit_colors_from_str(
         #[serde(default)]
         splits: Vec<light_colour::preset::ColorSplit>,
     }
-    let Ok(profile) = serde_json::from_str::<light_show::profile::Profile>(raw) else {
-        tracing::warn!("venue: profile did not parse; colours not inherited");
-        return alias_focus(palettes, binding);
+    let profile = match serde_json::from_str::<light_show::profile::Profile>(raw) {
+        Ok(profile) => profile,
+        Err(error) => {
+            // Which line and why: a profile written by a newer build than
+            // this viewer is the usual cause, and the message says which.
+            tracing::warn!(%error, profile = %binding.profile, "venue: profile did not parse; colours not inherited");
+            return alias_focus(palettes, binding);
+        }
     };
 
     let mut inherited = 0usize;

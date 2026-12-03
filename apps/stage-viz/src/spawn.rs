@@ -2319,8 +2319,7 @@ pub fn resolve_live_dmx(venue: Res<VenueRes>, dmx: Option<Res<DmxRes>>, mut out:
             if !f.patched {
                 return None;
             }
-            let entry = patch.get(index)?;
-            Some(dmx.0.resolve(&entry.address, &entry.map))
+            Some(dmx.0.resolve_patch(patch.get(index)?))
         }));
 }
 

@@ -47,6 +47,12 @@ pub struct Input {
     /// sACN universes `1..=max_universe` are listened to; Art-Net port
     /// addresses map back to the venue's universes by its `dmx` block.
     pub max_universe: u16,
+    /// The UDP port the sACN listener binds (`dmx::SACN_PORT`, 5568, by
+    /// default).
+    pub sacn_port: u16,
+    /// The UDP port the Art-Net listener binds (`dmx::ARTNET_PORT`, 6454,
+    /// by default).
+    pub artnet_port: u16,
 }
 
 /// Everything the CLI can set. A plain struct, so `main.rs` stays
@@ -1121,8 +1127,8 @@ fn wait_for_dmx(dmx: &DmxUniverses, wait: std::time::Duration) -> bool {
 
 /// Starts the listeners' threads: sACN and Art-Net, into `dmx`.
 pub fn start_input(venue: &Venue, input: &Input, dmx: &DmxUniverses) {
-    dmx::spawn_sacn_listener(dmx.clone(), input.max_universe);
-    dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue));
+    dmx::spawn_sacn_listener(dmx.clone(), input.max_universe, input.sacn_port);
+    dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue), input.artnet_port);
 }
 
 /// `IGNITION_FULLSCREEN=1`: borderless fullscreen on display
