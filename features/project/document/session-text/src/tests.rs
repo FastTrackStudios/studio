@@ -1502,10 +1502,11 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
             any::<bool>(),
             prop_oneof![Just(0u32), 0u32..8],
             proptest::option::of((0u8..=31, proptest::option::of(1u8..=16)).prop_map(|(device, channel)| mixer::MidiOutput { device, channel })),
+            prop_oneof![Just(mixer::Record::Input), Just(mixer::Record::MonitorOnly)],
         ),
     )
         .prop_map(
-            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output))| Strip {
+            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record))| Strip {
                 gain,
                 pan,
                 muted,
@@ -1521,6 +1522,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 solo_safe: solo_safe && track,
                 parent_offset: if track { parent_offset } else { 0 },
                 midi_output: midi_output.filter(|_| track),
+                record: if track { record } else { mixer::Record::Input },
             },
         )
 }

@@ -6,7 +6,7 @@ use automation::Mode;
 use curve::Shape;
 use group::{Family, Modifier, Role};
 use mix_snapshot::Category;
-use mixer::{Monitoring, PanMode, SoloMode};
+use mixer::{Monitoring, PanMode, Record, SoloMode};
 use item::FadeShape;
 use recording::LanePolicy;
 use timebase::Timebase;
@@ -23,6 +23,18 @@ pub trait Word: Sized + Copy + 'static {
 
     fn from_word(word: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|value| value.word() == word)
+    }
+}
+
+impl Word for Record {
+    const WHAT: &'static str = "a record mode (input or monitor-only)";
+    const ALL: &'static [Self] = &[Record::Input, Record::MonitorOnly];
+
+    fn word(self) -> &'static str {
+        match self {
+            Record::Input => "input",
+            Record::MonitorOnly => "monitor-only",
+        }
     }
 }
 

@@ -15,7 +15,7 @@ use marker::{Marker, Region};
 use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
 use group::{Family, Group, GroupId, Member};
 use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
-use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Settings, Strip};
+use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -193,6 +193,7 @@ fn strip(line: &mut Line, strip: &Strip) {
         solo_safe,
         parent_offset,
         midi_output,
+        record,
     } = *strip;
     line.unless("gain", level, 1.0, gain)
         .unless("pan", pan, 0.0, number)
@@ -201,6 +202,7 @@ fn strip(line: &mut Line, strip: &Strip) {
         .unless("invert", inverted, false, flag)
         .unless("arm", armed, false, flag)
         .unless("monitor", monitoring, Monitoring::Off, |monitoring| monitoring.word().into())
+        .unless("record", record, Record::Input, |record| record.word().into())
         .unless("input", input, None, |input| match input {
             Some(Input::Audio { channel }) => format!("@audio({channel})"),
             Some(Input::Midi { device, channel }) => {

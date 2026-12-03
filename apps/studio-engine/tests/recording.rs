@@ -267,3 +267,47 @@ fn an_armed_track_with_no_input_records_the_first_input() {
     use project::Project as _;
     assert!(engine.project.state().items.all().iter().any(|item| item.track == TrackId(5)), "and a take is on the track");
 }
+
+/// Armed to play through only (monitor-only, REAPER's "record: disable"):
+/// its input is heard, and a recording writes nothing for it: no take, no
+/// file. Another track armed beside it records as ever.
+#[test]
+fn an_armed_track_monitor_only_is_heard_and_records_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    engine
+        .project
+        .execute_all(vec![
+            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: mixer::Monitoring::On }),
+            ProjectAction::Mixer(MixerAction::SetRecord { id: TrackId(2), record: mixer::Record::MonitorOnly }),
+            TrackAction::AddTrack { track: Track::new(TrackId(3), "Vox") }.into(),
+            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(3), input: Some(Input::Audio { channel: 0 }) }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(3), armed: true }),
+        ])
+        .unwrap();
+    run(&engine, "recorder.start_recording", json!({})).expect("it records (Vox)");
+    let heard = left(engine.render_wav(48_000).unwrap());
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
+    use project::Project as _;
+    let state = engine.project.state();
+    assert_eq!(state.items.on(TrackId(2)).count(), 0, "monitor-only: no take");
+    assert_eq!(state.items.on(TrackId(3)).count(), 1, "Vox, recording its input: a take");
+    let files: Vec<String> = walk(folder.path()).into_iter().filter(|path| path.extension().is_some_and(|e| e == "wav")).map(|path| path.display().to_string()).collect();
+    assert_eq!(files.len(), 1, "one file, Vox's: {files:?}");
+    assert!(!files[0].contains("Mic"), "none for the monitor-only track: {files:?}");
+    // Heard: the click comes back through the mic, 600 frames late, at
+    // the mic's level (and Vox, not monitored, adds nothing).
+    let echoes = heard.windows(2).skip(600).any(|w| w[1] != 0.0);
+    assert!(echoes, "the mic's input is heard");
+}
+
+/// Every file under `dir`.
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() { found.extend(walk(&path)) } else { found.push(path) }
+    }
+    found
+}

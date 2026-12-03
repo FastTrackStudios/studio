@@ -400,11 +400,11 @@ fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
         .any(|item| item.kind == midi_item::KIND && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Click))
 }
 
-/// Whether `track` has a MIDI input in the graph: its input is MIDI and
-/// it's monitored (`mixer::Monitoring`, on or automatic).
+/// Whether `track` has a MIDI input in the graph: armed (monitoring is an
+/// armed track's only), its input MIDI, and monitored (on or automatic).
 pub fn hears_midi_live(project: &ProjectState, track: TrackId) -> bool {
     let strip = project.mixer.strip(track);
-    matches!(strip.input, Some(mixer::Input::Midi { .. })) && strip.monitoring != mixer::Monitoring::Off
+    strip.armed && matches!(strip.input, Some(mixer::Input::Midi { .. })) && strip.monitoring != mixer::Monitoring::Off
 }
 
 /// Whether `track` has an audio input node: armed, its input audio, and

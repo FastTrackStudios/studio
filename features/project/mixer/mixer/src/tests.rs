@@ -465,3 +465,56 @@ fn settings_go_out_and_come_back() {
     let wild = Settings { pan_law: 9.0, ..Settings::default() };
     assert_eq!(Mixer::default().with_settings(wild).pan_law, 1.0);
 }
+
+/// Monitoring is an armed track's only (the owner, 2026-12-02): unarmed,
+/// a track never hears its input, whatever its monitoring says; armed, as
+/// its monitoring says (auto: while stopped or recording).
+#[test]
+fn a_track_hears_its_input_only_armed() {
+    let input = Some(Input::Audio { channel: 0 });
+    let strip = |armed, monitoring| Strip { armed, monitoring, input, ..Strip::default() };
+    for monitoring in [Monitoring::Off, Monitoring::On, Monitoring::Auto] {
+        for (playing, recording) in [(false, false), (true, false), (true, true)] {
+            assert!(!strip(false, monitoring).hears_input(playing, recording), "unarmed, {monitoring:?}: never");
+        }
+    }
+    assert!(strip(true, Monitoring::On).hears_input(true, false));
+    assert!(!strip(true, Monitoring::Off).hears_input(false, false));
+    assert!(strip(true, Monitoring::Auto).hears_input(false, false), "auto, stopped");
+    assert!(!strip(true, Monitoring::Auto).hears_input(true, false), "auto, playing: tape style");
+    assert!(strip(true, Monitoring::Auto).hears_input(true, true), "auto, recording");
+    assert!(!Strip { input: None, ..strip(true, Monitoring::On) }.hears_input(true, false), "no input: nothing");
+}
+
+/// Monitoring set on a track not armed is kept (a session saved so opens
+/// as it was), and takes effect when it is armed.
+#[test]
+fn monitoring_set_unarmed_is_kept_for_when_it_is_armed() {
+    let monitored = after(SetMonitoring { id: t(1), monitoring: Monitoring::On });
+    assert_eq!(monitored.strip(t(1)).monitoring, Monitoring::On);
+    let with_input = apply(&monitored, SetInput { id: t(1), input: Some(Input::Audio { channel: 0 }) }).unwrap();
+    assert!(!with_input.strip(t(1)).hears_input(true, false), "not armed: not heard");
+    let armed = apply(&with_input, SetRecordArm { id: t(1), armed: true }).unwrap();
+    assert!(armed.strip(t(1)).hears_input(true, false), "armed: heard");
+}
+
+/// Armed to play through only: monitor-only writes nothing when the
+/// project records, and is heard as its monitoring says.
+#[test]
+fn a_track_armed_monitor_only_is_heard_and_records_nothing() {
+    let mut mixer = after(SetInput { id: t(1), input: Some(Input::Midi { device: None, channel: None }) });
+    for action in [SetRecordArm { id: t(1), armed: true }, SetMonitoring { id: t(1), monitoring: Monitoring::On }] {
+        mixer = apply(&mixer, action).unwrap();
+    }
+    assert!(mixer.strip(t(1)).records(), "armed, recording its input by default");
+    let only = apply(&mixer, SetRecord { id: t(1), record: Record::MonitorOnly }).unwrap();
+    assert_eq!(only.strip(t(1)).record, Record::MonitorOnly);
+    assert!(!only.strip(t(1)).records(), "monitor only: nothing written");
+    assert!(only.strip(t(1)).hears_input(true, true), "and heard, recording or not");
+    assert!(!Strip { armed: false, ..only.strip(t(1)) }.records(), "unarmed: nothing either way");
+}
+
+#[test]
+fn set_record_on_a_track_that_isnt_there_is_refused() {
+    assert!(apply(&Mixer::default(), SetRecord { id: t(99), record: Record::MonitorOnly }).is_err());
+}

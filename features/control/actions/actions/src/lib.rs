@@ -984,6 +984,7 @@ actions! {
         MuteAll "mute_all" Changes,
         SetRecordArm "set_record_arm" Changes,
         SetMonitoring "set_monitoring" Changes,
+        SetRecord "set_record" Changes,
         SetInput "set_input" Changes,
         SetMidiOutput "set_midi_output" Changes,
         SetWidth "set_width" Changes,

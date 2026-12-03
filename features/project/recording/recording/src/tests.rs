@@ -6,6 +6,7 @@ use item::KindValue;
 use mixer::Input;
 
 use super::*;
+use mixer::Monitoring;
 
 const T1: TrackId = TrackId(1);
 const T2: TrackId = TrackId(2);

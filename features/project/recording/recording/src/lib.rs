@@ -46,7 +46,7 @@ use alloc::{
 
 use comping::{Comping, CompingAction, Lane, LaneId};
 use item::{Item, ItemAction, ItemId, KindData};
-use mixer::{Monitoring, Strip};
+use mixer::Strip;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
@@ -286,13 +286,7 @@ impl RecordingSettings {
 /// auto (tape-style) and not playing back, so heard while stopped and
 /// while recording. REAPER's `I_RECMON` with arming.
 pub fn hears_input(strip: &Strip, playing: bool, recording: bool) -> bool {
-    strip.armed
-        && strip.input.is_some()
-        && match strip.monitoring {
-            Monitoring::Off => false,
-            Monitoring::On => true,
-            Monitoring::Auto => recording || !playing,
-        }
+    strip.hears_input(playing, recording)
 }
 
 /// One pass of a recording, in project seconds.

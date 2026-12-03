@@ -62,11 +62,10 @@ struct Args {
     /// sound card's are), or left at normal priority.
     realtime: bool,
     /// The owner's song (the golden session) instead of a made-up one;
-    /// with stand-in audio generated for its media; with REAPER's rule that
-    /// only an armed track monitors; played from this many seconds.
+    /// with stand-in audio generated for its media; played from this many
+    /// seconds.
     golden: bool,
     generate: bool,
-    monitor_needs_arm: bool,
     from: f64,
 }
 
@@ -98,7 +97,6 @@ fn args() -> Args {
         realtime: true,
         golden: false,
         generate: false,
-        monitor_needs_arm: false,
         from: 60.0,
     };
     let mut instrument = false;
@@ -130,7 +128,6 @@ fn args() -> Args {
             "--rt" => a.realtime = value() != "off",
             "--golden" => a.golden = true,
             "--generate" => a.generate = true,
-            "--monitor-needs-arm" => a.monitor_needs_arm = true,
             "--from" => a.from = value().parse().expect("--from SECONDS"),
             // The cargo profile it was built in, as the command said it.
             "--profile" => a.profile = value(),
@@ -386,25 +383,6 @@ fn stand_in(path: &Path, frames: u32, n: u32) {
     writer.finalize().expect("the stand-in closed");
 }
 
-/// REAPER's rule: only an armed track monitors. Every track monitoring
-/// without being armed is set to auto.
-fn monitor_only_armed(engine: &Engine) {
-    use project::Project as _;
-    let state = engine.project.state();
-    let actions: Vec<project::ProjectAction> = state
-        .tracks
-        .all()
-        .iter()
-        .filter(|track| {
-            let strip = state.mixer.strip(track.id);
-            strip.monitoring == mixer::Monitoring::On && !strip.armed
-        })
-        .map(|track| mixer::MixerAction::SetMonitoring { id: track.id, monitoring: mixer::Monitoring::Auto }.into())
-        .collect();
-    println!("monitoring needs arming: {} tracks monitoring unarmed set to auto", actions.len());
-    engine.project.execute_all(actions).expect("monitoring set");
-}
-
 /// The golden session's size, as the bench reports it.
 fn golden_layout(engine: &Engine) -> benchmark_scenarios::Layout {
     use project::Project as _;
@@ -459,9 +437,6 @@ fn main() {
     let opened = Instant::now();
     let (layout, loop_range) = if let Some(file) = &golden_file {
         engine.open(file).expect("the golden session opens");
-        if a.monitor_needs_arm {
-            monitor_only_armed(&engine);
-        }
         if let Some(fault) = engine.graph_fault() {
             panic!("the golden session's graph: {fault}");
         }
@@ -521,7 +496,7 @@ fn main() {
         case: {
             let mut case = a.case.clone();
             if a.golden {
-                case = format!("golden{}{}", if a.generate { " (generated audio)" } else { " (media offline)" }, if a.monitor_needs_arm { " (monitoring needs arming)" } else { "" });
+                case = format!("golden{}", if a.generate { " (generated audio)" } else { " (media offline)" });
             }
             if a.realtime { case } else { format!("{case} (no real-time threads)") }
         },
@@ -595,7 +570,7 @@ fn main() {
         report.missed,
         report.late_worst_us
     );
-    println!("loudest sample handed to the device: {:.3} (the mix sounds)", heard.loudest());
+    println!("loudest sample handed to the device: {:.3} (the mix sounds); streamed clips short of the reader: {} blocks", heard.loudest(), engine.media_underruns());
     let cores: Vec<String> = report.per_core.iter().map(|c| format!("{:.0}", c * 100.0)).collect();
     println!("cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start", report.cpu_cores, cores.join(" "), report.load_average);
     if report.render_ahead {

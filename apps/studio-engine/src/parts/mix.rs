@@ -132,15 +132,17 @@ impl Live {
         midi_ports::live::Route { slot, channel }
     }
 
-    /// When a track's input is heard: always when monitoring is on, while
-    /// stopped when it's auto and the track is armed (tape style).
+    /// When a track's input is heard: only armed (the owner's rule,
+    /// `mixer::Strip::hears_input`); then always when monitoring is on, on
+    /// auto while stopped or recording (tape style).
     pub(crate) fn heard(strip: &mixer::Strip, recording: bool) -> midi_ports::live::Heard {
         use midi_ports::live::Heard;
         match strip.monitoring {
+            _ if !strip.armed => Heard::Never,
             mixer::Monitoring::On => Heard::Always,
-            mixer::Monitoring::Auto if strip.armed && recording => Heard::Always,
-            mixer::Monitoring::Auto if strip.armed => Heard::WhileStopped,
-            mixer::Monitoring::Auto | mixer::Monitoring::Off => Heard::Never,
+            mixer::Monitoring::Auto if recording => Heard::Always,
+            mixer::Monitoring::Auto => Heard::WhileStopped,
+            mixer::Monitoring::Off => Heard::Never,
         }
     }
 
@@ -250,11 +252,13 @@ pub(crate) fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_inp
         Some(mixer::Input::Audio { channel }) => channel,
         _ => 0,
     };
+    // Only armed (`mixer::Strip::hears_input`).
     let heard = match strip.monitoring {
+        _ if !strip.armed => Heard::Never,
         mixer::Monitoring::On => Heard::Always,
-        mixer::Monitoring::Auto if strip.armed && recording => Heard::Always,
-        mixer::Monitoring::Auto if strip.armed => Heard::WhileStopped,
-        mixer::Monitoring::Auto | mixer::Monitoring::Off => Heard::Never,
+        mixer::Monitoring::Auto if recording => Heard::Always,
+        mixer::Monitoring::Auto => Heard::WhileStopped,
+        mixer::Monitoring::Off => Heard::Never,
     };
     device_input::Hearing { channel, heard }
 }
@@ -520,7 +524,12 @@ impl Mix {
                 }
                 Role::MidiInput(track) => self.live.untap(track),
                 Role::Input(track) => {
-                    self.inputs.remove(&track);
+                    // Silent at once: the node leaves the graph at the
+                    // commit's block, which Buffer Guard may take a while
+                    // to reach (it plays what it rendered ahead first).
+                    if let Some(controller) = self.inputs.remove(&track) {
+                        controller.follow(device_input::Hearing { channel: 0, heard: device_input::Heard::Never });
+                    }
                 }
                 // Its entry went when it closed: nothing holds its ring but the reader's.
                 Role::LiveTap(_) => {}

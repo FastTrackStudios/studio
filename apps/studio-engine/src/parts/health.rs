@@ -153,6 +153,14 @@ impl Engine {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).fault.clone()
     }
 
+    /// The tracks that play on the device's block (Buffer Guard's live
+    /// set): armed with an input, sending MIDI out, holding lighting or
+    /// video, kept live by the song, and everything they feed. Every other
+    /// track can be rendered ahead. For the performance page.
+    pub fn live_tracks(&self) -> std::collections::BTreeSet<TrackId> {
+        crate::guard::live_tracks(&self.project.state(), &std::collections::BTreeSet::new())
+    }
+
     /// How many processors the graph has room for now (it grows as a
     /// project needs).
     pub fn graph_capacity(&self) -> usize {
