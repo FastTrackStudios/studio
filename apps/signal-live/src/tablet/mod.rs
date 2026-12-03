@@ -10,6 +10,7 @@
 //! gig's performer screen, the switches' Full / Compact / Hidden menu and
 //! its stored mode, the FX row's preset bar.
 
+mod browser;
 #[allow(dead_code)]
 mod colors;
 mod fx_row;
@@ -126,6 +127,8 @@ fn TabletRemote() -> Element {
         fx_on.set(picked);
         docked.set(!picked);
     });
+    // The middle holds one at a time: the routing grid or the browser.
+    let mut browser = use_signal(|| false);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     rsx! {
@@ -144,7 +147,11 @@ fn TabletRemote() -> Element {
                 }
                 Main {
                     div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                        div { style: "flex: 1; min-height: 0;", routing::Routing {} }
+                        if browser() {
+                            div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| browser.set(false) } }
+                        } else {
+                            div { style: "flex: 1; min-height: 0;", routing::Routing {} }
+                        }
                         if rig.tuner.read().shown {
                             tuner::TunerOverlay {}
                         }
@@ -157,6 +164,9 @@ fn TabletRemote() -> Element {
                 }
             }
             TabletFoot {
+                browser: browser(),
+                on_routing: move |()| browser.set(false),
+                on_browser: move |()| browser.toggle(),
                 switches: docked(),
                 on_switches: move |()| {
                     docked.toggle();
@@ -184,10 +194,11 @@ fn TabletRemote() -> Element {
 
 // ── Foot bar ───────────────────────────────────────────────────────────────
 
-/// The old foot bar, Perform's part of it: the Perform tab, and the dock's
-/// two toggles (the switches or the FX row, one at a time).
+/// The old foot bar, Perform's part of it: the Perform tab; what the
+/// middle holds, the routing or the browser; and the dock's two toggles
+/// (the switches or the FX row, one at a time).
 #[component]
-fn TabletFoot(switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+fn TabletFoot(browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
     let perform = true;
     rsx! {
         FootBar {
@@ -195,6 +206,17 @@ fn TabletFoot(switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: Ev
                 path { d: "M5 3.5v11l9-5.5Z", fill: ink(perform) }
             }
             Rule {}
+            Group {
+                FootButton { label: "Routing", on: !browser, pin: true, grouped: true, onclick: move |_| on_routing.call(()),
+                    circle { cx: "3.5", cy: "9", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
+                    circle { cx: "14.5", cy: "4.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
+                    circle { cx: "14.5", cy: "13.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
+                    path { d: "M5.3 9H8m0 0c2 0 2-4.5 4.7-4.5M8 9c2 0 2 4.5 4.7 4.5", fill: "none", stroke: ink(!browser), stroke_width: "1.4", stroke_linecap: "round" }
+                }
+                FootButton { label: "Browser", on: browser, pin: true, grouped: true, onclick: move |_| on_browser.call(()),
+                    path { d: "M3 3.5h3v11H3ZM7.5 3.5h3v11h-3ZM12 4l2.8-.8 2 10.6-2.8.8Z", fill: "none", stroke: ink(browser), stroke_width: "1.4", stroke_linejoin: "round" }
+                }
+            }
             span { style: "flex: 1;" }
             Group {
                 FootButton { label: "Switches", on: switches, pin: true, grouped: true,

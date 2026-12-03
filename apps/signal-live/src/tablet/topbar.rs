@@ -34,7 +34,7 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>) -> Element {
             span { style: "align-self: center; {label}", "{round_trip}" }
             span { style: "align-self: center; {label} color: {pick(health.ok(), INK_3, VOID)};", "{xruns} xruns" }
             Rule {}
-            Indicator { kind: "midi", tone: INK_3, onclick: move |_| {} }
+            Indicator { kind: "midi", tone: pick(health.midi, LIVE, INK_3), onclick: move |_| {} }
             Indicator { kind: "audio", tone: audio, onclick: move |_| {} }
             Rule {}
             Meters {

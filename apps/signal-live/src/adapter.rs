@@ -33,6 +33,9 @@ pub struct Live {
     pub rate: u32,
     pub profile: Profile,
     pub tuner: Tuner,
+    /// The MIDI foot controller, listened for (none: the setup names none,
+    /// or the computer's MIDI wouldn't open).
+    pub footswitch: Option<signal_performance::footswitch::Footswitch>,
 }
 
 /// The tuner's listening, off the screen's thread: while it's shown, ten
@@ -104,6 +107,8 @@ pub struct Health {
     pub dropped: u64,
     /// The output meter, in dBFS, falling slowly.
     pub peak_db: f32,
+    /// The foot controller is heard.
+    pub midi: bool,
 }
 
 impl Health {
@@ -247,6 +252,37 @@ impl Rig {
         tracing::info!(shown, "tuner");
     }
 
+    /// Put capture `path` in block `block` of the playing patch: the patch
+    /// rebuilt on the rig and swapped in with the switch's fade, then the
+    /// profile's chain the same, and saved.
+    pub fn set_capture(&self, block: &str, path: &std::path::Path) -> Result<(), String> {
+        let (id, mut chain) = {
+            let profile = self.profile.peek();
+            (rig::playing_id(&profile), profile.playing_patch().chain.clone())
+        };
+        let found = chain
+            .lanes
+            .iter_mut()
+            .flat_map(|lane| lane.blocks.iter_mut())
+            .find(|b| b.id == block)
+            .ok_or_else(|| format!("no block {block} in the playing patch"))?;
+        found.state = Some(path.display().to_string());
+        self.live.control.replace_patch(&id, &chain)?;
+        let mut signal = self.profile;
+        if let Some(patch) = rig::playing_patch_mut(&mut signal.write()) {
+            patch.chain = chain;
+        }
+        tracing::info!(%id, %block, capture = %path.display(), "capture swapped");
+        self.save();
+        Ok(())
+    }
+
+    /// Say `text` for two seconds over the screen.
+    pub fn say(&self, text: impl Into<String>) {
+        let mut toast = self.toast;
+        toast.set(Some((text.into(), Instant::now())));
+    }
+
     /// Bypass block `block` of the playing patch (`None`: flip it), on the rig and in the profile.
     pub fn set_bypass(&self, block: &str, bypass: Option<bool>) {
         let mut signal = self.profile;
@@ -314,8 +350,16 @@ impl Rig {
         health.round_trip_ms = f64::from(status.latency.input_frames + status.latency.output_frames) / f64::from(self.live.rate.max(1)) * 1000.0;
         let db = if peak > 0.0 { 20.0 * peak.log10() } else { -90.0 };
         health.peak_db = db.max(health.peak_db - 3.0).max(-90.0);
+        health.midi = self.live.footswitch.as_ref().is_some_and(|footswitch| footswitch.connected().is_some());
         if *signal.peek() != health {
             signal.set(health);
+        }
+        // The foot controller's presses, as the screen's switches' (its own
+        // messages say which row).
+        if let Some(footswitch) = &self.live.footswitch {
+            while let Ok((switch, hold)) = footswitch.presses.try_recv() {
+                self.perform(PerformAction::Press { switch, hold });
+            }
         }
         let mut pressed = self.pressed;
         let press = *pressed.peek();

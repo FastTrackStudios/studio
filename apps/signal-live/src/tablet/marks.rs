@@ -1,4 +1,5 @@
-//! From old Studio `perform-ui/src/marks.rs`, verbatim: the profile icon.
+//! From old Studio `perform-ui/src/marks.rs`, verbatim: the profile icon,
+//! the module and block colours, the override and inherit icons.
 
 use dioxus::prelude::*;
 
@@ -54,6 +55,44 @@ pub fn ProfileIcon(name: String, colour: String, size: u32) -> Element {
                     path { d: "M1.6 11.2 8 14.6l6.4-3.4", fill: "none", stroke: "{colour}", stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round", opacity: "0.6" }
                 },
             }
+        }
+    }
+}
+
+/// Each module's colour — the macros' for its effect; a part's own edits
+/// stay amber.
+pub fn module_colour(kind: &str) -> &'static str {
+    match kind {
+        "Core" => "#D6B36A",
+        "Amp" => "#f97316",
+        "Drive" => "#ef4444",
+        "Time" => "#6366F1",
+        "Delay" => "#3B82F6",
+        "Reverb" => "#8B5CF6",
+        _ => "#f59e0b",
+    }
+}
+
+/// The override icon: a square laid over another — something placed over
+/// what the preset has.
+#[component]
+pub fn OverrideIcon(colour: String, size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 12 12", style: "flex-shrink: 0; display: block;",
+            rect { x: "1", y: "1", width: "7", height: "7", rx: "1.6", fill: "none", stroke: "{colour}", stroke_width: "1.3", opacity: "0.45" }
+            rect { x: "4", y: "4", width: "7", height: "7", rx: "1.6", fill: "{colour}" }
+        }
+    }
+}
+
+/// The inherit icon: an arrow coming down from above — what a preset higher
+/// up chose, not set here.
+#[component]
+pub fn InheritIcon(colour: String, size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 12 12", style: "flex-shrink: 0; display: block;",
+            path { d: "M3 1.5v4.2a2 2 0 0 0 2 2h5", fill: "none", stroke: "{colour}", stroke_width: "1.4", stroke_linecap: "round" }
+            path { d: "M7.8 5.2 10.3 7.7 7.8 10.2", fill: "none", stroke: "{colour}", stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
         }
     }
 }

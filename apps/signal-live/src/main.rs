@@ -128,6 +128,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "signal-live is playing"
     );
 
+    let footswitch = setup.controller.clone().and_then(signal_performance::footswitch::listen);
     let saves = saver(profile_path);
     let tuner = adapter::Tuner::start(control.clone(), rate);
     tablet::run(adapter::Live {
@@ -139,6 +140,7 @@ fn run(args: &[String]) -> Result<(), String> {
         rate,
         profile,
         tuner,
+        footswitch,
     });
     Ok(())
 }
