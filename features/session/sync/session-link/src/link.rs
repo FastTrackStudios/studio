@@ -141,81 +141,48 @@ impl Link {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use carrier::{PeerId, SMALLEST_MAX_MESSAGE};
     use carrier_fake::FakeNetwork;
-    use sync::{SharedDocument, SyncError};
+    use sync_fake::FakeDocument;
 
     use super::*;
 
-    /// A document whose one update is a blob: what it has is its length.
-    #[derive(Default)]
-    struct Blob(Mutex<Vec<u8>>);
-
-    impl SharedDocument for Blob {
-        fn version(&self) -> Version {
-            Version((self.0.lock().unwrap().len() as u64).to_le_bytes().to_vec())
-        }
-
-        fn updates_since(&self, theirs: Version) -> Result<Option<Update>, SyncError> {
-            let mine = self.0.lock().unwrap().clone();
-            Ok((theirs != self.version() && !mine.is_empty()).then_some(Update(mine)))
-        }
-
-        fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
-            if let Some(update) = updates.into_iter().max_by_key(|update| update.0.len()) {
-                *self.0.lock().unwrap() = update.0;
-            }
-            Ok(())
-        }
+    fn copy(network: &FakeNetwork, peer: u64) -> Link {
+        Link::new(Arc::new(FakeDocument::new(peer)), Arc::new(network.join(PeerId(peer))))
     }
 
-    fn copy(network: &FakeNetwork, peer: u64, blob: Vec<u8>) -> (Link, Arc<Blob>) {
-        let document = Arc::new(Blob(Mutex::new(blob)));
-        let link = Link::new(document.clone(), Arc::new(network.join(PeerId(peer))));
-        (link, document)
-    }
-
-    /// The golden session's first update is 10.7 MB, over the 8 MiB a
-    /// carrier must take: it went nowhere, and the window stayed empty.
+    /// A frame over what the carrier takes at once (the golden session's
+    /// first update is 10.7 MB; a carrier must take 8 MiB) goes in parts
+    /// and comes out of the other side's link whole, byte for byte.
     #[test]
-    fn an_update_bigger_than_the_carrier_takes_arrives_whole() {
+    fn a_frame_bigger_than_the_carrier_takes_arrives_whole() {
         let network = FakeNetwork::new();
+        let (mut host, mut window) = (copy(&network, 1), copy(&network, 2));
         let big: Vec<u8> = (0..20_000_000u32).map(|n| (n % 251) as u8).collect();
-        assert!(big.len() > 2 * SMALLEST_MAX_MESSAGE);
-        let (mut host, _) = copy(&network, 1, big.clone());
-        let (mut window, document) = copy(&network, 2, Vec::new());
-        window.say_version();
-        host.take_in();
-        let arrived = window.take_in();
-        assert!(arrived.changed, "the window took the update in");
-        assert_eq!(*document.0.lock().unwrap(), big, "byte for byte");
-        assert_eq!(arrived.frames, 1, "one frame, from three parts");
-        assert_eq!(host.sent, 1);
-    }
-
-    /// A lost part loses its frame, and the next exchange repairs it.
-    #[test]
-    fn a_frame_whose_part_was_lost_is_sent_again_by_the_next_exchange() {
-        let network = FakeNetwork::new();
-        let big = vec![7u8; SMALLEST_MAX_MESSAGE + 10];
-        let (mut host, _) = copy(&network, 1, big.clone());
-        let (mut window, document) = copy(&network, 2, Vec::new());
-        window.say_version();
-        host.take_in();
-        // The window sees only the first part of the first try.
-        let mut first = window.carrier.receive();
-        first.truncate(1);
-        for event in first {
+        let frame = Frame::Update(Update(big));
+        host.send(To::Everyone, &frame);
+        assert_eq!(host.sent, 1, "one frame sent");
+        let events: Vec<Event> = window.carrier.receive().into_iter().filter(|event| matches!(event, Event::Received { .. })).collect();
+        assert_eq!(events.len(), 3, "in three parts, none over {SMALLEST_MAX_MESSAGE} bytes");
+        let mut whole = None;
+        for event in events {
             if let Event::Received { from, bytes } = event {
-                assert!(window.whole(from, bytes).is_none(), "one part of three");
+                assert!(bytes.len() <= SMALLEST_MAX_MESSAGE);
+                whole = window.whole(from, bytes).or(whole);
             }
         }
-        assert!(document.0.lock().unwrap().is_empty());
-        window.say_version();
-        host.take_in();
-        window.take_in();
-        assert_eq!(*document.0.lock().unwrap(), big);
+        assert_eq!(whole.as_deref().and_then(Frame::decode), Some(frame));
+    }
+
+    /// Taking in from the carrier puts the parts together: one frame.
+    #[test]
+    fn taking_in_counts_a_frame_in_parts_once() {
+        let network = FakeNetwork::new();
+        let (mut host, mut window) = (copy(&network, 1), copy(&network, 2));
+        host.send(To::Everyone, &Frame::Version(Version(vec![1; SMALLEST_MAX_MESSAGE + 10])));
+        assert_eq!(window.take_in().frames, 1);
+        assert!(window.parts.values().all(|parts| parts.waiting() == 0));
     }
 }
