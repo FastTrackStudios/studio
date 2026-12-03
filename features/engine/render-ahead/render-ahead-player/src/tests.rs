@@ -439,3 +439,19 @@ fn an_underrun_fades_out_and_back_in_and_is_counted() {
     let back: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
     assert!(back[0] < 0.05 && back[127] == 0.5, "faded in: {} .. {}", back[0], back[127]);
 }
+
+/// A jump moves the place to its frame with the new position, though the
+/// marks there are gone (the playhead went past them): no mark needed.
+#[test]
+fn a_place_jumps_to_a_frame_whatever_its_marks() {
+    let mut place = Place::new(Course { at: 1_000.0, block: 128, into_block: 0 });
+    for _ in 0..10 {
+        let (frames, next) = place.course.next(512, None);
+        place.advance(frames, next);
+    }
+    place.catch_up(3_000, None);
+    place.jump(2_000, 90_000.0);
+    assert_eq!(place.produced, 2_000);
+    assert_eq!(place.course.at, 90_000.0);
+    assert_eq!(place.course.into_block, 2_000 % 128);
+}

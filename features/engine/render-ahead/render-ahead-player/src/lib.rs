@@ -241,6 +241,22 @@ impl Place {
     }
 }
 
+impl Place {
+    /// To frame `frame` of the run, the timeline there at `at` (a jump: no
+    /// mark is needed, the course is new from there); what was rendered
+    /// past it is forgotten.
+    pub fn jump(&mut self, frame: u64, at: f64) {
+        let block = self.course.block.max(1) as i64;
+        let back = self.produced as i64 - frame as i64;
+        let into_block = (self.course.into_block as i64 - back).rem_euclid(block) as usize;
+        self.course = Course { at, block: block as usize, into_block };
+        self.produced = frame;
+        while self.marks.back().is_some_and(|(f, _)| *f >= frame) {
+            self.marks.pop_back();
+        }
+    }
+}
+
 /// One chunk rendered ahead.
 #[derive(Clone, Debug, Default)]
 pub struct Chunk {
@@ -307,6 +323,15 @@ pub struct Control {
     pub edition: AtomicU64,
     cuts: [AtomicU64; CUTS],
     pub stop: AtomicBool,
+    /// A jump of the timeline foreseen (a locate): from frame `jump_frame`
+    /// of the run the course is at `jump_to` (f64 bits), heard from frame
+    /// `jump_heard`; counted up by `jumps` once the rest are written.
+    pub jumps: AtomicU64,
+    pub jump_frame: AtomicU64,
+    pub jump_to: AtomicU64,
+    pub jump_heard: AtomicU64,
+    /// The jumps the render ahead has taken in (their editions cut).
+    pub jumps_taken: AtomicU64,
 }
 
 impl Default for Control {
@@ -322,6 +347,11 @@ impl Default for Control {
             edition: AtomicU64::new(0),
             cuts: std::array::from_fn(|_| AtomicU64::new(0)),
             stop: AtomicBool::new(false),
+            jumps: AtomicU64::new(0),
+            jump_frame: AtomicU64::new(0),
+            jump_to: AtomicU64::new(0),
+            jump_heard: AtomicU64::new(0),
+            jumps_taken: AtomicU64::new(0),
         }
     }
 }
@@ -424,6 +454,10 @@ pub struct Player {
     /// after an underrun.
     tail: Tail,
     rising: u64,
+    /// Frames of the run before which a chunk's place on the timeline
+    /// isn't checked: a jump foreseen plays the old place up to where it
+    /// is heard.
+    lenient: u64,
 }
 
 /// The two ends of the player's rings the render ahead holds: chunks to
@@ -469,6 +503,7 @@ impl Player {
             prime: None,
             tail: Tail::with_room(lanes),
             rising: 0,
+            lenient: 0,
         };
         (
             player,
@@ -483,6 +518,12 @@ impl Player {
     #[must_use]
     pub fn heard(&self) -> &Feed {
         &self.window
+    }
+
+    /// Frames of the run played.
+    #[must_use]
+    pub const fn played(&self) -> u64 {
+        self.at
     }
 
     /// The run being played.
@@ -502,6 +543,7 @@ impl Player {
         self.playing = None;
         self.fade = None;
         self.rising = 0;
+        self.lenient = 0;
         self.tail = Tail { master: [0.0; 2], lanes: std::mem::take(&mut self.tail.lanes) };
         self.tail.lanes.clear();
         self.prime = Some(Prime {
@@ -543,6 +585,28 @@ impl Player {
             self.control.paused.store(true, Ordering::SeqCst);
             self.recycle_all();
         }
+    }
+
+    /// A jump of the timeline foreseen in this run (a locate): from frame
+    /// `frame` of the run the transport is at timeline position `to`, and
+    /// what comes of it is heard from frame `heard` (the graph's latency
+    /// on). The render ahead renders the new place from `frame` and hands
+    /// it over from `heard` as a new edition; until then the block plays
+    /// the old place, as everything delayed in the graph still does. Never
+    /// waits. `false`: too late (`heard` already playing), nothing to
+    /// render before it is heard (no latency: the caller runs whole through
+    /// it instead), or no run.
+    pub fn jump(&mut self, frame: u64, to: f64, heard: u64) -> bool {
+        if self.block == 0 || self.prime.is_some() || heard <= self.at || frame >= heard {
+            return false;
+        }
+        let c = &self.control;
+        c.jump_frame.store(frame, Ordering::Relaxed);
+        c.jump_to.store(to.to_bits(), Ordering::Relaxed);
+        c.jump_heard.store(heard, Ordering::Relaxed);
+        c.jumps.fetch_add(1, Ordering::Release);
+        self.lenient = heard;
+        true
     }
 
     /// The render ahead renders no more of this run, and what it handed
@@ -642,6 +706,11 @@ impl Player {
     /// that has it at all; until the chunk ends, its edition goes stale or a
     /// fresher one starts.
     fn pick(&self, frame: u64) -> Option<Pick> {
+        // A jump not yet taken in: nothing from where it is heard on is
+        // the new place yet (the old place there would be wrong).
+        if frame >= self.lenient && self.lenient > 0 && self.control.jumps_taken.load(Ordering::Acquire) != self.control.jumps.load(Ordering::Acquire) {
+            return None;
+        }
         let mut fresh: Option<(u64, usize)> = None;
         let mut stale: Option<(u64, usize)> = None;
         for (slot, c) in self.pending.iter().enumerate() {
@@ -725,7 +794,7 @@ impl Player {
                 (into, c.start + into as f64, c.feed.print, c.edition)
             };
             let expected = Wrap::advanced(wrap, start, frame - self.at);
-            let elsewhere = (its_start - expected).abs() >= SAME_FRAME;
+            let elsewhere = frame >= self.lenient && (its_start - expected).abs() >= SAME_FRAME;
             let other_set = print.is_some_and(|p| p != its_print);
             if elsewhere || other_set {
                 // On another course (a locate, a loop not foreseen), or of
@@ -743,7 +812,11 @@ impl Player {
             if pick.stale {
                 self.counters.stale_frames.fetch_add(take as u64, Ordering::Relaxed);
             }
-            if let Some(from) = self.playing.filter(|e| *e != edition) {
+            // A jump's edition takes over on its heard frame unfaded: the
+            // transport's declick is the fade there.
+            if let Some(from) = self.playing.filter(|e| *e != edition)
+                && frame != self.lenient
+            {
                 self.fade = Some(Fade { from, at: frame });
             }
             self.playing = Some(edition);

@@ -151,6 +151,12 @@ impl Worker {
         let mut edited: Option<Instant> = None;
         let mut aim = Aim::new(self.prefs.floor, self.prefs.depth);
         let mut filled = false;
+        let mut jumps = self.control.jumps.load(Ordering::Acquire);
+        // A jump foreseen not yet reached (frame, to, heard), and the frames
+        // rendered of the new place before it is heard: rendered, not handed
+        // over (the old edition is heard there).
+        let mut jump: Option<(u64, f64, u64)> = None;
+        let mut hidden_until = 0u64;
         let (mut window, mut window_frames, mut window_ns) = (Instant::now(), 0u64, 0u64);
         loop {
             if self.control.stop.load(Ordering::Acquire) {
@@ -178,10 +184,41 @@ impl Worker {
                 filled = false;
                 edition = self.control.edition.load(Ordering::Relaxed);
                 print = Some(self.ahead.print());
+                jumps = self.control.jumps.load(Ordering::Acquire);
+                self.control.jumps_taken.store(jumps, Ordering::Release);
+                jump = None;
+                hidden_until = 0;
+            }
+            let now_jumps = self.control.jumps.load(Ordering::Acquire);
+            if now_jumps != jumps {
+                jumps = now_jumps;
+                jump = Some((
+                    self.control.jump_frame.load(Ordering::Relaxed),
+                    f64::from_bits(self.control.jump_to.load(Ordering::Relaxed)),
+                    self.control.jump_heard.load(Ordering::Relaxed),
+                ));
             }
             let wrap = self.ahead.wrap();
             let played = self.control.played.load(Ordering::Relaxed);
-            place.catch_up(played, wrap);
+            // Behind the playhead: on past what is played, but never past a
+            // jump's new place before it is heard: those frames fill the
+            // graph's delays with it (rendered, not heard).
+            if place.produced >= hidden_until {
+                place.catch_up(played, wrap);
+            }
+            // A jump reached (or passed: back to it): a new edition heard
+            // from its heard frame, the course at its new place.
+            if let Some((frame, to, heard)) = jump
+                && place.produced >= frame
+            {
+                place.jump(frame, to);
+                edition += 1;
+                self.control.cut(edition, heard);
+                self.control.jumps_taken.store(jumps, Ordering::Release);
+                hidden_until = heard;
+                jump = None;
+                self.counters.rewinds.fetch_add(1, Ordering::Relaxed);
+            }
 
             // An edit to what is rendered ahead: what was rendered past the
             // guard is stale, a new edition from there.
@@ -230,13 +267,28 @@ impl Worker {
             };
             // Small chunks while little is ready (the frames nearest the
             // playhead first), big ones once there is slack.
-            let want = chunk_size(ahead_by, place.course.block, self.prefs.chunk, depth);
+            let mut want = chunk_size(ahead_by, place.course.block, self.prefs.chunk, depth);
+            // A chunk ends on a jump's frame, and on where the new place is
+            // first heard.
+            for edge in [jump.map(|(frame, ..)| frame), Some(hidden_until)].into_iter().flatten() {
+                if edge > place.produced {
+                    want = want.min((edge - place.produced) as usize);
+                }
+            }
             let (frames, next) = place.course.next(want, wrap);
             let started = Instant::now();
             self.ahead.render(place.course.at, frames, &mut chunk.feed);
             self.counters.render_ns.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
             self.counters.frames.fetch_add(frames as u64, Ordering::Relaxed);
             if self.control.generation.load(Ordering::Acquire) != generation {
+                spare.push(chunk);
+                self.ahead.handed_over();
+                continue;
+            }
+            if place.produced + frames as u64 <= hidden_until {
+                // The new place before it is heard: rendered (the graph's
+                // delays fill with it), not handed over.
+                place.advance(frames, next);
                 spare.push(chunk);
                 self.ahead.handed_over();
                 continue;

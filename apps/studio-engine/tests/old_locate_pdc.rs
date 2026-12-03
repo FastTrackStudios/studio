@@ -410,7 +410,6 @@ fn a_locate_is_declicked_where_it_is_heard_rendered_whole() {
 /// click of 0.1 to 1.0 at the jump. The fix is #941's: paths ahead
 /// compensated by rendering them earlier, not by delay lines.
 #[test]
-#[ignore = "Buffer Guard + delay compensation: a locate reads the ahead paths' delay lines from the frontier (#941: compensate ahead paths by rendering early)"]
 fn a_locate_is_declicked_where_it_is_heard_rendered_ahead() {
     a_locate_is_declicked_where_it_is_heard("heard-ahead", true);
 }
