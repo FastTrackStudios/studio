@@ -1,0 +1,97 @@
+[package]
+name = "stage-viz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The 3D stage: a venue drawn in Bevy and lit by the DMX frames it is given (live sACN/Art-Net, or a frames file), a viewer only"
+
+[package.metadata.style]
+kind = "app"
+
+[lib]
+name = "stage_viz"
+path = "src/lib.rs"
+# One test binary per crate: tests/it.
+test = false
+doctest = false
+
+[[bin]]
+name = "stage-viz"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# What a byte of a fixture means (Attribute, ChannelMap, Curve).
+fixture.workspace = true
+# Where a fixture is on the wire and in the room (DmxAddress, Placement).
+patch.workspace = true
+# Fixture types as data: a venue's model string to a channel map.
+light-fixture.workspace = true
+# Groups and the rig as the venue's groups resolve against.
+light-patch.workspace = true
+# Colour intent to emitter levels, and the venue's palettes.
+light-colour.workspace = true
+# The venue manifest, its profile binding and layers.
+light-show.workspace = true
+# The beam's mathematics, the CPU copy of the shaders' (`src/air`).
+light-beams.workspace = true
+# GDTF profiles: fixture geometry and models.
+gdtf.workspace = true
+# Where the fixture types and venues live in this tree.
+lighting-data.workspace = true
+
+# The renderer: old Studio's Bevy revision and features (the visualizer's
+# set plus what its beam pass needed).
+# Bevy's "3d" profile spelled out without `bevy_gilrs`: gamepad support
+# links libudev on Linux, which the dev shell doesn't carry (adding it would
+# change PKG_CONFIG_PATH and miss the build cache for every crate), and the
+# viewer has no use for a gamepad.
+bevy = { workspace = true, features = [
+    "default_app",
+    "3d_bevy_render",
+    "scene",
+    "picking",
+    "std",
+    "bevy_winit",
+    "bevy_clipboard",
+    "webgl2",
+    "custom_cursor",
+    "sysinfo_plugin",
+    "webp",
+    "jpeg",
+    "png",
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_text",
+    "default_font",
+    "pbr_clustered_decals",
+    "bevy_curve",
+    "multi_threaded",
+    "x11",
+    "wayland",
+] }
+wgpu.workspace = true
+tracing.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+anyhow = "1"
+# A GLB's header (accessor bounds), to size a fixture part before Bevy's
+# loader has drawn it. The version Bevy's glTF loader pulls in.
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+# The `gdtf://` asset source serves a profile's model files out of its zip.
+zip = { version = "8.6", features = ["deflate"], default-features = false }
+image = { version = "0.25.6", default-features = false, features = ["png"] }
+# Live DMX in: what the engine's outlet sends.
+sacn = "0.11.1"
+artnet_protocol = "0.4.4"
+
+[dev-dependencies]
+light-frames.workspace = true

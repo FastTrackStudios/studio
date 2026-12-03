@@ -106,7 +106,7 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
         .map(|clip| {
             let (name, colour, cue) = named(project, &clip.content);
             let palette = match &clip.content {
-                ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name } => Some(name.clone()),
+                ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name, .. } => Some(name.clone()),
                 _ => None,
             };
             let effects = match &clip.content {

@@ -171,8 +171,11 @@ light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
 light-effects = { path = "features/lighting/effects/light-effects" }
 light-fixture = { path = "features/lighting/fixtures/light-fixture" }
+light-frames = { path = "features/lighting/shared/light-frames" }
 light-patch = { path = "features/lighting/patch/light-patch" }
 light-playback = { path = "features/lighting/shows/light-playback" }
+light-safety = { path = "features/lighting/safety/light-safety" }
+light-safety-engine = { path = "features/lighting/safety/light-safety-engine" }
 light-show = { path = "features/lighting/shows/light-show" }
 light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
@@ -324,6 +327,7 @@ setlist-files = { path = "features/setlists/setlists/setlist-files" }
 show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
+show-import = { path = "features/lighting/shows/show-import" }
 show-player = { path = "features/lighting/shows/show-player" }
 showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }
@@ -522,6 +526,9 @@ vello = "0.11"
 wgpu = { version = "30", features = ["wgsl"] }
 wgpu_context = "0.10"
 naga = "30"
+# The 3D stage (apps/stage-viz): old Studio's Bevy revision, on the wgpu 30
+# above (Bevy main at 948cc827, the pin old Studio's visualizer was built on).
+bevy = { git = "https://github.com/bevyengine/bevy", rev = "948cc8270204b46fd37353eb786144a677d0c0ce", default-features = false }
 nice-plug = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
 nice-plug-core = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
 nice-plug-dioxus = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }

@@ -2,13 +2,15 @@
 //! for frame, at the Norco venue with the shipped profile: effects (looped,
 //! sped up, phased, added), a look, cues of Bye Bye Bye's list with fades,
 //! a colour and a position preset, a nested item, two items overlapping on
-//! two tracks, item fades, priorities and every blend.
+//! two tracks, item fades, priorities and every blend; and a cue stack:
+//! sets of palettes with effects riding on them, one tracking the one
+//! before and crossfading from it, and a look that blocks.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use item::{Item, ItemId};
-use lighting_item::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem, PresetKind, Target};
+use lighting_item::{Blend, Clip, ClipContent, ClipId, EffectRef, Lane, LaneId, LightingItem, Palettes, PresetKind, Target};
 use show::CueListId;
 use show_cook::Stage;
 use show_cook::items::{ItemsCook, frame, lists};
@@ -63,6 +65,11 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
             target: Some(Target::Role("Movers".into())),
             ..Lane::new(LaneId(3), "Movers")
         },
+        Lane {
+            target: Some(Target::Role("Wash".into())),
+            ..Lane::new(LaneId(4), "Wash palettes")
+        },
+        Lane::new(LaneId(5), "Looks"),
     ];
     let mut a = LightingItem {
         lanes: lanes.clone(),
@@ -94,20 +101,48 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     });
     add(&mut a, Clip {
         priority: 1,
-        ..clip(5, 3, 0.0, 64.0, ClipContent::Preset { kind: PresetKind::Colour, name: colour })
+        ..clip(5, 3, 0.0, 64.0, ClipContent::Preset { kind: PresetKind::Colour, name: colour, palettes: Default::default() })
     });
     add(&mut a, Clip {
         looped: true,
         ..clip(6, 1, 40.0, 30.0, ClipContent::Item { item: ItemId(2) })
     });
     add(&mut a, clip(7, 2, 50.0, 30.0, cue(10)));
+    // The cue stack: a set on the wash, then one tracking it and fading
+    // in over two beats, then a look that blocks.
+    let set = |palettes: Palettes| ClipContent::Preset {
+        kind: PresetKind::Set,
+        name: "set".into(),
+        palettes,
+    };
+    let riding = |n: usize| EffectRef {
+        effect: effects[n].clone(),
+        bars: None,
+        params: BTreeMap::new(),
+    };
+    add(&mut a, clip(8, 4, 0.0, 24.0, set(Palettes {
+        level: Some(0.8),
+        colour: stage.palettes.colors.last().map(|c| c.name.clone()),
+        effects: vec![riding(0)],
+        ..Palettes::default()
+    })));
+    add(&mut a, Clip {
+        tracks: true,
+        fade_in: 2.0,
+        ..clip(9, 4, 24.0, 10.0, set(Palettes {
+            level: Some(0.4),
+            effects: vec![riding(5)],
+            ..Palettes::default()
+        }))
+    });
+    add(&mut a, clip(10, 5, 34.0, 10.0, ClipContent::Look { look: looks[0].clone() }));
     let mut nested = LightingItem {
         lanes: lanes.clone(),
         clips: BTreeMap::new(),
     };
     add(&mut nested, clip(1, 2, 0.0, 8.0, effect(effects[2], None)));
     if let Some(focus) = focus {
-        add(&mut nested, clip(2, 3, 2.0, 4.0, ClipContent::Preset { kind: PresetKind::Position, name: focus }));
+        add(&mut nested, clip(2, 3, 2.0, 4.0, ClipContent::Preset { kind: PresetKind::Position, name: focus, palettes: Default::default() }));
     }
     let mut c = LightingItem {
         lanes,

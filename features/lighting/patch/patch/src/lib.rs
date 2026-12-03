@@ -97,6 +97,12 @@ pub struct Patched {
     /// What a `Tag` selection matches: `mover`, `wash`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// One lamp of a fixture patched lamp by lamp (a bar of five cells is
+    /// five records at one address): this record drives lamp `cell`'s own
+    /// channels only, lamp 0 the fixture's shared ones. `None`: the whole
+    /// fixture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<u8>,
 }
 
 impl Patched {
@@ -109,6 +115,7 @@ impl Patched {
             label: String::new(),
             gel: String::new(),
             tags: Vec::new(),
+            cell: None,
         }
     }
 }
@@ -247,6 +254,19 @@ impl Patch {
 
     /// Every span on the wire with its fixture; a fixture whose type or
     /// mode isn't known has none.
+    /// Whether `a` and `b` are lamps of one fixture: the same type and
+    /// mode at the same address, one of them a lamp. They share their
+    /// channels by design, so they are no conflict.
+    fn lamps_of_one(&self, a: ChanId, b: ChanId) -> bool {
+        let (Some(a), Some(b)) = (self.fixtures.get(&a), self.fixtures.get(&b)) else {
+            return false;
+        };
+        (a.cell.is_some() || b.cell.is_some())
+            && a.fixture.fixture_type == b.fixture.fixture_type
+            && a.fixture.mode == b.fixture.mode
+            && a.addresses.first() == b.addresses.first()
+    }
+
     fn spans(&self, library: &FixtureLibrary) -> Vec<(ChanId, Span)> {
         self.fixtures
             .values()
@@ -273,7 +293,7 @@ impl Patch {
         let mut conflicts = Vec::new();
         for (i, (first, a)) in spans.iter().enumerate() {
             for (second, b) in spans.iter().skip(i + 1) {
-                if first != second && a.overlaps(*b) {
+                if first != second && a.overlaps(*b) && !self.lamps_of_one(*first, *second) {
                     conflicts.push(Conflict {
                         universe: a.universe,
                         first: *first.min(second),
@@ -513,6 +533,12 @@ impl Patch {
                     p.tags.clone_from(tags);
                 }
             }
+            PatchAction::SetCell { chan, cell } => {
+                self.patched(*chan)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.cell = *cell;
+                }
+            }
             PatchAction::SetPlacement { chan, placement } => {
                 self.patched(*chan)?;
                 if let Some(placement) = placement {
@@ -670,6 +696,13 @@ pub enum PatchAction {
     SetLabel { chan: ChanId, label: String },
     SetGel { chan: ChanId, gel: String },
     SetTags { chan: ChanId, tags: Vec<String> },
+    /// Make a record one lamp of a fixture patched lamp by lamp (`None`:
+    /// the whole fixture).
+    SetCell {
+        chan: ChanId,
+        #[serde(default)]
+        cell: Option<u8>,
+    },
     /// Hang a fixture somewhere in the room, or take it down.
     SetPlacement {
         chan: ChanId,

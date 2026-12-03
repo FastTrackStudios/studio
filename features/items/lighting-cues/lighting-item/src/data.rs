@@ -7,9 +7,13 @@
 //!          .phase .intensity .blend .priority .looped .loop_beats .muted
 //!          .content (cue|look|effect|preset|item)
 //!          .list .cue | .name | .name .bars .param.<p> | .preset .name | .item
+//!          .colour .position .beam .level .fx.<i>.name .fx.<i>.bars
+//!          .fx.<i>.param.<p> (a preset of kind set)  .target .tracks
 //! ```
 //!
-//! A target is text: `group:Movers`, `role:Wash`, `fixtures:1,2,3`.
+//! A target is text: `group:Movers`, `role:Wash`, `fixtures:1,2,3`,
+//! `tag:Bars`, `union(role:Wash|role:Back)`, `half(x<0;role:Wash)` (the
+//! comparison one of `<`, `<=`, `>`, `>=`).
 
 use alloc::{
     collections::BTreeMap,
@@ -21,24 +25,91 @@ use alloc::{
 use item::{ItemId, KindData, KindValue};
 use show::{CueId, CueListId};
 
-use crate::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem, Target, preset_name, preset_named};
+use crate::{Blend, Clip, ClipContent, ClipId, EffectRef, Lane, LaneId, LightingItem, Palettes, Target, preset_name, preset_named};
 
 fn target_text(target: &Target) -> String {
     match target {
         Target::Group(name) => format!("group:{name}"),
         Target::Role(name) => format!("role:{name}"),
+        Target::Tag(name) => format!("tag:{name}"),
         Target::Fixtures(chans) => {
             let list: Vec<String> = chans.iter().map(ToString::to_string).collect();
             format!("fixtures:{}", list.join(","))
         }
+        Target::Union(all) => {
+            let list: Vec<String> = all.iter().map(target_text).collect();
+            format!("union({})", list.join("|"))
+        }
+        Target::Half { of, axis, cmp, at } => {
+            let axis = match axis {
+                patch::Axis::X => "x",
+                patch::Axis::Y => "y",
+                patch::Axis::Z => "z",
+            };
+            let cmp = match cmp {
+                patch::Cmp::Lt => "<",
+                patch::Cmp::Le => "<=",
+                patch::Cmp::Gt => ">",
+                patch::Cmp::Ge => ">=",
+            };
+            format!("half({axis}{cmp}{at};{})", target_text(of))
+        }
     }
 }
 
+/// `text` split at `sep` where no parenthesis is open.
+fn split_top(text: &str, sep: char) -> Vec<&str> {
+    let (mut depth, mut from, mut parts) = (0_i32, 0, Vec::new());
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            c if c == sep && depth == 0 => {
+                parts.push(&text[from..i]);
+                from = i + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[from..]);
+    parts
+}
+
 fn target_of(text: &str) -> Option<Target> {
+    if let Some(inner) = text.strip_prefix("union(").and_then(|t| t.strip_suffix(')')) {
+        return split_top(inner, '|').into_iter().map(target_of).collect::<Option<Vec<_>>>().map(Target::Union);
+    }
+    if let Some(inner) = text.strip_prefix("half(").and_then(|t| t.strip_suffix(')')) {
+        let (plane, of) = inner.split_once(';')?;
+        let mut chars = plane.chars();
+        let axis = match chars.next()? {
+            'x' => patch::Axis::X,
+            'y' => patch::Axis::Y,
+            'z' => patch::Axis::Z,
+            _ => return None,
+        };
+        let rest = chars.as_str();
+        let (cmp, at) = if let Some(at) = rest.strip_prefix("<=") {
+            (patch::Cmp::Le, at)
+        } else if let Some(at) = rest.strip_prefix(">=") {
+            (patch::Cmp::Ge, at)
+        } else if let Some(at) = rest.strip_prefix('<') {
+            (patch::Cmp::Lt, at)
+        } else {
+            (patch::Cmp::Gt, rest.strip_prefix('>')?)
+        };
+        return Some(Target::Half {
+            of: alloc::boxed::Box::new(target_of(of)?),
+            axis,
+            cmp,
+            at: at.parse().ok()?,
+        });
+    }
     let (kind, rest) = text.split_once(':')?;
     match kind {
         "group" => Some(Target::Group(rest.to_string())),
         "role" => Some(Target::Role(rest.to_string())),
+        "tag" => Some(Target::Tag(rest.to_string())),
         "fixtures" if rest.is_empty() => Some(Target::Fixtures(Vec::new())),
         "fixtures" => rest.split(',').map(|n| n.parse().ok()).collect::<Option<Vec<_>>>().map(Target::Fixtures),
         _ => None,
@@ -129,6 +200,12 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
         if let Some(beats) = clip.loop_beats {
             put(k("loop_beats"), KindValue::Number(beats));
         }
+        if let Some(target) = &clip.target {
+            put(k("target"), KindValue::Text(target_text(target)));
+        }
+        if clip.tracks {
+            put(k("tracks"), KindValue::Flag(true));
+        }
         let kind = match &clip.content {
             ClipContent::Cue { list, cue } => {
                 put(k("list"), number(list.0));
@@ -149,9 +226,33 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
                 }
                 "effect"
             }
-            ClipContent::Preset { kind, name } => {
+            ClipContent::Preset { kind, name, palettes } => {
                 put(k("preset"), KindValue::Text(preset_name(*kind).to_string()));
                 put(k("name"), KindValue::Text(name.clone()));
+                let Palettes {
+                    colour,
+                    position,
+                    beam,
+                    level,
+                    effects,
+                } = palettes;
+                for (field, name) in [("colour", colour), ("position", position), ("beam", beam)] {
+                    if let Some(name) = name {
+                        put(k(field), KindValue::Text(name.clone()));
+                    }
+                }
+                if let Some(level) = level {
+                    put(k("level"), KindValue::Number(*level));
+                }
+                for (i, EffectRef { effect, bars, params }) in effects.iter().enumerate() {
+                    put(k(&format!("fx.{i}.name")), KindValue::Text(effect.clone()));
+                    if let Some(bars) = bars {
+                        put(k(&format!("fx.{i}.bars")), KindValue::Number(*bars));
+                    }
+                    for (param, value) in params {
+                        put(k(&format!("fx.{i}.param.{param}")), KindValue::Number(*value));
+                    }
+                }
                 "preset"
             }
             ClipContent::Item { item } => {
@@ -232,11 +333,16 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
             "preset" => ClipContent::Preset {
                 kind: preset_named(text(get("preset")?)?)?,
                 name: text(get("name")?)?.to_string(),
+                palettes: palettes_of(fields)?,
             },
             "item" => ClipContent::Item {
                 item: ItemId(whole(get("item")?)?),
             },
             _ => return None,
+        };
+        let target = match get("target") {
+            None => None,
+            Some(value) => Some(target_of(text(value)?)?),
         };
         let loop_beats = match get("loop_beats") {
             None => None,
@@ -259,6 +365,11 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
             looped: flag(get("looped")?)?,
             loop_beats,
             muted: flag(get("muted")?)?,
+            target,
+            tracks: match get("tracks") {
+                None => false,
+                Some(value) => flag(value)?,
+            },
         };
         if lighting.lane(clip.lane).is_none() || clip.check().is_err() {
             return None;
@@ -266,4 +377,41 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
         lighting.clips.insert(clip.id, clip);
     }
     Some(lighting)
+}
+
+/// A preset's palettes from its clip's fields (none for a single preset).
+fn palettes_of(fields: &BTreeMap<&str, &KindValue>) -> Option<Palettes> {
+    let get = |field: &str| fields.get(field).copied();
+    let name = |field: &str| match get(field) {
+        None => Some(None),
+        Some(value) => text(value).map(|t| Some(t.to_string())),
+    };
+    let level = match get("level") {
+        None => None,
+        Some(value) => Some(real(value)?),
+    };
+    let mut effects: BTreeMap<usize, EffectRef> = BTreeMap::new();
+    for (field, value) in fields {
+        let Some(rest) = field.strip_prefix("fx.") else { continue };
+        let (i, what) = rest.split_once('.')?;
+        let entry = effects.entry(i.parse().ok()?).or_insert_with(|| EffectRef {
+            effect: String::new(),
+            bars: None,
+            params: BTreeMap::new(),
+        });
+        match what {
+            "name" => entry.effect = text(value)?.to_string(),
+            "bars" => entry.bars = Some(real(value)?),
+            _ => {
+                entry.params.insert(what.strip_prefix("param.")?.to_string(), real(value)?);
+            }
+        }
+    }
+    Some(Palettes {
+        colour: name("colour")?,
+        position: name("position")?,
+        beam: name("beam")?,
+        level,
+        effects: effects.into_values().collect(),
+    })
 }

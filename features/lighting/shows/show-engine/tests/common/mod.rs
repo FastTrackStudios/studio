@@ -86,13 +86,13 @@ pub fn reference(stage: &Stage, list: &CueList, tempo: &TempoMap, hz: u32, frame
     let mut playbacks = Playbacks::new();
     playbacks.push(Class::Song, CuePlayer::from_list(list));
     let mut speeds: HashMap<String, f32> = HashMap::from([("Tap".to_string(), 120.0), ("Song".to_string(), 120.0)]);
-    let mut last: Option<f64> = None;
     let mut out = Vec::new();
     for k in 0..frames {
         let shows = show_player::frame_start(k + 1, RATE.hz(), hz) - 1;
         let at = RATE.seconds(Samples(shows as i64));
-        let (secs, bpm, dt) = (at.0 as f32, tempo.tempo_at(at) as f32, last.map_or(0.0, |l| (at.0 - l) as f32));
-        last = Some(at.0);
+        // Clock set, never ticked: the recorder old Studio's frames came
+        // from (viz playback.rs:775-778, 827-832).
+        let (secs, bpm) = (at.0 as f32, tempo.tempo_at(at) as f32);
         speeds.insert("Song".to_string(), bpm);
         let show = light_show::Show {
             tempo: Some(&song_tempo),
@@ -114,7 +114,6 @@ pub fn reference(stage: &Stage, list: &CueList, tempo: &TempoMap, hz: u32, frame
             last_cue = now;
         }
         let ringing = triggers.output(&show, clock);
-        playbacks.tick(dt);
         let keys: HashSet<_> = ringing.keys().cloned().collect();
         let mut values = playbacks.output_with_defaults(&show, &keys, &stage.defaults);
         for (key, delta) in ringing {

@@ -210,18 +210,21 @@ impl Lights {
     /// span), `wall_dt` seconds of wall time after the last one (what the
     /// hand take runs on). Allocates nothing.
     pub fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
+        let at = seconds_of(k, self.state.rate, self.state.hz);
+        self.evaluate_at(k, at, wall_dt)
+    }
+
+    /// Frame `k` of a run worked out at the timeline time `at` instead of
+    /// the time its last sample is (a frame-golden harness's exact
+    /// instants: `light-frames`). `k` only tells play (the next frame)
+    /// from a jump. Allocates nothing.
+    pub fn evaluate_at(&mut self, k: u64, at: Seconds, wall_dt: f32) -> &Frame {
         let state = &mut self.state;
-        let at = seconds_of(k, state.rate, state.hz);
-        // The time step is the frame grid's, as play-through has it, even
-        // across a jump; none for the same frame again (the transport
-        // stopped, a hand take running over it).
+        // The same frame again: the transport stopped, a hand take running
+        // over it.
         let again = state.last_k == Some(k);
-        let step = match k.checked_sub(1) {
-            Some(before) if !again => at.0 - seconds_of(before, state.rate, state.hz).0,
-            _ => 0.0,
-        };
         #[expect(clippy::cast_possible_truncation, reason = "the show clock and tempo run in f32, as the old runtime's did")]
-        let (secs, bpm, dt) = (at.0 as f32, state.tempo.tempo_at(at) as f32, step as f32);
+        let (secs, bpm) = (at.0 as f32, state.tempo.tempo_at(at) as f32);
         let jumped = state.last_k.is_some_and(|last| last + 1 != k && !again);
         state.last = Some(at.0);
         state.last_k = Some(k);
@@ -258,7 +261,13 @@ impl Lights {
             state.last_cue = index;
         }
         let ringing = state.triggers.output_in(&show, clock);
-        state.playbacks.entries[0].player.tick_holding(dt);
+        // The timeline's player isn't ticked: its clock is the timeline's
+        // time, set above, and the cue under the playhead has landed (`seek`
+        // lands each at the end of its fade). Old Studio's recorder did the
+        // same (`frozen_at`: `set_clock`, never `tick`; viz
+        // `playback.rs:775-778,827-832`). A tick ran every effect a frame
+        // ahead of the song, and a landed stage's progress on to exactly 1
+        // where landing leaves it a rounding short.
         let wall_dt = if std::mem::take(&mut state.hand_starts) { 0.0 } else { wall_dt };
         state.playbacks.entries[1].player.tick_holding(wall_dt);
         let (mut values, intents) = state.playbacks.output_in(&show, state.defaults.get());

@@ -792,8 +792,11 @@ pub fn solve(intent: &Intent, emitters: &[Emitter], quality: f32) -> Vec<f32> {
 }
 
 /// The most emitters [`solve_into`] solves for at once (a fixture with more
-/// is left unsolved).
-pub const MAX_EMITTERS: usize = 16;
+/// is left unsolved). Old Studio's solve had no cap; a fixture's every
+/// colour channel is an emitter, so a tower blinder (six warm whites, a
+/// main RGB and six RGB zones: 27) needs more than a par's handful
+/// (old `colour/src/color.rs:841`, `solve`).
+pub const MAX_EMITTERS: usize = 64;
 
 /// [`solve`], written into `out` (one level per emitter, or the intent's
 /// RGB triple when there are none); returns how many it wrote. Allocates
@@ -944,6 +947,25 @@ mod tests {
             emitter("Blue", 0.14, 0.06, 0.10),
             emitter("Amber", 0.58, 0.41, 0.40),
         ]
+    }
+
+    /// A tower blinder's 27 emitters (six warm whites, then red, green and
+    /// blue for its main RGB and each of six zones) solve as old Studio's uncapped solve
+    /// did: a saturated red lights the reds, not nothing.
+    #[test]
+    fn a_fixture_of_many_emitters_is_solved() {
+        let mut emitters = vec![emitter("White", 0.33, 0.34, 1.0); 6];
+        for _ in 0..7 {
+            emitters.extend([emitter("Red", 0.69, 0.31, 0.25), emitter("Green", 0.20, 0.70, 0.60), emitter("Blue", 0.14, 0.06, 0.10)]);
+        }
+        let levels = solve(&Intent::Rgb(Rgb::new(1.0, 0.05, 0.03)), &emitters, DEFAULT_QUALITY);
+        assert_eq!(levels.len(), emitters.len());
+        // Each zone's red full, its green a touch (byte 17, what old
+        // Studio's tower put on the wire for this red).
+        for zone in levels[6..].chunks(3) {
+            assert!((zone[0] - 1.0).abs() < 1e-3, "{levels:?}");
+            assert!((zone[1] * 255.0 - 17.0).abs() < 0.5, "{levels:?}");
+        }
     }
 
     #[test]

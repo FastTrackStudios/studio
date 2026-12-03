@@ -532,6 +532,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::CompHolds(action) => action.into(),
         ProjectAction::SongKey(action) => action.into(),
         ProjectAction::SongChart(action) => action.into(),
+        ProjectAction::Safety(action) => action.into(),
         ProjectAction::Levelers(action) => action.into(),
         ProjectAction::AutomationItems(action) => action.into(),
         ProjectAction::LiveTracks(action) => action.into(),

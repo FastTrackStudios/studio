@@ -1,0 +1,37 @@
+[package]
+name = "show-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Old Studio's light shows brought into the arrangement: a song's cue list and hits as a lighting item on a lighting track, with its clock, ruler, patch and library"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+lighting-item.workspace = true
+item.workspace = true
+track.workspace = true
+marker.workspace = true
+patch.workspace = true
+project.workspace = true
+show-cook.workspace = true
+light-show.workspace = true
+light-fixture.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+light-safety.workspace = true
+lighting-data.workspace = true
+session-text.workspace = true
+loro-project.workspace = true
+flate2 = "1"
+light-frames.workspace = true
+song-map.workspace = true
+show.workspace = true
+item.workspace = true

@@ -170,7 +170,7 @@ pub fn lights() -> LightingItem {
         Clip { fade_out: 2.0, ..Clip::new(ClipId(4), PAR_LANE, 24.0, 8.0, cue(1)) },
         Clip { fade_in: 2.0, ..Clip::new(ClipId(5), HEAD_LANE, 0.0, 16.0, cue(4)) },
         Clip { fade_in: 4.0, ..Clip::new(ClipId(6), HEAD_LANE, 16.0, 16.0, cue(5)) },
-        Clip::new(ClipId(7), COLOUR_LANE, 0.0, 32.0, ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name: "Sky".into() }),
+        Clip::new(ClipId(7), COLOUR_LANE, 0.0, 32.0, ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name: "Sky".into(), palettes: lighting_item::Palettes::default() }),
     ];
     for clip in clips {
         item = item.apply(&Edit::AddClip { clip }).expect("the made-up show's clips fit");

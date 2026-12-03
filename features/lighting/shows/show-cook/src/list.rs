@@ -59,8 +59,6 @@ pub struct ListPlayer<'a> {
     cook: ListCook<'a>,
     playbacks: Playbacks,
     speeds: SpeedMasters,
-    /// The time of the last frame played, in seconds.
-    last: Option<f64>,
     triggers: TriggerBus,
     /// The cue the song was on last frame (taking one releases held hits).
     last_cue: Option<usize>,
@@ -76,7 +74,6 @@ impl<'a> ListPlayer<'a> {
             cook,
             playbacks,
             speeds: default_speeds(),
-            last: None,
             triggers: TriggerBus::new(cook.list.triggers.clone()),
             last_cue: None,
         }
@@ -88,8 +85,7 @@ impl<'a> ListPlayer<'a> {
         let ListCook { stage, tempo, rate, hz, .. } = self.cook;
         let at = rate.seconds(time::Samples(i64::try_from(shows(k, rate, hz)).unwrap_or(i64::MAX)));
         #[expect(clippy::cast_possible_truncation, reason = "the show clock and tempo run in f32, as the old runtime's did")]
-        let (secs, bpm, dt) = (at.0 as f32, tempo.tempo_at(at) as f32, self.last.map_or(0.0, |last| (at.0 - last) as f32));
-        self.last = Some(at.0);
+        let (secs, bpm) = (at.0 as f32, tempo.tempo_at(at) as f32);
         self.speeds.insert("Song".to_string(), bpm);
         let show = Show {
             tempo: self.cook.song,
@@ -110,7 +106,8 @@ impl<'a> ListPlayer<'a> {
             self.last_cue = now;
         }
         let ringing = self.triggers.output(&show, clock);
-        self.playbacks.tick(dt);
+        // Not ticked: the clock is the timeline's time, set above, and the
+        // cue has landed (old viz `playback.rs:775-778,827-832`, `frozen_at`).
         if !encode_it {
             self.triggers.retire(&show, clock);
             return None;

@@ -103,7 +103,10 @@ impl PatchTable {
             let (address, mirrors) = patched.addresses.split_first()?;
             let fixture_type = library.get(&patched.fixture.fixture_type)?;
             let mode = fixture_type.modes.get(&patched.fixture.mode)?;
-            let profile = profile_of(fixture_type, mode);
+            let mut profile = profile_of(fixture_type, mode);
+            // A lamp of a fixture patched lamp by lamp keeps its own
+            // channels, as a venue's record does (`from_venue`).
+            let cell = patched.cell.map(|cell| (cell, keep_cell(&mut profile.map, cell)));
             Some((
                 patched.fixture.chan,
                 Patched {
@@ -111,7 +114,7 @@ impl PatchTable {
                     mirrors: mirrors.to_vec(),
                     map: profile.map.clone(),
                     profile,
-                    cell: None,
+                    cell,
                 },
             ))
         });

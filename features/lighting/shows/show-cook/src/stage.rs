@@ -102,6 +102,7 @@ impl Stage {
     /// # Errors
     /// A file that's there and doesn't read.
     pub fn from_venue(dir: &Path, profile: &Path, fixtures: &light_fixture::Library) -> Result<Stage, StageError> {
+        let profile_path = profile;
         let records: Vec<VenueFixture> = read(&dir.join("fixtures.json"))?;
         let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
         let groups: Vec<GroupRecord> = if dir.join("groups.json").is_file() { read(&dir.join("groups.json"))? } else { Vec::new() };
@@ -113,6 +114,14 @@ impl Stage {
                 palettes.colors.push(colour.clone());
             }
         }
+        // The profile's colour splits the venue lacks, read from the file's
+        // own `splits` key (old viz `venue.rs:815-843`).
+        for split in profile_splits(profile_path) {
+            if !palettes.splits.iter().any(|s| s.name == split.name) {
+                palettes.splits.push(split);
+            }
+        }
+        alias_focus(&mut palettes, &roles);
         let rig = Rig::new(
             hung.into_iter()
                 .filter_map(|f| {
@@ -201,6 +210,38 @@ impl Stage {
     }
 }
 
+/// The colour splits a profile file carries under its own `splits` key
+/// (`Profile` doesn't read them); none for a file that's missing or
+/// doesn't parse (old viz `venue.rs:815-843`).
+fn profile_splits(path: &Path) -> Vec<light_colour::ColorSplit> {
+    #[derive(Deserialize, Default)]
+    struct Splits {
+        #[serde(default)]
+        splits: Vec<light_colour::ColorSplit>,
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Splits>(&raw).ok())
+        .unwrap_or_default()
+        .splits
+}
+
+/// Each focus role the venue binds, published under the profile's name
+/// for it beside the venue's own point; an alias never overwrites, and a
+/// binding naming a point the venue lacks adds nothing (old viz
+/// `venue.rs:861-894`, `alias_focus`).
+fn alias_focus(palettes: &mut Palettes, roles: &VenueProfile) {
+    for (role, own_name) in &roles.focus {
+        if palettes.focus.iter().any(|f| &f.name == role) {
+            continue;
+        }
+        let Some(target) = palettes.focus.iter().find(|f| &f.name == own_name).map(|f| f.target) else {
+            continue;
+        };
+        palettes.focus.push(light_colour::FocusPointPreset { name: role.clone(), target });
+    }
+}
+
 /// What a venue folder and a profile hold, as the project holds it: the
 /// fixture types its fixtures are (resolved from their documents), the
 /// patch (each fixture's type and the mode the room's spacing says, its
@@ -239,13 +280,9 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
     let gaps = dmx_encode::table::address_gaps(&records);
     let mut types: Vec<fixture::FixtureType> = Vec::new();
     let mut fixtures = Vec::new();
-    let mut not_carried = Vec::new();
+    let not_carried = Vec::new();
     for (((record, hung), extra), gap) in records.iter().zip(&hung).zip(&extra).zip(gaps) {
         let (Some(chan), Some(address)) = (record.chan, record.address()) else { continue };
-        if record.cell.is_some() {
-            not_carried.push(chan);
-            continue;
-        }
         let (manufacturer, model) = if record.wired_as.is_empty() {
             (record.manufacturer.as_deref().unwrap_or(""), record.model.as_deref().unwrap_or(""))
         } else {
@@ -265,6 +302,7 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
             label: extra.label.clone(),
             gel: extra.gel.clone(),
             tags: hung.tags.clone(),
+            cell: record.cell,
             ..patch::Patched::new(fixture::Fixture {
                 chan,
                 fixture_type: document.console_name.clone(),

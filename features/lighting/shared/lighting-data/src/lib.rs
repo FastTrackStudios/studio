@@ -9,8 +9,14 @@
 //! that read `<lighting>/data/profiles/ignition.ig-profile` reads
 //! `lighting_data::root().join("data/profiles/ignition.ig-profile")`.
 //!
+//! Out of the Black (the JT recital's) is here for its golden: the song
+//! packed (`data/songs/jt-recital/out-of-the-black.json.zz`, zlib, 24 KB
+//! for 2.6 MB), its audio plan (warp markers only), the set's library
+//! (`data/library/jt-recital.json`) and what old Studio put on the wire for
+//! it (`data/goldens/`, see its README).
+//!
 //! Left out (each over 1 MB, or only used by the 3D stage): `data/gdtf`
-//! (8.8 MB, except `aliases.json`), `data/songs/jt-recital` (4.7 MB),
+//! (8.8 MB, except `aliases.json`), the rest of `data/songs/jt-recital`,
 //! `data/venues/room138-cbu/{daslight,model}` (22 MB) and `data/looks`.
 
 use std::path::Path;

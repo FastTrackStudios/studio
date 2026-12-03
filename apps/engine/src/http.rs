@@ -46,13 +46,18 @@ pub struct Options {
 }
 
 impl Options {
-    /// `--addr`, `--output card|offline`, `--block <frames>`; `STUDIO_ENGINE_ADDR`
-    /// when there's no `--addr`. Anything else is ignored.
+    /// `--addr`, `--output card|offline`, `--block <frames>`, `--dmx
+    /// network` (the lighting outlet sends sACN/Art-Net, each universe once
+    /// `dmx_output.add_output` patches it); `STUDIO_ENGINE_ADDR` when
+    /// there's no `--addr`. Anything else is ignored.
     pub fn parse(args: &[String]) -> Options {
         let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|n| args.get(n + 1)).cloned();
         let mut config = Config::default();
         if flag("--output").as_deref() == Some("offline") {
             config.output = Output::Offline;
+        }
+        if flag("--dmx").as_deref() == Some("network") {
+            config.dmx = studio_engine::DmxOutput::Network;
         }
         if let Some(frames) = flag("--block").and_then(|frames| frames.parse().ok()) {
             config.block_frames = frames;

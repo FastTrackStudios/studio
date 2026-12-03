@@ -78,6 +78,7 @@ fn example() -> LightingItem {
                 ClipContent::Preset {
                     kind: PresetKind::Colour,
                     name: "White".into(),
+                    palettes: Palettes::default(),
                 },
             )
         },
@@ -515,4 +516,300 @@ fn every_action_is_in_the_schema() {
     for name in ["edit_lighting", "group_clips", "add_clip", "split_clip", "set_clip_loop", "set_lane_target"] {
         assert!(schema.contains(name), "{name}");
     }
+}
+
+fn set(palettes: Palettes) -> ClipContent {
+    ClipContent::Preset {
+        kind: PresetKind::Set,
+        name: "Chorus".into(),
+        palettes,
+    }
+}
+
+fn hit(effect: &str) -> ClipContent {
+    ClipContent::Effect {
+        effect: effect.into(),
+        bars: None,
+        params: BTreeMap::new(),
+    }
+}
+
+fn palettes() -> ClipContent {
+    set(Palettes {
+        colour: Some("Primary".into()),
+        position: Some("Audience".into()),
+        beam: None,
+        level: Some(0.72),
+        effects: vec![EffectRef {
+            effect: "sway".into(),
+            bars: Some(2.0),
+            params: BTreeMap::from([("depth".to_string(), 0.5)]),
+        }],
+    })
+}
+
+fn left_wash_and_audience() -> Target {
+    Target::Union(vec![
+        Target::Half {
+            of: alloc::boxed::Box::new(Target::Role("Wash".into())),
+            axis: patch::Axis::X,
+            cmp: patch::Cmp::Lt,
+            at: 0.0,
+        },
+        Target::Tag("Audience Lamps".into()),
+    ])
+}
+
+#[test]
+fn sets_effects_and_clip_targets_round_trip_through_item_data() {
+    let mut item = example();
+    item.clips.insert(ClipId(10), Clip::new(ClipId(10), WASH, 16.0, 8.0, palettes()));
+    item.clips.insert(
+        ClipId(11),
+        Clip {
+            target: Some(left_wash_and_audience()),
+            ..Clip::new(ClipId(11), HITS, 20.0, 1.8, hit("bump 95%"))
+        },
+    );
+    let data = item.to_data();
+    assert_eq!(data.get("clip.11.target"), Some(&item::KindValue::Text("union(half(x<0;role:Wash)|tag:Audience Lamps)".into())));
+    assert_eq!(data.get("clip.10.fx.0.param.depth"), Some(&item::KindValue::Number(0.5)));
+    assert_eq!(LightingItem::from_data(&data), Some(item));
+}
+
+#[test]
+fn every_half_plane_reads_back() {
+    for cmp in [patch::Cmp::Lt, patch::Cmp::Le, patch::Cmp::Gt, patch::Cmp::Ge] {
+        for axis in [patch::Axis::X, patch::Axis::Y, patch::Axis::Z] {
+            let mut item = example();
+            let target = Target::Half {
+                of: alloc::boxed::Box::new(Target::Group("Towers".into())),
+                axis,
+                cmp,
+                at: -1.25,
+            };
+            item.lanes[0].target = Some(target);
+            assert_eq!(LightingItem::from_data(&item.to_data()), Some(item));
+        }
+    }
+}
+
+#[test]
+fn a_clip_takes_a_target_over_its_lanes() {
+    let item = example();
+    let next = item
+        .apply(&SetClipTarget {
+            clip: ClipId(1),
+            target: Some(left_wash_and_audience()),
+        })
+        .unwrap();
+    assert_eq!(next.clip(ClipId(1)).unwrap().target, Some(left_wash_and_audience()));
+    let back = next.apply(&SetClipTarget { clip: ClipId(1), target: None }).unwrap();
+    assert_eq!(back, item);
+    assert_eq!(
+        Target::Half {
+            of: alloc::boxed::Box::new(Target::Role("Wash".into())),
+            axis: patch::Axis::X,
+            cmp: patch::Cmp::Gt,
+            at: 0.0
+        }
+        .selection(),
+        patch::Selection::Where {
+            of: alloc::boxed::Box::new(patch::Selection::Role("Wash".into())),
+            filter: patch::Where::Half {
+                axis: patch::Axis::X,
+                cmp: patch::Cmp::Gt,
+                at: 0.0
+            }
+        }
+    );
+}
+
+#[test]
+fn sets_and_targets_are_refused_when_they_say_nothing() {
+    let item = example();
+    let add = |content: ClipContent| item.apply(&AddClip { clip: Clip::new(ClipId(20), WASH, 40.0, 4.0, content) });
+    assert_eq!(add(set(Palettes::default())), Err(LightingItemError::NothingInPalettes));
+    let level = |level| set(Palettes { level: Some(level), ..Palettes::default() });
+    assert_eq!(add(level(1.5)), Err(LightingItemError::IntensityOutOfRange { intensity: 1.5 }));
+    assert!(add(level(1.0)).is_ok());
+    assert_eq!(
+        add(set(Palettes {
+            colour: Some(" ".into()),
+            ..Palettes::default()
+        })),
+        Err(LightingItemError::NoName)
+    );
+    assert_eq!(
+        add(set(Palettes {
+            effects: vec![EffectRef {
+                effect: "chase".into(),
+                bars: Some(0.0),
+                params: BTreeMap::new()
+            }],
+            ..Palettes::default()
+        })),
+        Err(LightingItemError::BadParameter)
+    );
+    assert_eq!(
+        add(ClipContent::Preset {
+            kind: PresetKind::Colour,
+            name: "Red".into(),
+            palettes: Palettes { level: Some(1.0), ..Palettes::default() }
+        }),
+        Err(LightingItemError::PalettesOnASinglePreset)
+    );
+    assert_eq!(
+        add(ClipContent::Preset {
+            kind: PresetKind::Set,
+            name: String::new(),
+            palettes: Palettes { level: Some(1.0), ..Palettes::default() }
+        }),
+        Err(LightingItemError::NoName)
+    );
+    let target = |target| item.apply(&SetClipTarget { clip: ClipId(1), target: Some(target) });
+    assert_eq!(target(Target::Union(vec![])), Err(LightingItemError::NoName));
+    assert_eq!(target(Target::Union(vec![Target::Role("Wash|Back".into())])), Err(LightingItemError::NoName));
+    assert_eq!(
+        target(Target::Half {
+            of: alloc::boxed::Box::new(Target::Role("Wash".into())),
+            axis: patch::Axis::X,
+            cmp: patch::Cmp::Lt,
+            at: f64::NAN
+        }),
+        Err(LightingItemError::BadParameter)
+    );
+    assert_eq!(
+        item.apply(&SetLaneTarget {
+            lane: WASH,
+            target: Some(Target::Tag(String::new()))
+        }),
+        Err(LightingItemError::NoName)
+    );
+}
+
+#[test]
+fn a_palettes_clip_after_another_crossfades_from_it_and_its_level_does_not_rise() {
+    let mut item = example();
+    item.clips.retain(|_, c| c.lane != WASH);
+    item.clips.insert(ClipId(30), Clip::new(ClipId(30), WASH, 0.0, 8.0, palettes()));
+    let after = Clip {
+        fade_in: 2.0,
+        ..Clip::new(ClipId(31), WASH, 8.0, 8.0, palettes())
+    };
+    item.clips.insert(ClipId(31), after.clone());
+    assert_eq!(item.follows(&after).map(|c| c.id), Some(ClipId(30)));
+    let level_at = |item: &LightingItem, beat: f64| {
+        let mut level = None;
+        item.visit_at(beat, &|_, _| {}, &mut |c| {
+            if c.path == [ClipId(31)] {
+                level = Some(c.level);
+            }
+        });
+        level
+    };
+    assert_eq!(level_at(&item, 9.0), Some(1.0));
+    // With a gap, it follows nothing; played as written it's still the
+    // cue stack's to fade in (from what the stack shows: nothing), so its
+    // level doesn't rise either.
+    let mut apart = item.clone();
+    apart.clips.get_mut(&ClipId(30)).unwrap().length = 7.0;
+    assert_eq!(apart.follows(&after), None);
+    assert_eq!(level_at(&apart, 9.0), Some(1.0));
+    // At a lower intensity it's out of the stack: a rise from nothing.
+    apart.clips.get_mut(&ClipId(31)).unwrap().intensity = 0.5;
+    assert_eq!(level_at(&apart, 9.0), Some(0.25));
+}
+
+#[test]
+fn sets_and_looks_played_as_written_are_the_items_cue_stack() {
+    let mut item = example();
+    item.clips.clear();
+    let look = |look: &str| ClipContent::Look { look: look.into() };
+    for clip in [
+        Clip::new(ClipId(30), WASH, 0.0, 8.0, palettes()),
+        // Tracks the one before, fading in over a beat.
+        Clip {
+            tracks: true,
+            fade_in: 1.0,
+            ..Clip::new(ClipId(31), WASH, 8.0, 8.0, palettes())
+        },
+        // A look under it from beat 4: a take that blocks.
+        Clip::new(ClipId(32), HITS, 4.0, 12.0, look("haze")),
+        // Out of the stack: at half intensity, or highest-wins.
+        Clip {
+            intensity: 0.5,
+            ..Clip::new(ClipId(33), MOVERS, 2.0, 2.0, palettes())
+        },
+        Clip {
+            blend: Blend::Htp,
+            ..Clip::new(ClipId(34), MOVERS, 20.0, 2.0, look("strobe"))
+        },
+        Clip::new(ClipId(35), MOVERS, 24.0, 2.0, ClipContent::Cue { list: SHOW, cue: CueId(1) }),
+    ] {
+        item.clips.insert(clip.id, clip);
+    }
+    let stacks = |id: u32| item.clip(ClipId(id)).unwrap().stacks();
+    assert!(stacks(30) && stacks(31) && stacks(32));
+    assert!(!stacks(33) && !stacks(34) && !stacks(35), "half intensity, highest-wins, a cue clip");
+    let summary: Vec<(f64, f64, bool, Vec<u32>)> = item
+        .takes()
+        .into_iter()
+        .map(|take| (take.start, take.fade_in, take.tracks, take.clips.iter().map(|c| c.0).collect()))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (0.0, 0.0, false, vec![30]),
+            // A look starting blocks: the cue is everything playing.
+            (4.0, 0.0, false, vec![30, 32]),
+            // Only a clip that tracks starts: it keeps the rest.
+            (8.0, 1.0, true, vec![31]),
+            // Where they all end, a take of nothing.
+            (16.0, 0.0, false, vec![]),
+        ]
+    );
+    // A clip that tracks, in a take that blocks, comes after the one it
+    // follows.
+    let mut moved = item.clone();
+    moved.clips.get_mut(&ClipId(32)).unwrap().start = 10.0;
+    moved.clips.get_mut(&ClipId(32)).unwrap().length = 6.0;
+    let at_ten = moved.takes().into_iter().find(|take| take.start == 10.0).unwrap();
+    assert_eq!((at_ten.tracks, at_ten.clips), (false, vec![ClipId(30), ClipId(31), ClipId(32)]));
+}
+
+#[test]
+fn a_clips_own_target_is_what_it_plays_on() {
+    let mut item = example();
+    let clip = Clip {
+        target: Some(Target::Tag("Bars".into())),
+        ..Clip::new(ClipId(40), WASH, 40.0, 4.0, hit("bump"))
+    };
+    item.clips.insert(ClipId(40), clip);
+    let mut target = None;
+    item.visit_at(41.0, &|_, _| {}, &mut |c| {
+        if c.path == [ClipId(40)] {
+            target = c.target.cloned();
+        }
+    });
+    assert_eq!(target, Some(Target::Tag("Bars".into())));
+}
+
+#[test]
+fn a_palettes_clip_tracks_the_one_before_it_when_told_to() {
+    let mut item = example();
+    item.clips.retain(|_, c| c.lane != WASH);
+    item.clips.insert(ClipId(30), Clip::new(ClipId(30), WASH, 0.0, 8.0, palettes()));
+    item.clips.insert(ClipId(31), Clip::new(ClipId(31), WASH, 8.0, 8.0, palettes()));
+    let after = item.clip(ClipId(31)).unwrap().clone();
+    assert_eq!(item.follows(&after), None);
+    let tracking = item.apply(&SetClipTracks { clip: ClipId(31), tracks: true }).unwrap();
+    let after = tracking.clip(ClipId(31)).unwrap();
+    assert!(after.tracks);
+    assert_eq!(tracking.follows(after).map(|c| c.id), Some(ClipId(30)));
+    assert_eq!(LightingItem::from_data(&tracking.to_data()), Some(tracking.clone()));
+    assert_eq!(
+        tracking.apply(&SetClipTracks { clip: ClipId(99), tracks: true }),
+        Err(LightingItemError::NoSuchClip { clip: ClipId(99) })
+    );
 }

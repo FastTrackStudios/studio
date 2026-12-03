@@ -905,6 +905,7 @@ pub fn to_text(project: &ProjectState) -> String {
         comp_holds,
         key,
         chart,
+        safety,
         levelers,
         automation_items,
         live_tracks,
@@ -994,6 +995,10 @@ pub fn to_text(project: &ProjectState) -> String {
     list(&mut out, "key-changes", key.changes().iter().map(|change| mirror::json(&mirror::exact_form(change))));
     if let Some(text) = &chart.text {
         let _ = writeln!(out, "chart {}", chart_text(text));
+    }
+    // Only when it isn't the default: a session with none reads as before.
+    if safety != light_safety::SafetyRules::default() {
+        let _ = writeln!(out, "light-safety {}", mirror::json(&mirror::exact_form(&safety)));
     }
     list(&mut out, "levelers", levelers.tracks().map(|(track, leveler)| on_track(track, leveler)));
     list(&mut out, "automation-pools", automation_items.pools().iter().map(|p| mirror::json(&mirror::exact_form(p))));

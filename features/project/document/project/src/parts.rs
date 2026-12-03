@@ -72,6 +72,8 @@ pub struct Parts {
     #[serde(default)]
     pub chart: SongChart,
     #[serde(default)]
+    pub safety: SafetyRules,
+    #[serde(default)]
     pub levelers: VocalLevelers,
     #[serde(default)]
     pub automation_items: AutomationItems,
@@ -166,6 +168,7 @@ impl From<Parts> for ProjectState {
                 .collect(),
             key: SongKey::from_changes(parts.key.changes().to_vec()),
             chart: parts.chart,
+            safety: parts.safety,
             levelers: parts.levelers,
             automation_items: AutomationItems::from_parts(parts.automation_items.pools().to_vec(), parts.automation_items.items().to_vec()),
             live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
@@ -248,6 +251,7 @@ impl From<ProjectState> for Parts {
             comp_holds: project.comp_holds,
             key: project.key,
             chart: project.chart,
+            safety: project.safety,
             levelers: project.levelers,
             automation_items: project.automation_items,
             live_tracks: project.live_tracks,

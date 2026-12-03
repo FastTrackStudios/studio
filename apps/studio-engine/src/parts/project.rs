@@ -46,6 +46,7 @@ impl Engine {
             | Action::CompHolds(_)
             | Action::SongKey(_)
             | Action::SongChart(_)
+            | Action::LightSafety(_)
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)

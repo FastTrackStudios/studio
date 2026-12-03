@@ -55,7 +55,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueId, CueListId};
 
-pub use play::{Contribution, ContributionRef, Nested};
+pub use play::{Contribution, ContributionRef, Nested, Take};
 
 /// What the lighting kind's items say they are.
 pub const KIND: &str = "lighting";
@@ -64,6 +64,8 @@ pub const MIN_SPEED: f64 = 1.0 / 16.0;
 pub const MAX_SPEED: f64 = 16.0;
 /// How deep lighting items may nest inside each other.
 pub const MAX_NESTING: usize = 8;
+/// The priority a clip plays at unless told otherwise (Daslight's normal).
+pub const NORMAL_PRIORITY: u8 = 2;
 
 /// A lane's id within its item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -73,10 +75,9 @@ pub struct LaneId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 pub struct ClipId(pub u32);
 
-/// Who a lane or an effect plays on: the forms of `patch::Selection` an
-/// item names directly. (A full selection, with filters and ordering, is
-/// what a cue or a look carries.)
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Who a lane, a clip or an effect plays on: the forms of
+/// `patch::Selection` an item names directly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     /// A patch group by name.
@@ -85,6 +86,18 @@ pub enum Target {
     Role(String),
     /// These fixtures, in this order.
     Fixtures(Vec<ChanId>),
+    /// Every fixture carrying this tag.
+    Tag(String),
+    /// Everyone any of these names, in order, each once.
+    Union(Vec<Target>),
+    /// Those of `of` on one side of a plane through the stage: `axis`
+    /// compared with `at` metres (`x < 0` is stage left of centre).
+    Half {
+        of: alloc::boxed::Box<Target>,
+        axis: patch::Axis,
+        cmp: patch::Cmp,
+        at: f64,
+    },
 }
 
 impl Target {
@@ -95,7 +108,107 @@ impl Target {
             Target::Group(name) => patch::Selection::Group(name.clone()),
             Target::Role(name) => patch::Selection::Role(name.clone()),
             Target::Fixtures(chans) => patch::Selection::Chans(chans.clone()),
+            Target::Tag(name) => patch::Selection::Tag(name.clone()),
+            Target::Union(all) => patch::Selection::Union(all.iter().map(Target::selection).collect()),
+            Target::Half { of, axis, cmp, at } => patch::Selection::Where {
+                of: alloc::boxed::Box::new(of.selection()),
+                filter: patch::Where::Half { axis: *axis, cmp: *cmp, at: *at },
+            },
         }
+    }
+
+    /// Refused when a name is blank or can't be written in an item's text
+    /// (inside a union or a half, a name may not hold `(`, `)`, `|` or
+    /// `;`), or a half's plane isn't a finite number.
+    fn check(&self, nested: bool) -> Result<(), LightingItemError> {
+        let named = |name: &str| {
+            if name.trim().is_empty() || (nested && name.contains(['(', ')', '|', ';'])) {
+                Err(LightingItemError::NoName)
+            } else {
+                Ok(())
+            }
+        };
+        match self {
+            Target::Group(name) | Target::Role(name) | Target::Tag(name) => named(name),
+            Target::Fixtures(_) => Ok(()),
+            Target::Union(all) if all.is_empty() => Err(LightingItemError::NoName),
+            Target::Union(all) => all.iter().try_for_each(|t| t.check(true)),
+            Target::Half { at, .. } if !at.is_finite() => Err(LightingItemError::BadParameter),
+            Target::Half { of, .. } => of.check(true),
+        }
+    }
+}
+
+/// A catalogue effect on a clip, with its page parameters (`depth`,
+/// `duty`) and its loop length in bars.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectRef {
+    pub effect: String,
+    #[serde(default)]
+    pub bars: Option<f64>,
+    #[serde(default)]
+    pub params: BTreeMap<String, f64>,
+}
+
+/// Palettes applied together on the clip's target, and the effects that
+/// ride on them: the palette × target atom of the Ignition plan (#868)
+/// as a timeline clip. Each is optional; a clip names at least one.
+///
+/// The effects are in the same clip as the palettes on purpose: an
+/// effect that moves relative to the palette's aim (a sway, a pan sweep
+/// on a focus point) or modulates its level works on the values it rides
+/// on, so the two are worked out together, as one cue part is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Palettes {
+    /// A colour by name: a scheme slot (`Primary`), a named colour, or a
+    /// colour split.
+    #[serde(default)]
+    pub colour: Option<String>,
+    /// A focus point by name.
+    #[serde(default)]
+    pub position: Option<String>,
+    /// A beam preset by name.
+    #[serde(default)]
+    pub beam: Option<String>,
+    /// The intensity, 0 to 1.
+    #[serde(default)]
+    pub level: Option<f64>,
+    /// Effects over the palettes, in order (a later one wins where two
+    /// set the same thing).
+    #[serde(default)]
+    pub effects: Vec<EffectRef>,
+}
+
+impl Palettes {
+    /// Names nothing at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Palettes::default()
+    }
+
+    fn check(&self) -> Result<(), LightingItemError> {
+        let names = [&self.colour, &self.position, &self.beam];
+        if names.iter().any(|n| n.as_ref().is_some_and(|n| n.trim().is_empty()))
+            || self.effects.iter().any(|e| e.effect.trim().is_empty())
+        {
+            return Err(LightingItemError::NoName);
+        }
+        if let Some(level) = self.level
+            && !(0.0..=1.0).contains(&level)
+        {
+            return Err(LightingItemError::IntensityOutOfRange { intensity: level });
+        }
+        if self
+            .effects
+            .iter()
+            .any(|e| e.bars.is_some_and(|b| !(b.is_finite() && b > 0.0)) || e.params.values().any(|v| !v.is_finite()))
+        {
+            return Err(LightingItemError::BadParameter);
+        }
+        if names.iter().all(|n| n.is_none()) && self.level.is_none() && self.effects.is_empty() {
+            return Err(LightingItemError::NothingInPalettes);
+        }
+        Ok(())
     }
 }
 
@@ -106,6 +219,9 @@ pub enum PresetKind {
     Colour,
     Position,
     Beam,
+    /// Several palettes at once, with effects riding on them: the
+    /// preset's [`Palettes`].
+    Set,
 }
 
 /// What a clip plays.
@@ -125,10 +241,36 @@ pub enum ClipContent {
         #[serde(default)]
         params: BTreeMap<String, f64>,
     },
-    /// A palette entry: a colour, a position, a beam look.
-    Preset { kind: PresetKind, name: String },
+    /// A palette entry: a colour, a position or a beam look by `name`;
+    /// or, of kind [`PresetKind::Set`], the `palettes` together (a colour,
+    /// a position, a beam look, a level and the effects that ride on
+    /// them: the palette × target atom of the Ignition plan, #868), `name`
+    /// then being what the clip is called.
+    Preset {
+        kind: PresetKind,
+        name: String,
+        #[serde(default, skip_serializing_if = "Palettes::is_empty")]
+        palettes: Palettes,
+    },
     /// Another lighting item, played inside this one.
     Item { item: ItemId },
+}
+
+impl ClipContent {
+    /// A preset of kind [`PresetKind::Set`]: palettes together.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        matches!(self, ClipContent::Preset { kind: PresetKind::Set, .. })
+    }
+
+    /// The palettes a set plays, if it is one.
+    #[must_use]
+    pub fn set(&self) -> Option<&Palettes> {
+        match self {
+            ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => Some(palettes),
+            _ => None,
+        }
+    }
 }
 
 /// How a clip's values meet what's under them.
@@ -183,6 +325,12 @@ pub struct Clip {
     /// How far into its content it starts, in beats of content
     /// (Daslight's `POSITION`).
     pub offset: f64,
+    /// On a clip of its item's cue stack ([`Clip::stacks`]), the stack's
+    /// crossfade into the take it starts, over this many beats
+    /// ([`LightingItem::takes`]); on another palettes clip that starts
+    /// where a palettes clip before it on its lane ends, a crossfade from
+    /// that clip ([`LightingItem::follows`]); otherwise its level rises
+    /// from nothing over them.
     pub fade_in: f64,
     pub fade_out: f64,
     /// How fast its content plays: 1 as written, 2 twice as fast.
@@ -201,6 +349,17 @@ pub struct Clip {
     pub looped: bool,
     pub loop_beats: Option<f64>,
     pub muted: bool,
+    /// Who it plays on, over its lane's target.
+    #[serde(default)]
+    pub target: Option<Target>,
+    /// A palettes clip that tracks takes over from the palettes clip
+    /// before it on its lane (ending where it starts) and keeps what it
+    /// doesn't set itself, as a cue that doesn't block keeps what the cue
+    /// before it set: [`LightingItem::follows`]. In the item's cue stack
+    /// ([`LightingItem::takes`]) a take tracks when every clip starting
+    /// there tracks (a look's included).
+    #[serde(default)]
+    pub tracks: bool,
 }
 
 impl Clip {
@@ -224,6 +383,8 @@ impl Clip {
             looped: false,
             loop_beats: None,
             muted: false,
+            target: None,
+            tracks: false,
         }
     }
 
@@ -231,6 +392,25 @@ impl Clip {
     #[must_use]
     pub fn end(&self) -> f64 {
         self.start + self.length
+    }
+
+    /// It plays in its item's cue stack ([`LightingItem::takes`]): a set
+    /// of palettes or a look, unmuted and played as written (full
+    /// intensity, normal speed, the latest-takes-over blend at the normal
+    /// priority, from its start, not looped, no fade out). Its fade in is
+    /// then the stack's crossfade, not a rise of its level.
+    #[must_use]
+    pub fn stacks(&self) -> bool {
+        let one = |x: f64| (x - 1.0).abs() < f64::EPSILON;
+        (self.content.is_set() || matches!(self.content, ClipContent::Look { .. }))
+            && !self.muted
+            && self.blend == Blend::Ltp
+            && self.priority == NORMAL_PRIORITY
+            && one(self.intensity)
+            && one(self.speed)
+            && self.offset == 0.0
+            && !self.looped
+            && self.fade_out == 0.0
     }
 
     fn check(&self) -> Result<(), LightingItemError> {
@@ -257,6 +437,9 @@ impl Clip {
         if !(0.0..=1.0).contains(&self.intensity) {
             return Err(LightingItemError::IntensityOutOfRange { intensity: self.intensity });
         }
+        if let Some(target) = &self.target {
+            target.check(false)?;
+        }
         check_content(&self.content)
     }
 }
@@ -270,7 +453,16 @@ fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
             }
             effect
         }
-        ClipContent::Preset { name, .. } => name,
+        ClipContent::Preset { kind: PresetKind::Set, name, palettes } => {
+            palettes.check()?;
+            name
+        }
+        ClipContent::Preset { name, palettes, .. } => {
+            if !palettes.is_empty() {
+                return Err(LightingItemError::PalettesOnASinglePreset);
+            }
+            name
+        }
         ClipContent::Cue { .. } | ClipContent::Item { .. } => return Ok(()),
     };
     if name.trim().is_empty() { Err(LightingItemError::NoName) } else { Ok(()) }
@@ -406,10 +598,8 @@ impl LightingItem {
             }
             Edit::RenameLane { lane, name } => next.lanes[self.lane_index(*lane)?].name.clone_from(name),
             Edit::SetLaneTarget { lane, target } => {
-                if let Some(Target::Group(name) | Target::Role(name)) = target
-                    && name.trim().is_empty()
-                {
-                    return Err(LightingItemError::NoName);
+                if let Some(target) = target {
+                    target.check(false)?;
                 }
                 next.lanes[self.lane_index(*lane)?].target.clone_from(target);
             }
@@ -532,6 +722,18 @@ impl LightingItem {
                     ..self.editable(*clip)?.clone()
                 })?;
             }
+            Edit::SetClipTarget { clip, target } => {
+                next.put(Clip {
+                    target: target.clone(),
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipTracks { clip, tracks } => {
+                next.put(Clip {
+                    tracks: *tracks,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
             Edit::SetEffectParam { clip, name, value } => {
                 if name.trim().is_empty() {
                     return Err(LightingItemError::NoName);
@@ -597,6 +799,10 @@ pub enum Edit {
     },
     SetClipMuted { clip: ClipId, muted: bool },
     SetEffectParam { clip: ClipId, name: String, value: f64 },
+    /// Who the clip plays on, over its lane's target; `None` for the lane's.
+    SetClipTarget { clip: ClipId, target: Option<Target> },
+    /// Whether a palettes clip keeps what the clip before it set.
+    SetClipTracks { clip: ClipId, tracks: bool },
 }
 
 /// Everything anyone can do to lighting items beyond what any item allows.
@@ -668,6 +874,10 @@ pub enum LightingItemError {
     TooDeep,
     #[error("there are no clips to group")]
     NothingToGroup,
+    #[error("a set of palettes names at least one palette, a level or an effect")]
+    NothingInPalettes,
+    #[error("only a preset of kind set carries palettes")]
+    PalettesOnASinglePreset,
 }
 
 fn lighting(items: &Items, id: ItemId) -> Result<(&Item, LightingItem), LightingItemError> {
@@ -781,11 +991,12 @@ pub(crate) fn preset_name(kind: PresetKind) -> &'static str {
         PresetKind::Colour => "colour",
         PresetKind::Position => "position",
         PresetKind::Beam => "beam",
+        PresetKind::Set => "set",
     }
 }
 
 pub(crate) fn preset_named(name: &str) -> Option<PresetKind> {
-    [PresetKind::Colour, PresetKind::Position, PresetKind::Beam]
+    [PresetKind::Colour, PresetKind::Position, PresetKind::Beam, PresetKind::Set]
         .into_iter()
         .find(|kind| preset_name(*kind) == name)
 }
