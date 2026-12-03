@@ -138,14 +138,6 @@ enum ItemsChanged {
     Keys(std::collections::BTreeSet<String>),
 }
 
-/// What changed in the document since it was last read: its items (which
-/// of them), and which of its top-level parts (`items`, `tracks`, `song`…).
-#[derive(Debug)]
-struct Changed {
-    items: ItemsChanged,
-    roots: std::collections::BTreeSet<String>,
-}
-
 impl ItemsChanged {
     fn none() -> ItemsChanged {
         ItemsChanged::Keys(std::collections::BTreeSet::new())

@@ -249,10 +249,29 @@ type SongFrom = (Option<item::Item>, ProjectState);
 /// The song's tempo, key and chord marks.
 type SongMarks = (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>);
 
+/// A project handed to a view: the same as the last one handed (no new
+/// render) when [`ProjectState::same_as`] says so, which looks at no item
+/// (a whole comparison walked 25,000 of them on every render of the window).
+#[derive(Clone)]
+pub struct ProjectProp(pub ProjectState);
+
+impl PartialEq for ProjectProp {
+    fn eq(&self, other: &ProjectProp) -> bool {
+        self.0.same_as(&other.0)
+    }
+}
+
+impl From<ProjectState> for ProjectProp {
+    fn from(project: ProjectState) -> ProjectProp {
+        ProjectProp(project)
+    }
+}
+
 #[component]
 pub fn ArrangementView(
     /// The project, as it is now.
-    project: ProjectState,
+    #[props(into)]
+    project: ProjectProp,
     /// This person's presence and this window's view: selection, the edit
     /// cursor, zoom, folds.
     timeline: Timeline,
@@ -342,6 +361,7 @@ pub fn ArrangementView(
     Renders::count(|renders| &renders.arrangement);
     let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
     let _span = tracing::info_span!("arrangement.render").entered();
+    let project = project.0;
     let look = use_look();
     use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
@@ -773,7 +793,6 @@ pub fn ArrangementView(
     // Whether each file is offline, asked once each, until the peaks change.
     let offline_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((0u64, HashMap::<media::MediaId, bool>::new()))));
     let targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::geometry::Targets::new())));
-    let chart_held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(item::Items, Option<item::Item>)>)));
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let kept_items = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::canvas::KeptItems>)));
     let shown_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::canvas::ShownMemo::new())));
@@ -784,19 +803,8 @@ pub fn ArrangementView(
         // a render for a view's change cost.
         let song = {
             let read = ProjectState { marks: project.marks.clone(), tempo: project.tempo.clone(), key: project.key.clone(), chart: project.chart.clone(), ..ProjectState::default() };
-            // The chart's item, looked for again only when the items changed.
-            let chart = {
-                let mut held = chart_held.borrow_mut();
-                match held.as_ref() {
-                    Some((items, chart)) if items.shares(&project.items) => chart.clone(),
-                    _ => {
-                        let chart = chart_editing::chart_item(&project).cloned();
-                        *held = Some((project.items.clone(), chart.clone()));
-                        chart
-                    }
-                }
-            };
-            let from = (chart, read);
+            // The chart's item, as the build found it.
+            let from = (derived.chart.clone(), read);
             let mut held = song_marks.borrow_mut();
             match held.as_ref() {
                 Some((was, song)) if *was == from => song.clone(),
@@ -1974,8 +1982,9 @@ impl Driver {
     }
 }
 
-/// What [`Derived`] is made from.
-#[derive(Clone, PartialEq)]
+/// What [`Derived`] is made from (its project by [`ProjectState::same_as`]:
+/// its items by whether they're the same list).
+#[derive(Clone)]
 struct DerivedFrom {
     /// The project's parts it's made from, the rest as a new project's (a
     /// solo, a fader, a send: none of them).
@@ -1984,6 +1993,12 @@ struct DerivedFrom {
     colours: Vec<(mixer::StripId, Option<u32>)>,
     shut: Vec<track::TrackId>,
     look: usize,
+}
+
+impl PartialEq for DerivedFrom {
+    fn eq(&self, other: &DerivedFrom) -> bool {
+        self.project.same_as(&other.project) && self.colours == other.colours && self.shut == other.shut && self.look == other.look
+    }
 }
 
 /// What the arrangement makes of the project's items: every row of the
@@ -2009,6 +2024,8 @@ pub(crate) struct Derived {
     /// what the lanes keep each item's drawing by.
     pub(crate) fields: std::sync::Arc<HashMap<String, u64>>,
     pub(crate) tempo: u64,
+    /// The song's chart's item (the MIDI item whose role is the chart).
+    pub(crate) chart: Option<item::Item>,
 }
 
 impl Derived {
@@ -2048,7 +2065,8 @@ impl Derived {
         let roles = std::sync::Arc::new(crate::canvas::roles(project));
         let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
         let (fields, tempo) = (std::sync::Arc::new(memo.serials()), key_of_parts(format!("{:?}", project.tempo)));
-        Derived { revision, items: std::sync::Arc::new(items), spans, previews: std::sync::Arc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes, roles, hits, fields, tempo }
+        let chart = chart_editing::chart_item(project).cloned();
+        Derived { revision, items: std::sync::Arc::new(items), spans, previews: std::sync::Arc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes, roles, hits, fields, tempo, chart }
     }
 }
 

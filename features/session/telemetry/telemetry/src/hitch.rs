@@ -42,7 +42,7 @@ pub fn take(most: usize) -> Vec<(&'static str, Duration)> {
                 None => longest.push((name, length)),
             }
         }
-        longest.sort_by(|a, b| b.1.cmp(&a.1));
+        longest.sort_by_key(|(_, length)| std::cmp::Reverse(*length));
         longest.truncate(most);
         longest
     })

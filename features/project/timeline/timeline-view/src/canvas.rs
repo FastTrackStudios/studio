@@ -40,7 +40,7 @@ pub(crate) fn lanes(
     waves: Option<(Stores<'_>, u64)>,
     renders: Option<Rc<Renders>>,
     (items_from, kept, memo): (u64, &std::cell::RefCell<Option<KeptItems>>, &std::cell::RefCell<ShownMemo>),
-    given: Option<(Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>)>,
+    given: Option<Drawn>,
 ) -> Lanes {
     let _span = tracing::info_span!("arrangement.lanes", rows = plan.len(), items = items.len()).entered();
     let mut lanes = Lanes::empty(look.pages.clone());
@@ -157,10 +157,16 @@ pub(crate) fn lanes(
     lanes
 }
 
+/// Each track's row, and each take-lane row's head and lane heights.
+pub(crate) type RowIndex = (Vec<Option<usize>>, HashMap<usize, (f64, f64)>);
+
+/// Every item drawn, in drawing order, and their runs.
+pub(crate) type Drawn = (Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>);
+
 /// Each track's row (by its index among the tracks) and each row whose take
 /// lanes show, its head's and each lane's height: where `plan` puts items
 /// (as [`lanes`] lays its rows: an envelope lane a row of its own).
-pub(crate) fn row_index(tracks: &[Track], plan: &[(ArrangeRowKind, f32, f32)], envelopes: &HashMap<String, Vec<EnvelopeLaneView>>, takes: &[LaneBand]) -> (Vec<Option<usize>>, HashMap<usize, (f64, f64)>) {
+pub(crate) fn row_index(tracks: &[Track], plan: &[(ArrangeRowKind, f32, f32)], envelopes: &HashMap<String, Vec<EnvelopeLaneView>>, takes: &[LaneBand]) -> RowIndex {
     let (mut row_of, mut lane_height, mut rows) = (vec![None; tracks.len()], HashMap::new(), 0usize);
     for (kind, _, height) in plan {
         match *kind {
@@ -200,7 +206,7 @@ pub(crate) struct ItemsFrom<'a> {
 
 /// Every item drawn (each kept from `memo` when nothing it's drawn from
 /// changed), in drawing order, and their runs.
-pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMemo>) -> (Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>) {
+pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMemo>) -> Drawn {
     let _span = tracing::info_span!("arrangement.items", items = from.items.len()).entered();
     let ItemsFrom { look, tracks, row_of, lane_height, items, spans, previews, below, waves, ref renders } = *from;
     let version = waves.map_or(0, |(_, version)| version);
