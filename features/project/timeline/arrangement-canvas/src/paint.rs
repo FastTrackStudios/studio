@@ -146,6 +146,25 @@ impl Painter {
     /// `play` is where the play cursor is drawn now and how long its trail
     /// is, pixels ([`crate::Play::at`]).
     pub fn paint(&mut self, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        self.paint_part(Part::Both, lanes, camera, play, scale, scene)
+    }
+
+    /// [`Painter::paint`]'s lanes alone (grounds, grid, items, ruler and
+    /// bands across): a layer a horizontal scroll or zoom repaints, never
+    /// the track panel.
+    pub fn paint_lanes(&mut self, lanes: &Lanes, camera: &Camera, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        self.paint_part(Part::Lanes, lanes, camera, None, scale, scene)
+    }
+
+    /// [`Painter::paint`]'s track panel alone (the rows' heads, its foot,
+    /// its column over the ruler): a layer only a vertical scroll, a rows'
+    /// zoom or a head that changed repaints.
+    pub fn paint_panel(&mut self, lanes: &Lanes, camera: &Camera, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        self.paint_part(Part::Panel, lanes, camera, None, scale, scene)
+    }
+
+    fn paint_part(&mut self, part: Part, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        let (with_lanes, with_panel) = (part != Part::Panel, part != Part::Lanes);
         if self.pages.as_ref() != Some(&lanes.pages) {
             self.kept.clear();
             self.latest.clear();
@@ -164,7 +183,9 @@ impl Painter {
         let mut painted = Painted::default();
         let started = Instant::now();
         self.started = Some(started);
-        self.meter_spots.clear();
+        if with_panel {
+            self.meter_spots.clear();
+        }
         self.generation = self.generation.wrapping_add(1);
         if self.scaled.len() > KEPT {
             self.scaled.clear();
@@ -176,12 +197,13 @@ impl Painter {
         // first row's top is drawn, scrolled.
         let lanes_h = (camera.height - lanes.top).max(0.0);
         let y0 = lanes.top - camera.top;
-        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
         // Where each row is drawn: as laid out, or taller or shorter by a
         // rows' zoom moved since.
         let plan = crate::model::Plan::of(lanes, camera.rows);
         let rows = plan.between(camera.top, camera.top + lanes_h);
         let (left_s, right_s) = camera.seconds();
+        if with_lanes {
+        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
 
         // Each row's ground, at the view's width: it doesn't scroll across.
         for index in rows.clone().filter(|index| lanes.rows[*index].follow.is_none()) {
@@ -322,10 +344,11 @@ impl Painter {
             crate::cursor::paint_play(scene, device, crate::cursor::Look::of(lanes.colours.play), trail, camera.x_of(at), lanes.top, camera.height, 0.0);
         }
         scene.pop_layer();
+        }
 
         // The rows' heads in the panel, scrolled down with them, each
         // with its strip's meter; under the last, the panel's foot.
-        if lanes.panel > 0.0 {
+        if with_panel && lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
             for index in rows.clone() {
                 let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
@@ -368,7 +391,7 @@ impl Painter {
 
         // The ruler over the top: its ground, then its ticks as dense as
         // the zoom leaves room for (old Studio's).
-        if lanes.ruler > 0.0 {
+        if with_lanes && lanes.ruler > 0.0 {
             let strip = Rect::new(0.0, 0.0, camera.width, lanes.ruler);
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             let ground = self.recorded(lanes, 0, "ruler", (camera.width, lanes.ruler), &theme::pages::Values::new(), None, &mut painted);
@@ -385,7 +408,7 @@ impl Painter {
         }
 
         // The bands: each one's ground, then what's on it.
-        if !lanes.bands.is_empty() {
+        if with_lanes && !lanes.bands.is_empty() {
             let strip = Rect::new(0.0, lanes.ruler, camera.width, lanes.top);
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             for band in &lanes.bands {
@@ -417,7 +440,7 @@ impl Painter {
 
         // The panel's column over the ruler and bands: the corner, and each
         // band's name.
-        if lanes.panel > 0.0 {
+        if with_panel && lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, 0.0, lanes.panel, lanes.top));
             if lanes.ruler > 0.0 {
                 let corner = self.recorded(lanes, 0, "ruler.corner", (lanes.panel, lanes.ruler), &theme::pages::Values::new(), None, &mut painted);
@@ -698,6 +721,14 @@ fn fit(lanes: &Lanes, item: &crate::model::Shown, (across, down): ((f64, f64), (
         })
         .collect();
     Some(Fitted { page, slots, across, down })
+}
+
+/// Which part of the canvas a frame paints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Both,
+    Lanes,
+    Panel,
 }
 
 /// A meter in its slot at `at`: left over right, each a bar from the

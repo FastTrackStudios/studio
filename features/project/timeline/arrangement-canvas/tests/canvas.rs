@@ -408,3 +408,23 @@ fn an_item_drawn_from_its_fitted_page_is_its_page_recorded_at_that_size() {
         assert!(off == 0, "{length} s at {zoom} px/s in a {row} px row: {off} pixels differ (worst {worst})");
     }
 }
+
+/// The track panel and the lanes paint apart: the panel its heads (and
+/// none of the lanes), the lanes their rows and items (and no head), so a
+/// scroll or a zoom across repaints the lanes' layer alone.
+#[test]
+fn the_panel_and_the_lanes_paint_apart() {
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.panel = 280.0;
+    let head = |key| Some(arrangement_canvas::Head { page: "tcp.row", values: Values::new().text("track.name", "Kick"), key, meter: None });
+    for n in 0..3u64 {
+        lanes.rows.push(Row { top: n as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: n, fill: None, head: head(n), layers: Vec::new(), follow: None, scales: true });
+        std::rc::Rc::make_mut(&mut lanes.items).push(Shown { row: n as usize, start: 1.0, length: 2.0, page: "item.audio", values: Values::new(), fades: (0.0, 0.0), key: 100 + n, fill: None, band: None, wave: None, run: None, plays: true });
+    }
+    let mut painter = Painter::new();
+    let both = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
+    let panel = painter.paint_panel(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new()).placed;
+    let lanes_only = painter.paint_lanes(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new()).placed;
+    assert_eq!(panel, 3, "the three heads");
+    assert_eq!(panel + lanes_only, both, "between them, what one frame of both draws");
+}
