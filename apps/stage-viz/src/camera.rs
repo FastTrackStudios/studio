@@ -977,6 +977,7 @@ type NotACamera = (Without<MainCamera>, Without<ProgrammeCamera>);
 )]
 pub fn drive_camera(
     time: Res<Time>,
+    programme: Option<Res<ProgrammeView>>,
     mut active: ResMut<ActiveCamera>,
     mut mains: Query<CameraParts, (With<MainCamera>, Without<ProgrammeCamera>)>,
     mut programmes: Query<CameraParts, (With<ProgrammeCamera>, Without<MainCamera>)>,
@@ -1001,7 +1002,11 @@ pub fn drive_camera(
     // the first favourite, and reading it raw made the main view fall
     // through to the cut whenever nobody had picked a wide preset by
     // hand — which is every fresh venue.
-    let wide = active.wide_state();
+    //
+    // The viewer has no programme pane of its own: with nothing showing
+    // the programme, the main view is the programme, so the number keys
+    // move what is on screen.
+    let wide = if programme_is_separate(programme.as_deref()) { active.wide_state() } else { None };
     let write = |state: &CameraState,
                  transform: &mut Transform,
                  projection: &mut Projection,
