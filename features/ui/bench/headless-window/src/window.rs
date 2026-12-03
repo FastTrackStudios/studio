@@ -339,6 +339,31 @@ impl Headless {
         FrameCost { work, resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
     }
 
+    /// What's due run and the page laid out, as a frame begins: the time
+    /// each took (`work`, `resolve`), for a caller that paints the frame
+    /// itself ([`Headless::paint_into`]: on a GPU, as the window does).
+    pub fn prepare(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration) {
+        self.now_ms = now_ms;
+        let started = std::time::Instant::now();
+        for _ in 0..8 {
+            if !self.document.poll(None) {
+                break;
+            }
+        }
+        let work = started.elapsed();
+        let started = std::time::Instant::now();
+        self.document.inner_mut().resolve(now_ms);
+        (work, started.elapsed())
+    }
+
+    /// The page and its custom widgets painted into `painter`, as the
+    /// window's shell paints a frame (its `encode`).
+    pub fn paint_into(&mut self, painter: &mut impl anyrender::PaintScene) {
+        let (w, h) = self.size;
+        let mut inner = self.document.inner_mut();
+        blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+    }
+
     pub fn pixels(&mut self) -> Picture {
         let mut picture = self.paint();
         for _ in 0..4 {

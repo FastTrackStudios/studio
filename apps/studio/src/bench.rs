@@ -5,11 +5,13 @@
 //! mixer scroll) while it plays, every frame timed.
 //!
 //! A frame here is what the window's shell does for one: the screen's tick
-//! (the engine's frames taken in, the playhead, the meters), what's due run
-//! (handlers, renders), layout (`resolve`) and the scene built (`scene`: the
-//! page's boxes and the canvases' painted pages, as the window builds it
-//! before the GPU). The GPU's own part is not here (no device): the window's
-//! `present` was 2 ms in the owner's report.
+//! (the engine's frames taken in, the playhead, the meters), the input
+//! handled, what's due run (handlers, renders), layout (`resolve`), and the
+//! page and its widgets painted into vello on this machine's GPU, offscreen
+//! (`encode`: the window's own figure of that name, the canvases' textures
+//! rasterized in it), then rendered on the GPU (`gpu`: vello's render; the
+//! read back of the pixels the offscreen renderer makes, which the window
+//! doesn't, is measured once on an empty frame and taken off).
 //!
 //! Nothing reads the wall clock but the timing: the window's clock steps a
 //! display frame at a time.
@@ -121,10 +123,33 @@ fn script(arrangement: bool, mixer: bool) -> Vec<(Step, u32)> {
 pub struct Frame {
     pub total: f64,
     pub tick: f64,
+    /// The input handled (a wheel turn, its handlers and the renders it
+    /// caused), when the step has one.
+    pub input: f64,
     pub work: f64,
     pub resolve: f64,
-    pub scene: f64,
-    pub commands: usize,
+    pub encode: f64,
+    pub gpu: f64,
+}
+
+/// One frame drawn as the window draws it, on the GPU: what's due run, the
+/// page laid out, painted into vello (timed: `encode`) and rendered.
+fn gpu_frame(window: &mut Headless, renderer: &mut anyrender_vello::VelloImageRenderer, pixels: &mut Vec<u8>, now: f64) -> (f64, f64, f64, f64) {
+    use anyrender::ImageRenderer as _;
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+    let (work, resolve) = window.prepare(now);
+    let mut encode = std::time::Duration::ZERO;
+    let started = Instant::now();
+    renderer.render_to_vec(
+        |painter| {
+            let at = Instant::now();
+            window.paint_into(painter);
+            encode = at.elapsed();
+        },
+        pixels,
+    );
+    let gpu = started.elapsed().saturating_sub(encode);
+    (ms(work), ms(resolve), ms(encode), ms(gpu))
 }
 
 /// What a run measured, by screenset and step.
@@ -136,6 +161,9 @@ pub struct Run {
     pub opened_ms: f64,
     pub tracks: usize,
     pub items: usize,
+    /// The offscreen renderer's read back of an empty frame, milliseconds:
+    /// taken off each frame's `gpu` and total.
+    pub readback_ms: f64,
     /// What a probe found, a line each.
     pub notes: Vec<String>,
 }
@@ -241,33 +269,47 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
         let lanes = window.middle("[data-lanes]");
         let mixer = window.middle("[data-mixer]");
         let mut last_perf: Option<Perf> = None;
+        let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(options.size.0, options.size.1);
+        let mut pixels = Vec::new();
+        // A first frame on the GPU (its pipelines made), not counted.
+        gpu_frame(&mut window, &mut renderer, &mut pixels, now_ms());
+        // What a frame with nothing in it costs to render and read back: the
+        // read back is the offscreen renderer's alone, taken off each frame.
+        let empty: Vec<f64> = (0..20)
+            .map(|_| {
+                let started = Instant::now();
+                anyrender::ImageRenderer::render_to_vec(&mut renderer, |_| {}, &mut pixels);
+                started.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        let readback = percentile(&mut empty.clone(), 0.5);
+        result.readback_ms = readback;
         for _ in 0..options.rounds {
             for (step, frames) in script(lanes.is_some(), mixer.is_some()) {
                 for _ in 0..frames {
                     let started = Instant::now();
                     advance(&hub, &mut window, &handles, step_ms);
                     let tick = started.elapsed();
-                    let cost = match step {
+                    let handled = Instant::now();
+                    match step {
                         Step::Lanes { lines, ctrl, alt, shift } => {
                             let mut held = blitz_traits::events::Modifiers::empty();
                             held.set(blitz_traits::events::Modifiers::CONTROL, ctrl);
                             held.set(blitz_traits::events::Modifiers::ALT, alt);
                             held.set(blitz_traits::events::Modifiers::SHIFT, shift);
                             window.hold(held);
-                            let cost = window.wheel_frame(lanes.unwrap_or_default(), lines, now_ms());
+                            window.wheel(lanes.unwrap_or_default(), lines, now_ms());
                             window.hold(blitz_traits::events::Modifiers::empty());
-                            cost
                         }
-                        Step::Mixer { lines } => window.wheel_frame(mixer.unwrap_or_default(), lines, now_ms()),
-                        Step::Idle => window.frame_cost(now_ms()),
-                    };
-                    let total = started.elapsed();
+                        Step::Mixer { lines } => window.wheel(mixer.unwrap_or_default(), lines, now_ms()),
+                        Step::Idle => {}
+                    }
+                    let input = handled.elapsed();
+                    let (work, resolve, encode, gpu) = gpu_frame(&mut window, &mut renderer, &mut pixels, now_ms());
+                    let gpu = (gpu - readback).max(0.0);
                     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
-                    result.frames.push((
-                        screenset.clone(),
-                        step.name(),
-                        Frame { total: ms(total), tick: ms(tick), work: ms(cost.work), resolve: ms(cost.resolve), scene: ms(cost.scene), commands: cost.commands },
-                    ));
+                    let total = ms(started.elapsed()) - readback;
+                    result.frames.push((screenset.clone(), step.name(), Frame { total, tick: ms(tick), input: ms(input), work, resolve, encode, gpu }));
                     let perf = window.in_runtime(|| handles.perf.peek().clone());
                     if perf.is_some() && perf != last_perf {
                         result.reports.push((screenset.clone(), perf.clone().unwrap_or_else(|| unreachable!())));
@@ -374,10 +416,10 @@ impl Run {
             let _ = writeln!(out, "{note}");
         }
         let _ = writeln!(out, "golden session: {} tracks, {} items, opened and first drawn in {:.0} ms", self.tracks, self.items, self.opened_ms);
-        let _ = writeln!(out, "frame budget at {hz:.0} Hz: {budget:.2} ms (a long frame is over it)");
+        let _ = writeln!(out, "frame budget at {hz:.0} Hz: {budget:.2} ms (a long frame is over it); the offscreen read back, {:.2} ms a frame, taken off", self.readback_ms);
         let _ = writeln!(out);
-        let _ = writeln!(out, "| screenset | step | frames | mean ms | p99 ms | worst ms | long | tick | work | resolve | scene | commands |");
-        let _ = writeln!(out, "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        let _ = writeln!(out, "| screenset | step | frames | mean ms | p99 ms | worst ms | long | tick | input | work | resolve | encode | encode p99 | gpu |");
+        let _ = writeln!(out, "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
         let mut keys: Vec<(String, &'static str)> = Vec::new();
         for (set, step, _) in &self.frames {
             if !keys.iter().any(|(s, n)| s == set && n == step) {
@@ -388,15 +430,17 @@ impl Run {
             let (mean, p99, worst) = spread(frames.iter().map(|f| f.total).collect());
             let long = frames.iter().filter(|f| f.total > budget).count();
             let avg = |f: fn(&Frame) -> f64| frames.iter().map(|x| f(x)).sum::<f64>() / frames.len().max(1) as f64;
-            let commands = frames.iter().map(|f| f.commands).max().unwrap_or(0);
+            let (_, encode_p99, _) = spread(frames.iter().map(|f| f.encode).collect());
             let _ = writeln!(
                 out,
-                "| {set} | {step} | {} | {mean:.2} | {p99:.2} | {worst:.2} | {long} | {:.2} | {:.2} | {:.2} | {:.2} | {commands} |",
+                "| {set} | {step} | {} | {mean:.2} | {p99:.2} | {worst:.2} | {long} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {encode_p99:.2} | {:.2} |",
                 frames.len(),
                 avg(|f| f.tick),
+                avg(|f| f.input),
                 avg(|f| f.work),
                 avg(|f| f.resolve),
-                avg(|f| f.scene)
+                avg(|f| f.encode),
+                avg(|f| f.gpu)
             );
         };
         for (set, step) in &keys {

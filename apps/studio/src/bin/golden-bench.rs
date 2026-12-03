@@ -45,7 +45,7 @@ fn run(args: &[String]) -> Result<(), String> {
         let lines: Vec<String> = run
             .frames
             .iter()
-            .map(|(set, step, f)| format!("{set}\t{step}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}", f.total, f.tick, f.work, f.resolve, f.scene, f.commands))
+            .map(|(set, step, f)| format!("{set}\t{step}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}", f.total, f.tick, f.input, f.work, f.resolve, f.encode, f.gpu))
             .collect();
         std::fs::write(path, lines.join("\n")).map_err(|why| format!("{path}: {why}"))?;
     }
