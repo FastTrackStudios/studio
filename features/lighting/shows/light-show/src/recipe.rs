@@ -6295,6 +6295,30 @@ mod matricks_tests {
         }
     }
 
+    /// Per line, the phase spread runs over each row's own length: on
+    /// rows of four and two, the short row's second unit is half a
+    /// cycle on, not a quarter.
+    // r[verify tricks.grid]
+    #[test]
+    fn per_line_spreads_the_phase_over_each_rows_own_length() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let target = Selection::Layout {
+            of: Box::new(Selection::Chans((1..=6).collect())),
+            rows: vec![vec![1, 2, 3, 4], vec![5, 6]],
+        };
+        let step = |tricks: Vec<Trick>| {
+            let mut recipe = one_step(Vec::new(), RecipeApply::Dimmer(0.0), tricks);
+            recipe.target = target.clone();
+            recipe.steps = (1..=4u8)
+                .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+                .collect();
+            recipe.timing.phase_spread_deg = 360.0;
+            value(&expand_recipe(&recipe, &show, 0.0), 6, &Attribute::Dimmer)
+        };
+        assert!(near(step(vec![]), 0.2), "a quarter on, over the longest row");
+        assert!(near(step(vec![Trick::PerLine]), 0.3), "half on, over its own");
+    }
+
     /// On disk: relative and axis are left out at their defaults.
     #[test]
     fn a_fan_apply_round_trips_as_json() {

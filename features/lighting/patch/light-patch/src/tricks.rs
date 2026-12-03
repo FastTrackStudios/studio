@@ -209,6 +209,18 @@ pub enum Trick {
     /// a plain list (no grid) it is too. On disk: `{"Width":4}`.
     // r[impl tricks.grid]
     Width(usize),
+    /// Read every line on its own range — grandMA3's *range per line*.
+    /// A spread or a fan along an axis normally runs over the longest
+    /// line, so on ragged rows (eight over four) the short row stops
+    /// halfway; with `PerLine` every line runs the whole spread, its
+    /// last unit at the end. It changes each unit's `count` along the
+    /// axis to its own line's length, so everything that reads a
+    /// fraction (phase, speed, fans, the canvas) follows. Bare it is X;
+    /// `OnAxis(Y, PerLine)` is Y. Where it sits in the chain doesn't
+    /// matter: it reads the grid the chain ends with. On disk:
+    /// `"PerLine"`.
+    // r[impl tricks.grid]
+    PerLine,
     /// Keep one unit and drop the rest — grandMA3's single-position
     /// select, and the "one section per Go" pattern: a chain ending in
     /// `Block(3), Pick { index }` lights one block, and the next cue's
@@ -442,7 +454,7 @@ impl Trick {
     fn apply_line(&self, pieces: Vec<Piece>, axis: Axis, line: usize) -> Vec<Piece> {
         match self {
             // Reshapes the grid, so a list (one axis) has nothing to wrap.
-            Self::InvertWith { .. } | Self::Width(_) => pieces,
+            Self::InvertWith { .. } | Self::Width(_) | Self::PerLine => pieces,
             Self::Block(n) => block(pieces, *n),
             Self::Group(n) => group(pieces, *n),
             Self::Wings(n) => wings(pieces, *n, axis),
@@ -987,14 +999,21 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
         })
         .collect();
     let mut count = grid.size;
+    let mut per_line = [false; 3];
     for trick in tricks {
         match trick {
             Trick::Invert(_) | Trick::InvertWith { .. } => {}
+            Trick::PerLine => per_line[0] = true,
             Trick::Width(n) => count = wrap(&mut units, count, Axis::X, *n),
             Trick::OnAxis(..) => {
                 let (axis, inner) = trick.on_axis();
                 match inner {
                     Trick::Invert(_) | Trick::InvertWith { .. } => {}
+                    Trick::PerLine => match axis {
+                        Axis::X => per_line[0] = true,
+                        Axis::Y => per_line[1] = true,
+                        Axis::Z => per_line[2] = true,
+                    },
                     Trick::Width(n) => count = wrap(&mut units, count, axis, *n),
                     _ => (units, count) = along(units, count, axis, inner),
                 }
@@ -1012,7 +1031,7 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
         }
     }
     sort_row_major(&mut units);
-    let pos = units
+    let mut pos: Vec<UnitPos> = units
         .iter()
         .map(|u| UnitPos {
             x: u.pos[0],
@@ -1021,12 +1040,38 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
             count,
         })
         .collect();
+    for (axis, on) in [Axis::X, Axis::Y, Axis::Z].into_iter().zip(per_line) {
+        if on {
+            line_ranges(&mut pos, axis);
+        }
+    }
     let (units, sides): (Vec<Vec<ChanId>>, Vec<Vec<u8>>) = units.into_iter().map(|u| (u.piece.chans, u.piece.sides)).unzip();
     GridUnits {
         units: Units(units),
         pos,
         count,
         sides,
+    }
+}
+
+/// [`Trick::PerLine`] along `axis`: each unit's count there becomes its
+/// own line's length (its furthest coordinate plus one).
+// r[impl tricks.grid]
+fn line_ranges(pos: &mut [UnitPos], axis: Axis) {
+    let (o1, o2) = other_axes(axis);
+    let key = |p: &UnitPos| (p.along(o1).0, p.along(o2).0);
+    let mut lengths: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for p in pos.iter() {
+        let len = lengths.entry(key(p)).or_insert(0);
+        *len = (*len).max(p.along(axis).0.saturating_add(1));
+    }
+    for p in pos.iter_mut() {
+        let len = lengths.get(&key(p)).copied().unwrap_or(1);
+        match axis {
+            Axis::X => p.count[0] = len,
+            Axis::Y => p.count[1] = len,
+            Axis::Z => p.count[2] = len,
+        }
     }
 }
 
@@ -1851,6 +1896,31 @@ mod tests {
         let scrambled = apply_all_grid(&[Trick::Shuffle(5)], &grid);
         assert_eq!(scrambled.count, [16, 1, 1]);
         assert_eq!(scrambled.units.flat(), apply_all(&all, &[Trick::Shuffle(5)]).flat());
+    }
+
+    /// Per line, a short row reads its own range: its last unit is at
+    /// the end of a spread, not partway along the longest row's.
+    // r[verify tricks.grid]
+    #[test]
+    fn per_line_gives_each_line_its_own_range() {
+        let grid = Grid::explicit(&[vec![1, 2, 3, 4], vec![5, 6]]);
+        let plain = apply_all_grid(&[], &grid);
+        let lined = apply_all_grid(&[Trick::PerLine], &grid);
+        let at = |gu: &GridUnits, chan: ChanId| gu.units.0.iter().position(|u| u[0] == chan).map(|i| gu.pos[i]);
+        assert_eq!(at(&plain, 6).map(|p| p.along(Axis::X)), Some((1, 4)));
+        assert_eq!(at(&lined, 6).map(|p| p.along(Axis::X)), Some((1, 2)));
+        assert_eq!(at(&lined, 4).map(|p| p.along(Axis::X)), Some((3, 4)), "a full row is unchanged");
+        assert_eq!(lined.count, [4, 2, 1], "the grid itself is still the longest");
+        // A fan follows: the short row reaches the end.
+        let fan = Fan::new(0.0, 1.0);
+        let end = |gu: &GridUnits| at(gu, 6).map(|p| fan.at(p.x, p.count[0]));
+        assert_eq!(end(&plain), Some(1.0 / 3.0));
+        assert_eq!(end(&lined), Some(1.0));
+        // Per axis: Y over ragged columns.
+        let cols = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::PerLine))], &grid);
+        assert_eq!(at(&cols, 3).map(|p| p.along(Axis::Y)), Some((0, 1)));
+        assert_eq!(at(&cols, 5).map(|p| p.along(Axis::Y)), Some((1, 2)));
+        assert_eq!(serde_json::to_string(&Trick::PerLine).unwrap(), r#""PerLine""#);
     }
 
     /// Width wraps a line into rows, so what comes after sees a grid:
