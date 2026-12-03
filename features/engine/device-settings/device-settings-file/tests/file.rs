@@ -30,7 +30,7 @@ fn a_change_is_a_readable_file_that_reads_back_the_same() {
     let store = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
     store.change(stay()).unwrap();
     store
-        .change(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400) }))
+        .change(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None }))
         .unwrap();
     let written = std::fs::read_to_string(&path).unwrap();
     assert_eq!(written, text(&store.settings()));

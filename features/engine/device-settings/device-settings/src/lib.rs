@@ -111,10 +111,10 @@ mod tests {
         assert_eq!(stay.transport.stop, StopBehaviour::Stay);
         assert_eq!(DeviceSettings { transport: start.transport, ..stay.clone() }, start);
         let deep = stay
-            .apply(&DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(u32::MAX) }), &none)
+            .apply(&DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(u32::MAX), block_frames: None }), &none)
             .unwrap();
         assert_eq!(deep.render_ahead.depth_ms, MOST_MS, "held to the group's own bound");
-        assert!(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: None }).reopens());
+        assert!(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: None, block_frames: None }).reopens());
     }
 
     #[test]
