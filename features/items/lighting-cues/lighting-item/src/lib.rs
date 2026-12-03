@@ -139,15 +139,164 @@ impl Target {
     }
 }
 
+/// One way of cutting an effect's fixtures into units, or of reordering
+/// them: grandMA3's MAtricks. The same variants and the same JSON as the
+/// cue engine's `light_patch::tricks::Trick` (`{"Block":2}`, `"Mirror"`,
+/// `{"OnAxis":["Y",{"Wings":2}]}`), which a contract can't name; the
+/// evaluator (`show-cook`) converts one to the other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Trick {
+    /// Runs of `n` neighbours, each one unit.
+    Block(usize),
+    /// Dealt round-robin into `n` parts (odds and evens at 2).
+    Group(usize),
+    /// `n` parts, every other one reversed, so the rig opens from centre.
+    Wings(usize),
+    /// A fixed pseudo-random order: the same seed, the same order.
+    Shuffle(u32),
+    /// Rotated by `n` units.
+    Shift(isize),
+    Reverse,
+    /// Folded about the centre: the outermost pair one unit, and inward.
+    Mirror,
+    /// The sign of relative values flipped on the second half of the units.
+    Invert(Invert),
+    /// The inner trick along one axis of the fixtures' grid.
+    OnAxis(patch::Axis, alloc::boxed::Box<Trick>),
+}
+
+/// Which relative values [`Trick::Invert`] flips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Invert {
+    Pan,
+    Tilt,
+    PanTilt,
+    All,
+}
+
+/// Which way an effect plays across its units (the cue engine's `Play`,
+/// the same JSON).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Direction {
+    Forward,
+    /// The other end of the selection leads.
+    #[serde(alias = "Backward")]
+    Reverse,
+    /// Out and back: 1, 2, 3, 2, 1.
+    Bounce,
+    /// Each unit arrives and stays until the cycle wraps.
+    Build,
+    /// Inverted: the travelling point is the one that drops out.
+    Negative,
+}
+
+/// A value spread across units, first to last.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FromTo {
+    pub from: f64,
+    pub to: f64,
+}
+
+impl FromTo {
+    fn finite(self) -> bool {
+        self.from.is_finite() && self.to.is_finite()
+    }
+}
+
+/// What a clip says over an effect's own timing (grandMA3's MAtricks
+/// phase, speed and direction layers). Unset is the effect's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimingOverride {
+    /// Phase across the units along the grid's X, Y and Z, in degrees:
+    /// the first unit at `from`, the last at `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_x: Option<FromTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_y: Option<FromTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_z: Option<FromTo>,
+    /// The rate, in BPM: the first unit at `from`, the last at `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<FromTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Direction>,
+}
+
+impl TimingOverride {
+    /// Says nothing: the effect plays on its own timing.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == TimingOverride::default()
+    }
+
+    /// Refused when a phase isn't a finite number of degrees, or a speed
+    /// isn't a finite BPM of 0 or more.
+    fn check(&self) -> Result<(), LightingItemError> {
+        let phases = [self.phase_x, self.phase_y, self.phase_z];
+        let speed_ok = self.speed.is_none_or(|s| s.finite() && s.from >= 0.0 && s.to >= 0.0);
+        if phases.iter().flatten().all(|p| p.finite()) && speed_ok { Ok(()) } else { Err(LightingItemError::BadTiming) }
+    }
+}
+
+/// The MAtricks of one effect: tricks that replace its own, a named trick
+/// preset of the show's library, and timing over its own.
+fn check_matricks(trick_preset: Option<&String>, timing: &TimingOverride) -> Result<(), LightingItemError> {
+    if trick_preset.is_some_and(|name| name.trim().is_empty()) {
+        return Err(LightingItemError::NoName);
+    }
+    timing.check()
+}
+
+/// A clip's fade and delay spread across the fixtures it plays on, in
+/// beats, first unit to last, over units of its own cut by `tricks`
+/// (whatever order the effect plays in): a mirrored pair or a block
+/// shares one delay. The fixtures' fade is their class fade where `fade`
+/// is `0 → 0`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ClipFan {
+    #[serde(default)]
+    pub fade: FromTo,
+    #[serde(default)]
+    pub delay: FromTo,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tricks: Vec<Trick>,
+}
+
+impl ClipFan {
+    fn check(&self) -> Result<(), LightingItemError> {
+        let ok = |v: FromTo| v.finite() && v.from >= 0.0 && v.to >= 0.0;
+        if ok(self.fade) && ok(self.delay) { Ok(()) } else { Err(LightingItemError::BadFan) }
+    }
+}
+
 /// A catalogue effect on a clip, with its page parameters (`depth`,
-/// `duty`) and its loop length in bars.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// `duty`), its loop length in bars, and its MAtricks: `tricks` replace
+/// the effect's own chain, `trick_preset` names one of the show library's
+/// trick presets (applied first, as `TrickPreset::apply` does), `timing`
+/// is over both.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EffectRef {
     pub effect: String,
     #[serde(default)]
     pub bars: Option<f64>,
     #[serde(default)]
     pub params: BTreeMap<String, f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tricks: Option<Vec<Trick>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trick_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "TimingOverride::is_default")]
+    pub timing: TimingOverride,
+}
+
+impl EffectRef {
+    /// The effect `name` as the catalogue has it.
+    pub fn named(name: impl Into<String>) -> EffectRef {
+        EffectRef {
+            effect: name.into(),
+            ..EffectRef::default()
+        }
+    }
 }
 
 /// Palettes applied together on the clip's target, and the effects that
@@ -205,6 +354,9 @@ impl Palettes {
         {
             return Err(LightingItemError::BadParameter);
         }
+        for effect in &self.effects {
+            check_matricks(effect.trick_preset.as_ref(), &effect.timing)?;
+        }
         if names.iter().all(|n| n.is_none()) && self.level.is_none() && self.effects.is_empty() {
             return Err(LightingItemError::NothingInPalettes);
         }
@@ -232,14 +384,20 @@ pub enum ClipContent {
     Cue { list: CueListId, cue: CueId },
     /// A profile look by name (a Daslight scene).
     Look { look: String },
-    /// A catalogue effect, with its page parameters (`depth`, `duty`) and
-    /// its loop length in bars.
+    /// A catalogue effect, with its page parameters (`depth`, `duty`), its
+    /// loop length in bars and its MAtricks (as [`EffectRef`]'s).
     Effect {
         effect: String,
         #[serde(default)]
         bars: Option<f64>,
         #[serde(default)]
         params: BTreeMap<String, f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tricks: Option<Vec<Trick>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trick_preset: Option<String>,
+        #[serde(default, skip_serializing_if = "TimingOverride::is_default")]
+        timing: TimingOverride,
     },
     /// A palette entry: a colour, a position or a beam look by `name`;
     /// or, of kind [`PresetKind::Set`], the `palettes` together (a colour,
@@ -257,6 +415,18 @@ pub enum ClipContent {
 }
 
 impl ClipContent {
+    /// The catalogue effect `name`, as the catalogue has it.
+    pub fn effect(name: impl Into<String>, bars: Option<f64>) -> ClipContent {
+        ClipContent::Effect {
+            effect: name.into(),
+            bars,
+            params: BTreeMap::new(),
+            tricks: None,
+            trick_preset: None,
+            timing: TimingOverride::default(),
+        }
+    }
+
     /// A preset of kind [`PresetKind::Set`]: palettes together.
     #[must_use]
     pub fn is_set(&self) -> bool {
@@ -360,6 +530,10 @@ pub struct Clip {
     /// there tracks (a look's included).
     #[serde(default)]
     pub tracks: bool,
+    /// Its fade and delay spread across the fixtures it plays on, over
+    /// units of the fan's own tricks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fan: Option<ClipFan>,
 }
 
 impl Clip {
@@ -385,6 +559,7 @@ impl Clip {
             muted: false,
             target: None,
             tracks: false,
+            fan: None,
         }
     }
 
@@ -411,6 +586,7 @@ impl Clip {
             && self.offset == 0.0
             && !self.looped
             && self.fade_out == 0.0
+            && self.fan.is_none()
     }
 
     fn check(&self) -> Result<(), LightingItemError> {
@@ -440,6 +616,9 @@ impl Clip {
         if let Some(target) = &self.target {
             target.check(false)?;
         }
+        if let Some(fan) = &self.fan {
+            fan.check()?;
+        }
         check_content(&self.content)
     }
 }
@@ -447,10 +626,18 @@ impl Clip {
 fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
     let name = match content {
         ClipContent::Look { look } => look,
-        ClipContent::Effect { effect, bars, params } => {
+        ClipContent::Effect {
+            effect,
+            bars,
+            params,
+            trick_preset,
+            timing,
+            ..
+        } => {
             if bars.is_some_and(|b| !(b.is_finite() && b > 0.0)) || params.values().any(|v| !v.is_finite()) {
                 return Err(LightingItemError::BadParameter);
             }
+            check_matricks(trick_preset.as_ref(), timing)?;
             effect
         }
         ClipContent::Preset { kind: PresetKind::Set, name, palettes } => {
@@ -745,6 +932,49 @@ impl LightingItem {
                 params.insert(name.clone(), *value);
                 next.put(changed)?;
             }
+            Edit::SetEffectTricks { clip, tricks, trick_preset } => {
+                let mut changed = self.editable(*clip)?.clone();
+                let ClipContent::Effect {
+                    tricks: own, trick_preset: preset, ..
+                } = &mut changed.content
+                else {
+                    return Err(LightingItemError::NotAnEffect { clip: *clip });
+                };
+                own.clone_from(tricks);
+                preset.clone_from(trick_preset);
+                next.put(changed)?;
+            }
+            Edit::SetEffectTiming { clip, timing } => {
+                let mut changed = self.editable(*clip)?.clone();
+                let ClipContent::Effect { timing: own, .. } = &mut changed.content else {
+                    return Err(LightingItemError::NotAnEffect { clip: *clip });
+                };
+                *own = *timing;
+                next.put(changed)?;
+            }
+            Edit::SetPaletteEffectTricks {
+                clip,
+                index,
+                tricks,
+                trick_preset,
+            } => {
+                let mut changed = self.editable(*clip)?.clone();
+                let effect = palette_effect(&mut changed, *index)?;
+                effect.tricks.clone_from(tricks);
+                effect.trick_preset.clone_from(trick_preset);
+                next.put(changed)?;
+            }
+            Edit::SetPaletteEffectTiming { clip, index, timing } => {
+                let mut changed = self.editable(*clip)?.clone();
+                palette_effect(&mut changed, *index)?.timing = *timing;
+                next.put(changed)?;
+            }
+            Edit::SetClipFan { clip, fan } => {
+                next.put(Clip {
+                    fan: fan.clone(),
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
         }
         Ok(next)
     }
@@ -755,6 +985,15 @@ impl LightingItem {
             ClipContent::Item { item } => Some(item),
             _ => None,
         })
+    }
+}
+
+/// Effect `index` of a palettes clip's set.
+fn palette_effect(clip: &mut Clip, index: usize) -> Result<&mut EffectRef, LightingItemError> {
+    let id = clip.id;
+    match &mut clip.content {
+        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => palettes.effects.get_mut(index).ok_or(LightingItemError::NoSuchEffect { clip: id, index }),
+        _ => Err(LightingItemError::NoSuchEffect { clip: id, index }),
     }
 }
 
@@ -803,6 +1042,26 @@ pub enum Edit {
     SetClipTarget { clip: ClipId, target: Option<Target> },
     /// Whether a palettes clip keeps what the clip before it set.
     SetClipTracks { clip: ClipId, tracks: bool },
+    /// An effect clip's tricks (`None`: the effect's own) and trick
+    /// preset (`None`: none).
+    SetEffectTricks {
+        clip: ClipId,
+        tricks: Option<Vec<Trick>>,
+        trick_preset: Option<String>,
+    },
+    /// An effect clip's timing over the effect's own.
+    SetEffectTiming { clip: ClipId, timing: TimingOverride },
+    /// [`Edit::SetEffectTricks`] for effect `index` of a palettes clip.
+    SetPaletteEffectTricks {
+        clip: ClipId,
+        index: usize,
+        tricks: Option<Vec<Trick>>,
+        trick_preset: Option<String>,
+    },
+    /// [`Edit::SetEffectTiming`] for effect `index` of a palettes clip.
+    SetPaletteEffectTiming { clip: ClipId, index: usize, timing: TimingOverride },
+    /// The clip's fade and delay fan, or none.
+    SetClipFan { clip: ClipId, fan: Option<ClipFan> },
 }
 
 /// Everything anyone can do to lighting items beyond what any item allows.
@@ -878,6 +1137,12 @@ pub enum LightingItemError {
     NothingInPalettes,
     #[error("only a preset of kind set carries palettes")]
     PalettesOnASinglePreset,
+    #[error("clip {} has no effect {index} in its palettes", clip.0)]
+    NoSuchEffect { clip: ClipId, index: usize },
+    #[error("an effect's phases are finite degrees and its speed a finite BPM, 0 or more")]
+    BadTiming,
+    #[error("a fan's fades and delays are finite beats, 0 or more")]
+    BadFan,
 }
 
 fn lighting(items: &Items, id: ItemId) -> Result<(&Item, LightingItem), LightingItemError> {

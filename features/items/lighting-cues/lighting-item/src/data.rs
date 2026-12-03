@@ -9,7 +9,18 @@
 //!          .list .cue | .name | .name .bars .param.<p> | .preset .name | .item
 //!          .colour .position .beam .level .fx.<i>.name .fx.<i>.bars
 //!          .fx.<i>.param.<p> (a preset of kind set)  .target .tracks
+//!          .fan.fade.from .fan.fade.to .fan.delay.from .fan.delay.to .fan.tricks
 //! ```
+//!
+//! An effect's MAtricks (a clip's own, or `fx.<i>.` before each for a
+//! set's): `.tricks .trick_preset .timing.phase_x.from .timing.phase_x.to`
+//! (and `phase_y`, `phase_z`, `speed`) `.timing.direction`.
+//!
+//! A chain of tricks is text, the tricks separated by `,`: `block 2`,
+//! `group 2`, `wings 2`, `shuffle 7`, `shift -1`, `reverse`, `mirror`,
+//! `invert pan` (`tilt`, `pan_tilt`, `all`), `on y (wings 2)`; the empty
+//! text is the empty chain. A direction is `forward`, `reverse`, `bounce`,
+//! `build` or `negative`.
 //!
 //! A target is text: `group:Movers`, `role:Wash`, `fixtures:1,2,3`,
 //! `tag:Bars`, `union(role:Wash|role:Back)`, `half(x<0;role:Wash)` (the
@@ -25,7 +36,9 @@ use alloc::{
 use item::{ItemId, KindData, KindValue};
 use show::{CueId, CueListId};
 
-use crate::{Blend, Clip, ClipContent, ClipId, EffectRef, Lane, LaneId, LightingItem, Palettes, Target, preset_name, preset_named};
+use crate::{
+    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Invert, Lane, LaneId, LightingItem, Palettes, Target, TimingOverride, Trick, preset_name, preset_named,
+};
 
 fn target_text(target: &Target) -> String {
     match target {
@@ -163,6 +176,185 @@ fn text(value: &KindValue) -> Option<&str> {
     }
 }
 
+fn axis_name(axis: patch::Axis) -> &'static str {
+    match axis {
+        patch::Axis::X => "x",
+        patch::Axis::Y => "y",
+        patch::Axis::Z => "z",
+    }
+}
+
+fn axis_named(name: &str) -> Option<patch::Axis> {
+    [patch::Axis::X, patch::Axis::Y, patch::Axis::Z].into_iter().find(|a| axis_name(*a) == name)
+}
+
+fn invert_name(invert: Invert) -> &'static str {
+    match invert {
+        Invert::Pan => "pan",
+        Invert::Tilt => "tilt",
+        Invert::PanTilt => "pan_tilt",
+        Invert::All => "all",
+    }
+}
+
+fn trick_text(trick: &Trick) -> String {
+    match trick {
+        Trick::Block(n) => format!("block {n}"),
+        Trick::Group(n) => format!("group {n}"),
+        Trick::Wings(n) => format!("wings {n}"),
+        Trick::Shuffle(seed) => format!("shuffle {seed}"),
+        Trick::Shift(n) => format!("shift {n}"),
+        Trick::Reverse => "reverse".to_string(),
+        Trick::Mirror => "mirror".to_string(),
+        Trick::Invert(style) => format!("invert {}", invert_name(*style)),
+        Trick::OnAxis(axis, inner) => format!("on {} ({})", axis_name(*axis), trick_text(inner)),
+    }
+}
+
+fn trick_of(text: &str) -> Option<Trick> {
+    let text = text.trim();
+    if let Some(rest) = text.strip_prefix("on ") {
+        let (axis, inner) = rest.split_once(' ')?;
+        let inner = inner.trim().strip_prefix('(')?.strip_suffix(')')?;
+        return Some(Trick::OnAxis(axis_named(axis)?, alloc::boxed::Box::new(trick_of(inner)?)));
+    }
+    let (word, arg) = text.split_once(' ').map_or((text, ""), |(w, a)| (w, a.trim()));
+    Some(match word {
+        "block" => Trick::Block(arg.parse().ok()?),
+        "group" => Trick::Group(arg.parse().ok()?),
+        "wings" => Trick::Wings(arg.parse().ok()?),
+        "shuffle" => Trick::Shuffle(arg.parse().ok()?),
+        "shift" => Trick::Shift(arg.parse().ok()?),
+        "reverse" if arg.is_empty() => Trick::Reverse,
+        "mirror" if arg.is_empty() => Trick::Mirror,
+        "invert" => Trick::Invert([Invert::Pan, Invert::Tilt, Invert::PanTilt, Invert::All].into_iter().find(|i| invert_name(*i) == arg)?),
+        _ => return None,
+    })
+}
+
+fn tricks_text(tricks: &[Trick]) -> String {
+    let all: Vec<String> = tricks.iter().map(trick_text).collect();
+    all.join(", ")
+}
+
+fn tricks_of(text: &str) -> Option<Vec<Trick>> {
+    if text.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    split_top(text, ',').into_iter().map(trick_of).collect()
+}
+
+fn direction_name(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Forward => "forward",
+        Direction::Reverse => "reverse",
+        Direction::Bounce => "bounce",
+        Direction::Build => "build",
+        Direction::Negative => "negative",
+    }
+}
+
+fn direction_named(name: &str) -> Option<Direction> {
+    [Direction::Forward, Direction::Reverse, Direction::Bounce, Direction::Build, Direction::Negative]
+        .into_iter()
+        .find(|d| direction_name(*d) == name)
+}
+
+/// An effect's MAtricks: its tricks, its trick preset, its timing.
+type Matricks = (Option<Vec<Trick>>, Option<String>, TimingOverride);
+
+/// The fields an effect's MAtricks are stored in, named without the
+/// clip's (or the set's effect's) prefix.
+fn matricks_fields(tricks: Option<&Vec<Trick>>, trick_preset: Option<&String>, timing: &TimingOverride) -> Vec<(String, KindValue)> {
+    let mut out = Vec::new();
+    if let Some(tricks) = tricks {
+        out.push(("tricks".to_string(), KindValue::Text(tricks_text(tricks))));
+    }
+    if let Some(preset) = trick_preset {
+        out.push(("trick_preset".to_string(), KindValue::Text(preset.clone())));
+    }
+    let TimingOverride {
+        phase_x,
+        phase_y,
+        phase_z,
+        speed,
+        direction,
+    } = timing;
+    for (name, value) in [("phase_x", phase_x), ("phase_y", phase_y), ("phase_z", phase_z), ("speed", speed)] {
+        if let Some(FromTo { from, to }) = value {
+            out.push((format!("timing.{name}.from"), KindValue::Number(*from)));
+            out.push((format!("timing.{name}.to"), KindValue::Number(*to)));
+        }
+    }
+    if let Some(direction) = direction {
+        out.push(("timing.direction".to_string(), KindValue::Text(direction_name(*direction).to_string())));
+    }
+    out
+}
+
+/// Whether `field` is one [`matricks_fields`] writes.
+fn is_matricks(field: &str) -> bool {
+    matches!(field, "tricks" | "trick_preset") || field.starts_with("timing.")
+}
+
+/// An effect's MAtricks read back through `get` (a field by its name
+/// without the prefix); `None` when one is the wrong type or doesn't read.
+fn matricks_of<'v>(get: &dyn Fn(&str) -> Option<&'v KindValue>) -> Option<Matricks> {
+    let tricks = match get("tricks") {
+        None => None,
+        Some(value) => Some(tricks_of(text(value)?)?),
+    };
+    let trick_preset = match get("trick_preset") {
+        None => None,
+        Some(value) => Some(text(value)?.to_string()),
+    };
+    let from_to = |name: &str| -> Option<Option<FromTo>> {
+        match (get(&format!("timing.{name}.from")), get(&format!("timing.{name}.to"))) {
+            (None, None) => Some(None),
+            (Some(from), Some(to)) => Some(Some(FromTo { from: real(from)?, to: real(to)? })),
+            _ => None,
+        }
+    };
+    let timing = TimingOverride {
+        phase_x: from_to("phase_x")?,
+        phase_y: from_to("phase_y")?,
+        phase_z: from_to("phase_z")?,
+        speed: from_to("speed")?,
+        direction: match get("timing.direction") {
+            None => None,
+            Some(value) => Some(direction_named(text(value)?)?),
+        },
+    };
+    Some((tricks, trick_preset, timing))
+}
+
+fn fan_fields(fan: &ClipFan) -> Vec<(String, KindValue)> {
+    let ClipFan { fade, delay, tricks } = fan;
+    let mut out = Vec::new();
+    for (name, FromTo { from, to }) in [("fade", fade), ("delay", delay)] {
+        out.push((format!("fan.{name}.from"), KindValue::Number(*from)));
+        out.push((format!("fan.{name}.to"), KindValue::Number(*to)));
+    }
+    out.push(("fan.tricks".to_string(), KindValue::Text(tricks_text(tricks))));
+    out
+}
+
+/// A clip's fan from its fields: `Some(None)` when it has none.
+fn fan_of<'v>(get: &dyn Fn(&str) -> Option<&'v KindValue>) -> Option<Option<ClipFan>> {
+    let Some(tricks) = get("fan.tricks") else { return Some(None) };
+    let from_to = |name: &str| {
+        Some(FromTo {
+            from: real(get(&format!("fan.{name}.from"))?)?,
+            to: real(get(&format!("fan.{name}.to"))?)?,
+        })
+    };
+    Some(Some(ClipFan {
+        fade: from_to("fade")?,
+        delay: from_to("delay")?,
+        tricks: tricks_of(text(tricks)?)?,
+    }))
+}
+
 pub(crate) fn write(lighting: &LightingItem) -> KindData {
     let mut data = KindData::new();
     let mut put = |key: String, value: KindValue| {
@@ -206,6 +398,11 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
         if clip.tracks {
             put(k("tracks"), KindValue::Flag(true));
         }
+        if let Some(fan) = &clip.fan {
+            for (field, value) in fan_fields(fan) {
+                put(k(&field), value);
+            }
+        }
         let kind = match &clip.content {
             ClipContent::Cue { list, cue } => {
                 put(k("list"), number(list.0));
@@ -216,13 +413,23 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
                 put(k("name"), KindValue::Text(look.clone()));
                 "look"
             }
-            ClipContent::Effect { effect, bars, params } => {
+            ClipContent::Effect {
+                effect,
+                bars,
+                params,
+                tricks,
+                trick_preset,
+                timing,
+            } => {
                 put(k("name"), KindValue::Text(effect.clone()));
                 if let Some(bars) = bars {
                     put(k("bars"), KindValue::Number(*bars));
                 }
                 for (param, value) in params {
                     put(k(&format!("param.{param}")), KindValue::Number(*value));
+                }
+                for (field, value) in matricks_fields(tricks.as_ref(), trick_preset.as_ref(), timing) {
+                    put(k(&field), value);
                 }
                 "effect"
             }
@@ -244,13 +451,27 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
                 if let Some(level) = level {
                     put(k("level"), KindValue::Number(*level));
                 }
-                for (i, EffectRef { effect, bars, params }) in effects.iter().enumerate() {
+                for (
+                    i,
+                    EffectRef {
+                        effect,
+                        bars,
+                        params,
+                        tricks,
+                        trick_preset,
+                        timing,
+                    },
+                ) in effects.iter().enumerate()
+                {
                     put(k(&format!("fx.{i}.name")), KindValue::Text(effect.clone()));
                     if let Some(bars) = bars {
                         put(k(&format!("fx.{i}.bars")), KindValue::Number(*bars));
                     }
                     for (param, value) in params {
                         put(k(&format!("fx.{i}.param.{param}")), KindValue::Number(*value));
+                    }
+                    for (field, value) in matricks_fields(tricks.as_ref(), trick_preset.as_ref(), timing) {
+                        put(k(&format!("fx.{i}.{field}")), value);
                     }
                 }
                 "preset"
@@ -324,10 +545,14 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
                     None => None,
                     Some(value) => Some(real(value)?),
                 };
+                let (tricks, trick_preset, timing) = matricks_of(&get)?;
                 ClipContent::Effect {
                     effect: text(get("name")?)?.to_string(),
                     bars,
                     params,
+                    tricks,
+                    trick_preset,
+                    timing,
                 }
             }
             "preset" => ClipContent::Preset {
@@ -370,6 +595,7 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
                 None => false,
                 Some(value) => flag(value)?,
             },
+            fan: fan_of(&get)?,
         };
         if lighting.lane(clip.lane).is_none() || clip.check().is_err() {
             return None;
@@ -394,18 +620,21 @@ fn palettes_of(fields: &BTreeMap<&str, &KindValue>) -> Option<Palettes> {
     for (field, value) in fields {
         let Some(rest) = field.strip_prefix("fx.") else { continue };
         let (i, what) = rest.split_once('.')?;
-        let entry = effects.entry(i.parse().ok()?).or_insert_with(|| EffectRef {
-            effect: String::new(),
-            bars: None,
-            params: BTreeMap::new(),
-        });
+        let entry = effects.entry(i.parse().ok()?).or_insert_with(EffectRef::default);
         match what {
             "name" => entry.effect = text(value)?.to_string(),
             "bars" => entry.bars = Some(real(value)?),
+            what if is_matricks(what) => {}
             _ => {
                 entry.params.insert(what.strip_prefix("param.")?.to_string(), real(value)?);
             }
         }
+    }
+    for (i, entry) in &mut effects {
+        let (tricks, trick_preset, timing) = matricks_of(&|field: &str| get(&format!("fx.{i}.{field}")))?;
+        entry.tricks = tricks;
+        entry.trick_preset = trick_preset;
+        entry.timing = timing;
     }
     Some(Palettes {
         colour: name("colour")?,

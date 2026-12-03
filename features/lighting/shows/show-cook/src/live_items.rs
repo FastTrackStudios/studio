@@ -613,7 +613,7 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
 /// oldest first (each that tracks reaching back to the one before), then
 /// its own, each a cue that blocks unless its clip tracks, fading over its
 /// clip's fade in at `bpm`.
-fn chain<'c>(read: &'c LightingItem, clip: &'c lighting_item::Clip, on: &patch::Selection, show: &Show<'_>, beams: &std::collections::BTreeMap<String, light_show::library::Beam>, bpm: f64) -> (Vec<Cue>, Vec<&'c lighting_item::Clip>) {
+fn chain<'c>(read: &'c LightingItem, clip: &'c lighting_item::Clip, on: &patch::Selection, show: &Show<'_>, stage: &Stage, bpm: f64) -> (Vec<Cue>, Vec<&'c lighting_item::Clip>) {
     let mut clips = vec![clip];
     let mut at = clip;
     while (at.tracks || std::ptr::eq(at, clip)) && clips.len() <= lighting_item::MAX_NESTING * 4 {
@@ -631,11 +631,12 @@ fn chain<'c>(read: &'c LightingItem, clip: &'c lighting_item::Clip, on: &patch::
             let palettes = c.content.set()?;
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let fade_secs = (c.fade_in * 60.0 / bpm.max(1.0)) as f32;
-            Some(Cue {
+            let cue = Cue {
                 block: !c.tracks,
                 fade_secs,
-                ..crate::items::palettes_cue(palettes, on.clone(), show, beams)
-            })
+                ..crate::items::palettes_cue(palettes, on.clone(), c.phase, show, stage)
+            };
+            Some(crate::matricks::fanned(cue, c.fan.as_ref()))
         })
         .collect();
     (cues, clips)
@@ -678,7 +679,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
                 let on = c.target.map_or_else(everyone, lighting_item::Target::selection);
                 let bpm = tempo.tempo_at(tempo.seconds_at(time::Beats(origin + clip.start)));
-                let (cues, from) = chain(read, clip, &on, &show, &stage.beams, bpm);
+                let (cues, from) = chain(read, clip, &on, &show, stage, bpm);
                 let mut player = CuePlayer::new(cues.clone());
                 for before in &from {
                     player.set_clock(taken_at(before));
@@ -698,7 +699,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 return;
             }
             let taken_time = own.map(taken_at);
-            if let Some((player, on)) = taken(&c, lists, &show, &stage.beams, taken_time.unwrap_or(0.0)) {
+            if let Some((player, on)) = taken(&c, lists, &show, stage, taken_time.unwrap_or(0.0)) {
                 clips.push(Prepared {
                     item: index,
                     path: c.path.to_vec(),
@@ -717,17 +718,12 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
 /// One clip's content as a cue player that has taken it, prepared, and who
 /// it plays on (`items::content`'s cue, made once). `None` for content
 /// that names nothing there is.
-fn taken(
-    c: &ContributionRef<'_>,
-    lists: &Lists,
-    show: &Show<'_>,
-    beams: &std::collections::BTreeMap<String, light_show::library::Beam>,
-    take_at: f32,
-) -> Option<(CuePlayer, Option<Vec<ChanId>>)> {
+fn taken(c: &ContributionRef<'_>, lists: &Lists, show: &Show<'_>, stage: &Stage, take_at: f32) -> Option<(CuePlayer, Option<Vec<ChanId>>)> {
+    let beams = &stage.beams;
     let target = c.target.map(lighting_item::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match c.content {
-        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => crate::items::palettes_cue(palettes, target.clone().unwrap_or_else(everyone), show, beams),
+        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => crate::items::palettes_cue(palettes, target.clone().unwrap_or_else(everyone), c.phase, show, stage),
         // A hit rings on the trigger bus, not as a clip's cue.
         ClipContent::Effect { effect, .. } if crate::items::fires_once(effect, show) => return None,
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
@@ -735,20 +731,11 @@ fn taken(
             recipes: vec![RecipeRef::Look { look: look.clone() }],
             ..Cue::default()
         },
-        ClipContent::Effect { effect, bars, params } => Cue {
-            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            recipes: vec![RecipeRef::Named {
-                effect: effect.clone(),
-                name: None,
-                note: None,
-                cue_timing: None,
-                target: target.clone(),
-                bars: bars.map(|b| b as f32),
-                tricks: None,
-                params: params.iter().map(|(k, v)| (k.clone(), *v as f32)).collect(),
-                filter: None,
-                speed: None,
-            }],
+        ClipContent::Effect { .. } => Cue {
+            recipes: crate::matricks::EffectPlay::of(c.content, c.phase)
+                .map(|effect| effect.recipe(target.clone(), show, &stage.trick_presets))
+                .into_iter()
+                .collect(),
             ..Cue::default()
         },
         ClipContent::Preset { kind, name, .. } => {
@@ -782,7 +769,7 @@ fn taken(
         }
         ClipContent::Item { .. } => return None,
     };
-    let mut player = CuePlayer::new(vec![cue]);
+    let mut player = CuePlayer::new(vec![crate::matricks::fanned(cue, c.fan)]);
     player.set_clock(take_at);
     player.go(show);
     player.prepare(show);

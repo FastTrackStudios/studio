@@ -40,6 +40,7 @@ use tempo_map::TempoMap;
 use time::{SampleRate, Samples, Seconds};
 
 use crate::list::shows;
+use crate::matricks::{EffectPlay, fanned};
 use crate::stage::Stage;
 
 /// The show's cue lists, read for the cue engine, by list id.
@@ -72,11 +73,11 @@ pub fn fires_once(name: &str, show: &Show<'_>) -> bool {
 
 /// A palettes clip as the cue part old Studio wrote for the same thing: one
 /// step applying the level, the colour (or split) and the focus point on
-/// `on`, then each effect on `on` (the recipes read from the same JSON an
-/// old song file holds, so the cue engine takes them the same way), and a
-/// beam preset as direct values.
+/// `on`, then each effect on `on` with its MAtricks at the clip's `phase`
+/// (`matricks::EffectPlay`), and a beam preset (of the stage's) as direct
+/// values.
 #[must_use]
-pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, show: &Show<'_>, beams: &BTreeMap<String, light_show::library::Beam>) -> Cue {
+pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, phase: f64, show: &Show<'_>, stage: &Stage) -> Cue {
     let lighting_item::Palettes {
         colour,
         position,
@@ -104,19 +105,12 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, sh
         });
         recipes.extend(serde_json::from_value::<RecipeRef>(step).ok());
     }
-    for lighting_item::EffectRef { effect, bars, params } in effects {
-        let mut named = serde_json::json!({ "effect": effect, "target": target });
-        if let Some(bars) = bars {
-            named["bars"] = serde_json::json!(bars);
-        }
-        if !params.is_empty() {
-            named["params"] = serde_json::json!(params);
-        }
-        recipes.extend(serde_json::from_value::<RecipeRef>(named).ok());
+    for effect in effects {
+        recipes.push(EffectPlay::riding(effect, phase).recipe(Some(on.clone()), show, &stage.trick_presets));
     }
     let values = beam
         .as_ref()
-        .and_then(|name| beams.get(name))
+        .and_then(|name| stage.beams.get(name))
         .map(|beam| {
             light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles)
                 .into_iter()
@@ -135,18 +129,12 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, sh
 type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 
 /// What one contribution sets, before its level and blend.
-fn content(
-    contribution: &Contribution,
-    lists: &Lists,
-    show: &Show<'_>,
-    beams: &BTreeMap<String, light_show::library::Beam>,
-    elapsed: f32,
-    clock: f32,
-) -> Option<Output> {
+fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &Stage, elapsed: f32, clock: f32) -> Option<Output> {
+    let beams = &stage.beams;
     let target = contribution.target.as_ref().map(lighting_item::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match &contribution.content {
-        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => palettes_cue(palettes, target.clone().unwrap_or_else(everyone), show, beams),
+        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => palettes_cue(palettes, target.clone().unwrap_or_else(everyone), contribution.phase, show, stage),
         // A hit rings on the trigger bus, not as a clip's cue.
         ClipContent::Effect { effect, .. } if fires_once(effect, show) => return None,
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
@@ -154,20 +142,11 @@ fn content(
             recipes: vec![RecipeRef::Look { look: look.clone() }],
             ..Cue::default()
         },
-        ClipContent::Effect { effect, bars, params } => Cue {
-            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            recipes: vec![RecipeRef::Named {
-                effect: effect.clone(),
-                name: None,
-                note: None,
-                cue_timing: None,
-                target: target.clone(),
-                bars: bars.map(|b| b as f32),
-                tricks: None,
-                params: params.iter().map(|(k, v)| (k.clone(), *v as f32)).collect(),
-                filter: None,
-                speed: None,
-            }],
+        ClipContent::Effect { .. } => Cue {
+            recipes: EffectPlay::of(&contribution.content, contribution.phase)
+                .map(|effect| effect.recipe(target.clone(), show, &stage.trick_presets))
+                .into_iter()
+                .collect(),
             ..Cue::default()
         },
         ClipContent::Preset { kind, name, .. } => {
@@ -201,7 +180,7 @@ fn content(
         }
         ClipContent::Item { .. } => return None,
     };
-    let mut player = CuePlayer::new(vec![cue]);
+    let mut player = CuePlayer::new(vec![fanned(cue, contribution.fan.as_ref())]);
     // Taken at the clip's start: its one-shot effects count from there.
     player.set_clock(clock - elapsed);
     player.go(show);
@@ -223,7 +202,7 @@ pub fn values_of(
     contributions: &[Contribution],
     lists: &Lists,
     show: &Show<'_>,
-    beams: &BTreeMap<String, light_show::library::Beam>,
+    stage: &Stage,
     seconds_per_beat: f64,
     clock: f32,
     defaults: &HashMap<(ChanId, Attribute), f32>,
@@ -232,7 +211,7 @@ pub fn values_of(
     for contribution in contributions {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let elapsed = (contribution.at * seconds_per_beat) as f32;
-        let Some((values, own)) = content(contribution, lists, show, beams, elapsed, clock) else { continue };
+        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock) else { continue };
         out.add(values, own, contribution);
     }
     out.over(defaults)
@@ -342,7 +321,7 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let elapsed = (contribution.at * seconds_per_beat) as f32;
-            content(contribution, lists, &show, &stage.beams, elapsed, clock)
+            content(contribution, lists, &show, stage, elapsed, clock)
         };
         if let Some((values, own)) = layer {
             out.add(values, own, contribution);
@@ -418,7 +397,7 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
         out.cues.push(Cue {
             fade_secs: fade,
             resolved: Some(lighting_item::convert::bars_of(beats(take.start), tempo)),
-            ..take_cue(read, take, &show, &stage.beams)
+            ..take_cue(read, take, &show, stage)
         });
         out.starts.push(start);
         out.fades.push(fade);
@@ -439,7 +418,7 @@ pub fn stack_frames(item: &Item, last: f64, rate: SampleRate, hz: u32) -> std::o
 /// written: its steps, then its effects), each on its clip's target (the
 /// clip's, else its lane's; every fixture when neither names one).
 #[must_use]
-pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, beams: &BTreeMap<String, light_show::library::Beam>) -> Cue {
+pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, stage: &Stage) -> Cue {
     let mut cue = Cue {
         block: !take.tracks,
         ..Cue::default()
@@ -463,7 +442,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                     effects: Vec::new(),
                     ..palettes.clone()
                 };
-                let part = palettes_cue(&still, on(clip), show, beams);
+                let part = palettes_cue(&still, on(clip), clip.phase, show, stage);
                 cue.recipes.extend(part.recipes);
                 cue.values.extend(part.values);
             }
@@ -476,7 +455,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 effects: palettes.effects.clone(),
                 ..lighting_item::Palettes::default()
             };
-            cue.recipes.extend(palettes_cue(&moving, on(clip), show, beams).recipes);
+            cue.recipes.extend(palettes_cue(&moving, on(clip), clip.phase, show, stage).recipes);
         }
     }
     cue

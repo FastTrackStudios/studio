@@ -32,6 +32,10 @@ pub struct Stage {
     pub defaults: HashMap<(ChanId, Attribute), f32>,
     /// Beam and gobo presets by name, for a lighting item's beam clips.
     pub beams: std::collections::BTreeMap<String, light_show::library::Beam>,
+    /// Trick presets (MAtricks pool objects) by name, for a lighting
+    /// item's effects: the profile's chains of tricks, or the show
+    /// library's presets whole (tricks, phase, speed, direction).
+    pub trick_presets: std::collections::BTreeMap<String, light_show::library::TrickPreset>,
 }
 
 /// Why a stage couldn't be read.
@@ -149,6 +153,7 @@ impl Stage {
             rig,
             palettes,
             roles,
+            trick_presets: chains_as_presets(&profile.tricks),
             profile,
             beams: std::collections::BTreeMap::new(),
         })
@@ -180,8 +185,10 @@ impl Stage {
         );
         let (profile, palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
         let beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
+        let trick_presets = light_show::contract::trick_presets_from_contract(&show.library).unwrap_or_default();
         Stage {
             beams,
+            trick_presets,
             defaults: table.defaults(),
             table,
             groups: patch.groups().to_vec(),
@@ -208,6 +215,21 @@ impl Stage {
             ..Show::new(&self.groups, &self.rig)
         }
     }
+}
+
+/// A profile's named chains of tricks as trick presets of only their
+/// tricks.
+fn chains_as_presets(chains: &std::collections::BTreeMap<String, Vec<light_patch::tricks::Trick>>) -> std::collections::BTreeMap<String, light_show::library::TrickPreset> {
+    chains
+        .iter()
+        .map(|(name, tricks)| {
+            let preset = light_show::library::TrickPreset {
+                tricks: tricks.clone(),
+                ..light_show::library::TrickPreset::default()
+            };
+            (name.clone(), preset)
+        })
+        .collect()
 }
 
 /// The colour splits a profile file carries under its own `splits` key

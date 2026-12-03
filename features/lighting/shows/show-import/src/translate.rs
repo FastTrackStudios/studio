@@ -390,9 +390,8 @@ fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
         return Ok(Recipe::Effect {
             role: role_of(recipe)?,
             effect: EffectRef {
-                effect: effect.to_string(),
                 bars: recipe.get("bars").and_then(Value::as_f64),
-                params: BTreeMap::new(),
+                ..EffectRef::named(effect)
             },
         });
     }
@@ -567,11 +566,7 @@ fn hits(song: &OldSong, starts: &[f64], end_beat: f64, clips: &mut Vec<Clip>, id
                 LaneId(FIRST_HITS + u32::try_from(lane).unwrap_or(0)),
                 start,
                 length,
-                ClipContent::Effect {
-                    effect: name,
-                    bars: None,
-                    params: BTreeMap::new(),
-                },
+                ClipContent::effect(name, None),
             )
         });
         out.counts.hits_carried += 1;
