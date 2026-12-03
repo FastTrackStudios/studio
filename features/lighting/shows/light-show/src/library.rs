@@ -145,6 +145,17 @@ pub struct TrickPreset {
     /// Rate multiplier, first unit to last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<FromTo>,
+    /// The same along the grid's Y and Z.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_y: Option<FromTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_z: Option<FromTo>,
+    /// Where the phase spread's ends land (grandMA3's align on phase),
+    /// and how it runs between them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_shape: Option<crate::tricks::FanShape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_curve: Option<crate::tricks::Curve>,
     /// Delay and fade, in beats, first unit to last: a static look that
     /// wipes. They are a cue's (`Cue::fan`), not a recipe's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -182,6 +193,20 @@ impl TrickPreset {
         if let Some(s) = self.speed {
             recipe.timing.speed_from = s.from;
             recipe.timing.speed_to = s.to;
+        }
+        if let Some(s) = self.speed_y {
+            recipe.timing.speed_y_from = s.from;
+            recipe.timing.speed_y_to = s.to;
+        }
+        if let Some(s) = self.speed_z {
+            recipe.timing.speed_z_from = s.from;
+            recipe.timing.speed_z_to = s.to;
+        }
+        if let Some(shape) = self.phase_shape {
+            recipe.timing.phase_shape = shape;
+        }
+        if let Some(curve) = self.phase_curve {
+            recipe.timing.phase_curve = curve;
         }
         if let Some(direction) = self.direction {
             recipe.timing.direction = direction;
@@ -434,5 +459,16 @@ mod tests {
         assert!((recipe.timing.phase_spread_deg - 360.0).abs() < 1e-6);
         assert!((recipe.timing.rate_at(11, 12) - 2.0).abs() < 1e-6);
         assert!((recipe.timing.rate_at(0, 12) - 1.0).abs() < 1e-6);
+        // Per axis, and the phase's align.
+        let preset: TrickPreset = serde_json::from_value(serde_json::json!({
+            "speed_y": {"from": 1.0, "to": 3.0},
+            "phase_shape": "CentreOut",
+            "phase_curve": "Sine"
+        }))
+        .unwrap_or_default();
+        preset.apply(&mut recipe);
+        assert_eq!((recipe.timing.speed_y_from, recipe.timing.speed_y_to), (1.0, 3.0));
+        assert_eq!(recipe.timing.phase_shape, crate::tricks::FanShape::CentreOut);
+        assert_eq!(recipe.timing.phase_curve, crate::tricks::Curve::Sine);
     }
 }
