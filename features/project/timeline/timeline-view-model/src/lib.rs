@@ -105,6 +105,9 @@ pub struct ItemRow {
     /// where each ends (an overlap's crossfade is the two drawn together).
     pub fade_in: f64,
     pub fade_out: f64,
+    /// The take lane it's on, when its track has lanes: drawn in that
+    /// lane's band when they're shown, and only when it plays when not.
+    pub lane: Option<comping::LaneId>,
 }
 
 /// What an item shows of its content: REAPER's waveform or note preview.
@@ -320,6 +323,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 rate: item.rate,
                 fade_in: item.fade_in.seconds,
                 fade_out: item.fade_out.seconds,
+                lane: item.lane,
             }
         })
         .collect()

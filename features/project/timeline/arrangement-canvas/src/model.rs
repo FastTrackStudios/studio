@@ -111,6 +111,39 @@ pub struct Shown {
     /// keeps of it ([`crate::Waves`]): none for an item with no audio, or
     /// whose slot its own fill draws.
     pub wave: Option<Rc<dyn crate::Wave>>,
+    /// What it must share with its neighbours on its row to be drawn with
+    /// them as one run when they're narrow ([`Lanes::join_runs`]): items
+    /// drawn alike (page, name, colour, selection) share it; none never
+    /// joins (an item whose slots its own fill draws).
+    pub run: Option<u64>,
+    /// Whether it plays: on a row whose take lanes are drawn too thin to
+    /// read ([`LANE_MIN_PX`]), only what plays is drawn, the row's whole
+    /// height, its band set aside. An item in no lane plays.
+    pub plays: bool,
+}
+
+/// The thinnest a take lane is drawn with its items in it, pixels: thinner,
+/// its row shows what plays at its whole height (old Studio's lanes folded;
+/// a rows' zoom opens them).
+pub const LANE_MIN_PX: f64 = 12.0;
+
+/// How close two items on a row may be and still be one run, seconds (old
+/// Studio's `SEAMLESS`): a drum edit's slices touch or cross-fade.
+pub const SEAMLESS: f64 = 0.002;
+
+/// How wide a run's items must be on average, pixels, to be drawn one by
+/// one: narrower, the run is drawn as one item (old Studio's cut lines
+/// showed from 24 px apart).
+pub const RUN_PX: f64 = 24.0;
+
+/// Items next to each other on a row drawn as one ([`Lanes::join_runs`]):
+/// its items by index into [`Lanes::items`], and the run itself as one item
+/// (the first's page and fields, from the first's start to the last's end,
+/// its waveform the items' joined).
+#[derive(Clone)]
+pub struct Run {
+    pub items: std::ops::Range<usize>,
+    pub shown: Shown,
 }
 
 /// Everything on the lanes, in content space: rows down, seconds across.
@@ -122,6 +155,9 @@ pub struct Lanes {
     pub ink: peniko::Color,
     pub rows: Vec<Row>,
     pub items: Vec<Shown>,
+    /// The items as runs, in order: every item is in one, most alone
+    /// ([`Lanes::join_runs`]; none until it's called: each item is drawn).
+    pub runs: Vec<Run>,
     /// Spans drawn on the rows under the items (a comp's areas on their
     /// take lanes), sorted as the items are.
     pub under: Vec<Shown>,
@@ -159,7 +195,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Vec::new(), runs: Vec::new(), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -180,6 +216,62 @@ impl Lanes {
     #[must_use]
     pub fn items_on(&self, row: usize) -> std::ops::Range<usize> {
         on_row(&self.items, row)
+    }
+
+    /// The runs on row `row`, by index into `runs`.
+    #[must_use]
+    pub fn runs_on(&self, row: usize) -> std::ops::Range<usize> {
+        let first = self.runs.partition_point(|run| run.shown.row < row);
+        let end = self.runs.partition_point(|run| run.shown.row <= row);
+        first..end
+    }
+
+    /// Join the items (sorted by row, then start) into runs: next to each
+    /// other on a row (no more than [`SEAMLESS`] apart, or overlapping),
+    /// drawn alike (one [`Shown::run`]) and in the same band. Once, when
+    /// the lanes are built: what a zoom draws is chosen from them
+    /// (old Studio's `seamless_runs`).
+    pub fn join_runs(&mut self) {
+        let mut runs: Vec<Run> = Vec::new();
+        let mut first = 0;
+        while first < self.items.len() {
+            let head = &self.items[first];
+            let mut end = head.start + head.length;
+            let mut last = first + 1;
+            while let Some(next) = self.items.get(last) {
+                let joins = head.run.is_some() && next.run == head.run && next.row == head.row && next.band == head.band && next.plays == head.plays && next.start <= end + SEAMLESS;
+                if !joins {
+                    break;
+                }
+                end = end.max(next.start + next.length);
+                last += 1;
+            }
+            runs.push(self.run_of(first..last, end));
+            first = last;
+        }
+        self.runs = runs;
+    }
+
+    fn run_of(&self, items: std::ops::Range<usize>, end: f64) -> Run {
+        let members = &self.items[items.clone()];
+        let head = &members[0];
+        if members.len() == 1 {
+            return Run { items, shown: head.clone() };
+        }
+        let tail = &members[members.len() - 1];
+        let key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for member in members {
+                (member.key, member.start.to_bits(), member.length.to_bits()).hash(&mut hasher);
+            }
+            hasher.finish()
+        };
+        // Its waveform: each item's where it is in the run.
+        let waves: Vec<(f64, Rc<dyn crate::Wave>)> = members.iter().filter_map(|member| Some((member.start - head.start, member.wave.clone()?))).collect();
+        let wave: Option<Rc<dyn crate::Wave>> = (!waves.is_empty()).then(|| Rc::new(crate::wave::Joined::new(waves, end - head.start)) as Rc<dyn crate::Wave>);
+        let shown = Shown { start: head.start, length: end - head.start, fades: (head.fades.0, tail.fades.1), key, wave, ..head.clone() };
+        Run { items, shown }
     }
 
     /// The spans under the items on row `row`, by index into `under`.

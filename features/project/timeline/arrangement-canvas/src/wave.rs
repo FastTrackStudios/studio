@@ -30,6 +30,74 @@ pub trait Wave {
     fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool;
 }
 
+/// Several items' waveforms as one: a run of them ([`crate::Lanes::join_runs`]),
+/// each where it starts in the run; where two overlap (a cross-fade), the
+/// louder.
+pub struct Joined {
+    members: Vec<(f64, Rc<dyn Wave>)>,
+    length: f64,
+    key: u64,
+}
+
+impl Joined {
+    /// `members` (where each starts in the run, seconds, in order) over `length` seconds.
+    #[must_use]
+    pub fn new(members: Vec<(f64, Rc<dyn Wave>)>, length: f64) -> Joined {
+        let key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for (at, wave) in &members {
+                (at.to_bits(), wave.key()).hash(&mut hasher);
+            }
+            hasher.finish()
+        };
+        Joined { members, length, key }
+    }
+}
+
+impl Wave for Joined {
+    fn key(&self) -> u64 {
+        self.key
+    }
+
+    fn length(&self) -> f64 {
+        self.length
+    }
+
+    fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
+        out.fill(0.0);
+        let to = from + step * out.len() as f64;
+        // The first that may reach `from`: members are in order of start.
+        let first = self.members.partition_point(|(at, wave)| at + wave.length() < from - step).saturating_sub(1);
+        let mut own = Vec::new();
+        let mut any = false;
+        for (at, wave) in &self.members[first..] {
+            if *at >= to {
+                break;
+            }
+            let end = at + wave.length();
+            if end <= from {
+                continue;
+            }
+            // The columns it covers, and its own seconds at the first.
+            let a = (((at - from) / step).ceil().max(0.0)) as usize;
+            let b = ((((end - from) / step).ceil()) as usize).min(out.len());
+            if b <= a {
+                continue;
+            }
+            own.clear();
+            own.resize(b - a, 0.0);
+            if wave.columns(from + a as f64 * step - at, step, &mut own) {
+                any = true;
+                for (slot, amp) in out[a..b].iter_mut().zip(&own) {
+                    *slot = slot.max(*amp);
+                }
+            }
+        }
+        any
+    }
+}
+
 /// Columns a chunk: a path short enough to build in a fraction of a frame,
 /// long enough that a screen is a handful of them (old Studio's `CHUNK`).
 const CHUNK: usize = 256;

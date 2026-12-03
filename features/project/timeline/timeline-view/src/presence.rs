@@ -35,11 +35,41 @@ pub(crate) struct Lanes {
     /// The tracks, top to bottom, and their names.
     pub tracks: Vec<(TrackId, String)>,
     /// Every item: where it is and what it's called, in its colour.
-    pub items: Vec<Placed>,
+    pub items: Shared<Vec<Placed>>,
     pub pixels_per_second: f32,
     /// The lanes' full size.
     pub width: f32,
     pub height: f32,
+}
+
+/// A value shared by reference: equal at once to another sharing it (a
+/// leaf's props compared each render without walking 25,000 items).
+#[derive(Debug, Default)]
+pub(crate) struct Shared<T>(std::rc::Rc<T>);
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Shared<T> {
+        Shared(std::rc::Rc::new(value))
+    }
+}
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Shared<T> {
+        Shared(self.0.clone())
+    }
+}
+
+impl<T: PartialEq> PartialEq for Shared<T> {
+    fn eq(&self, other: &Shared<T>) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
 }
 
 /// An item, as presence needs it.
@@ -273,7 +303,7 @@ mod tests {
         Lanes {
             rows: vec![(Some(DRUMS), 0.0, 60.0), (Some(KICK), 60.0, 60.0), (Some(BASS), 120.0, 60.0)],
             tracks: vec![(DRUMS, "Drums".into()), (KICK, "Kick".into()), (BASS, "Bass".into())],
-            items: vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")],
+            items: Shared::new(vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")]),
             pixels_per_second: 100.0,
             width: 2_000.0,
             height: 180.0,

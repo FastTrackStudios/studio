@@ -112,6 +112,7 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 rate: 1.0,
                 fade_in: 0.0,
                 fade_out: 0.0,
+                lane: None,
             }
         })
         .collect()

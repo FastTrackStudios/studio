@@ -42,6 +42,8 @@ pub(crate) fn lanes(
     lanes.ink = ::theme::pages::paint_of(look.chrome.text);
     // Each track's row, by its index among the tracks.
     let mut row_of = vec![None; tracks.len()];
+    // Each row whose take lanes show: how tall each lane is.
+    let mut lane_height: HashMap<usize, f64> = HashMap::new();
     for (kind, top, height) in plan {
         let i = match *kind {
             ArrangeRowKind::Track(i) => i,
@@ -81,6 +83,7 @@ pub(crate) fn lanes(
         let mut layers = Vec::new();
         if let Some((count, areas)) = takes {
             let each = f64::from(*height) / count.max(1) as f64;
+            lane_height.insert(lanes.rows.len(), each);
             for n in 0..count {
                 let values = Values::new()
                     .num("take.index", n as f64)
@@ -93,7 +96,7 @@ pub(crate) fn lanes(
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None, run: None, plays: true });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -105,6 +108,20 @@ pub(crate) fn lanes(
     let waves = waves.map(|(waves, _)| waves);
     for item in items {
         let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
+        // On a track with lanes: in its lane's band when they show; when
+        // they don't, only what plays (old Studio drew the sounding lane).
+        let (mut band, mut sounds) = (None, true);
+        if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&item.track_guid)) {
+            sounds = plays.contains(&lane);
+            match lane_height.get(&row) {
+                Some(each) => {
+                    let Some(n) = order.iter().position(|own| *own == lane) else { continue };
+                    band = Some((each * n as f64 + 1.0, (each - 2.0).max(1.0)));
+                }
+                None if !sounds => continue,
+                None => {}
+            }
+        }
         let colour = index.get(item.track_guid.as_str()).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
@@ -145,24 +162,62 @@ pub(crate) fn lanes(
             (None, None) if item.kind == "folder" => folded_fill(item, spans, &project_items, waves, version),
             (None, None) => (None, 0),
         };
+        let page = item_page(&item.kind, item.media.is_some());
+        // Drawn as one with its neighbours when they're narrow: items drawn
+        // alike (an item whose slots its own fill draws never joins).
+        let run = fill.is_none().then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
         lanes.items.push(Shown {
             row,
             start: item.position.as_seconds(),
             length: item.length.as_seconds(),
-            page: item_page(&item.kind, item.media.is_some()),
+            page,
             key: key_of((&item.guid, values.key(), content)),
             fades: (item.fade_in, item.fade_out),
             values,
             fill,
-            band: None,
+            band,
             wave,
+            run,
+            plays: sounds,
         });
     }
     // The panel under the last row, where a double-click adds a track.
     lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
     lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    lanes.join_runs();
     lanes
+}
+
+/// A track's take lanes: all of them, top first, and those that play (the
+/// lane chosen, or the lanes the chosen comp takes from; every lane when
+/// nothing is chosen).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TrackLanes {
+    pub order: Vec<comping::LaneId>,
+    pub plays: Vec<comping::LaneId>,
+}
+
+/// Each track with take lanes, by its guid.
+pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, TrackLanes> {
+    project
+        .tracks
+        .all()
+        .iter()
+        .filter_map(|track| {
+            let comping = project.comping(project::lanes::Owner::Track(track.id));
+            let order: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
+            if order.is_empty() {
+                return None;
+            }
+            let plays = match comping.active() {
+                Some(comping::Choice::Lane(lane)) => vec![lane],
+                Some(comping::Choice::Comp(comp)) => comping.comp(comp).map(|comp| comp.areas.iter().map(|area| area.lane).collect()).unwrap_or_default(),
+                None => order.clone(),
+            };
+            Some((mixer_view_model::guid_of(mixer::StripId::Track(track.id)), TrackLanes { order, plays }))
+        })
+        .collect()
 }
 
 /// An item's audio from its media's peaks: the part it plays, at its rate.
@@ -195,6 +250,8 @@ pub(crate) struct Below<'a> {
     pub takes: &'a [LaneBand],
     /// Each track's envelope lanes, by its guid.
     pub envelopes: &'a HashMap<String, Vec<EnvelopeLaneView>>,
+    /// Each track's take lanes, by its guid: which an item is drawn on.
+    pub lanes: &'a HashMap<String, TrackLanes>,
 }
 
 /// An envelope lane: its ground by the pack's `lane.envelope` with its

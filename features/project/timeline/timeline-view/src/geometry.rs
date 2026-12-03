@@ -34,6 +34,9 @@ pub(crate) struct Laid<'a> {
     /// its row's height equally), and its comp's areas (lane index, start
     /// and end in seconds).
     pub take_lanes: &'a [TakeLanes],
+    /// Each track's take lanes by its guid: which an item is drawn on (in
+    /// its lane's band when they show; when not, only if its lane plays).
+    pub lanes: &'a std::collections::HashMap<String, crate::canvas::TrackLanes>,
     pub pixels_per_second: f32,
     pub envelopes: &'a [EnvelopeLane],
     /// Every track's name.
@@ -94,12 +97,23 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect { x, y, w, h }
 }
 
-/// The arrangement's geometry, revision `revision`.
-/// Whether a box `(x, y, w, h)` in the lanes is within a view's width and
-/// height of `visible`, what's on screen.
-fn near(visible: &Rect, (x, y, w, h): (f64, f64, f64, f64)) -> bool {
-    x + w >= visible.x - visible.w && x <= visible.x + 2.0 * visible.w && y + h >= visible.y - visible.h && y <= visible.y + 2.0 * visible.h
+/// Whether a span `x..x + w` is within half a view's width of what's on screen.
+fn near_across(visible: &Rect, x: f64, w: f64) -> bool {
+    x + w >= visible.x - visible.w / 2.0 && x <= visible.x + 1.5 * visible.w
 }
+
+/// Whether a span `y..y + h` is within half a view's height of what's on screen.
+fn near_down(visible: &Rect, y: f64, h: f64) -> bool {
+    y + h >= visible.y - visible.h / 2.0 && y <= visible.y + 1.5 * visible.h
+}
+
+/// The narrowest an item is drawn with its page's hit areas published
+/// (its trims, fades, its waveform's slot), pixels: narrower, it is one box
+/// (a drum edit's slices at a song's zoom are a few pixels each, and laying
+/// out each one's page was most of what publishing cost).
+pub(crate) const TARGETS_MIN_PX: f64 = 16.0;
+
+/// The arrangement's geometry, revision `revision`.
 
 pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revision: u64) -> Geometry {
     let visible = {
@@ -107,8 +121,12 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         rect(f64::from(vx), f64::from(vy), f64::from(vw), f64::from(vh))
     };
     let pps = f64::from(laid.pixels_per_second);
-    let row = |track: TrackId| laid.rows.iter().find(|(t, _, _)| *t == Some(track)).map(|(_, top, height)| (f64::from(*top), f64::from(*height)));
-    let name_of = |track: TrackId| laid.names.iter().find(|(t, _)| *t == track).map(|(_, name)| name.clone()).unwrap_or_default();
+    // Each track's row, colour and name by its id, worked out once.
+    let rows: std::collections::HashMap<TrackId, (f64, f64)> = laid.rows.iter().rev().filter_map(|(t, top, height)| Some(((*t)?, (f64::from(*top), f64::from(*height))))).collect();
+    let row = |track: TrackId| rows.get(&track).copied();
+    let names: std::collections::HashMap<TrackId, &str> = laid.names.iter().rev().map(|(t, name)| (*t, name.as_str())).collect();
+    let name_of = |track: TrackId| names.get(&track).map(|name| (*name).to_owned()).unwrap_or_default();
+    let colours: std::collections::HashMap<TrackId, Option<u32>> = laid.colours.iter().rev().copied().collect();
     let mut anchors = Vec::new();
     for (track, top, height) in laid.rows {
         if let Some(track) = track {
@@ -228,18 +246,37 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     // track by guid).
     let by_guid: std::collections::HashMap<String, TrackId> = laid.rows.iter().filter_map(|(t, _, _)| *t).map(|t| (mixer_view_model::guid_of(t.into()), t)).collect();
     for item in laid.items {
+        // Only near what's on screen: within half a view's width and height
+        // of it (what a scroll reaches before the next publish). What's far
+        // off isn't drawn; across is checked first, as it's the cheapest.
+        let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
+        if !near_across(&visible, x, w) {
+            continue;
+        }
         // Its track by the lanes drawn (every track with a lane, a mixer
         // strip or not: a lighting track too), its colour by the strip's.
         let Some(id) = by_guid.get(&item.track_guid).copied() else { continue };
-        let track = (id, laid.colours.iter().find(|(c, _)| *c == id).and_then(|(_, colour)| *colour));
+        let track = (id, colours.get(&id).copied().flatten());
         let Some((top, height)) = row(track.0) else { continue };
-        let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
-        let (y, h) = (top + 1.0, height - 3.0);
-        // Only near what's on screen: within a view's width and height of
-        // it. What's far off isn't drawn, and laying out every item's hit
-        // areas at its width was most of what publishing cost on a big
-        // session.
-        if !near(&visible, (x, y, w, h)) {
+        let (mut y, mut h) = (top + 1.0, height - 3.0);
+        if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&item.track_guid)) {
+            match laid.take_lanes.iter().find(|(shown, _, _)| *shown == id) {
+                // Lanes too thin to read: what plays, the row's height (the canvas's rule).
+                Some((_, order, _)) if height / (order.len().max(1) as f64) < arrangement_canvas::LANE_MIN_PX => {
+                    if !own.plays.contains(&lane) {
+                        continue;
+                    }
+                }
+                Some((_, order, _)) => {
+                    let Some(n) = order.iter().position(|each| *each == lane) else { continue };
+                    let each = height / order.len().max(1) as f64;
+                    (y, h) = (top + each * n as f64 + 1.0, (each - 2.0).max(1.0));
+                }
+                None if !own.plays.contains(&lane) => continue,
+                None => {}
+            }
+        }
+        if !near_down(&visible, y, h) {
             continue;
         }
         let id = format!("item:{}", item.guid);
@@ -261,9 +298,12 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             anchor = anchor.with("waveform", Value::Num(points));
         }
         anchors.push(anchor);
+        if w < TARGETS_MIN_PX {
+            continue;
+        }
         // Its page's hit areas, where the pack puts them, and its waveform's
         // slot when one is drawn there.
-        let values = crate::arrangement_view::item_values(look, item, track.1, media.offline.is_some(), laid.pixels_per_second);
+        let values = crate::arrangement_view::item_values(look, item, track.1, media.offline.is_some() && !media.waveform, laid.pixels_per_second);
         let page = crate::arrangement_view::item_page(&item.kind, item.media.is_some());
         let places = look.pages.places(page, (w, h), &values);
         for (area, at) in places.targets {

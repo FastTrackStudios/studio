@@ -504,7 +504,6 @@ pub fn ArrangementView(
     let row_h = crate::tcp::row_height(&look) * view.rows as f32;
 
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
-    let mut item_list = timeline_view_model::items(&project, Some(&timeline));
     // A shut folder's lane shows its children's items merged (old Studio's):
     // only a folder on screen, its children hidden by the fold.
     let shut: Vec<track::TrackId> = view
@@ -513,8 +512,24 @@ pub fn ArrangementView(
         .copied()
         .filter(|folder| tracks.iter().any(|strip| strip.id == mixer::StripId::Track(*folder)))
         .collect();
-    let spans = timeline_view_model::folds::spans(&project, &shut);
-    item_list.extend(timeline_view_model::folds::rows(&project, &spans, &timeline.presence.items));
+    // What's made from the project's items, made again only when they (or
+    // the selection, a fold, the look) change: never for a scroll or a zoom.
+    let derived = {
+        let held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, Derived)>)));
+        let from = DerivedFrom { project: project.clone(), selected: timeline.presence.items.clone(), shut: shut.clone(), look: std::sync::Arc::as_ptr(&look) as usize };
+        let mut held = held.borrow_mut();
+        match held.as_ref() {
+            Some((was, derived)) if *was == from => derived.clone(),
+            _ => {
+                let revision = held.as_ref().map_or(1, |(_, derived)| derived.revision + 1);
+                let derived = Derived::of(&project, &timeline, &look, &tracks, &shut, revision);
+                *held = Some((from, derived.clone()));
+                derived
+            }
+        }
+    };
+    let spans = derived.spans.clone();
+    let item_list = derived.items.clone();
     let markers = timeline_view_model::markers(&project, Some(&timeline));
     let regions = timeline_view_model::regions(&project, Some(&timeline));
     let ruler = timeline_view_model::ruler(&project);
@@ -550,19 +565,7 @@ pub fn ArrangementView(
     let presence_lanes = crate::presence::Lanes {
         rows: pointer_rows.clone(),
         tracks: project.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect(),
-        items: project
-            .items
-            .all()
-            .iter()
-            .map(|item| crate::presence::Placed {
-                id: item.id,
-                track: item.track,
-                start: item.position,
-                end: item.end(),
-                name: timeline_view_model::item_name(item),
-                colour: tracks.iter().find(|strip| strip.id == mixer::StripId::Track(item.track)).and_then(|strip| strip.color).map_or(look.tracks.none, |c| look.track(Some(painted::rgb(c)))),
-            })
-            .collect(),
+        items: derived.placed.clone(),
         pixels_per_second,
         width: 0.0,
         height: 0.0,
@@ -663,11 +666,7 @@ pub fn ArrangementView(
     let bar_px = bar_secs as f32 * pixels_per_second;
     let beat_px = bar_px / ruler.beats_per_bar.max(1) as f32;
     let draw_beats = beat_px >= 12.0;
-    let content_secs = item_list
-        .iter()
-        .map(|it| it.position.as_seconds() as f32 + it.length.as_seconds() as f32)
-        .fold(0.0f32, f32::max)
-        + arrange_w / pixels_per_second.max(1.0);
+    let content_secs = derived.end as f32 + arrange_w / pixels_per_second.max(1.0);
     let content_w = (content_secs * pixels_per_second).max(arrange_w);
     let content_h = plan
         .iter()
@@ -677,14 +676,13 @@ pub fn ArrangementView(
     // The lanes' canvas: what it paints, built again only when that
     // changes (an edit, a fold, new peaks, another look; never a scroll or
     // a zoom), and where the view is, which a scroll moves between renders.
-    let previews = {
-        let mut previews = timeline_view_model::note_previews(&project);
-        previews.extend(timeline_view_model::light_previews(&project));
-        previews
-    };
+    let previews = derived.previews.clone();
     let waves: Option<Waves> = try_use_context();
     let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
-    let bar_starts: Vec<f64> = (0..(f64::from(content_secs) / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
+    // The bars as far as the song and as long again (ten minutes at least):
+    // never read from the zoom, so a zoom never lays the lanes out again.
+    let bars_to = (derived.end * 2.0).max(600.0);
+    let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let bar_marks = bar_starts.clone();
     let song_marks = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(SongFrom, SongMarks)>)));
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
@@ -706,14 +704,14 @@ pub fn ArrangementView(
                 }
             }
         };
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), items: item_list.clone(), previews: previews.clone(), look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, edit: timeline.presence.edit_cursor, selection: timeline.presence.time_selection.map(|range| (range.start, range.end)), spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), derived: derived.revision, look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
-                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot };
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes };
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
@@ -802,8 +800,10 @@ pub fn ArrangementView(
         let media = |item: &Item| -> crate::geometry::Media {
             let Some(waves) = waves.as_ref() else { return crate::geometry::Media::default() };
             let Some(id) = item.media.clone() else { return crate::geometry::Media::default() };
+            // Offline: the media isn't here. Its waveform is still drawn from
+            // peaks the session carries (the canvas's rule).
             let held = media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
-            let offline = !held && waves.media.as_ref().is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline);
+            let offline = waves.media.as_ref().is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline);
             let waveform = held && item_page(&item.kind, true) == "item.audio";
             crate::geometry::Media { offline: offline.then(|| id.0.clone()), waveform }
         };
@@ -842,6 +842,7 @@ pub fn ArrangementView(
             colours: &colours,
             items: &item_list,
             take_lanes: &take_lanes,
+            lanes: &derived.lanes,
             envelopes: &envelopes,
             names: &presence_lanes.tracks,
             media: &media,
@@ -1411,7 +1412,7 @@ pub fn ArrangementView(
                         people: everyone,
                         // No items: a pointer is placed by rows alone,
                         // so an edit doesn't redraw the pointers.
-                        lanes: crate::presence::Lanes { width: content_w, height: content_h, items: Vec::new(), ..presence_lanes.clone() },
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h, items: crate::presence::Shared::default(), ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                     }
                 }
@@ -1574,6 +1575,64 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
     evt.code() == Code::KeyZ && !(held.ctrl() || held.meta() || held.alt())
 }
 
+/// What [`Derived`] is made from.
+#[derive(PartialEq)]
+struct DerivedFrom {
+    project: ProjectState,
+    selected: Vec<item::ItemId>,
+    shut: Vec<track::TrackId>,
+    look: usize,
+}
+
+/// What the arrangement makes of the project's items: every row of the
+/// lanes, the previews drawn in them, where each is for presence, and where
+/// the song ends. Shared by reference; made again only when what it's made
+/// from changes (an edit, the selection, a fold, the look).
+#[derive(Clone)]
+struct Derived {
+    revision: u64,
+    items: std::rc::Rc<Vec<Item>>,
+    spans: Vec<timeline_view_model::folds::Span>,
+    previews: std::rc::Rc<HashMap<String, ItemPreview>>,
+    placed: crate::presence::Shared<Vec<crate::presence::Placed>>,
+    end: f64,
+    /// Each track's take lanes, by its guid.
+    lanes: std::rc::Rc<HashMap<String, crate::canvas::TrackLanes>>,
+}
+
+impl Derived {
+    fn of(project: &ProjectState, timeline: &Timeline, look: &Look, tracks: &[Track], shut: &[track::TrackId], revision: u64) -> Derived {
+        let mut items = timeline_view_model::items(project, Some(timeline));
+        let spans = timeline_view_model::folds::spans(project, shut);
+        items.extend(timeline_view_model::folds::rows(project, &spans, &timeline.presence.items));
+        let mut previews = timeline_view_model::note_previews(project);
+        previews.extend(timeline_view_model::light_previews(project));
+        let colours: HashMap<track::TrackId, ::theme::look::Color> = tracks
+            .iter()
+            .filter_map(|strip| match strip.id {
+                mixer::StripId::Track(id) => Some((id, strip.color.map_or(look.tracks.none, |c| look.track(Some(painted::rgb(c)))))),
+                mixer::StripId::Master(_) => None,
+            })
+            .collect();
+        let placed = project
+            .items
+            .all()
+            .iter()
+            .map(|item| crate::presence::Placed {
+                id: item.id,
+                track: item.track,
+                start: item.position,
+                end: item.end(),
+                name: timeline_view_model::item_name(item),
+                colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
+            })
+            .collect();
+        let end = items.iter().map(|it| it.position.as_seconds() + it.length.as_seconds()).fold(0.0, f64::max);
+        let lanes = std::rc::Rc::new(crate::canvas::track_lanes(project));
+        Derived { revision, items: std::rc::Rc::new(items), spans, previews: std::rc::Rc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes }
+    }
+}
+
 /// What the lanes' canvas was built from: built again when any of it changes.
 #[derive(PartialEq)]
 struct CanvasFrom {
@@ -1591,8 +1650,8 @@ struct CanvasFrom {
     panel: f32,
     tracks: Vec<Track>,
     plan: Vec<(ArrangeRowKind, f32, f32)>,
-    items: Vec<Item>,
-    previews: HashMap<String, ItemPreview>,
+    /// Which [`Derived`] the items and previews came from.
+    derived: u64,
     look: usize,
     waves: u64,
     bars: Vec<f64>,

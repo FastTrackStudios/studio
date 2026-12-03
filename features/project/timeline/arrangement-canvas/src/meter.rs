@@ -101,7 +101,7 @@ mod tests {
         let meter = Meter::new();
         meter.reused();
         for (ms, recorded) in [(1.0, 3), (3.0, 0), (2.0, 1)] {
-            let painted = Painted { placed: 10 * recorded, recorded, pending: 1, columns: 256 };
+            let painted = Painted { placed: 10 * recorded, recorded, pending: 1, columns: 256, runs: 0 };
             meter.painted(&painted, Duration::from_secs_f64(ms / 1e3));
         }
         let report = meter.report();

@@ -64,6 +64,8 @@ pub struct Painter {
     meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
+    /// When this frame began: what it may spend recording ([`BUDGET`]).
+    started: Option<Instant>,
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -77,6 +79,8 @@ pub struct Painted {
     pub pending: usize,
     /// Waveform columns read from peaks.
     pub columns: usize,
+    /// Runs of items drawn as one.
+    pub runs: usize,
 }
 
 impl Painter {
@@ -115,6 +119,7 @@ impl Painter {
         }
         let mut painted = Painted::default();
         let started = Instant::now();
+        self.started = Some(started);
         let window = Affine::scale(scale);
         // The lanes are right of the panel: drawn in their own space, moved.
         let device = window * Affine::translate((lanes.panel, 0.0));
@@ -196,10 +201,37 @@ impl Painter {
         for index in rows.clone() {
             let row = (plan.span(index), plan.share(index));
             for shown in &lanes.under[lanes.under_on(index)] {
-                self.place(lanes, shown, row, camera, (device, y0), scene, &mut painted);
+                self.place(lanes, shown, (row, false), camera, (device, y0), scene, &mut painted);
             }
-            for shown in &lanes.items[lanes.items_on(index)] {
-                self.place(lanes, shown, row, camera, (device, y0), scene, &mut painted);
+            if lanes.runs.is_empty() {
+                for shown in &lanes.items[lanes.items_on(index)] {
+                    self.place(lanes, shown, (row, false), camera, (device, y0), scene, &mut painted);
+                }
+                continue;
+            }
+            // Its runs: one drawn as one where its items are narrow on
+            // average, else each item; what's off screen isn't looked at.
+            // Take lanes too thin to read: what plays, the row's height.
+            let folded = lanes.rows[index].layers.first().is_some_and(|layer| layer.height * row.1 < crate::model::LANE_MIN_PX);
+            for run in &lanes.runs[lanes.runs_on(index)] {
+                if folded && !run.shown.plays {
+                    continue;
+                }
+                if run.shown.start > right_s {
+                    break;
+                }
+                if run.shown.start + run.shown.length < left_s {
+                    continue;
+                }
+                let count = run.items.len();
+                if count > 1 && run.shown.length * camera.zoom / (count as f64) < crate::model::RUN_PX {
+                    self.place(lanes, &run.shown, (row, folded), camera, (device, y0), scene, &mut painted);
+                    painted.runs += 1;
+                } else {
+                    for shown in &lanes.items[run.items.clone()] {
+                        self.place(lanes, shown, (row, folded), camera, (device, y0), scene, &mut painted);
+                    }
+                }
             }
         }
 
@@ -377,9 +409,10 @@ impl Painter {
     /// One span on a row drawn at `row` (its top and height) and `share`
     /// times as tall as laid out (an item, or a span under the items): culled by
     /// time, cut to the view when it's much longer, recorded at its pixel
-    /// size.
+    /// size. `whole`: at the row's whole height, its band set aside (its
+    /// row's take lanes too thin to read).
     #[allow(clippy::too_many_arguments)]
-    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, ((row_top, row_height), share): ((f64, f64), f64), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
+    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, (((row_top, row_height), share), whole): (((f64, f64), f64), bool), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
         let (left_s, right_s) = camera.seconds();
         let end = item.start + item.length;
         if end < left_s || item.start > right_s {
@@ -396,17 +429,30 @@ impl Painter {
             (x0, x1)
         };
         let width = (to - from).round().max(1.0);
-        let (top, height) = item.band.map_or((1.0, row_height - 3.0), |(top, height)| (top * share, height * share));
+        let (top, height) = item.band.filter(|_| !whole).map_or((1.0, row_height - 3.0), |(top, height)| (top * share, height * share));
         let height = height.max(1.0);
         let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
         // What its waveform is drawn from: recorded again when its peaks arrive.
         let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
         let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
-        // Always at its size now, never a recording stretched: a zoom
-        // resizes every item each frame, as old Studio's did (its boxes
-        // were replayed under the zoom; only waveforms built from new detail
-        // waited for a later frame).
+        // At its size when it was recorded at it, or there's time this frame
+        // to record it ([`BUDGET`]); past that, its last recording at another
+        // size stands in, stretched (old Studio replayed its boxes under the
+        // zoom), and it's recorded exactly on a later frame. An item cut to
+        // the view is always recorded: another cut shows another stretch.
+        let whole_item = (from, to) == (x0, x1);
+        let out_of_time = self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
+        if whole_item
+            && out_of_time
+            && !self.kept.contains_key(&exact)
+            && let Some(((w0, h0), recorded)) = self.latest.get(&(item.key, item.page)).cloned()
+        {
+            scene.append_shared(&recorded, at * Affine::scale_non_uniform(width / w0.max(1.0), height / h0.max(1.0)));
+            painted.placed += 1;
+            painted.pending += 1;
+            return;
+        }
         let recorded = if let Some(recorded) = self.kept.get(&exact) {
             recorded.clone()
         } else {
@@ -429,6 +475,9 @@ impl Painter {
             };
             self.recorded(lanes, key, item.page, (width, height), &values, fill.as_ref(), painted)
         };
+        if whole_item {
+            self.latest.insert((item.key, item.page), ((width, height), recorded.clone()));
+        }
         scene.append_shared(&recorded, at);
         painted.placed += 1;
     }

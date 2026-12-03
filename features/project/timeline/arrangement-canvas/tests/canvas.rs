@@ -25,6 +25,8 @@ fn session() -> Lanes {
                 fill: None,
                 band: None,
                 wave: None,
+                run: None,
+                plays: true,
             });
         }
     }
@@ -106,7 +108,7 @@ fn lanes_with_takes_and_an_envelope(seen: std::rc::Rc<std::cell::RefCell<Vec<f64
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.envelope", values: envelope, key: 1, fill: None, head: None, layers: Vec::new(), follow: Some(follow), scales: false });
     let take = |n: usize| Layer { top: 35.0 * n as f64, height: 35.0, page: "lane.take", values: Values::new().num("take.index", n as f64).num("take.count", 2.0), key: n as u64 };
     lanes.rows.push(Row { top: 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 2, fill: None, head: None, layers: vec![take(0), take(1)], follow: None, scales: true });
-    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None };
+    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None, run: None, plays: true };
     lanes.under.push(span(2.0, "comp.area", Some((35.0, 35.0))));
     lanes.items.push(span(1.0, "item.audio", None));
     // Envelope points: one on screen, one far off it.
@@ -245,7 +247,7 @@ fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
     lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
     let wave: std::rc::Rc<dyn arrangement_canvas::Wave> = std::rc::Rc::new(Counted { asked: asked.clone(), here: here.clone(), length: 240.0 });
     let values = Values::new().text("item.name", "Take").flag("item.labelled", true);
-    lanes.items.push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave) });
+    lanes.items.push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave), run: None, plays: true });
     let mut painter = Painter::new();
     let mut paint = |scroll: f64, zoom: f64| {
         painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
@@ -263,4 +265,83 @@ fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
     assert!(scrolled > first && scrolled - first <= 10 * 128 + 257, "a scroll on reads what came on screen: {}", scrolled - first);
     assert_eq!(paint(0.0, 100.0), scrolled, "and back reads nothing");
     assert!(paint(0.0, 400.0) > scrolled, "another level is read");
+}
+
+/// A drum edit's lane: `count` slices `length` seconds each, touching, drawn alike.
+fn slices(count: u64, length: f64) -> Lanes {
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+    for n in 0..count {
+        lanes.items.push(Shown {
+            row: 0,
+            start: n as f64 * length,
+            length,
+            page: "item.audio",
+            values: Values::new().text("item.name", "Kick").flag("item.labelled", true),
+            fades: (0.0, 0.0),
+            key: n,
+            fill: None,
+            band: None,
+            wave: None,
+            run: Some(1),
+            plays: true,
+        });
+    }
+    // One slice drawn differently (selected): a run of its own.
+    lanes.items[5].run = Some(2);
+    lanes
+}
+
+#[test]
+fn touching_items_drawn_alike_join_into_runs_and_one_drawn_otherwise_breaks_them() {
+    let mut lanes = slices(12, 0.25);
+    // A gap past the seamless limit breaks a run too.
+    for item in &mut lanes.items[9..] {
+        item.start += 0.01;
+    }
+    lanes.join_runs();
+    let runs: Vec<std::ops::Range<usize>> = lanes.runs.iter().map(|run| run.items.clone()).collect();
+    assert_eq!(runs, vec![0..5, 5..6, 6..9, 9..12]);
+    let first = &lanes.runs[0].shown;
+    assert_eq!((first.start, first.length), (0.0, 1.25), "from the first's start to the last's end");
+    assert_eq!(lanes.runs_on(0), 0..4);
+}
+
+#[test]
+fn a_run_of_narrow_items_is_drawn_as_one_and_of_wide_ones_item_by_item() {
+    let mut lanes = slices(400, 0.25);
+    lanes.join_runs();
+    let mut painter = Painter::new();
+    // 50 px a second: a slice is 12.5 px, under the run width: two runs (and the one apart) on screen.
+    let narrow = painter.paint(&lanes, &camera(0.0, 50.0), None, 1.0, &mut anyrender::Scene::new());
+    assert_eq!(narrow.runs, 2, "{narrow:?}");
+    let placed_narrow = narrow.placed;
+    // 400 px a second: a slice is 100 px: each drawn.
+    let wide = painter.paint(&lanes, &camera(0.0, 400.0), None, 1.0, &mut anyrender::Scene::new());
+    assert_eq!(wide.runs, 0, "{wide:?}");
+    assert!(wide.placed > placed_narrow, "{} items placed wide, {placed_narrow} narrow", wide.placed);
+}
+
+#[test]
+fn a_runs_waveform_is_its_items_where_each_is() {
+    struct Flat(f32, f64);
+    impl arrangement_canvas::Wave for Flat {
+        fn key(&self) -> u64 {
+            self.0.to_bits().into()
+        }
+        fn length(&self) -> f64 {
+            self.1
+        }
+        fn columns(&self, _: f64, _: f64, out: &mut [f32]) -> bool {
+            out.fill(self.0);
+            true
+        }
+    }
+    let quiet: std::rc::Rc<dyn arrangement_canvas::Wave> = std::rc::Rc::new(Flat(0.25, 1.0));
+    let loud: std::rc::Rc<dyn arrangement_canvas::Wave> = std::rc::Rc::new(Flat(0.75, 1.0));
+    let joined = arrangement_canvas::Joined::new(vec![(0.0, quiet), (1.0, loud)], 2.0);
+    let mut out = [0.0; 8];
+    assert!(arrangement_canvas::Wave::columns(&joined, 0.0, 0.25, &mut out));
+    assert_eq!(out, [0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75]);
+    assert_eq!(arrangement_canvas::Wave::length(&joined), 2.0);
 }
