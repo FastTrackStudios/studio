@@ -200,6 +200,32 @@ impl Pages {
         true
     }
 
+    /// Page `role`'s parts that read no live field, recorded once
+    /// ([`Pages::paint`]'s first half): what a host keeps by
+    /// [`Values::static_key`] and paints [`Pages::live`] over each frame.
+    /// False: no such page.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
+        let Some(theme) = self.theme_of(role) else { return false };
+        theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {
+            let ink = slot.color("ink").map_or(ink, |c| {
+                let [r, g, b, a] = c.to_rgba8();
+                peniko::Color::from_rgba8(r, g, b, a)
+            });
+            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink });
+        });
+        true
+    }
+
+    /// Page `role`'s parts that read live fields (a meter, a fader),
+    /// painted with `values` over its recording ([`Pages::paint`]'s second
+    /// half). False: no such page.
+    pub fn live<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine) -> bool {
+        let Some(theme) = self.theme_of(role) else { return false };
+        theme.live(role, size, values, canvas, at);
+        true
+    }
+
     /// Where page `role`'s hit areas (topmost first) and slots (in paint
     /// order) are at `size` with `values`, by name without `@` or `%`, and
     /// each slot's ink.
@@ -336,9 +362,22 @@ impl Values {
     /// view caches a drawn instance by.
     #[must_use]
     pub fn key(&self) -> String {
+        self.key_where(|_| true)
+    }
+
+    /// [`Values::key`] without the live fields (a meter, a fader: painted
+    /// over a page's recording each frame, [`Pages::live`]): what a
+    /// recording of the page's other parts ([`Pages::record`]) is kept by,
+    /// so a meter moving never records it again.
+    #[must_use]
+    pub fn static_key(&self) -> String {
+        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| field.class != crate::spec::Class::Live))
+    }
+
+    fn key_where(&self, keep: impl Fn(usize) -> bool) -> String {
         use std::fmt::Write as _;
         let mut out = String::with_capacity(64);
-        for (slot, value) in self.0.iter().enumerate() {
+        for (slot, value) in self.0.iter().enumerate().filter(|(slot, _)| keep(*slot)) {
             let _ = match value {
                 Value::Missing => continue,
                 Value::Num(n) => write!(out, "{slot}={:x};", n.to_bits()),
@@ -380,6 +419,15 @@ impl Values {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_static_key_leaves_out_the_live_fields() {
+        let at = |meter: f64, name: &str| Values::new().text("track.name", name).num("meter.left", meter).num("track.fader", meter);
+        assert_eq!(at(0.1, "Kick").static_key(), at(0.9, "Kick").static_key(), "a meter or a fader moving keeps the recording");
+        assert_ne!(at(0.1, "Kick").static_key(), at(0.1, "Snare").static_key(), "a static field changing doesn't");
+        assert_ne!(at(0.1, "Kick").key(), at(0.9, "Kick").key(), "the whole key still sees them");
+    }
+
     use super::*;
 
     #[test]

@@ -7,15 +7,17 @@
 //! document's units (`timeline_view_model::people`), never from pixels
 //! someone else's window had.
 //!
-//! What a script finds them by: every one carries `data-presence` (its
-//! kind) and `data-person` (the name); this person's razor areas and time
-//! selection keep `data-razor` and `data-time-selection`, as before.
-
-use std::rc::Rc;
+//! The arrangement's canvas draws them ([`arrangement_canvas::Overlay`]):
+//! [`shown`] says, as a plain function, each page, its fields and where it
+//! goes in time and rows; [`Selections`] and [`Pointers`] are leaves that
+//! hand the canvas what [`shown`] says, and draw no element. This person's
+//! selection, razor areas and time selection are published with the lanes'
+//! geometry too (`selection`, `razor:<n>`, `time-selection`).
 
 use ::theme::current::use_look;
 use ::theme::look::{Color, Look};
-use ::theme::pages::{Drawn, Values};
+use ::theme::pages::Values;
+use arrangement_canvas::Over;
 use item::ItemId;
 use timeline::{Gesture, Range, Reshape};
 use timeline_view_model::people::{self, Someone};
@@ -99,82 +101,91 @@ pub(crate) fn authored(look: &Look, role: &str, or: (f32, f32)) -> (f32, f32) {
     look.pages.theme_of(role).and_then(|theme| theme.authored_size(role)).map_or(or, |(w, h)| (w as f32, h as f32))
 }
 
-/// One presence page placed in the lanes.
-struct Shown {
-    key: String,
-    kind: &'static str,
-    person: String,
-    /// `data-` names this one keeps from before (this person's razor
-    /// areas and time selection), or the track it's on.
-    extra: Vec<(&'static str, String)>,
-    left: f32,
-    top: f32,
-    width: f32,
-    height: f32,
-    layer: u8,
-    drawn: Rc<Drawn>,
+/// One presence page placed in the lanes: what it is (`item`, `razor`,
+/// `pointer`…), whose, and the page over the lanes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Shown {
+    pub kind: &'static str,
+    pub person: String,
+    pub over: Over,
+}
+
+/// A number for what a page's drawing depends on.
+fn key_of(role: &str, values: &Values) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    role.hash(&mut hasher);
+    values.key().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Where a presence page goes: across a time span (at least `min` pixels
+/// wide), at a time (`width` pixels wide), or across the whole view; between
+/// `top` and `top + height` in the rows.
+enum Place {
+    Span { start: f64, end: f64, min: f64 },
+    At { at: f64, width: f64 },
+    Row,
+}
+
+fn over(role: &'static str, values: Values, place: Place, (top, height): (f32, f32), layer: u8) -> Over {
+    let key = key_of(role, &values);
+    let (start, end, width, full_width) = match place {
+        Place::Span { start, end, min } => (start, Some(end.max(start)), min, false),
+        Place::At { at, width } => (at, None, width, false),
+        Place::Row => (0.0, None, 0.0, true),
+    };
+    Over { page: role, values, key, start, end, width, top: f64::from(top), height: f64::from(height), full_width, layer }
 }
 
 /// Everything presence draws for `someone` but their pointer.
-fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown> {
+pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown> {
     let me = person_values(someone);
     let mut out = Vec::new();
-    let mut put = |kind: &'static str, role: &str, n: usize, (left, top, width, height): (f32, f32, f32, f32), values: Values, layer: u8, extra: Vec<(&'static str, String)>| {
-        let key = format!("{}-{kind}{n}", someone.key);
-        let drawn = painted::draw(look, role, (width, height), &values, &key);
-        out.push(Shown { key, kind, person: someone.name.clone(), extra, left, top, width, height, layer, drawn });
+    let mut put = |kind: &'static str, role: &'static str, place: Place, rows: (f32, f32), values: Values, layer: u8| {
+        out.push(Shown { kind, person: someone.name.clone(), over: over(role, values, place, rows, layer) });
     };
     // Selected tracks, along their rows.
-    for (n, track) in someone.presence.tracks.iter().enumerate() {
+    for track in &someone.presence.tracks {
         if let Some((top, height)) = lanes.row(*track) {
             let values = me.clone().text("track.name", lanes.name_of(*track));
-            put("track", "selection.track", n, (0.0, top, lanes.width, height), values, 4, vec![("data-track-name", lanes.name_of(*track).to_owned())]);
+            put("track", "selection.track", Place::Row, (top, height), values, 4);
         }
     }
     // The time selection, over every lane: being dragged, or held.
     if let Some((range, drawing)) = people::time_selection(someone) {
-        let (left, width) = lanes.span(range);
-        let extra = if someone.is_me { vec![("data-time-selection", format!("{:.3}-{:.3}", range.start, range.end))] } else { Vec::new() };
-        put("time", "selection.time", 0, (left, 0.0, width, lanes.height), me.clone().flag("gesture.drawing", drawing), 5, extra);
+        put("time", "selection.time", Place::Span { start: range.start, end: range.end, min: 1.0 }, (0.0, lanes.height), me.clone().flag("gesture.drawing", drawing), 5);
     }
     // Razor areas: held, moved along, or being drawn.
-    for (n, area) in people::razors(&lanes.order(), someone).into_iter().enumerate() {
+    for area in people::razors(&lanes.order(), someone) {
         if let Some((top, height)) = lanes.row(area.track) {
-            let (left, width) = lanes.span(area.range);
-            let mut extra = Vec::new();
-            if someone.is_me {
-                extra.push(("data-razor", n.to_string()));
-            }
-            extra.push(("data-track-name", lanes.name_of(area.track).to_owned()));
-            put("razor", "razor", n, (left, top, width, height), me.clone().flag("gesture.drawing", area.drawing), 6, extra);
+            put("razor", "razor", Place::Span { start: area.range.start, end: area.range.end, min: 1.0 }, (top, height), me.clone().flag("gesture.drawing", area.drawing), 6);
         }
     }
-    // Edit cursors: someone else's (this person's is its own leaf, as the
-    // playhead's is).
+    // Edit cursors: someone else's (this person's is the canvas's own).
     if !someone.is_me {
         let (w, _) = authored(look, "cursor.edit", (1.0, 1.0));
-        put("cursor", "cursor.edit", 0, (lanes.x(someone.presence.edit_cursor), 0.0, w, lanes.height), me.clone(), 7, Vec::new());
+        put("cursor", "cursor.edit", Place::At { at: someone.presence.edit_cursor, width: f64::from(w) }, (0.0, lanes.height), me.clone(), 7);
     }
     // Selected items: their own box, the item's.
-    for (n, id) in people::selected_items(someone).iter().enumerate() {
+    for id in people::selected_items(someone) {
         if let Some(item) = lanes.items.iter().find(|item| item.id == *id)
             && let Some((top, height)) = lanes.row(item.track)
         {
-            let (left, width) = lanes.span(Range { start: item.start, end: item.end });
             let values = me.clone().text("item.name", &item.name).color("item.color", item.colour);
-            put("item", "selection.item", n, (left, top + 1.0, width.max(2.0), height - 3.0), values, 8, vec![("data-item-name", item.name.clone())]);
+            put("item", "selection.item", Place::Span { start: item.start, end: item.end, min: 2.0 }, (top + 1.0, height - 3.0), values, 8);
         }
     }
     // What they're in the middle of.
     match &someone.gesture {
         Some(Gesture::Marquee { from, to }) => {
-            let ((x0, y0), (x1, y1)) = (lanes.at(*from), lanes.at(*to));
-            put("marquee", "marquee", 0, (x0.min(x1), y0.min(y1), (x1 - x0).abs().max(1.0), (y1 - y0).abs().max(1.0)), me.clone(), 10, Vec::new());
+            let (from_y, to_y) = (lanes.at(*from).1, lanes.at(*to).1);
+            let (start, end) = (from.seconds.min(to.seconds), from.seconds.max(to.seconds));
+            put("marquee", "marquee", Place::Span { start, end, min: 1.0 }, (from_y.min(to_y), (to_y - from_y).abs().max(1.0)), me.clone(), 10);
         }
         Some(Gesture::Item { item, how, track, start, end, fade_in, fade_out }) => {
             if let Some((top, height)) = lanes.row(*track) {
                 let placed = lanes.items.iter().find(|placed| placed.id == *item);
-                let (left, width) = lanes.span(Range { start: *start, end: *end });
                 let values = me
                     .clone()
                     .text("gesture.how", how_name(*how))
@@ -182,19 +193,32 @@ fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown> {
                     .color("item.color", placed.map_or(Color::rgb(128, 128, 128), |placed| placed.colour))
                     .num("item.fade_in", *fade_in * f64::from(lanes.pixels_per_second))
                     .num("item.fade_out", *fade_out * f64::from(lanes.pixels_per_second));
-                put("ghost", "drag.ghost", 0, (left, top + 1.0, width.max(2.0), height - 3.0), values, 9, vec![("data-track-name", lanes.name_of(*track).to_owned())]);
+                put("ghost", "drag.ghost", Place::Span { start: *start, end: *end, min: 2.0 }, (top + 1.0, height - 3.0), values, 9);
             }
         }
         Some(Gesture::Swipe { track, range }) => {
             if let Some((top, height)) = lanes.row(*track) {
-                let (left, width) = lanes.span(*range);
-                put("ghost", "drag.ghost", 0, (left, top + 1.0, width, height - 3.0), me.clone().text("gesture.how", "swipe"), 9, vec![("data-track-name", lanes.name_of(*track).to_owned())]);
+                put("ghost", "drag.ghost", Place::Span { start: range.start, end: range.end, min: 1.0 }, (top + 1.0, height - 3.0), me.clone().text("gesture.how", "swipe"), 9);
             }
         }
         // Drawn above: razor areas being drawn or moved, time being selected.
         Some(Gesture::Razor { .. } | Gesture::MoveRazor { .. } | Gesture::Time { .. }) | None => {}
     }
     out
+}
+
+/// Someone else's pointer: the page drawn at its authored size with its tip
+/// at the pointer, the tool it holds and the track it's over its fields.
+pub(crate) fn pointer(look: &Look, lanes: &Lanes, someone: &Someone) -> Option<Shown> {
+    if someone.is_me {
+        return None;
+    }
+    let (spot, tool) = someone.pointer?;
+    let size = authored(look, "cursor.other", (80.0, 24.0));
+    let track = spot.track.map_or("", |track| lanes.name_of(track));
+    let values = person_values(someone).text("pointer.tool", people::tool_name(tool)).text("pointer.track", track);
+    let top = lanes.at(spot).1;
+    Some(Shown { kind: "pointer", person: someone.name.clone(), over: over("cursor.other", values, Place::At { at: spot.seconds, width: f64::from(size.0) }, (top, size.1), 30) })
 }
 
 fn how_name(how: Reshape) -> &'static str {
@@ -207,63 +231,180 @@ fn how_name(how: Reshape) -> &'static str {
     }
 }
 
-fn place(shown: &Shown) -> Element {
-    let extra: Vec<Attribute> = shown.extra.iter().map(|(name, value)| Attribute::new(*name, value.clone(), None, false)).collect();
-    rsx! {
-        div {
-            key: "{shown.key}",
-            "data-presence": "{shown.kind}",
-            "data-person": "{shown.person}",
-            style: "position:absolute; left:{shown.left}px; top:{shown.top}px; width:{shown.width}px; height:{shown.height}px; \
-                    line-height:0; pointer-events:none; z-index:{shown.layer};",
-            dangerous_inner_html: "{shown.drawn.svg}",
-            ..extra,
-        }
-    }
-}
-
 /// Everyone's selections, razor areas, edit cursors and what they're in
 /// the middle of: `people` (pointers left out, so a pointer moving doesn't
 /// redraw this), and this person, `me`, with `mine`, the gesture this
 /// window is in the middle of (a leaf of its own: dragging redraws this,
-/// not the arrangement).
+/// not the arrangement), handed to the canvas as its overlay's first part.
 #[component]
-pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<Option<Gesture>>, lanes: Lanes) -> Element {
+pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<Option<Gesture>>, lanes: Lanes, overlay: arrangement_canvas::Overlay) -> Element {
     crate::Renders::count(|renders| &renders.selections);
     let look = use_look();
     let me = Someone { gesture: mine(), is_me: true, ..me };
-    let everyone: Vec<Shown> = people.read().iter().chain(std::iter::once(&me)).flat_map(|someone| shown(&look, &lanes, someone)).collect();
-    rsx! {
-        for shown in everyone.iter() {
-            {place(shown)}
-        }
-    }
+    let everyone: Vec<Over> = people.read().iter().chain(std::iter::once(&me)).flat_map(|someone| shown(&look, &lanes, someone)).map(|shown| shown.over).collect();
+    overlay.set(0, everyone);
+    rsx! {}
 }
 
-/// Other people's pointers: the page drawn at its own size with its tip at
-/// the pointer, the tool it holds and the track it's over its fields.
+/// Other people's pointers, handed to the canvas as its overlay's second part.
 #[component]
-pub(crate) fn Pointers(people: Memo<Vec<Someone>>, lanes: Lanes) -> Element {
+pub(crate) fn Pointers(people: Memo<Vec<Someone>>, lanes: Lanes, overlay: arrangement_canvas::Overlay) -> Element {
     crate::Renders::count(|renders| &renders.pointers);
     let look = use_look();
-    let size = authored(&look, "cursor.other", (80.0, 24.0));
-    let shown: Vec<Shown> = people
-        .read()
-        .iter()
-        .filter(|someone| !someone.is_me)
-        .filter_map(|someone| {
-            let (spot, tool) = someone.pointer?;
-            let (left, top) = lanes.at(spot);
-            let track = spot.track.map_or("", |track| lanes.name_of(track));
-            let values = person_values(someone).text("pointer.tool", people::tool_name(tool)).text("pointer.track", track);
-            let key = format!("{}-pointer", someone.key);
-            let drawn = painted::draw(&look, "cursor.other", size, &values, &key);
-            Some(Shown { key, kind: "pointer", person: someone.name.clone(), extra: vec![("data-track-name", track.to_owned())], left, top, width: size.0, height: size.1, layer: 30, drawn })
-        })
-        .collect();
-    rsx! {
-        for shown in shown.iter() {
-            {place(shown)}
+    let pointers: Vec<Over> = people.read().iter().filter_map(|someone| pointer(&look, &lanes, someone)).map(|shown| shown.over).collect();
+    overlay.set(1, pointers);
+    rsx! {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use timeline_view_model::people::Someone;
+
+    const DRUMS: TrackId = TrackId(1);
+    const KICK: TrackId = TrackId(2);
+    const BASS: TrackId = TrackId(3);
+
+    /// Three rows of 60 pixels at 100 pixels a second, a kick item and a
+    /// bass item.
+    fn lanes() -> Lanes {
+        let item = |id, track, start, end, name: &str| Placed { id: ItemId(id), track, start, end, name: name.into(), colour: Color::rgb(90, 90, 90) };
+        Lanes {
+            rows: vec![(Some(DRUMS), 0.0, 60.0), (Some(KICK), 60.0, 60.0), (Some(BASS), 120.0, 60.0)],
+            tracks: vec![(DRUMS, "Drums".into()), (KICK, "Kick".into()), (BASS, "Bass".into())],
+            items: vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")],
+            pixels_per_second: 100.0,
+            width: 2_000.0,
+            height: 180.0,
         }
+    }
+
+    /// Someone else, doing a bit of everything.
+    fn sam() -> Someone {
+        let mut sam = Someone { key: "2-2".into(), name: "Sam Lee".into(), initials: "SL".into(), hue: 200, ..Someone::default() };
+        sam.presence.edit_cursor = 3.0;
+        sam.presence.time_selection = Some(Range { start: 1.0, end: 2.0 });
+        sam.presence.razor = vec![timeline::RazorArea { track: DRUMS, range: Range { start: 4.0, end: 5.0 } }];
+        sam.presence.items = vec![ItemId(10)];
+        sam.presence.tracks = vec![KICK];
+        sam.pointer = Some((timeline::Spot { seconds: 2.5, track: Some(BASS), down: 0.5 }, timeline::Tool::Razor));
+        sam.gesture = Some(Gesture::Item { item: ItemId(11), how: Reshape::Copy, track: DRUMS, start: 6.0, end: 12.0, fade_in: 0.0, fade_out: 0.0 });
+        sam
+    }
+
+    fn absurd() -> Arc<Look> {
+        let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packs/absurd");
+        Arc::new(Look::open(&pack, None, Some(&Look::fts())).expect("the test pack reads"))
+    }
+
+    /// A record's page drawn at the size the canvas gives it.
+    fn svg(look: &Look, lanes: &Lanes, shown: &Shown) -> String {
+        let over = &shown.over;
+        let width = match over.end {
+            _ if over.full_width => f64::from(lanes.width),
+            Some(end) => ((end - over.start) * f64::from(lanes.pixels_per_second)).max(over.width),
+            None => over.width,
+        };
+        painted::draw_with(look, over.page, (width as f32, over.height as f32), &over.values, "", None, &mut |_, _| {}).svg.clone()
+    }
+
+    fn of<'a>(all: &'a [Shown], kind: &str) -> Vec<&'a Shown> {
+        all.iter().filter(|shown| shown.kind == kind).collect()
+    }
+
+    #[test]
+    fn an_item_someone_else_has_selected_is_outlined_in_their_colour() {
+        let look = Look::fts();
+        let mut sam = Someone { name: "Sam".into(), initials: "SA".into(), hue: 200, ..Someone::default() };
+        sam.presence.items = vec![ItemId(11)];
+        let all = shown(&look, &lanes(), &sam);
+        let items = of(&all, "item");
+        assert_eq!(items.len(), 1, "one selected item, someone else's");
+        assert_eq!(items[0].person, "Sam");
+        // Over the bass item, in its row less its edges.
+        assert_eq!((items[0].over.start, items[0].over.end, items[0].over.top, items[0].over.height), (2.0, Some(8.0), 121.0, 57.0));
+        // Their hue as the page is handed it, hsl(200 70% 60%).
+        assert!(svg(&look, &lanes(), items[0]).contains("rgb(82,177,224)"), "in their colour");
+    }
+
+    #[test]
+    fn every_kind_of_someone_elses_presence_is_drawn_by_its_page_as_theirs() {
+        let look = Look::fts();
+        let lanes = lanes();
+        let mut ana = Someone { key: "3-3".into(), name: "Ana".into(), initials: "AN".into(), hue: 84, ..Someone::default() };
+        ana.gesture = Some(Gesture::Marquee {
+            from: timeline::Spot { seconds: 1.0, track: Some(DRUMS), down: 0.2 },
+            to: timeline::Spot { seconds: 3.0, track: Some(BASS), down: 0.8 },
+        });
+        let mut all = shown(&look, &lanes, &sam());
+        all.extend(pointer(&look, &lanes, &sam()));
+        for kind in ["time", "razor", "cursor", "item", "track", "ghost", "pointer"] {
+            let found = of(&all, kind);
+            assert_eq!(found.len(), 1, "Sam's {kind}");
+            assert_eq!(found[0].person, "Sam Lee");
+        }
+        let anas = shown(&look, &lanes, &ana);
+        assert_eq!(of(&anas, "marquee").len(), 1, "Ana's marquee");
+        assert!(pointer(&look, &lanes, &ana).is_none(), "Ana has no pointer here");
+        // Drawn: their colours as the pages are handed them, hsl(200 70% 60%)
+        // and hsl(84 70% 60%); their initials on what has room for a tag.
+        let sams: String = all.iter().map(|shown| svg(&look, &lanes, shown)).collect();
+        assert!(sams.contains("rgb(82,177,224)"), "Sam's colour");
+        assert!(svg(&look, &lanes, of(&anas, "marquee")[0]).contains("rgb(167,224,82)"), "Ana's colour");
+        assert!(sams.contains(">SL<"), "Sam's initials");
+        assert!(sams.contains("Sam Lee · razor · Bass"), "Sam's pointer says the tool and the track");
+        assert!(sams.contains("+ Bass DI"), "the copy on its way names the item");
+        // Placed in the document's units: the razor on the drums' row, the
+        // pointer's tip at the middle of the bass row, above everything.
+        let razor = of(&all, "razor")[0];
+        assert_eq!((razor.over.start, razor.over.end, razor.over.top), (4.0, Some(5.0), 0.0));
+        let pointing = of(&all, "pointer")[0];
+        assert_eq!((pointing.over.start, pointing.over.top), (2.5, 150.0));
+        assert!(all.iter().all(|shown| shown.over.layer <= pointing.over.layer));
+    }
+
+    #[test]
+    fn your_own_selection_is_the_same_page_with_no_tag() {
+        let look = Look::fts();
+        let lanes = lanes();
+        let mut me = Someone { key: "1-1".into(), name: "Cody".into(), initials: "CO".into(), hue: 0, is_me: true, ..Someone::default() };
+        me.presence.time_selection = Some(Range { start: 5.0, end: 6.0 });
+        let all = shown(&look, &lanes, &me);
+        let time = of(&all, "time");
+        assert_eq!(time.len(), 1, "your own time selection, by the same page");
+        assert_eq!((time[0].over.page, time[0].over.start, time[0].over.end), ("selection.time", 5.0, Some(6.0)));
+        assert!(of(&all, "cursor").is_empty(), "your edit cursor is the canvas's own");
+        assert!(pointer(&look, &lanes, &me).is_none(), "and so is your pointer");
+        assert!(!svg(&look, &lanes, time[0]).contains(">CO<"), "no tag on your own");
+    }
+
+    /// A pack decides how someone else looks: the test pack
+    /// (`tests/packs/absurd`) draws another person's selected item as a
+    /// giant orange X with their name shouted over it, and their pointer as
+    /// a square. The placing is the same code.
+    #[test]
+    fn a_pack_draws_someone_elses_selection_and_pointer_its_own_way_with_no_code_change() {
+        let look = absurd();
+        let lanes = lanes();
+        let all = shown(&look, &lanes, &sam());
+        let item = svg(&look, &lanes, of(&all, "item")[0]);
+        assert!(item.contains("MINE: Sam Lee"), "the pack's shout over Sam's item");
+        assert!(item.contains("stroke=\"rgb(255,136,0)\" stroke-width=\"4\""), "the pack's orange X");
+        let pointing = pointer(&look, &lanes, &sam()).expect("Sam's pointer");
+        assert_eq!((pointing.over.width, pointing.over.height), (40.0, 40.0), "drawn at the pack's size");
+        assert!(!svg(&look, &lanes, &pointing).contains("<path"), "a square, not FTS's arrow");
+    }
+
+    /// Someone idle is drawn faded: the data says idle, FTS's pages fade it.
+    #[test]
+    fn someone_idle_is_drawn_faded() {
+        let look = Look::fts();
+        let lanes = lanes();
+        let mut idle = sam();
+        idle.idle_seconds = 120.0;
+        let all = shown(&look, &lanes, &idle);
+        let time = svg(&look, &lanes, of(&all, "time")[0]);
+        assert!(time.contains("opacity=\"0.45\""), "faded: {time}");
     }
 }

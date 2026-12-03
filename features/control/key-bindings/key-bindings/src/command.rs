@@ -1,0 +1,155 @@
+//! Studio's own commands: what a key asks of the window, by name, where
+//! what it does depends on what the window shows now (play/stop on whether
+//! it plays, "next track" on which is selected). Old Studio's
+//! `window_queue::Action` (`crates/studio-core/proto/daw-view/src/
+//! window_queue.rs:20` at 6985ad98f), the part of it this window does.
+//!
+//! A binding names one as a call to `command.<name>` with its arguments
+//! (`{"action": "command.step_track", "by": 1}`), beside the contracts'
+//! actions: the profiles' REAPER ids are translated into them when read
+//! (`key-profiles`), and the window turns each into its contracts'
+//! actions from what it shows (`timeline-view-model`'s `commands`). A
+//! command is not an action: nothing stores or undoes it, so it has no
+//! line in `actions`' table; what it becomes does.
+
+use alloc::{borrow::ToOwned, string::String};
+
+use action_call::{Call, Value};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The name a command's call starts with: `command.play_stop`.
+pub const PREFIX: &str = "command.";
+
+/// What a key asks of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Command {
+    /// Play, or stop when playing (REAPER 40044).
+    PlayStop,
+    Play,
+    Stop,
+    /// The playhead to the start (40042).
+    GoToStart,
+    /// Start recording, or stop with the takes in (1013).
+    ToggleRecording,
+    /// Repeat (loop) on or off, over the time selection when there is one (1068).
+    ToggleRepeat,
+    ToggleMetronome,
+    /// The edit cursor `by` bars on (back when below zero; 40837, 40838).
+    MoveCursorBars { by: i32 },
+    /// The edit cursor `by` beats on: the arrangement's grid step (40646, 40647).
+    MoveCursorBeats { by: i32 },
+    /// The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172).
+    StepMarker { by: i32 },
+    /// The edit cursor to marker `number` (the number on it, else the
+    /// `number`th from the start; 40161 to 40170).
+    GoToMarker { number: u32 },
+    /// A marker at the edit cursor (40157).
+    InsertMarker,
+    Undo,
+    Redo,
+    /// The track `by` below the one selected first (above below zero),
+    /// selected; with `extend`, added to the selection (40285, 40286, 40421, 40420).
+    StepTrack {
+        by: i32,
+        #[serde(default)]
+        extend: bool,
+    },
+    /// Every item (40035, 40182).
+    SelectAllItems,
+    /// Nothing selected: no time selection, items, tracks or marks (40020, 40289).
+    ClearSelection,
+    /// The selected items gone, as one step (40006, 40697).
+    DeleteSelectedItems,
+    /// The selected items under the edit cursor split there (40757).
+    SplitAtCursor,
+    /// The selected items muted, or unmuted when all are (40719).
+    MuteSelectedItems,
+    /// The selected tracks soloed, or unsoloed when all are (40280).
+    SoloSelectedTracks,
+    /// The selected tracks muted, or unmuted when all are (40281).
+    MuteSelectedTracks,
+    /// Zoom in or out (1012, 1011).
+    ZoomIn,
+    ZoomOut,
+    /// Snapping on or off (1157).
+    ToggleSnap,
+    /// The workspace's screenset in slot `slot` (40454 to 40463).
+    RecallScreenset { slot: u8 },
+}
+
+impl Command {
+    /// Its name, as a binding calls it: `command.step_track`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Command::PlayStop => "command.play_stop",
+            Command::Play => "command.play",
+            Command::Stop => "command.stop",
+            Command::GoToStart => "command.go_to_start",
+            Command::ToggleRecording => "command.toggle_recording",
+            Command::ToggleRepeat => "command.toggle_repeat",
+            Command::ToggleMetronome => "command.toggle_metronome",
+            Command::MoveCursorBars { .. } => "command.move_cursor_bars",
+            Command::MoveCursorBeats { .. } => "command.move_cursor_beats",
+            Command::StepMarker { .. } => "command.step_marker",
+            Command::GoToMarker { .. } => "command.go_to_marker",
+            Command::InsertMarker => "command.insert_marker",
+            Command::Undo => "command.undo",
+            Command::Redo => "command.redo",
+            Command::StepTrack { .. } => "command.step_track",
+            Command::SelectAllItems => "command.select_all_items",
+            Command::ClearSelection => "command.clear_selection",
+            Command::DeleteSelectedItems => "command.delete_selected_items",
+            Command::SplitAtCursor => "command.split_at_cursor",
+            Command::MuteSelectedItems => "command.mute_selected_items",
+            Command::SoloSelectedTracks => "command.solo_selected_tracks",
+            Command::MuteSelectedTracks => "command.mute_selected_tracks",
+            Command::ZoomIn => "command.zoom_in",
+            Command::ZoomOut => "command.zoom_out",
+            Command::ToggleSnap => "command.toggle_snap",
+            Command::RecallScreenset { .. } => "command.recall_screenset",
+        }
+    }
+
+    /// The call a binding holds for it.
+    pub fn call(&self) -> Call {
+        let call = Call::new(self.name());
+        let int = |n: i32| if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into()) };
+        match *self {
+            Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
+            Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
+            Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
+            Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
+            Command::PlayStop
+            | Command::Play
+            | Command::Stop
+            | Command::GoToStart
+            | Command::ToggleRecording
+            | Command::ToggleRepeat
+            | Command::ToggleMetronome
+            | Command::InsertMarker
+            | Command::Undo
+            | Command::Redo
+            | Command::SelectAllItems
+            | Command::ClearSelection
+            | Command::DeleteSelectedItems
+            | Command::SplitAtCursor
+            | Command::MuteSelectedItems
+            | Command::SoloSelectedTracks
+            | Command::MuteSelectedTracks
+            | Command::ZoomIn
+            | Command::ZoomOut
+            | Command::ToggleSnap => call,
+        }
+    }
+
+    /// The command a call names, with its arguments; `None` when it names
+    /// none (an action, or a name nobody has) or its arguments don't fit.
+    pub fn of_call(call: &Call) -> Option<Command> {
+        let name = call.name.strip_prefix(PREFIX)?;
+        let mut fields = call.args.clone();
+        fields.insert(action_call::ACTION.to_owned(), Value::Text(String::from(name)));
+        Command::deserialize(Value::Map(fields)).ok()
+    }
+}

@@ -85,14 +85,45 @@ impl std::fmt::Display for NotTaken {
 }
 
 /// One view on one fixture in one look (its pack's theme, loaded), headless.
-pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<Headless, NotTaken> {
+pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<Screen, NotTaken> {
     let fixture = view_fixtures::named(fixture).ok_or_else(|| NotTaken::NotYet(format!("no fixture named {fixture}")))?;
     let views = chrome::load(&look, chrome::themes_folder().as_deref()).map_err(NotTaken::Skipped)?;
     let desk = Rc::new(RefCell::new(Desk::new(fixture)));
     let ground = Ground(views.chrome.surface.css());
     let host = Host::new(desk, view, now_ms, view_shell::never).with_look(views).with_peaks(golden_peaks());
+    let bench = host.bench.clone();
     let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size).with_root_context(ground);
-    Ok(Headless::new(vdom, size, 0.0))
+    let mut window = Headless::new(vdom, size, 0.0);
+    // One frame drawn, as the window draws it: the arrangement's canvas
+    // learns its size there and tells its view.
+    window.frame_cost(0.0);
+    window.settle(0.0);
+    let bench = bench.borrow().clone().expect("the shell made its bench");
+    Ok(Screen { window, bench })
+}
+
+/// A view mounted headless, and the bench it's on.
+pub struct Screen {
+    pub window: Headless,
+    bench: view_shell::Bench,
+}
+
+impl Screen {
+    /// What's on screen: the window's elements, and what the arrangement's
+    /// canvas draws as its anchors (`headless_window::with_anchors`).
+    pub fn tree(&self) -> Tree {
+        let tree = self.window.tree();
+        // What the arrangement's, the mixer's and the MIDI editor's canvases
+        // draw, as anchors.
+        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone(), self.bench.midi_geometry.borrow().clone()]
+            .into_iter()
+            .flatten()
+            .fold(tree, |tree, geometry| headless_window::with_anchors(tree, &geometry, self.window.size()))
+    }
+
+    pub fn pixels(&mut self) -> Picture {
+        self.window.pixels()
+    }
 }
 
 /// `shot` in theme `theme`: the picture, and the tree it was cropped from.

@@ -27,6 +27,11 @@ audio-controls.workspace = true
 level-scale.workspace = true
 # A strip painted by Frame into the window's scene, at its laid-out size.
 theme-widget.workspace = true
+# The strips as one painted widget, its camera and its meters.
+mixer-canvas.workspace = true
+# What the mixer publishes of what it draws, for tools, tests and scripts.
+tool.workspace = true
+kurbo.workspace = true
 dioxus.workspace = true
 lucide-dioxus.workspace = true
 tracing.workspace = true

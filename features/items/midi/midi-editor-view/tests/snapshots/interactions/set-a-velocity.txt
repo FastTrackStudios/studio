@@ -10,7 +10,7 @@ note 9: 7680 +3840 pitch 51 velocity 80
 note 10: 11520 +3840 pitch 46 velocity 80
 note 11: 11520 +3840 pitch 50 velocity 80
 note 12: 11520 +3840 pitch 53 velocity 80
-note 101: 0 +960 pitch 79 velocity 119
+note 101: 0 +960 pitch 79 velocity 121
 note 102: 960 +960 pitch 82 velocity 88
 note 103: 1920 +960 pitch 80 velocity 84
 note 104: 2880 +960 pitch 79 velocity 80

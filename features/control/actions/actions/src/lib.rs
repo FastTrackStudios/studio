@@ -1234,6 +1234,7 @@ actions! {
         ZoomAround "zoom_around" Changes,
         ScrollTo "scroll_to" Changes,
         ScrollTracks "scroll_tracks" Changes,
+        SetRows "set_rows" Changes,
         FoldTrack "fold_track" Changes,
         SetTrackHeight "set_track_height" Changes,
         ShowLanes "show_lanes" Changes,

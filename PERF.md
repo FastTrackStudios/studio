@@ -635,3 +635,161 @@ clips, #6, cut the nodes). The code-drawn view on the same bench: golden
 On Frame a645669 (rectangles and rectangle clips through `Canvas`, written
 as `<rect>`; repeated clips gone at the source), load 13: golden 8.5 ms
 scrolling, 0.6 ms playing; 100 tracks 65 ms scrolling, 2.5 ms playing.
+
+## The whole window while scrolling: the page kept (2026-12-02, rw/studio-running)
+
+Measured on airlock (Apple M4, 10 cores, macOS, idle), release, the app's
+Session screenset (the arrangement over the mixer) at 5120x1440 on 103
+tracks of 40 items, 60 wheel notches a phase, a frame each:
+`cargo test -p view-test --test frames --release -- --nocapture`. "Page
+painted" is how many frames changed the page (a restyle or a scroll): a
+real window paints the whole page for those, and for the rest keeps it and
+repaints only the canvas's composited layer (blitz-shell's `layers_only`).
+The headless window always paints the whole page, so "scene" here is the
+whole page's, an upper bound on a kept frame.
+
+| Phase | Blitz 9cac4953: median (layout, scene), page painted | Blitz b72a8603 |
+|---|---|---|
+| scroll down | 2.35 ms (0.19, 2.16), 60 of 60 | 1.89 ms (0.02, 1.87), 0 of 60 |
+| scroll up | 2.30 ms (0.19, 2.11), 60 of 60 | 1.78 ms (0.02, 1.75), 0 of 60 |
+| scroll across | 2.40 ms (0.19, 2.21), 60 of 60 | 1.85 ms (0.02, 1.83), 0 of 60 |
+| zoom in | 2.09 ms (0.19, 1.90), 60 of 60 | 1.57 ms (0.02, 1.55), 0 of 60 |
+| zoom out | 2.29 ms (0.21, 2.08), 60 of 60 | 1.85 ms (0.02, 1.83), 0 of 60 |
+| rows taller | 3.02 ms (0.52, 2.50), 60 of 60 | 2.74 ms (0.11, 2.63), 12 of 60 |
+| rows shorter | 5.53 ms (1.43, 4.10), 60 of 60 | 5.14 ms (0.36, 4.78), 20 of 60 |
+
+Before b72a8603 no frame could keep the page: nodes Dioxus keeps outside
+the document (its templates) held damage the clearing walk never reached,
+and `resolve_damaged` counted every node, so every frame said it was
+restyled (66 such nodes in this window). The rows zoom still renders the
+whole arrangement each notch (4 renders in 4 notches,
+`a_scroll_or_a_zoom_renders_nothing_but_the_canvas`), over the 2.7 ms
+budget: next.
+
+In a real window (airlock, macOS, 2560x1319, `view-bench session --fixture
+stress` in release with `FTS_FPS_LOG=1`, the wheel turned over the lanes
+by cua-driver, about two notches a second): 8 to 10 of each second's 11 to
+13 frames reuse the page ("layers only"); the rest paint it, about 10 ms
+each, for two reasons the layers log names: the item under the pointer
+changes as the lanes move (the items' DOM hit boxes), and the view, at rest
+120 ms after a notch, renders again and restyles the items' DOM. Both are
+the moving DOM the one contained widget removes.
+
+After the arrangement's lanes, items, take lanes, comp areas and envelope
+lanes stopped being DOM (2026-12-02, rw/studio-running, the same command
+and machine): scroll and zoom unchanged (1.78 to 2.18 ms, page painted 0
+of 60); the rows zoom, which still renders the arrangement each notch,
+2.27 ms taller (was 2.74) and 2.92 ms shorter (was 5.14), its longest frame
+9.2 ms (was 32.5).
+
+With nothing of the arrangement left in the DOM but a static input surface
+(the track panel, ruler, bands and everyone's presence painted by the
+canvas; 2026-12-02, rw/studio-running, `cargo test -p view-test --test
+frames --release -- --nocapture`, airlock M4, 5120x1440, 103 tracks), the
+page is kept on every frame of every move, rows included, and both frame
+tests pass:
+
+| | median (layout, scene) | 99% under | longest | page painted |
+|---|---|---|---|---|
+| scroll down | 1.61 ms (0.01, 1.60) | 1.74 | 1.74 | 0 of 60 |
+| scroll up | 1.47 ms (0.01, 1.47) | 1.53 | 1.53 | 0 of 60 |
+| scroll across | 1.56 ms (0.01, 1.55) | 1.70 | 1.70 | 0 of 60 |
+| zoom in | 1.30 ms (0.01, 1.29) | 1.99 | 1.99 | 0 of 60 |
+| zoom out | 1.45 ms (0.01, 1.44) | 4.51 | 4.51 | 0 of 60 |
+| rows taller | 1.84 ms (0.02, 1.81) | 5.44 | 5.44 | 0 of 60 |
+| rows shorter | 1.77 ms (0.02, 1.75) | 15.83 | 15.83 | 0 of 60 |
+
+The longest rows-shorter frame is the first one: the rows coming on screen
+recorded once (11331 commands, against 5003 to 6334 on the others).
+
+Those rows numbers hid the frame's work: the harness ran the handlers and
+renders before it started timing. Timed (`FrameCost::work`, now part of
+`cpu()`), each rows notch rendered the whole arrangement: 21.3 ms of work,
+a 22.9 ms median. Scroll and zoom do no work (0.00 ms): they move the
+canvas alone.
+
+The rows' zoom then became the view's (`timeline::View::rows`, the action
+`timeline.set_rows`), moved here first like scroll and zoom
+(`timeline-view/src/moving.rs`). The canvas draws the rows taller at once
+(`arrangement_canvas::Plan`). Past the frame's 2 ms recording budget, a
+page's last recording stands in, stretched. While the rows move, a track's
+head always stands in, because laying `tcp.row` out at a new height costs
+about 3 ms (0.19 ms at a size it has seen). Same command and machine, every
+phase 0.00 ms of work and the page kept:
+
+| | median | longest | the frames that move the rows |
+|---|---|---|---|
+| rows taller | 1.35 ms | 3.46 | 2.35 to 3.46 ms (12 notches to the most, 3x) |
+| rows shorter | 1.42 ms | 13.81 | 2.47 to 4.22 ms; 13.81 once, when about 40 rows come on screen for the first time |
+
+The medians are of 60 notches, most of them at the limit, where nothing
+moves; the moving frames are the third column. Once the wheel rests (120 ms),
+the view renders once at the new height (about 21 ms) and records the
+heads (about 3 ms, then 0.2 ms each).
+
+Items are now recorded at their size on every frame, never a recording
+stretched (old Studio resized its boxes on every frame; only waveforms
+built from new detail waited). The zoom costs the same (1.53 ms in, 1.64
+ms out). Rows shorter's longest frame is 18.87 ms, when rows come on screen
+for the first time.
+
+### On the screen (2026-12-02, airlock, 2560x1440 at 144 Hz)
+
+`view-bench arrangement --fixture stress` (release, `FTS_FPS_LOG=1`; it
+now opens fullscreen), the wheel posted through CoreGraphics at 3 ms
+intervals (about 330 notches a second), Ctrl for zoom, Alt for rows:
+
+| | frames a second | frame, mean | worst | page kept |
+|---|---|---|---|---|
+| scroll | 112-116 | 4.0-5.8 ms | 8-19 ms | all but 1 a second |
+| zoom | 108-115 | 1.2-5.4 ms | 7-16 ms | all but 1 a second |
+| rows | 105-116 | 4.5-6.2 ms | 8-12 ms | all but 1 a second |
+
+- The shell paces frames to `FTS_MAX_FPS`, 30 unless it's set, and nothing
+  sets it, so as shipped every window draws at most about 34 frames a
+  second. These runs set `FTS_MAX_FPS=0` (unpaced); 240 gave the same.
+- At a quarter of the pixels (1280x720) the rate was the same (110-117), so
+  the ceiling isn't the GPU's fill. It's not found yet.
+
+### The screen at its full rate (2026-12-02, airlock, 2560x1440 at 144 Hz)
+
+`/tmp`'s wheel driver posting about 330 notches a second over `view-bench
+arrangement --fixture stress` (release, fullscreen, `FTS_FPS_LOG=1`):
+
+- Old Studio drew the same way (a Blitz custom widget, vello, vsync at
+  latency 1) and its notes say about 105-120 fps. It kept a 4 ms ticker
+  asking for frames "while anything moves".
+- Unpaced, a scroll drew 119-122 fps with vsync: a frame was asked for only
+  when an event changed something, so a refresh now and then found none
+  waiting. With `FTS_FORCE_REDRAW=1` it drew 142-144 fps with vsync, and
+  259-410 without (`FTS_PRESENT=immediate`).
+- Now the canvas asks for a frame at every refresh for 150 ms after the view
+  last moved (old Studio's ticker): a scroll draws **140-143 fps with vsync**,
+  every refresh.
+- Blitz 8ad7c624: desktop windows are unpaced unless `FTS_MAX_FPS` says (it
+  was 30 unless set). Frame 68abcf5: a page laid out at a new size is 10x
+  faster (`tcp.row` 3.04 to 0.29 ms), so a track's head is always recorded
+  at its height through a rows' zoom, never stretched.
+
+Without vsync (`FTS_PRESENT=immediate`), what the arrangement can do:
+
+| | frames a second | frame, mean | worst |
+|---|---|---|---|
+| scroll | 401-433 | 2.1-2.3 ms | 8.7 ms |
+| zoom | 259-364 | 2.6-3.7 ms | 12.8 ms |
+| rows (heads always exact) | 266-402 | 2.3-3.6 ms | 27.4 ms, rows coming on screen |
+
+### The mixer as one painted widget (2026-12-02, airlock, 2560x1440 at 144 Hz)
+
+`view-bench mixer --fixture stress` (release, fullscreen, `FTS_FPS_LOG=1`),
+scrolled sideways about 330 notches a second:
+
+| | before (strip elements, native scroll) | after (`mixer-canvas`) |
+|---|---|---|
+| no vsync (`FTS_PRESENT=immediate`) | 109-111 fps, 7.4 ms, page painted every frame | 300-344 fps, 2.8-3.3 ms, page kept |
+| vsync | not measured | 141-145 fps (every refresh) |
+
+A strip's page is recorded once for its fields that don't move
+(`Values::static_key`); its meters, fader and buttons are painted live
+over it each frame (`Pages::live`). A meter moving, the pointer's hover
+and a sideways scroll all repaint the mixer's own layer, never the page.

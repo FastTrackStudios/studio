@@ -372,6 +372,7 @@ const ITEM_PAGES: &[&str] = &["item.audio", "item.midi", "item.lighting", "item.
 const RULER_PAGES: &[&str] = &[
     "ruler",
     "ruler.bar",
+    "ruler.tick",
     "ruler.corner",
     "band",
     "band.head",
@@ -467,6 +468,14 @@ const KIT: &[&str] = &[
 
 /// The editor's pages on every shot of it.
 const EDITOR_PAGES: &[&str] = &[
+    "editor.row",
+    "editor.grid",
+    "editor.past",
+    "editor.note",
+    "editor.stem",
+    "editor.point",
+    "editor.hold",
+    "editor.marquee",
     "editor.bar",
     "editor.button",
     "editor.lane",
@@ -1030,7 +1039,7 @@ mod tests {
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(pages.len(), 12, "the spec's editor pages");
+        assert_eq!(pages.len(), 20, "the spec's editor pages");
         for name in tokens.chain(pages) {
             assert!(
                 SHOTS.iter().any(|s| s.shows(name)),

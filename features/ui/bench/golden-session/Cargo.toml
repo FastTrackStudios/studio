@@ -1,0 +1,44 @@
+[package]
+name = "golden-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The golden session: Unbreakable (the owner's band, Crescendum) as old Studio last saved it, opened by the rewrite's importer, kept as session text with the peaks of what its active takes play; what every picture, clip and bench is made from"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+session-text.workspace = true
+audio-item.workspace = true
+# The peaks the arrangement draws: the media contract's, read from REAPER's
+# own peak files (`rpp`'s codec, the one the peak store uses).
+media.workspace = true
+rpp.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# `just golden`: the importer that builds the fixture from the source.
+old-session.workspace = true
+# The inspector: lanes, comps and takes.
+comping.workspace = true
+# The parts `just golden` writes: the harmony read from the bass (YIN over
+# the audio, where it is), the keys and synths as MIDI, their instruments.
+pitch-detection-dsp.workspace = true
+audio-files.workspace = true
+midi-item.workspace = true
+item.workspace = true
+track.workspace = true
+signal.workspace = true
+synth.workspace = true
+effect-chains.workspace = true
+# The orchestra: MusicXML scores read into MIDI items with their notation.
+roxmltree = "0.20"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+spelling.workspace = true
+marker.workspace = true
+song-key.workspace = true
+tempo-map.workspace = true
+time.workspace = true

@@ -51,6 +51,9 @@ song-key.workspace = true
 timeline.workspace = true
 transport.workspace = true
 thiserror.workspace = true
+# Studio's key commands, and what they ask of the recorder.
+key-bindings.workspace = true
+recording.workspace = true
 
 [dev-dependencies]
 tool-conformance.workspace = true

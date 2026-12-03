@@ -40,7 +40,7 @@
 
 extern crate alloc;
 
-use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, format, string::String, sync::Arc, vec::Vec};
 
 use comping::LaneId;
 use processor::{Direction, Port, Processor};
@@ -533,9 +533,13 @@ pub fn fade_level(at: i64, length: i64, fade_in: i64, fade_out: i64) -> f64 {
 }
 
 /// Every item, in id order.
+///
+/// Shared, not copied, when the project is: a project of 25,000 items is
+/// copied for every edit, and an edit changes one item. The list is copied
+/// on the first change to a shared one, and changed in place after.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Items {
-    list: Vec<Item>,
+    list: Arc<Vec<Item>>,
 }
 
 impl Items {
@@ -554,7 +558,7 @@ impl Items {
             .collect();
         list.sort_by_key(|item| item.id);
         list.dedup_by_key(|item| item.id);
-        Items { list }
+        Items { list: Arc::new(list) }
     }
 
     pub fn all(&self) -> &[Item] {
@@ -562,7 +566,7 @@ impl Items {
     }
 
     pub fn get(&self, id: ItemId) -> Option<&Item> {
-        self.list.iter().find(|item| item.id == id)
+        self.list.binary_search_by_key(&id, |item| item.id).ok().and_then(|at| self.list.get(at))
     }
 
     /// The items on one track, in id order.
@@ -571,28 +575,73 @@ impl Items {
     }
 
     fn item_mut(&mut self, id: ItemId) -> Result<&mut Item, ItemError> {
-        self.list.iter_mut().find(|item| item.id == id).ok_or(ItemError::NoSuchItem { id })
+        let at = self.list.binary_search_by_key(&id, |item| item.id).map_err(|_| ItemError::NoSuchItem { id })?;
+        Ok(&mut Arc::make_mut(&mut self.list)[at])
+    }
+
+    /// Change the items in place, each through `change`, keeping the list
+    /// shared when `change` changes none (it says whether it changed one).
+    /// `change` mustn't change an item's id.
+    pub fn update(&mut self, mut change: impl FnMut(&Item) -> Option<Item>) {
+        let mut changed: Vec<(usize, Item)> = Vec::new();
+        for (at, item) in self.list.iter().enumerate() {
+            if let Some(new) = change(item) {
+                debug_assert_eq!(new.id, item.id, "an update keeps the item's id");
+                changed.push((at, new));
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        let list = Arc::make_mut(&mut self.list);
+        for (at, item) in changed {
+            list[at] = item;
+        }
     }
 
     /// The items after `action`, or why it's refused. Whether the track
     /// exists is the project's rule, not this one.
     pub fn apply(&self, action: &ItemAction) -> Result<Items, ItemError> {
+        let mut next = self.clone();
+        next.apply_in_place(action)?;
+        Ok(next)
+    }
+
+    /// Put item `id` back as it was (`None`: not there), whatever an edit
+    /// left: how a holder undoes a refused [`Items::apply_in_place`] from
+    /// the items it named, saved before.
+    pub fn restore(&mut self, id: ItemId, was: Option<Item>) {
+        let list = Arc::make_mut(&mut self.list);
+        let at = list.binary_search_by_key(&id, |item| item.id);
+        match (at, was) {
+            (Ok(at), Some(item)) => list[at] = item,
+            (Ok(at), None) => {
+                list.remove(at);
+            }
+            (Err(at), Some(item)) => list.insert(at, item),
+            (Err(_), None) => {}
+        }
+    }
+
+    /// [`Items::apply`], changing these items. Refused, they may be
+    /// changed part way: for a holder that drops them on a refusal (a
+    /// batch of edits run as one step).
+    pub fn apply_in_place(&mut self, action: &ItemAction) -> Result<(), ItemError> {
         if let Some(id) = action.moves_or_reshapes().filter(|id| self.get(*id).is_some_and(|item| item.locked)) {
             return Err(ItemError::Locked { id });
         }
-        let mut next = self.clone();
+        let next = self;
         match action {
             ItemAction::AddItem { item } => {
-                if self.get(item.id).is_some() {
+                let Err(at) = next.list.binary_search_by_key(&item.id, |item| item.id) else {
                     return Err(ItemError::ItemExists { id: item.id });
-                }
-                next.list.push(item.clone());
-                next.list.sort_by_key(|item| item.id);
+                };
                 check(item)?;
+                Arc::make_mut(&mut next.list).insert(at, item.clone());
             }
             ItemAction::RemoveItem { id } => {
                 next.item_mut(*id)?;
-                next.list.retain(|item| item.id != *id);
+                Arc::make_mut(&mut next.list).retain(|item| item.id != *id);
             }
             ItemAction::MoveItem { id, track, position } => {
                 let item = next.item_mut(*id)?;
@@ -619,7 +668,7 @@ impl Items {
                 check(item)?;
             }
             ItemAction::SplitItem { id, at, new_id } => {
-                if self.get(*new_id).is_some() {
+                if next.get(*new_id).is_some() {
                     return Err(ItemError::ItemExists { id: *new_id });
                 }
                 let item = next.item_mut(*id)?;
@@ -640,8 +689,9 @@ impl Items {
                 item.length = at - item.position;
                 item.fade_out = Fade::NONE;
                 item.snap_offset = item.snap_offset.min(item.length);
-                next.list.push(second);
-                next.list.sort_by_key(|item| item.id);
+                let list = Arc::make_mut(&mut next.list);
+                let at = list.partition_point(|item| item.id < second.id);
+                list.insert(at, second);
             }
             ItemAction::SetRate { id, rate } => {
                 if !(MIN_RATE..=MAX_RATE).contains(rate) {
@@ -834,7 +884,7 @@ impl Items {
             }
             ItemAction::SetItemNotes { id, notes } => next.item_mut(*id)?.notes.clone_from(notes),
         }
-        Ok(next)
+        Ok(())
     }
 }
 

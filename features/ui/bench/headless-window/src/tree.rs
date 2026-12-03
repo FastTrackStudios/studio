@@ -120,3 +120,80 @@ impl Tree {
     }
 }
 
+/// `tree` with what the arrangement's canvas draws in it, as elements a
+/// selector can find: each anchor of `geometry` an `anchor` element with
+/// `data-anchor` its kind, `data-anchor-id` its id, `data-area` the hit
+/// area it is (`item@start`: `start`) and `data-<field>` each field
+/// (`track_name` as `data-track-name`), inside the lanes' box
+/// (`data-lanes=origin`) and inside its parent anchor, placed and cut off
+/// as the canvas draws it in a window `size` big. The canvas is one widget
+/// with no elements of its own; this is how a script's words ("the mute
+/// button of track Bass") still name what it draws. A tree with no lanes'
+/// box is given back as it was.
+#[must_use]
+pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> Tree {
+    // The box the geometry is laid out in: the element naming its view
+    // (`data-geometry`), or the arrangement's lanes (`data-lanes=origin`).
+    let Some(at) = tree.elements.iter().position(|element| element.attr("data-geometry") == Some(geometry.view.as_str())).or_else(|| tree.elements.iter().position(|element| element.attr("data-lanes") == Some("origin"))) else { return tree };
+    let origin = tree.elements[at].clone();
+    let (left, top, width, height) = origin.rect;
+    let visible = geometry.visible;
+    // What can be seen, as edges: the window, and the lanes' box along
+    // each axis an anchor scrolls on.
+    let (window_x, window_y) = ((0.0, size.0 as f32), (0.0, size.1 as f32));
+    let within = |(from, to): (f32, f32), (low, high): (f32, f32)| (from.max(low), to.min(high).max(from.max(low)));
+    let element = |anchor: &tool::Anchor, depth: usize| {
+        let rect = anchor.rect;
+        // Reaching right of the lanes' left edge it scrolls across with them
+        // and is cut off at their edges (an item's start edge sticks out
+        // left, and is drawn only inside); wholly left of it (the track
+        // panel) it doesn't and isn't. Likewise down, the ruler and bands
+        // above.
+        let (x, clip_x) = if rect.x + rect.w > 0.0 { (left + (rect.x - visible.x) as f32, (left, left + width)) } else { (left + rect.x as f32, (f32::NEG_INFINITY, left)) };
+        let (y, clip_y) = if rect.y + rect.h > 0.0 { (top + (rect.y - visible.y) as f32, (top, top + height)) } else { (top + rect.y as f32, (f32::NEG_INFINITY, top)) };
+        let (w, h) = (rect.w as f32, rect.h as f32);
+        let (x0, x1) = within(within((x, x + w), clip_x), window_x);
+        let (y0, y1) = within(within((y, y + h), clip_y), window_y);
+        let placed = (x, y, w, h);
+        let mut attrs = vec![("data-anchor".to_owned(), anchor.kind.clone()), ("data-anchor-id".to_owned(), anchor.id.clone())];
+        // A page's hit area (`item@start`) and slot (`item%peaks`) by its
+        // own name too: a selector's `@` is where it says where to point.
+        if let Some((_, area)) = anchor.kind.split_once('@') {
+            attrs.push(("data-area".to_owned(), area.to_owned()));
+        }
+        if let Some((_, slot)) = anchor.kind.split_once('%') {
+            attrs.push(("data-slot".to_owned(), slot.to_owned()));
+        }
+        attrs.extend(anchor.fields.iter().map(|(name, value)| {
+            let value = match value {
+                tool::Value::Flag(flag) => flag.to_string(),
+                tool::Value::Num(n) if n.fract() == 0.0 => format!("{n:.0}"),
+                tool::Value::Num(n) => n.to_string(),
+                tool::Value::Text(text) => text.clone(),
+            };
+            (format!("data-{}", name.replace('_', "-")), value)
+        }));
+        Element { tag: "anchor".into(), attrs, text: String::new(), depth, rect: placed, shown: (x0, y0, x1 - x0, y1 - y0) }
+    };
+    // Each anchor after its parent, deeper by one; one whose parent isn't
+    // published sits in the lanes' box.
+    let known: std::collections::HashSet<&str> = geometry.anchors.iter().map(|anchor| anchor.id.as_str()).collect();
+    let mut children: std::collections::HashMap<&str, Vec<&tool::Anchor>> = std::collections::HashMap::new();
+    let mut stack = Vec::new();
+    for anchor in geometry.anchors.iter().rev() {
+        match anchor.parent.as_deref().filter(|parent| known.contains(parent)) {
+            Some(parent) => children.entry(parent).or_default().push(anchor),
+            None => stack.push((anchor, origin.depth + 1)),
+        }
+    }
+    let mut placed = Vec::with_capacity(geometry.anchors.len());
+    while let Some((anchor, depth)) = stack.pop() {
+        placed.push(element(anchor, depth));
+        // Reversed above: popped in the order they were published.
+        stack.extend(children.get(anchor.id.as_str()).into_iter().flatten().map(|child| (*child, depth + 1)));
+    }
+    let end = tree.elements[at + 1..].iter().position(|element| element.depth <= origin.depth).map_or(tree.elements.len(), |n| at + 1 + n);
+    let mut elements = tree.elements;
+    elements.splice(end..end, placed);
+    Tree { elements }
+}

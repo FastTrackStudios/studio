@@ -40,6 +40,28 @@ pub struct Perf {
     pub renders: u32,
     /// Frames taken in from the session.
     pub messages_in: u32,
+    /// What the usual frame cost to draw, milliseconds (medians; none
+    /// headless): styling and laying out the page (`resolve`), building its
+    /// GPU scene (`encode`: the page's boxes and pictures, the custom
+    /// widgets' scenes) and handing it to the GPU (`present`).
+    pub cost: Option<Cost>,
+    /// What the arrangement did in that time, when one is on screen: its
+    /// canvas's frames and the view's own work.
+    pub arrangement: Option<timeline_view::ArrangementReport>,
+    /// What the mixer's canvas did in that time, when one is on screen.
+    pub mixer: Option<mixer_canvas::MixerReport>,
+    /// What the MIDI editor's canvas did in that time, when one is on screen.
+    pub midi: Option<midi_editor_canvas::EditorReport>,
+}
+
+/// One frame's cost, split where the window's shell times it (the FTS Blitz
+/// fork's `LAST_*_MICROS`), milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Cost {
+    pub frame: f64,
+    pub resolve: f64,
+    pub encode: f64,
+    pub present: f64,
 }
 
 impl Perf {
@@ -58,6 +80,32 @@ impl Perf {
             { metric::UI_LONG_FRAMES } = u64::from(self.long_frames),
             { metric::UI_RENDERS } = u64::from(self.renders),
             { metric::UI_MESSAGES_IN } = u64::from(self.messages_in),
+            cost.frame_ms = self.cost.map(|cost| cost.frame),
+            cost.resolve_ms = self.cost.map(|cost| cost.resolve),
+            cost.encode_ms = self.cost.map(|cost| cost.encode),
+            cost.present_ms = self.cost.map(|cost| cost.present),
+            { metric::UI_ARRANGEMENT_PAINTED } = self.arrangement.map(|a| u64::from(a.canvas.painted)),
+            { metric::UI_ARRANGEMENT_REUSED } = self.arrangement.map(|a| u64::from(a.canvas.reused)),
+            { metric::UI_ARRANGEMENT_PAINT_MS } = self.arrangement.map(|a| a.canvas.paint_ms),
+            { metric::UI_ARRANGEMENT_PAINT_MAX_MS } = self.arrangement.map(|a| a.canvas.paint_max_ms),
+            { metric::UI_ARRANGEMENT_PAGES_RECORDED } = self.arrangement.map(|a| a.canvas.recorded),
+            { metric::UI_ARRANGEMENT_PAGES_STRETCHED } = self.arrangement.map(|a| a.canvas.pending),
+            { metric::UI_ARRANGEMENT_WAVE_COLUMNS } = self.arrangement.map(|a| a.canvas.columns),
+            { metric::UI_ARRANGEMENT_RENDERS } = self.arrangement.map(|a| u64::from(a.renders)),
+            { metric::UI_ARRANGEMENT_RENDER_MS } = self.arrangement.map(|a| a.render_ms),
+            { metric::UI_ARRANGEMENT_RENDER_MAX_MS } = self.arrangement.map(|a| a.render_max_ms),
+            { metric::UI_ARRANGEMENT_PUBLISH_MAX_MS } = self.arrangement.map(|a| a.publish_max_ms),
+            { metric::UI_ARRANGEMENT_LANES_BUILT } = self.arrangement.map(|a| u64::from(a.lanes_built)),
+            { metric::UI_MIXER_PAINTED } = self.mixer.map(|m| u64::from(m.painted)),
+            { metric::UI_MIXER_REUSED } = self.mixer.map(|m| u64::from(m.reused)),
+            { metric::UI_MIXER_PAINT_MS } = self.mixer.map(|m| m.paint_ms),
+            { metric::UI_MIXER_PAINT_MAX_MS } = self.mixer.map(|m| m.paint_max_ms),
+            { metric::UI_MIXER_PAGES_RECORDED } = self.mixer.map(|m| m.recorded),
+            { metric::UI_MIDI_PAINTED } = self.midi.map(|m| u64::from(m.painted)),
+            { metric::UI_MIDI_REUSED } = self.midi.map(|m| u64::from(m.reused)),
+            { metric::UI_MIDI_PAINT_MS } = self.midi.map(|m| m.paint_ms),
+            { metric::UI_MIDI_PAINT_MAX_MS } = self.midi.map(|m| m.paint_max_ms),
+            { metric::UI_MIDI_PAGES_RECORDED } = self.midi.map(|m| m.recorded),
             "screen report"
         );
     }
@@ -79,8 +127,22 @@ impl Perf {
                 self.messages_in
             );
         }
+        let cost = self.cost.map_or_else(String::new, |cost| {
+            format!(" · drawn in {:.1} ms (layout {:.1}, scene {:.1}, GPU {:.1})", cost.frame, cost.resolve, cost.encode, cost.present)
+        });
+        // The arrangement's part, when it painted or rendered, in a window
+        // (headless, its times are the machine's: a filmed line would
+        // differ between two runs of one script; the metrics still have it).
+        let arrangement = self.arrangement.filter(|a| self.platform != "headless" && (a.canvas.painted > 0 || a.renders > 0)).map_or_else(String::new, |a| {
+            format!(
+                " · arrangement: paint {:.1} ms (longest {:.1}), {} pages recorded, {} renders (longest {:.1} ms)",
+                a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.recorded, a.renders, a.render_max_ms
+            )
+        });
+        let mixer = self.mixer.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
+        let midi = self.midi.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · MIDI editor: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
         format!(
-            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s",
+            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}{mixer}{midi}",
             self.fps(),
             self.frame_ms,
             self.frame_p99_ms,
@@ -104,6 +166,8 @@ pub struct FrameMeter {
     intervals_ms: Vec<f64>,
     renders: u32,
     messages_in: u32,
+    /// Each frame's cost this report, where the host told it.
+    costs: Vec<Cost>,
 }
 
 impl FrameMeter {
@@ -116,7 +180,13 @@ impl FrameMeter {
             intervals_ms: Vec::with_capacity(256),
             renders: 0,
             messages_in: 0,
+            costs: Vec::with_capacity(256),
         }
+    }
+
+    /// What the frame just drawn cost (the host's shell timed it).
+    pub fn cost(&mut self, cost: Cost) {
+        self.costs.push(cost);
     }
 
     /// The window's root re-rendered.
@@ -160,10 +230,29 @@ impl FrameMeter {
         }
         let mut report = summarise(self.platform, seconds, &mut self.intervals_ms, self.renders, self.messages_in);
         report.frames = self.frames;
+        report.cost = median_cost(&mut self.costs);
+        self.costs.clear();
         (self.since_micros, self.frames, self.renders, self.messages_in) = (Some(now_micros), 0, 0, 0);
         self.intervals_ms.clear();
         Some(report)
     }
+}
+
+/// The median of each part of the frames' costs: none for none.
+fn median_cost(costs: &mut [Cost]) -> Option<Cost> {
+    if costs.is_empty() {
+        return None;
+    }
+    let median = |costs: &mut [Cost], part: fn(&Cost) -> f64| {
+        costs.sort_by(|a, b| part(a).total_cmp(&part(b)));
+        part(&costs[costs.len() / 2])
+    };
+    Some(Cost {
+        frame: median(costs, |cost| cost.frame),
+        resolve: median(costs, |cost| cost.resolve),
+        encode: median(costs, |cost| cost.encode),
+        present: median(costs, |cost| cost.present),
+    })
 }
 
 /// The time between frames as a report: a pure function.
@@ -184,6 +273,10 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
         long_frames: intervals_ms.iter().filter(|interval| **interval > usual * 1.5).count() as u32,
         renders,
         messages_in,
+        cost: None,
+        arrangement: None,
+        mixer: None,
+        midi: None,
     }
 }
 

@@ -52,11 +52,13 @@ fn mounted(held: Option<MediaPeaks>) -> (Mounted, Held, Arc<AtomicU64>) {
     (view, held, version)
 }
 
-/// The waveform's box: left, top, width, height, and its points.
+/// The waveform's box (its item page's `%peaks` slot, as published):
+/// left, top, width, height, and its points.
 fn waveform_box(view: &Mounted) -> Option<(f32, f32, f32, f32, usize)> {
-    (4..=10)
-        .map(|power| 1usize << power)
-        .find_map(|points| view.find("data-waveform", &points.to_string()).map(|(x, y, w, h)| (x, y, w, h, points)))
+    let geometry = view.geometry();
+    let slot = geometry.of_kind("item%peaks").next()?;
+    let (x, y, w, h) = view.anchor(&slot.id)?;
+    Some((x, y, w, h, slot.num("points") as usize))
 }
 
 fn luma(pixels: &[u8], width: u32, (x, y): (u32, u32)) -> f32 {
@@ -68,7 +70,7 @@ fn luma(pixels: &[u8], width: u32, (x, y): (u32, u32)) -> f32 {
 fn the_drawn_waveform_follows_the_signals_loudness() {
     let (mut view, _, _) = mounted(Some(peaks()));
     let (wx, wy, ww, wh, points) = waveform_box(&view).expect("the item draws a waveform");
-    let (ix, iy, iw, _) = view.find("data-item", "1").expect("the item");
+    let (ix, iy, iw, _) = view.anchor("item:1").expect("the item");
     assert!(ww > 100.0 && wh > 10.0, "a waveform box of {ww}×{wh}");
     let (width, height, pixels) = view.pixels();
     // The item's own colour: the end of its label row, where no text is.
@@ -116,7 +118,7 @@ fn peaks_arriving_draw_that_items_waveform_once() {
         view.tick(16.0);
         view.tick(16.0);
     });
-    assert_eq!(rendered, [("waveform", 1)], "only the waveform, once");
+    assert_eq!(rendered, [("waveform", 1), ("arrangement", 1)], "only the waveform, once (the arrangement once, to hand the canvas its lanes)");
 }
 
 #[test]
@@ -132,13 +134,13 @@ fn an_item_whose_media_is_offline_is_drawn_offline_until_relinked() {
     let media = media::FakeMediaStore::new();
     media.on_availability(|id| if id.0 == "media/Guitar DI.wav" { media::Availability::Offline } else { media::Availability::Here });
     let mut view = Mounted::with_media(View::Arrangement, view_fixtures::one_track(), SIZE, peaks_store, Arc::new(media));
-    assert!(view.find("data-offline", "media/Guitar DI.wav").is_some(), "drawn offline");
+    assert!(view.anchor_of("item", "offline", "media/Guitar DI.wav").is_some(), "drawn offline");
     assert!(waveform_box(&view).is_none(), "with no waveform");
     // Relinked (as `audio_item.relink` leaves it): the item plays found media.
     let item = view.project().items.get(item::ItemId(1)).cloned().unwrap();
     let mut audio = audio_item::AudioItem::from_data(&item.data).unwrap();
     audio.source = "Found/Guitar DI.wav".into();
     view.run(Edit::Project(item::ItemAction::SetItemData { id: item.id, data: audio.to_data() }.into())).unwrap();
-    assert!(view.find("data-offline", "media/Guitar DI.wav").is_none());
+    assert!(view.anchor_of("item", "offline", "media/Guitar DI.wav").is_none());
     assert!(waveform_box(&view).is_some(), "its waveform back");
 }

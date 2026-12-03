@@ -139,6 +139,7 @@ gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 golden-prepare = { path = "features/project/track-templates/golden-prepare" }
+golden-session = { path = "features/ui/bench/golden-session" }
 golden-template = { path = "features/project/track-templates/golden-template" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
@@ -160,6 +161,7 @@ jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 key-profiles = { path = "features/control/key-bindings/key-profiles" }
+key-sequence = { path = "features/control/key-bindings/key-sequence" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-annotate = { path = "features/music/keyflow/keyflow-annotate" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
@@ -206,6 +208,7 @@ midi-conventions = { path = "features/items/midi/midi-conventions" }
 midi-device = { path = "features/engine/devices/midi-device" }
 midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
+midi-editor-canvas = { path = "features/items/midi/midi-editor-canvas" }
 midi-editor-view = { path = "features/items/midi/midi-editor-view" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-item = { path = "features/items/midi/midi-item" }
@@ -216,6 +219,7 @@ midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mixer = { path = "features/project/mixer/mixer" }
+mixer-canvas = { path = "features/project/mixer/mixer-canvas" }
 mixer-store = { path = "features/project/mixer/mixer-store" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
@@ -419,6 +423,7 @@ view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }
 vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
+which-key = { path = "features/ui/kit/which-key" }
 workspace = { path = "features/ui/workspace/workspace" }
 
 # ── outside crates ──
@@ -474,7 +479,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 # Frame, the design and control-surface engine, from its own repository
 # (the owner's call: not carried in this tree), pinned by rev with the
 # features old Studio's view crates used.
-frame = { git = "https://github.com/FastTrackStudios/frame", rev = "89284ad45d6b7dc3682d9e978568eeb97cbb4d41", features = ["host-scene", "live", "theme"] }
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "68abcf570b80e0ac705d481de5103c4c939c271e", features = ["host-scene", "live", "theme"] }
 # Dioxus at old Studio's (and Frame's, and architect's) revision.
 dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
 # The faces' drawing: anyrender command lists (Frame's and Blitz's versions).
@@ -604,13 +609,13 @@ dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.
 baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }
 # Blitz from the FTS fork, one revision across all blitz crates, and
 # anyrender from the same one.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
@@ -618,18 +623,18 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }
 
 [patch."https://github.com/DioxusLabs/dioxus"]
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }
 dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }

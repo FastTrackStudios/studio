@@ -252,8 +252,15 @@ impl Inner {
                     arrived.joined.push(peer);
                     continue;
                 }
-                Event::Left { .. } => continue,
+                Event::Left { peer } => {
+                    if let Some(link) = &mut self.link {
+                        link.left(peer);
+                    }
+                    continue;
+                }
             };
+            // A frame too big for one message comes in parts.
+            let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else { continue };
             let Some(frame) = Frame::decode(&bytes) else { continue };
             arrived.frames += 1;
             match frame {

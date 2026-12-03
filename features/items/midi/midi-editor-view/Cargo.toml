@@ -23,6 +23,10 @@ spelling.workspace = true
 strip-art.workspace = true
 # Other people's presence: the look's pages (`editor.pointer`).
 theme.workspace = true
+# The editor as one painted widget: its camera, its sheet, its meter.
+midi-editor-canvas.workspace = true
+# What the editor publishes of what it draws, for scripts and tests.
+tool.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]

@@ -97,6 +97,113 @@ impl ProjectState {
         self.items.all().iter().filter(|item| pitched.contains(&item.track)).cloned().collect()
     }
 
+    /// An item action, changing this project: what [`ProjectState::apply`]
+    /// does for one, without copying the project first. Refused, the
+    /// project may be changed part way, so it's dropped (the caller holds
+    /// the one from before).
+    pub(crate) fn apply_item(mut self, action: &ItemAction) -> Result<ProjectState, ProjectError> {
+        self.apply_item_mut(action)?;
+        Ok(self)
+    }
+
+    /// [`ProjectState::apply_item`] on this project. Refused, it may be
+    /// changed part way: only its items, which [`ProjectState::apply_mut`]
+    /// puts back.
+    fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
+        let onto = match action {
+            ItemAction::AddItem { item } => Some(item.track),
+            ItemAction::MoveItem { track, .. } => Some(*track),
+            ItemAction::RemoveItem { .. }
+            | ItemAction::TrimItem { .. }
+            | ItemAction::SplitItem { .. }
+            | ItemAction::SetRate { .. }
+            | ItemAction::SlipItem { .. }
+            | ItemAction::SetFades { .. }
+            | ItemAction::SetItemMute { .. }
+            | ItemAction::SetItemData { .. }
+            | ItemAction::SetItemLane { .. }
+            | ItemAction::SetTake { .. }
+            | ItemAction::ClearTake { .. }
+            | ItemAction::RateTake { .. }
+            | ItemAction::AddTakeMarker { .. }
+            | ItemAction::MoveTakeMarker { .. }
+            | ItemAction::RemoveTakeMarker { .. }
+            | ItemAction::SetFadeShape { .. }
+            | ItemAction::SetItemOffset { .. }
+            | ItemAction::SetItemTimebase { .. }
+            | ItemAction::SetItemRuler { .. }
+            | ItemAction::SetSnapOffset { .. }
+            | ItemAction::SetItemLock { .. }
+            | ItemAction::SetItemGroup { .. }
+            | ItemAction::SetLoopSource { .. }
+            | ItemAction::SetReverse { .. }
+            | ItemAction::SetPitch { .. }
+            | ItemAction::SetPreservePitch { .. }
+            | ItemAction::AddStretchMarker { .. }
+            | ItemAction::SetStretchMarker { .. }
+            | ItemAction::RemoveStretchMarker { .. }
+            | ItemAction::SetItemColor { .. }
+            | ItemAction::SetItemNotes { .. } => None,
+        };
+        if let Some(track) = onto.filter(|track| self.tracks.get(*track).is_none()) {
+            return Err(ProjectRefusal::NoTrackForItem { track }.into());
+        }
+        if let ItemAction::SetTake { id, take } = action {
+            self.check_take_lane(*id, take.lane)?;
+        }
+        // Before the change: the second part of a split gets the first's takes.
+        let split_takes = match action {
+            ItemAction::SplitItem { id, .. } => Some(self.comping(Owner::Item(*id))),
+            _ => None,
+        };
+        self.items.apply_in_place(action)?;
+        match action {
+            ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
+            ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => self.check_item_lanes(*id)?,
+            // The second part has the same takes.
+            ItemAction::SplitItem { new_id, .. } => {
+                if let Some(takes) = split_takes {
+                    self.compings.set(Owner::Item(*new_id), takes);
+                }
+            }
+            _ => {}
+        }
+        // An item edit leaves the tracks as they were.
+        let tracks = self.tracks.clone();
+        *self = core::mem::take(self).settle(&tracks);
+        let named = item_ids(action);
+        self.pin_items(None, |id| named.contains(&id));
+        Ok(())
+    }
+
+    /// `action` applied to this project in place, or why it's refused, the
+    /// project then as it was: what [`ProjectState::apply`] does, without
+    /// copying the project for an item edit (an importer's plan of 25,000
+    /// item edits, each tried on the project it builds, copied every item
+    /// for each). An item edit's named items are saved first and put back
+    /// on a refusal; any other action is applied to a copy.
+    ///
+    /// # Errors
+    /// What [`ProjectState::apply`] refuses.
+    pub fn apply_mut(&mut self, action: &ProjectAction) -> Result<(), ProjectError> {
+        match action {
+            ProjectAction::Item(item) => {
+                let saved: Vec<(item::ItemId, Option<Item>)> = item_ids(item).into_iter().map(|id| (id, self.items.get(id).cloned())).collect();
+                let refused = self.apply_item_mut(item);
+                if refused.is_err() {
+                    for (id, was) in saved {
+                        self.items.restore(id, was);
+                    }
+                }
+                refused
+            }
+            _ => {
+                *self = self.apply(action)?;
+                Ok(())
+            }
+        }
+    }
+
     /// The project after `action`, or why it's refused. Undo and redo
     /// change nothing here: they're the document's (it keeps the history).
     pub fn apply(&self, action: &ProjectAction) -> Result<ProjectState, ProjectError> {
@@ -116,64 +223,11 @@ impl ProjectState {
                 // A folder move mustn't close a loop through a send.
                 next.routing.check(&next.tracks)?;
             }
-            ProjectAction::Item(action) => {
-                let onto = match action {
-                    ItemAction::AddItem { item } => Some(item.track),
-                    ItemAction::MoveItem { track, .. } => Some(*track),
-                    ItemAction::RemoveItem { .. }
-                    | ItemAction::TrimItem { .. }
-                    | ItemAction::SplitItem { .. }
-                    | ItemAction::SetRate { .. }
-                    | ItemAction::SlipItem { .. }
-                    | ItemAction::SetFades { .. }
-                    | ItemAction::SetItemMute { .. }
-                    | ItemAction::SetItemData { .. }
-                    | ItemAction::SetItemLane { .. }
-                    | ItemAction::SetTake { .. }
-                    | ItemAction::ClearTake { .. }
-                    | ItemAction::RateTake { .. }
-                    | ItemAction::AddTakeMarker { .. }
-                    | ItemAction::MoveTakeMarker { .. }
-                    | ItemAction::RemoveTakeMarker { .. }
-                    | ItemAction::SetFadeShape { .. }
-                    | ItemAction::SetItemOffset { .. }
-                    | ItemAction::SetItemTimebase { .. }
-                    | ItemAction::SetItemRuler { .. }
-                    | ItemAction::SetSnapOffset { .. }
-                    | ItemAction::SetItemLock { .. }
-                    | ItemAction::SetItemGroup { .. }
-                    | ItemAction::SetLoopSource { .. }
-                    | ItemAction::SetReverse { .. }
-                    | ItemAction::SetPitch { .. }
-                    | ItemAction::SetPreservePitch { .. }
-                    | ItemAction::AddStretchMarker { .. }
-                    | ItemAction::SetStretchMarker { .. }
-                    | ItemAction::RemoveStretchMarker { .. }
-                    | ItemAction::SetItemColor { .. }
-                    | ItemAction::SetItemNotes { .. } => None,
-                };
-                if let Some(track) = onto.filter(|track| self.tracks.get(*track).is_none()) {
-                    return Err(ProjectRefusal::NoTrackForItem { track }.into());
-                }
-                if let ItemAction::SetTake { id, take } = action {
-                    self.check_take_lane(*id, take.lane)?;
-                }
-                next.items = self.items.apply(action)?;
-                match action {
-                    ItemAction::AddItem { item } => next.check_item_lanes(item.id)?,
-                    ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => next.check_item_lanes(*id)?,
-                    // The second part has the same takes.
-                    ItemAction::SplitItem { id, new_id, .. } => {
-                        next.compings.set(Owner::Item(*new_id), self.comping(Owner::Item(*id)));
-                    }
-                    _ => {}
-                }
-                next = next.settle(&self.tracks);
-            }
+            ProjectAction::Item(action) => next = next.apply_item(action)?,
             ProjectAction::Tempo(action) => {
                 next.tempo = self.tempo.apply(action)?;
                 // Items that keep their beats move with them.
-                next.items = next.pinned_items(Some(&self.tempo));
+                next.pin_items(Some(&self.tempo), |_| true);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -345,46 +399,135 @@ impl ProjectState {
             ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
         }
-        if !matches!(action, ProjectAction::Tempo(_)) {
-            next.items = next.pinned_items(None);
+        // What can change where an item is pins it again: an item edit pins
+        // the items it names (above), a tempo edit every item (above); a
+        // track's, a timebase's, a lane's or a take's edit every item. The
+        // rest leave every item where it was.
+        match action {
+            ProjectAction::Track(_) | ProjectAction::Timebase(_) | ProjectAction::Lanes(_) | ProjectAction::Takes(_) => next.pin_items(None, |_| true),
+            ProjectAction::Item(_)
+            | ProjectAction::Tempo(_)
+            | ProjectAction::Marker(_)
+            | ProjectAction::Routing(_)
+            | ProjectAction::Mixer(_)
+            | ProjectAction::Grouped { .. }
+            | ProjectAction::Group(_)
+            | ProjectAction::Snapshot(_)
+            | ProjectAction::Fx(_)
+            | ProjectAction::Effects(_)
+            | ProjectAction::EffectsMove(_)
+            | ProjectAction::Automation(_)
+            | ProjectAction::Recording(_)
+            | ProjectAction::Editing(_)
+            | ProjectAction::Fixture(_)
+            | ProjectAction::Patch(_)
+            | ProjectAction::Show(_)
+            | ProjectAction::TrackMarks(_)
+            | ProjectAction::PointsOfInterest(_)
+            | ProjectAction::MixVariants(_)
+            | ProjectAction::CompHolds(_)
+            | ProjectAction::SongKey(_)
+            | ProjectAction::SongChart(_)
+            | ProjectAction::Levelers(_)
+            | ProjectAction::AutomationItems(_)
+            | ProjectAction::LiveTracks(_)
+            | ProjectAction::History(_) => {}
         }
         Ok(next)
     }
 
-    /// The items with their places in beats as their timebases say. After
+    /// Pin the items to their places in beats as their timebases say. After
     /// a tempo edit (`was` the map before it) a beats item keeps its beats
     /// and its seconds follow ([`timebase::Placed::retime`]); after any
     /// other change its beats are pinned again from its seconds, keeping
     /// the stored ones when they're within a hair. A time item has none.
-    pub(crate) fn pinned_items(&self, was: Option<&TempoMap>) -> Items {
+    pub(crate) fn pin_items(&mut self, was: Option<&TempoMap>, only: impl Fn(item::ItemId) -> bool) {
         const SAME: f64 = 1e-9;
         let close = |a: f64, b: f64| (a - b).abs() <= SAME;
-        Items::from_items(self.items.all().iter().map(|item| {
-            let timebase = self.timebases.resolve(item.timebase, item.track);
-            let mut item = item.clone();
-            let placed = item.placed(timebase);
+        let (timebases, tempo) = (&self.timebases, &self.tempo);
+        // Only an item whose place changes is copied: an edit to one item
+        // (or to none) leaves the rest shared with the project before it.
+        self.items.update(|item| {
+            if !only(item.id) {
+                return None;
+            }
+            let placed = item.placed(timebases.resolve(item.timebase, item.track));
             match was {
                 Some(was) => {
                     let pinned = Placed {
                         beats: placed.beats.or_else(|| placed.pin(was)),
                         ..placed
                     };
-                    item.set_placed(&pinned.retime(&self.tempo));
+                    let retimed = pinned.retime(tempo);
+                    let moved = retimed != placed || item.snap_offset > retimed.length;
+                    moved.then(|| {
+                        let mut item = item.clone();
+                        item.set_placed(&retimed);
+                        item
+                    })
                 }
                 None => {
-                    let pin = placed.pin(&self.tempo);
-                    item.beats = match (item.beats, pin) {
+                    let pin = placed.pin(tempo);
+                    let beats = match (item.beats, pin) {
                         (Some(kept), Some(pin)) if close(kept.position, pin.position) && close(kept.length, pin.length) => Some(kept),
                         (_, pin) => pin,
                     };
+                    (beats != item.beats).then(|| {
+                        let mut item = item.clone();
+                        item.beats = beats;
+                        item
+                    })
                 }
             }
-            item
-        }))
+        });
     }
 
     /// Every action in turn, as one step: all of them, or the first refusal.
+    /// The project being built is this one's alone, so an item edit (most
+    /// of what an import is) changes it in place rather than a copy.
     pub fn apply_all(&self, actions: &[ProjectAction]) -> Result<ProjectState, ProjectError> {
-        actions.iter().try_fold(self.clone(), |project, action| project.apply(action))
+        actions.iter().try_fold(self.clone(), |project, action| match action {
+            ProjectAction::Item(item) => project.apply_item(item),
+            _ => project.apply(action),
+        })
+    }
+}
+
+/// The items an item action names: the one it edits, and a split's new part.
+fn item_ids(action: &ItemAction) -> Vec<item::ItemId> {
+    match action {
+        ItemAction::AddItem { item } => alloc::vec![item.id],
+        ItemAction::SplitItem { id, new_id, .. } => alloc::vec![*id, *new_id],
+        ItemAction::RemoveItem { id }
+        | ItemAction::MoveItem { id, .. }
+        | ItemAction::TrimItem { id, .. }
+        | ItemAction::SetRate { id, .. }
+        | ItemAction::SlipItem { id, .. }
+        | ItemAction::SetFades { id, .. }
+        | ItemAction::SetItemMute { id, .. }
+        | ItemAction::SetItemData { id, .. }
+        | ItemAction::SetItemLane { id, .. }
+        | ItemAction::SetTake { id, .. }
+        | ItemAction::ClearTake { id, .. }
+        | ItemAction::RateTake { id, .. }
+        | ItemAction::AddTakeMarker { id, .. }
+        | ItemAction::MoveTakeMarker { id, .. }
+        | ItemAction::RemoveTakeMarker { id, .. }
+        | ItemAction::SetFadeShape { id, .. }
+        | ItemAction::SetItemOffset { id, .. }
+        | ItemAction::SetItemTimebase { id, .. }
+        | ItemAction::SetItemRuler { id, .. }
+        | ItemAction::SetSnapOffset { id, .. }
+        | ItemAction::SetItemLock { id, .. }
+        | ItemAction::SetItemGroup { id, .. }
+        | ItemAction::SetLoopSource { id, .. }
+        | ItemAction::SetReverse { id, .. }
+        | ItemAction::SetPitch { id, .. }
+        | ItemAction::SetPreservePitch { id, .. }
+        | ItemAction::AddStretchMarker { id, .. }
+        | ItemAction::SetStretchMarker { id, .. }
+        | ItemAction::RemoveStretchMarker { id, .. }
+        | ItemAction::SetItemColor { id, .. }
+        | ItemAction::SetItemNotes { id, .. } => alloc::vec![*id],
     }
 }

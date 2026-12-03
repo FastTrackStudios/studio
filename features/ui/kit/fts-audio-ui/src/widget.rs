@@ -252,6 +252,9 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
     fn needs_redraw(&self) -> bool {
         self.inner.needs_redraw()
     }
+    fn requires_redraw(&self) -> bool {
+        self.inner.requires_redraw()
+    }
     fn composite_texture(&self) -> Option<anyrender::ResourceId> {
         self.texture.map(|(id, _)| id)
     }

@@ -16,6 +16,13 @@ use timeline_view_model::ItemRow;
 use tool::{Along, Anchor, Axis, Geometry, Rect, Value};
 use track::TrackId;
 
+/// A track whose lanes are shown: its lanes, top to bottom, and its comp's
+/// areas (the lane each takes from, its start and end, seconds).
+pub(crate) type TakeLanes = (TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
+
+/// A track panel row: its track, top, height and its page's hit areas.
+pub(crate) type PanelRow = (TrackId, f32, f32, Vec<(String, kurbo::Rect)>);
+
 /// The lanes as this window lays them out, and what's in them.
 pub(crate) struct Laid<'a> {
     /// Each row's track (none for an envelope lane), top and height.
@@ -23,20 +30,64 @@ pub(crate) struct Laid<'a> {
     /// Each track's id and colour (its items' colour when they have none).
     pub colours: &'a [(TrackId, Option<u32>)],
     pub items: &'a [ItemRow],
-    /// Each track whose take lanes show, and its lanes top first (they
-    /// share its row's height equally).
-    pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>)],
+    /// Each track whose take lanes show, its lanes top first (they share
+    /// its row's height equally), and its comp's areas (lane index, start
+    /// and end in seconds).
+    pub take_lanes: &'a [TakeLanes],
     pub pixels_per_second: f32,
-    /// Each envelope lane: its envelope, top, height and name.
-    pub envelopes: &'a [(automation::EnvelopeId, f32, f32, String)],
+    pub envelopes: &'a [EnvelopeLane],
+    /// Every track's name.
+    pub names: &'a [(TrackId, String)],
+    /// What's known of an item's media: whether it's offline, and whether
+    /// its waveform is drawn.
+    pub media: &'a dyn Fn(&ItemRow) -> Media,
     /// The track panel, left of the lanes (x negative): its width, and each
     /// row's track, top, height and its page's hit areas.
-    pub panel: (f32, &'a [(TrackId, f32, f32, Vec<(String, kurbo::Rect)>)]),
+    pub panel: (f32, &'a [PanelRow]),
+    /// The panel under the last row (where a double-click adds a track): its
+    /// top and height.
+    pub empty: (f32, f32),
+    /// The track whose name is being typed, if one is.
+    pub renaming: Option<TrackId>,
     /// The ruler, above the lanes: its top (negative) and height.
     pub ruler: (f32, f32),
+    /// Where each bar starts on the ruler, seconds (the first is bar 1).
+    pub bars: &'a [f64],
+    /// The regions and markers on their bands: each one's name, start and
+    /// end (a marker's end its start), seconds.
+    pub regions: &'a [(String, f64, f64)],
+    pub markers: &'a [(String, f64, f64)],
+    /// The bands under the ruler, above the lanes: each one's name
+    /// (`regions`, `markers`, `tempo`, `key`, `chords`), top (negative) and
+    /// height.
+    pub bands: &'a [(&'static str, f32, f32)],
+    /// The tempo band's chips: what each is (`tempo`, `signature`), its
+    /// tempo point (none: the song's own), where it starts and how wide it
+    /// is, pixels.
+    pub chips: &'a [(&'static str, Option<usize>, f64, f64)],
     /// The content's size, and what's on screen of it.
     pub size: (f32, f32),
     pub visible: (f32, f32, f32, f32),
+}
+
+/// An envelope lane as laid out: its envelope and name, its track, its top
+/// and height, and its points (seconds, value 0 to 1).
+pub(crate) struct EnvelopeLane {
+    pub id: automation::EnvelopeId,
+    pub name: String,
+    pub track: TrackId,
+    pub top: f32,
+    pub height: f32,
+    pub points: Vec<(f32, f32)>,
+}
+
+/// What's known of an item's media.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Media {
+    /// The media's id, when it's offline.
+    pub offline: Option<String>,
+    /// Whether its waveform is drawn (its peaks are here, it's online).
+    pub waveform: bool,
 }
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
@@ -44,75 +95,182 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 }
 
 /// The arrangement's geometry, revision `revision`.
+/// Whether a box `(x, y, w, h)` in the lanes is within a view's width and
+/// height of `visible`, what's on screen.
+fn near(visible: &Rect, (x, y, w, h): (f64, f64, f64, f64)) -> bool {
+    x + w >= visible.x - visible.w && x <= visible.x + 2.0 * visible.w && y + h >= visible.y - visible.h && y <= visible.y + 2.0 * visible.h
+}
+
 pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revision: u64) -> Geometry {
+    let visible = {
+        let (vx, vy, vw, vh) = laid.visible;
+        rect(f64::from(vx), f64::from(vy), f64::from(vw), f64::from(vh))
+    };
     let pps = f64::from(laid.pixels_per_second);
     let row = |track: TrackId| laid.rows.iter().find(|(t, _, _)| *t == Some(track)).map(|(_, top, height)| (f64::from(*top), f64::from(*height)));
+    let name_of = |track: TrackId| laid.names.iter().find(|(t, _)| *t == track).map(|(_, name)| name.clone()).unwrap_or_default();
     let mut anchors = Vec::new();
     for (track, top, height) in laid.rows {
         if let Some(track) = track {
-            anchors.push(Anchor::new(format!("lane:{}", track.0), "lane", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height))).with("track", Value::Num(track.0 as f64)));
+            anchors.push(
+                Anchor::new(format!("lane:{}", track.0), "lane", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height)))
+                    .with("track", Value::Num(track.0 as f64))
+                    .with("name", Value::Text(name_of(*track))),
+            );
         }
     }
     let (ruler_top, ruler_h) = laid.ruler;
     anchors.push(Anchor::new("ruler", "ruler", rect(0.0, f64::from(ruler_top), f64::from(laid.size.0), f64::from(ruler_h))));
+    // Each bar's mark on the ruler, from its start to the next's.
+    for (n, start) in laid.bars.iter().enumerate() {
+        let end = laid.bars.get(n + 1).copied().unwrap_or(f64::from(laid.size.0) / pps.max(f64::EPSILON));
+        anchors.push(
+            Anchor::new(format!("bar:{}", n + 1), "bar", rect(start * pps, f64::from(ruler_top), ((end - start) * pps).max(1.0), f64::from(ruler_h)))
+                .inside("ruler")
+                .with("bar", Value::Num((n + 1) as f64)),
+        );
+    }
+    for (name, top, height) in laid.bands {
+        anchors.push(Anchor::new(format!("band:{name}"), "band", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height))).with("band", Value::Text((*name).to_owned())));
+        // Each region and marker on its band, by name.
+        let marks = match *name {
+            "regions" => laid.regions,
+            "markers" => laid.markers,
+            _ => &[],
+        };
+        let kind = if *name == "regions" { "region" } else { "marker" };
+        for (n, (label, start, end)) in marks.iter().enumerate() {
+            anchors.push(
+                Anchor::new(format!("{kind}:{}", n + 1), kind, rect(start * pps, f64::from(*top), ((end - start) * pps).max(1.0), f64::from(*height)))
+                    .inside(format!("band:{name}"))
+                    .with("name", Value::Text(label.clone()))
+                    .with("number", Value::Num((n + 1) as f64)),
+            );
+        }
+        if *name == "tempo" {
+            for (kind, index, x, width) in laid.chips {
+                let n = index.map_or(0, |index| index + 1);
+                anchors.push(
+                    Anchor::new(format!("band:tempo@{kind}:{n}"), format!("band@{kind}"), rect(*x, f64::from(*top) + 2.0, *width, f64::from(*height) - 4.0))
+                        .inside("band:tempo")
+                        .with("index", Value::Num(index.map_or(-1.0, |index| index as f64)))
+                        .with("number", Value::Num(n as f64)),
+                );
+            }
+        }
+    }
     // The track panel's rows, and their page's hit areas (`@number`…).
     let (panel_w, rows) = (f64::from(laid.panel.0), laid.panel.1);
+    let (empty_top, empty_h) = laid.empty;
+    anchors.push(Anchor::new("tcp", "tcp", rect(-panel_w, 0.0, panel_w, f64::from(empty_top + empty_h))));
     for (track, top, height, targets) in rows {
         let row = format!("tcp:{}", track.0);
         let top = f64::from(*top);
-        anchors.push(Anchor::new(row.clone(), "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height))).with("track", Value::Num(track.0 as f64)));
+        anchors.push(
+            Anchor::new(row.clone(), "tcp-row", rect(-panel_w, top, panel_w, f64::from(*height)))
+                .inside("tcp")
+                .with("track", Value::Num(track.0 as f64))
+                .with("name", Value::Text(name_of(*track)))
+                .with("renaming", Value::Flag(laid.renaming == Some(*track))),
+        );
         for (area, at) in targets {
             anchors.push(Anchor::new(format!("{row}@{area}"), format!("tcp-row@{area}"), rect(-panel_w + at.x0, top + at.y0, at.width(), at.height())).inside(row.clone()));
         }
     }
+    anchors.push(Anchor::new("tcp-empty", "tcp-empty", rect(-panel_w, f64::from(empty_top), panel_w, f64::from(empty_h))).inside("tcp"));
     // Envelope lanes, and their page's hit areas (its foot), where the
     // pack's `lane.envelope` puts them (drawn a pixel taller, as the view
     // draws it).
-    for (id, top, height, name) in laid.envelopes {
-        let lane = format!("envelope:{}", id.0);
-        let (top, height) = (f64::from(*top), f64::from(*height));
-        anchors.push(Anchor::new(lane.clone(), "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height)).with("envelope", Value::Num(id.0 as f64)));
-        let values = ::theme::pages::Values::new().text("lane.name", name);
+    for envelope in laid.envelopes {
+        let lane = format!("envelope:{}", envelope.id.0);
+        let (top, height) = (f64::from(envelope.top), f64::from(envelope.height));
+        anchors.push(
+            Anchor::new(lane.clone(), "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height))
+                .with("envelope", Value::Num(envelope.id.0 as f64))
+                .with("name", Value::Text(envelope.name.clone()))
+                .with("track", Value::Num(envelope.track.0 as f64))
+                .with("track_name", Value::Text(name_of(envelope.track))),
+        );
+        let values = ::theme::pages::Values::new().text("lane.name", &envelope.name);
         for (area, at) in look.pages.places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values).targets {
             anchors.push(Anchor::new(format!("{lane}@{area}"), format!("envelope-lane@{area}"), rect(at.x0, top + at.y0, at.width(), at.height())).inside(lane.clone()));
         }
+        // Its points, 7 px boxes where they're drawn (the canvas's dots).
+        for (n, (time, value)) in envelope.points.iter().enumerate() {
+            let (x, y) = (f64::from(*time) * pps, top + 2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0));
+            anchors.push(Anchor::new(format!("{lane}@point:{}", n + 1), "envelope-lane@point", rect(x - 3.5, y - 3.5, 7.0, 7.0)).inside(lane.clone()).with("index", Value::Num((n + 1) as f64)));
+        }
     }
     // Take lanes, each a share of its track's row.
-    for (track, lanes) in laid.take_lanes {
+    for (track, lanes, areas) in laid.take_lanes {
         if let Some((top, height)) = row(*track) {
             let each = height / lanes.len().max(1) as f64;
             for (n, lane) in lanes.iter().enumerate() {
                 anchors.push(
                     Anchor::new(format!("take:{}:{}", track.0, lane.0), "take-lane", rect(0.0, top + each * n as f64, f64::from(laid.size.0), each))
                         .inside(format!("lane:{}", track.0))
-                        .with("lane", Value::Num(lane.0 as f64)),
+                        .with("lane", Value::Num(lane.0 as f64))
+                        .with("number", Value::Num((n + 1) as f64)),
+                );
+            }
+            // Its comp's areas, on the lanes they take from.
+            for (lane, start, end) in areas {
+                anchors.push(
+                    Anchor::new(format!("comp:{}:{lane}:{start}-{end}", track.0), "comp-area", rect(start * pps, top + each * *lane as f64, ((end - start) * pps).max(1.0), each))
+                        .inside(format!("lane:{}", track.0))
+                        .with("lane", Value::Num(*lane as f64))
+                        .with("number", Value::Num((*lane + 1) as f64)),
                 );
             }
         }
     }
+    // Each lane's track by its guid, worked out once (an item names its
+    // track by guid).
+    let by_guid: std::collections::HashMap<String, TrackId> = laid.rows.iter().filter_map(|(t, _, _)| *t).map(|t| (mixer_view_model::guid_of(t.into()), t)).collect();
     for item in laid.items {
         // Its track by the lanes drawn (every track with a lane, a mixer
         // strip or not: a lighting track too), its colour by the strip's.
-        let Some(id) = laid.rows.iter().filter_map(|(t, _, _)| *t).find(|t| mixer_view_model::guid_of((*t).into()) == item.track_guid) else { continue };
+        let Some(id) = by_guid.get(&item.track_guid).copied() else { continue };
         let track = (id, laid.colours.iter().find(|(c, _)| *c == id).and_then(|(_, colour)| *colour));
         let Some((top, height)) = row(track.0) else { continue };
         let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
         let (y, h) = (top + 1.0, height - 3.0);
+        // Only near what's on screen: within a view's width and height of
+        // it. What's far off isn't drawn, and laying out every item's hit
+        // areas at its width was most of what publishing cost on a big
+        // session.
+        if !near(&visible, (x, y, w, h)) {
+            continue;
+        }
         let id = format!("item:{}", item.guid);
-        anchors.push(
-            Anchor::new(id.clone(), "item", rect(x, y, w, h))
-                .inside(format!("lane:{}", track.0.0))
-                .with("selected", Value::Flag(item.selected))
-                .with("name", Value::Text(item.label.clone().unwrap_or_default()))
-                .with("kind", Value::Text(item.kind.clone()))
-                .with("start", Value::Num(item.position.as_seconds()))
-                .with("length", Value::Num(item.length.as_seconds())),
-        );
-        // Its page's hit areas, where the pack puts them.
-        let values = crate::arrangement_view::item_values(look, item, track.1, false, laid.pixels_per_second);
+        let media = (laid.media)(item);
+        let mut anchor = Anchor::new(id.clone(), "item", rect(x, y, w, h))
+            .inside(format!("lane:{}", track.0.0))
+            .with("selected", Value::Flag(item.selected))
+            .with("name", Value::Text(item.label.clone().unwrap_or_default()))
+            .with("kind", Value::Text(item.kind.clone()))
+            .with("start", Value::Num(item.position.as_seconds()))
+            .with("length", Value::Num(item.length.as_seconds()))
+            .with("track_name", Value::Text(name_of(track.0)));
+        if let Some(offline) = media.offline.clone() {
+            anchor = anchor.with("offline", Value::Text(offline));
+        }
+        let points = timeline_view_model::waveform::points_for(w as f32) as f64;
+        if media.waveform {
+            // As many points as its width draws.
+            anchor = anchor.with("waveform", Value::Num(points));
+        }
+        anchors.push(anchor);
+        // Its page's hit areas, where the pack puts them, and its waveform's
+        // slot when one is drawn there.
+        let values = crate::arrangement_view::item_values(look, item, track.1, media.offline.is_some(), laid.pixels_per_second);
         let page = crate::arrangement_view::item_page(&item.kind, item.media.is_some());
-        for (area, at) in look.pages.places(page, (w, h), &values).targets {
+        let places = look.pages.places(page, (w, h), &values);
+        for (area, at) in places.targets {
             anchors.push(Anchor::new(format!("{id}@{area}"), format!("item@{area}"), rect(x + at.x0, y + at.y0, at.width(), at.height())).inside(id.clone()));
+        }
+        if let (true, Some((_, at, _))) = (media.waveform, places.slots.iter().find(|(name, _, _)| name == "peaks")) {
+            anchors.push(Anchor::new(format!("{id}%peaks"), "item%peaks", rect(x + at.x0, y + at.y0, at.width(), at.height())).inside(id.clone()).with("points", Value::Num(points)));
         }
     }
     // This person's selection, razor areas and time selection.

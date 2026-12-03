@@ -252,6 +252,7 @@ fn match_from(pieces: &[(bool, String)], lower: &str, text: &str, at: usize) -> 
     })
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +342,56 @@ mod tests {
     fn something_drawn_outside_the_window_is_not_shown() {
         let words = Vocabulary::new().with("mixer", WORDS);
         assert!(words.point("the fader of track Drums", &tree(), (40, 1000)).is_err());
+    }
+
+    /// A painted view's anchors become elements a script's words find:
+    /// inside the lanes' box and their parent, placed by the scroll, cut off
+    /// where the canvas cuts them, a hit area by its own name.
+    #[test]
+    fn a_painted_views_anchors_are_found_as_elements_where_they_are_drawn() {
+        use headless_window::with_anchors;
+        use tool::{Anchor, Geometry, Rect, Value};
+        let rect = |x, y, w, h| Rect { x, y, w, h };
+        let anchors = vec![
+            Anchor::new("tcp:1", "tcp-row", rect(-100.0, 0.0, 100.0, 40.0)).with("name", Value::Text("Bass".into())),
+            Anchor::new("lane:1", "lane", rect(0.0, 0.0, 2_000.0, 40.0)).with("name", Value::Text("Bass".into())),
+            Anchor::new("item:7", "item", rect(400.0, 1.0, 200.0, 37.0)).inside("lane:1").with("name", Value::Text("Bass DI".into())),
+            Anchor::new("item:7@start", "item@start", rect(394.0, 1.0, 12.0, 37.0)).inside("item:7"),
+            Anchor::new("tcp:1@mute", "tcp-row@mute", rect(-30.0, 8.0, 20.0, 20.0)).inside("tcp:1"),
+            Anchor::new("item:8", "item", rect(0.0, 1.0, 50.0, 37.0)).inside("lane:1"),
+            Anchor::new("item:8@start", "item@start", rect(-6.0, 1.0, 12.0, 37.0)).inside("item:8"),
+        ];
+        // Scrolled 300 px across; the lanes' box at (100, 20), 500 x 300.
+        let geometry = Geometry { view: "arrangement".into(), revision: 1, size: (2_000.0, 40.0), visible: rect(300.0, 0.0, 500.0, 300.0), anchors, axes: Vec::new() };
+        let window = Tree { elements: vec![el(0, &[("data-view", "")], (0.0, 0.0, 800.0, 400.0)), el(1, &[("data-lanes", "origin")], (100.0, 20.0, 500.0, 300.0)), el(0, &[("data-status", "")], (0.0, 380.0, 800.0, 20.0))] };
+        let tree = with_anchors(window, &geometry, (800, 400));
+        let found = |selector: &str| find_in(&tree, selector, (800, 400)).map(|element| (element.rect, element.shown));
+        // The panel doesn't scroll across; its button is inside its row.
+        assert_eq!(found("[data-anchor=tcp-row][data-name=Bass] [data-area=mute]"), Some(((70.0, 28.0, 20.0, 20.0), (70.0, 28.0, 20.0, 20.0))));
+        // An item scrolls with the lanes, inside its lane (a space in a
+        // value is a no-break space in a selector, as a filled hole has it).
+        assert_eq!(found("[data-anchor=lane][data-name=Bass] [data-anchor=item][data-name=Bass\u{a0}DI]").map(|(rect, _)| rect), Some((200.0, 21.0, 200.0, 37.0)));
+        assert!(found("[data-anchor=item][data-name=Bass\u{a0}DI] [data-area=start]").is_some(), "its edge, by the area's name");
+        // Scrolled off to the left: not on screen, though published.
+        assert_eq!(found("[data-anchor-id=item:8]"), None);
+        assert_eq!(tree.elements.last().and_then(|element| element.attr("data-status")), Some(""), "what came after the lanes' box still does");
+        // Nothing past the lanes' box changes: a tree with none is as it was.
+        let none = Tree { elements: vec![el(0, &[("data-view", "")], (0.0, 0.0, 10.0, 10.0))] };
+        assert_eq!(with_anchors(none.clone(), &geometry, (10, 10)), none);
+    }
+
+    /// An edge sticking out left of the lanes is drawn, and pointed at,
+    /// only inside them.
+    #[test]
+    fn an_edge_sticking_out_of_the_lanes_is_cut_off_at_them() {
+        use headless_window::with_anchors;
+        use tool::{Anchor, Geometry, Rect};
+        let rect = |x, y, w, h| Rect { x, y, w, h };
+        let anchors = vec![Anchor::new("item:8@start", "item@start", rect(-6.0, 1.0, 12.0, 37.0))];
+        let geometry = Geometry { view: "arrangement".into(), revision: 1, size: (2_000.0, 40.0), visible: rect(0.0, 0.0, 500.0, 300.0), anchors, axes: Vec::new() };
+        let window = Tree { elements: vec![el(0, &[("data-lanes", "origin")], (100.0, 20.0, 500.0, 300.0))] };
+        let tree = with_anchors(window, &geometry, (800, 400));
+        let edge = find_in(&tree, "[data-area=start]", (800, 400)).expect("on screen");
+        assert_eq!((edge.rect, edge.shown), ((94.0, 21.0, 12.0, 37.0), (100.0, 21.0, 6.0, 37.0)));
     }
 }

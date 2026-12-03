@@ -56,7 +56,10 @@ fn main_window() -> Element {
         if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested)
             && let Some(screen) = screen.borrow().as_ref()
         {
-            screen.presented();
+            // What the last frame cost, as the window's shell timed it.
+            let micros = |counter: &std::sync::atomic::AtomicU64| counter.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_000.0;
+            let (frame, encode, present) = (micros(&blitz_traits::LAST_FRAME_MICROS), micros(&blitz_traits::LAST_ENCODE_MICROS), micros(&blitz_traits::LAST_PRESENT_MICROS));
+            screen.presented((frame > 0.0).then(|| studio::meter::Cost { frame, resolve: (frame - encode - present).max(0.0), encode, present }));
         }
     });
     let title = format!("Studio — {}", platform.studio.borrow().who().name);

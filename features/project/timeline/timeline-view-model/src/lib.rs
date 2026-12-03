@@ -37,9 +37,11 @@ use track::TrackId;
 use transport::{TransportAction, TransportError};
 
 pub mod bindings;
+pub mod commands;
 pub mod drag;
 pub mod editing_ui;
 pub mod envelope;
+pub mod folds;
 pub mod gesture;
 pub mod people;
 pub mod tools;

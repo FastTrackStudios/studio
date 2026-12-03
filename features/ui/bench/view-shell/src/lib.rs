@@ -41,6 +41,10 @@ pub enum View {
     /// input modes (`notation-view`), and the performer's Music Stand.
     Chart,
     CueEditor,
+    /// The arrangement over the mixer, as the app's Session screenset lays
+    /// them out (a scroll or a zoom resting before the document hears it,
+    /// as the app's does): what the whole window's frames are measured on.
+    Session,
 }
 
 impl View {
@@ -67,6 +71,7 @@ impl View {
             View::MidiEditor => "midi editor",
             View::Chart => "chart",
             View::CueEditor => "cue editor",
+            View::Session => "session",
         }
     }
 
@@ -77,7 +82,7 @@ impl View {
         if matches!(name, "midi" | "midi-editor") {
             return Some(View::MidiEditor);
         }
-        View::ALL.into_iter().find(|view| view.name() == name)
+        View::ALL.into_iter().chain([View::Session]).find(|view| view.name() == name)
     }
 }
 
@@ -175,6 +180,9 @@ pub struct Host {
     /// The host counts the frames the window presents ([`Bench::presented`]);
     /// without, each tick is a frame (headless, tests).
     pub presents: bool,
+    /// A window of its own size rather than the whole screen (a window
+    /// opens borderless fullscreen unless this says so).
+    pub windowed: bool,
     /// Where the arrangement's waveforms come from, if anywhere.
     pub peaks: Option<media::PeakStoreRef>,
     /// Whether each item's media is here, if anyone says.
@@ -197,6 +205,7 @@ impl Host {
             next_frame,
             bench: Rc::new(RefCell::new(None)),
             presents: false,
+            windowed: false,
             peaks: None,
             media: None,
             pictures: None,
@@ -272,11 +281,25 @@ pub struct FrameRate {
     pub frames: u32,
     /// The longest gap between two frames in that second, milliseconds.
     pub longest_ms: f64,
+    /// What the arrangement did in that second, in a window that shows it.
+    pub arrangement: Option<timeline_view::ArrangementReport>,
+    /// What the mixer did in that second, in a window that shows it.
+    pub mixer: Option<mixer_canvas::MixerReport>,
+    /// What the MIDI editor did in that second, in a window that shows it.
+    pub midi: Option<midi_editor_canvas::EditorReport>,
 }
 
 impl FrameRate {
     pub fn line(&self) -> String {
-        format!("{} fps, longest frame {:.1} ms", self.frames, self.longest_ms)
+        let arrangement = self.arrangement.filter(|a| a.canvas.painted > 0 || a.renders > 0).map_or_else(String::new, |a| {
+            format!(
+                " · arrangement: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded, {} stretched, {} wave columns · {} renders (longest {:.1} ms), {} lanes built",
+                a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.painted, a.canvas.reused, a.canvas.recorded, a.canvas.pending, a.canvas.columns, a.renders, a.render_max_ms, a.lanes_built
+            )
+        });
+        let mixer = self.mixer.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
+        let midi = self.midi.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · MIDI editor: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
+        format!("{} fps, longest frame {:.1} ms{arrangement}{mixer}{midi}", self.frames, self.longest_ms)
     }
 }
 
@@ -302,6 +325,9 @@ impl Meter {
         let report = FrameRate {
             frames: self.frames,
             longest_ms: self.longest_ms,
+            arrangement: None,
+            mixer: None,
+            midi: None,
         };
         *self = Meter {
             since_ms: Some(now_ms),
@@ -339,6 +365,19 @@ pub struct Bench {
     /// Every preset edit the chain editor sent, in order (its effects
     /// edits are the desk's `sent`).
     pub preset_edits: Signal<Vec<signal::PresetAction>>,
+    /// What the arrangement last published of what it draws, in its lanes'
+    /// own coordinates: what a test or a script aims by (`tool::Geometry`).
+    pub geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the mixer last published of what it draws (its strips).
+    pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the MIDI editor last published of what it draws.
+    pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the MIDI editor costs, taken into each frame-rate report.
+    pub midi_meter: midi_editor_canvas::Meter,
+    /// What the arrangement costs, taken into each frame-rate report.
+    pub arrangement_meter: timeline_view::ArrangementMeter,
+    /// What the mixer costs, taken into each frame-rate report.
+    pub mixer_meter: mixer_canvas::Meter,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -365,6 +404,12 @@ impl Bench {
             levels: Signal::new(Vec::new()),
             presets: Signal::new(signal::Presets::default()),
             preset_edits: Signal::new(Vec::new()),
+            geometry: Rc::new(RefCell::new(None)),
+            mixer_geometry: Rc::new(RefCell::new(None)),
+            midi_geometry: Rc::new(RefCell::new(None)),
+            midi_meter: midi_editor_canvas::Meter::new(),
+            arrangement_meter: timeline_view::ArrangementMeter::new(),
+            mixer_meter: mixer_canvas::Meter::new(),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -525,8 +570,15 @@ impl Bench {
 
     fn count_frame(&self, now: f64) {
         let report = self.meter.borrow_mut().frame(now);
-        if let Some(report) = report {
-            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, "frame rate");
+        if let Some(mut report) = report {
+            // In a window, what the arrangement did meanwhile (headless, its
+            // times are the machine's, and a snapshot would differ run to run).
+            if self.host.presents {
+                report.arrangement = Some(self.arrangement_meter.report());
+                report.mixer = Some(self.mixer_meter.report());
+                report.midi = Some(self.midi_meter.report());
+            }
+            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, arrangement = ?report.arrangement, mixer = ?report.mixer, midi = ?report.midi, "frame rate");
             let mut rate = self.rate;
             rate.set(Some(report));
         }
@@ -585,7 +637,10 @@ pub fn Shell() -> Element {
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 match bench.view() {
-                    View::Arrangement => rsx! { ArrangementPanel {} },
+                    // In a window, a scroll or a zoom moves only the canvas
+                    // until the view rests, as in the app; headless (tests),
+                    // the document hears each at once.
+                    View::Arrangement => rsx! { ArrangementPanel { view_settle_ms: if bench.host.presents { 120 } else { 0 } } },
                     View::Mixer => rsx! { MixerPanelHere {} },
                     View::Progress => rsx! { ProgressPanel {} },
                     View::Transport => rsx! { TransportPanel {} },
@@ -594,6 +649,7 @@ pub fn Shell() -> Element {
                     View::MidiEditor => rsx! { MidiEditorPanel {} },
                     View::Chart => rsx! { ChartPanel {} },
                     View::CueEditor => rsx! { CueEditorPanel {} },
+                    View::Session => rsx! { SessionPanel {} },
                 }
             }
             BottomLine {}
@@ -601,8 +657,20 @@ pub fn Shell() -> Element {
     }
 }
 
+/// The arrangement over the mixer: the app's Session screenset (the
+/// arrangement 62% of the height, `OVER_THE_MIXER`).
 #[component]
-fn ArrangementPanel() -> Element {
+fn SessionPanel() -> Element {
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column;",
+            div { style: "flex:0 0 62%; min-height:0; display:flex; position:relative;", ArrangementPanel { view_settle_ms: 120 } }
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;", MixerPanelHere {} }
+        }
+    }
+}
+
+#[component]
+fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let bench: Bench = use_context();
     Renders::count(&bench.renders.view);
     let project = bench.project.read().clone();
@@ -610,9 +678,11 @@ fn ArrangementPanel() -> Element {
     let me = bench.me.read().clone();
     let (running, pointing, holding) = (bench.clone(), bench.clone(), bench.clone());
     let execute = use_callback(move |edit: Edit| running.run(edit));
+    let published = bench.geometry.clone();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             timeline_view::ArrangementView {
+                on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 project,
                 timeline,
                 play_position: bench.playhead,
@@ -621,6 +691,8 @@ fn ArrangementPanel() -> Element {
                 me,
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
                 on_gesture: move |(tool, gesture)| holding.host.source.borrow_mut().gesture(tool, gesture),
+                view_settle_ms,
+                meter: Some(bench.arrangement_meter.clone()),
             }
         }
     }
@@ -648,6 +720,11 @@ fn MidiEditorPanel() -> Element {
                 item,
                 tempo: project.tempo.clone(),
                 execute,
+                on_geometry: {
+                    let published = bench.midi_geometry.clone();
+                    move |geometry| *published.borrow_mut() = Some(geometry)
+                },
+                meter: Some(bench.midi_meter.clone()),
                 on_pointer: move |at: Option<midi_editor_view::Pointing>| {
                     let at = at.and_then(|at| midi_editor_view::model::measure::seconds_of(&placed, &tempo, timebase, at.ticks)).map(|seconds| PointerAt {
                         seconds,
@@ -798,7 +875,8 @@ fn MixerPanelHere() -> Element {
     use_context_provider(|| bench.renders.faces.clone());
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
-    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute } }
+    let published = bench.mixer_geometry.clone();
+    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(bench.mixer_meter.clone()) } }
 }
 
 #[component]

@@ -1225,7 +1225,13 @@ fn common(from: &ItemState, take: &TakeState, item: &mut Item, place: &Place, no
     if from.timing.auto_stretch {
         notes.add(place, What::AutoStretch);
     }
-    if from.timing.start_offset != 0.0 {
+    // Old Studio's item start offset is its playing take's, lifted onto
+    // the item for drawing (`daw-proto` `item/item.rs:84` at `6985ad98f`),
+    // and that is carried as the item's offset: only one that differs from
+    // its take's is something left out (Unbreakable reported 25,399 that
+    // didn't).
+    let lifted = from.timing.start_offset;
+    if lifted != 0.0 && (lifted - take.start_offset).abs() > 1e-9 {
         notes.add(
             place,
             What::StartOffset {

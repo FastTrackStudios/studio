@@ -155,6 +155,15 @@ pub struct Screen {
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
+    /// What the arrangement costs, taken into each report.
+    pub arrangement: timeline_view::ArrangementMeter,
+    /// What the mixer costs, taken into each report.
+    pub mixer: mixer_canvas::Meter,
+    /// What the MIDI editor costs, taken into each report.
+    pub midi: midi_editor_canvas::Meter,
+    /// What the MIDI editor last published of what it draws (its notes,
+    /// keys, rows and the lane's points).
+    pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
     /// Every strip's levels, for the mixer's meters: the engine's meters
     /// read each frame (none without an engine in this process).
     pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
@@ -166,17 +175,33 @@ pub struct Screen {
     /// How far the arrangement's lanes are scrolled, `(left, top)`: read
     /// only by what's drawn over them (the pointers).
     pub scroll: Signal<(f64, f64)>,
-    /// The key profile in use, and the keys of a sequence begun (`z` …).
+    /// What the arrangement last published of what its canvas draws (its
+    /// anchors): what a script's words find there.
+    pub geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// What the mixer last published of what it draws (its strips).
+    pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// The key profile in use, and the sequence being typed (`z` …).
     keys: Rc<key_bindings::KeyBindings>,
-    pending: Rc<RefCell<Vec<key_bindings::Chord>>>,
-    /// What the last key did, or the sequence waiting: the bottom line.
+    sequence: Rc<RefCell<key_sequence::Sequence>>,
+    /// The context of the panel a key went down in, said by the panel as
+    /// the key passes it on its way to the window (none: the window's own).
+    key_context: Rc<RefCell<Option<key_bindings::Context>>>,
+    /// The context the sequence pending is typed in.
+    typed_in: Rc<RefCell<key_bindings::Context>>,
+    /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
+    /// While a sequence waits for its next key, what can follow it: shown
+    /// in the bottom line's place.
+    pub which_key: Signal<Option<which_key::WhichKey>>,
     /// The window's dock, once it's built: what a screenset recalled
     /// changes.
     dock: Rc<Cell<Option<Dock>>>,
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
+    /// When `peaks` was last told (ms): it's told at most every
+    /// [`PEAKS_EVERY_MS`].
+    peaks_told: Rc<Cell<f64>>,
     /// The picture the video panel shows: the engine's frame in effect at
     /// the clock frame being heard, worked out each refresh.
     pub picture: Signal<Option<video_view::Picture>>,
@@ -255,6 +280,10 @@ impl Screen {
                 armed: 0,
             }),
             perf: Signal::new(None),
+            arrangement: timeline_view::ArrangementMeter::new(),
+            mixer: mixer_canvas::Meter::new(),
+            midi: midi_editor_canvas::Meter::new(),
+            midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             refused: Signal::new(None),
@@ -262,11 +291,17 @@ impl Screen {
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
             scroll: Signal::new((0.0, 0.0)),
+            geometry: Rc::default(),
+            mixer_geometry: Rc::default(),
             keys: Rc::new(crate::keys::bindings()),
-            pending: Rc::new(RefCell::new(Vec::new())),
+            sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
+            key_context: Rc::new(RefCell::new(None)),
+            typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
             key_line: Signal::new(None),
+            which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
             peaks: Signal::new(0),
+            peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
             picture: Signal::new(None),
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
@@ -594,46 +629,62 @@ impl Screen {
         self.redraw();
     }
 
-    /// A key pressed in the window: looked up in the profile in use (with
-    /// any sequence begun), and what its binding names run. True when the
-    /// key was the profile's (the window shouldn't use it otherwise).
-    pub fn key(&self, chord: key_bindings::Chord) -> bool {
-        use key_bindings::{Context, Keys, Lookup};
-        let mut pending = self.pending.borrow_mut();
-        pending.push(chord.clone());
-        let keys = Keys(pending.clone());
-        let found = match self.keys.lookup(&Context::Main, &keys) {
-            // A sequence that went nowhere: the key alone, as if fresh.
-            Lookup::Miss if pending.len() > 1 => {
-                *pending = vec![chord];
-                (Keys(pending.clone()), self.keys.lookup(&Context::Main, &Keys(pending.clone())))
-            }
-            found => (keys, found),
-        };
+    /// A key gone down in the window: its one owner of keys. Typing comes
+    /// first (a field with focus takes every key); then the focused
+    /// panel's tools (a key a panel used reaches here with `used`); then the
+    /// profile in use, in the context of the panel the key went down in
+    /// (the panel says so on the way, [`Screen::key_in`]; the window's own
+    /// otherwise), with any sequence begun. True when the key was the
+    /// profile's (the window shouldn't use it otherwise).
+    pub fn key(&self, chord: key_bindings::Chord, repeat: bool, used: bool) -> bool {
+        let context = self.key_context.borrow_mut().take().unwrap_or_default();
+        if keyboard_focus::typing() || used {
+            return false;
+        }
+        let pressed = self.sequence.borrow_mut().press(chord, repeat, &self.keys, &context);
         let mut line = self.key_line;
-        match found {
-            (keys, Lookup::Run(binding)) => {
-                pending.clear();
-                drop(pending);
-                let run = binding.run.clone();
-                line.set(Some(format!("{keys} → {}", binding.description.clone().unwrap_or_else(|| run.name.clone()))));
-                self.run_binding(run);
+        let taken = match pressed {
+            key_sequence::Pressed::Run(binding) => {
+                let description = binding.description.clone().unwrap_or_else(|| binding.run.name.clone());
+                line.set(Some(format!("{} → {description}", binding.keys)));
+                self.run_binding(binding.run.clone(), &description);
                 true
             }
-            (keys, Lookup::Prefix) => {
-                line.set(Some(format!("{keys} …")));
-                true
-            }
-            (_, Lookup::Miss) => {
-                pending.clear();
-                false
-            }
+            key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => true,
+            key_sequence::Pressed::Unhandled => false,
+        };
+        self.show_which_key(&context);
+        *self.typed_in.borrow_mut() = context;
+        taken
+    }
+
+    /// A panel saying a key going down is in it: the bindings of `context`
+    /// are looked in first (the arrangement's, the MIDI editor's).
+    pub fn key_in(&self, context: key_bindings::Context) {
+        *self.key_context.borrow_mut() = Some(context);
+    }
+
+    /// A key gone up: a held first key let go ends its sequence.
+    pub fn key_up(&self, key: &str) {
+        self.sequence.borrow_mut().release(key);
+        let context = self.typed_in.borrow().clone();
+        self.show_which_key(&context);
+    }
+
+    /// Which-key: what can follow the sequence pending, or nothing.
+    fn show_which_key(&self, context: &key_bindings::Context) {
+        let pending = self.sequence.borrow().pending();
+        let shown = which_key::WhichKey::of(&self.keys, context, &pending, crate::keys::served);
+        let mut which = self.which_key;
+        if *which.peek() != shown {
+            which.set(shown);
         }
     }
 
-    /// What a binding names: a named action as it is, or a REAPER id
-    /// resolved from what the window shows now.
-    fn run_binding(&self, run: action_call::Call) {
+    /// What a binding names: a named action as it is, or a Studio command
+    /// worked out from what the window shows now (`description`: what the
+    /// profile calls it, for the line when it isn't served).
+    fn run_binding(&self, run: action_call::Call, description: &str) {
         // Quantise names no group: it's the selected track's (its folder's).
         if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
             let project = self.platform.studio.borrow().project();
@@ -658,25 +709,27 @@ impl Screen {
             }
             return;
         }
-        let now = {
+        let actions = {
             let studio = self.platform.studio.borrow();
             let project = studio.project();
-            let ruler = timeline_view_model::ruler(&project);
-            crate::keys::Now {
-                playing: self.transport.peek().playing,
-                looping: self.transport.peek().looping,
-                time_selection: studio.timeline().presence.time_selection,
-                edit_cursor: studio.timeline().presence.edit_cursor,
-                bar: timeline_view_model::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar),
-                selected_items: studio.timeline().presence.items.clone(),
-                view: studio.timeline().view.clone(),
-            }
+            let timeline = studio.timeline();
+            let shown = *self.transport.peek();
+            let now = timeline_view_model::commands::Now {
+                project: &project,
+                timeline: &timeline,
+                playing: shown.playing,
+                looping: shown.looping,
+                metronome: studio.transport().state().metronome,
+            };
+            crate::keys::command_actions(&run, &now)
         };
-        match crate::keys::reaper(&run.name, &now) {
+        match actions {
+            // Nothing to do it to (no track past the last, nothing selected).
+            Some(actions) if actions.is_empty() => {}
             Some(actions) => self.run_actions(actions),
             None => {
                 let mut refused = self.refused;
-                refused.set(Some(format!("REAPER action {} isn't served here yet", run.name)));
+                refused.set(Some(format!("{description} ({}) isn't served here yet", run.name)));
             }
         }
     }
@@ -897,9 +950,14 @@ impl Screen {
             let mut hub = hub.borrow_mut();
             hub.receive(now);
             hub.keep_time(now);
+            // New peaks, told at most every 150 ms (old Studio's re-cut): a
+            // session opening holds a file's peaks after another, and each
+            // told draws the arrangement again. The last of a burst is told
+            // on a later frame.
             let version = media::PeakStore::version(&*hub.engine().peaks);
             let mut peaks = self.peaks;
-            if *peaks.peek() != version {
+            if *peaks.peek() != version && now - self.peaks_told.get() >= PEAKS_EVERY_MS {
+                self.peaks_told.set(now);
                 peaks.set(version);
             }
             // The picture heard now (video_outlet's rule); a different
@@ -962,16 +1020,24 @@ impl Screen {
         self.show(report);
     }
 
-    /// The window presented a frame (the host says so: a redraw).
-    pub fn presented(&self) {
+    /// The window presented a frame (the host says so: a redraw), and what
+    /// the last one cost when the host's shell timed it.
+    pub fn presented(&self, cost: Option<crate::meter::Cost>) {
         let now = self.now();
+        if let Some(cost) = cost {
+            self.meter.borrow_mut().cost(cost);
+        }
         let report = self.meter.borrow_mut().frame(now * 1_000.0);
         self.show(report);
     }
 
-    /// A report made: to the metrics and the bottom line.
+    /// A report made: to the metrics and the bottom line, with what the
+    /// arrangement did meanwhile.
     fn show(&self, report: Option<Perf>) {
-        if let Some(report) = report {
+        if let Some(mut report) = report {
+            report.arrangement = Some(self.arrangement.report());
+            report.mixer = Some(self.mixer.report());
+            report.midi = Some(self.midi.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -1126,17 +1192,30 @@ pub fn App() -> Element {
                         screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
                         return;
                     }
+                    // Typing, then the focused panel's tools (a key one used
+                    // comes with its default prevented), then the bindings in
+                    // that panel's context: `Screen::key`.
+                    let used = !e.default_action_enabled();
                     let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
                     if let Some(chord) = chord
-                        && screen.key(chord)
+                        && screen.key(chord, e.is_auto_repeating(), used)
                     {
                         e.prevent_default();
                     }
                 }
             },
+            // A held first key let go ends its sequence (which-key's hold).
+            onkeyup: {
+                let screen = screen.clone();
+                move |e: KeyboardEvent| {
+                    if let Some(key) = crate::keys::released(&e.key().to_string()) {
+                        screen.key_up(&key);
+                    }
+                }
+            },
             div { style: "flex:1 1 0; min-height:0; display:flex;", DockHost {} }
             RefusedLine {}
-            KeyLine {}
+            WhichKeyLine {}
             PerfLine {}
         }
     }
@@ -1584,6 +1663,9 @@ fn VideoPanelHere() -> Element {
     }
 }
 
+/// The least time between two arrangement renders for new peaks, ms.
+const PEAKS_EVERY_MS: f64 = 150.0;
+
 #[component]
 fn ArrangementPanel() -> Element {
     let screen: Screen = use_context();
@@ -1616,10 +1698,16 @@ fn ArrangementPanel() -> Element {
     let (pointing, scrolling) = (screen.clone(), screen.scroll);
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
+    let keyed = screen.clone();
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the arrangement's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
             ArrangementView {
+                // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
+                view_settle_ms: 120,
+                meter: Some(screen.arrangement.clone()),
                 project,
                 timeline,
                 play_position: screen.playhead,
@@ -1633,6 +1721,10 @@ fn ArrangementPanel() -> Element {
                 on_gesture: {
                     let holding = screen.clone();
                     move |(tool, gesture)| holding.hold(tool, gesture)
+                },
+                on_geometry: {
+                    let geometry = screen.geometry.clone();
+                    move |published| *geometry.borrow_mut() = Some(published)
                 },
                 on_scroll: move |at: (f64, f64)| {
                     let mut scroll = scrolling;
@@ -1666,7 +1758,8 @@ fn MixerPanelHere() -> Element {
     use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
-    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute } }
+    let published = screen.mixer_geometry.clone();
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(screen.mixer.clone()) } }
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its
@@ -1723,8 +1816,12 @@ fn MidiEditorPanel() -> Element {
     let me = screen.studio().borrow().who().author.person.0;
     let ids = (me % (u64::MAX / midi_editor_view::model::gesture::ID_SPAN)) * midi_editor_view::model::gesture::ID_SPAN;
     let (pointing, placed) = (screen.clone(), item.clone());
+    let keyed = screen.clone();
+    let published = screen.midi_geometry.clone();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the MIDI editor's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Midi),
             midi_editor_view::MidiEditor {
                 item,
                 tempo: project.tempo.clone(),
@@ -1732,6 +1829,8 @@ fn MidiEditorPanel() -> Element {
                 others,
                 ids,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
+                on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
+                meter: Some(screen.midi.clone()),
             }
         }
     }
@@ -1766,14 +1865,29 @@ fn OwnPointer(row_w: f32) -> Element {
 }
 
 /// Everyone else's pointers, each in their colour, with their name.
-/// What the last key did, or the sequence waiting for its next key.
+/// While a sequence waits for its next key, which-key in the key line's
+/// place: what can follow it. Otherwise the key line.
+#[component]
+fn WhichKeyLine() -> Element {
+    let screen: Screen = use_context();
+    let showing = (screen.which_key)();
+    // Both always there, one hidden: nodes that come and go are what Blitz
+    // walks a stale path through.
+    rsx! {
+        which_key::Panel { showing }
+        KeyLine {}
+    }
+}
+
+/// What the last key did.
 #[component]
 fn KeyLine() -> Element {
     let screen: Screen = use_context();
     let line = (screen.key_line)();
+    let pending = (screen.which_key)().is_some();
     let (display, text) = match &line {
-        Some(text) => ("block", text.as_str()),
-        None => ("none", ""),
+        Some(text) if !pending => ("block", text.as_str()),
+        Some(_) | None => ("none", ""),
     };
     rsx! {
         div {

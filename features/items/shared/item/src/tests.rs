@@ -826,3 +826,26 @@ fn a_rating_is_valid_from_one_to_five_stars_or_down() {
     assert!(Rating::Up(1).is_valid() && Rating::Up(5).is_valid() && Rating::Down.is_valid());
     assert!(!Rating::Up(0).is_valid() && !Rating::Up(6).is_valid());
 }
+
+/// Items added out of id order are kept in id order (a lookup is a binary
+/// search), and an update that changes nothing leaves them as they were.
+#[test]
+fn items_stay_in_id_order_and_an_update_changes_only_what_it_returns() {
+    let mut items = Items::default();
+    for id in [30, 10, 20] {
+        items.apply_in_place(&ItemAction::AddItem { item: Item::new(ItemId(id), TrackId(1), "audio", 0.0, 1.0) }).unwrap();
+    }
+    assert_eq!(items.all().iter().map(|item| item.id.0).collect::<Vec<_>>(), [10, 20, 30]);
+    assert_eq!(items.get(ItemId(20)).map(|item| item.id), Some(ItemId(20)));
+    assert_eq!(items.get(ItemId(25)), None);
+    let before = items.clone();
+    items.update(|_| None);
+    assert_eq!(items, before);
+    items.update(|item| (item.id == ItemId(20)).then(|| Item { muted: true, ..item.clone() }));
+    assert_eq!(items.all().iter().map(|item| item.muted).collect::<Vec<_>>(), [false, true, false]);
+    assert_eq!(before.all().iter().filter(|item| item.muted).count(), 0, "a copy taken before is its own");
+    assert_eq!(
+        items.apply_in_place(&ItemAction::AddItem { item: Item::new(ItemId(10), TrackId(1), "audio", 0.0, 1.0) }),
+        Err(ItemError::ItemExists { id: ItemId(10) })
+    );
+}

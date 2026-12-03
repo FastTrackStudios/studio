@@ -1465,3 +1465,88 @@ mod effects_as_chains {
         assert!(gone.effects.chain(Owner::Master).is_some());
     }
 }
+
+/// A batch as an import runs it: tracks, items on a beats track, edits,
+/// a tempo change and edits that move nothing. Item edits pin only the
+/// items they name and the rest pin none, so pinning every item again
+/// afterwards (a track edit does) must move nothing; one at a time
+/// (`apply`, each on a copy) builds the same project as the batch.
+#[test]
+fn a_batch_pins_what_one_action_at_a_time_pins() {
+    use timebase::{Timebase, TimebaseAction};
+    let mut batch: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: track(1) }.into(),
+        TrackAction::AddTrack { track: track(2) }.into(),
+        TimebaseAction::SetTrackTimebase { track: TrackId(2), timebase: Some(Timebase::Beats) }.into(),
+    ];
+    for n in 0..40 {
+        batch.push(ItemAction::AddItem { item: Item::new(ItemId(100 + n), TrackId(1 + n % 2), "audio", f64::from(n as u32) * 0.5, 0.4) }.into());
+    }
+    batch.extend([
+        ProjectAction::from(ItemAction::MoveItem { id: ItemId(103), track: TrackId(2), position: 9.0 }),
+        ItemAction::SplitItem { id: ItemId(105), at: 2.7, new_id: ItemId(200) }.into(),
+        ItemAction::TrimItem { id: ItemId(107), start: 3.55, end: 3.8 }.into(),
+        TempoAction::AddTempoPoint { point: TempoPoint::new(4.0, 140.0) }.into(),
+        ItemAction::MoveItem { id: ItemId(110), track: TrackId(2), position: 6.25 }.into(),
+        MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into(),
+        ItemAction::RemoveItem { id: ItemId(111) }.into(),
+    ]);
+    let batch_built = ProjectState::default().apply_all(&batch).expect("the batch");
+    let one_at_a_time = batch.iter().try_fold(ProjectState::default(), |project, action| project.apply(action)).expect("each action");
+    assert_eq!(batch_built, one_at_a_time);
+    let beats = batch_built.items.all().iter().filter(|item| item.track == TrackId(2) && item.beats.is_some()).count();
+    assert!(beats > 10, "a beats track's items have beats: {beats}");
+    let renamed = batch_built.apply(&TrackAction::RenameTrack { id: TrackId(1), name: "again".into() }.into()).expect("a rename");
+    assert_eq!(renamed.items, batch_built.items, "every item was pinned already");
+}
+
+/// An edit that moves no item leaves every item as it was, and a refused
+/// item edit in a batch leaves the project it started from as it was.
+#[test]
+fn an_edit_that_moves_nothing_leaves_the_items_and_a_refusal_leaves_the_start() {
+    let start = song();
+    let muted = start.apply(&MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into()).unwrap();
+    assert_eq!(muted.items, start.items);
+    let batch = [ProjectAction::from(ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }), ItemAction::RemoveItem { id: ItemId(99) }.into()];
+    assert!(start.apply_all(&batch).is_err());
+    assert_eq!(start.items.get(ItemId(10)).map(|item| (item.track, item.position)), Some((TrackId(1), 1.0)), "the start is untouched");
+}
+
+/// In place, as `apply` does it: an item edit and a refused one (the
+/// project then exactly as it was, whatever the refusal had changed),
+/// and an action of another kind.
+#[test]
+fn apply_mut_does_what_apply_does_and_a_refusal_changes_nothing() {
+    let refused: Vec<ProjectAction> = vec![
+        ItemAction::AddItem { item: item(10, 1) }.into(),
+        ItemAction::AddItem { item: item(12, 9) }.into(),
+        ItemAction::MoveItem { id: ItemId(10), track: TrackId(9), position: 2.0 }.into(),
+        ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: f64::NAN }.into(),
+        ItemAction::TrimItem { id: ItemId(10), start: 2.5, end: 2.0 }.into(),
+        ItemAction::SetFades { id: ItemId(10), fade_in: 1.5, fade_out: 1.5 }.into(),
+        ItemAction::SplitItem { id: ItemId(10), at: 9.0, new_id: ItemId(20) }.into(),
+        ItemAction::SplitItem { id: ItemId(10), at: 2.0, new_id: ItemId(11) }.into(),
+        ItemAction::RemoveItem { id: ItemId(99) }.into(),
+        MixerAction::SetMute { id: TrackId(9).into(), muted: true }.into(),
+    ];
+    for action in &refused {
+        let mut project = song();
+        let why = project.apply_mut(action).expect_err("refused");
+        assert_eq!(song().apply(action), Err(why), "{action:?}: refused as apply refuses it");
+        assert_eq!(project, song(), "{action:?}: the project is as it was");
+    }
+    let done: Vec<ProjectAction> = vec![
+        ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }.into(),
+        ItemAction::SplitItem { id: ItemId(11), at: 2.0, new_id: ItemId(30) }.into(),
+        ItemAction::AddItem { item: item(5, 2) }.into(),
+        ItemAction::RemoveItem { id: ItemId(10) }.into(),
+        MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into(),
+    ];
+    let mut project = song();
+    let mut expected = song();
+    for action in &done {
+        project.apply_mut(action).expect("done");
+        expected = expected.apply(action).expect("done");
+        assert_eq!(project, expected, "{action:?}");
+    }
+}

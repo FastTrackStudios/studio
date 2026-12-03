@@ -10,6 +10,8 @@ description = "A window with no screen, for any view's tests: a Dioxus root laid
 kind = "ui"
 
 [dependencies]
+# What a painted view publishes of what it draws (its anchors), put in a tree.
+tool.workspace = true
 dioxus.workspace = true
 # Blitz's document, its events and its painter on the CPU (no GPU on CI),
 # as the window has them: inner HTML parsed, custom widgets painted.

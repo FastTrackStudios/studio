@@ -113,7 +113,9 @@ impl Area {
         if total > self.length() && total > 0.0 {
             let scale = self.length() / total;
             self.fade_in *= scale;
-            self.fade_out *= scale;
+            // What's left, not a second product: the two products can sum
+            // past the length by a rounding (a 3.7 ms area cut by a swipe).
+            self.fade_out = (self.length() - self.fade_in).max(0.0);
         }
         self
     }

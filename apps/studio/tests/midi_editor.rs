@@ -39,7 +39,7 @@ fn the_midi_screenset_opens_the_editor_on_the_selected_midi_item() {
     let html = window.html();
     assert!(html.contains(r#"data-midi-editor="10""#), "the editor on item 10");
     assert!(html.find("data-lanes") < html.find("data-midi-editor"), "under the arrangement");
-    assert!(html.contains(r#"data-note-name="C4""#), "its note, named");
+    assert!(window.midi_shows("note", "note_name", "C4"), "its note, named");
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn a_note_one_person_adds_arrives_in_the_others_editor() {
     room.pump();
     codys.tick();
     codys.settle();
-    assert!(codys.html().contains(&format!(r#"data-note="{}""#, id.0)), "Ana's E4 in Cody's editor");
+    assert!(codys.midi_shows("note", "note", &id.0.to_string()), "Ana's E4 in Cody's editor");
     assert_eq!(room.engine.project.state(), cody.borrow().project(), "and in what the engine plays");
 
     // Cody moves it; Ana sees it move.
@@ -106,5 +106,5 @@ fn another_persons_pointer_over_the_item_is_drawn_in_the_editor() {
     let pointer = cody.borrow().others()[0].presence.pointer.expect("Ana's pointer");
     assert_eq!(pointer.track, Some(KEYS));
     assert!((pointer.seconds - 0.5).abs() < 1e-9, "beat 2 at 120 bpm: {}", pointer.seconds);
-    assert!(codys.html().contains(r#"data-pointer="Ana""#), "drawn in Cody's editor with her name");
+    assert!(codys.midi_shows("pointer", "pointer", "Ana"), "drawn in Cody's editor with her name");
 }

@@ -26,7 +26,7 @@ note 113: 14400 +960 pitch 74 velocity 100
 note 114: 11520 +1920 pitch 82 velocity 90
 event 1: 0 key -3 0
 event 10: 0 cc 0 0 1 20
-event 11: 4800 cc 0 0 1 79
+event 11: 4800 cc 0 0 1 80
 event 12: 7680 cc 0 0 1 100
 event 13: 11520 cc 0 0 1 70
 selected: []

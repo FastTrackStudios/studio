@@ -1,0 +1,30 @@
+[package]
+name = "mixer-canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mixer as one painted widget: every strip a page of the look, its meters and faders painted live"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+theme.workspace = true
+# Frame's AnyRender canvas: pages recorded into the scene Blitz asks for.
+frame = { workspace = true, features = ["theme", "host-scene"] }
+dioxus.workspace = true
+# The custom widget (`object` with a widget) and the scene it paints.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+anyrender.workspace = true
+# Drawn into a texture of its own (`Rasterized`): a scroll or a meter moving
+# repaints the mixer alone, over the page Blitz kept.
+fts-audio-ui.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+web-time.workspace = true
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
