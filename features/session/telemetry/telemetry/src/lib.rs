@@ -117,6 +117,18 @@ pub mod metric {
     /// Strip pages it recorded (a strip new on screen, or changed).
     pub const UI_MIXER_PAGES_RECORDED: &str = "histogram.ui_mixer_pages_recorded";
 
+    // ── the MIDI editor, inside the screen's report: its canvas's frames ──
+    /// Frames the MIDI editor's canvas painted.
+    pub const UI_MIDI_PAINTED: &str = "histogram.ui_midi_painted";
+    /// Frames it drew from what the last one drew.
+    pub const UI_MIDI_REUSED: &str = "histogram.ui_midi_reused";
+    /// How long painting it usually took, in milliseconds (the median).
+    pub const UI_MIDI_PAINT_MS: &str = "histogram.ui_midi_paint_ms";
+    /// The longest it took, in milliseconds.
+    pub const UI_MIDI_PAINT_MAX_MS: &str = "histogram.ui_midi_paint_max_ms";
+    /// Pages it recorded (a note, a key or a row new on screen, or changed).
+    pub const UI_MIDI_PAGES_RECORDED: &str = "histogram.ui_midi_pages_recorded";
+
     /// Every name above, for the test that keeps them unique and well formed.
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
@@ -158,6 +170,11 @@ pub mod metric {
         UI_MIXER_PAINT_MS,
         UI_MIXER_PAINT_MAX_MS,
         UI_MIXER_PAGES_RECORDED,
+        UI_MIDI_PAINTED,
+        UI_MIDI_REUSED,
+        UI_MIDI_PAINT_MS,
+        UI_MIDI_PAINT_MAX_MS,
+        UI_MIDI_PAGES_RECORDED,
     ];
 }
 

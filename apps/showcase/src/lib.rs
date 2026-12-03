@@ -110,14 +110,15 @@ pub struct Screen {
 
 impl Screen {
     /// What's on screen: the window's elements, and what the arrangement's
-    /// canvas draws as its anchors (`showcase_kit::point::with_anchors`).
+    /// canvas draws as its anchors (`headless_window::with_anchors`).
     pub fn tree(&self) -> Tree {
         let tree = self.window.tree();
-        // What the arrangement's and the mixer's canvases draw, as anchors.
-        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone()]
+        // What the arrangement's, the mixer's and the MIDI editor's canvases
+        // draw, as anchors.
+        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone(), self.bench.midi_geometry.borrow().clone()]
             .into_iter()
             .flatten()
-            .fold(tree, |tree, geometry| showcase_kit::point::with_anchors(tree, &geometry, self.window.size()))
+            .fold(tree, |tree, geometry| headless_window::with_anchors(tree, &geometry, self.window.size()))
     }
 
     pub fn pixels(&mut self) -> Picture {

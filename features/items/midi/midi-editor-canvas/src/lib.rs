@@ -1,0 +1,581 @@
+//! The MIDI editor as one painted widget (old Studio's expression editor
+//! was a painted roll too; this one is themed in full): its tool bar, keys,
+//! ruler, roll, velocity lane and controller lane, every part a page of the
+//! look's pack (`editor.*`), painted by Frame into one texture of its own.
+//!
+//! What's drawn is handed as a [`Sheet`] in the item's own units (ticks
+//! across, pitches down) and placed by a [`Camera`] moved between renders
+//! ([`Aim`]): a zoom or a scroll paints the next frame from the same sheet,
+//! each page recorded once for its fields and its size and culled to the
+//! view.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use anyrender::PaintScene as _;
+use anyrender::recording::RenderCommand;
+use dioxus::prelude::*;
+use dioxus_native_dom::CustomWidgetAttr;
+use kurbo::{Affine, Rect};
+use theme::pages::{Pages, Values};
+
+/// Where the editor is looked at from: `zoom` pixels a quarter note, rows
+/// `row` pixels tall, `left` the tick at the roll's left edge, `top` the
+/// pitch (with its fraction) at the roll's top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub zoom: f64,
+    pub row: f64,
+    pub left: f64,
+    pub top: f64,
+}
+
+impl Camera {
+    /// Where tick `ticks` is across the roll, `tpq` ticks a quarter note.
+    #[must_use]
+    pub fn x_of(&self, ticks: f64, tpq: f64) -> f64 {
+        (ticks - self.left) / tpq * self.zoom
+    }
+
+    /// Where pitch `pitch`'s row's top is down the roll.
+    #[must_use]
+    pub fn y_of(&self, pitch: u8) -> f64 {
+        (self.top - f64::from(pitch) - 1.0) * self.row
+    }
+}
+
+/// The fixed parts' sizes: the keys' width, the tool bar's, the ruler's,
+/// the velocity lane's and the controller lane's (0: none) heights.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sizes {
+    pub keys: f64,
+    pub bar: f64,
+    pub ruler: f64,
+    pub velocity: f64,
+    pub lane: f64,
+}
+
+/// A tool bar item: where it is across the bar, how wide, and its button
+/// page's fields (`button.label`, `button.on`, `button.readout`…).
+#[derive(Clone)]
+pub struct Button {
+    pub x: f64,
+    pub width: f64,
+    pub values: Values,
+    pub key: u64,
+}
+
+/// A note: from `start` to `end` ticks at `pitch`, its page's fields
+/// (`note.*`, the name and whether it shows decided when it's placed),
+/// where its velocity stem's head is down the velocity lane (0 to 1).
+#[derive(Clone)]
+pub struct Note {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: u8,
+    pub values: Values,
+    pub key: u64,
+    pub stem: f64,
+}
+
+/// A ruler mark: at `ticks`, a bar's (labelled) or a beat's.
+#[derive(Clone)]
+pub struct Mark {
+    pub ticks: f64,
+    pub bar: bool,
+    pub label: String,
+}
+
+/// The controller lane shown: its name, and its points (at a tick, where
+/// down the lane, 0 to 1).
+#[derive(Clone)]
+pub struct Lane {
+    pub label: String,
+    pub points: Vec<(f64, f64)>,
+}
+
+/// Everything the editor draws, in the item's units.
+#[derive(Clone)]
+pub struct Sheet {
+    pub pages: Pages,
+    pub ink: peniko::Color,
+    /// Ticks a quarter note.
+    pub tpq: f64,
+    pub sizes: Sizes,
+    pub bar: Vec<Button>,
+    /// Each key's page fields (`key.*`) and their number, C-1 first:
+    /// whether its name shows is decided by the row's height.
+    pub keys: Vec<(Values, u64)>,
+    pub notes: Vec<Note>,
+    pub marks: Vec<Mark>,
+    /// The grid's step, ticks: lines finer than a beat when far enough apart.
+    pub grid: f64,
+    /// Where the item's content ends, ticks.
+    pub end: f64,
+    pub lane: Option<Lane>,
+    /// A marquee being dragged: from tick, to tick, the top pitch and the
+    /// bottom one.
+    pub marquee: Option<(f64, f64, u8, u8)>,
+    /// Someone else's pointer: at a tick, its page's fields.
+    pub pointers: Vec<(f64, Values)>,
+}
+
+/// The pages each part is drawn by.
+mod page {
+    pub const BAR: &str = "editor.bar";
+    pub const BUTTON: &str = "editor.button";
+    pub const RULER: &str = "editor.ruler";
+    pub const TICK: &str = "editor.tick";
+    pub const KEYS: &str = "editor.keys";
+    pub const KEY: &str = "editor.key";
+    pub const ROW: &str = "editor.row";
+    pub const GRID: &str = "editor.grid";
+    pub const PAST: &str = "editor.past";
+    pub const NOTE: &str = "editor.note";
+    pub const MARQUEE: &str = "editor.marquee";
+    pub const POINTER: &str = "editor.pointer";
+    pub const STRIP: &str = "editor.strip";
+    pub const STEM: &str = "editor.stem";
+    pub const POINT: &str = "editor.point";
+    pub const HOLD: &str = "editor.hold";
+}
+
+/// A tool bar button's height, and a ruler tick's width.
+const BUTTON_H: f64 = 20.0;
+const TICK_W: f64 = 60.0;
+/// A stem's width and a point's size.
+const STEM_W: f64 = 7.0;
+const POINT: f64 = 7.0;
+
+/// The rows the camera shows of a roll `height` tall, top to bottom.
+fn rows(camera: &Camera, height: f64) -> impl Iterator<Item = u8> {
+    (0u8..=127).rev().filter(move |pitch| {
+        let y = camera.y_of(*pitch);
+        y + camera.row >= 0.0 && y <= height
+    })
+}
+
+fn key_of(parts: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A recording, kept by reference.
+type Recorded = Arc<Vec<RenderCommand>>;
+
+/// How many recordings the painter keeps before it starts again.
+const KEPT: usize = 8_192;
+
+/// The painter's memory between frames: every page instance recorded.
+#[derive(Default)]
+pub struct Painter {
+    kept: HashMap<(u64, &'static str, u32, u32), Recorded>,
+    pages: Option<Pages>,
+}
+
+/// What a frame did: pages placed, and recorded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Painted {
+    pub placed: usize,
+    pub recorded: usize,
+}
+
+impl Painter {
+    #[must_use]
+    pub fn new() -> Painter {
+        Painter::default()
+    }
+
+    /// `sheet` as `camera` sees it in a box `size` logical pixels, at
+    /// `scale` device pixels a logical one.
+    pub fn paint(&mut self, sheet: &Sheet, camera: &Camera, size: (f64, f64), scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        if self.pages.as_ref() != Some(&sheet.pages) {
+            self.kept.clear();
+            self.pages = Some(sheet.pages.clone());
+        }
+        if self.kept.len() > KEPT {
+            self.kept.clear();
+        }
+        let mut painted = Painted::default();
+        let window = Affine::scale(scale);
+        let (width, height) = size;
+        let s = sheet.sizes;
+        let lanes_h = s.velocity + s.lane;
+        let (roll_x, roll_y) = (s.keys, s.bar + s.ruler);
+        let (roll_w, roll_h) = ((width - s.keys).max(0.0), (height - roll_y - lanes_h).max(0.0));
+        let x_of = |ticks: f64| camera.x_of(ticks, sheet.tpq);
+        let (from, to) = (camera.left, camera.left + roll_w * sheet.tpq / camera.zoom.max(f64::EPSILON));
+        let mut place = |this: &mut Painter, key: u64, role: &'static str, size: (f64, f64), values: &Values, at: (f64, f64), scene: &mut anyrender::Scene| {
+            let recorded = this.recorded(sheet, key, role, size, values, &mut painted);
+            scene.append_shared(&recorded, window * Affine::translate(at));
+            painted.placed += 1;
+        };
+        let none = Values::new();
+
+        // The tool bar, and its buttons and readouts.
+        place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
+        for button in &sheet.bar {
+            place(self, button.key, page::BUTTON, (button.width, BUTTON_H), &button.values, (button.x, (s.bar - BUTTON_H) / 2.0), scene);
+        }
+
+        // The ruler: its ground, then a tick a beat (a bar's labelled).
+        place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
+        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, roll_y));
+        for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
+            let values = Values::new().flag("tick.bar", mark.bar).text("tick.label", &mark.label).flag("tick.labelled", mark.bar);
+            place(self, key_of((mark.bar, &mark.label)), page::TICK, (TICK_W, s.ruler), &values, (roll_x + x_of(mark.ticks).floor(), s.bar), scene);
+        }
+        scene.pop_layer();
+
+        // The keys: their bed, then a key a row, named when there's room.
+        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, roll_y, roll_x, roll_y + roll_h));
+        place(self, 0, page::KEYS, (s.keys, roll_h), &Values::new().flag("key.piano", true), (0.0, roll_y), scene);
+        for pitch in rows(camera, roll_h) {
+            let Some((values, key)) = sheet.keys.get(usize::from(pitch)) else { continue };
+            let labelled = pitch % 12 == 0 || camera.row >= 14.0;
+            place(self, key ^ u64::from(labelled), page::KEY, (s.keys, camera.row), &values.clone().flag("key.labelled", labelled), (0.0, roll_y + camera.y_of(pitch)), scene);
+        }
+        scene.pop_layer();
+
+        // The roll: a row a key, the grid, what's past the end, the notes,
+        // the marquee, everyone else's pointer.
+        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, roll_y, roll_x + roll_w, roll_y + roll_h));
+        for pitch in rows(camera, roll_h) {
+            let values = Values::new().flag("roll.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)).flag("roll.octave", pitch % 12 == 0);
+            place(self, u64::from(pitch % 12), page::ROW, (roll_w, camera.row), &values, (roll_x, roll_y + camera.y_of(pitch)), scene);
+        }
+        let grid_px = camera.zoom * sheet.grid / sheet.tpq;
+        if grid_px >= 8.0 && sheet.grid > 0.0 {
+            let mut at = (from / sheet.grid).floor() * sheet.grid;
+            let fine = Values::new().num("grid.kind", 0.0);
+            while at <= to {
+                if at >= from {
+                    place(self, 0, page::GRID, (1.0, roll_h), &fine, (roll_x + x_of(at).floor(), roll_y), scene);
+                }
+                at += sheet.grid;
+            }
+        }
+        for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from && mark.ticks <= to) {
+            let kind = if mark.bar { 2.0 } else { 1.0 };
+            place(self, kind as u64, page::GRID, (1.0, roll_h), &Values::new().num("grid.kind", kind), (roll_x + x_of(mark.ticks).floor(), roll_y), scene);
+        }
+        let end = x_of(sheet.end);
+        if end < roll_w {
+            let left = end.max(0.0);
+            place(self, 0, page::PAST, ((roll_w - left).ceil(), roll_h), &none, (roll_x + left, roll_y), scene);
+        }
+        for note in sheet.notes.iter().filter(|note| note.end >= from && note.start <= to) {
+            let y = camera.y_of(note.pitch);
+            if y + camera.row < 0.0 || y > roll_h {
+                continue;
+            }
+            let (x0, x1) = (x_of(note.start), x_of(note.end));
+            let w = (x1 - x0).max(2.0).round();
+            let labelled = w >= 22.0 && camera.row >= 9.0;
+            let values = note.values.clone().flag("note.labelled", labelled);
+            // A pixel short of its row: rows apart.
+            place(self, note.key ^ u64::from(labelled), page::NOTE, (w, (camera.row - 1.0).max(1.0)), &values, (roll_x + x0.round(), roll_y + y), scene);
+        }
+        if let Some((t0, t1, top, bottom)) = sheet.marquee {
+            let (x0, x1) = (x_of(t0.min(t1)), x_of(t0.max(t1)));
+            let (y0, y1) = (camera.y_of(top), camera.y_of(bottom) + camera.row);
+            place(self, 0, page::MARQUEE, ((x1 - x0).max(1.0).round(), (y1 - y0).max(1.0).round()), &none, (roll_x + x0, roll_y + y0), scene);
+        }
+        for (at, values) in &sheet.pointers {
+            let x = x_of(*at);
+            let w = sheet.pages.theme_of(page::POINTER).and_then(|theme| theme.authored_size(page::POINTER)).map_or(120.0, |(w, _)| w);
+            place(self, key_of(values.key()), page::POINTER, (w, roll_h), values, (roll_x + x, roll_y), scene);
+        }
+        scene.pop_layer();
+
+        // The velocity lane: a stem a note on screen.
+        let velocity_y = roll_y + roll_h;
+        place(self, 1, page::STRIP, (width, s.velocity), &Values::new().text("strip.label", "Velocity"), (0.0, velocity_y), scene);
+        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, velocity_y, roll_x + roll_w, velocity_y + s.velocity));
+        for note in sheet.notes.iter().filter(|note| note.start >= from - sheet.tpq && note.start <= to) {
+            let top = (note.stem * s.velocity).round();
+            place(self, note.key, page::STEM, (STEM_W, (s.velocity - top).max(1.0)), &note.values, (roll_x + x_of(note.start).round() - 3.0, velocity_y + top), scene);
+        }
+        scene.pop_layer();
+
+        // The controller lane, when one shows: each point, its value held
+        // until the next.
+        if let Some(lane) = &sheet.lane {
+            let lane_y = velocity_y + s.velocity;
+            place(self, key_of(&lane.label), page::STRIP, (width, s.lane), &Values::new().text("strip.label", &lane.label), (0.0, lane_y), scene);
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + s.lane));
+            for (n, (at, down)) in lane.points.iter().enumerate() {
+                let x = x_of(*at);
+                let until = lane.points.get(n + 1).map_or(roll_w, |(next, _)| x_of(*next));
+                if until < 0.0 || x > roll_w {
+                    continue;
+                }
+                let y = lane_y + down * s.lane;
+                place(self, 0, page::HOLD, ((until - x).max(1.0).round(), 1.0), &none, (roll_x + x, y), scene);
+                place(self, 0, page::POINT, (POINT, POINT), &Values::new().flag("point.selected", false), (roll_x + x - 3.0, y - 3.0), scene);
+            }
+            scene.pop_layer();
+        }
+        painted
+    }
+
+    fn recorded(&mut self, sheet: &Sheet, key: u64, page: &'static str, size: (f64, f64), values: &Values, painted: &mut Painted) -> Recorded {
+        // `key` names what `values` hold: the caller's, worked out once.
+        let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
+        if let Some(recorded) = self.kept.get(&at) {
+            return recorded.clone();
+        }
+        let mut recording = anyrender::Scene::new();
+        sheet.pages.paint(page, size, values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY, sheet.ink, &mut |_, _| {});
+        painted.recorded += 1;
+        let recorded = Arc::new(recording.flattened());
+        self.kept.insert(at, recorded.clone());
+        recorded
+    }
+}
+
+/// Where the editor is, shared with whatever moves it between renders.
+#[derive(Clone, Default)]
+pub struct Aim(Rc<Cell<Option<Camera>>>);
+
+impl PartialEq for Aim {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Aim {
+    #[must_use]
+    pub fn new() -> Aim {
+        Aim::default()
+    }
+
+    pub fn set(&self, camera: Camera) {
+        self.0.set(Some(camera));
+    }
+
+    #[must_use]
+    pub fn get(&self) -> Option<Camera> {
+        self.0.get()
+    }
+}
+
+/// The sheet to draw, shared with whoever builds it: set during its render,
+/// read by the widget at its next paint.
+#[derive(Clone, Default)]
+pub struct Shown(Rc<RefCell<Option<Rc<Sheet>>>>);
+
+impl PartialEq for Shown {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Shown {
+    #[must_use]
+    pub fn new() -> Shown {
+        Shown::default()
+    }
+
+    pub fn set(&self, sheet: Rc<Sheet>) {
+        *self.0.borrow_mut() = Some(sheet);
+    }
+}
+
+/// What the editor's canvas costs, measured on every frame: whoever
+/// reports for the window takes an [`EditorReport`] about once a second.
+#[derive(Clone, Default)]
+pub struct Meter(Rc<RefCell<MeterCounts>>);
+
+impl PartialEq for Meter {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(Default)]
+struct MeterCounts {
+    reused: u32,
+    paint_ms: Vec<f64>,
+    recorded: u64,
+}
+
+/// The editor's frames over a stretch of time.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct EditorReport {
+    pub reused: u32,
+    pub painted: u32,
+    pub paint_ms: f64,
+    pub paint_max_ms: f64,
+    pub recorded: u64,
+}
+
+impl Meter {
+    #[must_use]
+    pub fn new() -> Meter {
+        Meter::default()
+    }
+
+    /// What was counted since the last report, and start again.
+    #[must_use]
+    pub fn report(&self) -> EditorReport {
+        let mut counts = std::mem::take(&mut *self.0.borrow_mut());
+        counts.paint_ms.sort_by(f64::total_cmp);
+        let painted = counts.paint_ms.len();
+        EditorReport {
+            reused: counts.reused,
+            painted: u32::try_from(painted).unwrap_or(u32::MAX),
+            paint_ms: counts.paint_ms.get(painted / 2).copied().unwrap_or(0.0),
+            paint_max_ms: counts.paint_ms.last().copied().unwrap_or(0.0),
+            recorded: counts.recorded,
+        }
+    }
+}
+
+/// How long after the view last moved a frame is asked for at every
+/// refresh (the arrangement's, old Studio's "while anything moves").
+const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// A frame painted: what it was drawn from (the sheet by identity, the
+/// camera), its size, and the scene.
+type Frame = ((usize, Camera), (u32, u32), anyrender::Scene);
+
+/// Who a widget tells that its size changed (set by its component).
+type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
+struct Widget {
+    sheet: Rc<RefCell<Option<Rc<Sheet>>>>,
+    aim: Aim,
+    meter: Option<Meter>,
+    painter: Painter,
+    kept: Option<Frame>,
+    size: Rc<Cell<(f64, f64)>>,
+    resized: Told,
+    moved: Option<web_time::Instant>,
+}
+
+impl blitz_dom::Widget for Widget {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+        let logical = (f64::from(width) / scale, f64::from(height) / scale);
+        if self.size.replace(logical) != logical
+            && let Some(told) = self.resized.borrow().clone()
+        {
+            told();
+        }
+        let Some(sheet) = self.sheet.borrow().clone() else { return anyrender::Scene::new() };
+        let Some(camera) = self.aim.get() else { return anyrender::Scene::new() };
+        let drawn = (Rc::as_ptr(&sheet) as usize, camera);
+        if let Some((from, size, scene)) = &self.kept
+            && *from == drawn
+            && *size == (width, height)
+        {
+            if let Some(meter) = &self.meter {
+                meter.0.borrow_mut().reused += 1;
+            }
+            return scene.clone();
+        }
+        if self.kept.as_ref().is_none_or(|(from, _, _)| from.1 != camera) {
+            self.moved = Some(web_time::Instant::now());
+        }
+        let mut scene = anyrender::Scene::new();
+        let started = web_time::Instant::now();
+        let painted = self.painter.paint(&sheet, &camera, logical, scale, &mut scene);
+        if let Some(meter) = &self.meter {
+            let mut counts = meter.0.borrow_mut();
+            counts.paint_ms.push(started.elapsed().as_secs_f64() * 1e3);
+            counts.recorded += painted.recorded as u64;
+        }
+        self.kept = Some((drawn, (width, height), scene.clone()));
+        scene
+    }
+
+    fn needs_redraw(&self) -> bool {
+        let sheet = self.sheet.borrow().as_ref().map(|sheet| Rc::as_ptr(sheet) as usize);
+        self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
+            || self.kept.as_ref().is_some_and(|((ptr, camera), _, _)| Some(*ptr) != sheet || self.aim.get().is_some_and(|aim| aim != *camera))
+    }
+}
+
+/// The editor `sheet` holds, painted by itself into the box `style` gives
+/// it, as `aim` says it's looked at. `onsize` is told the size layout gave
+/// it.
+#[component]
+pub fn Canvas(
+    sheet: Shown,
+    aim: Aim,
+    #[props(default)] meter: Option<Meter>,
+    #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
+    #[props(default)] style: String,
+) -> Element {
+    let size = use_hook(|| Rc::new(Cell::new((0.0, 0.0))));
+    let resized: Told = use_hook(|| Rc::new(RefCell::new(None::<Rc<dyn Fn()>>)));
+    let mut told = use_signal(|| (0.0f64, 0.0f64));
+    {
+        let schedule = dioxus::dioxus_vdom::schedule_update_any();
+        let scope = dioxus::dioxus_vdom::current_scope_id();
+        *resized.borrow_mut() = Some(Rc::new(move || schedule(scope)));
+        let now = size.get();
+        if now != *told.peek() && now.0 > 0.0 {
+            told.set(now);
+            if let Some(onsize) = onsize {
+                onsize.call(now);
+            }
+        }
+    }
+    let widget = use_hook({
+        let (shared, aim, meter, size, resized) = (sheet.0.clone(), aim.clone(), meter.clone(), size.clone(), resized.clone());
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { sheet: shared, aim, meter, painter: Painter::new(), kept: None, size, resized, moved: None }))
+    });
+    rsx! {
+        object {
+            "data-editor-canvas": "",
+            data: widget,
+            style: "display:block; pointer-events:none; {style}",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sheet(notes: usize) -> Sheet {
+        let note = |n: usize| {
+            let values = Values::new().color("note.color", theme::Color::rgb(200, 80, 80)).num("note.velocity", 0.8).flag("note.selected", false).flag("note.muted", false).text("note.label", "C4");
+            Note { start: n as f64 * 960.0, end: n as f64 * 960.0 + 480.0, pitch: 60 + (n % 12) as u8, key: key_of(values.key()), values, stem: 0.2 }
+        };
+        let keys = (0..=127u8).map(|pitch| (Values::new().flag("key.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)).flag("key.piano", true).text("key.label", "C"), u64::from(pitch) << 1)).collect();
+        Sheet {
+            pages: Pages::fts(),
+            ink: peniko::Color::WHITE,
+            tpq: 960.0,
+            sizes: Sizes { keys: 56.0, bar: 28.0, ruler: 24.0, velocity: 64.0, lane: 0.0 },
+            bar: Vec::new(),
+            keys,
+            notes: (0..notes).map(note).collect(),
+            marks: (0..100).map(|n| Mark { ticks: n as f64 * 960.0, bar: n % 4 == 0, label: format!("{}", n / 4 + 1) }).collect(),
+            grid: 240.0,
+            end: notes as f64 * 960.0,
+            lane: None,
+            marquee: None,
+            pointers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_scroll_draws_the_notes_it_shows_and_records_only_what_came_on_screen() {
+        let sheet = sheet(400);
+        let mut painter = Painter::new();
+        let camera = Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 84.0 };
+        let first = painter.paint(&sheet, &camera, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
+        let again = painter.paint(&sheet, &camera, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
+        assert_eq!(again.recorded, 0, "the same view records nothing");
+        assert!(first.placed < 400, "only what's on screen is placed: {first:?}");
+        let scrolled = painter.paint(&sheet, &Camera { left: 960.0 * 4.0, ..camera }, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
+        assert!(scrolled.recorded <= 6, "a bar along, little is new: {scrolled:?}");
+    }
+}

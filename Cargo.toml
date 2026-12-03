@@ -206,6 +206,7 @@ midi-conventions = { path = "features/items/midi/midi-conventions" }
 midi-device = { path = "features/engine/devices/midi-device" }
 midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
+midi-editor-canvas = { path = "features/items/midi/midi-editor-canvas" }
 midi-editor-view = { path = "features/items/midi/midi-editor-view" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-item = { path = "features/items/midi/midi-item" }

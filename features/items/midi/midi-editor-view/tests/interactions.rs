@@ -94,6 +94,16 @@ struct Editor {
 const SIZE: (u32, u32) = (1280, 800);
 
 impl Editor {
+    /// The screen's tree with what the editor publishes of its canvas
+    /// (notes, rows, keys, the lane's points) as elements.
+    fn shown(&self) -> headless_window::Tree {
+        let tree = self.screen.tree();
+        match self.bench.midi_geometry.borrow().clone() {
+            Some(geometry) => headless_window::with_anchors(tree, &geometry, SIZE),
+            None => tree,
+        }
+    }
+
     fn open(fixture: &str, theme: &str) -> Editor {
         NOW_MS.with(|now| now.set(0.0));
         let fixture = view_fixtures::named(fixture).expect("a fixture");
@@ -125,7 +135,7 @@ impl Editor {
         for (id, event) in &content.events {
             out.push_str(&format!("event {}: {}\n", id.0, event.encode()));
         }
-        let tree = self.screen.tree();
+        let tree = self.shown();
         let selected: Vec<&str> = tree.elements.iter().filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true")).filter_map(|e| e.attr("data-note")).collect();
         out.push_str(&format!("selected: {selected:?}\n"));
         out
@@ -148,6 +158,10 @@ impl Room for Editor {
 impl Window for Editor {
     fn screen(&mut self) -> &mut Headless {
         &mut self.screen
+    }
+
+    fn tree(&mut self) -> headless_window::Tree {
+        self.shown()
     }
 
     fn vocabulary(&self) -> &Vocabulary {
@@ -182,7 +196,7 @@ impl Window for Editor {
     /// state is its own: the camera, the selection, the grid).
     fn state(&self) -> [String; 3] {
         let desk = self.desk.borrow();
-        [format!("{:?}", desk.project()), format!("{:?}", desk.timeline().presence), self.screen.tree().snapshot()]
+        [format!("{:?}", desk.project()), format!("{:?}", desk.timeline().presence), self.shown().snapshot()]
     }
 
     fn take_refusal(&mut self) -> Option<String> {
@@ -210,7 +224,7 @@ fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Fil
     };
     let mut room = Editor::open(&clips.fixture, theme);
     let run = runner::run(&script, &mut room, filming).expect("the clip runs");
-    let tree = room.screen.tree();
+    let tree = room.shown();
     let mut unmet = Vec::new();
     for want in interaction.expect.iter().flatten() {
         let (count, phrase) = match want.split_once(" of ") {

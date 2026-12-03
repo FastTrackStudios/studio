@@ -284,7 +284,9 @@ pub struct FrameRate {
     /// What the arrangement did in that second, in a window that shows it.
     pub arrangement: Option<timeline_view::ArrangementReport>,
     /// What the mixer did in that second, in a window that shows it.
-    pub mixer: Option<mixer_view::MixerReport>,
+    pub mixer: Option<mixer_canvas::MixerReport>,
+    /// What the MIDI editor did in that second, in a window that shows it.
+    pub midi: Option<midi_editor_canvas::EditorReport>,
 }
 
 impl FrameRate {
@@ -296,7 +298,8 @@ impl FrameRate {
             )
         });
         let mixer = self.mixer.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
-        format!("{} fps, longest frame {:.1} ms{arrangement}{mixer}", self.frames, self.longest_ms)
+        let midi = self.midi.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · MIDI editor: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
+        format!("{} fps, longest frame {:.1} ms{arrangement}{mixer}{midi}", self.frames, self.longest_ms)
     }
 }
 
@@ -324,6 +327,7 @@ impl Meter {
             longest_ms: self.longest_ms,
             arrangement: None,
             mixer: None,
+            midi: None,
         };
         *self = Meter {
             since_ms: Some(now_ms),
@@ -366,10 +370,14 @@ pub struct Bench {
     pub geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     /// What the mixer last published of what it draws (its strips).
     pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the MIDI editor last published of what it draws.
+    pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the MIDI editor costs, taken into each frame-rate report.
+    pub midi_meter: midi_editor_canvas::Meter,
     /// What the arrangement costs, taken into each frame-rate report.
     pub arrangement_meter: timeline_view::ArrangementMeter,
     /// What the mixer costs, taken into each frame-rate report.
-    pub mixer_meter: mixer_view::MixerMeter,
+    pub mixer_meter: mixer_canvas::Meter,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -398,8 +406,10 @@ impl Bench {
             preset_edits: Signal::new(Vec::new()),
             geometry: Rc::new(RefCell::new(None)),
             mixer_geometry: Rc::new(RefCell::new(None)),
+            midi_geometry: Rc::new(RefCell::new(None)),
+            midi_meter: midi_editor_canvas::Meter::new(),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
-            mixer_meter: mixer_view::MixerMeter::new(),
+            mixer_meter: mixer_canvas::Meter::new(),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -566,8 +576,9 @@ impl Bench {
             if self.host.presents {
                 report.arrangement = Some(self.arrangement_meter.report());
                 report.mixer = Some(self.mixer_meter.report());
+                report.midi = Some(self.midi_meter.report());
             }
-            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, arrangement = ?report.arrangement, mixer = ?report.mixer, "frame rate");
+            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, arrangement = ?report.arrangement, mixer = ?report.mixer, midi = ?report.midi, "frame rate");
             let mut rate = self.rate;
             rate.set(Some(report));
         }
@@ -709,6 +720,11 @@ fn MidiEditorPanel() -> Element {
                 item,
                 tempo: project.tempo.clone(),
                 execute,
+                on_geometry: {
+                    let published = bench.midi_geometry.clone();
+                    move |geometry| *published.borrow_mut() = Some(geometry)
+                },
+                meter: Some(bench.midi_meter.clone()),
                 on_pointer: move |at: Option<midi_editor_view::Pointing>| {
                     let at = at.and_then(|at| midi_editor_view::model::measure::seconds_of(&placed, &tempo, timebase, at.ticks)).map(|seconds| PointerAt {
                         seconds,

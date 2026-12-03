@@ -695,7 +695,7 @@ pub fn ArrangementView(
         // a render for a view's change cost.
         let song = {
             let read = ProjectState { marks: project.marks.clone(), tempo: project.tempo.clone(), key: project.key.clone(), chart: project.chart.clone(), ..ProjectState::default() };
-            let from = (timeline_view_model::song_lanes::chart_item(&project).cloned(), read);
+            let from = (chart_editing::chart_item(&project).cloned(), read);
             let mut held = song_marks.borrow_mut();
             match held.as_ref() {
                 Some((was, song)) if *was == from => song.clone(),

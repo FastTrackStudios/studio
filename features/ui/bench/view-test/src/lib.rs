@@ -292,7 +292,17 @@ impl Mounted {
     /// The box of the first element whose attribute `name` is `value`:
     /// left, top, width and height in window pixels.
     pub fn find(&self, name: &str, value: &str) -> Option<(f32, f32, f32, f32)> {
-        self.window.tree().elements.iter().find(|element| element.attr(name) == Some(value)).map(|element| element.rect)
+        self.shown().elements.iter().find(|element| element.attr(name) == Some(value)).map(|element| element.rect)
+    }
+
+    /// The window's elements, and what the MIDI editor's canvas draws as
+    /// its anchors (under the `data-` names its parts are found by).
+    fn shown(&self) -> headless_window::Tree {
+        let tree = self.window.tree();
+        match self.bench.midi_geometry.borrow().clone() {
+            Some(geometry) => headless_window::with_anchors(tree, &geometry, self.window.size()),
+            None => tree,
+        }
     }
 
     /// The middle of the first element whose attribute `name` is `value`.
@@ -373,7 +383,7 @@ impl Mounted {
     /// with its box rounded to whole pixels. Stable across runs; check it
     /// with `headless_window::assert_snapshot`.
     pub fn tree(&self) -> String {
-        self.window.tree().snapshot()
+        self.shown().snapshot()
     }
 
     /// The window drawn on the CPU: RGBA, `width × height`.

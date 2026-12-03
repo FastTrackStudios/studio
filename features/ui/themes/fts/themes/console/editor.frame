@@ -105,4 +105,54 @@
       </Frame>
     </Frame>
   </Page>
+  <!-- The roll: a row a key, the grid down it, what's past the item's
+       end, the notes over them, and the marquee over the notes. -->
+  <Page name="editor.row">
+    <Frame name="Row" w=800 h=12 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=800 h=12 bind:w="w" bind:h="h" bind:fill="roll.black ? $editor.row_b : $editor.row_a" />
+      <Rectangle name="Foot" y=11 w=800 h=1 bind:y="h - 1" bind:w="w" bind:fill="roll.octave ? $editor.octave_line : $editor.grid_sub" />
+    </Frame>
+  </Page>
+  <Page name="editor.grid">
+    <Frame name="Line" w=1 h=400 bind:h="h">
+      <Rectangle name="Line" w=1 h=400 bind:h="h" bind:fill="grid.kind >= 2 ? $editor.octave_line : (grid.kind >= 1 ? $editor.grid_beat : $editor.grid_sub)" />
+    </Frame>
+  </Page>
+  <Page name="editor.past">
+    <Frame name="Past" w=100 h=400 bind:w="w" bind:h="h">
+      <Rectangle name="Shade" w=100 h=400 bind:w="w" bind:h="h" fill="#00000040" />
+    </Frame>
+  </Page>
+  <Page name="editor.note">
+    <Frame name="Note" w=60 h=12 bind:w="w" bind:h="h" bind:opacity="note.muted ? 0.35 : 1" clip=true>
+      <Rectangle name="Body" w=60 h=12 radius=2 bind:w="w" bind:h="h" bind:fill="mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=59 h=11 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:visible="!note.selected" bind:stroke="$editor.grid_beat" />
+      <Rectangle name="Selected" x=1 y=1 w=58 h=10 radius=2 bind:w="w - 2" bind:h="h - 2" stroke-weight=2 bind:visible="note.selected" bind:stroke="$selected" />
+      <Text name="Name" x=2 w=56 h=10 size=9 bind:w="max(w - 4, 0)" bind:y="h / 2 - 5" bind:visible="note.labelled" bind:text="note.label" bind:fill="$editor.gutter_bg">C4</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.marquee">
+    <Frame name="Marquee" w=100 h=60 bind:w="w" bind:h="h">
+      <Rectangle name="Fill" w=100 h=60 bind:w="w" bind:h="h" bind:fill="alpha($editor.accent, 0.12)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=99 h=59 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="$editor.accent" />
+    </Frame>
+  </Page>
+  <!-- The lanes under the roll: a stem a note in the velocity lane, a
+       point and its held value in a controller lane. -->
+  <Page name="editor.stem">
+    <Frame name="Stem" w=7 h=64 bind:h="h">
+      <Rectangle name="Line" x=3 w=1 h=64 bind:h="h" bind:fill="mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+      <Rectangle name="Head" w=7 h=3 bind:fill="note.selected ? $selected : mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+    </Frame>
+  </Page>
+  <Page name="editor.point">
+    <Frame name="Point" w=7 h=7>
+      <Rectangle name="Dot" w=7 h=7 radius=1 bind:fill="point.selected ? $selected : $editor.accent" />
+    </Frame>
+  </Page>
+  <Page name="editor.hold">
+    <Frame name="Hold" w=100 h=1 bind:w="w">
+      <Rectangle name="Line" w=100 h=1 bind:w="w" bind:fill="$editor.accent" />
+    </Frame>
+  </Page>
 </Document>

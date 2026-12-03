@@ -267,6 +267,25 @@ impl Window {
         self.screen.geometry.borrow().clone().expect("the arrangement has published what it draws")
     }
 
+    /// Whether the MIDI editor last published something of `kind` (`note`,
+    /// `pointer`…) whose field `field` is `value`.
+    pub fn midi_shows(&self, kind: &str, field: &str, value: &str) -> bool {
+        let Some(geometry) = self.screen.midi_geometry.borrow().clone() else {
+            return false;
+        };
+        geometry.of_kind(kind).any(|anchor| {
+            anchor.fields.iter().any(|(name, have)| {
+                name == field
+                    && match have {
+                        tool::Value::Text(text) => text == value,
+                        tool::Value::Num(n) => n.to_string() == value,
+                        tool::Value::Flag(flag) => flag.to_string() == value,
+                        _ => false,
+                    }
+            })
+        })
+    }
+
     /// The names of what the arrangement draws of `kind` (`lane`, `item`,
     /// `region`), as it published them.
     pub fn named(&self, kind: &str) -> Vec<String> {
