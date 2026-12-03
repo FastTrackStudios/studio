@@ -24,3 +24,5 @@ thiserror.workspace = true
 old-session.workspace = true
 # The open bench: a session folder opened as the app opens one.
 session-history.workspace = true
+# The inspector: lanes, comps and takes.
+comping.workspace = true

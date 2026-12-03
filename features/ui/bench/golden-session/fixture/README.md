@@ -14,6 +14,18 @@ proxies, no compressed copies. The recording stays on the owner's drives.
 | `unbreakable.session` | the whole session as session text: 139 tracks, 25,334 items, the comps, the sections, the mix the importer carries | 11.9 MB (about 1.4 MB as git stores it) |
 | `Peaks/**/*.reapeaks` | the waveforms of the 143 files the active takes play: REAPER's peak format, its middle and coarse levels only | 2.4 MB |
 
+## What it shows
+
+All of this is carried from the session as it was; nothing is rebuilt.
+
+- **Drums, comped and edited.** Each kit mic (`In`, `Out`, `Trig`, `Top`, `Bottom`, `T1`–`T4` and their triggers, `OHs`, `Hi Hat`, `Ride`, `Rooms`) has its takes in 33 take lanes, two comps (`COMP`, 21 areas, and an earlier `C1`), and an `EDIT` lane: the comp, quantized into 1,315 slices, which is what plays. `COMP` is the same on every mic: one comp across the kit, section by section from takes 30, 26, 33 and 6 (the tom triggers have the same areas, their lanes numbered one off). Group 16 links the kit for record-arm and media edits.
+- **Bass.** `Clean` (3 takes, a 2-area comp), `Harmonics` (2 takes) and `Crunch` (7 takes, a 16-area comp).
+- **Guitars.** Clean, Rhythm, Lead and Lead Harm doubled left and right, and Solo, each a Main and DI pair grouped for edits, with their takes and comps.
+- **Vocals.** Lead Vocal, Scream and Lead Vocal Oct with their takes and comps.
+- **Song.** 160 BPM in 4/4, 15 sections as regions (IN to OUT), the bus tree.
+
+`cargo run -p golden-session --example inspect [-- <track name>]` prints each track's lanes, comps, the lane or comp that plays, and its items by lane.
+
 ## The peaks
 
 A peak file is a coarse picture of a recording, not the recording: for

@@ -6948,6 +6948,7 @@ name = "golden-session"
 version = "0.1.0"
 dependencies = [
  "audio-item",
+ "comping",
  "media",
  "old-session",
  "project",
