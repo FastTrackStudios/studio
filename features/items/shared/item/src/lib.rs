@@ -537,9 +537,19 @@ pub fn fade_level(at: i64, length: i64, fade_in: i64, fade_out: i64) -> f64 {
 /// Shared, not copied, when the project is: a project of 25,000 items is
 /// copied for every edit, and an edit changes one item. The list is copied
 /// on the first change to a shared one, and changed in place after.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct Items {
     list: Arc<Vec<Item>>,
+}
+
+/// Two copies sharing one list are equal without looking at it: a window
+/// asks whether the project changed every frame, and comparing 25,000
+/// items to themselves was most of a frame (`Arc`'s own `==` only takes
+/// that shortcut for `Eq` contents, which items, holding floats, aren't).
+impl PartialEq for Items {
+    fn eq(&self, other: &Items) -> bool {
+        Arc::ptr_eq(&self.list, &other.list) || self.list == other.list
+    }
 }
 
 impl Items {

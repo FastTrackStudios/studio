@@ -802,8 +802,9 @@ pub fn ArrangementView(
         let media = |item: &Item| -> crate::geometry::Media {
             let Some(waves) = waves.as_ref() else { return crate::geometry::Media::default() };
             let Some(id) = item.media.clone() else { return crate::geometry::Media::default() };
-            let offline = waves.media.as_ref().is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline);
-            let waveform = !offline && item_page(&item.kind, true) == "item.audio" && media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
+            let held = media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
+            let offline = !held && waves.media.as_ref().is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline);
+            let waveform = held && item_page(&item.kind, true) == "item.audio";
             crate::geometry::Media { offline: offline.then(|| id.0.clone()), waveform }
         };
         // The bands under the ruler, and the tempo band's chips (each tempo

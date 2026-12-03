@@ -99,6 +99,15 @@ bench-join view at *args="":
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/view-bench-join {{view}} --join {{at}} {{args}}
 
+# The golden session (features/ui/bench/golden-session) at the owner's display,
+# 5120x1440, opened as the app opens it and driven headless through a fixed script
+# (scroll, zoom, the rows' zoom, a mixer scroll) while it plays; one table of frame
+# times and the screen report's keys. Release-fast: what is measured is what runs.
+# `just golden-bench --screensets Session,Mix --hz 120 --rounds 1`
+golden-bench *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin golden-bench
+    OTEL_SDK_DISABLED=true target/release-fast/golden-bench {{args}} 2> target/golden-bench.log
+
 # The same, drawn off screen for two seconds, printing what it showed: no display, no window build
 studio-headless path="" *args="": helpers
     cargo run -p studio --no-default-features -- {{path}} --headless {{args}}

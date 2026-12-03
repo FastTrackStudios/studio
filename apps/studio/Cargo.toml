@@ -19,6 +19,12 @@ name = "studio-showcase"
 path = "src/bin/studio-showcase.rs"
 required-features = ["showcase"]
 
+# The golden session at the owner's display size, driven and timed (`just golden-bench`).
+[[bin]]
+name = "golden-bench"
+path = "src/bin/golden-bench.rs"
+required-features = ["showcase"]
+
 [features]
 default = ["window"]
 # The window on screen (app-shell on dioxus-native, Blitz): `just studio`.

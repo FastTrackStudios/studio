@@ -15,6 +15,8 @@
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
+#[cfg(feature = "showcase")]
+pub mod bench;
 pub mod devices;
 pub mod hub;
 pub mod keys;

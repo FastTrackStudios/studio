@@ -106,8 +106,15 @@ pub(crate) fn lanes(
     for item in items {
         let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
         let colour = index.get(item.track_guid.as_str()).and_then(|i| tracks[*i].color);
+        // Offline: its media isn't here and there's nothing of it to draw.
+        // Peaks the session carries draw as a waveform (the golden session
+        // with no audio on the machine).
         let offline = waves
-            .and_then(|waves| Some(media::MediaStore::availability(&**waves.media.as_ref()?, item.media.clone()?) == media::Availability::Offline))
+            .and_then(|waves| {
+                let media = item.media.clone()?;
+                let missing = media::MediaStore::availability(&**waves.media.as_ref()?, media.clone()) == media::Availability::Offline;
+                Some(missing && media::PeakStore::peaks(&*waves.store, media).is_none())
+            })
             .unwrap_or(false);
         let values = item_values(look, item, colour, offline, 1.0);
         let preview = previews.get(&item.guid).cloned();
