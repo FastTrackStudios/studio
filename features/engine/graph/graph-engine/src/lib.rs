@@ -273,6 +273,9 @@ struct NodeInfo {
     ahead: bool,
     /// Its outputs are handed to the ahead pass in its place.
     substitute: bool,
+    /// Its processor must run on the device's block
+    /// ([`Processor::never_ahead`]).
+    never_ahead: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -341,6 +344,7 @@ impl GraphController {
         let id = NodeId::new(slot, generation.expect("a free slot is one the graph was made with"));
         let ports = processor.ports().to_vec();
         let latency = processor.latency();
+        let never_ahead = processor.never_ahead();
         let (meter, recorder) = rt::block_meter(processor.name());
         recorder.set_latency(latency);
         let buffers = |direction| {
@@ -366,6 +370,7 @@ impl GraphController {
                 meter,
                 ahead: false,
                 substitute: false,
+                never_ahead,
             },
         );
         self.staged.push(node);
@@ -414,11 +419,12 @@ impl GraphController {
         self.sides().get(&id).copied().unwrap_or(false)
     }
 
-    /// Each node's side: ahead if asked, but any fed by a live node (a
+    /// Each node's side: ahead if asked, but one whose processor says it
+    /// never may be ([`Processor::never_ahead`]), any fed by a live node (a
     /// substitute's outputs aside), and any feeding a live node anything
     /// but sound.
     fn sides(&self) -> HashMap<NodeId, bool> {
-        let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute)).collect();
+        let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute && !info.never_ahead)).collect();
         loop {
             let mut changed = false;
             for edge in &self.edges {

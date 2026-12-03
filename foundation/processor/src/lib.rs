@@ -380,6 +380,15 @@ pub trait Processor: Send {
         0
     }
 
+    /// Whether it must run on the device's block, never rendered ahead of
+    /// the playhead (Buffer Guard): a processor that reacts to the world as
+    /// it happens (an external device, a plug-in that misbehaves when run
+    /// early). The graph keeps it live, and everything it feeds. Declared
+    /// once, like its ports: it doesn't change while it runs.
+    fn never_ahead(&self) -> bool {
+        false
+    }
+
     /// The graph compensates `frames` of this processor's latency from this
     /// block on: called on the real-time thread at the start of the block a
     /// new compensation takes effect, before `process`, and once when the
