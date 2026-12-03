@@ -144,6 +144,25 @@ pub enum Trick {
     // r[impl tricks.invert]
     // r[impl effects.invert]
     Invert(InvertStyle),
+    /// [`Trick::Invert`] with its two choices spelled out: which `side`
+    /// flips (`Far`, the default and `Invert`'s, or `Near`), and which
+    /// values (`scope`): relative ones change sign, as `Invert` does;
+    /// absolute ones are reflected about the attribute's centre (see
+    /// [`centre_of`]) — a pan of 30° becomes −30°, a dimmer at 0.8
+    /// becomes 0.2 — which is grandMA3's invert of absolute values. An
+    /// odd centre is on neither side, whichever is chosen.
+    ///
+    /// On disk: `{"InvertWith":{"style":"Pan","side":"Near","scope":"Absolute"}}`,
+    /// `side` and `scope` left out at their defaults.
+    // r[impl tricks.invert]
+    // r[impl effects.invert]
+    InvertWith {
+        style: InvertStyle,
+        #[serde(default, skip_serializing_if = "Side::is_far")]
+        side: Side,
+        #[serde(default, skip_serializing_if = "InvertScope::is_relative")]
+        scope: InvertScope,
+    },
     /// The inner Trick applied along one axis of the selection's
     /// [`Grid`] — to every line of cells running along that axis,
     /// independently, with the other two coordinates left alone.
@@ -203,6 +222,93 @@ pub enum InvertStyle {
     Tilt,
     PanTilt,
     All,
+}
+
+/// Which side of the selection an Invert flips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+// r[impl tricks.invert]
+pub enum Side {
+    /// The first half, or the first wing of a fold.
+    Near,
+    /// The second half, or the mirrored wing — what `Invert` flips.
+    #[default]
+    Far,
+}
+
+impl Side {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_far(&self) -> bool {
+        *self == Self::Far
+    }
+}
+
+/// Which values an Invert flips: relative ones change sign; absolute
+/// ones are reflected about the attribute's centre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+// r[impl tricks.invert]
+pub enum InvertScope {
+    #[default]
+    Relative,
+    Absolute,
+    Both,
+}
+
+impl InvertScope {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_relative(&self) -> bool {
+        *self == Self::Relative
+    }
+}
+
+/// The value an absolute invert reflects about: 0° for pan and tilt
+/// (their home), the middle of the range for everything else, which is
+/// normalised 0…1 — so a dimmer at 0.8 inverts to 0.2.
+// r[impl tricks.invert]
+#[must_use]
+pub fn centre_of(attr: &crate::Attribute) -> f32 {
+    use crate::Attribute;
+    match attr {
+        Attribute::Pan | Attribute::Tilt | Attribute::PanFine | Attribute::TiltFine => 0.0,
+        _ => 0.5,
+    }
+}
+
+/// What the Inverts of a chain do to one channel: the relative values
+/// they negate and the absolute values they reflect, by style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+// r[impl tricks.invert]
+// r[impl effects.invert]
+pub struct Flip {
+    pub relative: Option<InvertStyle>,
+    pub absolute: Option<InvertStyle>,
+}
+
+impl Flip {
+    /// Nothing flipped.
+    pub const NONE: Self = Self {
+        relative: None,
+        absolute: None,
+    };
+
+    /// `value` of `attr` (relative or not) after this flip.
+    #[must_use]
+    pub fn apply(self, attr: &crate::Attribute, relative: bool, value: f32) -> f32 {
+        let style = if relative { self.relative } else { self.absolute };
+        match style {
+            Some(s) if s.covers(attr) && relative => -value,
+            Some(s) if s.covers(attr) => 2.0f32.mul_add(centre_of(attr), -value),
+            _ => value,
+        }
+    }
+
+    fn widen(&mut self, style: InvertStyle, scope: InvertScope) {
+        if matches!(scope, InvertScope::Relative | InvertScope::Both) {
+            self.relative = Some(widen(self.relative, style));
+        }
+        if matches!(scope, InvertScope::Absolute | InvertScope::Both) {
+            self.absolute = Some(widen(self.absolute, style));
+        }
+    }
 }
 
 impl InvertStyle {
@@ -316,6 +422,7 @@ impl Trick {
     fn apply_line(&self, pieces: Vec<Piece>, axis: Axis, line: usize) -> Vec<Piece> {
         let _ = line;
         match self {
+            Self::InvertWith { .. } => pieces,
             Self::Block(n) => block(pieces, *n),
             Self::Group(n) => group(pieces, *n),
             Self::Wings(n) => wings(pieces, *n, axis),
@@ -861,10 +968,10 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
     let mut count = grid.size;
     for trick in tricks {
         match trick {
-            Trick::Invert(_) => {}
+            Trick::Invert(_) | Trick::InvertWith { .. } => {}
             Trick::OnAxis(..) => {
                 let (axis, inner) = trick.on_axis();
-                if matches!(inner, Trick::Invert(_)) {
+                if matches!(inner, Trick::Invert(_) | Trick::InvertWith { .. }) {
                     continue;
                 }
                 (units, count) = along(units, count, axis, inner);
@@ -927,57 +1034,67 @@ fn along(units: Vec<Placed>, mut count: [usize; 3], axis: Axis, trick: &Trick) -
     (out, count)
 }
 
-/// Which channels of a grid result a chain inverts, and in what style:
+/// What a chain's Inverts do to each channel of a grid result:
 /// `out[i][k]` is for `gu.units.0[i][k]`.
 ///
-/// Per [`Trick::Invert`]. When the chain folded along the Invert's axis
-/// (bare is X), the far wing's channels are marked and an odd centre
-/// is not. Otherwise a bare `Invert` marks the second half of the units
-/// in row-major order, and `OnAxis(a, Invert(_))` the units in the far
-/// half along `a` (`pos[a] >= ceil(count[a] / 2)`) — so
-/// `OnAxis(Y, Invert(Pan))` on two trusses has the upper truss circling
-/// the other way, and on one truss marks nobody: the degenerate axis has
-/// no far half. Several Inverts widen the style rather than cancel.
+/// Per [`Trick::Invert`] and [`Trick::InvertWith`]. When the chain
+/// folded along the Invert's axis (bare is X), the chosen wing's
+/// channels are marked and an odd centre is not. Otherwise a bare
+/// Invert marks the second half of the units in row-major order (the
+/// first half for `Near`), and `OnAxis(a, Invert(_))` the units in the
+/// far half along `a` (`pos[a] >= ceil(count[a] / 2)`; `Near` is
+/// `pos[a] < floor(count[a] / 2)`) — so `OnAxis(Y, Invert(Pan))` on two
+/// trusses has the upper truss circling the other way, and on one truss
+/// marks nobody: the degenerate axis has no far half. Several Inverts
+/// widen the style rather than cancel.
 // r[impl tricks.invert]
 // r[impl effects.invert]
 // r[impl tricks.grid.degenerate-axes]
 #[must_use]
-pub fn inverted_grid(tricks: &[Trick], gu: &GridUnits) -> Vec<Vec<Option<InvertStyle>>> {
+pub fn inverted_grid(tricks: &[Trick], gu: &GridUnits) -> Vec<Vec<Flip>> {
     let n = gu.len();
-    let mut out: Vec<Vec<Option<InvertStyle>>> = gu.units.0.iter().map(|u| vec![None; u.len()]).collect();
+    let mut out: Vec<Vec<Flip>> = gu.units.0.iter().map(|u| vec![Flip::NONE; u.len()]).collect();
     for trick in tricks {
         let (axis, inner) = trick.on_axis();
-        let Trick::Invert(style) = inner else {
-            continue;
+        let (style, side, scope) = match inner {
+            Trick::Invert(style) => (*style, Side::Far, InvertScope::Relative),
+            Trick::InvertWith { style, side, scope } => (*style, *side, *scope),
+            _ => continue,
         };
         let bare = !matches!(trick, Trick::OnAxis(..));
         let folded = gu.sides.iter().flatten().any(|s| side_of(*s, axis) != 0);
+        let wanted = match side {
+            Side::Near => NEAR,
+            Side::Far => FAR,
+        };
+        // Which half a position is in, of `total`: the odd centre is in
+        // neither.
+        let on_side = |c: usize, total: usize| match side {
+            Side::Far => total > 1 && c >= total.div_ceil(2),
+            Side::Near => total > 1 && c < total / 2,
+        };
         for (i, unit) in out.iter_mut().enumerate() {
             // `gu.pos` and `gu.sides` are parallel to `gu.units` by
             // construction (`apply_all_grid` builds all three from one
             // list) — but that invariant lives a function away, so this
             // still asks rather than assumes.
             let sides = gu.sides.get(i);
-            let far_unit = if bare {
-                i >= n.div_ceil(2)
+            let unit_on_side = if bare {
+                on_side(i, n)
             } else {
                 gu.pos.get(i).is_some_and(|p| {
-                    let (c, total) = match axis {
-                        Axis::X => (p.x, p.count[0]),
-                        Axis::Y => (p.y, p.count[1]),
-                        Axis::Z => (p.z, p.count[2]),
-                    };
-                    total > 1 && c >= total.div_ceil(2)
+                    let (c, total) = p.along(axis);
+                    on_side(c, total)
                 })
             };
-            for (k, slot) in unit.iter_mut().enumerate() {
-                let far = if folded {
-                    sides.and_then(|s| s.get(k)).is_some_and(|s| side_of(*s, axis) == FAR)
+            for (k, flip) in unit.iter_mut().enumerate() {
+                let hit = if folded {
+                    sides.and_then(|s| s.get(k)).is_some_and(|s| side_of(*s, axis) == wanted)
                 } else {
-                    far_unit
+                    unit_on_side
                 };
-                if far {
-                    *slot = Some(widen(*slot, *style));
+                if hit {
+                    flip.widen(style, scope);
                 }
             }
         }
@@ -1570,7 +1687,7 @@ mod tests {
         // Invert on Y marks nobody on one truss.
         let gu = apply_all_grid(&[], &grid);
         let inv = inverted_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Invert(InvertStyle::Pan)))], &gu);
-        assert!(inv.iter().flatten().all(Option::is_none));
+        assert!(inv.iter().flatten().all(|f| *f == Flip::NONE));
     }
 
     /// The same Trick on a different axis is a different look: Wings on
@@ -1732,7 +1849,7 @@ mod tests {
         let inv = inverted_grid(&tricks, &gu);
         for (u, i) in gu.units.0.iter().zip(&inv) {
             let expect = if u[0] > 8 { Some(InvertStyle::Pan) } else { None };
-            assert_eq!(i, &vec![expect], "{u:?}");
+            assert_eq!(i.iter().map(|f| f.relative).collect::<Vec<_>>(), vec![expect], "{u:?}");
         }
     }
 
@@ -2033,7 +2150,14 @@ mod tests {
     fn marks(chans: &[ChanId], tricks: &[Trick]) -> Vec<(ChanId, Option<InvertStyle>)> {
         let gu = apply_all_grid(tricks, &Grid::explicit(&[chans.to_vec()]));
         let inv = inverted_grid(tricks, &gu);
-        let mut out: Vec<(ChanId, Option<InvertStyle>)> = gu.units.0.iter().flatten().copied().zip(inv.into_iter().flatten()).collect();
+        let mut out: Vec<(ChanId, Option<InvertStyle>)> = gu
+            .units
+            .0
+            .iter()
+            .flatten()
+            .copied()
+            .zip(inv.into_iter().flatten().map(|f| f.relative))
+            .collect();
         out.sort_by_key(|(c, _)| *c);
         out
     }
@@ -2076,6 +2200,64 @@ mod tests {
         assert!(InvertStyle::Pan.covers(&crate::Attribute::Pan));
         assert!(!InvertStyle::Pan.covers(&crate::Attribute::Tilt));
         assert!(InvertStyle::All.covers(&crate::Attribute::Dimmer));
+    }
+
+    /// `InvertWith` picks the side and the values: `Near` flips the first
+    /// half (or wing), never an odd centre; `Absolute` reflects absolute
+    /// values about the attribute's centre and leaves relative ones.
+    /// r[verify tricks.invert]
+    #[test]
+    fn invert_with_picks_the_side_and_the_values() {
+        let near = |scope| Trick::InvertWith {
+            style: InvertStyle::All,
+            side: Side::Near,
+            scope,
+        };
+        let flips = |chans: &[ChanId], tricks: &[Trick]| -> Vec<Flip> {
+            let gu = apply_all_grid(tricks, &Grid::explicit(&[chans.to_vec()]));
+            let inv = inverted_grid(tricks, &gu);
+            let mut out: Vec<(ChanId, Flip)> = gu.units.0.iter().flatten().copied().zip(inv.into_iter().flatten()).collect();
+            out.sort_by_key(|(c, _)| *c);
+            out.into_iter().map(|(_, f)| f).collect()
+        };
+        let all = Some(InvertStyle::All);
+        // Near, unfolded, odd: the first two of five; the centre stays.
+        let f = flips(&[1, 2, 3, 4, 5], &[near(InvertScope::Relative)]);
+        assert_eq!(f.iter().map(|f| f.relative).collect::<Vec<_>>(), vec![all, all, None, None, None]);
+        // Near, folded: the first wing; the odd centre still stays.
+        let f = flips(&[1, 2, 3, 4, 5], &[Trick::Wings(2), near(InvertScope::Absolute)]);
+        assert_eq!(f.iter().map(|f| f.absolute).collect::<Vec<_>>(), vec![all, all, None, None, None]);
+        assert!(f.iter().all(|f| f.relative.is_none()), "absolute leaves relative alone");
+        // Both.
+        let f = flips(&[1, 2], &[near(InvertScope::Both)]);
+        assert_eq!((f[0].relative, f[0].absolute), (all, all));
+        assert_eq!(f[1], Flip::NONE);
+        // The arithmetic: a sign for relative values, a reflection about
+        // the centre for absolute ones.
+        let pan = Flip {
+            relative: Some(InvertStyle::Pan),
+            absolute: Some(InvertStyle::All),
+        };
+        assert_eq!(pan.apply(&crate::Attribute::Pan, true, 10.0), -10.0);
+        assert_eq!(pan.apply(&crate::Attribute::Tilt, true, 10.0), 10.0, "style is Pan only");
+        assert_eq!(pan.apply(&crate::Attribute::Pan, false, 30.0), -30.0);
+        assert!((pan.apply(&crate::Attribute::Dimmer, false, 0.8) - 0.2).abs() < 1e-6);
+        assert_eq!(Flip::NONE.apply(&crate::Attribute::Dimmer, false, 0.8), 0.8);
+        // `Invert(s)` is `InvertWith { s, Far, Relative }`.
+        let a = flips(&[1, 2, 3, 4], &[Trick::Invert(InvertStyle::Pan)]);
+        let b = flips(
+            &[1, 2, 3, 4],
+            &[Trick::InvertWith {
+                style: InvertStyle::Pan,
+                side: Side::Far,
+                scope: InvertScope::Relative,
+            }],
+        );
+        assert_eq!(a, b);
+        // On disk, the defaults left out.
+        let json = r#"[{"InvertWith":{"style":"Pan"}},{"InvertWith":{"style":"All","side":"Near","scope":"Absolute"}}]"#;
+        let tricks: Vec<Trick> = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
     /// `{"Invert":"Pan"}` on disk, beside the others.

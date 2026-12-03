@@ -2131,8 +2131,8 @@ pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expans
 #[derive(Debug, Clone)]
 pub struct RecipePlan {
     gu: crate::tricks::GridUnits,
-    /// Per unit, per channel: which relative values flip.
-    inverts: Vec<Vec<Option<crate::tricks::InvertStyle>>>,
+    /// Per unit, per channel: which values flip.
+    inverts: Vec<Vec<crate::tricks::Flip>>,
     swing: HashMap<Attribute, (f32, f32)>,
 }
 
@@ -2303,7 +2303,7 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             continue;
         };
         for (k, chan) in unit.iter().copied().enumerate() {
-            let invert = unit_inverts.and_then(|u| u.get(k)).copied().flatten();
+            let flip = unit_inverts.and_then(|u| u.get(k)).copied().unwrap_or_default();
             let to = step_values(to_step, chan, slot, clock, show);
             // Resolving the outgoing step is only worth it mid-transition.
             let from = if blend < 1.0 && prev != cur {
@@ -2324,7 +2324,7 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
                 let mut delta = from.focus_delta.map_or(target, |start| {
                     v_add(start, v_scale(v_add(target, v_scale(start, -1.0)), f64::from(blend)))
                 });
-                if let Some(style) = invert {
+                if let Some(style) = flip.relative {
                     // r[impl effects.invert] - a delta in metres flips the axes its style names
                     if style.covers(&Attribute::Pan) {
                         delta.x = -delta.x;
@@ -2360,12 +2360,10 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
                 // An attribute the outgoing step did not set has nothing
                 // to move away from, so it takes this step's value.
                 let value = from.values.get(key).map_or(*target, |start| start + (target - start) * blend);
-                // r[impl tricks.invert] - the sign of a relative value, per unit and style
+                // r[impl tricks.invert] - the sign of a relative value, or an absolute one
+                // reflected about the attribute's centre, per channel and style
                 // r[impl effects.invert]
-                let value = match invert {
-                    Some(style) if key.1 && style.covers(&key.0) => -value,
-                    _ => value,
-                };
+                let value = flip.apply(&key.0, key.1, value);
                 let value = match &swing {
                     // Reflect about the middle of this attribute's own
                     // range: the fixture that would have been brightest
@@ -6251,6 +6249,31 @@ mod matricks_tests {
         assert_eq!(lit(0), vec![1, 2, 3]);
         assert_eq!(lit(1), vec![4, 5, 6]);
         assert_eq!(lit(3), vec![1, 2, 3], "past the end starts over");
+    }
+
+    /// An absolute invert mirrors an absolute aim about home and an
+    /// absolute level about the middle, on the chosen side only.
+    // r[verify tricks.invert]
+    // r[verify effects.invert]
+    #[test]
+    fn an_absolute_invert_reflects_about_the_attributes_centre() {
+        use crate::tricks::{InvertScope, InvertStyle, Side};
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let apply = RecipeApply::Raw(vec![(Attribute::Pan, 30.0), (Attribute::Dimmer, 0.8)]);
+        let invert = |side| Trick::InvertWith {
+            style: InvertStyle::All,
+            side,
+            scope: InvertScope::Absolute,
+        };
+        let far = expand_recipe(&one_step(vec![1, 2, 3, 4], apply.clone(), vec![invert(Side::Far)]), &show, 0.0);
+        assert!(near(value(&far, 1, &Attribute::Pan), 30.0) && near(value(&far, 2, &Attribute::Pan), 30.0));
+        assert!(near(value(&far, 3, &Attribute::Pan), -30.0) && near(value(&far, 4, &Attribute::Pan), -30.0));
+        assert!(near(value(&far, 4, &Attribute::Dimmer), 0.2));
+        let near_side = expand_recipe(&one_step(vec![1, 2, 3, 4], apply.clone(), vec![invert(Side::Near)]), &show, 0.0);
+        assert!(near(value(&near_side, 1, &Attribute::Pan), -30.0) && near(value(&near_side, 4, &Attribute::Pan), 30.0));
+        // A plain Invert still leaves absolute values alone.
+        let plain = expand_recipe(&one_step(vec![1, 2], apply, vec![Trick::Invert(InvertStyle::All)]), &show, 0.0);
+        assert!(near(value(&plain, 2, &Attribute::Pan), 30.0));
     }
 
     /// On disk: relative and axis are left out at their defaults.
