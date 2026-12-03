@@ -218,6 +218,9 @@ pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, o
         .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
         .flag("item.selected", item.selected)
         .flag("item.muted", item.muted)
+        // A shut folder's item, and a take on a lane shown (their bodies fainter).
+        .flag("item.folder", item.kind == "folder")
+        .flag("item.in_lane", false)
         .flag("item.locked", false)
         .flag("item.offline", offline)
         .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))

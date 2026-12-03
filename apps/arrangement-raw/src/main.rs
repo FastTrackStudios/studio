@@ -161,6 +161,21 @@ struct App {
     once: bool,
     /// The camera the last frame drew: whether this one moves.
     drawn: Option<Camera>,
+    /// `--free`: no script; the view moved by hand ([`Free`]).
+    free: Option<Free>,
+}
+
+/// The view moved by hand (`--free`): where the pointer is (window pixels),
+/// a middle-button pan's last point, the keys held, whether it plays and
+/// from where, and the frames since the title was last set.
+#[derive(Default)]
+struct Free {
+    pointer: (f64, f64),
+    panning: Option<(f64, f64)>,
+    keys: winit::keyboard::ModifiersState,
+    playing: Option<(Instant, f64)>,
+    at: f64,
+    frames: (u32, Option<Instant>),
 }
 
 impl App {
@@ -179,6 +194,17 @@ impl App {
             encoded
         });
         self.renderer = Some(renderer);
+        // By hand: the frames a second in the title, twice a second.
+        if let Some(free) = &mut self.free {
+            let now = Instant::now();
+            free.frames.0 += 1;
+            let since = *free.frames.1.get_or_insert(now);
+            if now.duration_since(since).as_secs_f64() >= 0.5 {
+                let fps = f64::from(free.frames.0) / now.duration_since(since).as_secs_f64();
+                window.set_title(&format!("Arrangement (raw): {fps:.0} fps, {:.1} px/s, {} rows", self.camera.zoom, self.lanes.rows.len()));
+                free.frames = (0, Some(now));
+            }
+        }
     }
 
     /// One frame of the script at `size` (logical pixels), `scale` device
@@ -189,8 +215,8 @@ impl App {
         let since = self.last.replace(now).map(|last| now.duration_since(last).as_secs_f64() * 1e3);
         // The script's step.
         let base = Camera { width: (width - self.lanes.panel).max(0.0), height, ..self.camera };
-        // ARRANGEMENT_RAW_HOLD=1: the first view, held (to look at, or compare).
-        if std::env::var_os("ARRANGEMENT_RAW_HOLD").is_some() {
+        // `--free` or ARRANGEMENT_RAW_HOLD=1: the view as it's moved (or held).
+        if self.free.is_some() || std::env::var_os("ARRANGEMENT_RAW_HOLD").is_some() {
             self.camera = base;
         } else if self.wait > 0 {
             self.wait -= 1;
@@ -208,8 +234,12 @@ impl App {
         } else if !self.finished {
             self.finish();
         }
-        // The playhead, a second a second from the song's start.
-        let play = Some((now.duration_since(self.began).as_secs_f64(), 90.0));
+        // The playhead, a second a second from the song's start (by hand:
+        // where it was stopped, or moving while it plays).
+        let play = match &self.free {
+            Some(free) => Some((free.playing.map_or(free.at, |(from, at)| at + now.duration_since(from).as_secs_f64()), if free.playing.is_some() { 90.0 } else { 0.0 })),
+            None => Some((now.duration_since(self.began).as_secs_f64(), 90.0)),
+        };
         let painting = Instant::now();
         let mut scene = anyrender::Scene::new();
         // Moving since the last frame: the painter keeps to its time and
@@ -328,6 +358,25 @@ impl ApplicationHandler for App {
                     renderer.set_size(size.width, size.height);
                 }
             }
+            WindowEvent::ModifiersChanged(keys) => {
+                if let Some(free) = &mut self.free {
+                    free.keys = keys.state();
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => self.moved((position.x, position.y)),
+            WindowEvent::MouseInput { state, button: winit::event::MouseButton::Middle, .. } => {
+                if let Some(free) = &mut self.free {
+                    free.panning = (state == winit::event::ElementState::Pressed).then_some(free.pointer);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (x, y) = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * 60.0, f64::from(y) * 60.0),
+                    winit::event::MouseScrollDelta::PixelDelta(at) => (at.x, at.y),
+                };
+                self.wheel((x, y));
+            }
+            WindowEvent::KeyboardInput { event: winit::event::KeyEvent { logical_key, state: winit::event::ElementState::Pressed, repeat: false, .. }, .. } => self.key(&logical_key),
             WindowEvent::RedrawRequested => {
                 self.frame();
                 if self.finished && self.once {
@@ -335,6 +384,79 @@ impl ApplicationHandler for App {
                 } else if let Some(window) = &self.window {
                     window.request_redraw();
                 }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl App {
+    /// The scale of the window (device pixels a logical one).
+    fn scale(&self) -> f64 {
+        self.window.as_ref().map_or(1.0, |window| window.scale_factor())
+    }
+
+    /// The deepest the rows scroll, at the view's height.
+    fn deepest_now(&self) -> f64 {
+        deepest(&self.camera, &self.lanes)
+    }
+
+    /// The pointer moved (window pixels): a middle-button drag pans.
+    fn moved(&mut self, at: (f64, f64)) {
+        let scale = self.scale();
+        let Some(free) = &mut self.free else { return };
+        free.pointer = at;
+        if let Some(last) = free.panning.replace(at) {
+            let (dx, dy) = ((at.0 - last.0) / scale, (at.1 - last.1) / scale);
+            let zoom = self.camera.zoom.max(f64::EPSILON);
+            self.camera.scroll = (self.camera.scroll - dx / zoom).max(0.0);
+            self.camera.top = (self.camera.top - dy).clamp(0.0, deepest(&self.camera, &self.lanes));
+        }
+    }
+
+    /// The wheel turned (pixels): rows down; with Shift, across; with Ctrl,
+    /// zoomed about the pointer; with Alt, the rows' zoom.
+    fn wheel(&mut self, (x, y): (f64, f64)) {
+        let scale = self.scale();
+        let Some(free) = &self.free else { return };
+        let (keys, pointer) = (free.keys, free.pointer);
+        let zoom = self.camera.zoom.max(f64::EPSILON);
+        if keys.control_key() {
+            let factor = 1.0015f64.powf(y);
+            let lanes_x = (pointer.0 / scale - self.lanes.panel).max(0.0);
+            let at = self.camera.scroll + lanes_x / zoom;
+            let zoom = (zoom * factor).clamp(0.5, 20_000.0);
+            self.camera.zoom = zoom;
+            self.camera.scroll = (at - lanes_x / zoom).max(0.0);
+        } else if keys.alt_key() {
+            self.camera.rows = (self.camera.rows * 1.0015f64.powf(y)).clamp(0.25, 8.0);
+            self.camera.top = self.camera.top.min(self.deepest_now());
+        } else if keys.shift_key() {
+            let across = if x.abs() > 0.0 { x } else { y };
+            self.camera.scroll = (self.camera.scroll - across / zoom).max(0.0);
+        } else {
+            self.camera.scroll = (self.camera.scroll - x / zoom).max(0.0);
+            self.camera.top = (self.camera.top - y).clamp(0.0, self.deepest_now());
+        }
+    }
+
+    /// A key: Space plays or stops; Home goes to the song's start.
+    fn key(&mut self, key: &winit::keyboard::Key) {
+        use winit::keyboard::{Key, NamedKey};
+        let Some(free) = &mut self.free else { return };
+        match key {
+            Key::Named(NamedKey::Space) => {
+                free.playing = match free.playing.take() {
+                    Some((from, at)) => {
+                        free.at = at + from.elapsed().as_secs_f64();
+                        None
+                    }
+                    None => Some((Instant::now(), free.at)),
+                };
+            }
+            Key::Named(NamedKey::Home) => {
+                (free.at, self.camera.scroll) = (0.0, 0.0);
+                free.playing = free.playing.map(|_| (Instant::now(), 0.0));
             }
             _ => {}
         }
@@ -461,6 +583,7 @@ fn main() {
         finished: false,
         once,
         drawn: None,
+        free: std::env::args().any(|arg| arg == "--free").then(Free::default),
     };
     // `--offscreen`: the script drawn off screen on the GPU (no window, no
     // presenting, nothing read back; each frame waited for until the GPU

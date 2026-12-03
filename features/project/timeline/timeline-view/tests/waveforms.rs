@@ -79,9 +79,15 @@ fn the_drawn_waveform_follows_the_signals_loudness() {
     let mut measured = Vec::new();
     for column in (4..(ww as u32).saturating_sub(4)).step_by(8) {
         let x = wx as u32 + column;
-        // The waveform is the item's colour pulled dark: count its pixels.
-        let dark = (wy as u32..(wy + wh) as u32).filter(|y| *y < height && body - luma(&pixels, width, (x, *y)) > 10.0).count();
-        let drawn = dark as f32 / 2.0 * pixel;
+        // (The body is the lanes' ground seen through the item's colour: a
+        // column a grid line or the name runs through isn't measured.)
+        if (luma(&pixels, width, (x, (iy + 5.0) as u32)) - body).abs() > 10.0 {
+            continue;
+        }
+        // The waveform stands apart from the body (the item's full colour
+        // over its muted body): count its pixels.
+        let marked = (wy as u32..(wy + wh) as u32).filter(|y| *y < height && (luma(&pixels, width, (x, *y)) - body).abs() > 10.0).count();
+        let drawn = marked as f32 / 2.0 * pixel;
         // Each point is its slice's loudest: the loudness at the slice's end.
         let fraction = f64::from(column) / f64::from(ww);
         let slice = (fraction * points as f64).floor() + 1.0;

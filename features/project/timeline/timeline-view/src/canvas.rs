@@ -248,7 +248,7 @@ pub(crate) fn lanes(
                 // In its lane, in its take's colour (faint where it doesn't
                 // play); drawn only while the lanes are tall enough to read.
                 let take = look.tracks.palette[(n * 5 + 3) % look.tracks.palette.len()];
-                let own = values.clone().color("item.color", take).flag("item.muted", item.muted || !sounds);
+                let own = values.clone().color("item.color", take).flag("item.muted", item.muted || !sounds).flag("item.in_lane", true);
                 shown_items.push(shown(own, band, false, (run, alike(lane_key))));
                 // What plays, again in the head over the lanes (alone, at
                 // the row's height, when the lanes are too thin to read).

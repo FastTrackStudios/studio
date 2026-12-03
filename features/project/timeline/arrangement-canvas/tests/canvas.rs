@@ -364,7 +364,7 @@ fn a_runs_waveform_is_its_items_where_each_is() {
 /// channel of any pixel, and how many pixels differ by more than a step.
 fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8, usize) {
     use anyrender::{ImageRenderer as _, PaintScene as _};
-    let values = Values::new().text("item.name", name).flag("item.labelled", true).color("item.color", theme::look::Color::rgb(180, 60, 60));
+    let values = Values::new().text("item.name", name).flag("item.labelled", true).flag("item.folder", false).flag("item.in_lane", false).color("item.color", theme::look::Color::rgb(180, 60, 60));
     let mut lanes = Lanes::empty(Pages::fts());
     lanes.rows.push(Row { top: 0.0, height: row, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
     std::sync::Arc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length, page: "item.audio", values: values.clone(), fades: (0.0, 0.0), key: 9, fill: None, band: None, wave: None, run: None, plays: true, look: None, name: std::sync::Arc::from("") });
@@ -442,7 +442,7 @@ fn items_alike_drawn_from_one_shared_page_are_each_their_own_page() {
     use anyrender::{ImageRenderer as _, PaintScene as _};
     let (zoom, row) = (60.0, 70.0);
     let colour = theme::look::Color::rgb(60, 120, 180);
-    let values = |name: &str| Values::new().text("item.name", name).flag("item.labelled", true).color("item.color", colour);
+    let values = |name: &str| Values::new().text("item.name", name).flag("item.labelled", true).flag("item.folder", false).flag("item.in_lane", false).color("item.color", colour);
     // (start, length, name, fades): one look, three names; the first two
     // with fades in the same octaves (one page between them), the third not.
     let items = [(0.5, 4.0, "Kick In 260906_1808-01 (comp take 30)", (0.25, 0.5)), (5.0, 3.4, "Snare", (0.2, 0.4)), (9.0, 3.0, "Tom", (0.1, 1.2))];

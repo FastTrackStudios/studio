@@ -501,7 +501,7 @@ const LANE: &[&str] = &["track.color", "track.has_color", "track.selected", "tra
 /// What an item binds, whatever its kind.
 const ITEM: &[&str] = &[
     "item.name", "item.labelled", "item.color", "item.selected", "item.muted", "item.locked", "item.offline", "item.fade_in", "item.fade_out",
-    "item.handles", "item.loops", "item.loop_x", "item.takes", "item.take",
+    "item.handles", "item.loops", "item.loop_x", "item.takes", "item.take", "item.folder", "item.in_lane",
 ];
 
 /// Where an item is pointed at (a press is the view model's to decide, by
@@ -752,6 +752,8 @@ pub const FIELDS: &[Field] = &[
     field("item.loop_x"),
     field("item.takes"),
     field("item.take"),
+    field("item.folder"),
+    field("item.in_lane"),
     field("automation.pooled"),
     field("envelope.armed"),
     field("envelope.bypassed"),
