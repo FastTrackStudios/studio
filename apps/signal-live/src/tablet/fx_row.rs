@@ -21,7 +21,14 @@ pub fn FxRow() -> Element {
     let profile = rig.profile.read().clone();
     let blocks = rig::blocks(&profile);
     let wanted = rig.selected.read().clone();
-    let Some(block) = wanted.and_then(|id| blocks.iter().find(|block| block.id == id).cloned()).or_else(|| blocks.first().cloned()) else {
+    // Nothing picked: the drive board's first pedal (the Kilt), else the
+    // amp, else the first block — the preset bar's block too.
+    let Some(block) = wanted
+        .and_then(|id| blocks.iter().find(|block| block.id == id).cloned())
+        .or_else(|| blocks.iter().find(|b| b.id == "kilt").cloned())
+        .or_else(|| blocks.iter().find(|b| b.id == "hammer").cloned())
+        .or_else(|| blocks.first().cloned())
+    else {
         return rsx! {
             div { style: "flex-shrink: 0; height: {FX_H}px; display: flex; align-items: center; justify-content: center; border-top: 1px solid {WELL}; background: {SHEET}; color: {INK_3}; font-size: 15px;", "This patch has no blocks." }
         };

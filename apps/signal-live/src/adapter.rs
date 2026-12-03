@@ -137,6 +137,9 @@ pub struct Rig {
     pub pressed: Signal<Option<Press>>,
     pub taps: Signal<logic::TapTempo>,
     pub tuner: Signal<TunerView>,
+    /// The block preset last applied to each block (by block id): what the
+    /// preset bar names, and what its dot compares against.
+    pub applied: Signal<std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)>>,
 }
 
 impl PartialEq for Rig {
@@ -158,6 +161,7 @@ impl Rig {
             pressed: Signal::new(None),
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
+            applied: Signal::new(std::collections::BTreeMap::new()),
         }
     }
 
@@ -275,6 +279,106 @@ impl Rig {
         tracing::info!(%id, %block, capture = %path.display(), "capture swapped");
         self.save();
         Ok(())
+    }
+
+    /// Turn macro `name` of the playing patch to `value` (0 to 1): every
+    /// parameter it moves, on the rig and in the profile; saved.
+    pub fn set_macro(&self, name: &str, value: f64) {
+        let mut signal = self.profile;
+        let (id, moved) = {
+            let mut profile = signal.write();
+            let id = rig::playing_id(&profile);
+            (id, profile.set_macro(name, value))
+        };
+        match moved {
+            Ok(moved) => {
+                for (block, param, plain) in moved {
+                    self.live.control.set(&id, &block, &param, plain);
+                }
+                self.save();
+            }
+            Err(why) => tracing::warn!(%why, %name, "macro not turned"),
+        }
+    }
+
+    /// Where macro `name` rests in the playing scene: its value in the
+    /// starter profile's same scene, else the middle.
+    #[must_use]
+    pub fn macro_rest(&self, name: &str) -> f64 {
+        let playing = self.profile.peek().playing.clone();
+        let starter = signal_performance::worship_bass();
+        starter
+            .stacks
+            .iter()
+            .find(|s| s.id == playing.stack)
+            .and_then(|s| s.patches.iter().find(|p| p.id == playing.patch))
+            .and_then(|p| p.chain.macros.iter().find(|m| m.name == name))
+            .map_or(0.5, |m| m.value.get())
+    }
+
+    /// Apply block preset `name` to block `block` of the playing patch:
+    /// every value it holds and its on/off, on the rig and in the profile.
+    pub fn apply_block_preset(&self, block: &str, kind: &str, name: &str) {
+        let root = signal_performance::presets::root();
+        let preset = match signal_performance::presets::load(&root, kind, name) {
+            Ok(preset) => preset,
+            Err(why) => {
+                self.say(format!("Preset {name} didn't load: {why}"));
+                return;
+            }
+        };
+        for (key, value) in &preset.params {
+            self.set_parameter(block, key, *value);
+        }
+        self.set_bypass(block, Some(preset.bypass));
+        let mut applied = self.applied;
+        applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+    }
+
+    /// The playing patch's block `block` as a preset: its values and on/off.
+    #[must_use]
+    pub fn as_preset(&self, block: &str) -> Option<signal_performance::presets::BlockPreset> {
+        let profile = self.profile.peek();
+        rig::blocks(&profile).into_iter().find(|b| b.id == block).map(|b| signal_performance::presets::BlockPreset { params: b.params, bypass: b.bypass })
+    }
+
+    /// Save block `block` as preset `name` of its kind (over one of that name).
+    pub fn save_block_preset(&self, block: &str, kind: &str, name: &str) {
+        let Some(preset) = self.as_preset(block) else { return };
+        match signal_performance::presets::save(&signal_performance::presets::root(), kind, name, &preset) {
+            Ok(()) => {
+                let mut applied = self.applied;
+                applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+                self.say(format!("Saved {name}"));
+            }
+            Err(why) => self.say(format!("Not saved: {why}")),
+        }
+    }
+
+    /// Rename block `block`'s preset `from` to `to`.
+    pub fn rename_block_preset(&self, block: &str, kind: &str, from: &str, to: &str) {
+        match signal_performance::presets::rename(&signal_performance::presets::root(), kind, from, to) {
+            Ok(()) => {
+                let mut applied = self.applied;
+                if let Some(entry) = applied.write().get_mut(block) {
+                    entry.0 = to.to_owned();
+                }
+            }
+            Err(why) => self.say(format!("Not renamed: {why}")),
+        }
+    }
+
+    /// Delete preset `name` (kept aside on disk); block `block` no longer
+    /// names it.
+    pub fn delete_block_preset(&self, block: &str, kind: &str, name: &str) {
+        match signal_performance::presets::delete(&signal_performance::presets::root(), kind, name) {
+            Ok(_) => {
+                let mut applied = self.applied;
+                applied.write().remove(block);
+                self.say(format!("Deleted {name}"));
+            }
+            Err(why) => self.say(format!("Not deleted: {why}")),
+        }
     }
 
     /// Say `text` for two seconds over the screen.

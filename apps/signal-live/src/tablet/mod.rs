@@ -14,7 +14,11 @@ mod browser;
 #[allow(dead_code)]
 mod colors;
 mod fx_row;
+mod macros;
 mod marks;
+#[allow(dead_code)]
+mod menu;
+mod preset_bar;
 mod routing;
 #[allow(dead_code)]
 mod routing_canvas;
@@ -105,7 +109,18 @@ fn Root(live: Shared) -> Element {
             }
         }
     });
-    rsx! { TabletRemote {} }
+    // The drags the macro bar starts, forwarded from the root.
+    let bus = signal_widgets::drag_bus::DragBus::provide();
+    // The menus' popup layer (the preset bar's ⋯).
+    signal_widgets::PopupHost::provide();
+    rsx! {
+        div { style: "position: relative; flex: 1; width: 100%; height: 100%; display: flex;",
+            onpointermove: move |e| bus.root_move(&e),
+            onpointerup: move |_| bus.root_up(),
+            onpointercancel: move |_| bus.root_up(),
+            TabletRemote {}
+        }
+    }
 }
 
 #[component]
@@ -129,6 +144,8 @@ fn TabletRemote() -> Element {
     });
     // The middle holds one at a time: the routing grid or the browser.
     let mut browser = use_signal(|| false);
+    // The macro bar along the top of the main area.
+    let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     rsx! {
@@ -146,6 +163,12 @@ fn TabletRemote() -> Element {
                     }
                 }
                 Main {
+                    // The macros along the top: what you turn while playing.
+                    if macros() {
+                        div { style: "flex-shrink: 0; position: relative; z-index: 4; border-bottom: 1px solid #000;",
+                            macros::TouchMacroBar {}
+                        }
+                    }
                     div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
                         if browser() {
                             div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| browser.set(false) } }
@@ -167,6 +190,8 @@ fn TabletRemote() -> Element {
                 browser: browser(),
                 on_routing: move |()| browser.set(false),
                 on_browser: move |()| browser.toggle(),
+                macros: macros(),
+                on_macros: move |()| macros.toggle(),
                 switches: docked(),
                 on_switches: move |()| {
                     docked.toggle();
@@ -183,6 +208,7 @@ fn TabletRemote() -> Element {
                     }
                 },
             }
+            signal_widgets::PopupLayer {}
             if let Some((text, _)) = toast {
                 div { style: "position: absolute; left: 0; right: 0; top: 64px; z-index: 70; display: flex; justify-content: center; pointer-events: none;",
                     div { style: "padding: 14px 24px; border-radius: {R_MD}; background: {SHEET_2}; border: 1px solid {RULE_STRONG}; color: {INK}; font-size: 17px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.5);", "{text}" }
@@ -198,7 +224,7 @@ fn TabletRemote() -> Element {
 /// middle holds, the routing or the browser; and the dock's two toggles
 /// (the switches or the FX row, one at a time).
 #[component]
-fn TabletFoot(browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+fn TabletFoot(browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
     let perform = true;
     rsx! {
         FootBar {
@@ -217,7 +243,18 @@ fn TabletFoot(browser: bool, on_routing: EventHandler<()>, on_browser: EventHand
                     path { d: "M3 3.5h3v11H3ZM7.5 3.5h3v11h-3ZM12 4l2.8-.8 2 10.6-2.8.8Z", fill: "none", stroke: ink(browser), stroke_width: "1.4", stroke_linejoin: "round" }
                 }
             }
-            span { style: "flex: 1;" }
+            FootButton { label: "Macros", on: macros, pin: true, onclick: move |_| on_macros.call(()),
+                circle { cx: "4.5", cy: "9", r: "2.6", fill: "none", stroke: ink(macros), stroke_width: "1.4" }
+                circle { cx: "13.5", cy: "9", r: "2.6", fill: "none", stroke: ink(macros), stroke_width: "1.4" }
+                path { d: "M4.5 9 6 7.4M13.5 9l1.5-1.6", stroke: ink(macros), stroke_width: "1.4", stroke_linecap: "round" }
+                path { d: "M8 4.5h2M8 13.5h2", stroke: ink(macros), stroke_width: "1.4", stroke_linecap: "round" }
+            }
+            // The FX row's block and its preset, while the row is up.
+            if fx {
+                preset_bar::FxPresetBar {}
+            } else {
+                span { style: "flex: 1;" }
+            }
             Group {
                 FootButton { label: "Switches", on: switches, pin: true, grouped: true,
                     onclick: move |_| on_switches.call(()),

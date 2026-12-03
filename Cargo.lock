@@ -17908,6 +17908,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-performance",
+ "signal-widgets",
  "sound-card",
  "studio-engine",
  "telemetry",

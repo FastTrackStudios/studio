@@ -41,3 +41,5 @@ parley = { version = "0.12", default-features = false, features = ["std"] }
 frame = { workspace = true, features = ["live"] }
 serde_json.workspace = true
 bytemuck.workspace = true
+# The macro bar's drags (old Signal's): the root forwards each move.
+signal-widgets.workspace = true

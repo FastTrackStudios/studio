@@ -9,6 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub mod footswitch;
+pub mod presets;
 pub mod setup;
 pub mod tuner;
 mod starter;
