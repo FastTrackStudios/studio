@@ -145,7 +145,7 @@
    3 light-frames
   13 light-patch
    9 light-playback
-   1 light-safety
+  52 light-safety
    0 light-safety-engine
   12 light-show
    0 light-show-authoring
@@ -159,7 +159,7 @@
    3 live-tap
    0 logic
    3 loopback-carrier
-   8 loro-project
+   9 loro-project
    1 lyric-alignment
   21 lyrics
    0 lyrics-view

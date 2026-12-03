@@ -520,7 +520,32 @@ fn lighting_actions() -> Vec<ProjectAction> {
         ItemAction::AddItem { item: lighting_item }.into(),
     ];
     actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
+    actions.extend(safety_actions());
     actions
+}
+
+/// The lighting safety rules: a venue raising its strobe ceiling, the show
+/// setting its own under it and turning strobes off, the house lights
+/// protected through a blackout, a fade on stop, a panic and its clearing.
+fn safety_actions() -> Vec<ProjectAction> {
+    use light_safety::{OnStop, Protected, SafetyAction as Z};
+    vec![
+        Z::SetVenueCeiling { hz: 5.0 }.into(),
+        Z::SetStrobe { max_hz: 4.0, enabled: false }.into(),
+        Z::SetProtected {
+            protected: vec![Protected {
+                target: patch::Selection::Group("House".into()),
+                max_level: 0.8,
+                min_level: 0.2,
+                survives_blackout: true,
+            }],
+        }
+        .into(),
+        Z::SetOnStop { on_stop: OnStop::FadeToBlack { seconds: 2.0 } }.into(),
+        Z::Panic.into(),
+        Z::ClearPanic.into(),
+        Z::Panic.into(),
+    ]
 }
 
 /// A profile's playable part: an effect, a look, a beam preset, two named
@@ -842,6 +867,10 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
     assert_eq!(
         project.execute_all(batch),
         Err(ProjectError::Item(ItemError::FadesDontFit { id: ItemId(10) }))
+    );
+    assert_eq!(
+        project.execute(light_safety::SafetyAction::SetStrobe { max_hz: 5.0, enabled: true }.into()),
+        Err(ProjectError::Safety(light_safety::SafetyError::AboveVenueCeiling { max_hz: 5.0, ceiling: 3.0 }))
     );
     assert_eq!(project.state(), song(), "not even the mute before the refusal");
 }

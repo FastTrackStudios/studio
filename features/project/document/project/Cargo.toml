@@ -26,6 +26,7 @@ show.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
+light-safety.workspace = true
 vocal-leveling.workspace = true
 render-ahead.workspace = true
 marker.workspace = true

@@ -59,6 +59,7 @@ use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, Trac
 use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
 use render_ahead::{LiveTrackAction, LiveTracks};
 use song_chart::{SongChart, SongChartAction, SongChartError};
+use light_safety::{SafetyAction, SafetyError, SafetyRules};
 use song_key::{SongKey, SongKeyAction, SongKeyError};
 use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
@@ -126,6 +127,9 @@ pub struct ProjectState {
     pub key: SongKey,
     /// The song's chord chart, as text.
     pub chart: SongChart,
+    /// The lighting safety rules: the strobe ceiling, protected fixtures,
+    /// panic, what happens on stop.
+    pub safety: SafetyRules,
     /// Each leveled track's leveler.
     pub levelers: VocalLevelers,
     /// Pools of automation and the items that play them on envelopes.
@@ -275,6 +279,7 @@ pub enum ProjectAction {
     CompHolds(CompHoldsAction),
     SongKey(SongKeyAction),
     SongChart(SongChartAction),
+    Safety(SafetyAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
@@ -349,6 +354,7 @@ from_actions!(
     CompHolds(CompHoldsAction),
     SongKey(SongKeyAction),
     SongChart(SongChartAction),
+    Safety(SafetyAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction)
@@ -449,6 +455,8 @@ pub enum ProjectError {
     SongKey(#[from] SongKeyError),
     #[error(transparent)]
     SongChart(#[from] SongChartError),
+    #[error(transparent)]
+    Safety(#[from] SafetyError),
     #[error(transparent)]
     Levelers(#[from] LevelerError),
     #[error(transparent)]

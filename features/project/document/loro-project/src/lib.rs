@@ -99,6 +99,7 @@ const VARIANTS_ACTIVE: &str = "mix-variants-active";
 const COMP_HOLDS: &str = "comp-holds";
 const KEY: &str = "key";
 const CHART: &str = "chart";
+const SAFETY: &str = "light-safety";
 const LEVELERS: &str = "levelers";
 const POOLS: &str = "automation-pools";
 const AUTOMATION_ITEMS: &str = "automation-items";
@@ -549,6 +550,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
             .collect(),
         key: song_value(doc, KEY).unwrap_or_default(),
         chart: song_value(doc, CHART).unwrap_or_default(),
+        safety: song_value(doc, SAFETY).unwrap_or_default(),
         levelers: {
             let levelers: serde_json::Map<String, serde_json::Value> = read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
             serde_json::from_value(serde_json::Value::Object(levelers)).unwrap_or_default()
@@ -619,7 +621,7 @@ fn write_song_value<T: Serialize + PartialEq + Default>(doc: &LoroDoc, name: &st
 }
 
 /// Track marks, points of interest, mix variants, comp holds, the key and
-/// chart, levelers, automation items and render-live tracks.
+/// chart, the lighting safety rules, levelers, automation items and render-live tracks.
 fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
     if before.track_marks != after.track_marks {
         write_records(&doc.get_map(TRACK_REGIONS), &track_mark_records(before, true), &track_mark_records(after, true))?;
@@ -640,6 +642,7 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_records(&doc.get_map(COMP_HOLDS), &holds(before), &holds(after))?;
     write_song_value(doc, KEY, &before.key, &after.key)?;
     write_song_value(doc, CHART, &before.chart, &after.chart)?;
+    write_song_value(doc, SAFETY, &before.safety, &after.safety)?;
     let levelers = |project: &ProjectState| keyed(project.levelers.tracks().map(|(track, leveler)| (track.0, leveler)));
     write_records(&doc.get_map(LEVELERS), &levelers(before), &levelers(after))?;
     let pools = |project: &ProjectState| keyed(project.automation_items.pools().iter().map(|pool| (pool.id.0, pool)));

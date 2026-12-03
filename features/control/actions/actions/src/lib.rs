@@ -292,6 +292,7 @@ impl Action {
             Action::CompHolds(action) => P::CompHolds(action.clone()),
             Action::SongKey(action) => P::SongKey(action.clone()),
             Action::SongChart(action) => P::SongChart(action.clone()),
+            Action::LightSafety(action) => P::Safety(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
@@ -575,6 +576,8 @@ pub enum Refusal {
     #[error(transparent)]
     SongChart(song_chart::SongChartError),
     #[error(transparent)]
+    LightSafety(light_safety::SafetyError),
+    #[error(transparent)]
     VocalLeveling(vocal_leveling::LevelerError),
     #[error(transparent)]
     AutomationItems(automation::AutomationItemError),
@@ -658,6 +661,7 @@ impl From<project::ProjectError> for Refusal {
             E::CompHolds(why) => Refusal::CompHolds(why),
             E::SongKey(why) => Refusal::SongKey(why),
             E::SongChart(why) => Refusal::SongChart(why),
+            E::Safety(why) => Refusal::LightSafety(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
             E::AutomationItems(why) => Refusal::AutomationItems(why),
             E::Project(why) => Refusal::Project(why),
@@ -838,6 +842,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "comp_holds",
         "song_key",
         "song_chart",
+        "light_safety",
         "vocal_leveling",
         "automation_items",
         "live_tracks",
@@ -1468,6 +1473,14 @@ actions! {
     SongChart("song_chart", song_chart::SongChartAction, song_chart::SongChartAction) {
         SetChart "set_chart" Changes,
         ClearChart "clear_chart" Destroys,
+    }
+    LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
+        SetStrobe "set_strobe" Changes,
+        SetProtected "set_protected" Changes,
+        SetOnStop "set_on_stop" Changes,
+        Panic "panic" Changes,
+        ClearPanic "clear_panic" Changes,
+        SetVenueCeiling "set_venue_ceiling" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,

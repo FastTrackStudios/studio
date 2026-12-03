@@ -187,6 +187,11 @@ impl ProjectAction {
                 SongKeyAction::SetKeyChange { .. } | SongKeyAction::RemoveKeyChange { .. } => "Key change",
             },
             ProjectAction::SongChart(_) => "Chart",
+            ProjectAction::Safety(action) => match action {
+                SafetyAction::Panic => "Panic",
+                SafetyAction::ClearPanic => "Clear panic",
+                _ => "Lighting safety",
+            },
             ProjectAction::Levelers(_) => "Vocal leveling",
             ProjectAction::AutomationItems(_) => "Automation items",
             ProjectAction::LiveTracks(_) => "Render live",

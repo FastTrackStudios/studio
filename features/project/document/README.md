@@ -157,6 +157,7 @@ chart <<CHART
 | Am | F |
 | C | G |
 CHART
+light-safety {on_stop "Hold", panic false, strobe {enabled false, max_hz 2}, venue_ceiling_hz 3}
 levelers (
     {track 2, dials {de_breath {amount_percent 100, on true}, de_ess {amount_percent 100, on true}, gate {amount_percent 50, on false}, ride {amount_percent 100, on true}}, expanded false, items {10 {bypass {de_breath false, de_ess false, gate false, ride false}, curves {de_breath (), de_ess (), gate (), ride ({db -3, hold false, t 0} {db 1.5, hold true, t 1})}, item 10, origin 0}}}
 )
@@ -240,7 +241,8 @@ live-tracks (3)
   their mixes in it, the active one marked `active true`; an audition in
   progress isn't written and an import leaves it running), `comp-holds`
   (per group, by its folder track), `key-changes`, `chart` (a heredoc when
-  it ends with a newline), `levelers` (per track), `automation-pools`,
+  it ends with a newline), `light-safety` (the lighting safety rules, one
+  line, only when they aren't the default), `levelers` (per track), `automation-pools`,
   `automation-items`, and `live-tracks`. A field with no value is left
   out when its type reads it so, and written `@` when it doesn't.
 - **Recording** is one line: the mode (`normal`, or `punch`/`loop` with

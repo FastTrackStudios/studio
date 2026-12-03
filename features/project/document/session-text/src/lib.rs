@@ -366,6 +366,13 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
         let _ = track;
         return Err(refuse("live tracks".into(), "live track", "a track it names isn't there"));
     }
+    if parts.safety.actions().iter().try_fold(light_safety::SafetyRules::default(), |rules, action| rules.apply(action)).as_ref() != Ok(&parts.safety) {
+        return Err(refuse(
+            "light safety".into(),
+            "light safety",
+            "a strobe ceiling above the venue's (or the venue's above 22 Hz), a level outside 0 to 1, a minimum above its maximum, or a value below zero",
+        ));
+    }
     for (id, group) in parts.mix_variants.all() {
         let mut ours = project.mix_variants.get(id).cloned();
         if let Some(ours) = &mut ours {

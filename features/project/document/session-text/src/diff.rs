@@ -2010,6 +2010,9 @@ impl Plan {
                 None => self.push(SongChartAction::ClearChart),
             }
         }
+        for action in self.state.safety.actions_to(&to.safety) {
+            self.push(action);
+        }
         self.levelers(to);
         self.automation_items(to);
         let tracks: Vec<TrackId> = self.state.tracks.all().iter().map(|t| t.id).collect();

@@ -417,6 +417,7 @@ fn extra_actions() -> Vec<ProjectAction> {
         .into(),
         variant(1, "Wide").into(),
         variant(2, "Dry").into(),
+        light_safety::SafetyAction::SetStrobe { max_hz: 2.0, enabled: false }.into(),
     ]
 }
 
@@ -425,7 +426,7 @@ fn extra_actions() -> Vec<ProjectAction> {
 type ExtraSeed = (u8, u8, u8, u8, f64, String);
 
 fn extra_seeds() -> impl Strategy<Value = Vec<ExtraSeed>> {
-    proptest::collection::vec((0u8..30, 0u8..8, 0u8..8, 0u8..8, 0.0..10.0f64, prop_oneof![Just(String::new()), name()]), 0..30)
+    proptest::collection::vec((0u8..32, 0u8..8, 0u8..8, 0u8..8, 0.0..10.0f64, prop_oneof![Just(String::new()), name()]), 0..30)
 }
 
 /// That state made by its contracts' own actions, those refused left out.
@@ -616,6 +617,34 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
         }
         .into(),
         28 => V::EndMixVariants { group: None, drop: b % 2 == 0 }.into(),
+        29 => light_safety::SafetyAction::SetStrobe {
+            max_hz: f32::from(b % 5) * 1.5,
+            enabled: a % 2 == 0,
+        }
+        .into(),
+        30 => match c % 4 {
+            0 => light_safety::SafetyAction::SetVenueCeiling { hz: f32::from(b) * 2.5 },
+            1 => light_safety::SafetyAction::SetProtected {
+                protected: (0..a % 3)
+                    .map(|n| light_safety::Protected {
+                        target: patch::Selection::Chans(vec![u32::from(n) + 1]),
+                        max_level: f32::from(b % 5) / 4.0,
+                        min_level: f32::from(c % 3) / 8.0,
+                        survives_blackout: n % 2 == 0,
+                    })
+                    .collect(),
+            },
+            2 => light_safety::SafetyAction::SetOnStop {
+                on_stop: [
+                    light_safety::OnStop::Hold,
+                    light_safety::OnStop::Black,
+                    light_safety::OnStop::FadeToBlack { seconds: x as f32 },
+                ][usize::from(b % 3)],
+            },
+            _ if b % 2 == 0 => light_safety::SafetyAction::Panic,
+            _ => light_safety::SafetyAction::ClearPanic,
+        }
+        .into(),
         _ => T::SetTrackRegionOrigin {
             track: track?,
             id: mark,
@@ -1175,6 +1204,7 @@ fn the_view_isnt_written() {
         "comp-holds",
         "key-changes",
         "chart",
+        "light-safety",
         "levelers",
         "automation-pools",
         "automation-items",
@@ -2603,6 +2633,19 @@ fn the_rest_of_the_songs_state_is_edited_one_action_each() {
         "a mark on a track that isn't there"
     );
     assert!(text.contains("chart <<CHART\n| Am | F |\n| C | G |\nCHART\n"), "a chart is a heredoc");
+    assert!(text.contains("light-safety {on_stop \"Hold\", panic false, strobe {enabled false, max_hz 2}, venue_ceiling_hz 3}\n"), "{text}");
+    assert_eq!(
+        edit("{enabled false, max_hz 2}", "{enabled false, max_hz 3}"),
+        Ok(vec![light_safety::SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }.into()])
+    );
+    assert_eq!(
+        edit("panic false", "panic true"),
+        Ok(vec![light_safety::SafetyAction::Panic.into()])
+    );
+    assert!(
+        matches!(edit("max_hz 2}", "max_hz 9}"), Err(TextError { problem: Problem::NotKept { what: "light safety", .. }, .. })),
+        "a strobe ceiling above the venue's"
+    );
 }
 
 #[test]
