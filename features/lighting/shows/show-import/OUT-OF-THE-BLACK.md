@@ -65,3 +65,24 @@ keeps from the cue before stay over its look).
 
 The session: `fixtures/out-of-the-black.session` (written by
 `examples/import_old_song.rs`), the project round-trips through it.
+
+## The proof (show-import's tests, light-frames' tests)
+
+| Comparison | Exact frames |
+|---|---|
+| Translated items vs the old cue list (same evaluator maths, fades left out) | 12,965 / 12,965 |
+| Old cue list on the rewrite vs the golden, up to the first tempo change (audio 265.4 s) | 10,009 / 10,617 |
+| Translated items (fades carried) vs the golden, the same span | 9,775 / 10,617; 9,728 / 10,357 outside the 53 fade windows |
+| After the first tempo change | 801–924 / 2,348 |
+
+Stated differences, each with its reason:
+- **Fades** (10 cues, 0.3–4 s): carried as written; old Studio's recorder never ran a fade (it froze the player at the song's time).
+- **After audio 265.4 s:** old Studio held every effect at 159 bpm while the song slowed to 152–157; the new model follows the tempo map.
+- **Frames 0–5, the trees:** old Studio took cue 0 before laying the libraries (its colours missing); the rewrite doesn't.
+- **The rest (about 600 frames, a few channels each)** is the ported evaluator's, shared by cue list and items: fine pan/tilt bytes and single-frame edges.
+
+Safety: old Studio's show has a fixture over 3 Hz in 17 stretches (45 s); played through the safety stage (the engine's default), none.
+
+## Watching it
+
+`devenv shell -- scripts/watch-show.sh`: the engine plays the session and sends its DMX as sACN to this machine; `stage-viz` shows what arrives (its only input is the wire).
