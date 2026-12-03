@@ -23,7 +23,7 @@ use serde_json::Value;
 use session::{Author, Device, DeviceKind, Pointer, Presence, Role, Session, SessionError, SessionHost};
 use studio_engine::{Me, SessionHost as Host};
 use session_link::link::Arrived;
-use sync::SharedDocumentRef;
+use sync::{SharedDocument as _, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
@@ -51,6 +51,10 @@ pub struct Parts {
 pub struct Studio {
     who: Who,
     project: ProjectRef,
+    /// The same document as the session sees it: its version says, in a
+    /// few bytes, whether the project changed (reading the project is a
+    /// copy of all of it).
+    shared: SharedDocumentRef,
     /// This person's part in the session: frames, who is here, the lock,
     /// the connection.
     host: Host,
@@ -70,6 +74,11 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    /// The folders the template shows shut on open that this window has
+    /// seen: each is shut the first time it's here, then left as you leave it.
+    shut_once: std::collections::HashSet<track::TrackId>,
+    /// The project's version when the folders to shut were last looked for.
+    shut_looked: Option<sync::Version>,
     /// The engine's recorder, where this window can record
     /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
     recorder: Option<std::sync::Arc<dyn Recording>>,
@@ -189,10 +198,12 @@ impl Studio {
             role: who.role,
             device: who.device,
         };
+        let shared = parts.shared.clone();
         let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::window_network());
         host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
         let mut studio = Studio {
             project: parts.project,
+            shared,
             host,
             transport: parts.transport,
             recorder: None,
@@ -203,8 +214,11 @@ impl Studio {
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
             presence_changed: false,
+            shut_once: std::collections::HashSet::new(),
+            shut_looked: None,
             who,
         };
+        studio.shut_on_open();
         studio.heartbeat(now_ms);
         studio
     }
@@ -215,6 +229,12 @@ impl Studio {
 
     pub fn project(&self) -> ProjectState {
         self.project.state()
+    }
+
+    /// The project's version: what it has seen, a few bytes. The same
+    /// version, the same project: no need to read it again.
+    pub fn version(&self) -> sync::Version {
+        self.shared.version()
     }
 
     /// This window's workspace: its screensets and which is shown.
@@ -454,8 +474,32 @@ impl Studio {
         }
     }
 
+    /// Shut the folders the golden template shows shut on open (the
+    /// utility and reference tracks, the bus tree), each the first time this
+    /// window sees it.
+    fn shut_on_open(&mut self) {
+        let version = self.shared.version();
+        if self.shut_looked.as_ref() == Some(&version) {
+            return;
+        }
+        self.shut_looked = Some(version);
+        let project = self.project.state();
+        let shut = shut_on_open(&project, &SHUT_ON_OPEN, &mut self.shut_once);
+        if !shut.is_empty() {
+            let mut view = self.timeline.clone();
+            for track in shut {
+                if let Ok(next) = view.apply(&timeline::TimelineAction::FoldTrack { track, folded: true }) {
+                    view = next;
+                }
+            }
+            self.timeline = view;
+            self.presence_changed = true;
+        }
+    }
+
     /// Drop from our selection and view what's no longer in the project.
     fn prune(&mut self) {
+        self.shut_on_open();
         let project = self.project.state();
         let pruned = self.timeline.prune(
             |track| project.tracks.get(track).is_some(),
@@ -537,4 +581,43 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::LiveTracks(action) => action.into(),
         ProjectAction::Grouped { .. } => return None,
     })
+}
+
+/// The top-level folders the golden template shows shut on open, by name.
+static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| golden_template::golden().mix.order.shut);
+
+/// The top-level folders of `project` named in `names` (any case) that
+/// `seen` hasn't had yet, now in it.
+fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
+    let tracks = project.tracks.all();
+    tracks
+        .iter()
+        .filter(|track| track.parent.is_none() && tracks.iter().any(|inside| inside.parent == Some(track.id)))
+        .filter(|track| names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())))
+        .filter(|track| seen.insert(track.id))
+        .map(|track| track.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod shut_tests {
+    use super::*;
+
+    #[test]
+    fn the_templates_shut_folders_shut_once_each() {
+        let mut project = ProjectState::default();
+        let (mix, inst, refs, drums, kick) = (track::TrackId(1), track::TrackId(2), track::TrackId(3), track::TrackId(4), track::TrackId(5));
+        project.tracks = track::Tracks::from_tracks(vec![
+            track::Track::new(mix, "MIX BUS"),
+            track::Track { parent: Some(mix), ..track::Track::new(inst, "INST BUS") },
+            track::Track::new(refs, "References"),
+            track::Track::new(drums, "Drums"),
+            track::Track { parent: Some(drums), ..track::Track::new(kick, "Kick") },
+        ]);
+        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned()];
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix], "a named folder; an empty track of the name isn't a folder");
+        assert!(shut_on_open(&project, &names, &mut seen).is_empty(), "once: opened again, it stays open");
+        assert!(SHUT_ON_OPEN.iter().any(|name| name == "MIX BUS"), "the template's list: {:?}", *SHUT_ON_OPEN);
+    }
 }

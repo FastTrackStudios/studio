@@ -14,6 +14,8 @@
 #![cfg_attr(not(feature = "setup"), no_std)]
 
 #[cfg(feature = "setup")]
+pub mod hitch;
+#[cfg(feature = "setup")]
 pub mod setup;
 
 /// Every metric. The prefix is the kind: `monotonic_counter.` only goes up,

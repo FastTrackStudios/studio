@@ -151,6 +151,13 @@ pub struct Screen {
     pub me: Signal<Someone>,
     /// When each of the others last changed what they're doing.
     seen: Rc<RefCell<people::Seen>>,
+    /// Late frames the window thread was busy for, told as they happen.
+    freezes: Rc<RefCell<crate::freezes::Freezes>>,
+    /// The project's version when it was last read ([`Screen::redraw`]).
+    project_version: Rc<RefCell<Option<sync::Version>>>,
+    /// Whether the project has a video item: only then is the engine asked
+    /// for the picture (which reads its whole project).
+    has_video: Rc<std::cell::Cell<bool>>,
     pub pointer: Signal<Option<Pointer>>,
     /// The arrangement's view, moved by a scripted run (`studio --bench`).
     pub driver: timeline_view::Driver,
@@ -274,7 +281,11 @@ impl Screen {
             let (session, author) = (studio.session(), studio.who().author);
             (studio.project(), studio.timeline().clone(), drawn(&studio.others()), people::others(&session, author, now, &mut seen.borrow_mut()), people::me(&session, author))
         };
+        let version = platform.studio.borrow().version();
         Screen {
+            freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
+            has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
+            project_version: Rc::new(RefCell::new(Some(version))),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
             others: Signal::new(others),
@@ -518,8 +529,15 @@ impl Screen {
         let (project, timeline, others, everyone, me) = {
             let studio = self.platform.studio.borrow();
             let (session, author) = (studio.session(), studio.who().author);
+            // The project read again only when its version moved: reading it
+            // copies all of it, and comparing it walks every part.
+            let version = studio.version();
+            let changed = self.project_version.borrow().as_ref() != Some(&version);
+            if changed {
+                *self.project_version.borrow_mut() = Some(version);
+            }
             (
-                studio.project(),
+                changed.then(|| studio.project()),
                 studio.timeline().clone(),
                 drawn(&studio.others()),
                 people::others(&session, author, now, &mut self.seen.borrow_mut()),
@@ -539,7 +557,10 @@ impl Screen {
             me_signal.set(me);
         }
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
-        if *project_signal.peek() != project {
+        if let Some(project) = project
+            && *project_signal.peek() != project
+        {
+            self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
             project_signal.set(project);
         }
         if *timeline_signal.peek() != timeline {
@@ -912,8 +933,11 @@ impl Screen {
     /// media store: what the media browser lists. Set only when it changed.
     fn follow_media(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let engine = hub.borrow().engine().clone();
-        let Some(folder) = engine.session_folder() else { return };
+        let (engine, folder) = {
+            let hub = hub.borrow();
+            (hub.engine().clone(), hub.session_folder())
+        };
+        let Some(folder) = folder else { return };
         let Ok(entries) = std::fs::read_dir(folder.join("media")) else { return };
         let mut files: Vec<(String, f64)> = entries
             .filter_map(Result::ok)
@@ -1012,7 +1036,10 @@ impl Screen {
             // session opening holds a file's peaks after another, and each
             // told draws the arrangement again. The last of a burst is told
             // on a later frame.
-            let version = media::PeakStore::version(&*hub.engine().peaks);
+            let version = {
+                let _span = tracing::info_span!("engine.peaks_version").entered();
+                media::PeakStore::version(&*hub.engine().peaks)
+            };
             let mut peaks = self.peaks;
             if *peaks.peek() != version && now - self.peaks_told.get() >= PEAKS_EVERY_MS {
                 self.peaks_told.set(now);
@@ -1021,14 +1048,17 @@ impl Screen {
             // The picture heard now (video_outlet's rule); a different
             // frame only redraws the panel.
             let engine = hub.engine();
-            let frame = engine.picture_at(engine.heard_frame());
+            let frame = if self.has_video.get() { engine.picture_at(engine.heard_frame()) } else { None };
             let mut picture = self.picture;
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
                 picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
             }
             // The stage: the engine's lights as they leave it (the bytes DMX
             // out sends), read through the patch; a changed one redraws it.
-            let lights = engine.lights();
+            let lights = {
+                let _span = tracing::info_span!("engine.lights").entered();
+                engine.lights()
+            };
             let stage = {
                 let project = self.project.peek();
                 stage_picture::picture(&project.patch, &project.fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)))
@@ -1064,10 +1094,34 @@ impl Screen {
                 hub.borrow_mut().heartbeat(now);
             }
         }
-        self.redraw();
-        self.follow_transport();
-        self.follow_levels();
+        // The made-up people move (on the clock, not on frames shown: a
+        // window with nothing else moving shows them moving), and now and
+        // then make an edit.
+        if let Some(fakes) = &self.fakes {
+            let _span = tracing::info_span!("ui.fakes").entered();
+            let stepped = {
+                let project = self.project.peek();
+                let studio = self.platform.studio.borrow();
+                fakes.borrow_mut().step(now / 1_000.0, &project, &studio.timeline().view)
+            };
+            if let Some((_, Some(edit))) = stepped {
+                self.run(edit);
+            }
+        }
+        {
+            let _span = tracing::info_span!("ui.redraw").entered();
+            self.redraw();
+        }
+        {
+            let _span = tracing::info_span!("ui.follow_transport").entered();
+            self.follow_transport();
+        }
+        {
+            let _span = tracing::info_span!("ui.follow_levels").entered();
+            self.follow_levels();
+        }
         if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
+            let _span = tracing::info_span!("ui.follow_live").entered();
             self.follow_live();
         }
         if frame.is_multiple_of(PRESETS_EVERY_FRAMES) {
@@ -1084,27 +1138,15 @@ impl Screen {
     /// The window presented a frame (the host says so: a redraw), and what
     /// the last one cost when the host's shell timed it.
     pub fn presented(&self, cost: Option<crate::meter::Cost>) {
+        self.freezes.borrow_mut().presented((self.platform.now_ms)());
         // A scripted run moves the view a step for each frame presented.
         let play = self.bench.borrow_mut().as_mut().is_some_and(crate::benchrun::Run::starts_playing);
         if play {
             self.run_action(transport::TransportAction::Play.into());
         }
         if let Some(run) = self.bench.borrow_mut().as_mut() {
-            let folder = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().session_folder());
+            let folder = self.platform.hub.as_ref().and_then(|hub| hub.borrow().session_folder());
             run.presented(&self.driver, cost.map(|cost| cost.encode), folder.as_deref());
-        }
-        // The made-up people move, and now and then make an edit.
-        if let Some(fakes) = &self.fakes {
-            let (project, view) = {
-                let studio = self.platform.studio.borrow();
-                (studio.project(), studio.timeline().view.clone())
-            };
-            let stepped = fakes.borrow_mut().step(self.now() / 1_000.0, &project, &view);
-            match stepped {
-                Some((_, Some(edit))) => self.run(edit),
-                Some((_, None)) => self.redraw(),
-                None => {}
-            }
         }
         let now = self.now();
         if let Some(cost) = cost {

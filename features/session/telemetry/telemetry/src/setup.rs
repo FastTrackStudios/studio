@@ -32,7 +32,8 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
         .with_writer(std::io::stderr)
         .with_span_events(FmtSpan::CLOSE)
         .with_filter(printed);
-    let registry = tracing_subscriber::registry().with(console);
+    // What a watched thread (a window's) ran, for its late frames to name.
+    let registry = tracing_subscriber::registry().with(console).with(crate::hitch::Watch);
 
     if !exporting(std::env::var("OTEL_SDK_DISABLED").ok().as_deref()) {
         registry.init();

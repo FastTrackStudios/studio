@@ -36,6 +36,8 @@ window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fon
 showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:anyrender", "dep:tracing-subscriber"]
 
 [dependencies]
+# The folders the golden template shows shut when a project opens.
+golden-template.workspace = true
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
 blitz-traits.workspace = true
 # The window shell with custom widgets on: a widget drawn into its own
@@ -61,6 +63,8 @@ audio-item.workspace = true
 audio-device = { workspace = true, optional = true }
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
+# The window thread's own CPU time: a late frame it was busy for is a freeze.
+libc.workspace = true
 # The implementations, named: the engine, the copies of the project, the carrier.
 studio-assembly.workspace = true
 studio-engine.workspace = true

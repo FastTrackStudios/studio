@@ -15,6 +15,7 @@ pub mod harmony;
 pub mod keys;
 pub mod orchestra;
 pub mod score;
+pub mod tidy;
 
 /// Where the owner's "Going Home" arrangement is read from by default
 /// (`GOLDEN_GOING_HOME` names another): his own score, used with his leave.
@@ -139,7 +140,12 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
         left_out.push((region.to_owned(), laid.left_out));
         at = laid.end + 2.0;
     }
-    let project = with_keys.apply_all(&orchestral).map_err(|why| format!("adding the orchestra: {why}"))?;
+    let with_orchestra = with_keys.apply_all(&orchestral).map_err(|why| format!("adding the orchestra: {why}"))?;
+    // As the owner lays it out: one guide, keys and synths after the
+    // guitars, the orchestra after them, references and buses last; the
+    // added tracks in the golden template's colours.
+    let tidied = tidy::actions(&with_orchestra, &golden_template::golden());
+    let project = with_orchestra.apply_all(&tidied).map_err(|why| format!("tidying the session: {why}"))?;
     let mut not_carried = BTreeMap::new();
     for entry in &opened.not_carried {
         let what = serde_json_kind(&entry.what);

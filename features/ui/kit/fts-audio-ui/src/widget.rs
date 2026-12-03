@@ -265,6 +265,9 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
         if let (Some(raster), Some(make)) = (self.raster.as_mut(), &self.post_pass) {
             raster.set_post_pass(Some(make()));
         }
+        if std::env::var_os("FTS_DEBUG_RASTER").is_some() {
+            eprintln!("rasterized: surfaces, raster {}, post pass {}", self.raster.is_some(), self.post_pass.is_some());
+        }
         match self.raster.as_mut() {
             Some(raster) => self.inner.can_create_surfaces(raster),
             None => self.inner.can_create_surfaces(render_ctx),
@@ -305,7 +308,10 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
         if !(current && !self.inner.needs_redraw()) {
             let started = std::time::Instant::now();
             let scene = self.inner.paint(raster, styles, width, height, scale);
-            let rendered = raster.render(scene, (width, height));
+            let rendered = {
+                let _span = tracing::info_span!("raster.render", width, height).entered();
+                raster.render(scene, (width, height))
+            };
             WIDGET_NANOS.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), std::sync::atomic::Ordering::Relaxed);
             let Some((texture, fresh)) = rendered else {
                 return Scene::new();

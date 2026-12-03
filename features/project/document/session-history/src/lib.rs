@@ -209,7 +209,11 @@ impl SessionHistory {
         if followers.is_empty() {
             return;
         }
-        let project = self.state();
+        let project = {
+            let _span = tracing::info_span!("history.state").entered();
+            self.state()
+        };
+        let _span = tracing::info_span!("history.followers", count = followers.len()).entered();
         for follower in followers.iter() {
             follower(&project);
         }
@@ -458,7 +462,11 @@ impl sync::SharedDocument for SessionHistory {
         let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
         let taken = {
             let mut inner = self.inner();
-            let taken = inner.doc.receive(&changes);
+            let taken = {
+                let _span = tracing::info_span!("history.import", changes = changes.len(), bytes = changes.iter().map(Vec::len).sum::<usize>()).entered();
+                inner.doc.receive(&changes)
+            };
+            let _span = tracing::info_span!("history.keep").entered();
             inner.keep();
             taken
         };

@@ -18,10 +18,21 @@ use studio_engine::{Engine, Output};
 /// The most an offline engine renders at once to catch up: a second.
 const MOST_SECONDS: f64 = 1.0;
 
+/// How often the engine's own thread takes in what arrived (when the hub
+/// receives apart): well under a frame at 240 Hz.
+const APART_EVERY: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// How often the engine's own thread says what the engine has (a window's
+/// frames do it every 120, half a second at 240 Hz).
+const HEARTBEAT_EVERY_MS: f64 = 500.0;
+
 /// The engine, on the carrier.
 pub struct Hub {
     engine: Arc<Engine>,
     host: Host,
+    /// The thread taking in what arrives for the engine, when it's apart
+    /// from the window's frames ([`Hub::receive_apart`]).
+    apart: Option<Apart>,
     /// Offline, when time was last kept, and the frames owed below one.
     kept: Option<f64>,
     owed: f64,
@@ -64,7 +75,46 @@ impl Hub {
             kept: None,
             owed: 0.0,
             rendered: Vec::new(),
+            apart: None,
         }
+    }
+
+    /// Take in what arrives for the engine on a thread of its own from now
+    /// on, at `now_ms`'s time, not in the window's frames: a change taken
+    /// in makes the engine read the whole project and describe its graph
+    /// again (hundreds of milliseconds on a big session), which a frame
+    /// can't wait for. [`Hub::receive`] then only looks. For a window on a
+    /// real clock; a scripted one (a bench, a showcase) keeps receiving in
+    /// its frames, on its own time.
+    pub fn receive_apart(&mut self, now_ms: fn() -> f64) {
+        if self.apart.is_some() {
+            return;
+        }
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let folder = Arc::new(std::sync::Mutex::new(self.engine.session_folder()));
+        let (engine, host, names, stopping, folder_now) = (self.engine.clone(), self.host.clone(), self.names.clone(), stop.clone(), folder.clone());
+        let thread = std::thread::Builder::new()
+            .name("engine-receive".into())
+            .spawn(move || {
+                let (mut names, mut beat) = (names, f64::NEG_INFINITY);
+                while !stopping.load(std::sync::atomic::Ordering::Acquire) {
+                    let now = now_ms();
+                    host.announce();
+                    if host.receive(now).changed {
+                        recolour(&engine, &host, &mut names);
+                    }
+                    if now - beat >= HEARTBEAT_EVERY_MS {
+                        beat = now;
+                        host.heartbeat(now);
+                    }
+                    // The folder, looked up here: the session's lock is held
+                    // while a change is read, and a frame mustn't wait for it.
+                    *folder_now.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = engine.session_folder();
+                    std::thread::park_timeout(APART_EVERY);
+                }
+            })
+            .ok();
+        self.apart = thread.map(|thread| Apart { stop, folder, thread: Some(thread) });
     }
 
     pub fn engine(&self) -> &Arc<Engine> {
@@ -73,28 +123,17 @@ impl Hub {
 
     /// Send what the engine was told since the last look, then take in what
     /// arrived and answer what's asked.
+    /// Nothing while the engine receives apart: its thread does it.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
+        if self.apart.is_some() {
+            return Arrived::default();
+        }
         self.host.announce();
         let arrived = self.host.receive(now_ms);
         if arrived.changed {
-            self.recolour();
+            recolour(&self.engine, &self.host, &mut self.names);
         }
         arrived
-    }
-
-    /// Tracks renamed since the last look take their name's colour (the
-    /// engine's rule); everyone gets it on the next announce.
-    fn recolour(&mut self) {
-        let now = studio_engine::colours::names(&self.engine.project.state());
-        if now == self.names {
-            return;
-        }
-        if let Err(why) = self.engine.recolour_renamed(&self.names) {
-            tracing::warn!(error = %why, "renamed tracks weren't recoloured");
-        }
-        self.names = studio_engine::colours::names(&self.engine.project.state());
-        // Sent now, with what made it, not on the next look.
-        self.host.announce();
     }
 
     /// Everyone gets what the engine's document gained that they weren't
@@ -104,9 +143,21 @@ impl Hub {
     }
 
     /// Now and then: say what the engine has, so anyone missing something
-    /// gets it, and forget whoever has gone quiet.
+    /// gets it, and forget whoever has gone quiet. Its own thread does it
+    /// while it receives apart.
     pub fn heartbeat(&mut self, now_ms: f64) {
-        self.host.heartbeat(now_ms);
+        if self.apart.is_none() {
+            self.host.heartbeat(now_ms);
+        }
+    }
+
+    /// The engine's session folder, if one is open: as its thread last saw
+    /// it while it receives apart (never waiting on the session's lock).
+    pub fn session_folder(&self) -> Option<std::path::PathBuf> {
+        match &self.apart {
+            Some(apart) => apart.folder.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+            None => self.engine.session_folder(),
+        }
     }
 
     /// Render `speed` seconds for each second of the clock from now on
@@ -137,6 +188,38 @@ impl Hub {
             && let Err(why) = self.engine.render_into(frames as u64, &mut self.rendered)
         {
             tracing::warn!(error = %why, "the offline engine didn't render");
+        }
+    }
+}
+
+/// Tracks renamed since `names` was taken get their name's colour (the
+/// engine's rule), sent at once with what made it.
+fn recolour(engine: &Engine, host: &Host, names: &mut Vec<(track::TrackId, String)>) {
+    let now = studio_engine::colours::names(&engine.project.state());
+    if now == *names {
+        return;
+    }
+    if let Err(why) = engine.recolour_renamed(names) {
+        tracing::warn!(error = %why, "renamed tracks weren't recoloured");
+    }
+    *names = studio_engine::colours::names(&engine.project.state());
+    host.announce();
+}
+
+/// The engine's receiving thread, stopped when the hub goes.
+struct Apart {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    /// The session folder, as the thread last saw it.
+    folder: Arc<std::sync::Mutex<Option<std::path::PathBuf>>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Apart {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
         }
     }
 }

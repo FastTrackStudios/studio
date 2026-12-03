@@ -78,7 +78,6 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -641,7 +640,6 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -1742,7 +1740,6 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1753,7 +1750,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae)",
+ "debug_timer 0.1.3",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -1792,7 +1789,6 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1803,7 +1799,6 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -1815,7 +1810,6 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -1837,7 +1831,6 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1860,7 +1853,6 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -3661,13 +3653,12 @@ dependencies = [
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 
 [[package]]
 name = "delay"
@@ -7015,13 +7006,16 @@ dependencies = [
  "audio-item",
  "comping",
  "effect-chains",
+ "golden-template",
  "item",
  "marker",
  "media",
  "midi-item",
+ "mixer",
  "old-session",
  "pitch-detection-dsp",
  "project",
+ "routing",
  "roxmltree 0.20.0",
  "rpp",
  "session-text",
@@ -16563,6 +16557,7 @@ dependencies = [
  "fts-audio-ui",
  "fts-theme",
  "futures-timer",
+ "golden-template",
  "headless-window",
  "hound",
  "item",
@@ -16570,6 +16565,7 @@ dependencies = [
  "key-profiles",
  "key-sequence",
  "keyboard-focus",
+ "libc",
  "lighting-item",
  "lighting-item-view",
  "marker",
@@ -16987,7 +16983,6 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

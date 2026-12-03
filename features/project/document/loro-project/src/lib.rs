@@ -122,17 +122,55 @@ pub struct LoroProject {
     /// anything else (a solo) reads the project again without reading
     /// 25,000 items again, which was 0.45 s of every such edit.
     items: std::sync::Mutex<Option<Vec<Item>>>,
-    items_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    items_changed: std::sync::Arc<std::sync::Mutex<ItemsChanged>>,
     _items_watch: loro::Subscription,
 }
 
-/// A subscription that marks `changed` whenever the document's items
-/// change: an event whose container is the items map or one inside it.
-fn watch_items(doc: &LoroDoc, changed: std::sync::Arc<std::sync::atomic::AtomicBool>) -> loro::Subscription {
+/// Which of the document's items changed since they were last read: those
+/// keys (a clip moved is one item read again, not 25,000), or all of them
+/// (nothing read yet, or a change that doesn't say which).
+#[derive(Debug, Clone, PartialEq)]
+enum ItemsChanged {
+    All,
+    Keys(std::collections::BTreeSet<String>),
+}
+
+impl ItemsChanged {
+    fn none() -> ItemsChanged {
+        ItemsChanged::Keys(std::collections::BTreeSet::new())
+    }
+
+    fn add(&mut self, key: Option<String>) {
+        match (self, key) {
+            (ItemsChanged::Keys(keys), Some(key)) => {
+                keys.insert(key);
+            }
+            (changed, None) => *changed = ItemsChanged::All,
+            (ItemsChanged::All, Some(_)) => {}
+        }
+    }
+}
+
+/// A subscription that notes each item that changes: an event on the items
+/// map says which keys it set; one inside an item says whose it is by its
+/// path (the step after the items map).
+fn watch_items(doc: &LoroDoc, changed: std::sync::Arc<std::sync::Mutex<ItemsChanged>>) -> loro::Subscription {
     let items = loro::ContainerTrait::id(&doc.get_map(ITEMS));
     doc.subscribe_root(std::sync::Arc::new(move |event: loro::event::DiffEvent<'_>| {
-        if event.events.iter().any(|diff| *diff.target == items || diff.path.iter().any(|(id, _)| *id == items)) {
-            changed.store(true, std::sync::atomic::Ordering::Release);
+        let mut changed = changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for diff in &event.events {
+            if *diff.target == items {
+                match &diff.diff {
+                    loro::event::Diff::Map(delta) => delta.updated.keys().for_each(|key| changed.add(Some(key.to_string()))),
+                    _ => changed.add(None),
+                }
+            } else if let Some(at) = diff.path.iter().position(|(id, _)| *id == items) {
+                let key = match diff.path.get(at + 1) {
+                    Some((_, loro::Index::Key(key))) => Some(key.to_string()),
+                    _ => None,
+                };
+                changed.add(key);
+            }
         }
     }))
 }
@@ -144,7 +182,7 @@ impl LoroProject {
         doc.set_peer_id(peer).expect("a peer id");
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
-        let items_changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let items_changed = std::sync::Arc::new(std::sync::Mutex::new(ItemsChanged::All));
         let _items_watch = watch_items(&doc, items_changed.clone());
         LoroProject {
             doc,
@@ -170,12 +208,22 @@ impl LoroProject {
         project
     }
 
-    /// The document's items: as last read while they haven't changed.
+    /// The document's items: as last read, with those changed since read
+    /// again (all of them the first time, or after a change that didn't
+    /// say whose).
     fn items_now(&self) -> Vec<Item> {
         let mut kept = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let changed = self.items_changed.swap(false, std::sync::atomic::Ordering::AcqRel);
-        match kept.as_ref() {
-            Some(items) if !changed => items.clone(),
+        let changed = std::mem::replace(&mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner), ItemsChanged::none());
+        match (kept.as_mut(), changed) {
+            (Some(items), ItemsChanged::Keys(keys)) => {
+                if !keys.is_empty() {
+                    let map = self.doc.get_map(ITEMS);
+                    let ids: std::collections::BTreeSet<u64> = keys.iter().filter_map(|key| key.parse().ok()).collect();
+                    items.retain(|item| !ids.contains(&item.id.0));
+                    items.extend(keys.iter().filter_map(|key| item_of(key, &map.get(key)?.get_deep_value())));
+                }
+                items.clone()
+            }
             _ => {
                 let items = read_items(&self.doc);
                 *kept = Some(items.clone());
@@ -1002,55 +1050,56 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
     let LoroValue::Map(items) = doc.get_map(ITEMS).get_deep_value() else {
         unreachable!("a map's value is a map")
     };
-    items
-        .iter()
-        .filter_map(|(key, fields)| {
-            let LoroValue::Map(fields) = fields else { return None };
-            let data = match fields.get(DATA) {
-                Some(LoroValue::Map(data)) => data
-                    .iter()
-                    .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
-                    .collect(),
-                _ => KindData::new(),
-            };
-            Some(Item {
-                id: ItemId(key.parse().ok()?),
-                track: TrackId(number(fields, "track")? as u64),
-                kind: text(fields, "kind")?,
-                position: number(fields, "position")?,
-                length: number(fields, "length")?,
-                offset: number(fields, "offset").unwrap_or(0.0),
-                rate: number(fields, "rate").unwrap_or(1.0),
-                fade_in: Fade {
-                    shape: field(fields, "fade_in_shape").unwrap_or_default(),
-                    curve: number(fields, "fade_in_curve").unwrap_or(0.0),
-                    ..Fade::linear(number(fields, "fade_in").unwrap_or(0.0))
-                },
-                fade_out: Fade {
-                    shape: field(fields, "fade_out_shape").unwrap_or_default(),
-                    curve: number(fields, "fade_out_curve").unwrap_or(0.0),
-                    ..Fade::linear(number(fields, "fade_out").unwrap_or(0.0))
-                },
-                muted: flag(fields, "muted"),
-                data,
-                lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
-                takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
-                timebase: field(fields, "timebase").unwrap_or_default(),
-                beats: field(fields, "beats").unwrap_or_default(),
-                ruler: field(fields, "ruler").unwrap_or_default(),
-                snap_offset: number(fields, "snap_offset").unwrap_or(0.0),
-                locked: flag(fields, "locked"),
-                group: number(fields, "group").map(|group| group as u32),
-                loop_source: flag(fields, "loop_source"),
-                reversed: flag(fields, "reversed"),
-                pitch: number(fields, "pitch").unwrap_or(0.0),
-                preserve_pitch: !matches!(fields.get("preserve_pitch"), Some(LoroValue::Bool(false))),
-                stretch_markers: field(fields, "stretch_markers").unwrap_or_default(),
-                color: number(fields, "color").map(|color| color as u32),
-                notes: text(fields, "notes").unwrap_or_default(),
-            })
-        })
-        .collect()
+    items.iter().filter_map(|(key, fields)| item_of(key, fields)).collect()
+}
+
+/// The item at `key` of the items map, from its value; `None` when it isn't
+/// one (a merge left it unreadable).
+fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
+    let LoroValue::Map(fields) = fields else { return None };
+    let data = match fields.get(DATA) {
+        Some(LoroValue::Map(data)) => data
+            .iter()
+            .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
+            .collect(),
+        _ => KindData::new(),
+    };
+    Some(Item {
+        id: ItemId(key.parse().ok()?),
+        track: TrackId(number(fields, "track")? as u64),
+        kind: text(fields, "kind")?,
+        position: number(fields, "position")?,
+        length: number(fields, "length")?,
+        offset: number(fields, "offset").unwrap_or(0.0),
+        rate: number(fields, "rate").unwrap_or(1.0),
+        fade_in: Fade {
+            shape: field(fields, "fade_in_shape").unwrap_or_default(),
+            curve: number(fields, "fade_in_curve").unwrap_or(0.0),
+            ..Fade::linear(number(fields, "fade_in").unwrap_or(0.0))
+        },
+        fade_out: Fade {
+            shape: field(fields, "fade_out_shape").unwrap_or_default(),
+            curve: number(fields, "fade_out_curve").unwrap_or(0.0),
+            ..Fade::linear(number(fields, "fade_out").unwrap_or(0.0))
+        },
+        muted: flag(fields, "muted"),
+        data,
+        lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
+        takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
+        timebase: field(fields, "timebase").unwrap_or_default(),
+        beats: field(fields, "beats").unwrap_or_default(),
+        ruler: field(fields, "ruler").unwrap_or_default(),
+        snap_offset: number(fields, "snap_offset").unwrap_or(0.0),
+        locked: flag(fields, "locked"),
+        group: number(fields, "group").map(|group| group as u32),
+        loop_source: flag(fields, "loop_source"),
+        reversed: flag(fields, "reversed"),
+        pitch: number(fields, "pitch").unwrap_or(0.0),
+        preserve_pitch: !matches!(fields.get("preserve_pitch"), Some(LoroValue::Bool(false))),
+        stretch_markers: field(fields, "stretch_markers").unwrap_or_default(),
+        color: number(fields, "color").map(|color| color as u32),
+        notes: text(fields, "notes").unwrap_or_default(),
+    })
 }
 
 /// A field holding a value of its own (a shape, a ruler, a list), or
@@ -1791,5 +1840,45 @@ mod items_kept {
         assert_eq!(theirs.state().items.all().len(), 1);
         send(&mut ours, vec![ProjectAction::History(HistoryAction::Undo)], &mut theirs);
         assert_eq!(theirs.state().items.all().len(), 2, "the removal undone, in both");
+    }
+}
+
+#[cfg(test)]
+mod items_read_again {
+    use super::*;
+    use item::ItemAction;
+
+    fn keys(project: &LoroProject) -> ItemsChanged {
+        project.items_changed.lock().unwrap().clone()
+    }
+
+    fn named(keys: &[&str]) -> ItemsChanged {
+        ItemsChanged::Keys(keys.iter().map(|key| (*key).to_owned()).collect())
+    }
+
+    #[test]
+    fn an_edit_reads_only_its_items_again_and_the_project_is_as_a_full_read() {
+        let mut ours = LoroProject::new(1);
+        let mut actions: Vec<ProjectAction> = vec![track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Kit") }.into()];
+        actions.extend((1..=20).map(|n| ItemAction::AddItem { item: Item::new(ItemId(n), TrackId(1), "audio", n as f64, 0.5) }.into()));
+        ours.execute_all(&actions).unwrap();
+        assert_eq!(ours.state(), view(&ours.doc), "all read the first time");
+        ours.execute_all(&[
+            ItemAction::MoveItem { id: ItemId(3), track: TrackId(1), position: 30.0 }.into(),
+            ItemAction::RemoveItem { id: ItemId(5) }.into(),
+            ItemAction::AddItem { item: Item::new(ItemId(21), TrackId(1), "audio", 40.0, 1.0) }.into(),
+        ])
+        .unwrap();
+        assert_eq!(keys(&ours), named(&["21", "3", "5"]), "the three items it touched, no more");
+        assert_eq!(ours.state(), view(&ours.doc), "moved, gone and new, as a full read has them");
+        // Another copy, taking in a change: the same, from what arrived.
+        let mut theirs = LoroProject::new(2);
+        theirs.import_all(&[ours.snapshot()]).unwrap();
+        assert_eq!(theirs.state(), view(&theirs.doc));
+        let change = ours.execute_all(&[ItemAction::MoveItem { id: ItemId(7), track: TrackId(1), position: 50.0 }.into()]).unwrap();
+        theirs.receive(&[change]).unwrap();
+        assert_eq!(keys(&theirs), named(&["7"]), "one item arrived");
+        assert_eq!(theirs.state(), view(&theirs.doc));
+        assert_eq!(theirs.state().items, ours.state().items);
     }
 }

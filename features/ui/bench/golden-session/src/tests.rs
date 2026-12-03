@@ -12,7 +12,9 @@ use super::*;
 #[test]
 fn the_committed_fixture_opens_and_every_played_file_has_its_peaks() {
     let project = project();
-    assert_eq!(project.tracks.all().len(), 166, "the band's 139, the keys and synths' 5, the orchestra's 22");
+    assert_eq!(project.tracks.all().len(), 165, "the band's 139 less its second guide, the keys and synths' 5, the orchestra's 22");
+    let top: Vec<&str> = project.tracks.all().iter().filter(|track| track.parent.is_none()).map(|track| track.name.as_str()).collect();
+    assert_eq!(top, ["Guide", "Drums", "Bass", "Electric GTR", "Keys", "Synth", "Orchestra", "Reference", "REFERENCES", "UTILITY BUS", "MIX BUS"], "laid out as the owner does");
     assert_eq!(project.items.all().len(), 25_491);
     assert_eq!(project.tempo.bpm, 160.0);
     let sections: Vec<&str> = project.marks.regions().iter().filter(|region| region.lane == Some(1) && region.end <= 277.5).map(|region| region.name.as_str()).collect();

@@ -566,7 +566,7 @@ pub fn ArrangementView(
                 ..ProjectState::default()
             },
             colours: tracks.iter().map(|strip| (strip.id, strip.color)).collect(),
-            selected: timeline.presence.items.clone(), shut: shut.clone(), look: std::sync::Arc::as_ptr(&look) as usize };
+            shut: shut.clone(), look: std::sync::Arc::as_ptr(&look) as usize };
         let mut held = held.borrow_mut();
         match held.as_ref() {
             Some((was, derived)) if *was == from => derived.clone(),
@@ -613,8 +613,15 @@ pub fn ArrangementView(
         })
         .collect();
     // Where things are in the lanes, for presence: rows, tracks, items.
+    // The rows at the look's height, as the canvas lays its lanes out: its
+    // camera carries the rows' zoom onto what presence places (rows already
+    // zoomed were zoomed twice, further off the further down).
     let presence_lanes = crate::presence::Lanes {
-        rows: pointer_rows.clone(),
+        rows: base_plan
+            .iter()
+            .zip(&pointer_rows)
+            .map(|((_, top, height), (track, _, _))| (*track, *top, *height))
+            .collect(),
         tracks: project.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect(),
         items: derived.placed.clone(),
         pixels_per_second,
@@ -1293,6 +1300,11 @@ pub fn ArrangementView(
                 div {
                     style: "position:relative; z-index:1; flex:1 1 0; min-width:0; \
                             overflow:hidden; cursor:default;",
+                    // A press here holds the pointer until it's let go: a drag
+                    // goes on over the toolbars or outside the window, and its
+                    // release comes here (a release outside never came, and a
+                    // pan stayed held).
+                    "data-pointer-capture": "lanes",
                     onmounted: {
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |evt: MountedEvent| {
@@ -1362,13 +1374,15 @@ pub fn ArrangementView(
                         }
                     },
                     onmouseup: {
-                        let (lanes_at, tools, drawn_geometry, scene) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone());
+                        let (lanes_at, tools, drawn_geometry, scene, origin) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), origin.clone());
                         move |evt: MouseEvent| {
                             let Some(geometry) = drawn_geometry() else { return };
                             let holding = scene.borrow().holding;
                             let at = evt.client_coordinates();
-                            // Let go past the view: the gesture is dropped.
-                            let raw = match lanes_at(at.x, at.y) {
+                            // Let go past the view's top or left (outside the
+                            // window too): the gesture ends at its edge.
+                            let (left, top) = origin.get();
+                            let raw = match lanes_at(at.x.max(left), at.y.max(top)) {
                                 Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
                                 None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
                             };
@@ -1401,7 +1415,16 @@ pub fn ArrangementView(
                                 spawn(measure_origin(data, origin.clone()));
                             }
                             let client = evt.client_coordinates();
-                            let at = lanes_at(client.x, client.y);
+                            // Held past the view's top or left: at its edge, so a
+                            // drag goes on along it.
+                            let held = scene.borrow().holding.is_some();
+                            let at = match held {
+                                true => {
+                                    let (left, top) = origin.get();
+                                    lanes_at(client.x.max(left), client.y.max(top))
+                                }
+                                false => lanes_at(client.x, client.y),
+                            };
                             let Some(geometry) = drawn_geometry() else { return };
                             // Let go outside the window (no release came here): the
                             // first move with no button held lets go where it is.
@@ -1505,7 +1528,11 @@ pub fn ArrangementView(
                                 dioxus::html::geometry::WheelDelta::Pixels(px) => px.x / gesture::WHEEL_NOTCH_PX,
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.x * f64::from(w) / gesture::WHEEL_NOTCH_PX,
                             };
-                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, across, held: keys });
+                            let effects = {
+                                let _span = tracing::info_span!("arrangement.wheel.tools").entered();
+                                tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, across, held: keys })
+                            };
+                            let _span = tracing::info_span!("arrangement.wheel.acted").entered();
                             acted(live(effects));
                         }
                     },
@@ -1526,14 +1553,14 @@ pub fn ArrangementView(
                         people: still,
                         me: me_now.clone(),
                         mine,
-                        lanes: crate::presence::Lanes { width: content_w, height: content_h, ..presence_lanes.clone() },
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                     }
                     crate::presence::Pointers {
                         people: everyone,
                         // No items: a pointer is placed by rows alone,
                         // so an edit doesn't redraw the pointers.
-                        lanes: crate::presence::Lanes { width: content_w, height: content_h, items: crate::presence::Shared::default(), ..presence_lanes.clone() },
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, items: crate::presence::Shared::default(), ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                     }
                 }
@@ -1853,7 +1880,6 @@ struct DerivedFrom {
     project: ProjectState,
     /// Each track's colour (presence's items are drawn in it).
     colours: Vec<(mixer::StripId, Option<u32>)>,
-    selected: Vec<item::ItemId>,
     shut: Vec<track::TrackId>,
     look: usize,
 }
@@ -1861,7 +1887,7 @@ struct DerivedFrom {
 /// What the arrangement makes of the project's items: every row of the
 /// lanes, the previews drawn in them, where each is for presence, and where
 /// the song ends. Shared by reference; made again only when what it's made
-/// from changes (an edit, the selection, a fold, the look).
+/// from changes (an edit, a fold, the look; never the selection).
 #[derive(Clone)]
 struct Derived {
     revision: u64,
@@ -1882,9 +1908,13 @@ struct Derived {
 impl Derived {
     fn of(project: &ProjectState, timeline: &Timeline, look: &Look, tracks: &[Track], shut: &[track::TrackId], revision: u64) -> Derived {
         let _span = tracing::info_span!("arrangement.derive", items = project.items.all().len()).entered();
-        let mut items = timeline_view_model::items(project, Some(timeline));
+        // Not what's selected: that's drawn over them (presence's
+        // `selection.item`, this person's too), so picking an item never
+        // makes 25,000 items again.
+        let _ = timeline;
+        let mut items = timeline_view_model::items(project, None);
         let spans = timeline_view_model::folds::spans(project, shut);
-        items.extend(timeline_view_model::folds::rows(project, &spans, &timeline.presence.items));
+        items.extend(timeline_view_model::folds::rows(project, &spans, &[]));
         let mut previews = timeline_view_model::note_previews(project);
         previews.extend(timeline_view_model::light_previews(project));
         let colours: HashMap<track::TrackId, ::theme::look::Color> = tracks

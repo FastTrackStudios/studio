@@ -597,6 +597,7 @@ impl KindPlayer for AudioItems {
             rate: self.rate,
             windows: Mutex::new(HashMap::new()),
             voices: Mutex::new(HashMap::new()),
+            missing: Mutex::new(HashMap::new()),
         };
         (Box::new(processor), Box::new(follower))
     }
@@ -612,7 +613,16 @@ struct Follower {
     windows: Mutex<HashMap<ItemId, (MediaId, u64, Arc<Window>)>>,
     /// Each vocoder-played item's voice, kept while it plays the same.
     voices: Mutex<HashMap<ItemId, Arc<Voice>>>,
+    /// Media that couldn't be opened, and when it was last tried: not
+    /// tried again for every item that plays it at every edit (a session
+    /// whose audio isn't on this machine asked for 25,000 files an edit,
+    /// each failure told), only after [`RETRY_MISSING`].
+    missing: Mutex<HashMap<MediaId, std::time::Instant>>,
 }
+
+/// How long media that couldn't be opened is left before it's tried again
+/// (a file copied in afterwards plays from then).
+const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl ItemPlayer for Follower {
     /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.
@@ -621,12 +631,17 @@ impl ItemPlayer for Follower {
         let mut voices = self.voices.lock().unwrap_or_else(PoisonError::into_inner);
         let old_voices = std::mem::take(&mut *voices);
         let (open, kept) = (RefCell::new(std::mem::take(&mut *windows)), RefCell::new(HashMap::new()));
+        let missing = RefCell::new(std::mem::take(&mut *self.missing.lock().unwrap_or_else(PoisonError::into_inner)));
+        missing.borrow_mut().retain(|_, tried: &mut std::time::Instant| tried.elapsed() < RETRY_MISSING);
         let clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
                 let from = u64::try_from(first_frame(item, self.rate)).unwrap_or(0);
                 let media = |audio: &AudioItem| -> Option<Source> {
                     let source = audio.source.clone();
+                    if missing.borrow().contains_key(&source) {
+                        return None;
+                    }
                     let way = media::Way { reversed: item.reversed, looped: item.loop_source };
                     let window = match open.borrow_mut().remove(&item.id) {
                         Some((id, at, window)) if id == source && at == from && window.way() == way => Some(window),
@@ -638,7 +653,10 @@ impl ItemPlayer for Follower {
                     }
                     // Loaded here, on the control side; loading again is
                     // free. Media that can't be loaded leaves its item silent.
-                    self.media.load(source.clone()).ok()?;
+                    if self.media.load(source.clone()).is_err() {
+                        missing.borrow_mut().insert(source, std::time::Instant::now());
+                        return None;
+                    }
                     self.media.audio(source).map(Source::Resident)
                 };
                 let clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
@@ -649,6 +667,7 @@ impl ItemPlayer for Follower {
             })
             .collect();
         *windows = kept.into_inner();
+        *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing.into_inner();
         self.controller.play(clips);
     }
 }

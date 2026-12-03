@@ -42,3 +42,8 @@ marker.workspace = true
 song-key.workspace = true
 tempo-map.workspace = true
 time.workspace = true
+# Laid out as the owner does: the golden template's colours for the parts
+# added, its order, one guide.
+golden-template.workspace = true
+mixer.workspace = true
+routing.workspace = true

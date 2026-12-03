@@ -332,6 +332,8 @@ pub struct Order {
     pub first: Vec<String>,
     pub instruments: Vec<String>,
     pub last: Vec<String>,
+    /// Top-level folders shown shut when a project opens, by name.
+    pub shut: Vec<String>,
 }
 
 impl Golden {

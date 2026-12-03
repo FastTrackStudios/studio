@@ -283,7 +283,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         let media = (laid.media)(item);
         let mut anchor = Anchor::new(id.clone(), "item", rect(x, y, w, h))
             .inside(format!("lane:{}", track.0.0))
-            .with("selected", Value::Flag(item.selected))
+            .with("selected", Value::Flag(item.selected || timeline.presence.items.contains(&item.id)))
             .with("name", Value::Text(item.label.clone().unwrap_or_default()))
             .with("kind", Value::Text(item.kind.clone()))
             .with("start", Value::Num(item.position.as_seconds()))

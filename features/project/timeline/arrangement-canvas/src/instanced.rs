@@ -1116,6 +1116,7 @@ impl Instanced {
     /// Draw this frame's primitives over what `target` holds (its `format`
     /// and `size`).
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: (u32, u32)) {
+        let _span = tracing::info_span!("arrangement.gpu", instances = self.instances.len(), panel = self.panel.len()).entered();
         if self.gpu.as_ref().is_none_or(|gpu| gpu.format != format) {
             self.gpu = Some(Gpu::new(device, format));
             self.atlas.mark(0, SIDE);

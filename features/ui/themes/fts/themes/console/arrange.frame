@@ -297,13 +297,15 @@
       <Text name="Name" x=12 y=13 w=134 h=11 size=9 bind:text="person.name + (pointer.tool != \"pointer\" ? \" · \" + pointer.tool : \"\") + (pointer.track != \"\" ? \" · \" + pointer.track : \"\")" bind:fill="ink(person.color, #000000, #ffffff)">Name</Text>
     </Frame>
   </Page>
-  <!-- Over an item someone has selected: this person's own selection is
-       the item's (item.selected); someone else's an outline in their
-       colour and their initials in its corner. -->
+  <!-- Over an item someone has selected: this person's own selection the
+       item's edge in the selected colour (as the item's page drew it);
+       someone else's an outline in their colour and their initials in its
+       corner. -->
   <Page name="selection.item">
-    <Frame name="Selected" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="person.active ? 1 : 0.45" bind:visible="!person.is_me">
-      <Rectangle name="Edge" x=1 y=1 w=158 h=65 radius=2 bind:w="w - 2" bind:h="h - 2" stroke-weight=2 bind:stroke="person.color" />
-      <Frame name="Tag" x=136 y=2 w=22 h=12 bind:x="w - 24" bind:visible="w >= 40 && h >= 16">
+    <Frame name="Selected" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Mine" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="$item.selected" bind:visible="person.is_me" />
+      <Rectangle name="Edge" x=1 y=1 w=158 h=65 radius=2 bind:w="w - 2" bind:h="h - 2" stroke-weight=2 bind:stroke="person.color" bind:visible="!person.is_me" />
+      <Frame name="Tag" x=136 y=2 w=22 h=12 bind:x="w - 24" bind:visible="!person.is_me && w >= 40 && h >= 16">
         <Rectangle name="Chip" w=22 h=12 radius=2 bind:fill="person.color" />
         <Text name="Initials" w=22 y=1 h=10 size=8 weight=700 text-align="center" bind:text="person.initials" bind:fill="ink(person.color, #000000, #ffffff)">AB</Text>
       </Frame>

@@ -153,6 +153,11 @@ pub(crate) fn lanes(
     let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| item.kind != "folder").map(|item| (item.id, item)).collect();
     let waves = waves.map(|(waves, _)| waves);
     let kit = look.hues.kit.map(::theme::pages::paint_of);
+    // Each file's availability and peaks, asked once a build: a service
+    // call is a span (every one printed and exported), and 25,000 items
+    // play from a few hundred files.
+    let mut offline_of: HashMap<media::MediaId, bool> = HashMap::new();
+    let mut peaks_of: HashMap<media::MediaId, Option<Arc<media::MediaPeaks>>> = HashMap::new();
     for item in items {
         let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
         // On a track with lanes: in its lane's band when they show; when
@@ -176,11 +181,13 @@ pub(crate) fn lanes(
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
         // with no audio on the machine).
+        let mut peaks_for = |waves: Stores<'_>, media: media::MediaId| peaks_of.entry(media.clone()).or_insert_with(|| media::PeakStore::peaks(&**waves.store, media)).clone();
         let offline = waves
             .and_then(|waves| {
                 let media = item.media.clone()?;
-                let missing = media::MediaStore::availability(&**waves.media?, media.clone()) == media::Availability::Offline;
-                Some(missing && media::PeakStore::peaks(&**waves.store, media).is_none())
+                let store = waves.media?;
+                let missing = *offline_of.entry(media.clone()).or_insert_with(|| media::MediaStore::availability(&**store, media.clone()) == media::Availability::Offline);
+                Some(missing && peaks_for(waves, media).is_none())
             })
             .unwrap_or(false);
         let values = item_values(look, item, colour, offline, 1.0);
@@ -197,7 +204,7 @@ pub(crate) fn lanes(
                     _ => {}
                 })), content)
             }
-            (None, Some((waves, media))) => match media::PeakStore::peaks(&**waves.store, media) {
+            (None, Some((waves, media))) => match peaks_for(waves, media) {
                 Some(peaks) => {
                     // Its waveform, handed to the canvas, which keeps it a
                     // level and a chunk at a time (counted for whoever watches).

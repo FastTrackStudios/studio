@@ -613,13 +613,14 @@ dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.
 baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }
 # Blitz from the FTS fork, one revision across all blitz crates, and
 # anyrender from the same one.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+# LOCAL DEVELOPMENT ONLY: a default-prevented press holds the pointer (blitz branch fix/pointer-capture); then one push and one pinned rev.
+blitz-dom = { path = "../blitz-pointer-capture/packages/blitz-dom" }
+blitz-traits = { path = "../blitz-pointer-capture/packages/blitz-traits" }
+blitz-paint = { path = "../blitz-pointer-capture/packages/blitz-paint" }
+blitz-shell = { path = "../blitz-pointer-capture/packages/blitz-shell" }
+blitz-net = { path = "../blitz-pointer-capture/packages/blitz-net" }
+blitz-html = { path = "../blitz-pointer-capture/packages/blitz-html" }
+anyrender = { path = "../blitz-pointer-capture/vendor/anyrender" }
 # LOCAL DEVELOPMENT ONLY: each shared recording encoded once (vendor branch fts/shared-encodings); then one push and one pinned rev.
 anyrender_vello = { path = "../vendor-shared-encodings/anyrender_vello" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
@@ -628,13 +629,13 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
+blitz-dom = { path = "../blitz-pointer-capture/packages/blitz-dom" }
+blitz-traits = { path = "../blitz-pointer-capture/packages/blitz-traits" }
+blitz-paint = { path = "../blitz-pointer-capture/packages/blitz-paint" }
+blitz-shell = { path = "../blitz-pointer-capture/packages/blitz-shell" }
+blitz-net = { path = "../blitz-pointer-capture/packages/blitz-net" }
+blitz-html = { path = "../blitz-pointer-capture/packages/blitz-html" }
+anyrender = { path = "../blitz-pointer-capture/vendor/anyrender" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }

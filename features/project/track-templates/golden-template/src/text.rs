@@ -509,6 +509,7 @@ impl<'t> Reader<'t> {
                 first: self.req_texts(f, "first")?,
                 instruments: self.req_texts(f, "instruments")?,
                 last: self.req_texts(f, "last")?,
+                shut: self.req_texts(f, "shut")?,
             })
         })?;
         Ok(Mix {
@@ -928,6 +929,7 @@ impl Writer {
         self.line(d + 1, &format!("first {}", list(&order.first)));
         self.line(d + 1, &format!("instruments {}", list(&order.instruments)));
         self.line(d + 1, &format!("last {}", list(&order.last)));
+        self.line(d + 1, &format!("shut {}", list(&order.shut)));
         self.line(d, "}");
         self.line(0, "}");
     }
