@@ -6234,6 +6234,25 @@ mod matricks_tests {
         );
     }
 
+    /// A picked section is all the recipe lights; stepping the index
+    /// steps the section — one per Go.
+    // r[verify tricks.composable]
+    #[test]
+    fn pick_lights_one_section_and_steps() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let lit = |index| -> Vec<ChanId> {
+            let recipe = one_step(
+                (1..=9).collect(),
+                RecipeApply::Dimmer(1.0),
+                vec![Trick::Block(3), Trick::Pick { index, of: None }],
+            );
+            expand_recipe(&recipe, &show, 0.0).iter().map(|e| e.value.chan).collect()
+        };
+        assert_eq!(lit(0), vec![1, 2, 3]);
+        assert_eq!(lit(1), vec![4, 5, 6]);
+        assert_eq!(lit(3), vec![1, 2, 3], "past the end starts over");
+    }
+
     /// On disk: relative and axis are left out at their defaults.
     #[test]
     fn a_fan_apply_round_trips_as_json() {

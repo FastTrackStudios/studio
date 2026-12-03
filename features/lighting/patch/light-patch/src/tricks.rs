@@ -170,6 +170,26 @@ pub enum Trick {
     // r[impl tricks.grid.degenerate-axes]
     // r[impl tricks.shuffle.axes]
     OnAxis(Axis, Box<Self>),
+    /// Keep one unit and drop the rest — grandMA3's single-position
+    /// select, and the "one section per Go" pattern: a chain ending in
+    /// `Block(3), Pick { index }` lights one block, and the next cue's
+    /// `index + 1` the next.
+    ///
+    /// With `of: None` it keeps unit `index` (wrapping, so stepping
+    /// `index` past the end starts over). With `of: Some(k)` it keeps
+    /// every unit whose position is `index` mod `k` — one of each `k`.
+    /// Through `OnAxis` it picks in every line: `OnAxis(Y, Pick{0})`
+    /// keeps the first row of every column.
+    ///
+    /// The one Trick that drops fixtures, on purpose: the rest of the
+    /// selection takes nothing from this recipe. On disk:
+    /// `{"Pick":{"index":2}}`, `{"Pick":{"index":0,"of":3}}`.
+    // r[impl tricks.composable]
+    Pick {
+        index: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<usize>,
+    },
 }
 
 /// Which relative values [`Trick::Invert`] flips.
@@ -302,6 +322,7 @@ impl Trick {
             Self::Mirror => wings(pieces, 2, axis),
             Self::Shuffle(seed) => shuffle(pieces, *seed),
             Self::Shift(n) => shift(pieces, *n),
+            Self::Pick { index, of } => pick(pieces, *index, *of),
             Self::Reverse => {
                 let mut pieces = pieces;
                 pieces.reverse();
@@ -1055,6 +1076,25 @@ fn wings(pieces: Vec<Piece>, n: usize, axis: Axis) -> Vec<Piece> {
         }
     }
     out
+}
+
+/// Keeps unit `index` (wrapping), or with `of` every unit at `index`
+/// mod `of`. `of` of 0 or 1 is no grouping: the one unit, or all.
+fn pick(pieces: Vec<Piece>, index: usize, of: Option<usize>) -> Vec<Piece> {
+    let len = pieces.len();
+    let (every, want) = match of {
+        Some(k) if k >= 1 => (k, index.checked_rem(k).unwrap_or(0)),
+        _ => (len, index.checked_rem(len).unwrap_or(0)),
+    };
+    if len == 0 {
+        return pieces;
+    }
+    pieces
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i.checked_rem(every).unwrap_or(0) == want)
+        .map(|(_, p)| p)
+        .collect()
 }
 
 // r[impl tricks.shift]
@@ -1863,6 +1903,54 @@ mod tests {
                 assert_eq!(units.len(), expect, "Wings({n}) over {len}");
             }
         }
+    }
+
+    /// Pick keeps one unit, wrapping; with `of`, one of every `of`; after
+    /// a Block, one block — the one-section-per-Go pattern.
+    // r[verify tricks.composable]
+    #[test]
+    fn pick_keeps_one_position() {
+        let pick = |index, of| Trick::Pick { index, of };
+        assert_eq!(apply_all(&ten(), &[pick(2, None)]).0, vec![vec![3]]);
+        assert_eq!(apply_all(&ten(), &[pick(12, None)]).0, vec![vec![3]], "wraps");
+        assert_eq!(apply_all(&ten(), &[pick(1, Some(4))]).flat(), vec![2, 6, 10]);
+        assert_eq!(apply_all(&ten(), &[pick(5, Some(4))]).flat(), vec![2, 6, 10], "index mod of");
+        // One section per Go: blocks of three, the second block.
+        assert_eq!(apply_all(&ten(), &[Trick::Block(3), pick(1, None)]).0, vec![vec![4, 5, 6]]);
+        // After a fold: one mirrored pair.
+        assert_eq!(
+            apply_all(&[1, 2, 3, 4, 5, 6], &[Trick::Wings(2), pick(0, None)]).0,
+            vec![vec![1, 6]]
+        );
+        // Degenerate: nothing to pick from, and `of` 0 or 1.
+        assert!(apply_all(&[], &[pick(3, None)]).is_empty());
+        assert_eq!(apply_all(&[1, 2, 3], &[pick(1, Some(1))]).flat(), vec![1, 2, 3]);
+        assert_eq!(apply_all(&[1, 2, 3], &[pick(1, Some(0))]).flat(), vec![2]);
+    }
+
+    /// Through `OnAxis`, Pick picks in every line: one row of a matrix,
+    /// or one column.
+    // r[verify tricks.grid]
+    #[test]
+    fn pick_on_an_axis_picks_in_every_line() {
+        let rig = matrix4();
+        let all: Vec<ChanId> = (1..=16).collect();
+        let grid = Grid::from_rig(&all, &rig, GridAxes::default());
+        let row = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Pick { index: 2, of: None }))], &grid);
+        assert_eq!(row.units.flat(), vec![9, 10, 11, 12]);
+        assert_eq!(row.count, [4, 1, 1]);
+        let column = apply_all_grid(&[Trick::OnAxis(Axis::X, Box::new(Trick::Pick { index: 0, of: None }))], &grid);
+        assert_eq!(column.units.flat(), vec![1, 5, 9, 13]);
+        assert_eq!(column.count, [1, 4, 1]);
+    }
+
+    /// `{"Pick":{"index":2}}`, `of` only when set.
+    #[test]
+    fn pick_json_shape() {
+        let json = r#"[{"Pick":{"index":2}},{"Pick":{"index":0,"of":3}}]"#;
+        let tricks: Vec<Trick> = serde_json::from_str(json).unwrap();
+        assert_eq!(tricks[1], Trick::Pick { index: 0, of: Some(3) });
+        assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
     /// Spread is a proportion, which is what makes a show portable: the
