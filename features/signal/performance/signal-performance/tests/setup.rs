@@ -60,7 +60,7 @@ fn save_then_load_round_trips() {
 fn the_owners_interfaces_are_known() {
     let known = interfaces();
     for rig in owners_default().rigs {
-        let interface = known.iter().find(|i| i.name == rig.device).unwrap();
+        let interface = known.iter().find(|i| i.name.contains(&rig.device)).unwrap();
         assert!(usize::from(rig.input_channel) < interface.inputs.len());
     }
 }

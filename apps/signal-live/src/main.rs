@@ -68,7 +68,22 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<(), String> {
     let options = Options::parse(args)?;
     let setup = load_setup();
-    let mut chosen = setup.rigs.get(setup.rig_index).cloned().unwrap_or_default();
+    // The saved rig when its interface is plugged in, else the first saved
+    // rig whose interface is (a missing device would refuse to open).
+    let (outputs, _) = sound_card::device_names();
+    let present = |rig: &&signal_performance::setup::RigSetup| {
+        let part = rig.device.to_lowercase();
+        outputs.iter().any(|name| name.to_lowercase().contains(&part))
+    };
+    let mut chosen = setup
+        .rigs
+        .get(setup.rig_index)
+        .filter(present)
+        .or_else(|| setup.rigs.iter().find(present))
+        .or_else(|| setup.rigs.get(setup.rig_index))
+        .cloned()
+        .unwrap_or_default();
+    tracing::info!(rig = %chosen.name, device = %chosen.device, input = chosen.input_channel + 1, "signal-live: the rig's interface");
     if let Some(device) = &options.device {
         chosen.device.clone_from(device);
     }

@@ -222,6 +222,8 @@ pub fn owners_default() -> Setup {
         rigs: vec![
             rig("Galaxy32", "Galaxy32", 4),
             rig("UA Thunderbolt", "Universal Audio Thunderbolt", 0),
+            // On this laptop on gig day: the bass in Input 1 (Inst).
+            rig("MiniFuse 4", "MiniFuse 4", 0),
         ],
         rig_index: 0,
         controller: Some(Controller {
