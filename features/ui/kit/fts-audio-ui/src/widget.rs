@@ -195,6 +195,17 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Freshened<W> {
     }
 }
 
+/// Nanoseconds the rasterized widgets have spent painting and rendering
+/// their textures since a measurer last took it ([`take_widget_nanos`]):
+/// what a frame that repaints only its layers costs on the CPU.
+// layout:allow(static) a process-wide count, read by whoever measures frames (the golden bench)
+static WIDGET_NANOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The rasterized widgets' painting time since the last call, and start again.
+pub fn take_widget_nanos() -> u64 {
+    WIDGET_NANOS.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A widget whose scene is rendered into a texture of its own
 /// ([`anyrender_vello::Rasterizer`]) rather than into the page, so the host
 /// can draw it over the page as a layer: a frame where only it moved then
@@ -274,8 +285,11 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
             .texture
             .is_some_and(|(_, size)| size == (width, height));
         if !(current && !self.inner.needs_redraw()) {
+            let started = std::time::Instant::now();
             let scene = self.inner.paint(raster, styles, width, height, scale);
-            let Some((texture, fresh)) = raster.render(scene, (width, height)) else {
+            let rendered = raster.render(scene, (width, height));
+            WIDGET_NANOS.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), std::sync::atomic::Ordering::Relaxed);
+            let Some((texture, fresh)) = rendered else {
                 return Scene::new();
             };
             if fresh || !current {

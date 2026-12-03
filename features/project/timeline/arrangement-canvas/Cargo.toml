@@ -28,12 +28,17 @@ web-time.workspace = true
 # One span for each layer painted (the guide's wide event for a frame).
 tracing.workspace = true
 peniko.workspace = true
+# The items drawn instanced on the GPU (instanced.rs): WebGL2-safe wgpu.
+wgpu.workspace = true
+bytemuck = { workspace = true, features = ["derive"] }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
 
 [dev-dependencies]
+# The instanced shader checked as wgpu checks it, with no GPU (instanced.rs).
+naga = { version = "30", features = ["wgsl-in"] }
 # Pictures compared on the CPU: an item drawn from its fitted page against
 # its page recorded at the size.
 anyrender_vello_cpu.workspace = true

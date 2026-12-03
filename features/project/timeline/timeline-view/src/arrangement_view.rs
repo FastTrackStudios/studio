@@ -317,6 +317,10 @@ pub fn ArrangementView(
     /// made (a test's).
     #[props(default)]
     view_settle_ms: u32,
+    /// A handle a host moves the view through as a scroll or a zoom moves
+    /// it (the scripted run on the owner's screen, `studio --bench`).
+    #[props(default)]
+    driver: Option<Driver>,
 ) -> Element {
     Renders::count(|renders| &renders.arrangement);
     let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
@@ -478,6 +482,12 @@ pub fn ArrangementView(
             }
         })
     };
+    // A host's driver moves the view as a scroll or a zoom does, and reads
+    // where it's drawn.
+    if let Some(driver) = &driver {
+        let scene = scene.clone();
+        *driver.0.borrow_mut() = Some((Rc::new(move |action| move_view.call(action)), Rc::new(move || scene.borrow().timeline.view.clone())));
+    }
     // The rows' zoom moved here first, as a scroll is: `factor` times as
     // tall as now, or to `to`.
     let zoom_rows = {
@@ -740,7 +750,7 @@ pub fn ArrangementView(
                     meter.lanes_built();
                 }
                 let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize));
-                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (waves, wave_version)), try_consume_context::<Rc<Renders>>(), (items_from, &kept_items));
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (crate::canvas::Stores { store: &waves.store, media: waves.media.as_ref() }, wave_version)), try_consume_context::<Rc<Renders>>(), (items_from, &kept_items));
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
@@ -1723,6 +1733,93 @@ fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     parts.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The lanes the arrangement draws for `project`, as a new window's view
+/// shows them (nothing selected, nothing folded), each item's waveform from
+/// `peaks`: what a host that draws the arrangement by itself hands the
+/// canvas (`arrangement-raw`: a window, vello and the canvas's painter, no
+/// Dioxus or page). With the key and chord bands when `key_and_chords`.
+#[must_use]
+pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRef, key_and_chords: bool) -> arrangement_canvas::Lanes {
+    let timeline = Timeline::default();
+    let view = timeline.view.clone();
+    let strips = mixer_view_model::strips(project, Some(&timeline));
+    let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
+    let derived = Derived::of(project, &timeline, look, &tracks, &[], 1);
+    let env_lanes = timeline_view_model::envelope_lanes(project);
+    let base_plan = plan_rows(&tracks, &env_lanes, crate::tcp::row_height(look));
+    let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
+        .iter()
+        .filter_map(|track| {
+            let comping = project.comping(project::lanes::Owner::Track(*track));
+            let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
+            if lanes.is_empty() {
+                return None;
+            }
+            let areas = comping
+                .active_comp()
+                .or_else(|| comping.comps().first())
+                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end))).collect())
+                .unwrap_or_default();
+            Some((mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas))
+        })
+        .collect();
+    let row_w = panel_width(look);
+    let band_count = bands(key_and_chords);
+    let ruler = timeline_view_model::ruler(project);
+    let bar_secs = gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
+    let bars_to = (derived.end * 2.0).max(600.0);
+    let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
+    let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
+    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes };
+    let kept = std::cell::RefCell::new(None);
+    let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept));
+    lanes.panel = f64::from(row_w);
+    (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
+    (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+    let (regions, markers) = (timeline_view_model::regions(project, Some(&timeline)), timeline_view_model::markers(project, Some(&timeline)));
+    let song = (song_lanes::tempo_marks(project), song_lanes::key_marks(project), song_lanes::chord_marks(project));
+    let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: None, key_and_chords };
+    (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
+    let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
+    lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
+    lanes
+}
+
+/// What a host moves the view through ([`ArrangementView`]'s `driver`): a
+/// view action, made as a scroll or a zoom makes it, and the view as drawn
+/// now. Set once the view has rendered.
+#[derive(Clone, Default)]
+pub struct Driver(Rc<std::cell::RefCell<Option<(Rc<dyn Fn(timeline::TimelineAction)>, Rc<dyn Fn() -> timeline::View>)>>>);
+
+impl PartialEq for Driver {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Driver {
+    #[must_use]
+    pub fn new() -> Driver {
+        Driver::default()
+    }
+
+    /// Move the view by `action` (a scroll or a zoom); false before the view has rendered.
+    pub fn moves(&self, action: timeline::TimelineAction) -> bool {
+        let mover = self.0.borrow().as_ref().map(|(mover, _)| mover.clone());
+        mover.is_some_and(|mover| {
+            mover(action);
+            true
+        })
+    }
+
+    /// The view as drawn now.
+    #[must_use]
+    pub fn view(&self) -> Option<timeline::View> {
+        let viewer = self.0.borrow().as_ref().map(|(_, viewer)| viewer.clone());
+        viewer.map(|viewer| viewer())
+    }
 }
 
 /// What [`Derived`] is made from.

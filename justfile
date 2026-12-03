@@ -74,6 +74,30 @@ studio-fast path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio {{path}} {{args}}
 
+# The golden bench's script on your screen: the golden session (a fresh copy in
+# target/golden-open/unbreakable) in a real window, playing, its view moved one
+# step a presented frame (scroll, zoom, rows zoom, deep zoom, fast pans back and
+# forth); each phase's fps on your display at the end, in the terminal and in
+# target/golden-open/unbreakable/bench-report.txt. The window stays open.
+studio-bench: helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/unbreakable && mkdir -p target/golden-open/unbreakable
+    cp features/ui/bench/golden-session/fixture/unbreakable.session target/golden-open/unbreakable/
+    cp -r features/ui/bench/golden-session/fixture/Peaks target/golden-open/unbreakable/
+    STUDIO_BENCH=1 OTEL_SDK_DISABLED=true \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/unbreakable
+
+# The arrangement alone in a window (winit and vello, no Dioxus): the golden
+# session through the bench's script, each phase's fps on your display at the
+# end. `just arrangement-raw --once` closes it then.
+arrangement-raw *args="":
+    cargo build --profile release-fast -p arrangement-raw
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    OTEL_SDK_DISABLED=true target/release-fast/arrangement-raw {{args}}
+
 # One view in a window, fast to rebuild: `just bench arrangement --fixture stress`,
 # `just bench mixer --session Song`. The crates around the view build at
 # opt-level 0 (their own keys; nothing else's change): a one-line edit in

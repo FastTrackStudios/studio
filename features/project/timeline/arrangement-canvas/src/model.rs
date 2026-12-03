@@ -1,18 +1,24 @@
 //! What the canvas draws, and where the view is.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use theme::pages::{Canvas as PageCanvas, Pages, SlotAt, Values};
 
 /// What fills an item page's slots (`%peaks`, `%notes`): painted once, when
 /// the item is recorded at a size. Its content is part of the item's `key`.
-pub type Fill = Rc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>)>;
+/// Shared with the threads that record chunks of rows ([`crate::Lanes`] is
+/// sent to them), so it's `Send + Sync`.
+pub type Fill = Arc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>) + Send + Sync>;
+
+/// What fills a page's slots while it's recorded, on one thread: a
+/// [`Fill`], or one the painter makes for the moment.
+pub type Paints = dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>);
 
 /// What fills a row's slots with something that moves with time (an
 /// envelope's curve across its lane): handed where the view is, so the
 /// row, drawn at the view's width, shows the part on screen. A row with one
 /// is recorded again each time the view moves.
-pub type Follow = Rc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>, &Camera)>;
+pub type Follow = Arc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>, &Camera) + Send + Sync>;
 
 /// A row of the lanes: a track's lane, or an envelope lane.
 #[derive(Clone)]
@@ -110,7 +116,7 @@ pub struct Shown {
     /// Its audio, drawn in its page's `%peaks` slot from what the canvas
     /// keeps of it ([`crate::Waves`]): none for an item with no audio, or
     /// whose slot its own fill draws.
-    pub wave: Option<Rc<dyn crate::Wave>>,
+    pub wave: Option<Arc<dyn crate::Wave>>,
     /// What it must share with its neighbours on its row to be drawn with
     /// them as one run when they're narrow ([`Lanes::join_runs`]): items
     /// drawn alike (page, name, colour, selection) share it; none never
@@ -125,7 +131,7 @@ pub struct Shown {
     /// drawn from one), each with its own `name`. None: fitted alone.
     pub look: Option<u64>,
     /// Its name, the `item.name` its page shows.
-    pub name: std::rc::Rc<str>,
+    pub name: Arc<str>,
 }
 
 /// The thinnest a take lane is drawn with its items in it, pixels: thinner,
@@ -162,10 +168,10 @@ pub struct Lanes {
     pub rows: Vec<Row>,
     /// Shared by reference: lanes built again for a change to their rows
     /// alone (a track soloed) keep the items and runs they had.
-    pub items: Rc<Vec<Shown>>,
+    pub items: Arc<Vec<Shown>>,
     /// The items as runs, in order: every item is in one, most alone
     /// ([`Lanes::join_runs`]; none until it's called: each item is drawn).
-    pub runs: Rc<Vec<Run>>,
+    pub runs: Arc<Vec<Run>>,
     /// Spans drawn on the rows under the items (a comp's areas on their
     /// take lanes), sorted as the items are.
     pub under: Vec<Shown>,
@@ -203,7 +209,7 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Rc::new(Vec::new()), runs: Rc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Arc::new(Vec::new()), runs: Arc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -257,7 +263,7 @@ impl Lanes {
             runs.push(self.run_of(first..last, end));
             first = last;
         }
-        self.runs = Rc::new(runs);
+        self.runs = Arc::new(runs);
     }
 
     fn run_of(&self, items: std::ops::Range<usize>, end: f64) -> Run {
@@ -276,8 +282,8 @@ impl Lanes {
             hasher.finish()
         };
         // Its waveform: each item's where it is in the run.
-        let waves: Vec<(f64, Rc<dyn crate::Wave>)> = members.iter().filter_map(|member| Some((member.start - head.start, member.wave.clone()?))).collect();
-        let wave: Option<Rc<dyn crate::Wave>> = (!waves.is_empty()).then(|| Rc::new(crate::wave::Joined::new(waves, end - head.start)) as Rc<dyn crate::Wave>);
+        let waves: Vec<(f64, Arc<dyn crate::Wave>)> = members.iter().filter_map(|member| Some((member.start - head.start, member.wave.clone()?))).collect();
+        let wave: Option<Arc<dyn crate::Wave>> = (!waves.is_empty()).then(|| Arc::new(crate::wave::Joined::new(waves, end - head.start)) as Arc<dyn crate::Wave>);
         let shown = Shown { start: head.start, length: end - head.start, fades: (head.fades.0, tail.fades.1), key, wave, ..head.clone() };
         Run { items, shown }
     }
@@ -445,3 +451,9 @@ pub struct Drop {
     pub band: usize,
     pub colour: peniko::Color,
 }
+
+// The lanes go to the threads that record chunks of rows.
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<Lanes>();
+};

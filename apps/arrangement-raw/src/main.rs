@@ -1,0 +1,340 @@
+//! `arrangement-raw`: the arrangement and nothing else. The golden session's
+//! lanes (`timeline_view::lanes_for`) painted by the canvas's own painter
+//! (`arrangement_canvas::Painter`) into a winit window through anyrender's
+//! vello renderer: no Dioxus, no Blitz, no page. The golden bench's script
+//! moves the camera one step for each frame the screen presents (scroll,
+//! zoom, the rows' zoom, deep zoom, fast pans back and forth) while the
+//! playhead runs; each phase's frames, and where their time went (the
+//! painter, vello's encode-render-present), are printed at the end.
+//!
+//! ```text
+//! arrangement-raw [--once]     # --once: the script, then close
+//! FTS_PRESENT=immediate arrangement-raw   # no vsync: how fast it could go
+//! ```
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use anyrender::{PaintScene as _, WindowRenderer as _};
+use arrangement_canvas::{Camera, Lanes, Painter};
+use kurbo::Affine;
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::window::{Window, WindowId};
+
+/// The committed peaks of the golden session's played files, read once each.
+struct GoldenPeaks(Mutex<HashMap<String, Option<Arc<media::MediaPeaks>>>>);
+
+impl media::PeakStore for GoldenPeaks {
+    fn peaks(&self, id: media::MediaId) -> Option<Arc<media::MediaPeaks>> {
+        let mut held = self.0.lock().ok()?;
+        held.entry(id.0.clone()).or_insert_with(|| golden_session::peaks(&id.0)).clone()
+    }
+
+    fn build(&self, id: media::MediaId) -> Result<media::Built, media::MediaError> {
+        self.peaks(id.clone()).map(|_| media::Built::Held).ok_or(media::MediaError::NotFound { id })
+    }
+
+    fn set_folder(&self, _folder: String) {}
+
+    fn version(&self) -> u64 {
+        1
+    }
+}
+
+/// One phase of the script: its name, frames, and the camera on frame `n`
+/// from the camera as the phase began.
+struct Phase {
+    name: &'static str,
+    frames: u32,
+    step: fn(n: u32, start: &Camera, lanes: &Lanes) -> Camera,
+}
+
+fn zoomed(camera: &Camera, factor: f64) -> Camera {
+    // About the middle of the view, as a zoom about the pointer there.
+    let middle = camera.scroll + camera.width / 2.0 / camera.zoom;
+    let zoom = (camera.zoom * factor).clamp(0.5, 20_000.0);
+    Camera { zoom, scroll: (middle - camera.width / 2.0 / zoom).max(0.0), ..*camera }
+}
+
+fn panned(n: u32) -> f64 {
+    let (turn, px) = (8u32, 300.0);
+    let into = f64::from(n % turn + 1);
+    if (n / turn) % 2 == 0 { into * px } else { (f64::from(turn) - into) * px }
+}
+
+/// The furthest the rows scroll down.
+fn deepest(s: &Camera, l: &Lanes) -> f64 {
+    (l.height() * s.rows - s.height + l.top).max(0.0)
+}
+
+fn phases() -> Vec<Phase> {
+    vec![
+        Phase { name: "playing", frames: 240, step: |_, s, _| *s },
+        Phase { name: "scroll down", frames: 120, step: |n, s, l| Camera { top: (s.top + 40.0 * f64::from(n + 1)).min(deepest(s, l)), ..*s } },
+        Phase { name: "scroll up", frames: 120, step: |n, s, _| Camera { top: (s.top - 40.0 * f64::from(n + 1)).max(0.0), ..*s } },
+        Phase { name: "scroll across", frames: 120, step: |n, s, _| Camera { scroll: s.scroll + 30.0 * f64::from(n + 1) / s.zoom, ..*s } },
+        Phase { name: "zoom in", frames: 60, step: |n, s, _| zoomed(s, 1.06f64.powi(n as i32 + 1)) },
+        Phase { name: "zoom out", frames: 60, step: |n, s, _| zoomed(s, 1.06f64.powi(-(n as i32 + 1))) },
+        Phase { name: "rows zoom", frames: 80, step: |n, s, _| Camera { rows: (s.rows * if n < 40 { 1.02f64.powi(n as i32 + 1) } else { 1.02f64.powi(80 - n as i32 - 1) }).clamp(0.25, 8.0), ..*s } },
+        Phase { name: "zoom out to the song", frames: 40, step: |n, s, _| zoomed(s, 0.9f64.powi(n as i32 + 1)) },
+        Phase { name: "zoom in deep", frames: 90, step: |n, s, _| zoomed(s, 1.1f64.powi(n as i32 + 1)) },
+        Phase { name: "scroll across deep", frames: 120, step: |n, s, _| Camera { scroll: s.scroll + 30.0 * f64::from(n + 1) / s.zoom, ..*s } },
+        Phase { name: "zoom out from deep", frames: 70, step: |n, s, _| zoomed(s, 1.1f64.powi(-(n as i32 + 1))) },
+        Phase { name: "pan fast", frames: 240, step: |n, s, _| Camera { scroll: (s.scroll + panned(n) / s.zoom).max(0.0), ..*s } },
+        Phase { name: "zoom in further", frames: 20, step: |n, s, _| zoomed(s, 1.15f64.powi(n as i32 + 1)) },
+        Phase { name: "pan fast deep", frames: 240, step: |n, s, _| Camera { scroll: (s.scroll + panned(n) / s.zoom).max(0.0), ..*s } },
+    ]
+}
+
+/// One presented frame: since the last (ms), the painter (ms), vello (ms),
+/// and the painter's sections (grounds and grid, take lanes, items, heads,
+/// ruler and bands).
+/// A frame: since the last, painting, vello (ms), the painter's sections,
+/// pages placed, pages left for later, the zoom, vello's encoding of the
+/// scene (ms, the CPU's part of vello's).
+type Timed = (f64, f64, f64, [f32; 5], usize, usize, f64, f64, (usize, usize));
+
+struct App {
+    window: Option<Arc<Window>>,
+    renderer: anyrender_vello::VelloWindowRenderer,
+    painter: Painter,
+    lanes: Rc<Lanes>,
+    camera: Camera,
+    phases: Vec<Phase>,
+    phase: usize,
+    frame: u32,
+    start: Camera,
+    last: Option<Instant>,
+    began: Instant,
+    /// Frames to wait before the script (the first fits made).
+    wait: u32,
+    done: Vec<(&'static str, Vec<Timed>)>,
+    finished: bool,
+    once: bool,
+    /// The camera the last frame drew: whether this one moves.
+    drawn: Option<Camera>,
+}
+
+impl App {
+    fn frame(&mut self) {
+        let Some(window) = self.window.clone() else { return };
+        let now = Instant::now();
+        let since = self.last.replace(now).map(|last| now.duration_since(last).as_secs_f64() * 1e3);
+        let size = window.inner_size();
+        let scale = window.scale_factor();
+        let (width, height) = (f64::from(size.width) / scale, f64::from(size.height) / scale);
+        // The script's step.
+        let base = Camera { width: (width - self.lanes.panel).max(0.0), height, ..self.camera };
+        // ARRANGEMENT_RAW_HOLD=1: the first view, held (to look at, or compare).
+        if std::env::var_os("ARRANGEMENT_RAW_HOLD").is_some() {
+            self.camera = base;
+        } else if self.wait > 0 {
+            self.wait -= 1;
+            self.camera = base;
+        } else if let Some(phase) = self.phases.get(self.phase) {
+            if self.frame == 0 {
+                self.start = base;
+                self.done.push((phase.name, Vec::new()));
+            }
+            self.camera = Camera { width: base.width, height: base.height, ..(phase.step)(self.frame, &self.start, &self.lanes) };
+            self.frame += 1;
+            if self.frame > phase.frames {
+                (self.phase, self.frame) = (self.phase + 1, 0);
+            }
+        } else if !self.finished {
+            self.finish();
+        }
+        // The playhead, a second a second from the song's start.
+        let play = Some((now.duration_since(self.began).as_secs_f64(), 90.0));
+        let painting = Instant::now();
+        let mut scene = anyrender::Scene::new();
+        // Moving since the last frame: the painter keeps to its time and
+        // finishes on later frames (as the window's canvas does).
+        let moved = self.drawn.is_none_or(|drawn| (drawn.scroll, drawn.zoom, drawn.top, drawn.rows) != (self.camera.scroll, self.camera.zoom, self.camera.top, self.camera.rows));
+        self.drawn = Some(self.camera);
+        self.painter.set_hurry(moved);
+        // ARRANGEMENT_RAW_EMPTY=1: a frame of one rectangle (what vello costs
+        // with next to nothing to draw).
+        let drawn = if std::env::var_os("ARRANGEMENT_RAW_EMPTY").is_some() {
+            use anyrender::PaintScene as _;
+            scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::from_rgb8(30, 30, 34), None, &kurbo::Rect::new(0.0, 0.0, 100.0, 100.0));
+            arrangement_canvas::Painted::default()
+        } else {
+            self.painter.paint(&self.lanes, &self.camera, play, scale, &mut scene)
+        };
+        let painted = painting.elapsed().as_secs_f64() * 1e3;
+        let rendering = Instant::now();
+        let mut encoded = 0.0;
+        self.renderer.render(|painter| {
+            let encoding = Instant::now();
+            painter.append_scene(scene, Affine::IDENTITY);
+            encoded = encoding.elapsed().as_secs_f64() * 1e3;
+        });
+        let rendered = rendering.elapsed().as_secs_f64() * 1e3;
+        if self.frame > 1
+            && let (Some(since), Some((_, times))) = (since, self.done.last_mut())
+        {
+            times.push((since, painted, rendered, drawn.sections, drawn.placed, drawn.pending, self.camera.zoom, encoded, (drawn.fitted, drawn.recorded)));
+        }
+    }
+
+    fn finish(&mut self) {
+        use std::fmt::Write as _;
+        self.finished = true;
+        eprintln!("arrangement-raw: the item pages\n{}", self.painter.census());
+        // Every frame, with ARRANGEMENT_RAW_FRAMES=<file.tsv>.
+        if let Ok(path) = std::env::var("ARRANGEMENT_RAW_FRAMES") {
+            let lines: Vec<String> = self
+                .done
+                .iter()
+                .flat_map(|(name, times)| times.iter().enumerate().map(move |(n, t)| format!("{name}\t{n}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{}", t.0, t.1, t.2, t.4, t.5, t.6, t.7, t.8.0, t.8.1)))
+                .collect();
+            if let Err(why) = std::fs::write(&path, lines.join("\n")) {
+                eprintln!("arrangement-raw: {path}: {why}");
+            }
+        }
+        let mut out = String::new();
+        let _ = writeln!(out, "arrangement-raw: the golden session's arrangement alone on this screen (240 fps: 4.17 ms)\n");
+        let _ = writeln!(out, "| phase | frames | fps | mean ms | p99 ms | worst ms | over 4.17 ms | painter mean ms | painter p99 ms | vello mean ms | vello p99 ms | grounds+grid | take lanes | items | heads | ruler+bands |");
+        let _ = writeln!(out, "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        let p99 = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v.get(((v.len() as f64 - 1.0) * 0.99).round() as usize).copied().unwrap_or(0.0)
+        };
+        for (name, times) in &self.done {
+            let n = times.len().max(1) as f64;
+            let total: f64 = times.iter().map(|t| t.0).sum();
+            let worst = times.iter().map(|t| t.0).fold(0.0, f64::max);
+            let over = times.iter().filter(|t| t.0 > 1000.0 / 240.0).count();
+            let mean = |f: fn(&Timed) -> f64| times.iter().map(f).sum::<f64>() / n;
+            let section = |i: usize| times.iter().map(|t| f64::from(t.3[i])).sum::<f64>() / n;
+            let _ = writeln!(
+                out,
+                "| {name} | {} | {:.0} | {:.2} | {:.2} | {worst:.2} | {over} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |",
+                times.len(),
+                1000.0 * n / total.max(f64::EPSILON),
+                total / n,
+                p99(times.iter().map(|t| t.0).collect()),
+                mean(|t| t.1),
+                p99(times.iter().map(|t| t.1).collect()),
+                mean(|t| t.2),
+                p99(times.iter().map(|t| t.2).collect()),
+                section(0),
+                section(1),
+                section(2),
+                section(3),
+                section(4)
+            );
+        }
+        println!("{out}");
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        // A stable app id, so a window rule can place it (fullscreen on the main display).
+        #[cfg(target_os = "linux")]
+        let attributes = {
+            use winit::platform::wayland::WindowAttributesExtWayland as _;
+            // ARRANGEMENT_RAW_APP_ID: another id, so the rule doesn't place it (a check's screenshot).
+            let id = std::env::var("ARRANGEMENT_RAW_APP_ID").unwrap_or_else(|_| "studio-arrangement-raw".to_owned());
+            Window::default_attributes().with_name(id.clone(), id)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let attributes = Window::default_attributes();
+        let attributes = attributes.with_title("Arrangement (raw)").with_maximized(true);
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::new(window),
+            Err(why) => {
+                eprintln!("arrangement-raw: no window: {why}");
+                event_loop.exit();
+                return;
+            }
+        };
+        let size = window.inner_size();
+        self.renderer.resume(window.clone(), size.width, size.height, || {});
+        self.renderer.complete_resume();
+        window.request_redraw();
+        self.window = Some(window);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => self.renderer.set_size(size.width, size.height),
+            WindowEvent::RedrawRequested => {
+                self.frame();
+                if self.finished && self.once {
+                    event_loop.exit();
+                } else if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn main() {
+    let _telemetry = telemetry::setup::init("arrangement-raw");
+    let once = std::env::args().any(|arg| arg == "--once");
+    let building = Instant::now();
+    let project = golden_session::project();
+    let look = theme::look::Look::fts();
+    let peaks: media::PeakStoreRef = Arc::new(GoldenPeaks(Mutex::new(HashMap::new())));
+    let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true));
+    eprintln!("arrangement-raw: {} rows, {} items, {} runs; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
+    let camera = Camera { scroll: 0.0, zoom: 40.0, top: 0.0, width: 1.0, height: 1.0, rows: 1.0 };
+    let instanced = Rc::new(std::cell::RefCell::new(arrangement_canvas::Instanced::new()));
+    let mut renderer = anyrender_vello::VelloWindowRenderer::new();
+    {
+        // The items over vello's drawing, each frame.
+        let instanced = instanced.clone();
+        renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
+    }
+    let mut app = App {
+        window: None,
+        renderer,
+        painter: {
+            let mut painter = Painter::new();
+            // ARRANGEMENT_RAW_MODE=chunks: rows recorded in chunks and drawn
+            // by vello (the way before); else items drawn instanced on the GPU.
+            if std::env::var("ARRANGEMENT_RAW_MODE").as_deref() == Ok("chunks") {
+                painter.set_chunked(true);
+            } else {
+                painter.draw_instanced(instanced.clone());
+            }
+            painter
+        },
+        lanes,
+        camera,
+        phases: phases(),
+        phase: 0,
+        frame: 0,
+        start: camera,
+        last: None,
+        began: Instant::now(),
+        wait: 120,
+        done: Vec::new(),
+        finished: false,
+        once,
+        drawn: None,
+    };
+    let event_loop = match EventLoop::new() {
+        Ok(event_loop) => event_loop,
+        Err(why) => {
+            eprintln!("arrangement-raw: no event loop: {why}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(why) = event_loop.run_app(&mut app) {
+        eprintln!("arrangement-raw: {why}");
+    }
+}

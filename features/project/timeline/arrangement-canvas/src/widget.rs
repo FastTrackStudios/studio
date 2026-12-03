@@ -323,6 +323,7 @@ pub fn Canvas(
         let (levels, overlay, edits) = (levels.clone(), overlay.clone(), edits.clone());
         move || {
             let mut painter = Painter::new();
+            painter.set_chunked(true);
             if let Some(edits) = &edits {
                 painter.show_edits(edits.clone());
             }

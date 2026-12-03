@@ -368,6 +368,14 @@ impl Headless {
     /// each took (`work`, `resolve`), for a caller that paints the frame
     /// itself ([`Headless::paint_into`]: on a GPU, as the window does).
     pub fn prepare(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration) {
+        let (work, resolve, _) = self.prepare_page(now_ms);
+        (work, resolve)
+    }
+
+    /// [`Headless::prepare`], and whether the page itself changed (an
+    /// element changed, a restyle, a scroll): a window paints the page then;
+    /// otherwise only the widgets drawn as layers that have something new.
+    pub fn prepare_page(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration, bool) {
         self.now_ms = now_ms;
         let started = std::time::Instant::now();
         for _ in 0..8 {
@@ -378,7 +386,12 @@ impl Headless {
         let work = started.elapsed();
         let started = std::time::Instant::now();
         self.document.inner_mut().resolve(now_ms);
-        (work, started.elapsed())
+        let resolve = started.elapsed();
+        let page = {
+            let mut inner = self.document.inner_mut();
+            inner.take_mutated() | inner.take_scrolled() | inner.resolve_damaged()
+        };
+        (work, resolve, page)
     }
 
     /// The page and its custom widgets painted into `painter`, as the

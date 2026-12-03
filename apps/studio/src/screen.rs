@@ -152,6 +152,10 @@ pub struct Screen {
     /// When each of the others last changed what they're doing.
     seen: Rc<RefCell<people::Seen>>,
     pub pointer: Signal<Option<Pointer>>,
+    /// The arrangement's view, moved by a scripted run (`studio --bench`).
+    pub driver: timeline_view::Driver,
+    /// The scripted run on this screen, when asked for (`STUDIO_BENCH`).
+    pub bench: Rc<RefCell<Option<crate::benchrun::Run>>>,
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
@@ -275,6 +279,8 @@ impl Screen {
             me: Signal::new(me),
             seen,
             pointer: Signal::new(None),
+            driver: timeline_view::Driver::new(),
+            bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
             playhead: Signal::new(0.0),
             transport: Signal::new(Shown {
                 playing: false,
@@ -1069,6 +1075,15 @@ impl Screen {
     /// The window presented a frame (the host says so: a redraw), and what
     /// the last one cost when the host's shell timed it.
     pub fn presented(&self, cost: Option<crate::meter::Cost>) {
+        // A scripted run moves the view a step for each frame presented.
+        let play = self.bench.borrow_mut().as_mut().is_some_and(crate::benchrun::Run::starts_playing);
+        if play {
+            self.run_action(transport::TransportAction::Play.into());
+        }
+        if let Some(run) = self.bench.borrow_mut().as_mut() {
+            let folder = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().session_folder());
+            run.presented(&self.driver, cost.map(|cost| cost.encode), folder.as_deref());
+        }
         let now = self.now();
         if let Some(cost) = cost {
             self.meter.borrow_mut().cost(cost);
@@ -1803,6 +1818,7 @@ fn ArrangementPanel() -> Element {
             ArrangementView {
                 // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
                 view_settle_ms: 120,
+                driver: Some(screen.driver.clone()),
                 meter: Some(screen.arrangement.clone()),
                 project,
                 timeline,

@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ::theme::look::Look;
 use ::theme::pages::Values;
@@ -13,7 +14,7 @@ use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
-use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, Waves, envelope_colour, item_page, item_values};
+use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, envelope_colour, item_page, item_values};
 use crate::painted::rgb;
 
 /// A number that differs when any of `parts` does.
@@ -35,7 +36,7 @@ pub(crate) fn lanes(
     spans: &[timeline_view_model::folds::Span],
     previews: &HashMap<String, ItemPreview>,
     below: &Below<'_>,
-    waves: Option<(&Waves, u64)>,
+    waves: Option<(Stores<'_>, u64)>,
     renders: Option<Rc<Renders>>,
     (items_from, kept): (u64, &std::cell::RefCell<Option<KeptItems>>),
 ) -> Lanes {
@@ -98,7 +99,7 @@ pub(crate) fn lanes(
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Rc::from("") });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Arc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -151,32 +152,32 @@ pub(crate) fn lanes(
         let offline = waves
             .and_then(|waves| {
                 let media = item.media.clone()?;
-                let missing = media::MediaStore::availability(&**waves.media.as_ref()?, media.clone()) == media::Availability::Offline;
-                Some(missing && media::PeakStore::peaks(&*waves.store, media).is_none())
+                let missing = media::MediaStore::availability(&**waves.media?, media.clone()) == media::Availability::Offline;
+                Some(missing && media::PeakStore::peaks(&**waves.store, media).is_none())
             })
             .unwrap_or(false);
         let values = item_values(look, item, colour, offline, 1.0);
         let preview = previews.get(&item.guid).cloned();
-        let mut wave: Option<Rc<dyn arrangement_canvas::Wave>> = None;
+        let mut wave: Option<Arc<dyn arrangement_canvas::Wave>> = None;
         let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
             (Some(preview), _) => {
                 let length = item.length.as_seconds();
                 let content = key_of(format!("{preview:?}"));
-                (Some(Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
+                (Some(Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
                     ("notes", ItemPreview::Notes(notes)) => crate::slots::notes(canvas, slot, notes, length as f32),
                     ("swatches", ItemPreview::Lights(lights)) => crate::slots::lights(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
                     ("peaks", ItemPreview::Waveform(amps)) => crate::slots::waveform(canvas, slot, amps),
                     _ => {}
                 })), content)
             }
-            (None, Some((waves, media))) => match media::PeakStore::peaks(&*waves.store, media) {
+            (None, Some((waves, media))) => match media::PeakStore::peaks(&**waves.store, media) {
                 Some(peaks) => {
                     // Its waveform, handed to the canvas, which keeps it a
                     // level and a chunk at a time (counted for whoever watches).
                     if let Some(renders) = &renders {
                         renders.waveforms.set(renders.waveforms.get() + 1);
                     }
-                    wave = Some(Rc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
+                    wave = Some(Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
                     (None, version)
                 }
                 None => (None, 0),
@@ -206,18 +207,18 @@ pub(crate) fn lanes(
             run,
             plays: sounds,
             look,
-            name: Rc::from(item.label.clone().unwrap_or_default()),
+            name: Arc::from(item.label.clone().unwrap_or_default()),
         });
     }
     shown_items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
-    lanes.items = Rc::new(shown_items);
+    lanes.items = Arc::new(shown_items);
     lanes.join_runs();
     *kept.borrow_mut() = Some((drawn_from, lanes.items.clone(), lanes.runs.clone()));
     lanes
 }
 
 /// The items and runs a lanes build made, and what they were drawn from.
-pub(crate) type KeptItems = (u64, Rc<Vec<Shown>>, Rc<Vec<arrangement_canvas::Run>>);
+pub(crate) type KeptItems = (u64, Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>);
 
 /// A track's take lanes: all of them, top first, and those that play (the
 /// lane chosen, or the lanes the chosen comp takes from; every lane when
@@ -273,6 +274,13 @@ impl arrangement_canvas::Wave for PeaksWave {
     }
 }
 
+/// Where an item's waveform and whether its media is here are read from.
+#[derive(Clone, Copy)]
+pub struct Stores<'a> {
+    pub store: &'a media::PeakStoreRef,
+    pub media: Option<&'a media::MediaStoreRef>,
+}
+
 /// What's drawn on the rows besides their grounds and items.
 pub(crate) struct Below<'a> {
     /// Each track whose take lanes show: its guid, how many lanes, and its
@@ -297,7 +305,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .flag("track.has_color", own.is_some());
     let points = view.envelope.points.clone();
     let key = key_of((values.key(), format!("{points:?}")));
-    let follow: Follow = Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
+    let follow: Follow = Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
         if slot.name == "curve" {
             // The curve from the song's start, which is as far left of the
             // slot as the view is scrolled; it still ends at the slot's right.
@@ -341,7 +349,7 @@ pub(crate) struct Heads<'a> {
 /// A shut folder's span's fill: at each point, the loudest of its children's
 /// waveforms there (old Studio's `fold_waves`), each child's from its own
 /// media's peaks.
-fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<&Waves>, version: u64) -> (Option<Fill>, u64) {
+fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<Stores<'_>>, version: u64) -> (Option<Fill>, u64) {
     let Some(waves) = waves else { return (None, 0) };
     let start = span_row.position.as_seconds();
     let Some(span) = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into())) else {
@@ -353,7 +361,7 @@ fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], item
         .iter()
         .filter_map(|id| {
             let item = items.get(id)?;
-            let peaks = media::PeakStore::peaks(&*waves.store, item.media.clone()?)?;
+            let peaks = media::PeakStore::peaks(&**waves.store, item.media.clone()?)?;
             Some((peaks, item.offset.as_seconds(), item.length.as_seconds(), item.rate, item.position.as_seconds() - span.start))
         })
         .collect();
@@ -361,7 +369,7 @@ fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], item
         return (None, 0);
     }
     let length = span.end - span.start;
-    let fill: Fill = Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| {
+    let fill: Fill = Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| {
         if slot.name != "peaks" {
             return;
         }

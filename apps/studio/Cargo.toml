@@ -43,6 +43,8 @@ blitz-traits.workspace = true
 # so a scroll repaints the canvas alone. dioxus-native takes blitz-shell
 # without its default features, which compiled that path out.
 blitz-shell = { workspace = true, features = ["custom-widget"] }
+# How long the widgets drawn as layers took, a frame (the scripted run's report).
+fts-audio-ui.workspace = true
 session-people.workspace = true
 showcase-kit = { workspace = true, optional = true }
 headless-window = { workspace = true, optional = true }

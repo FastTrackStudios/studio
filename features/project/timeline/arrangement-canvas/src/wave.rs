@@ -16,7 +16,7 @@ use theme::pages::{Canvas, SlotAt};
 
 /// An item's audio as a waveform: how loud it gets over a stretch of the
 /// item's own time.
-pub trait Wave {
+pub trait Wave: Send + Sync {
     /// What it's drawn from, as a number: another once its peaks arrive or
     /// change, so what was kept of the old ones isn't drawn.
     fn key(&self) -> u64;
@@ -34,7 +34,7 @@ pub trait Wave {
 /// each where it starts in the run; where two overlap (a cross-fade), the
 /// louder.
 pub struct Joined {
-    members: Vec<(f64, Rc<dyn Wave>)>,
+    members: Vec<(f64, std::sync::Arc<dyn Wave>)>,
     length: f64,
     key: u64,
 }
@@ -42,7 +42,7 @@ pub struct Joined {
 impl Joined {
     /// `members` (where each starts in the run, seconds, in order) over `length` seconds.
     #[must_use]
-    pub fn new(members: Vec<(f64, Rc<dyn Wave>)>, length: f64) -> Joined {
+    pub fn new(members: Vec<(f64, std::sync::Arc<dyn Wave>)>, length: f64) -> Joined {
         let key = {
             use std::hash::{Hash as _, Hasher as _};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();

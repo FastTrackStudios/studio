@@ -596,6 +596,10 @@ debug = false
 # ── [patch] tables: old Studio's, for Blitz, dioxus-native and the plug-in
 # editors' window (copied from FastTrackStudios/studio main at 6985ad98f;
 # its comments there say why each fork exists). ──
+# LOCAL DEVELOPMENT ONLY: Frame from its worktree until it's finished; then one push and one pinned rev.
+[patch."https://github.com/FastTrackStudios/frame"]
+frame = { path = "../frame-compiled-pages/crates/frame" }
+
 [patch.crates-io]
 # app-shell (apps/studio) is on crates.io's dioxus 0.8.0-alpha.3: this is
 # that version, at the rev every view here is built on (old Studio's line).
@@ -616,7 +620,8 @@ blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8a
 blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
 blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
 anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8ad7c62400fedcc74686553ee5afc9bc141207ae" }
-anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# LOCAL DEVELOPMENT ONLY: each shared recording encoded once (vendor branch fts/shared-encodings); then one push and one pinned rev.
+anyrender_vello = { path = "../vendor-shared-encodings/anyrender_vello" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
