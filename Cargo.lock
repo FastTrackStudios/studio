@@ -17892,11 +17892,20 @@ dependencies = [
 name = "signal-live"
 version = "0.1.0"
 dependencies = [
+ "anyrender",
  "app-shell",
  "app-shell-native",
+ "blitz-dom",
+ "blitz-traits",
+ "bytemuck",
  "dioxus",
+ "dioxus-native-dom",
+ "frame",
  "futures-timer",
+ "kurbo 0.13.1",
  "parameters",
+ "parley 0.12.0",
+ "serde_json",
  "signal",
  "signal-performance",
  "sound-card",
@@ -17905,6 +17914,7 @@ dependencies = [
  "time 0.1.0",
  "tracing",
  "transport",
+ "vello",
 ]
 
 [[package]]

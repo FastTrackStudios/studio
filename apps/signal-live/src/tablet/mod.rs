@@ -14,6 +14,9 @@
 mod colors;
 mod fx_row;
 mod marks;
+mod routing;
+#[allow(dead_code)]
+mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
 mod sidebar;
@@ -32,6 +35,13 @@ use dioxus::prelude::*;
 use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
 use self::tokens::*;
 use crate::adapter::{Live, Rig};
+
+/// Where the routing grid looks for its block faces' manifest
+/// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR`, else nowhere (no faces:
+/// every block wears its glyph).
+fn faces_dir() -> std::path::PathBuf {
+    std::env::var_os("SIGNAL_FRAME_DIR").map_or_else(std::path::PathBuf::new, Into::into)
+}
 
 thread_local! {
     // layout:allow(static) the rig, handed from `main` to the root app-shell builds (fn pointers take no arguments)
@@ -134,7 +144,7 @@ fn TabletRemote() -> Element {
                 }
                 Main {
                     div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                        fx_row::BlockRow {}
+                        div { style: "flex: 1; min-height: 0;", routing::Routing {} }
                         if rig.tuner.read().shown {
                             tuner::TunerOverlay {}
                         }

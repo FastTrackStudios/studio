@@ -29,3 +29,15 @@ futures-timer.workspace = true
 dioxus.workspace = true
 app-shell.workspace = true
 app-shell-native.workspace = true
+# The routing grid's canvas (old Signal's `routing_canvas.rs`): a Blitz
+# custom widget painting one vector scene, its block faces frame's.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+blitz-traits.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+vello.workspace = true
+parley = { version = "0.12", default-features = false, features = ["std"] }
+frame = { workspace = true, features = ["live"] }
+serde_json.workspace = true
+bytemuck.workspace = true
