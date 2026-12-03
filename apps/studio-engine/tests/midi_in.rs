@@ -36,6 +36,11 @@ fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, midir
 /// 2,048 ahead), on or off, and a second synth track (track 2) playing a
 /// part from the timeline: rendered ahead, the keyboard's track live.
 fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+    keys_armed(monitoring, false, clock, guard)
+}
+
+/// [`keys_guarded`], the keys' track record-armed when `armed`.
+fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
     let guarded = guard.is_some();
     let engine = studio_engine::start(Config {
         output: Output::Offline,
@@ -93,6 +98,7 @@ fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (
                 }),
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed }),
         ])
         .unwrap();
     (engine, ports, keyboard)
@@ -129,6 +135,11 @@ fn by_hand(note: MidiEvent, blocks: u32) -> Vec<f32> {
 /// [`play_c`] with the pad sounding before the note: the blocks from
 /// 11 ms on, the left channel.
 fn play_c_with_song(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32) -> Vec<f32> {
+    play_maybe_c(engine, ports, keyboard, clock, blocks, true)
+}
+
+/// [`play_c_with_song`], the note played only when `note`.
+fn play_maybe_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32, note: bool) -> Vec<f32> {
     use transport::Transport as _;
     engine.transport.execute(transport::TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(transport::TransportAction::Play).unwrap();
@@ -139,11 +150,13 @@ fn play_c_with_song(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::Mi
     clock.set(1_000);
     let _ = block(engine);
     clock.set(3_500);
-    keyboard.send(&[0x90, 60, 100]).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while ports.arrived() == 0 {
-        assert!(std::time::Instant::now() < deadline, "the note didn't arrive");
-        std::thread::yield_now();
+    if note {
+        keyboard.send(&[0x90, 60, 100]).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while ports.arrived() == 0 {
+            assert!(std::time::Instant::now() < deadline, "the note didn't arrive");
+            std::thread::yield_now();
+        }
     }
     clock.set(11_000);
     (0..blocks).flat_map(|_| block(engine)).collect()
@@ -226,4 +239,34 @@ fn a_note_played_while_the_rest_plays_ahead_sounds_on_its_frame() {
     let first = off.iter().zip(&on).position(|(a, b)| (a - b).abs() >= 1e-5);
     assert!(worst < 1e-5, "Buffer Guard parts from the song by {worst}, from frame {first:?} (blocks of {BLOCK}); {health:?}");
     assert!(on.iter().any(|s| *s != 0.0), "it sounds");
+}
+
+/// Note to sound, in samples, while another track plays (rendered ahead
+/// with Buffer Guard on): the keys' track monitored, armed (monitoring on
+/// auto, playing, not recording), or neither. Each with Buffer Guard on and
+/// off, rendered with the note and without it; the sound starts where the
+/// two first part. The note arrives 120 frames into a block's window
+/// (2.5 ms after it opened, the test's clock), so a sound `onset` frames
+/// into the block after is `onset + BLOCK - 120` samples after it.
+#[test]
+fn note_to_sound_is_the_device_block_with_or_without_buffer_guard() {
+    let latency = |monitoring: Monitoring, armed: bool, guard: bool| -> Option<usize> {
+        let render = |note: bool| {
+            let clock = Clock::manual(0);
+            let (engine, ports, mut keyboard) = keys_armed(monitoring, armed, &clock, Some(guard));
+            play_maybe_c(&engine, &ports, &mut keyboard, &clock, 4, note)
+        };
+        let (with, without) = (render(true), render(false));
+        with.iter().zip(&without).position(|(a, b)| (a - b).abs() > 1e-6).map(|onset| onset + BLOCK as usize - 120)
+    };
+    for (monitoring, armed, expected, case) in [
+        // The block, and one frame: the synth's attack starts from 0.
+        (Monitoring::On, false, Some(BLOCK as usize + 1), "monitored"),
+        (Monitoring::Auto, true, None, "armed, monitoring on auto, playing, not recording (tape style: heard only while stopped)"),
+        (Monitoring::Off, false, None, "neither armed nor monitored: its input is heard nowhere"),
+    ] {
+        let (off, on) = (latency(monitoring, armed, false), latency(monitoring, armed, true));
+        assert_eq!(off, expected, "{case}, Buffer Guard off: note to sound");
+        assert_eq!(on, off, "{case}: Buffer Guard on hears the note as off does");
+    }
 }
