@@ -47,7 +47,8 @@ impl Default for ScreensetId {
 /// Phone, tablet and desk as `app_shell::ui::form::FormFactor` has them
 /// (sizes, not devices), with the phone and tablet split by orientation:
 /// an upright phone and a sideways one want different layouts, a desk
-/// window does not.
+/// window does not. A desk window much wider than tall (an ultrawide) is
+/// [`FormClass::Wide`]: it has room beside the centre rather than under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Facet)]
 #[repr(u8)]
 pub enum FormClass {
@@ -56,16 +57,39 @@ pub enum FormClass {
     TabletPortrait,
     TabletLandscape,
     Desk,
+    /// A desk window at least [`WIDE`] times as wide as it is tall: 32:9
+    /// (5120x1440) is, 16:9 and 21:9 are not.
+    Wide,
 }
 
+/// How much wider than tall a desk window is to be [`FormClass::Wide`]:
+/// old Studio's threshold for putting the mixer beside the arrangement
+/// instead of under it (`apps/studio/src/stage.rs:50-63` at `6985ad98f`,
+/// `w / h >= 2.4`).
+pub const WIDE: f64 = 2.4;
+
 impl FormClass {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::PhonePortrait,
         Self::PhoneLandscape,
         Self::TabletPortrait,
         Self::TabletLandscape,
         Self::Desk,
+        Self::Wide,
     ];
+
+    /// A desk window's class by its size (any unit, as long as both are
+    /// the same): [`FormClass::Wide`] when it is at least [`WIDE`] times as
+    /// wide as tall, else [`FormClass::Desk`]. A size not yet measured
+    /// (zero, negative or not a number) is a desk.
+    #[must_use]
+    pub fn desk_window(width: f64, height: f64) -> Self {
+        if height > 0.0 && width / height >= WIDE {
+            Self::Wide
+        } else {
+            Self::Desk
+        }
+    }
 
     /// The class of a window the form classifier calls a phone (or not),
     /// touched (or not), upright (or not).
@@ -88,35 +112,50 @@ impl FormClass {
 
     /// The classes whose layout stands in, nearest first, when a set has
     /// none for this one. A phone borrows the other phone orientation
-    /// before a tablet's; a tablet borrows the desk's before a phone's.
+    /// before a tablet's; a tablet borrows the desk's before a phone's. The
+    /// two desk shapes borrow each other's first: a set saved on a 16:9
+    /// window shows as it was on an ultrawide until it has a wide layout of
+    /// its own, and the other way round.
     #[must_use]
-    pub const fn fallbacks(self) -> [Self; 4] {
+    pub const fn fallbacks(self) -> [Self; 5] {
         match self {
             Self::PhonePortrait => [
                 Self::PhoneLandscape,
                 Self::TabletPortrait,
                 Self::TabletLandscape,
                 Self::Desk,
+                Self::Wide,
             ],
             Self::PhoneLandscape => [
                 Self::PhonePortrait,
                 Self::TabletLandscape,
                 Self::Desk,
                 Self::TabletPortrait,
+                Self::Wide,
             ],
             Self::TabletPortrait => [
                 Self::TabletLandscape,
                 Self::Desk,
                 Self::PhonePortrait,
                 Self::PhoneLandscape,
+                Self::Wide,
             ],
             Self::TabletLandscape => [
                 Self::Desk,
                 Self::TabletPortrait,
+                Self::Wide,
                 Self::PhoneLandscape,
                 Self::PhonePortrait,
             ],
             Self::Desk => [
+                Self::Wide,
+                Self::TabletLandscape,
+                Self::TabletPortrait,
+                Self::PhoneLandscape,
+                Self::PhonePortrait,
+            ],
+            Self::Wide => [
+                Self::Desk,
                 Self::TabletLandscape,
                 Self::TabletPortrait,
                 Self::PhoneLandscape,
@@ -343,5 +382,72 @@ impl Screensets {
         let mut sets: Self = facet_json::from_str(json).ok()?;
         sets.repair();
         Some(sets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ultrawide_desk_window_is_wide() {
+        assert_eq!(FormClass::desk_window(5120.0, 1440.0), FormClass::Wide, "32:9");
+        assert_eq!(FormClass::desk_window(3840.0, 1080.0), FormClass::Wide, "32:9 at 1080");
+        assert_eq!(FormClass::desk_window(5120.0, 1400.0), FormClass::Wide, "old Studio's first display");
+    }
+
+    #[test]
+    fn a_normal_desk_window_is_a_desk() {
+        assert_eq!(FormClass::desk_window(1920.0, 1080.0), FormClass::Desk, "16:9");
+        assert_eq!(FormClass::desk_window(2560.0, 1440.0), FormClass::Desk, "16:9 at 1440");
+        assert_eq!(FormClass::desk_window(3440.0, 1440.0), FormClass::Desk, "21:9");
+        assert_eq!(FormClass::desk_window(1440.0, 900.0), FormClass::Desk, "the window as it opens");
+    }
+
+    #[test]
+    fn the_threshold_is_old_studios_inclusive() {
+        assert_eq!(FormClass::desk_window(2400.0, 1000.0), FormClass::Wide, "exactly 2.4");
+        assert_eq!(FormClass::desk_window(2399.0, 1000.0), FormClass::Desk, "just under");
+    }
+
+    #[test]
+    fn a_window_not_yet_measured_is_a_desk() {
+        assert_eq!(FormClass::desk_window(0.0, 0.0), FormClass::Desk);
+        assert_eq!(FormClass::desk_window(1920.0, 0.0), FormClass::Desk);
+        assert_eq!(FormClass::desk_window(f64::NAN, 1080.0), FormClass::Desk);
+    }
+
+    #[test]
+    fn every_class_falls_back_to_every_other_once() {
+        for class in FormClass::ALL {
+            let mut seen: Vec<FormClass> = class.fallbacks().into();
+            seen.push(class);
+            seen.sort();
+            assert_eq!(seen, FormClass::ALL, "{class:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_with_only_a_desk_layout_shows_it_on_an_ultrawide_and_back() {
+        let desk = Dockspace::default();
+        let set = Screenset::new("Session").with(FormClass::Desk, desk.clone());
+        assert_eq!(set.for_class(FormClass::Wide), Some(&desk));
+        let wide_only = Screenset::new("Wide").with(FormClass::Wide, desk.clone());
+        assert_eq!(wide_only.for_class(FormClass::Desk), Some(&desk));
+    }
+
+    #[test]
+    fn a_window_turned_wide_and_back_keeps_what_was_changed_in_each() {
+        let mut changed = Dockspace::default();
+        changed.set_edge_size(crate::dockspace::Side::Bottom, 123.0);
+        let mut sets = Screensets::new(vec![
+            Screenset::new("Session")
+                .with(FormClass::Desk, Dockspace::default())
+                .with(FormClass::Wide, Dockspace::default()),
+        ]);
+        *sets.current(FormClass::Desk) = changed.clone();
+        let _ = sets.current(FormClass::Wide);
+        assert_eq!(sets.shown(FormClass::Desk), Some(&changed), "the desk's edit kept while wide");
+        assert_eq!(sets.shown(FormClass::Wide), Some(&Dockspace::default()));
     }
 }
