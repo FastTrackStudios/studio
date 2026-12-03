@@ -29,12 +29,14 @@ pub enum Role {
     /// A worker of the graph, running a block's steps beside the audio
     /// thread: as urgent as it (the block waits for it), a step below it.
     Worker,
-    /// The render ahead: above every ordinary thread, below the audio
-    /// threads, which it must never hold up. A thread of throughput, not of
-    /// a deadline: on macOS it gets the user-interactive QoS class (the
-    /// performance cores), never the time-constraint policy, which throttles
-    /// a thread that computes longer than it said, as one rendering ahead
-    /// flat out does (measured: 28x slower than real time, not 0.7x).
+    /// The render ahead: a thread of throughput, not of a deadline, below
+    /// the audio threads, which it must never hold up. On macOS it gets the
+    /// user-interactive QoS class (the performance cores), never the
+    /// time-constraint policy, which throttles a thread that computes longer
+    /// than it said, as one rendering ahead flat out does (measured: 10x then
+    /// 28x slower than real time, against 3.8x as user-interactive). On
+    /// Linux, normal scheduling niced to -10, never real-time (a busy
+    /// real-time thread starves the desktop).
     Ahead,
 }
 
@@ -175,6 +177,9 @@ pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Work
     }
     #[cfg(target_os = "linux")]
     {
+        if role == Role::Ahead {
+            return Promoted { granted: linux::niced() };
+        }
         Promoted {
             granted: linux::promote(role.priority()),
         }
@@ -190,6 +195,28 @@ pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Work
 #[cfg(target_os = "linux")]
 mod linux {
     use super::Granted;
+
+    /// How far up the render ahead's thread is niced: ahead of ordinary
+    /// threads, never real-time.
+    pub(super) const NICE: i32 = -10;
+
+    /// The render ahead's thread on Linux: normal scheduling, niced up
+    /// where the system allows it. Never `SCHED_FIFO`: it computes flat out
+    /// whenever it is behind, and a real-time thread doing that holds every
+    /// ordinary thread (the window, the desktop) off its core until the
+    /// kernel's real-time throttling (95% by default) lets them in.
+    pub(super) fn niced() -> Granted {
+        // SAFETY: the calling thread's own id and priority.
+        let ok = unsafe {
+            let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+            libc::setpriority(libc::PRIO_PROCESS, tid, NICE) == 0
+        };
+        if ok {
+            Granted::Normal(format!("nice {NICE}: a thread of throughput"))
+        } else {
+            Granted::Normal(format!("nice {NICE} refused ({}): a thread of throughput", std::io::Error::last_os_error()))
+        }
+    }
 
     pub(super) fn promote(priority: i32) -> Granted {
         let param = libc::sched_param { sched_priority: priority };

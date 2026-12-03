@@ -77,6 +77,9 @@ pub(crate) struct Shared {
     /// for the block to hand the new split over, a new run.
     pub(crate) pending: AtomicU64,
     pub(crate) pending_set: AtomicBool,
+    /// The render ahead's thread, woken by an edit so it cuts the new
+    /// edition at once rather than at the end of its rest (1 ms).
+    pub(crate) waker: std::sync::OnceLock<std::thread::Thread>,
     /// The loop the transport wraps at (start and end f64 bits, 0/0 none),
     /// as the ahead thread last saw it, for the block.
     wrap_start: AtomicU64,

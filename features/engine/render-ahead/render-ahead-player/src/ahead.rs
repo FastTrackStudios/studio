@@ -113,6 +113,14 @@ impl AheadThread {
     }
 }
 
+impl AheadThread {
+    /// Its thread, to wake (an edit: look now, not at the next rest's end).
+    #[must_use]
+    pub fn thread(&self) -> Option<std::thread::Thread> {
+        self.thread.as_ref().map(|handle| handle.thread().clone())
+    }
+}
+
 impl Drop for AheadThread {
     fn drop(&mut self) {
         self.control.stop.store(true, Ordering::Release);

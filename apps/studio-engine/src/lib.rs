@@ -486,6 +486,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
                 let _ = realtime_thread::promote_current(realtime_thread::Role::Ahead, guard_period, None);
             }),
         );
+        if let Some(waker) = thread.thread() {
+            let _ = shared.waker.set(waker);
+        }
         let guarded = guard::Guarded::new(shared.clone(), ahead_player, nodes[&Role::Transport], matches!(config.output, Output::Offline));
         (shared, counters, thread, guarded)
     });
