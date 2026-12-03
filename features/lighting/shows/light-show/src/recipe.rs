@@ -229,6 +229,50 @@ pub enum RecipeApply {
         recipe: crate::canvas::CanvasRecipe,
         channel: crate::canvas::BitmapChannel,
     },
+    /// One attribute's value **fanned** across the selection — grandMA3's
+    /// align on a single value: a dimmer gradient, a pan or tilt fan, a
+    /// zoom spread, a V. `fan` says where its ends land (`shape`: `<`,
+    /// `>`, `<>`, `><`) and how it runs between them (`curve`), read at
+    /// the unit's place along `axis` of the unit grid — X, the
+    /// selection's order, unless it says Y or Z — so a fan along X
+    /// spreads along every row at once. After Tricks, so a fold makes it
+    /// symmetric and a block gives a pair one value. `relative` makes
+    /// it a `Delta`: a fan of beams opening about wherever the cue
+    /// aimed them.
+    ///
+    /// On disk: `{"Fan":{"attr":"Pan","fan":{"from":-30,"to":30},"relative":true}}`.
+    // r[impl tricks.spread.attributes] - a static value, spread
+    // r[impl tricks.fan.shapes]
+    // r[impl effects.align]
+    Fan {
+        attr: Attribute,
+        fan: crate::tricks::Fan,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        relative: bool,
+        #[serde(default = "x_axis", skip_serializing_if = "is_x")]
+        axis: crate::selection::Axis,
+    },
+    /// [`RecipeApply::Fan`] through several values placed evenly along
+    /// the axis rather than two — a hand-shaped curve across the truss
+    /// that lands on any count.
+    // r[impl tricks.keyframes] - on any scalar
+    FanKeyframes {
+        attr: Attribute,
+        keyframes: crate::tricks::Keyframes,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        relative: bool,
+        #[serde(default = "x_axis", skip_serializing_if = "is_x")]
+        axis: crate::selection::Axis,
+    },
+}
+
+const fn x_axis() -> crate::selection::Axis {
+    crate::selection::Axis::X
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+fn is_x(axis: &crate::selection::Axis) -> bool {
+    *axis == crate::selection::Axis::X
 }
 
 pub use crate::preset::Distribute;
@@ -1736,6 +1780,9 @@ struct Clock {
     /// Where this unit sits in the unit grid, 0..=1 on X and Y — the
     /// canvas coordinate. A degenerate axis reads the picture's middle.
     uv: (f32, f32),
+    /// The unit's place in the unit grid, for a value fanned along an
+    /// axis.
+    pos: crate::tricks::UnitPos,
 }
 
 impl Clock {
@@ -1931,6 +1978,25 @@ fn apply_values<'a>(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock,
                     .map(|(_, attr, value)| (attr, value)),
             );
             Resolved::values(values, channel.relative)
+        }
+        // The unit's place along the fan's axis, read through its shape
+        // and curve.
+        // r[impl tricks.spread.attributes]
+        // r[impl tricks.fan.shapes]
+        // r[impl effects.align]
+        RecipeApply::Fan { attr, fan, relative, axis } => {
+            let (index, count) = clock.pos.along(*axis);
+            Resolved::values(a.collect([(attr.clone(), fan.at(index, count))]), *relative)
+        }
+        // r[impl tricks.keyframes]
+        RecipeApply::FanKeyframes {
+            attr,
+            keyframes,
+            relative,
+            axis,
+        } => {
+            let (index, count) = clock.pos.along(*axis);
+            Resolved::values(a.collect([(attr.clone(), keyframes.at(index, count))]), *relative)
         }
     }
 }
@@ -2190,6 +2256,7 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             cycles: cycles_now,
             secs,
             uv: Clock::uv_of(&pos),
+            pos,
         };
         let (prev, cur, blend) = if !phaser {
             (0, 0, 1.0)
@@ -2405,11 +2472,30 @@ fn swing_of(recipe: &Recipe, show: &Show<'_>) -> HashMap<Attribute, (f32, f32)> 
             cycles: 0.0,
             secs: 0.0,
             uv: (0.5, 0.5),
+            pos: crate::tricks::UnitPos::ONLY,
         };
-        for ((attr, _), value) in step_values(step, chan, Slot::ONLY, clock, show).values {
+        let mut widen = |attr: Attribute, value: f32| {
             let entry = swing.entry(attr).or_insert((value, value));
             entry.0 = entry.0.min(value);
             entry.1 = entry.1.max(value);
+        };
+        for ((attr, _), value) in step_values(step, chan, Slot::ONLY, clock, show).values {
+            widen(attr, value);
+        }
+        // A fan's swing is both its ends, not the first unit's value.
+        for apply in &step.apply {
+            match apply {
+                RecipeApply::Fan { attr, fan, .. } => {
+                    widen(attr.clone(), fan.from);
+                    widen(attr.clone(), fan.to);
+                }
+                RecipeApply::FanKeyframes { attr, keyframes, .. } => {
+                    for v in &keyframes.points {
+                        widen(attr.clone(), *v);
+                    }
+                }
+                _ => {}
+            }
         }
     }
     swing
@@ -5979,5 +6065,211 @@ mod busking_refs {
         assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), r);
         let plain = serde_json::to_string(&pulse()).unwrap();
         assert!(!plain.contains("depth") && !plain.contains("filter"), "{plain}");
+    }
+}
+
+/// grandMA3's MAtricks against this model: value fans, the phase
+/// spread's align, Pick, invert of absolute values, Width, per-line
+/// ranges, trick presets by reference and spread by distance.
+#[cfg(test)]
+mod matricks_tests {
+    use super::*;
+    use crate::selection::{Axis, FixtureInfo, Rig};
+    use crate::tricks::{Curve, Fan, FanShape, Keyframes, Trick};
+    use patch::{Placement, Quat, Vec3};
+
+    fn head(chan: ChanId, x: f64, y: f64) -> FixtureInfo {
+        FixtureInfo {
+            chan,
+            placement: Some(Placement {
+                position: Vec3 { x, y, z: 5.0 },
+                orientation: Quat {
+                    w: 1.0,
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            }),
+            manufacturer: String::new(),
+            model: String::new(),
+            tags: Vec::new(),
+        }
+    }
+
+    /// A 4 × 4 matrix a metre apart, channel `y * 4 + x + 1` at `(x, y)`.
+    fn matrix() -> Rig {
+        let mut f = Vec::new();
+        for y in 0..4u32 {
+            for x in 0..4u32 {
+                f.push(head(y * 4 + x + 1, f64::from(x), f64::from(y)));
+            }
+        }
+        Rig::new(f)
+    }
+
+    fn value(emits: &[Emit], chan: ChanId, attr: &Attribute) -> Option<f32> {
+        emits
+            .iter()
+            .find(|e| e.value.chan == chan && e.value.attr == *attr)
+            .map(|e| e.value.value)
+    }
+
+    fn near(got: Option<f32>, want: f32) -> bool {
+        got.is_some_and(|g| (g - want).abs() < 1e-4)
+    }
+
+    fn one_step(chans: Vec<ChanId>, apply: RecipeApply, tricks: Vec<Trick>) -> Recipe {
+        Recipe {
+            tricks,
+            ..Recipe::new(Selection::Chans(chans), apply)
+        }
+    }
+
+    fn dimmer_fan(fan: Fan) -> RecipeApply {
+        RecipeApply::Fan {
+            attr: Attribute::Dimmer,
+            fan,
+            relative: false,
+            axis: Axis::X,
+        }
+    }
+
+    /// A static value fans across the selection: the ends land where
+    /// the align says, and the value is absolute unless asked.
+    // r[verify tricks.spread.attributes]
+    // r[verify tricks.fan.shapes]
+    #[test]
+    fn a_fan_spreads_one_value_across_the_selection() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let five: Vec<ChanId> = (1..=5).collect();
+        let emits = expand_recipe(&one_step(five.clone(), dimmer_fan(Fan::new(0.0, 1.0)), vec![]), &show, 0.0);
+        for (chan, want) in five.iter().zip([0.0, 0.25, 0.5, 0.75, 1.0]) {
+            assert!(near(value(&emits, *chan, &Attribute::Dimmer), want), "{chan}: {emits:?}");
+        }
+        assert!(emits.iter().all(|e| !e.relative));
+        // `<>`: the centre takes `to`, both ends `from` — symmetric.
+        let centre_out = Fan::shaped(0.2, 1.0, FanShape::CentreOut, Curve::Linear);
+        let emits = expand_recipe(&one_step(five.clone(), dimmer_fan(centre_out), vec![]), &show, 0.0);
+        assert!(near(value(&emits, 1, &Attribute::Dimmer), 0.2));
+        assert!(near(value(&emits, 5, &Attribute::Dimmer), 0.2));
+        assert!(near(value(&emits, 3, &Attribute::Dimmer), 1.0));
+        assert_eq!(value(&emits, 2, &Attribute::Dimmer), value(&emits, 4, &Attribute::Dimmer));
+        // One fixture takes `from`.
+        let emits = expand_recipe(&one_step(vec![9], dimmer_fan(Fan::new(0.3, 1.0)), vec![]), &show, 0.0);
+        assert!(near(value(&emits, 9, &Attribute::Dimmer), 0.3));
+    }
+
+    /// A relative pan fan opens symmetrically about the aim: mirror
+    /// fixtures take equal and opposite deltas. Folded, a pair shares
+    /// one value; blocked, a pair shares it too.
+    // r[verify tricks.spread.attributes]
+    // r[verify tricks.spread.blocks-are-units]
+    #[test]
+    fn a_relative_pan_fan_is_symmetric_and_lands_per_unit() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let pan = RecipeApply::Fan {
+            attr: Attribute::Pan,
+            fan: Fan::new(-30.0, 30.0),
+            relative: true,
+            axis: Axis::X,
+        };
+        let six: Vec<ChanId> = (1..=6).collect();
+        let emits = expand_recipe(&one_step(six.clone(), pan.clone(), vec![]), &show, 0.0);
+        assert!(emits.iter().all(|e| e.relative));
+        for c in 1..=3 {
+            let (a, b) = (value(&emits, c, &Attribute::Pan), value(&emits, 7 - c, &Attribute::Pan));
+            assert!(near(a, -b.unwrap_or(f32::NAN)), "{c}: {a:?} {b:?}");
+        }
+        // Folded: the ends share `from`, the centre pair `to`.
+        let folded = expand_recipe(&one_step(six.clone(), pan.clone(), vec![Trick::Wings(2)]), &show, 0.0);
+        assert!(near(value(&folded, 1, &Attribute::Pan), -30.0) && near(value(&folded, 6, &Attribute::Pan), -30.0));
+        assert!(near(value(&folded, 3, &Attribute::Pan), 30.0) && near(value(&folded, 4, &Attribute::Pan), 30.0));
+        // Blocked pairs: three values over six fixtures.
+        let blocked = expand_recipe(&one_step(six, pan, vec![Trick::Block(2)]), &show, 0.0);
+        assert_eq!(value(&blocked, 1, &Attribute::Pan), value(&blocked, 2, &Attribute::Pan));
+        assert!(near(value(&blocked, 3, &Attribute::Pan), 0.0));
+    }
+
+    /// A fan along Y runs across the rows and is the same along each:
+    /// the axis is the unit grid's, so a matrix fans as rows.
+    // r[verify tricks.grid]
+    #[test]
+    fn a_fan_along_y_runs_across_the_rows() {
+        let rig = matrix();
+        let show = Show::new(&[], &rig);
+        let apply = RecipeApply::Fan {
+            attr: Attribute::Zoom,
+            fan: Fan::new(0.0, 0.9),
+            relative: false,
+            axis: Axis::Y,
+        };
+        let emits = expand_recipe(&one_step((1..=16).collect(), apply, vec![]), &show, 0.0);
+        for y in 0..4u32 {
+            let want = 0.3 * f32::from(u8::try_from(y).unwrap_or(0));
+            for x in 0..4u32 {
+                assert!(near(value(&emits, y * 4 + x + 1, &Attribute::Zoom), want), "({x}, {y})");
+            }
+        }
+    }
+
+    /// Several values placed along the axis, interpolated between.
+    // r[verify tricks.keyframes]
+    #[test]
+    fn fan_keyframes_shape_a_scalar_by_hand() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let apply = RecipeApply::FanKeyframes {
+            attr: Attribute::Tilt,
+            keyframes: Keyframes {
+                points: vec![10.0, -10.0, 10.0],
+                ..Keyframes::default()
+            },
+            relative: true,
+            axis: Axis::X,
+        };
+        let emits = expand_recipe(&one_step((1..=5).collect(), apply, vec![]), &show, 0.0);
+        let tilts: Vec<Option<f32>> = (1..=5).map(|c| value(&emits, c, &Attribute::Tilt)).collect();
+        assert!(
+            near(tilts[0], 10.0) && near(tilts[1], 0.0) && near(tilts[2], -10.0) && near(tilts[4], 10.0),
+            "{tilts:?}"
+        );
+    }
+
+    /// On disk: relative and axis are left out at their defaults.
+    #[test]
+    fn a_fan_apply_round_trips_as_json() {
+        let apply = dimmer_fan(Fan::new(0.0, 1.0));
+        let json = serde_json::to_string(&apply).unwrap_or_default();
+        assert_eq!(json, r#"{"Fan":{"attr":"Dimmer","fan":{"from":0.0,"to":1.0}}}"#);
+        let full = r#"{"Fan":{"attr":"Pan","fan":{"from":-1.0,"to":1.0,"shape":"EndsIn"},"relative":true,"axis":"Y"}}"#;
+        let back: RecipeApply = serde_json::from_str(full).unwrap_or(RecipeApply::Dimmer(0.0));
+        assert!(matches!(back, RecipeApply::Fan { relative: true, axis: Axis::Y, fan, .. } if fan.shape == FanShape::EndsIn));
+        assert_eq!(serde_json::to_string(&back).unwrap_or_default(), full);
+    }
+
+    /// A phaser whose steps are fans breathes between them, and `size`
+    /// scales an absolute one about the middle of both its ends.
+    #[test]
+    fn a_phaser_of_fans_blends_per_unit() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let recipe = Recipe {
+            steps: vec![
+                Step {
+                    transition: 1.0,
+                    ..Step::new(vec![dimmer_fan(Fan::new(0.0, 1.0))])
+                },
+                Step {
+                    transition: 1.0,
+                    ..Step::new(vec![dimmer_fan(Fan::new(0.0, 0.0))])
+                },
+            ],
+            timing: Timing {
+                speed: crate::step::Speed::Hz(1.0),
+                ..Timing::default()
+            },
+            ..Recipe::new(Selection::Chans(vec![1, 2, 3]), RecipeApply::Dimmer(0.0))
+        };
+        let quarter = expand_recipe(&recipe, &show, 0.25);
+        assert!(near(value(&quarter, 1, &Attribute::Dimmer), 0.0));
+        assert!(near(value(&quarter, 3, &Attribute::Dimmer), 0.5), "{quarter:?}");
     }
 }

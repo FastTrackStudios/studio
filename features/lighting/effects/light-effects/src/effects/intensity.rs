@@ -368,6 +368,38 @@ fn add_waves(put: Put) {
         ),
     );
 
+    // A dimmer gradient that breathes: the edges dim toward both ends
+    // while the centre holds, then the wash evens out again. One value
+    // fanned centre-out (`<>`, eased) rather than a phase spread, so
+    // every fixture moves at once and the shape is exactly symmetric at
+    // any count — a static gradient a phaser can open and close.
+    put(
+        "edge fade",
+        "the wash dimming toward both edges and evening out again over four bars, the centre held — ballads, a light on the middle",
+        dimmer(
+            "Wash",
+            vec![
+                Step {
+                    transition: 1.0,
+                    ease: crate::step::Ease::Sine,
+                    ..delta(Attribute::Dimmer, 0.0)
+                },
+                Step {
+                    transition: 1.0,
+                    ease: crate::step::Ease::Sine,
+                    ..Step::new(vec![RecipeApply::Fan {
+                        attr: Attribute::Dimmer,
+                        fan: crate::tricks::Fan::shaped(-0.7, 0.0, crate::tricks::FanShape::CentreOut, crate::tricks::Curve::Sine),
+                        relative: true,
+                        axis: crate::selection::Axis::X,
+                    }])
+                },
+            ],
+            beat(4.0, 0.0, Play::Forward),
+            Vec::new(),
+        ),
+    );
+
     // Out and back rather than snapping at the wrap, so the wave washes.
     put(
         "bounce",
@@ -855,9 +887,14 @@ mod tests {
     fn everything_here_is_relative_but_the_strobes() {
         for (name, r) in family() {
             let relative = r.steps.iter().all(|s| {
-                s.apply
-                    .iter()
-                    .all(|a| matches!(a, RecipeApply::Delta(_) | RecipeApply::Random(Random { absolute: false, .. })))
+                s.apply.iter().all(|a| {
+                    matches!(
+                        a,
+                        RecipeApply::Delta(_)
+                            | RecipeApply::Fan { relative: true, .. }
+                            | RecipeApply::Random(Random { absolute: false, .. })
+                    )
+                })
             });
             assert_eq!(relative, !name.contains("strobe"), "{name:?} has the wrong layering");
         }

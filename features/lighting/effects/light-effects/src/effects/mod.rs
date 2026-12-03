@@ -675,6 +675,9 @@ mod tests {
                         a,
                         RecipeApply::Delta(_)
                             | RecipeApply::FocusDelta(_)
+                            // A value fanned as an offset is a Delta per unit.
+                            | RecipeApply::Fan { relative: true, .. }
+                            | RecipeApply::FanKeyframes { relative: true, .. }
                             | RecipeApply::Random(crate::recipe::Random {
                                 absolute: false,
                                 ..

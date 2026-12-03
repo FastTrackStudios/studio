@@ -481,6 +481,10 @@
       "about": "two comets leaving the centre of the bars for both ends and coming back — choruses, symmetric",
       "family": "strip"
     },
+    "edge fade": {
+      "about": "the wash dimming toward both edges and evening out again over four bars, the centre held — ballads, a light on the middle",
+      "family": "intensity"
+    },
     "figure eight": {
       "about": "every beam tracing a figure of eight over four bars — verses and bridges, lazier than a circle",
       "family": "movement"
@@ -6282,6 +6286,57 @@
         }
       ]
     },
+    "edge fade": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Fan": {
+                "attr": "Dimmer",
+                "fan": {
+                  "curve": "Sine",
+                  "from": -0.699999988079071,
+                  "shape": "CentreOut",
+                  "to": 0.0
+                },
+                "relative": true
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 16.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "figure eight": {
       "steps": [
         {
@@ -9602,7 +9657,7 @@
               "Delta": [
                 [
                   "Pan",
-                  26.0
+                  0.0
                 ]
               ]
             }
@@ -9614,12 +9669,14 @@
         {
           "apply": [
             {
-              "Delta": [
-                [
-                  "Pan",
-                  -26.0
-                ]
-              ]
+              "Fan": {
+                "attr": "Pan",
+                "fan": {
+                  "from": -26.0,
+                  "to": 26.0
+                },
+                "relative": true
+              }
             }
           ],
           "ease": "Sine",
@@ -9635,16 +9692,11 @@
         "measure": 8.0,
         "once": false,
         "phase_offset_deg": 0.0,
-        "phase_spread_deg": 180.0,
+        "phase_spread_deg": 0.0,
         "speed": {
           "Master": "Song"
         }
-      },
-      "tricks": [
-        {
-          "Wings": 2
-        }
-      ]
+      }
     },
     "pan sweep": {
       "steps": [

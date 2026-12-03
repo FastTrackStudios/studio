@@ -664,15 +664,31 @@ pub struct UnitPos {
 }
 
 impl UnitPos {
+    /// The lone unit: one of one on every axis.
+    pub const ONLY: Self = Self {
+        x: 0,
+        y: 0,
+        z: 0,
+        count: [1, 1, 1],
+    };
+
+    /// This unit's place along `axis`: its coordinate there and how
+    /// many units the axis holds — the `(index, count)` a [`Fan`] or
+    /// [`Keyframes`] is read at.
+    #[must_use]
+    pub const fn along(&self, axis: Axis) -> (usize, usize) {
+        match axis {
+            Axis::X => (self.x, self.count[0]),
+            Axis::Y => (self.y, self.count[1]),
+            Axis::Z => (self.z, self.count[2]),
+        }
+    }
+
     /// This unit's fraction along `axis`, 0 at the leading end and
     /// `i / count` after — the 3-D twin of `Timing::spread_fraction`.
     #[must_use]
     pub fn fraction(&self, axis: Axis) -> f32 {
-        let (i, n) = match axis {
-            Axis::X => (self.x, self.count[0]),
-            Axis::Y => (self.y, self.count[1]),
-            Axis::Z => (self.z, self.count[2]),
-        };
+        let (i, n) = self.along(axis);
         if n > 1 { f32_of(i) / f32_of(n) } else { 0.0 }
     }
 }

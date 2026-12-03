@@ -369,19 +369,38 @@ fn add_pan(put: Put) {
         },
     );
 
-    // `Wings(2)` folds the selection so each head and its mirror share
-    // a phase, so with a 180 spread the outermost pair sits at one end
-    // of the wave and the centre pair at the other. A pan sine under
-    // that opens outward from the middle and closes back, like a fan of
-    // beams — and it holds at any rig size because the fold is a
-    // proportion, not a count.
+    // A real fan: one pan value fanned across the movers, the first
+    // head 26° one way and the last 26° the other, the centre where the
+    // cue aimed it — exactly mirror-symmetric at any count, because it
+    // is one value meeting the selection rather than a wave a phase
+    // spread has to line up. It opens and closes on a sine.
+    //
+    // Before value fans this was a pan sine under `Wings(2)` with a 180
+    // spread, which made a wave, not a fan: both sides panned the same
+    // way.
     put(
         "pan fan",
         "the beams fanning apart from the centre and closing again every two bars — choruses, symmetric rigs",
         movers(
-            Waveform::Sine.steps(&Attribute::Pan, 0.0, 26.0, true),
-            beat(2.0, 180.0, Play::Forward),
-            vec![Trick::Wings(2)],
+            vec![
+                Step {
+                    ease: Ease::Sine,
+                    transition: 1.0,
+                    ..Step::new(vec![RecipeApply::Delta(vec![(Attribute::Pan, 0.0)])])
+                },
+                Step {
+                    ease: Ease::Sine,
+                    transition: 1.0,
+                    ..Step::new(vec![RecipeApply::Fan {
+                        attr: Attribute::Pan,
+                        fan: crate::tricks::Fan::new(-26.0, 26.0),
+                        relative: true,
+                        axis: crate::selection::Axis::X,
+                    }])
+                },
+            ],
+            beat(2.0, 0.0, Play::Forward),
+            Vec::new(),
         ),
     );
 
@@ -711,6 +730,7 @@ mod tests {
                 let pans = step.apply.iter().any(|a| match a {
                     RecipeApply::Delta(pairs) => pairs.iter().any(|(at, _)| matches!(at, Attribute::Pan | Attribute::Tilt)),
                     RecipeApply::FocusDelta(_) => true,
+                    RecipeApply::Fan { attr, .. } => matches!(attr, Attribute::Pan | Attribute::Tilt),
                     _ => false,
                 });
                 assert!(pans, "{name:?} has a step that moves nothing");
@@ -909,15 +929,48 @@ mod tests {
         }
     }
 
-    /// The fans get their symmetry from `Wings(2)`, not from two tables;
-    /// the cross gets its opposition from `Group(2)`.
+    /// The tilt fan gets its symmetry from `Wings(2)` and the pan fan
+    /// from a value fan, not from two tables; the cross gets its
+    /// opposition from `Group(2)`.
     #[test]
-    fn the_fans_are_winged_and_the_cross_is_grouped() {
+    fn the_fans_are_symmetric_and_the_cross_is_grouped() {
         let lib = library();
-        for name in ["tilt fan", "pan fan"] {
-            assert!(lib[name].tricks.contains(&Trick::Wings(2)), "{name:?} is not mirrored");
-        }
+        assert!(lib["tilt fan"].tricks.contains(&Trick::Wings(2)), "the tilt fan is not mirrored");
+        let fans = lib["pan fan"]
+            .steps
+            .iter()
+            .flat_map(|s| &s.apply)
+            .any(|a| matches!(a, RecipeApply::Fan { .. }));
+        assert!(fans, "the pan fan is not a value fan");
         assert!(lib["cross"].tricks.contains(&Trick::Group(2)));
+        // Through the expander: mirrored heads pan equal and opposite,
+        // and the fan opens and closes.
+        use crate::recipe::{Show, expand_recipe};
+        let recipe = Recipe {
+            target: crate::selection::Selection::Chans((1..=7).collect()),
+            timing: Timing {
+                speed: crate::step::Speed::Hz(1.0),
+                measure: 1.0,
+                ..Default::default()
+            },
+            ..lib["pan fan"].clone()
+        };
+        let pan_at = |secs: f32, chan| {
+            expand_recipe(&recipe, &Show::new(&[], &crate::selection::EMPTY_RIG), secs)
+                .iter()
+                .find(|e| e.value.chan == chan && e.value.attr == Attribute::Pan)
+                .map_or(f32::NAN, |e| e.value.value)
+        };
+        for secs in [0.1, 0.3, 0.5, 0.8] {
+            for c in 1..=3 {
+                assert!((pan_at(secs, c) + pan_at(secs, 8 - c)).abs() < 1e-4, "{c} at {secs}");
+            }
+            assert!(pan_at(secs, 4).abs() < 1e-4, "the centre holds the aim");
+        }
+        assert!(
+            (pan_at(0.0, 1) + 26.0).abs() < 1e-3 && pan_at(0.5, 1).abs() < 1e-3,
+            "the fan opens and closes"
+        );
     }
 
     /// Pan dim and tilt dim are dark for exactly half the cycle — the
