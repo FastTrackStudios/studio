@@ -337,6 +337,7 @@ signal-engine = { path = "features/signal/chain/signal-engine" }
 signal-fake = { path = "features/signal/chain/signal-fake" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
+signal-performance = { path = "features/signal/performance/signal-performance" }
 signal-support = { path = "features/signal/chain/signal-support" }
 signal-view = { path = "features/signal/chain/signal-view" }
 signal-view-model = { path = "features/signal/chain/signal-view-model" }
