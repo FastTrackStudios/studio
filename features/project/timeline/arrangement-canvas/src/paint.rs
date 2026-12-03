@@ -64,8 +64,6 @@ pub struct Painter {
     meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
-    /// When this frame began: what it may spend recording ([`BUDGET`]).
-    started: Option<Instant>,
 }
 
 /// What a frame took: how many instances it placed and how many it had to
@@ -119,7 +117,6 @@ impl Painter {
         }
         let mut painted = Painted::default();
         let started = Instant::now();
-        self.started = Some(started);
         let window = Affine::scale(scale);
         // The lanes are right of the panel: drawn in their own space, moved.
         let device = window * Affine::translate((lanes.panel, 0.0));
@@ -436,23 +433,8 @@ impl Painter {
         let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
         let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
-        // At its size when it was recorded at it, or there's time this frame
-        // to record it ([`BUDGET`]); past that, its last recording at another
-        // size stands in, stretched (old Studio replayed its boxes under the
-        // zoom), and it's recorded exactly on a later frame. An item cut to
-        // the view is always recorded: another cut shows another stretch.
-        let whole_item = (from, to) == (x0, x1);
-        let out_of_time = self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
-        if whole_item
-            && out_of_time
-            && !self.kept.contains_key(&exact)
-            && let Some(((w0, h0), recorded)) = self.latest.get(&(item.key, item.page)).cloned()
-        {
-            scene.append_shared(&recorded, at * Affine::scale_non_uniform(width / w0.max(1.0), height / h0.max(1.0)));
-            painted.placed += 1;
-            painted.pending += 1;
-            return;
-        }
+        // Always at its size, never a recording stretched: a stretched
+        // recording stretches the item's name with it (the owner saw it).
         let recorded = if let Some(recorded) = self.kept.get(&exact) {
             recorded.clone()
         } else {
@@ -475,9 +457,6 @@ impl Painter {
             };
             self.recorded(lanes, key, item.page, (width, height), &values, fill.as_ref(), painted)
         };
-        if whole_item {
-            self.latest.insert((item.key, item.page), ((width, height), recorded.clone()));
-        }
         scene.append_shared(&recorded, at);
         painted.placed += 1;
     }
