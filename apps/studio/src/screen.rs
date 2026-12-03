@@ -156,6 +156,9 @@ pub struct Screen {
     pub driver: timeline_view::Driver,
     /// The scripted run on this screen, when asked for (`STUDIO_BENCH`).
     pub bench: Rc<RefCell<Option<crate::benchrun::Run>>>,
+    /// Made-up people moving about (`STUDIO_FAKE_PEOPLE=3`), drawn with
+    /// everyone else ([`crate::fakes`]).
+    pub fakes: Option<Rc<RefCell<crate::fakes::Fakes>>>,
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
@@ -281,6 +284,7 @@ impl Screen {
             pointer: Signal::new(None),
             driver: timeline_view::Driver::new(),
             bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
+            fakes: crate::fakes::Fakes::from_env().map(|fakes| Rc::new(RefCell::new(fakes))),
             playhead: Signal::new(0.0),
             transport: Signal::new(Shown {
                 playing: false,
@@ -522,6 +526,11 @@ impl Screen {
                 people::me(&session, author),
             )
         };
+        // And the made-up people, as they last moved.
+        let mut everyone = everyone;
+        if let Some(fakes) = &self.fakes {
+            everyone.extend(fakes.borrow().people.iter().cloned());
+        }
         let (mut people_signal, mut me_signal) = (self.people, self.me);
         if *people_signal.peek() != everyone {
             people_signal.set(everyone);
@@ -1083,6 +1092,19 @@ impl Screen {
         if let Some(run) = self.bench.borrow_mut().as_mut() {
             let folder = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().session_folder());
             run.presented(&self.driver, cost.map(|cost| cost.encode), folder.as_deref());
+        }
+        // The made-up people move, and now and then make an edit.
+        if let Some(fakes) = &self.fakes {
+            let (project, view) = {
+                let studio = self.platform.studio.borrow();
+                (studio.project(), studio.timeline().view.clone())
+            };
+            let stepped = fakes.borrow_mut().step(self.now() / 1_000.0, &project, &view);
+            match stepped {
+                Some((_, Some(edit))) => self.run(edit),
+                Some((_, None)) => self.redraw(),
+                None => {}
+            }
         }
         let now = self.now();
         if let Some(cost) = cost {

@@ -20,6 +20,7 @@ pub mod bench;
 #[cfg(feature = "showcase")]
 pub mod trace;
 pub mod benchrun;
+pub mod fakes;
 pub mod devices;
 pub mod hub;
 pub mod keys;

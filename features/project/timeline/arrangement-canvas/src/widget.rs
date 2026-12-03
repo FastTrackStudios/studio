@@ -319,11 +319,17 @@ pub fn Canvas(
     }
     // One painter for both layers: the moving one paints over what the
     // lanes' last frame laid out (the heads' meters where they were put).
+    // The items drawn instanced on the GPU, over what vello drew of the
+    // lanes (where there's a GPU; else into the lanes' scene).
+    let instanced = use_hook(|| Rc::new(RefCell::new(crate::instanced::Instanced::new())));
     let painter = use_hook({
-        let (levels, overlay, edits) = (levels.clone(), overlay.clone(), edits.clone());
+        let (levels, overlay, edits, instanced) = (levels.clone(), overlay.clone(), edits.clone(), instanced.clone());
         move || {
             let mut painter = Painter::new();
-            painter.set_chunked(true);
+            painter.draw_instanced(instanced);
+            // Pages fitted on threads of their own, where there are threads.
+            #[cfg(not(target_arch = "wasm32"))]
+            painter.fit_on(crate::fits::Fitters::new(std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2).clamp(1, 8))));
             if let Some(edits) = &edits {
                 painter.show_edits(edits.clone());
             }
@@ -337,10 +343,17 @@ pub fn Canvas(
         }
     });
     let widget = use_hook({
-        let (shared, aim, size, resized, meter, painter) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone());
+        let (shared, aim, size, resized, meter, painter, instanced) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone(), instanced.clone());
         // In a texture of its own: a scroll or a zoom (the aim moved, no
-        // element changed) repaints this alone, over the page Blitz kept.
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None }))
+        // element changed) repaints this alone, over the page Blitz kept;
+        // the items drawn into it instanced, after vello's drawing.
+        move || {
+            let passes: fts_audio_ui::widget::PostPasses = Rc::new(move || {
+                let instanced = instanced.clone();
+                Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))
+            });
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None }).with_post_pass(passes))
+        }
     });
     // The track panel, in a texture of its own beside the lanes': a scroll
     // or zoom across repaints the lanes alone, the panel kept.

@@ -220,7 +220,13 @@ pub struct Rasterized<W> {
     raster: Option<anyrender_vello::Rasterizer>,
     /// The texture as the host knows it, and its size.
     texture: Option<(anyrender::ResourceId, (u32, u32))>,
+    /// What makes the widget's own GPU drawing over its scene, for each
+    /// rasteriser it gets ([`Rasterized::with_post_pass`]).
+    post_pass: Option<PostPasses>,
 }
+
+/// Makes a widget's GPU pass over its rasterised scene, once a rasteriser.
+pub type PostPasses = std::rc::Rc<dyn Fn() -> anyrender_vello::PostPass>;
 
 impl<W> Rasterized<W> {
     pub fn new(inner: W) -> Self {
@@ -228,7 +234,16 @@ impl<W> Rasterized<W> {
             inner,
             raster: None,
             texture: None,
+            post_pass: None,
         }
+    }
+
+    /// Draw `make`'s pass into the texture after the scene, each render (a
+    /// canvas's instanced primitives over what vello drew of it).
+    #[must_use]
+    pub fn with_post_pass(mut self, make: PostPasses) -> Self {
+        self.post_pass = Some(make);
+        self
     }
 }
 
@@ -247,6 +262,9 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
         self.raster = render_ctx
             .renderer_specific_context()
             .and_then(anyrender_vello::Rasterizer::new);
+        if let (Some(raster), Some(make)) = (self.raster.as_mut(), &self.post_pass) {
+            raster.set_post_pass(Some(make()));
+        }
         match self.raster.as_mut() {
             Some(raster) => self.inner.can_create_surfaces(raster),
             None => self.inner.can_create_surfaces(render_ctx),

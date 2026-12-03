@@ -1095,6 +1095,13 @@ impl Instanced {
         glyph
     }
 
+    /// Whether it has drawn on a GPU: until it has (a renderer with no GPU,
+    /// a pass not yet run), the painter draws items into its scene instead.
+    #[must_use]
+    pub fn active(&self) -> bool {
+        self.gpu.is_some()
+    }
+
     /// How many primitives this frame draws.
     #[must_use]
     pub fn len(&self) -> usize {

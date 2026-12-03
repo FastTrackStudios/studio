@@ -538,6 +538,17 @@ impl Painter {
     }
 
     fn paint_part(&mut self, part: Part, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        // Instanced only once its pass has run on a GPU (none headless):
+        // until then the items go into the scene.
+        let parked = if self.instanced.as_ref().is_some_and(|instanced| !instanced.borrow().active()) { self.instanced.take() } else { None };
+        let painted = self.paint_part_with(part, lanes, camera, play, scale, scene);
+        if parked.is_some() {
+            self.instanced = parked;
+        }
+        painted
+    }
+
+    fn paint_part_with(&mut self, part: Part, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
         let (with_lanes, with_panel) = (part != Part::Panel, part != Part::Lanes);
         // Scrolled a whole number of pixels: an item lands on the same
         // pixel whether it's drawn alone or from a chunk recorded once.
