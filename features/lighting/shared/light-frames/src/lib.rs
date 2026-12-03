@@ -308,3 +308,104 @@ mod tests {
         assert_eq!(report.first_beyond.len(), 2);
     }
 }
+
+/// The photosensitivity guidance the Ignition plan takes as the default
+/// strobe ceiling (#882, open question 3): flashes a second, per fixture
+/// and for the whole rig.
+pub const STROBE_CEILING_HZ: f64 = 3.0;
+
+/// A stretch of frames where a fixture (or the rig) flashes faster than a
+/// ceiling.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flashing {
+    /// The dimmer channel (universe, 0-based channel), or `None` for the
+    /// rig as a whole.
+    pub channel: Option<(u16, u16)>,
+    pub from_frame: usize,
+    pub to_frame: usize,
+    /// The most flashes in any one second of the stretch.
+    pub peak_hz: f64,
+}
+
+/// Where `frames` flash faster than `ceiling_hz`: a flash is a dimmer
+/// channel rising from below a quarter to above half (hysteresis, so a
+/// shimmer near one level isn't counted), counted over a sliding second;
+/// the rig flashes when any of its dimmers does in a frame. Shutter strobe
+/// channels are found by [`strobe_channel_frames`].
+#[must_use]
+pub fn flashing(golden: &Golden, kinds: &Kinds, ceiling_hz: f64) -> Vec<Flashing> {
+    let window = usize::try_from(golden.hz.max(1)).unwrap_or(40);
+    let dimmers: Vec<(u16, u16)> = kinds.0.iter().filter(|(_, k)| **k == Kind::Dimmer).map(|(at, _)| *at).collect();
+    let mut flashes: Vec<Vec<bool>> = vec![vec![false; golden.frames.len()]; dimmers.len() + 1];
+    for (d, (universe, channel)) in dimmers.iter().enumerate() {
+        let mut lit = false;
+        for k in 0..golden.frames.len() {
+            let level = golden.universe(k, *universe).map_or(0, |u| u[usize::from(*channel)]);
+            if !lit && level >= 128 {
+                lit = true;
+                flashes[d][k] = true;
+                flashes[dimmers.len()][k] = true;
+            } else if lit && level < 64 {
+                lit = false;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (d, rises) in flashes.iter().enumerate() {
+        let channel = dimmers.get(d).copied();
+        let mut stretch: Option<Flashing> = None;
+        let mut count = 0usize;
+        for k in 0..rises.len() {
+            count += usize::from(rises[k]);
+            if k >= window {
+                count -= usize::from(rises[k - window]);
+            }
+            #[expect(clippy::cast_precision_loss, reason = "a count of frames in a second")]
+            let rate = count as f64;
+            if rate > ceiling_hz {
+                let s = stretch.get_or_insert(Flashing { channel, from_frame: k.saturating_sub(window - 1), to_frame: k, peak_hz: rate });
+                s.to_frame = k;
+                s.peak_hz = s.peak_hz.max(rate);
+            } else if let Some(done) = stretch.take() {
+                out.push(done);
+            }
+        }
+        out.extend(stretch);
+    }
+    out
+}
+
+/// Frames in which any shutter strobe channel is open past its closed
+/// range (a non-zero byte: what a strobe means is the fixture's own).
+#[must_use]
+pub fn strobe_channel_frames(golden: &Golden, kinds: &Kinds) -> usize {
+    let strobes: Vec<(u16, u16)> = kinds.0.iter().filter(|(_, k)| **k == Kind::Strobe).map(|(at, _)| *at).collect();
+    (0..golden.frames.len())
+        .filter(|k| strobes.iter().any(|(u, c)| golden.universe(*k, *u).is_some_and(|b| b[usize::from(*c)] != 0)))
+        .count()
+}
+
+#[cfg(test)]
+mod strobe_tests {
+    use super::*;
+
+    #[test]
+    fn a_dimmer_flashing_at_five_hertz_is_over_three_and_at_two_is_not() {
+        let hz = 40;
+        let frame = |on: bool| {
+            let mut f = vec![0u8; 512];
+            f[0] = if on { 255 } else { 0 };
+            f
+        };
+        let run = |period: usize| {
+            let raw: Vec<u8> = (0..hz as usize * 4).flat_map(|k| frame(k % period < period / 2)).collect();
+            Golden::from_raw(&raw, hz, &[1]).unwrap()
+        };
+        let mut kinds = Kinds::default();
+        kinds.0.insert((1, 0), Kind::Dimmer);
+        let fast = flashing(&run(8), &kinds, STROBE_CEILING_HZ);
+        assert_eq!(fast.iter().filter(|f| f.channel.is_some()).count(), 1);
+        assert!((fast[0].peak_hz - 5.0).abs() < 1e-9, "{fast:?}");
+        assert!(flashing(&run(20), &kinds, STROBE_CEILING_HZ).is_empty());
+    }
+}
