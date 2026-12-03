@@ -47,4 +47,4 @@ pub use self::instanced::Instanced;
 pub use self::fits::Fitters;
 pub use self::wave::{Joined, Layered, Wave, WaveLayer, Waves};
 pub use self::cursor::{Edits, Play};
-pub use self::widget::{Aim, Canvas};
+pub use self::widget::{Aim, Canvas, FitInPlace};

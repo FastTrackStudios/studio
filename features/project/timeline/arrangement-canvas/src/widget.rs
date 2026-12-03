@@ -264,6 +264,12 @@ impl blitz_dom::Widget for Moving {
 /// `moved` is bumped by whoever moves `aim` between renders (a scroll):
 /// only this leaf renders again, and the next frame paints the new view.
 /// `onsize` is told the size layout gave it, when that changes.
+/// Given by a host that draws frame for frame (a scripted run that must
+/// draw the same every time): pages are fitted on the frame that wants
+/// them, never on threads (whose fits land on whichever frame they're done).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FitInPlace;
+
 #[component]
 pub fn Canvas(
     lanes: ReadSignal<Rc<Lanes>>,
@@ -322,14 +328,18 @@ pub fn Canvas(
     // The items drawn instanced on the GPU, over what vello drew of the
     // lanes (where there's a GPU; else into the lanes' scene).
     let instanced = use_hook(|| Rc::new(RefCell::new(crate::instanced::Instanced::new())));
+    let in_place = try_consume_context::<FitInPlace>().is_some();
     let painter = use_hook({
         let (levels, overlay, edits, instanced) = (levels.clone(), overlay.clone(), edits.clone(), instanced.clone());
         move || {
             let mut painter = Painter::new();
             painter.draw_instanced(instanced);
-            // Pages fitted on threads of their own, where there are threads.
+            // Pages fitted on threads of their own, where there are threads
+            // (unless the host draws frame for frame: [`FitInPlace`]).
             #[cfg(not(target_arch = "wasm32"))]
-            painter.fit_on(crate::fits::Fitters::new(std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2).clamp(1, 8))));
+            if !in_place {
+                painter.fit_on(crate::fits::Fitters::new(std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2).clamp(1, 8))));
+            }
             if let Some(edits) = &edits {
                 painter.show_edits(edits.clone());
             }

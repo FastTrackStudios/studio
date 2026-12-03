@@ -234,6 +234,12 @@ impl Studio {
         &self.who
     }
 
+    /// The project as it is now, read now if it must be (a test's, a
+    /// harness's: never a window's frame).
+    pub fn state(&self) -> ProjectState {
+        self.project.state()
+    }
+
     /// The project as last read: at once, a moment behind a change from
     /// elsewhere while its read is made ([`Studio::latest`]).
     pub fn project(&self) -> ProjectState {

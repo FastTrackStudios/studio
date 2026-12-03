@@ -105,6 +105,14 @@ fn differing(old: &[u8], new: &[u8], width: u32) -> (usize, (u32, u32, u32, u32)
     (count, (x0, y0, x1, y1))
 }
 
+/// `picture` written to `to` as a PNG.
+///
+/// # Errors
+/// The file couldn't be written.
+pub fn write_png(to: &std::path::Path, picture: &crate::Picture) -> std::io::Result<()> {
+    std::fs::write(to, png_bytes(picture.width, picture.height, &picture.rgba))
+}
+
 fn png_bytes(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     {

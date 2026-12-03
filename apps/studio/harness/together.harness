@@ -1,0 +1,50 @@
+# Three people in the golden session at once: each points, selects, drags
+# and edits in their own window, and every copy ends the same as the
+# engine's. `just harness apps/studio/harness/together.harness`
+#
+# Tracks by name, their folders' names before them when names repeat
+# (`Kick/In`); `tracks` lists every track with items.
+
+join Cody Ana Sam
+frames 30
+
+# Cody points at the flute and selects time; Ana opens the keys (shut
+# when the session opens) and takes the piano's items; Sam puts a razor
+# area on the snare's top mic.
+Cody: point 20 Flute
+Cody: select-time 16 24
+Ana: fold Keys open
+Ana: select-items Piano 0 600
+Sam: razor Snare/Top 30 34
+frames 20
+Ana: expect selected 12
+sync 5
+
+# Ana drags across empty lanes with the pointer (a marquee).
+Ana: drag 1 Flute 3 Oboe 12
+frames 10
+
+# Cody renames the click, by name, as the command line would.
+Cody: do {"action": "track.rename_track", "id": 2, "name": "Click (harness)"}
+frames 10
+sync 5
+
+# Sam zooms in with the wheel, takes the strings' items with a marquee
+# and splits them where the edit cursor is with a key.
+Sam: point 30 "Violin 1"
+Sam: wheel -3 ctrl
+frames 20
+Sam: marquee "Violin 1" Contrabass 0 600
+Sam: expect selected 45
+Sam: do {"action": "timeline.set_edit_cursor", "at": 290}
+frames 5
+Sam: key s
+frames 20
+sync 5
+# The strings' items under the cursor (each from 280.5 s) cut in two, in everyone's copy.
+Sam: expect items 25496
+Cody: expect items 25496
+
+Cody: shot cody.png
+Sam: shot sam.png
+state state.txt

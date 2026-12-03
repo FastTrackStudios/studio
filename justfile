@@ -105,6 +105,36 @@ profile *args="--screensets Session --rounds 1":
     nix shell nixpkgs#inferno -c inferno-flamegraph --title "golden-bench: main thread" --width 2400 < target/profiles/golden-bench.folded > target/profiles/golden-bench.svg
     @echo "flame graph: target/profiles/golden-bench.svg; interactive: samply load target/profiles/golden-bench.json.gz"
 
+# A script run against a real session, headless (`studio::harness`): the
+# golden session fresh from the fixture, opened by an offline engine on a
+# relay on 127.0.0.1, everyone the script names joining with a copy and a
+# window of their own. Exact by default (the same state and pictures every
+# run); `--live` runs as the desktop window does, `--gpu` renders each frame
+# on the GPU, `--trace x.json` writes every span for Perfetto. What it
+# writes goes in target/harness. `just harness apps/studio/harness/together.harness --live --gpu`
+harness script *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin studio-harness
+    mkdir -p target/harness
+    OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-error}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio-harness {{script}} --out target/harness {{args}}
+
+# The same run under samply: the main thread's flame graph
+# (target/profiles/harness.svg) and its summary, every thread in the
+# profile (`samply load target/profiles/harness.json.gz`).
+harness-profile script *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin studio-harness
+    mkdir -p target/harness target/profiles
+    OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-error}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    nix shell nixpkgs#samply -c samply record --save-only --unstable-presymbolicate --rate 2000 \
+        -o target/profiles/harness.json.gz target/release-fast/studio-harness {{script}} --out target/harness {{args}} > target/profiles/harness.log
+    python3 -I scripts/profile-summary.py target/profiles/harness.json.gz studio-harness 60 --collapsed target/profiles/harness.folded
+    nix shell nixpkgs#inferno -c inferno-flamegraph --title "studio-harness: main thread" --width 2400 < target/profiles/harness.folded > target/profiles/harness.svg
+    @echo "flame graph: target/profiles/harness.svg; interactive: samply load target/profiles/harness.json.gz"
+
 # The golden session with a crowd of made-up collaborators (each a real
 # copy of the session, joined as another machine joins), moving items and
 # groups of them, writing MIDI notes, turning volumes, renaming, recolouring

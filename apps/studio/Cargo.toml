@@ -20,9 +20,19 @@ path = "src/bin/studio-showcase.rs"
 required-features = ["showcase"]
 
 # The golden session at the owner's display size, driven and timed (`just golden-bench`).
+# A script run against a real session, headless (`just harness <script>`).
+[[bin]]
+name = "studio-harness"
+path = "src/bin/studio-harness.rs"
+required-features = ["showcase"]
+
 [[bin]]
 name = "golden-bench"
 path = "src/bin/golden-bench.rs"
+required-features = ["showcase"]
+
+[[test]]
+name = "harness"
 required-features = ["showcase"]
 
 [features]

@@ -24,6 +24,10 @@ use crate::arrangement_view::{ArrangeRowKind, Derived, LaneBand};
 use crate::canvas::{Below, ItemsFrom, ShownMemo, Stores};
 use mixer_view_model::Strip as Track;
 
+/// Given by a host that draws frame for frame: the canvas's pages fitted
+/// in place.
+pub use arrangement_canvas::FitInPlace;
+
 /// Given by a host: whether its window draws on the display's clock (the
 /// arrangement's items made on a thread of their own) or on its own (in
 /// place, frame for frame: a test, a headless bench, a clip).

@@ -120,8 +120,8 @@ impl Drop for Written {
             .collect();
         let trace = serde_json::json!({ "traceEvents": events, "displayTimeUnit": "ms" });
         match std::fs::write(&self.to, trace.to_string()) {
-            Ok(()) => eprintln!("golden-bench: {} spans written to {}", all.len(), self.to.display()),
-            Err(why) => eprintln!("golden-bench: the trace wasn't written to {}: {why}", self.to.display()),
+            Ok(()) => eprintln!("{} spans written to {}", all.len(), self.to.display()),
+            Err(why) => eprintln!("the trace wasn't written to {}: {why}", self.to.display()),
         }
     }
 }
