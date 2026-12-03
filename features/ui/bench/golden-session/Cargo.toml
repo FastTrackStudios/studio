@@ -36,3 +36,11 @@ track.workspace = true
 signal.workspace = true
 synth.workspace = true
 effect-chains.workspace = true
+# The orchestra: MusicXML scores read into MIDI items with their notation.
+roxmltree = "0.20"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+spelling.workspace = true
+marker.workspace = true
+song-key.workspace = true
+tempo-map.workspace = true
+time.workspace = true

@@ -61,13 +61,14 @@ pub fn kind(name: &str) -> Kind {
     }
 }
 
-/// The song's sections: its regions on the section lane, in time order.
+/// The song's sections: its regions on the section lane within the song
+/// (the orchestra's scores have regions of their own after it), in time order.
 pub fn sections(project: &ProjectState) -> Vec<(String, f64, f64)> {
     let mut sections: Vec<(String, f64, f64)> = project
         .marks
         .regions()
         .iter()
-        .filter(|region| region.lane == Some(1))
+        .filter(|region| region.lane == Some(1) && region.end <= harmony::SONG.1 + 1e-6)
         .map(|region| (region.name.clone(), region.start, region.end))
         .collect();
     sections.sort_by(|a, b| a.1.total_cmp(&b.1));
