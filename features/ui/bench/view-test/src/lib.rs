@@ -137,7 +137,12 @@ impl Mounted {
         };
         let slot = host.bench.clone();
         let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size);
-        let window = Headless::new(vdom, size, now_ms());
+        let mut window = Headless::new(vdom, size, now_ms());
+        // One frame drawn, as the window draws it before anyone can point:
+        // what's drawn by a widget learns the size layout gave it there
+        // (the arrangement's canvas tells its view), and what that sets runs.
+        window.frame_cost(now_ms());
+        window.settle(now_ms());
         let bench = slot.borrow().clone().expect("the shell made its bench");
         Mounted { window, bench, desk }
     }
@@ -203,6 +208,13 @@ impl Mounted {
     pub fn wheel(&mut self, at: At, lines: f64) -> &mut Mounted {
         self.window.wheel(at, lines, now_ms());
         self
+    }
+
+    /// The wheel turned `lines` at `at`, a frame's time on (16 ms), and what
+    /// the frame after it cost to lay out and build: the whole window's.
+    pub fn wheel_frame(&mut self, at: At, lines: f64) -> headless_window::FrameCost {
+        NOW_MS.with(|now| now.set(now.get() + 16.0));
+        self.window.wheel_frame(at, lines, now_ms())
     }
 
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
@@ -288,23 +300,72 @@ impl Mounted {
         self.find(name, value).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
     }
 
+    /// What the arrangement last published of what it draws: its lanes,
+    /// items, hit areas and the rest, in the lanes' own coordinates
+    /// (`tool::Geometry`). The arrangement is one painted widget; this is
+    /// what a test aims by.
+    ///
+    /// # Panics
+    /// When the view isn't the arrangement.
+    pub fn geometry(&self) -> Arc<tool::Geometry> {
+        self.bench.geometry.borrow().clone().expect("the arrangement has published its geometry")
+    }
+
+    /// Where a point in the lanes' coordinates is in the window: right of
+    /// the lanes' left edge it scrolls across with the lanes, left of it
+    /// (the track panel) it doesn't; below their top it scrolls down with
+    /// them, above it (the ruler and bands) it doesn't.
+    fn placed(&self, (x, y): (f64, f64)) -> At {
+        let (left, top, _, _) = self.find("data-lanes", "origin").expect("the arrangement's lanes");
+        let visible = self.geometry().visible;
+        let across = if x >= 0.0 { x - visible.x } else { x };
+        let down = if y >= 0.0 { y - visible.y } else { y };
+        (left + across as f32, top + down as f32)
+    }
+
+    /// The box of anchor `id` in the window (`item:7`, `lane:3`,
+    /// `tcp:3@mute`): left, top, width and height.
+    pub fn anchor(&self, id: &str) -> Option<(f32, f32, f32, f32)> {
+        let rect = self.geometry().get(id)?.rect;
+        let (x, y) = self.placed((rect.x, rect.y));
+        Some((x, y, rect.w as f32, rect.h as f32))
+    }
+
+    /// The id of the first anchor of `kind` whose field `field` is `value`
+    /// (a number or a text, compared as text): `("item", "name", "Kick
+    /// Intro")`.
+    pub fn anchor_of(&self, kind: &str, field: &str, value: &str) -> Option<String> {
+        let geometry = self.geometry();
+        let matches = |anchor: &&tool::Anchor| match anchor.fields.iter().find(|(name, _)| name == field).map(|(_, value)| value) {
+            Some(tool::Value::Text(text)) => text == value,
+            Some(tool::Value::Num(n)) => n.to_string() == value,
+            Some(tool::Value::Flag(flag)) => flag.to_string() == value,
+            _ => false,
+        };
+        geometry.of_kind(kind).find(matches).map(|anchor| anchor.id.clone())
+    }
+
+    /// The box of the first anchor of `kind` whose field `field` is
+    /// `value`, in the window.
+    pub fn find_anchor(&self, kind: &str, field: &str, value: &str) -> Option<(f32, f32, f32, f32)> {
+        self.anchor(&self.anchor_of(kind, field, value)?)
+    }
+
     /// Where `seconds` on `track`'s lane is in the arrangement, at the
     /// middle of the lane's height.
     ///
     /// # Panics
     /// When the view isn't the arrangement, or the track has no lane shown.
     pub fn at(&self, seconds: f64, track: TrackId) -> At {
-        let (x, _, _, _) = self.find("data-lanes", "origin").expect("the arrangement's lanes");
-        let (_, y, _, h) = self.find("data-track", &track.0.to_string()).unwrap_or_else(|| panic!("track {} has a lane", track.0));
-        (x + (seconds * self.timeline().view.zoom) as f32, y + h / 2.0)
+        self.at_height(seconds, track, 0.5)
     }
 
     /// The same, at `fraction` of the lane's height from its top (a lane
     /// of a track whose lanes are shown).
     pub fn at_height(&self, seconds: f64, track: TrackId, fraction: f32) -> At {
-        let (x, _) = self.at(seconds, track);
-        let (_, y, _, h) = self.find("data-track", &track.0.to_string()).expect("the track's lane");
-        (x, y + h * fraction)
+        let lane = self.geometry().get(&format!("lane:{}", track.0)).map(|anchor| anchor.rect).unwrap_or_else(|| panic!("track {} has a lane", track.0));
+        let zoom = self.timeline().view.zoom;
+        self.placed((seconds * zoom, lane.y + lane.h * f64::from(fraction)))
     }
 
     /// The window as a structural snapshot: one line per element that

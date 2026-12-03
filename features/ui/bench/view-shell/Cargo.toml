@@ -10,6 +10,9 @@ description = "The view bench's window: one view (the arrangement, the mixer, th
 kind = "ui"
 
 [dependencies]
+# What the arrangement publishes of what it draws (its geometry): kept for
+# whoever aims at it (a test, a script) instead of at elements.
+tool.workspace = true
 # The chart panel: the song's chart engraved, and its edits done to the chart item.
 chart.workspace = true
 chart-editing.workspace = true

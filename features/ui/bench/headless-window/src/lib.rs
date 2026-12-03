@@ -23,4 +23,4 @@ mod window;
 
 pub use snapshot::{assert_pixels, assert_snapshot, diff};
 pub use tree::{Element, Tree, compound, find_in, find_matching, matches};
-pub use window::{At, Headless, Picture, missing_glyphs};
+pub use window::{At, FrameCost, Headless, Picture, missing_glyphs};

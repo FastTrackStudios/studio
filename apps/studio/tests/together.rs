@@ -187,7 +187,7 @@ fn an_action_run_on_the_engine_appears_in_an_open_window() {
 
     assert_eq!(cody.borrow().project().tracks.get(TrackId(2)).expect("bass").name, "Bass DI");
     assert_eq!(window.does(|screen| screen.project.peek().tracks.get(TrackId(2)).map(|t| t.name.clone())), Some("Bass DI".into()), "and on screen");
-    assert!(window.html().contains("Bass DI"));
+    assert!(window.named("lane").iter().any(|lane| lane == "Bass DI"), "drawn: its lane is named so");
 }
 
 /// What one window shows of another in the arrangement: their edit

@@ -34,6 +34,10 @@ peniko.workspace = true
 theme.workspace = true
 # The lanes, painted by themselves into the window's scene.
 arrangement-canvas.workspace = true
+# A view move told to the document once the view has rested (`view_settle_ms`).
+futures-timer.workspace = true
+# The play cursor's reports, timed (the canvas glides between them).
+web-time.workspace = true
 dioxus.workspace = true
 tracing.workspace = true
 # The ids a pointer and a selection name.

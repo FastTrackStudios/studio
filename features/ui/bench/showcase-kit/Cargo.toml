@@ -10,6 +10,8 @@ description = "Scripted people using Studio's windows, filmed: a script as data,
 kind = "ui"
 
 [dependencies]
+# What a painted view publishes of what it draws (its anchors), found by name.
+tool.workspace = true
 # A theme by name is a pack's theme, loaded as the views' look.
 theme.workspace = true
 # The windows: headless, laid out and drawn by Blitz on the CPU.

@@ -13,7 +13,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
 use facet::Facet;
-use headless_window::Headless;
+use headless_window::{Headless, Tree};
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
     gallery::file_name,
@@ -202,7 +202,11 @@ impl Fast {
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
         let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone()).with_root_context(size);
-        let screen = Headless::new(vdom, size, 0.0);
+        let mut screen = Headless::new(vdom, size, 0.0);
+        // One frame drawn, as the window draws it: the arrangement's canvas
+        // learns its size there and tells its view.
+        screen.frame_cost(0.0);
+        screen.settle(0.0);
         let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
         let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
         Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view })
@@ -300,6 +304,15 @@ impl Room for Fast {
 }
 
 impl Window for Fast {
+    fn tree(&mut self) -> Tree {
+        let tree = self.screen.tree();
+        // What the arrangement's and the mixer's canvases draw, as anchors.
+        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone()]
+            .into_iter()
+            .flatten()
+            .fold(tree, |tree, geometry| showcase_kit::point::with_anchors(tree, &geometry, self.screen.size()))
+    }
+
     fn screen(&mut self) -> &mut Headless {
         &mut self.screen
     }
@@ -376,7 +389,7 @@ pub fn film(interaction: &Interaction, view: View, theme: &str, filming: &Filmin
     let script = interaction.script(theme, view);
     let mut room = Fast::open_on(view, script.opens.as_deref().unwrap_or("song"), theme, (1280, 800))?;
     let run = runner::run(&script, &mut room, filming).map_err(|why| why.to_string())?;
-    let tree = room.screen.tree();
+    let tree = room.tree();
     let size = room.screen.size();
     let mut unmet = Vec::new();
     for want in interaction.expect.iter().flatten() {

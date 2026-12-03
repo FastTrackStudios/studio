@@ -78,7 +78,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -641,7 +641,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -1089,9 +1089,12 @@ dependencies = [
  "dioxus-native-dom",
  "fontique 0.12.0",
  "frame",
+ "fts-audio-ui",
  "kurbo 0.13.1",
  "peniko 0.6.1",
  "theme",
+ "timeline-editing",
+ "web-time",
 ]
 
 [[package]]
@@ -1714,7 +1717,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1725,7 +1728,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -1764,7 +1767,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1775,7 +1778,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -1787,7 +1790,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -1809,7 +1812,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1832,7 +1835,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -3639,7 +3642,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 
 [[package]]
 name = "delay"
@@ -4242,7 +4245,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.8.0-alpha.3"
-source = "git+https://www.github.com/FastTrackStudios/vendor?rev=25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96#25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96"
+source = "git+https://www.github.com/FastTrackStudios/vendor?rev=9f621fcf04343576231c82529023e9959399f6d4#9f621fcf04343576231c82529023e9959399f6d4"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -6050,7 +6053,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=89284ad45d6b7dc3682d9e978568eeb97cbb4d41#89284ad45d6b7dc3682d9e978568eeb97cbb4d41"
+source = "git+https://github.com/FastTrackStudios/frame?rev=68abcf570b80e0ac705d481de5103c4c939c271e#68abcf570b80e0ac705d481de5103c4c939c271e"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -6075,6 +6078,7 @@ dependencies = [
  "svg",
  "taffy 0.7.7",
  "thiserror 2.0.21",
+ "unicode-segmentation",
  "uuid",
  "vello",
  "winit 0.30.13",
@@ -8440,6 +8444,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "key-sequence"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "key-bindings",
+]
+
+[[package]]
 name = "keyboard-focus"
 version = "0.1.0"
 
@@ -10194,6 +10206,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixer-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "frame",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "theme",
+ "web-time",
+]
+
+[[package]]
 name = "mixer-store"
 version = "0.1.0"
 dependencies = [
@@ -10212,9 +10241,11 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "kurbo 0.13.1",
  "level-scale",
  "lucide-dioxus",
  "mixer",
+ "mixer-canvas",
  "mixer-store",
  "mixer-view-model",
  "project",
@@ -10222,6 +10253,7 @@ dependencies = [
  "theme",
  "theme-widget",
  "timeline",
+ "tool",
  "tracing",
  "track",
 ]
@@ -15578,6 +15610,7 @@ dependencies = [
  "png 0.17.16",
  "theme",
  "thiserror 2.0.21",
+ "tool",
 ]
 
 [[package]]
@@ -16463,6 +16496,8 @@ dependencies = [
  "audio-device",
  "audio-files",
  "audio-item",
+ "blitz-shell",
+ "blitz-traits",
  "carrier",
  "carrier-fake",
  "chart",
@@ -16485,6 +16520,8 @@ dependencies = [
  "item",
  "key-bindings",
  "key-profiles",
+ "key-sequence",
+ "keyboard-focus",
  "lighting-item",
  "lighting-item-view",
  "marker",
@@ -16524,12 +16561,14 @@ dependencies = [
  "timeline",
  "timeline-view",
  "timeline-view-model",
+ "tool",
  "tracing",
  "track",
  "transport",
  "transport-bar",
  "video-view",
  "view-fixtures",
+ "which-key",
  "workspace",
 ]
 
@@ -16896,7 +16935,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8ad7c62400fedcc74686553ee5afc9bc141207ae#8ad7c62400fedcc74686553ee5afc9bc141207ae"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -17928,6 +17967,7 @@ dependencies = [
  "curve",
  "dioxus",
  "dioxus-ssr",
+ "futures-timer",
  "headless-window",
  "item",
  "kurbo 0.13.1",
@@ -17950,6 +17990,7 @@ dependencies = [
  "view-fixtures",
  "view-shell",
  "view-test",
+ "web-time",
 ]
 
 [[package]]
@@ -17967,6 +18008,7 @@ dependencies = [
  "effect-chains",
  "golden-template",
  "item",
+ "key-bindings",
  "lighting-item",
  "marker",
  "media",
@@ -17975,6 +18017,7 @@ dependencies = [
  "mixer-view-model",
  "parameters",
  "project",
+ "recording",
  "serde_json",
  "show",
  "song-key",
@@ -19751,6 +19794,7 @@ dependencies = [
 name = "view-bench"
 version = "0.1.0"
 dependencies = [
+ "blitz-shell",
  "project",
  "rpp",
  "rpp-to-project",
@@ -19849,6 +19893,7 @@ dependencies = [
  "timeline",
  "timeline-view",
  "timeline-view-model",
+ "tool",
  "tracing",
  "track",
  "transport",
@@ -19864,6 +19909,7 @@ dependencies = [
  "blitz-traits",
  "comping",
  "dioxus",
+ "fts-audio-ui",
  "headless-window",
  "item",
  "media",
@@ -19871,6 +19917,7 @@ dependencies = [
  "theme",
  "timeline",
  "timeline-view-model",
+ "tool",
  "track",
  "transport",
  "view-fixtures",
@@ -20937,6 +20984,16 @@ dependencies = [
  "home",
  "once_cell",
  "rustix 0.38.44",
+]
+
+[[package]]
+name = "which-key"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "dioxus",
+ "dioxus-ssr",
+ "key-bindings",
 ]
 
 [[package]]

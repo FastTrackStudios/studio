@@ -28,25 +28,33 @@ pub fn points_for(width: f32) -> usize {
 /// end, 0.
 pub fn waveform(peaks: &MediaPeaks, offset: f64, length: f64, rate: f64, points: usize) -> Vec<f32> {
     let points = points.max(1);
+    let mut out = vec![0.0; points];
+    columns(peaks, (offset, rate), 0.0, length / points as f64, &mut out);
+    out
+}
+
+/// The loudest any channel of `peaks`' media reaches (0 to 1) over each
+/// of `out.len()` columns `step` seconds of the item wide, the first `from`
+/// seconds into an item that starts `offset` seconds into its media and
+/// plays at `rate`: each read from the coarsest level that still gives every
+/// column a peak. Past the media's end, 0. What the arrangement's canvas
+/// keeps a chunk at a time (`arrangement_canvas::Waves`).
+pub fn columns(peaks: &MediaPeaks, (offset, rate): (f64, f64), from: f64, step: f64, out: &mut [f32]) {
     let hz = f64::from(peaks.rate);
-    let per_point = (length * rate * hz / points as f64).max(f64::MIN_POSITIVE);
-    let Some(level) = peaks.level_for(per_point) else {
-        return vec![0.0; points];
+    let per_column = (step * rate * hz).max(f64::MIN_POSITIVE);
+    let Some(level) = peaks.level_for(per_column) else {
+        out.fill(0.0);
+        return;
     };
     let window = f64::from(level.samples_per_peak.max(1));
     let (count, channels) = (level.count(), usize::from(level.channels.max(1)));
-    let first = offset * hz;
-    (0..points)
-        .map(|point| {
-            let (from, until) = (first + point as f64 * per_point, first + (point + 1) as f64 * per_point);
-            let a = ((from / window).floor().max(0.0) as usize).min(count);
-            let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
-            (a..b)
-                .flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak)))
-                .fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs()))
-                .min(1.0)
-        })
-        .collect()
+    let first = (offset + from * rate) * hz;
+    for (column, out) in out.iter_mut().enumerate() {
+        let (start, until) = (first + column as f64 * per_column, first + (column + 1) as f64 * per_column);
+        let a = ((start / window).floor().max(0.0) as usize).min(count);
+        let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
+        *out = (a..b).flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak))).fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs())).min(1.0);
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +92,16 @@ mod tests {
             let wanted = (k + 1) as f32 / 100.0;
             assert!((amp - wanted).abs() < 0.012, "point {k}: {amp} not {wanted}");
         }
+    }
+
+    #[test]
+    fn columns_from_anywhere_in_the_item_are_its_waveform_there() {
+        let peaks = growing();
+        // An item from 1 s into its media: its columns from 4 s in are its
+        // media's from 5 s, as an item starting there draws them.
+        let mut out = vec![0.0; 64];
+        columns(&peaks, (1.0, 1.0), 4.0, 2.0 / 64.0, &mut out);
+        assert_eq!(out, waveform(&peaks, 5.0, 2.0, 1.0, 64));
     }
 
     #[test]

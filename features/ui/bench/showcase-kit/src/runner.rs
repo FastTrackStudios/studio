@@ -10,13 +10,19 @@
 
 use crate::chrome::Caption;
 use crate::film::{self, Arrange};
-use headless_window::{At, Headless, Picture};
+use headless_window::{At, Headless, Picture, Tree};
 use crate::point::{Missing, Vocabulary};
 use crate::script::{Does, Planned, Script, ScriptError, Target};
 
 /// One person's window, as the runner drives it.
 pub trait Window {
     fn screen(&mut self) -> &mut Headless;
+    /// What's on screen, as a script's words find it: the window's
+    /// elements, and whatever its painted views publish as anchors
+    /// ([`crate::point::with_anchors`]).
+    fn tree(&mut self) -> Tree {
+        self.screen().tree()
+    }
     /// The names the views in this window give what they draw.
     fn vocabulary(&self) -> &Vocabulary;
     /// The named action, through the window's one `execute`.
@@ -388,7 +394,7 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
                 let cropped = match &still.element {
                     None => Ok(picture.clone()),
                     Some(phrase) => {
-                        let tree = window.screen().tree();
+                        let tree = window.tree();
                         window.vocabulary().element(phrase, &tree, size).map(|e| film::crop(&picture, e.rect))
                     }
                 };
@@ -437,7 +443,7 @@ const TURNS_TO_REVEAL: usize = 6;
 fn scrolled_towards(window: &mut dyn Window, step: &Planned, revealing: &mut Option<Reveal>, now_ms: f64) -> bool {
     let (Does::Click { on, .. } | Does::Drag { on, .. } | Does::Wheel { on, .. }) = &step.does else { return false };
     let size = window.screen().size();
-    let tree = window.screen().tree();
+    let tree = window.tree();
     if !matches!(window.vocabulary().point(on, &tree, size), Err(Missing::NotShown { .. })) {
         return false;
     }
@@ -486,7 +492,7 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
         let mut was: Option<(f32, f32)> = None;
         let mut stuck = 0;
         for _ in 0..SCROLLS_TO_FIND {
-            let tree = window.screen().tree();
+            let tree = window.tree();
             let found = window.vocabulary().point(phrase, &tree, size);
             match found {
                 Err(Missing::NotShown { .. }) => {
@@ -507,7 +513,7 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
                 other => return other.map_err(Failure::Missing),
             }
         }
-        let tree = window.screen().tree();
+        let tree = window.tree();
         window.vocabulary().point(phrase, &tree, size).map_err(Failure::Missing)
     };
     let done = |result: Result<(), Failure>| match result {

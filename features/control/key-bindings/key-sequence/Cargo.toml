@@ -1,0 +1,17 @@
+[package]
+name = "key-sequence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A key sequence being typed: the keys pressed so far, a held first key keeping it open, auto-repeat ignored, Escape cancelling, and what each key does with the bindings in use"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The bindings looked up, and the chords pressed.
+key-bindings.workspace = true
+
+[dev-dependencies]
+action-call.workspace = true

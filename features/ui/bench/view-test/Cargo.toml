@@ -11,6 +11,8 @@ kind = "ui"
 
 [dependencies]
 view-shell.workspace = true
+# The arrangement's published geometry, what a test aims by.
+tool.workspace = true
 view-fixtures.workspace = true
 # The looks a test switches between.
 theme.workspace = true
@@ -28,5 +30,7 @@ headless-window.workspace = true
 blitz-traits.workspace = true
 
 [dev-dependencies]
+# A knob turned by the wheel as a real window sends it (tests/wheel.rs).
+fts-audio-ui.workspace = true
 comping.workspace = true
 transport.workspace = true

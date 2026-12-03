@@ -147,6 +147,15 @@ fn scrolling() {
 }
 
 #[test]
+fn the_rows_zoom() {
+    assert_eq!(View::default().rows, 1.0, "the look's height");
+    assert_eq!(apply(SetRows { rows: 2.5 }).unwrap().view.rows, 2.5);
+    assert_eq!(apply(SetRows { rows: 0.1 }), Err(TimelineError::RowsOutOfRange { rows: 0.1 }));
+    assert!(matches!(apply(SetRows { rows: f64::NAN }), Err(TimelineError::RowsOutOfRange { .. })));
+    assert!(!SetRows { rows: 2.0 }.is_presence(), "one window's view");
+}
+
+#[test]
 fn fold_and_unfold() {
     let folded = apply(FoldTrack { track: t(1), folded: true }).unwrap();
     assert!(folded.view.is_folded(t(1)));

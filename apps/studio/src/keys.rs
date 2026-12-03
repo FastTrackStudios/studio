@@ -4,18 +4,16 @@
 //! runs.
 //!
 //! A binding runs what its file says. A named action (`transport.play`)
-//! runs as it is. A REAPER action id (`40044`, the profiles were written
-//! for REAPER) is resolved here, from what the window shows now: play/stop
-//! depends on whether it's playing, delete on what's selected. The ids
-//! resolved are the default profile's transport and edit keys; any other
-//! is said to be not served.
+//! runs as it is. A Studio command (`command.play_stop`: the profiles'
+//! REAPER ids are read as these, `key-profiles`' `commands`) is worked out
+//! from what the window shows now (`timeline_view_model::commands`):
+//! play/stop depends on whether it's playing, delete on what's selected.
+//! An id no command does yet is said to be not served.
 
 use actions::Action;
-use item::ItemAction;
-use key_bindings::{Chord, KeyBindings, Modifiers};
-use project::HistoryAction;
-use timeline::View;
-use timeline_view_model::{Edit, gesture};
+use key_bindings::{Chord, Command, KeyBindings, Modifiers};
+use timeline_view_model::Edit;
+use timeline_view_model::commands::{self, Asked};
 
 use crate::studio::named;
 
@@ -83,76 +81,55 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     Some(Chord { key: one.to_string(), modifiers: held(false) })
 }
 
-/// What the window shows now, which some keys depend on.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Now {
-    pub playing: bool,
-    /// The transport repeats (loops).
-    pub looping: bool,
-    /// This person's time selection: where repeat loops when turned on.
-    pub time_selection: Option<timeline::Range>,
-    pub edit_cursor: f64,
-    /// A bar's length in seconds.
-    pub bar: f64,
-    pub selected_items: Vec<item::ItemId>,
-    pub view: View,
+/// The key a key-up names, as [`chord`] names it when it goes down (a
+/// key-up matches by key, whatever modifiers are still held).
+pub fn released(key: &str) -> Option<String> {
+    chord(key, false, false, false, false).map(|chord| chord.key)
 }
 
-/// The named actions a REAPER action id asks for, now: one step. `None`
-/// for an id this window doesn't serve.
-pub fn reaper(id: &str, now: &Now) -> Option<Vec<Action>> {
-    let edit = |edit: Edit| match edit {
-        Edit::Project(action) => named(action),
-        Edit::Timeline(action) => Some(action.into()),
-        Edit::Transport(action) => Some(action.into()),
-        // No key asks for several at once, or of the engine.
-        Edit::Together(_) | Edit::Engine(_) => None,
-    };
-    Some(match id {
-        // Play/stop, to the start, the edit cursor a bar back or on.
-        "40044" | "40042" | "40161" | "40838" | "40837" => {
-            vec![edit(gesture::transport_command(id, now.playing, now.edit_cursor, now.bar)?)?]
-        }
-        // Record (the default profile's `r`): start, or stop with the takes in.
-        "1013" => vec![recording::RecorderAction::ToggleRecording.into()],
-        // Repeat on or off (the default profile's `c`).
-        // Turned on over a time selection, the loop is the selection (REAPER's
-        // loop points linked to the time selection).
-        "1068" => match (now.looping, now.time_selection) {
-            (false, Some(range)) => vec![
-                transport::TransportAction::SetLoopRange { start: range.start, end: range.end }.into(),
-                transport::TransportAction::SetLooping { on: true }.into(),
-            ],
-            (looping, _) => vec![transport::TransportAction::SetLooping { on: !looping }.into()],
-        },
-        "40029" => vec![HistoryAction::Undo.into()],
-        "40030" => vec![HistoryAction::Redo.into()],
-        // Remove the selected items (REAPER's "Delete" and "Remove items"), as one step.
-        "40006" | "40697" => now.selected_items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect(),
-        "1012" => vec![edit(gesture::zoom_by(&now.view, 1.25))?],
-        "1011" => vec![edit(gesture::zoom_by(&now.view, 0.8))?],
-        // REAPER's "Load screenset 1" to 10 (the REAPER profile's Ctrl+F1 to
-        // F10): the workspace's screenset in that slot.
-        _ if screenset_slot(id).is_some() => {
-            let slot = screenset_slot(id)?;
-            vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()]
-        }
-        _ => return None,
-    })
+/// The actions a Studio command in `run` asks for now, in order; `None`
+/// when `run` names no command (a named action, run as it is, or an id
+/// not served).
+pub fn command_actions(run: &action_call::Call, now: &commands::Now<'_>) -> Option<Vec<Action>> {
+    let command = Command::of_call(run)?;
+    Some(actions(commands::resolve(command, now)))
 }
 
-/// The slot REAPER's "Load screenset N" (40454 to 40463) loads.
-fn screenset_slot(id: &str) -> Option<u8> {
-    let id: u32 = id.parse().ok()?;
-    (40454..=40463).contains(&id).then(|| (id - 40453) as u8)
+/// What a command asked for, as named actions, in order: a project edit
+/// of several actions is its actions (run together, one step).
+pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
+    let mut out = Vec::new();
+    for asked in asked {
+        match asked {
+            Asked::Edit(Edit::Project(action)) => out.extend(named(action)),
+            Asked::Edit(Edit::Together(actions)) => out.extend(actions.into_iter().filter_map(named)),
+            Asked::Edit(Edit::Timeline(action)) => out.push(action.into()),
+            Asked::Edit(Edit::Transport(action)) => out.push(action.into()),
+            // No command asks the engine to listen to the audio.
+            Asked::Edit(Edit::Engine(_)) => {}
+            Asked::History(action) => out.push(action.into()),
+            Asked::Recorder(action) => out.push(action.into()),
+            Asked::Screenset(slot) => out.push(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()),
+        }
+    }
+    out
+}
+
+/// Whether the window does what `binding` runs: a Studio command or a
+/// named action (a REAPER id the profile still names is not served yet).
+pub fn served(binding: &key_bindings::Binding) -> bool {
+    Command::of_call(&binding.run).is_some() || actions::is_action(&binding.run.name)
 }
 
 #[cfg(test)]
 mod tests {
+    use key_bindings::{Binding, Context, Keys, Lookup};
+    use timeline_view_model::commands::Now;
+
     use super::*;
 
     fn keys(chord: Chord) -> String {
-        key_bindings::Keys(vec![chord]).to_string()
+        Keys(vec![chord]).to_string()
     }
 
     #[test]
@@ -166,47 +143,50 @@ mod tests {
         assert_eq!(k("+", false, false, true), "<plus>", "+'s Shift is in it");
         assert_eq!(k("Delete", false, false, false), "<delete>");
         assert_eq!(k("ArrowLeft", false, false, false), "<left>");
-        assert!(chord("Shift", false, false, true, false).is_none(), "a modifier alone is no key");
-    }
-
-    fn now(playing: bool) -> Now {
-        Now { playing, looping: false, time_selection: None, edit_cursor: 4.0, bar: 2.0, selected_items: vec![item::ItemId(10), item::ItemId(11)], view: View::default() }
-    }
-
-    #[test]
-    fn play_stop_depends_on_whether_it_plays() {
-        assert_eq!(reaper("40044", &now(false)), Some(vec![transport::TransportAction::Play.into()]));
-        assert_eq!(reaper("1013", &now(false)), Some(vec![recording::RecorderAction::ToggleRecording.into()]), "r records");
-        assert_eq!(reaper("1068", &now(false)), Some(vec![transport::TransportAction::SetLooping { on: true }.into()]), "c repeats");
-        let selected = Now { time_selection: Some(timeline::Range { start: 2.0, end: 4.0 }), ..now(false) };
-        assert_eq!(
-            reaper("1068", &selected),
-            Some(vec![transport::TransportAction::SetLoopRange { start: 2.0, end: 4.0 }.into(), transport::TransportAction::SetLooping { on: true }.into()]),
-            "over the time selection"
-        );
-        assert_eq!(reaper("40044", &now(true)), Some(vec![transport::TransportAction::Stop.into()]));
-    }
-
-    #[test]
-    fn delete_removes_every_selected_item_and_undo_redo_are_history() {
-        assert_eq!(reaper("40697", &now(false)).map(|actions| actions.len()), Some(2));
-        assert_eq!(reaper("40029", &now(false)), Some(vec![HistoryAction::Undo.into()]));
-        assert_eq!(reaper("40030", &now(false)), Some(vec![HistoryAction::Redo.into()]));
-    }
-
-    #[test]
-    fn reapers_load_screenset_keys_recall_the_workspaces_screenset_in_that_slot() {
-        let recall = |slot| Some(vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()]);
-        assert_eq!(reaper("40454", &now(false)), recall(1));
-        assert_eq!(reaper("40456", &now(false)), recall(3));
-        assert_eq!(reaper("40463", &now(false)), recall(10));
-        assert_eq!(reaper("40464", &now(false)), None);
         assert_eq!(keys(chord("F3", true, false, false, false).expect("an F-key")), "<C-F3>");
+        assert!(chord("Shift", false, false, true, false).is_none(), "a modifier alone is no key");
+        assert_eq!(released("ArrowLeft").as_deref(), Some("left"));
+        assert_eq!(released("z").as_deref(), Some("z"));
     }
 
     #[test]
-    fn zoom_keys_zoom_and_unknown_ids_are_not_served() {
-        assert!(matches!(reaper("1012", &now(false)).as_deref(), Some([Action::Timeline(_)])));
-        assert_eq!(reaper("99999", &now(false)), None);
+    fn a_command_runs_as_the_actions_it_asks_for() {
+        let project = project::ProjectState::default();
+        let timeline = timeline::Timeline::default();
+        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false };
+        assert_eq!(command_actions(&Command::PlayStop.call(), &now), Some(vec![transport::TransportAction::Stop.into()]));
+        assert_eq!(command_actions(&Command::Undo.call(), &now), Some(vec![project::HistoryAction::Undo.into()]));
+        assert_eq!(command_actions(&Command::ToggleRecording.call(), &now), Some(vec![recording::RecorderAction::ToggleRecording.into()]));
+        assert_eq!(
+            command_actions(&Command::RecallScreenset { slot: 2 }.call(), &now),
+            Some(vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(2) }.into()])
+        );
+        assert_eq!(command_actions(&action_call::Call::new("transport.play"), &now), None, "an action runs as named");
+    }
+
+    #[test]
+    fn a_project_edit_of_several_actions_runs_as_its_actions() {
+        let removed = actions(vec![Asked::Edit(Edit::Together(vec![
+            item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(),
+            item::ItemAction::RemoveItem { id: item::ItemId(2) }.into(),
+        ]))]);
+        assert_eq!(removed, [item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(), item::ItemAction::RemoveItem { id: item::ItemId(2) }.into()]);
+    }
+
+    #[test]
+    fn the_window_serves_commands_and_named_actions_and_not_unread_ids() {
+        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None };
+        assert!(served(&bind("command.play_stop")));
+        assert!(served(&bind("transport.play")));
+        assert!(!served(&bind("40001")), "a REAPER id no command does yet");
+    }
+
+    #[test]
+    fn the_default_profiles_j_and_k_step_the_track_selection() {
+        let keys = bindings();
+        for (notation, by) in [("j", 1), ("k", -1)] {
+            let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else { panic!("{notation} is bound") };
+            assert_eq!(Command::of_call(&binding.run), Some(Command::StepTrack { by, extend: false }), "{notation}");
+        }
     }
 }

@@ -86,20 +86,26 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
                 timeline: Timeline::default(),
                 play_position: play,
                 execute: execute(),
+                on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),
             }
         }
     }
-    let html = render(app);
+    render(app);
+    // The track panel's rows and the lanes are painted by the canvas: what
+    // they show is what's published.
+    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    let rows: Vec<&str> = geometry.of_kind("tcp-row").map(|row| row.text("name")).collect();
     for name in ["Drums", "Kick", "Bass"] {
-        assert!(html.contains(name), "{name}'s row is in the track panel");
+        assert!(rows.contains(&name), "{name}'s row is in the track panel: {rows:?}");
     }
-    // Each item's box carries its media's name.
-    assert!(html.contains("Kick In"));
-    assert!(html.contains("Bass DI"));
-    assert!(html.contains("Chorus hit"), "the marker is on its lane");
-    assert!(html.contains("Verse 1"), "the region is on its lane");
-    // The bass's shown volume envelope gets a lane, named in the panel.
-    assert!(html.contains("Volume"));
+    // Each item is published with its media's name.
+    let names = item_names();
+    assert!(names.contains(&"Kick In".to_owned()), "{names:?}");
+    assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");
+    // (The marker and the region are painted on their bands by the canvas:
+    // `bands.rs`'s tests.)
+    // The bass's shown volume envelope gets a lane, named.
+    assert!(geometry.of_kind("envelope-lane").any(|lane| lane.text("name") == "Volume"));
 }
 
 #[test]
@@ -115,13 +121,16 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks_and_their_items() {
                 timeline,
                 play_position: play,
                 execute: execute(),
+                on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),
             }
         }
     }
-    let html = render(app);
-    assert!(html.contains("Drums"));
-    assert!(!html.contains("Kick In"), "the kick's item is inside the shut folder");
-    assert!(html.contains("Bass DI"));
+    render(app);
+    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    assert!(geometry.of_kind("tcp-row").any(|row| row.text("name") == "Drums"), "the folder's row");
+    let names = item_names();
+    assert!(!names.contains(&"Kick In".to_owned()), "the kick's item is inside the shut folder: {names:?}");
+    assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");
 }
 
 #[test]
@@ -141,113 +150,24 @@ fn the_track_panel_draws_a_row_per_track() {
     }
 }
 
+/// Someone else's presence is the canvas's to draw (`presence` places it):
+/// the view puts no element in the window for it.
 #[test]
-fn an_item_someone_else_has_selected_is_outlined_in_their_colour() {
+fn someone_elses_presence_puts_no_element_in_the_window() {
     fn app() -> Element {
         let play = use_signal(|| 0.0f32);
         let mut sam = Someone { key: "2-2".into(), name: "Sam".into(), initials: "SA".into(), hue: 200, ..Someone::default() };
         sam.presence.items = vec![ItemId(11)];
+        sam.presence.time_selection = Some(timeline::Range { start: 1.0, end: 2.0 });
+        sam.pointer = Some((timeline::Spot { seconds: 2.5, track: Some(BASS), down: 0.5 }, timeline::Tool::Razor));
         let people = use_signal(move || vec![sam.clone()]);
         rsx! {
-            ArrangementView {
-                project: project(),
-                timeline: Timeline::default(),
-                play_position: play,
-                execute: execute(),
-                people: Some(people.into()),
-            }
-        }
-    }
-    let html = render(app);
-    // The pack's `selection.item` over the bass item, carrying the person:
-    // their hue as the page is handed it, hsl(200 70% 60%).
-    assert_eq!(html.matches("data-presence=\"item\"").count(), 1, "one selected item, someone else's");
-    assert!(html.contains("data-person=\"Sam\""), "named");
-    assert!(html.contains("rgb(82,177,224)"), "in their colour");
-}
-
-/// Someone else, doing a bit of everything: what a second window draws of
-/// them, each by its presence page.
-fn sam() -> Someone {
-    let mut sam = Someone { key: "2-2".into(), name: "Sam Lee".into(), initials: "SL".into(), hue: 200, ..Someone::default() };
-    sam.presence.edit_cursor = 3.0;
-    sam.presence.time_selection = Some(timeline::Range { start: 1.0, end: 2.0 });
-    sam.presence.razor = vec![timeline::RazorArea { track: DRUMS, range: timeline::Range { start: 4.0, end: 5.0 } }];
-    sam.presence.items = vec![ItemId(10)];
-    sam.presence.tracks = vec![KICK];
-    sam.pointer = Some((timeline::Spot { seconds: 2.5, track: Some(BASS), down: 0.5 }, timeline::Tool::Razor));
-    sam.gesture = Some(timeline::Gesture::Item { item: ItemId(11), how: timeline::Reshape::Copy, track: DRUMS, start: 6.0, end: 12.0, fade_in: 0.0, fade_out: 0.0 });
-    sam
-}
-
-#[test]
-fn every_kind_of_someone_elses_presence_is_drawn_by_its_page_as_theirs() {
-    fn app() -> Element {
-        let play = use_signal(|| 0.0f32);
-        let mut ana = Someone { key: "3-3".into(), name: "Ana".into(), initials: "AN".into(), hue: 84, ..Someone::default() };
-        ana.gesture = Some(timeline::Gesture::Marquee {
-            from: timeline::Spot { seconds: 1.0, track: Some(DRUMS), down: 0.2 },
-            to: timeline::Spot { seconds: 3.0, track: Some(BASS), down: 0.8 },
-        });
-        let people = use_signal(move || vec![sam(), ana.clone()]);
-        rsx! {
             ArrangementView { project: project(), timeline: Timeline::default(), play_position: play, execute: execute(), people: Some(people.into()) }
         }
     }
     let html = render(app);
-    for kind in ["time", "razor", "cursor", "item", "track", "ghost", "pointer"] {
-        assert_eq!(html.matches(&format!("data-presence=\"{kind}\" data-person=\"Sam Lee\"")).count(), 1, "Sam's {kind}");
-    }
-    assert_eq!(html.matches("data-presence=\"marquee\" data-person=\"Ana\"").count(), 1, "Ana's marquee");
-    // Their colours as the pages are handed them: hsl(200 70% 60%) and
-    // hsl(84 70% 60%); their initials on what has room for a tag.
-    assert!(html.contains("rgb(82,177,224)"), "Sam's colour");
-    assert!(html.contains("rgb(167,224,82)"), "Ana's colour");
-    assert!(html.contains(">SL<"), "Sam's initials");
-    assert!(html.contains("Sam Lee · razor · Bass"), "Sam's pointer says the tool and the track");
-    assert!(html.contains("+ Bass DI"), "the copy on its way names the item");
-}
-
-#[test]
-fn your_own_selection_is_the_same_page_with_no_tag() {
-    fn app() -> Element {
-        let play = use_signal(|| 0.0f32);
-        let people = use_signal(move || vec![sam()]);
-        let mut mine = Timeline::default();
-        mine.presence.time_selection = Some(timeline::Range { start: 5.0, end: 6.0 });
-        let me = Someone { key: "1-1".into(), name: "Cody".into(), initials: "CO".into(), hue: 0, is_me: true, ..Someone::default() };
-        rsx! {
-            ArrangementView { project: project(), timeline: mine, play_position: play, execute: execute(), people: Some(people.into()), me }
-        }
-    }
-    let html = render(app);
-    assert_eq!(html.matches("data-presence=\"time\" data-person=\"Cody\"").count(), 1, "your own time selection, by the same page");
-    assert!(html.contains("data-time-selection=\"5.000-6.000\""), "named as before");
-    assert!(!html.contains(">CO<"), "no tag on your own");
-}
-
-/// A pack decides how someone else looks: the test pack
-/// (`tests/packs/absurd`) draws another person's selected item as a giant
-/// orange X with their name shouted over it, and their pointer as a square.
-/// The view is the same code.
-#[test]
-fn a_pack_draws_someone_elses_selection_and_pointer_its_own_way_with_no_code_change() {
-    fn app() -> Element {
-        let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packs/absurd");
-        let absurd = theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads");
-        use_context_provider(|| theme::current::CurrentLook(Signal::new(std::sync::Arc::new(absurd))));
-        let play = use_signal(|| 0.0f32);
-        let people = use_signal(move || vec![sam()]);
-        rsx! {
-            ArrangementView { project: project(), timeline: Timeline::default(), play_position: play, execute: execute(), people: Some(people.into()) }
-        }
-    }
-    let html = render(app);
-    assert!(html.contains("MINE: Sam Lee"), "the pack's shout over Sam's item");
-    assert!(html.contains("stroke=\"rgb(255,136,0)\" stroke-width=\"4\""), "the pack's orange X");
-    let pointer = html.split("data-presence=\"pointer\"").nth(1).expect("Sam's pointer");
-    assert!(pointer.contains("width:40px; height:40px"), "drawn at the pack's size");
-    assert!(!pointer.split("</div>").next().unwrap_or("").contains("<path"), "a square, not FTS's arrow");
+    assert!(!html.contains("data-presence"), "no presence element");
+    assert!(!html.contains("rgb(82,177,224)"), "nothing in Sam's colour");
 }
 
 /// Nothing about other people is drawn outside a page (#1137): no source
@@ -276,6 +196,12 @@ fn no_presence_is_drawn_in_code() {
 
 thread_local! {
     static PUBLISHED: std::cell::RefCell<Option<std::sync::Arc<tool::Geometry>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The names of the items the last render published.
+fn item_names() -> Vec<String> {
+    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    geometry.of_kind("item").map(|item| item.text("name").to_owned()).collect()
 }
 
 fn published(look: Option<theme::Look>) -> std::sync::Arc<tool::Geometry> {
@@ -344,21 +270,4 @@ fn a_themes_own_hit_area_is_published_as_an_anchor() {
     let bass = geometry.get("item:11").expect("the bass item");
     assert_eq!((top.rect.y, top.rect.w), (bass.rect.y, bass.rect.w));
     assert!((top.rect.h - bass.rect.h / 2.0).abs() < 0.5, "its top half");
-}
-
-/// Someone idle is drawn faded: the data says idle, FTS's pages fade it.
-#[test]
-fn someone_idle_is_drawn_faded() {
-    fn app() -> Element {
-        let play = use_signal(|| 0.0f32);
-        let mut idle = sam();
-        idle.idle_seconds = 120.0;
-        let people = use_signal(move || vec![idle.clone()]);
-        rsx! {
-            ArrangementView { project: project(), timeline: Timeline::default(), play_position: play, execute: execute(), people: Some(people.into()) }
-        }
-    }
-    let html = render(app);
-    let time = html.split("data-presence=\"time\" data-person=\"Sam Lee\"").nth(1).and_then(|rest| rest.split("</div>").next()).expect("Sam's time selection");
-    assert!(time.contains("opacity=\"0.45\""), "faded: {time}");
 }

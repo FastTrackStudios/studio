@@ -376,8 +376,15 @@ mod tests {
         let zt = Keys::parse("z t").expect("keys");
         assert!(loaded.profile.bindings.iter().any(|binding| binding.keys == zt), "z t is bound");
         let z = Keys::parse("z").expect("keys");
-        assert_eq!(loaded.labels.iter().find(|(keys, _)| *keys == z).map(|(_, label)| label.as_str()), Some("Zoom"));
-        assert!(loaded.labels.iter().any(|(keys, _)| *keys == zt), "z t has a label");
+        let labels = &loaded.profile.labels;
+        assert_eq!(labels.iter().find(|label| label.keys == z).map(|label| label.label.as_str()), Some("Zoom"));
+        assert!(labels.iter().any(|label| label.keys == zt), "z t has a label");
+        // Which-key over the shipped profile: `z` titled, `t` among what follows.
+        let name = loaded.profile.name.clone();
+        let keys = KeyBindings::from_profiles(vec![loaded.profile], Some(name));
+        assert_eq!(keys.label(&z), Some("Zoom"));
+        let next = keys.continuations(&Context::Main, &z);
+        assert!(next.iter().any(|next| next.chord.key == "t" && next.label.is_some()), "z t, named");
     }
 
     /// The default profile's transport and edit keys, as the contract looks them up.
@@ -390,12 +397,12 @@ mod tests {
             Lookup::Run(binding) => binding.run.name.clone(),
             other => panic!("{notation}: {other:?}"),
         };
-        assert_eq!(runs("<space>"), "40044", "play/stop");
-        assert_eq!(runs("<C-z>"), "40029", "undo");
-        assert_eq!(runs("<C-S-z>"), "40030", "redo");
-        assert_eq!(runs("<delete>"), "40697", "delete");
-        assert_eq!(runs("<plus>"), "1012", "zoom in");
-        assert_eq!(runs("<minus>"), "1011", "zoom out");
+        assert_eq!(runs("<space>"), "command.play_stop", "play/stop");
+        assert_eq!(runs("<C-z>"), "command.undo", "undo");
+        assert_eq!(runs("<C-S-z>"), "command.redo", "redo");
+        assert_eq!(runs("<delete>"), "command.delete_selected_items", "delete");
+        assert_eq!(runs("<plus>"), "command.zoom_in", "zoom in");
+        assert_eq!(runs("<minus>"), "command.zoom_out", "zoom out");
         assert_eq!(keys.lookup(&Context::Main, &Keys::parse("z").expect("keys")), Lookup::Prefix, "z opens the zoom tree");
     }
 }

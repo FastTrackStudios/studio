@@ -86,6 +86,9 @@ struct Studio {
     child: Child,
     stdin: ChildStdin,
     lines: Receiver<String>,
+    /// Where its stderr goes, and its partner's, when they're kept: said
+    /// when it goes quiet.
+    said: Vec<PathBuf>,
 }
 
 impl Studio {
@@ -114,17 +117,18 @@ impl Studio {
                 }
             }
         });
-        let mut studio = Studio { name, child, stdin, lines };
+        let mut studio = Studio { name, child, stdin, lines, said: Vec::new() };
         assert_eq!(studio.next()["event"], "ready", "{name} is ready");
         studio
     }
 
     /// Its next answer.
     fn next(&mut self) -> Value {
-        let line = self
-            .lines
-            .recv_timeout(ANSWER)
-            .unwrap_or_else(|why| panic!("{} said nothing: {why:?}", self.name));
+        let line = self.lines.recv_timeout(ANSWER).unwrap_or_else(|why| {
+            let exit = self.child.try_wait().ok().flatten();
+            let said: String = self.said.iter().map(|path| format!("--- {}:\n{}\n", path.display(), std::fs::read_to_string(path).unwrap_or_default())).collect();
+            panic!("{} said nothing ({why:?}; exit {exit:?}); what they said:\n{said}", self.name)
+        });
         serde_json::from_str(&line).unwrap_or_else(|why| panic!("{} said {line:?}: {why}", self.name))
     }
 
@@ -217,8 +221,9 @@ fn a_folder_left_locked_by_a_host_that_died_is_hosted_again() {
     assert!(!song.join(".session-host").exists(), "and let go on quitting");
 }
 
-/// Spawn `studio --drive` on `folder` without waiting for it.
-fn spawn(folder: &Path, places: &Places) -> Child {
+/// Spawn `studio --drive` on `folder` without waiting for it, its stderr
+/// kept in `said`.
+fn spawn(folder: &Path, places: &Places, said: &Path) -> Child {
     Command::new(env!("CARGO_BIN_EXE_studio"))
         .arg(folder)
         .args(["--drive", "--null"])
@@ -227,17 +232,17 @@ fn spawn(folder: &Path, places: &Places) -> Child {
         .env("HOME", &places.home)
         .env("XDG_CONFIG_HOME", places.home.join("config"))
         .env("XDG_DATA_HOME", places.home.join("data"))
-        .env("RUST_LOG", "off")
+        .env("RUST_LOG", "warn")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(said).expect("a file for what it says"))
         .spawn()
         .expect("studio starts")
 }
 
 impl Studio {
     /// A process spawned already, driven from now on.
-    fn driving(name: &'static str, mut child: Child) -> Studio {
+    fn driving(name: &'static str, mut child: Child, said: &[PathBuf]) -> Studio {
         let stdin = child.stdin.take().expect("its stdin");
         let stdout = BufReader::new(child.stdout.take().expect("its stdout"));
         let (send, lines) = mpsc::channel();
@@ -248,7 +253,7 @@ impl Studio {
                 }
             }
         });
-        let mut studio = Studio { name, child, stdin, lines };
+        let mut studio = Studio { name, child, stdin, lines, said: said.to_vec() };
         assert_eq!(studio.next()["event"], "ready", "{name} is ready");
         studio
     }
@@ -261,8 +266,9 @@ fn two_studios_started_on_one_folder_at_once_leave_one_host_and_one_joined() {
     for round in 0..10 {
         // A new session, made by whichever hosts it.
         let song = root.path().join(format!("Song {round}"));
-        let (first, second) = (spawn(&song, &places), spawn(&song, &places));
-        let mut both = [Studio::driving("the first", first), Studio::driving("the second", second)];
+        let said = [root.path().join(format!("first {round}.txt")), root.path().join(format!("second {round}.txt"))];
+        let (first, second) = (spawn(&song, &places, &said[0]), spawn(&song, &places, &said[1]));
+        let mut both = [Studio::driving("the first", first, &said), Studio::driving("the second", second, &[said[1].clone(), said[0].clone()])];
         let devices: Vec<String> = both
             .iter_mut()
             .map(|studio| {

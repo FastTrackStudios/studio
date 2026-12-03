@@ -34,7 +34,7 @@ fn a_clips_frame_shows_the_item_where_the_structure_says_it_is() {
     use headless_window::Picture;
     use showcase_kit::{diff, film, runner::Window as _};
     let mut fast = Fast::open("song", "studio", (1280, 800)).expect("the arrangement opens");
-    let tree = fast.screen().tree();
+    let tree = fast.tree();
     let item = showcase::vocabulary().element("the item Bass Intro", &tree, (1280, 800)).expect("the item is on screen").clone();
     let frame = fast.screen().pixels();
     let inside = film::crop(&frame, item.shown);

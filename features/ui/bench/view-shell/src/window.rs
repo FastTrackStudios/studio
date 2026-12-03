@@ -7,13 +7,16 @@ use dioxus::prelude::*;
 
 use crate::{Bench, Host, Shell};
 
-/// Open `host`'s view in a window titled `title`, and run until it's closed.
+/// Open `host`'s view in a window titled `title`, and run until it's closed:
+/// the whole screen, borderless, unless the host says windowed (then 1440
+/// by 900).
 pub fn open(mut host: Host, title: &str) {
     host.presents = true;
     host.next_frame = next_frame;
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title(title)
         .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
+    let attributes = if host.windowed { attributes } else { attributes.with_fullscreen(Some(dioxus_native::winit::monitor::Fullscreen::Borderless(None))) };
     dioxus_native::launch_cfg_with_props(Window, WindowProps { host }, vec![], vec![Box::new(attributes)]);
 }
 

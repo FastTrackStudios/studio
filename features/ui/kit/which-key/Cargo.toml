@@ -1,0 +1,19 @@
+[package]
+name = "which-key"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The which-key popup: after the first key of a sequence (z, Zoom), what can follow it and what each does, from the key profile's own labels"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The bindings and their continuations (`KeyBindings::continuations`).
+key-bindings.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+action-call.workspace = true
+dioxus-ssr.workspace = true
