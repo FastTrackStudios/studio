@@ -111,6 +111,50 @@ fn an_offline_engine_reads_a_long_file_whole() {
     assert_eq!(engine.media_underruns(), 0);
 }
 
+/// Playing from a device, two clips of one long file share one window, and
+/// a locate while playing finds where it lands already read (#990): no
+/// clip-block comes up short.
+#[test]
+fn clips_of_one_file_share_a_window_and_a_locate_lands_on_audio_already_read() {
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("long.wav"), 48_000, 1, 48_000 * 30, 16);
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        ..Config::default()
+    })
+    .unwrap();
+    engine.new_session(folder.path()).unwrap();
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    let item = |id: u64, position: f64, length: f64| {
+        let mut item = Item::new(ItemId(id), TrackId(1), audio_item::KIND, position, length);
+        item.data = AudioItem::new("long.wav").to_data();
+        item.offset = position;
+        ItemAction::AddItem { item }.into()
+    };
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "A") }.into(),
+            item(1, 0.0, 10.0),
+            item(2, 10.0, 20.0),
+        ])
+        .unwrap();
+    let heard = engine.device_heard().expect("the null device");
+    let wait = |seconds: f64| {
+        let until = heard.frames() + (seconds * 48_000.0) as u64;
+        while heard.frames() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+    wait(0.3);
+    assert_eq!(engine.media_streamed().0, 1, "one window for the file both clips play");
+    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Seek { seconds: 21.0 })).unwrap();
+    wait(0.3);
+    assert_eq!(engine.media_underruns(), 0, "nothing short, before or after the locate");
+    assert!(heard.loudest() > 0.1, "the clips sound");
+}
+
 /// Recorded at `e084e92a9` (airlock, aarch64), before the media reading path changed.
 const PINNED: u64 = 9_680_456_686_347_638_162;
 /// Recorded after the resampler's fix (a resampled WAV was silent before it).

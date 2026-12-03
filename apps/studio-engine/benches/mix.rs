@@ -67,6 +67,9 @@ struct Args {
     golden: bool,
     generate: bool,
     from: f64,
+    /// Halfway through the measured play, a locate here: seconds, or the
+    /// second where the most items start (`densest`: the drum edit).
+    locate_to: Option<String>,
 }
 
 fn args() -> Args {
@@ -97,6 +100,7 @@ fn args() -> Args {
         realtime: true,
         golden: false,
         generate: false,
+        locate_to: None,
         from: 60.0,
     };
     let mut instrument = false;
@@ -129,6 +133,7 @@ fn args() -> Args {
             "--golden" => a.golden = true,
             "--generate" => a.generate = true,
             "--from" => a.from = value().parse().expect("--from SECONDS"),
+            "--locate-to" => a.locate_to = Some(value()),
             // The cargo profile it was built in, as the command said it.
             "--profile" => a.profile = value(),
             // cargo bench's own.
@@ -383,6 +388,16 @@ fn stand_in(path: &Path, frames: u32, n: u32) {
     writer.finalize().expect("the stand-in closed");
 }
 
+/// The second of the song where the most audio items start (the drum
+/// edit's slices): where a locate is hardest on the reader.
+fn densest(project: &project::ProjectState) -> f64 {
+    let mut starts = std::collections::BTreeMap::<i64, usize>::new();
+    for item in project.items.all().iter().filter(|item| item.kind == audio_item::KIND) {
+        *starts.entry(item.position.floor() as i64).or_default() += 1;
+    }
+    starts.into_iter().max_by_key(|(_, n)| *n).map_or(0.0, |(second, _)| second as f64)
+}
+
 /// The golden session's size, as the bench reports it.
 fn golden_layout(engine: &Engine) -> benchmark_scenarios::Layout {
     use project::Project as _;
@@ -468,7 +483,29 @@ fn main() {
     });
     heard.times().reset();
     let (cpu0, cores0, wall0) = (process_cpu(), core_ticks(), Instant::now());
-    if std::env::var_os("BENCH_TRACE").is_some() {
+    let short_at_start = engine.media_underruns();
+    let mut locate_report = String::new();
+    let mut located = None;
+    if let Some(to) = &a.locate_to {
+        let seconds = if to == "densest" {
+            use project::Project as _;
+            densest(&engine.project.state())
+        } else {
+            to.parse().expect("--locate-to SECONDS|densest")
+        };
+        std::thread::sleep(Duration::from_secs_f64(a.play_seconds / 2.0));
+        let before = engine.media_underruns();
+        // As any front end locates: through the engine (which reads where
+        // it lands before the transport moves).
+        engine.execute(studio_engine::EngineAction::Transport(TransportAction::Seek { seconds })).expect("the locate");
+        std::thread::sleep(Duration::from_secs_f64(a.play_seconds / 2.0));
+        located = Some((seconds, engine.media_underruns() - before));
+        locate_report = format!(
+            "; a locate to {seconds:.1} s: {} short before it, {} after",
+            before - short_at_start,
+            engine.media_underruns() - before
+        );
+    } else if std::env::var_os("BENCH_TRACE").is_some() {
         for _ in 0..a.play_seconds as u64 {
             std::thread::sleep(Duration::from_secs(1));
             let h = engine.audio_health().unwrap_or_default();
@@ -533,6 +570,11 @@ fn main() {
         ahead_underruns: health.ahead_underruns,
         ahead_restarts: health.ahead_restarts,
         ahead_load: health.ahead_load,
+        media_short: engine.media_underruns(),
+        locate_to_s: located.map(|(seconds, _)| seconds),
+        media_short_after_locate: located.map(|(_, short)| short),
+        media_windows: engine.media_streamed().0,
+        media_held_mb: engine.media_streamed().1 as f64 / 1e6,
     };
     let (worst, p999) = report.of_deadline();
     println!(
@@ -570,7 +612,13 @@ fn main() {
         report.missed,
         report.late_worst_us
     );
-    println!("loudest sample handed to the device: {:.3} (the mix sounds); streamed clips short of the reader: {} blocks", heard.loudest(), engine.media_underruns());
+    println!(
+        "loudest sample handed to the device: {:.3} (the mix sounds); clip-blocks short of the reader: {} in all{locate_report}; {} windows streaming, {:.1} MB held",
+        heard.loudest(),
+        report.media_short,
+        report.media_windows,
+        report.media_held_mb
+    );
     let cores: Vec<String> = report.per_core.iter().map(|c| format!("{:.0}", c * 100.0)).collect();
     println!("cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start", report.cpu_cores, cores.join(" "), report.load_average);
     if report.render_ahead {

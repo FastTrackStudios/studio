@@ -87,6 +87,13 @@ impl FileStore {
     }
 }
 
+impl FileStore {
+    /// The windows its reader fills, and the memory they hold, bytes.
+    pub fn streamed(&self) -> (usize, usize) {
+        self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or((0, 0), stream::Reader::held)
+    }
+}
+
 impl media::MediaStore for FileStore {
     fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
         if let Some(decoded) = self.audio(id.clone()) {

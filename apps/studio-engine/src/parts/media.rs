@@ -42,6 +42,12 @@ impl Engine {
         self.media.underruns()
     }
 
+    /// The windows streaming media now, and the memory they hold, bytes
+    /// (a window per file a track plays, and the looped or reversed clips').
+    pub fn media_streamed(&self) -> (usize, usize) {
+        self.streamed.0.streamed()
+    }
+
     /// Find media in `folder`: a session's whose host is another process
     /// on this machine (a joined window's engine opens no folder of its
     /// own). Items name media relative to their session's folder, so

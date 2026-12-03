@@ -123,7 +123,24 @@ pub struct Window {
     generation: AtomicU64,
     wanted: AtomicU64,
     underruns: AtomicU64,
+    /// The pass of [`offer`](Window::offer)s under way, and the nearest
+    /// distance offered in it.
+    offered: AtomicU64,
+    offered_distance: AtomicU64,
+    /// Where a locate lands ([`Window::land`]): [`LANDING`] frames read on
+    /// the control side before the locate is made, so the first blocks at
+    /// the new place find them whatever the reader is doing. Frames
+    /// `landing_from..landing_end`; `landing_generation` is odd while they
+    /// are being written.
+    landing: Box<[AtomicU32]>,
+    landing_from: AtomicU64,
+    landing_end: AtomicU64,
+    landing_generation: AtomicU64,
 }
+
+/// Frames a landing holds: a quarter of a second at 48 kHz, longer than the
+/// reader takes to reach a window after a locate.
+pub const LANDING: u64 = 12_000;
 
 impl fmt::Debug for Window {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -184,6 +201,12 @@ impl Window {
             generation: AtomicU64::new(0),
             wanted: AtomicU64::new(wanted),
             underruns: AtomicU64::new(0),
+            offered: AtomicU64::new(u64::MAX),
+            offered_distance: AtomicU64::new(u64::MAX),
+            landing: (0..LANDING as usize * channels).map(|_| AtomicU32::new(0)).collect(),
+            landing_from: AtomicU64::new(0),
+            landing_end: AtomicU64::new(0),
+            landing_generation: AtomicU64::new(0),
         }
     }
 
@@ -210,11 +233,36 @@ impl Window {
         self.wanted.store(frame, Ordering::Relaxed);
     }
 
+    /// A window shared by several clips (one file, read by every clip of a
+    /// track that plays it): each clip offers, once in pass `pass`, how
+    /// far it is from the playhead (0 playing, else frames until it
+    /// starts) and the frame it would read; the nearest wins, and the
+    /// window wants its frame. Clips far from the playhead hold nothing of
+    /// it. One player offers into a window. Real-time safe.
+    pub fn offer(&self, pass: u64, distance: u64, frame: u64) {
+        if self.offered.load(Ordering::Relaxed) != pass {
+            self.offered.store(pass, Ordering::Relaxed);
+        } else if distance >= self.offered_distance.load(Ordering::Relaxed) {
+            return;
+        }
+        self.offered_distance.store(distance, Ordering::Relaxed);
+        self.want(frame);
+    }
+
     /// Frames `from..until` to read, if all of them are here (frames past
     /// the media's end need nothing: they're silence). Real-time safe.
     /// Check [`Reading::kept`] after reading.
     pub fn read(&self, from: u64, until: u64) -> Option<Reading<'_>> {
         let until = if self.way.looped { until } else { until.min(self.info.frames) };
+        // All of it where a locate landed: from the landing.
+        let landing = self.landing_generation.load(Ordering::Acquire);
+        if landing % 2 == 0
+            && from < until
+            && self.landing_from.load(Ordering::Relaxed) <= from
+            && until <= self.landing_end.load(Ordering::Relaxed)
+        {
+            return Some(Reading { window: self, from, until, generation: None, landing: Some(landing) });
+        }
         let generation = self.generation.load(Ordering::Acquire);
         let end = self.end.load(Ordering::Acquire);
         let start = self.start.load(Ordering::Relaxed);
@@ -224,13 +272,14 @@ impl Window {
         let until = if until > 0 && head.contains(&(until - 1)) && from < self.head_from { self.head_from } else { until };
         if from >= until || (head.start <= from && until <= head.end) {
             // All of it in the head, or past the end.
-            return Some(Reading { window: self, from: u64::MAX, until: 0, generation: None });
+            return Some(Reading { window: self, from: u64::MAX, until: 0, generation: None, landing: None });
         }
         (start <= from && until <= end).then_some(Reading {
             window: self,
             from,
             until,
             generation: Some(generation),
+            landing: None,
         })
     }
 
@@ -238,6 +287,43 @@ impl Window {
     /// read yet). Real-time safe.
     pub fn missed(&self) {
         self.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Read [`LANDING`] frames from `frame` of `source` (this window's file)
+    /// where a locate is about to land, on the control side, before the
+    /// locate is made: the first blocks at the new place read them while
+    /// the reader starts its ring there. One writer at a time (the control
+    /// side); readers see either the old landing or the new, never half.
+    pub fn land(&self, source: &mut dyn Frames, frame: u64) {
+        let mut scratch = vec![0.0; LANDING as usize * self.channels];
+        // Positions before any wrap, as the window's: a looping window's
+        // read round its file.
+        let read = read_wrapping(source, frame, &mut scratch, self.channels, self.info.frames, self.way.looped);
+        self.landing_generation.fetch_add(1, Ordering::AcqRel);
+        fence(Ordering::Release);
+        for (into, sample) in self.landing.iter().zip(&scratch[..read * self.channels]) {
+            into.store(sample.to_bits(), Ordering::Relaxed);
+        }
+        self.landing_from.store(frame, Ordering::Relaxed);
+        self.landing_end.store(frame + read as u64, Ordering::Relaxed);
+        self.landing_generation.fetch_add(1, Ordering::Release);
+    }
+
+    /// Frames read ahead of where the player wants (0 where the ring isn't
+    /// there yet): how urgently the reader should come to it.
+    pub fn ahead(&self) -> u64 {
+        let wanted = self.wanted.load(Ordering::Relaxed);
+        if (self.head_from..self.head_end).contains(&wanted) {
+            return self.head_end - wanted + self.end.load(Ordering::Relaxed).saturating_sub(self.head_end);
+        }
+        let (start, end) = (self.start.load(Ordering::Relaxed), self.end.load(Ordering::Relaxed));
+        if wanted < start || wanted > end { 0 } else { end - wanted }
+    }
+
+    /// The memory it holds for its frames, bytes (its head, its ring and
+    /// its landing).
+    pub fn bytes(&self) -> usize {
+        self.head.len() * core::mem::size_of::<f32>() + (self.ring.len() + self.landing.len()) * core::mem::size_of::<AtomicU32>()
     }
 
     /// Blocks it couldn't play, since it opened.
@@ -366,17 +452,29 @@ pub struct Reading<'a> {
     from: u64,
     until: u64,
     generation: Option<u64>,
+    /// Read from the landing, at this generation of it.
+    landing: Option<u64>,
 }
 
 impl Reading<'_> {
     /// Frame `frame`'s sample on `channel` (the last channel past it).
     pub fn sample(&self, frame: u64, channel: usize) -> f32 {
+        if self.landing.is_some() {
+            let window = self.window;
+            let channel = channel.min(window.channels - 1);
+            let at = frame.saturating_sub(window.landing_from.load(Ordering::Relaxed)) as usize * window.channels + channel;
+            return window.landing.get(at).map_or(0.0, |sample| f32::from_bits(sample.load(Ordering::Relaxed)));
+        }
         self.window.sample(frame, channel)
     }
 
     /// Whether what was read was still there afterwards: nothing in the
     /// ring was overwritten under it, and it wasn't started again.
     pub fn kept(self) -> bool {
+        if let Some(landing) = self.landing {
+            fence(Ordering::Acquire);
+            return self.window.landing_generation.load(Ordering::Relaxed) == landing;
+        }
         let Some(generation) = self.generation else { return true };
         fence(Ordering::Acquire);
         let window = self.window;
@@ -560,6 +658,42 @@ mod tests {
         assert!(all_there(&window, 95, 130), "past the end is silence, needing nothing");
         window.missed();
         assert_eq!(window.underruns(), 1);
+    }
+
+    #[test]
+    fn the_nearest_clip_offering_decides_where_a_shared_window_reads() {
+        let mut source = Ramp(1_000);
+        let window = Window::open(info(1_000), &mut source, 0, SHAPE);
+        let mut scratch = Vec::new();
+        window.offer(1, 50, 700);
+        window.offer(1, 0, 200);
+        window.offer(1, 10, 900);
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(all_there(&window, 200, 230), "the clip playing wins");
+        assert!(window.read(700, 701).is_none() && window.read(900, 901).is_none(), "the others hold nothing");
+        // A new pass starts afresh: the nearest of this pass decides.
+        window.offer(2, 30, 400);
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(all_there(&window, 400, 430));
+    }
+
+    #[test]
+    fn a_landing_is_there_before_the_ring_gets_there_and_a_new_one_replaces_it() {
+        let mut source = Ramp(1_000);
+        let window = Window::open(info(1_000), &mut source, 0, SHAPE);
+        assert!(window.read(600, 650).is_none(), "far from the head and the ring");
+        window.land(&mut source, 600);
+        assert!(all_there(&window, 600, 650), "read from the landing, before the reader moves");
+        assert!(all_there(&window, 600, 1_000), "to the file's end");
+        let landed = window.read(600, 610).expect("there");
+        window.land(&mut source, 300);
+        assert!(!landed.kept(), "a read across a new landing doesn't hold");
+        assert!(all_there(&window, 300, 340));
+        // The ring catches up and serves where the landing doesn't reach.
+        let mut scratch = Vec::new();
+        window.want(300);
+        window.fill(&mut source, &mut scratch, 1_000);
+        assert!(all_there(&window, 300, 340));
     }
 
     /// Whether frames `from..until` read as the ramp's frames modulo

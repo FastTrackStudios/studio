@@ -177,6 +177,17 @@ fn lay_out(library: &Path, folder: &Path, name: &str, id: &str) -> Result<PathBu
     let fail = |why: std::io::Error| format!("laying out {name}: {why}");
     std::fs::create_dir_all(folder).map_err(fail)?;
     let bundle = folder.join(format!("{name}.clap"));
+    // Staged and set aside under names that aren't bundles (no `.clap`), so
+    // a scan never finds them; any a killed process left are cleared here,
+    // under the lock (earlier ones were bundles a scan took for this one).
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            if file.starts_with(&format!(".{name}.")) {
+                let _ = std::fs::remove_dir_all(entry.path()).or_else(|_| std::fs::remove_file(entry.path()));
+            }
+        }
+    }
     // Already laid out from this very library: left alone, so a test in
     // another process loading it never finds it half replaced.
     let laid = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join(name) } else { bundle.clone() };
@@ -185,7 +196,7 @@ fn lay_out(library: &Path, folder: &Path, name: &str, id: &str) -> Result<PathBu
     if same(library, &laid) && plist_same {
         return Ok(bundle);
     }
-    let staging = folder.join(format!(".{name}.{}.clap", std::process::id()));
+    let staging = folder.join(format!(".{name}.{}.staging", std::process::id()));
     if cfg!(target_os = "macos") {
         let executable = staging.join("Contents").join("MacOS");
         std::fs::create_dir_all(&executable).map_err(fail)?;

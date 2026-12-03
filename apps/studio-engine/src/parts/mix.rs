@@ -508,6 +508,14 @@ impl Mix {
         self.uncommitted = true;
     }
 
+    /// A locate to `seconds` is about to be made while playing: every
+    /// player reads what the first moments there need (`ItemPlayer::land`).
+    pub(crate) fn land(&self, seconds: f64) {
+        for player in self.players.values() {
+            player.land(seconds);
+        }
+    }
+
     /// Make `changes`: break, remove, add, connect.
     pub(crate) fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
         for connection in &changes.disconnect {
