@@ -309,7 +309,23 @@ impl TrickPreset {
         Some(crate::cue::CueFan {
             delay: fan(self.delay),
             fade: fan(self.fade),
+            ..crate::cue::CueFan::default()
         })
+    }
+
+    /// This preset's fan on a cue: its delay and fade spread (as
+    /// [`TrickPreset::cue_fan`]) over units of the preset's own tricks
+    /// (`Cue::fan_tricks`), so a preset that blocks or folds the rig
+    /// fans its pairs together. False, and the cue untouched, when the
+    /// preset spreads neither.
+    // r[impl cues.fan]
+    pub fn fan_onto(&self, cue: &mut crate::cue::Cue) -> bool {
+        let Some(fan) = self.cue_fan() else {
+            return false;
+        };
+        cue.fan = Some(fan);
+        cue.fan_tricks.clone_from(&self.tricks);
+        true
     }
 }
 
@@ -543,5 +559,23 @@ mod tests {
         assert_eq!((recipe.timing.speed_y_from, recipe.timing.speed_y_to), (1.0, 3.0));
         assert_eq!(recipe.timing.phase_shape, crate::tricks::FanShape::CentreOut);
         assert_eq!(recipe.timing.phase_curve, crate::tricks::Curve::Sine);
+    }
+
+    /// A preset's fan lands on a cue with the preset's tricks as the
+    /// fan's own; a preset with no fan leaves the cue alone.
+    #[test]
+    fn a_trick_presets_fan_carries_its_tricks_onto_a_cue() {
+        let preset: TrickPreset = serde_json::from_value(serde_json::json!({
+            "tricks": [{"Wings": 2}],
+            "delay": {"from": 0.0, "to": 2.0}
+        }))
+        .unwrap_or_default();
+        let mut cue = crate::cue::Cue::default();
+        assert!(preset.fan_onto(&mut cue));
+        assert_eq!(cue.fan_tricks, vec![Trick::Wings(2)]);
+        assert_eq!(cue.fan.map(|f| (f.delay.from, f.delay.to)), Some((0.0, 2.0)));
+        let mut untouched = crate::cue::Cue::default();
+        assert!(!TrickPreset::default().fan_onto(&mut untouched));
+        assert_eq!(untouched, crate::cue::Cue::default());
     }
 }
