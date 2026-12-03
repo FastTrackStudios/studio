@@ -2113,7 +2113,7 @@ impl Derived {
                 mixer::StripId::Master(_) => None,
             })
             .collect();
-        let placed = project
+        let mut placed: Vec<crate::presence::Placed> = project
             .items
             .all()
             .iter()
@@ -2126,6 +2126,8 @@ impl Derived {
                 colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
             })
             .collect();
+        // By id: what presence finds a selected item by (`Lanes::item`).
+        placed.sort_unstable_by_key(|placed| placed.id);
         let end = items.iter().map(|it| it.position.as_seconds() + it.length.as_seconds()).fold(0.0, f64::max);
         let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project));
         let roles = std::sync::Arc::new(crate::canvas::roles(project));

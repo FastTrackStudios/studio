@@ -18,6 +18,8 @@ use ::theme::current::use_look;
 use ::theme::look::{Color, Look};
 use ::theme::pages::Values;
 use arrangement_canvas::Over;
+use std::collections::HashMap;
+
 use item::ItemId;
 use timeline::{Gesture, Range, Reshape};
 use timeline_view_model::people::{self, Someone};
@@ -34,7 +36,7 @@ pub(crate) struct Lanes {
     pub rows: Vec<(Option<TrackId>, f32, f32)>,
     /// The tracks, top to bottom, and their names.
     pub tracks: Vec<(TrackId, String)>,
-    /// Every item: where it is and what it's called, in its colour.
+    /// Every item: where it is and what it's called, in its colour; by id.
     pub items: Shared<Vec<Placed>>,
     pub pixels_per_second: f32,
     /// The lanes' full size.
@@ -84,6 +86,12 @@ pub(crate) struct Placed {
 }
 
 impl Lanes {
+    /// The item `id`, where it's placed (the items are kept by id).
+    fn item(&self, id: ItemId) -> Option<&Placed> {
+        let items = &self.items.0;
+        items.binary_search_by_key(&id, |placed| placed.id).ok().map(|at| &items[at])
+    }
+
     fn row(&self, track: TrackId) -> Option<(f32, f32)> {
         self.rows.iter().find(|(t, _, _)| *t == Some(track)).map(|(_, top, height)| (*top, *height))
     }
@@ -199,7 +207,7 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     }
     // Selected items: their own box, the item's.
     for id in people::selected_items(someone) {
-        if let Some(item) = lanes.items.iter().find(|item| item.id == *id)
+        if let Some(item) = lanes.item(*id)
             && let Some((top, height)) = lanes.row(item.track)
         {
             let values = me.clone().text("item.name", &item.name).color("item.color", item.colour);
@@ -215,7 +223,7 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         }
         Some(Gesture::Item { item, how, track, start, end, fade_in, fade_out }) => {
             if let Some((top, height)) = lanes.row(*track) {
-                let placed = lanes.items.iter().find(|placed| placed.id == *item);
+                let placed = lanes.item(*item);
                 let values = me
                     .clone()
                     .text("gesture.how", how_name(*how))
@@ -271,9 +279,37 @@ pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<O
     crate::Renders::count(|renders| &renders.selections);
     let look = use_look();
     let me = Someone { gesture: mine(), is_me: true, ..me };
-    let everyone: Vec<Over> = people.read().iter().chain(std::iter::once(&me)).flat_map(|someone| shown(&look, &lanes, someone)).map(|shown| shown.over).collect();
+    // Each person's drawn as last time unless they, the lanes or the look
+    // changed: one person's selection moving draws only theirs again.
+    let kept = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Kept::default())));
+    let mut kept = kept.borrow_mut();
+    let look_key = std::sync::Arc::as_ptr(&look) as usize;
+    if kept.lanes.as_ref() != Some(&lanes) || kept.look != look_key {
+        (kept.lanes, kept.look) = (Some(lanes.clone()), look_key);
+        kept.people.clear();
+    }
+    let mut now: HashMap<String, (Someone, Vec<Over>)> = HashMap::new();
+    let mut everyone: Vec<Over> = Vec::new();
+    for someone in people.read().iter().chain(std::iter::once(&me)) {
+        let drawn = match kept.people.remove(&someone.key) {
+            Some((was, drawn)) if was == *someone => drawn,
+            _ => shown(&look, &lanes, someone).into_iter().map(|shown| shown.over).collect(),
+        };
+        everyone.extend(drawn.iter().cloned());
+        now.insert(someone.key.clone(), (someone.clone(), drawn));
+    }
+    kept.people = now;
     overlay.set(0, everyone);
     rsx! {}
+}
+
+/// What the selections leaf drew last: each person's, and the lanes and
+/// look they were drawn against.
+#[derive(Default)]
+struct Kept {
+    lanes: Option<Lanes>,
+    look: usize,
+    people: HashMap<String, (Someone, Vec<Over>)>,
 }
 
 /// Other people's pointers, handed to the canvas as its overlay's second part.

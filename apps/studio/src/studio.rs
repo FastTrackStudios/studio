@@ -81,6 +81,9 @@ pub struct Studio {
     shut_looked: Option<sync::Version>,
     /// The project wasn't read yet when last pruned against: prune again.
     prune_behind: bool,
+    /// Frames taken in and joins seen, ever: whether anyone's presence may
+    /// have changed since last looked.
+    heard: u64,
     /// The engine's recorder, where this window can record
     /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
     recorder: Option<std::sync::Arc<dyn Recording>>,
@@ -219,6 +222,7 @@ impl Studio {
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
             prune_behind: false,
+            heard: 0,
             who,
         };
         studio.prune();
@@ -263,6 +267,12 @@ impl Studio {
     }
 
     /// Who is here and what each is doing, now.
+    /// Frames taken in and joins seen so far (more since: someone's
+    /// presence may have changed).
+    pub fn heard(&self) -> u64 {
+        self.heard
+    }
+
     pub fn session(&self) -> Session {
         self.host.session()
     }
@@ -531,6 +541,7 @@ impl Studio {
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
         let arrived = self.host.receive(now_ms);
+        self.heard += (arrived.frames + arrived.joined.len()) as u64;
         if arrived.changed || self.prune_behind {
             self.prune();
         }

@@ -58,6 +58,9 @@ use crate::studio::{Studio, named};
 const PRESENCE_EVERY_FRAMES: u64 = 2;
 /// How often we say who we are and what we have: about two seconds.
 const HEARTBEAT_FRAMES: u64 = 120;
+/// How often everyone's presence is looked at again with nothing heard,
+/// ms: someone goes idle in steps of seconds.
+const PEOPLE_EVERY_MS: f64 = 1_000.0;
 
 /// What the window needs from wherever it runs.
 #[derive(Clone)]
@@ -157,6 +160,9 @@ pub struct Screen {
     project_version: Rc<RefCell<Option<sync::Version>>>,
     /// The project last taken was a read behind its version.
     project_behind: Rc<Cell<bool>>,
+    /// When everyone's presence was last looked at, and how much had been
+    /// heard then ([`Studio::heard`]).
+    people_looked: Rc<Cell<Option<(f64, u64)>>>,
     /// Whether the project has a video item: only then is the engine asked
     /// for the picture (which reads its whole project).
     has_video: Rc<std::cell::Cell<bool>>,
@@ -289,6 +295,7 @@ impl Screen {
             has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
             project_version: Rc::new(RefCell::new(Some(version))),
             project_behind: Rc::new(Cell::new(false)),
+            people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
             others: Signal::new(others),
@@ -529,9 +536,18 @@ impl Screen {
     /// drawn from it, and only the parts that really changed.
     pub fn redraw(&self) {
         let now = (self.platform.now_ms)();
+        // Everyone's presence looked at again only when some arrived since,
+        // or a second on (someone going idle): copying the session and
+        // making everyone again was a frame's work at 240 frames a second.
+        let heard = self.platform.studio.borrow().heard();
+        let people_due = self.fakes.is_some() || self.people_looked.get().is_none_or(|(at, was)| was != heard || now - at >= PEOPLE_EVERY_MS);
+        if people_due {
+            self.people_looked.set(Some((now, heard)));
+        }
         let (project, timeline, others, everyone, me) = {
             let studio = self.platform.studio.borrow();
-            let (session, author) = (studio.session(), studio.who().author);
+            let session = people_due.then(|| studio.session());
+            let author = studio.who().author;
             // The project taken again only when its version moved, or the
             // last taken was a read behind it (made on the reader's thread:
             // taken once it's made, never waited for).
@@ -546,22 +562,23 @@ impl Screen {
             (
                 latest,
                 studio.timeline().clone(),
-                drawn(&studio.others()),
-                people::others(&session, author, now, &mut self.seen.borrow_mut()),
-                people::me(&session, author),
+                session.as_ref().map(|_| drawn(&studio.others())),
+                session.as_ref().map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
+                session.as_ref().map(|session| people::me(session, author)),
             )
         };
-        // And the made-up people, as they last moved.
-        let mut everyone = everyone;
-        if let Some(fakes) = &self.fakes {
-            everyone.extend(fakes.borrow().people.iter().cloned());
-        }
-        let (mut people_signal, mut me_signal) = (self.people, self.me);
-        if *people_signal.peek() != everyone {
-            people_signal.set(everyone);
-        }
-        if *me_signal.peek() != me {
-            me_signal.set(me);
+        if let (Some(mut everyone), Some(me)) = (everyone, me) {
+            // And the made-up people, as they last moved.
+            if let Some(fakes) = &self.fakes {
+                everyone.extend(fakes.borrow().people.iter().cloned());
+            }
+            let (mut people_signal, mut me_signal) = (self.people, self.me);
+            if *people_signal.peek() != everyone {
+                people_signal.set(everyone);
+            }
+            if *me_signal.peek() != me {
+                me_signal.set(me);
+            }
         }
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
         // Taken again: set unless it's the same read (its items one list,
@@ -577,7 +594,9 @@ impl Screen {
         if *timeline_signal.peek() != timeline {
             timeline_signal.set(timeline);
         }
-        if *others_signal.peek() != others {
+        if let Some(others) = others
+            && *others_signal.peek() != others
+        {
             others_signal.set(others);
         }
     }
@@ -1940,8 +1959,23 @@ fn ArrangementPanel() -> Element {
 fn MixerPanelHere() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
-    let project = screen.project.read().clone();
-    let timeline = screen.timeline.read().clone();
+    // What the mixer is drawn from and nothing else, each kept until it
+    // changes: the project's tracks, mixer, routing and effects (an item
+    // moved, a note written, draws no strip again), and the timeline's
+    // selected tracks and shut folders (an edit cursor moved neither).
+    let (project_now, timeline_now) = (screen.project, screen.timeline);
+    let project = use_memo(move || {
+        let project = project_now.read();
+        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), ..project::ProjectState::default() }
+    });
+    let timeline = use_memo(move || {
+        let timeline = timeline_now.read();
+        let mut kept = timeline::Timeline::default();
+        kept.presence.tracks.clone_from(&timeline.presence.tracks);
+        kept.view.folded.clone_from(&timeline.view.folded);
+        kept
+    });
+    let (project, timeline) = (project.read().clone(), timeline.read().clone());
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
         running.run(edit.into());
