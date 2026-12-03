@@ -55,11 +55,14 @@ pub struct Options {
     pub screensets: Vec<String>,
     /// How many times the script runs in each.
     pub rounds: u32,
+    /// Instead of the script: a razor drag and a solo, each timed, and
+    /// pictures of the drag written here ([`probe`]).
+    pub probe: Option<std::path::PathBuf>,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1 }
+        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1, probe: None }
     }
 }
 
@@ -133,6 +136,8 @@ pub struct Run {
     pub opened_ms: f64,
     pub tracks: usize,
     pub items: usize,
+    /// What a probe found, a line each.
+    pub notes: Vec<String>,
 }
 
 /// Copy the fixture's session and peaks into `into/unbreakable` (the name it
@@ -227,6 +232,10 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             let project = studio.borrow().project();
             (result.tracks, result.items) = (project.tracks.len(), project.items.all().len());
         }
+        if let Some(out) = &options.probe {
+            probe(&hub, &mut window, &handles, &studio, step_ms, out, &mut result.notes)?;
+            break;
+        }
         // Playing, as the owner had it: the playhead moving through it all.
         engine.transport.execute(TransportAction::Play).map_err(|why| why.to_string())?;
         let lanes = window.middle("[data-lanes]");
@@ -273,6 +282,58 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
     Ok(result)
 }
 
+/// A razor drag over the lanes (Ctrl held, as a person makes one), a
+/// picture mid-drag and after it, and a solo pressed as the panel presses
+/// it, each step timed until its frame is drawn.
+fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen::Screen, studio: &Rc<RefCell<Studio>>, step_ms: f64, out: &Path, notes: &mut Vec<String>) -> Result<(), String> {
+    use blitz_traits::events::Modifiers;
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+    let (x, y) = window.middle("[data-lanes]").ok_or("no arrangement on screen")?;
+    let mut frame = |window: &mut Headless, what: &str, notes: &mut Vec<String>| {
+        let started = Instant::now();
+        advance(hub, window, handles, step_ms);
+        let cost = window.frame_cost(now_ms());
+        notes.push(format!("{what}: frame {:.1} ms (work {:.1}, scene {:.1})", ms(started.elapsed()), ms(cost.work), ms(cost.scene)));
+    };
+    std::fs::create_dir_all(out).map_err(|why| why.to_string())?;
+    let write = |window: &mut Headless, name: &str| -> Result<(), String> {
+        let picture = window.pixels();
+        let path = out.join(name);
+        std::fs::write(&path, showcase_kit::film::png(&picture)).map_err(|why| format!("{}: {why}", path.display()))
+    };
+    window.hold(Modifiers::CONTROL);
+    let started = Instant::now();
+    window.down((x, y), now_ms());
+    notes.push(format!("razor press: {:.1} ms", ms(started.elapsed())));
+    for n in 1..=6 {
+        let started = Instant::now();
+        window.move_to((x + 60.0 * n as f32, y + 25.0 * n as f32), true, now_ms());
+        notes.push(format!("razor move {n}: {:.1} ms", ms(started.elapsed())));
+        frame(window, "  then", notes);
+    }
+    write(window, "razor-mid-drag.png")?;
+    let started = Instant::now();
+    window.up((x + 360.0, y + 150.0), now_ms());
+    notes.push(format!("razor release: {:.1} ms", ms(started.elapsed())));
+    window.hold(Modifiers::empty());
+    frame(window, "  then", notes);
+    frame(window, "  then", notes);
+    notes.push(format!("razor areas held: {}", studio.borrow().timeline().presence.razor.len()));
+    write(window, "razor-after.png")?;
+    // A solo, as the track panel's button sends it.
+    let track = studio.borrow().project().tracks.all().first().map(|track| track.id).ok_or("no tracks")?;
+    let soloed = studio.borrow().project().mixer.strip(track).soloed;
+    let edit: timeline_view_model::Edit = mixer_view_model::Edit::from(mixer::MixerAction::SetSolo { id: track, soloed: !soloed }).into();
+    let started = Instant::now();
+    window.in_runtime(|| handles.run(edit));
+    notes.push(format!("solo run: {:.1} ms", ms(started.elapsed())));
+    for n in 1..=4 {
+        frame(window, &format!("  solo frame {n}"), notes);
+    }
+    notes.push(format!("soloed now: {}", studio.borrow().project().mixer.strip(track).soloed));
+    Ok(())
+}
+
 /// The clock a display frame on, the engine's frames taken in, the screen ticked.
 fn advance(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen::Screen, step_ms: f64) {
     let now = now_ms() + step_ms;
@@ -307,6 +368,9 @@ impl Run {
         use std::fmt::Write as _;
         let budget = 1000.0 / hz;
         let mut out = String::new();
+        for note in &self.notes {
+            let _ = writeln!(out, "{note}");
+        }
         let _ = writeln!(out, "golden session: {} tracks, {} items, opened and first drawn in {:.0} ms", self.tracks, self.items, self.opened_ms);
         let _ = writeln!(out, "frame budget at {hz:.0} Hz: {budget:.2} ms (a long frame is over it)");
         let _ = writeln!(out);

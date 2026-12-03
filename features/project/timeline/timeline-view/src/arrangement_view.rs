@@ -434,6 +434,7 @@ pub fn ArrangementView(
             {
                 let mut held = scene.borrow_mut();
                 held.rows = next.rows as f32;
+                held.pixels_per_second = next.zoom;
                 held.timeline.view = next;
                 (held.across, held.down) = (across, down);
             }
@@ -757,6 +758,14 @@ pub fn ArrangementView(
     // The geometry: what the tools read (the host's), and what's published
     // to whoever listens, only when it changed.
     let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
+    // What the tools read: the published geometry as the view is drawn now
+    // (a scroll or a zoom moves the canvas before the next render
+    // publishes; read at the old zoom, every point would be off).
+    let drawn_geometry: DrawnGeometry = {
+        let kept = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(GeometryAt, std::sync::Arc<::tool::Geometry>)>)));
+        let (published, scene, rows_laid) = (published.clone(), scene.clone(), rows_laid.clone());
+        std::rc::Rc::new(move || as_drawn(published.borrow().as_ref()?, &scene.borrow(), rows_laid.get(), &kept))
+    };
     {
         let colours: Vec<(track::TrackId, Option<u32>)> = tracks
             .iter()
@@ -974,7 +983,7 @@ pub fn ArrangementView(
             // `s` splits the selected items at the edit cursor (REAPER's).
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
-                let (project, tools, published) = (project.clone(), tools.clone(), published.clone());
+                let (project, tools, drawn_geometry) = (project.clone(), tools.clone(), drawn_geometry.clone());
                 move |evt: KeyboardEvent| {
                     if let Some(typing) = retyping() {
                         evt.prevent_default();
@@ -1011,7 +1020,7 @@ pub fn ArrangementView(
                     // Every other key goes to the tool host: the gesture
                     // under way's, else the armed tool's (the arrangement's
                     // own: `s` splits).
-                    let Some(geometry) = published.borrow().clone() else { return };
+                    let Some(geometry) = drawn_geometry() else { return };
                     let held = evt.modifiers();
                     let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
                     let armed = tools.0.borrow().armed().map(str::to_owned);
@@ -1245,10 +1254,10 @@ pub fn ArrangementView(
                     // tool host (#1138), in the lanes' own coordinates: the
                     // tool the profile picks does the gesture's maths.
                     onmousedown: {
-                        let (lanes_at, tools, published) = (lanes_at.clone(), tools.clone(), published.clone());
+                        let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
                         move |evt: MouseEvent| {
                             let at = evt.client_coordinates();
-                            let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), published.borrow().clone()) else { return };
+                            let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), drawn_geometry()) else { return };
                             // A press may itself be the edit (Shift on an envelope lane adds a point).
                             let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: button_of(&evt), clicks: 1 });
                             acted(live(effects));
@@ -1257,10 +1266,10 @@ pub fn ArrangementView(
                     // A double-click: a press of two in a row, and its release
                     // (after the first press and release, as their own).
                     ondoubleclick: {
-                        let (lanes_at, tools, published) = (lanes_at.clone(), tools.clone(), published.clone());
+                        let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
                         move |evt: MouseEvent| {
                             let client = evt.client_coordinates();
-                            let (Some(at), Some(geometry)) = (lanes_at(client.x, client.y), published.borrow().clone()) else { return };
+                            let (Some(at), Some(geometry)) = (lanes_at(client.x, client.y), drawn_geometry()) else { return };
                             let held = tool_held_of(&evt);
                             let pressed = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held, button: button_of(&evt), clicks: 2 });
                             acted(live(pressed));
@@ -1269,9 +1278,9 @@ pub fn ArrangementView(
                         }
                     },
                     onmouseup: {
-                        let (lanes_at, tools, published, scene) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone());
+                        let (lanes_at, tools, drawn_geometry, scene) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone());
                         move |evt: MouseEvent| {
-                            let Some(geometry) = published.borrow().clone() else { return };
+                            let Some(geometry) = drawn_geometry() else { return };
                             let holding = scene.borrow().holding;
                             let at = evt.client_coordinates();
                             // Let go past the view: the gesture is dropped.
@@ -1295,7 +1304,8 @@ pub fn ArrangementView(
                     // coordinates, less where this surface is, plus its scroll.
                     onmousemove: {
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
-                        let (lanes_at, tools, published, scene, told) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), told.clone());
+                        let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
+                        let (lanes_at, tools, drawn_geometry, scene, told) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), told.clone());
                         let (surface, moves) = (surface.clone(), moves.clone());
                         move |evt: MouseEvent| {
                             // Measured again now and then: what's above the
@@ -1311,11 +1321,33 @@ pub fn ArrangementView(
                                 let ((left, top), (across, down)) = (origin.get(), scrolled.get());
                                 let x = at.x - left + across - f64::from(row_w);
                                 let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
-                                handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
+                                // At the zoom and rows drawn now, which a scroll or a zoom
+                                // moves ahead of the render the rows were laid out in.
+                                let pps = scene.borrow().pixels_per_second;
+                                let y = y * rows_laid.get() / rows_moved.get().max(f64::EPSILON);
+                                handler.call(Some(gesture::pointer_at(x, y, pps, &rows)));
                             }
-                            let Some(geometry) = published.borrow().clone() else { return };
                             let client = evt.client_coordinates();
                             let at = lanes_at(client.x, client.y);
+                            let Some(geometry) = drawn_geometry() else { return };
+                            // Let go outside the window (no release came here): the
+                            // first move with no button held lets go where it is.
+                            let holding = scene.borrow().holding;
+                            if holding.is_some() && evt.held_buttons().is_empty() {
+                                let raw = match at {
+                                    Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
+                                    None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
+                                };
+                                let effects = tools.0.borrow_mut().input(&geometry, &raw);
+                                if mine.peek().is_some() {
+                                    mine.set(None);
+                                }
+                                if let (Some(handler), Some(tool)) = (on_gesture, holding) {
+                                    handler.call((tool, None));
+                                }
+                                acted(live(effects));
+                                return;
+                            }
                             if let Some(at) = at {
                                 let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
                                 acted(live(effects));
@@ -1358,10 +1390,10 @@ pub fn ArrangementView(
                     // tool zooms (Ctrl), scrolls (plain, Shift the time) and
                     // sets the rows' height (Alt), as the view's own state.
                     onwheel: {
-                        let (lanes_at, tools, published, scene, scrolled) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone());
+                        let (lanes_at, tools, drawn_geometry, scene, scrolled) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), scrolled.clone());
                         move |evt: WheelEvent| {
                             evt.prevent_default();
-                            let Some(geometry) = published.borrow().clone() else { return };
+                            let Some(geometry) = drawn_geometry() else { return };
                             // The DOM's convention, as a tool's: positive is down
                             // and right.
                             let lines = match evt.delta() {
@@ -1575,6 +1607,52 @@ fn is_zoom_key(evt: &KeyboardEvent) -> bool {
     evt.code() == Code::KeyZ && !(held.ctrl() || held.meta() || held.alt())
 }
 
+/// The published geometry read as drawn now ([`as_drawn`]).
+type DrawnGeometry = std::rc::Rc<dyn Fn() -> Option<std::sync::Arc<::tool::Geometry>>>;
+
+/// What a geometry as drawn was made for: the published one's revision,
+/// and the zoom, rows, scroll across and down it was moved to.
+type GeometryAt = (u64, u64, u64, u64, u64);
+
+/// `published` (laid out at the last render's zoom and rows, `rows_laid`)
+/// as the view is drawn now (`scene`'s zoom, rows and scroll, which a
+/// scroll or a zoom moves before the next render publishes): what's in the
+/// lanes stretched across by the zoom moved and down by the rows moved;
+/// the track panel (left of 0) and the ruler and bands (above 0) as they
+/// were. Made once for each place the view is moved to, kept in `kept`.
+fn as_drawn(published: &std::sync::Arc<::tool::Geometry>, scene: &timeline_view_model::tools::Scene, rows_laid: f64, kept: &std::cell::RefCell<Option<(GeometryAt, std::sync::Arc<::tool::Geometry>)>>) -> Option<std::sync::Arc<::tool::Geometry>> {
+    let laid_pps = published.axes.first().and_then(|axis| axis.points.get(1)).map_or(1.0, |(px, _)| *px);
+    let (zoom, rows) = (scene.timeline.view.zoom.max(f64::EPSILON), f64::from(scene.rows).max(f64::EPSILON));
+    let (kx, ky) = (zoom / laid_pps.max(f64::EPSILON), rows / rows_laid.max(f64::EPSILON));
+    if (kx - 1.0).abs() < 1e-9 && (ky - 1.0).abs() < 1e-9 {
+        return Some(published.clone());
+    }
+    let at = (published.revision, zoom.to_bits(), rows.to_bits(), scene.across.to_bits(), scene.down.to_bits());
+    if let Some((was, geometry)) = kept.borrow().as_ref()
+        && *was == at
+    {
+        return Some(geometry.clone());
+    }
+    let mut geometry = (**published).clone();
+    for anchor in &mut geometry.anchors {
+        let rect = &mut anchor.rect;
+        if rect.x >= 0.0 {
+            (rect.x, rect.w) = (rect.x * kx, rect.w * kx);
+        }
+        if rect.y >= 0.0 {
+            (rect.y, rect.h) = (rect.y * ky, rect.h * ky);
+        }
+    }
+    geometry.size = (geometry.size.0 * kx, geometry.size.1 * ky);
+    (geometry.visible.x, geometry.visible.y) = (scene.across, scene.down);
+    if let Some(axis) = geometry.axes.first_mut() {
+        axis.points = vec![(0.0, 0.0), (zoom, 1.0)];
+    }
+    let geometry = std::sync::Arc::new(geometry);
+    *kept.borrow_mut() = Some((at, geometry.clone()));
+    Some(geometry)
+}
+
 /// What [`Derived`] is made from.
 #[derive(PartialEq)]
 struct DerivedFrom {
@@ -1682,4 +1760,46 @@ fn MeterCopy(levels: arrangement_canvas::Levels, strips: Vec<String>) -> Element
 fn PlayFeed(position: ReadSignal<f32>, play: arrangement_canvas::Play) -> Element {
     play.report(f64::from(position()), web_time::Instant::now());
     rsx! {}
+}
+
+#[cfg(test)]
+mod drawn_tests {
+    use super::*;
+    use ::tool::{Anchor, Axis, Along, Geometry, Rect};
+
+    fn published() -> std::sync::Arc<Geometry> {
+        let rect = |x, y, w, h| Rect { x, y, w, h };
+        std::sync::Arc::new(Geometry {
+            view: "arrangement".into(),
+            revision: 3,
+            size: (2_000.0, 600.0),
+            visible: rect(0.0, 0.0, 1_000.0, 500.0),
+            anchors: vec![
+                Anchor::new("item:1", "item", rect(100.0, 60.0, 50.0, 57.0)),
+                Anchor::new("tcp:1", "tcp-row", rect(-300.0, 60.0, 300.0, 60.0)),
+                Anchor::new("bar:2", "bar", rect(200.0, -40.0, 200.0, 26.0)),
+            ],
+            axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (100.0, 1.0)] }],
+        })
+    }
+
+    #[test]
+    fn the_geometry_is_read_at_the_zoom_and_rows_drawn_now_until_the_next_publish() {
+        let kept = std::cell::RefCell::new(None);
+        let mut scene = timeline_view_model::tools::Scene::default();
+        scene.timeline.view.zoom = 100.0;
+        scene.rows = 1.0;
+        let same = as_drawn(&published(), &scene, 1.0, &kept).unwrap();
+        assert_eq!(same.anchors, published().anchors, "drawn as published: as it is");
+        // Zoomed in twice and the rows half again as tall, scrolled 400 px, before the render.
+        scene.timeline.view.zoom = 200.0;
+        scene.rows = 1.5;
+        scene.across = 400.0;
+        let drawn = as_drawn(&published(), &scene, 1.0, &kept).unwrap();
+        let rect = |id: &str| drawn.get(id).unwrap().rect;
+        assert_eq!((rect("item:1").x, rect("item:1").w, rect("item:1").y, rect("item:1").h), (200.0, 100.0, 90.0, 85.5), "the item where it's drawn: 2 s at 200 px a second");
+        assert_eq!((rect("tcp:1").x, rect("tcp:1").y), (-300.0, 90.0), "the panel row: down with its row, never across");
+        assert_eq!((rect("bar:2").x, rect("bar:2").y), (400.0, -40.0), "the ruler's bar: across with time, never down");
+        assert_eq!((drawn.visible.x, drawn.axes[0].points[1].0), (400.0, 200.0));
+    }
 }

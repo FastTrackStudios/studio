@@ -372,3 +372,19 @@ fn every_zoom_and_scroll_is_an_action() {
     assert_eq!((visible.x, visible.y), (200.0, 100.0), "4 s across at 50 px a second, 100 px down");
     assert!(view.run(Edit::Timeline(SetRows { rows: 9.0 })).is_err(), "out of range: refused");
 }
+
+#[test]
+fn a_drag_let_go_outside_the_window_ends_at_the_next_move() {
+    let mut view = opened();
+    let (from, to, past) = (view.at(1.0, song::BASS), view.at(3.0, song::BASS), view.at(4.0, song::BASS));
+    view.hold(Modifiers::CONTROL).down(from).move_to(to, true);
+    // Let go where the window didn't see it: the next move has no button held.
+    view.move_to(past, false);
+    let areas = view.timeline().presence.razor;
+    assert_eq!(areas.len(), 1, "the razor area made, let go where the pointer came back: {areas:?}");
+    let range = areas[0].range;
+    // Moving on with nothing held changes nothing: the drag is over.
+    let further = view.at(6.0, song::BASS);
+    view.hold(Modifiers::empty()).move_to(further, false);
+    assert_eq!(view.timeline().presence.razor.first().map(|area| area.range), Some(range), "nothing still held");
+}
