@@ -348,9 +348,12 @@ impl Studio {
         if let Some(needed) = action.needs() {
             self.host.session().check(by, needed)?;
         }
+        // What this copy has before a step of its own: the step alone is
+        // sent to everyone after it.
+        let before = self.shared.version();
         if let Some(project) = action.project() {
             self.project.execute(project)?;
-            self.host.announce();
+            self.host.announce_since(before);
             self.prune();
             return Ok(None);
         }
@@ -362,7 +365,7 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items, &state.tempo)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.host.announce();
+                self.host.announce_since(before);
                 self.prune();
                 Ok(None)
             }
@@ -376,7 +379,7 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.host.announce();
+                self.host.announce_since(before);
                 self.prune();
                 Ok(None)
             }
@@ -385,7 +388,7 @@ impl Studio {
             Action::Chart(action) => {
                 let edits = chart_editing::edit_song(&self.project.state(), &action)?;
                 self.project.execute_all(edits)?;
-                self.host.announce();
+                self.host.announce_since(before);
                 self.prune();
                 Ok(None)
             }
@@ -475,8 +478,9 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
+        let before = self.shared.version();
         self.project.execute_all(project)?;
-        self.host.announce();
+        self.host.announce_since(before);
         self.prune();
         Ok(())
     }

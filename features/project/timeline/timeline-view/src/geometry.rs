@@ -275,11 +275,11 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         }
         // Its track by the lanes drawn (every track with a lane, a mixer
         // strip or not: a lighting track too), its colour by the strip's.
-        let Some(id) = by_guid.get(&item.track_guid).copied() else { continue };
+        let Some(id) = by_guid.get(&*item.track_guid).copied() else { continue };
         let colour = colours.get(&id).copied().flatten();
         let Some((top, height)) = row(id) else { continue };
         let (mut y, mut h) = (top + 1.0, height - 3.0);
-        if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&item.track_guid)) {
+        if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&*item.track_guid)) {
             match laid.take_lanes.iter().find(|(shown, _, _)| *shown == id) {
                 // Lanes too thin to read: what plays, the row's height (the canvas's rule).
                 Some((_, order, _)) if timeline_view_model::drag::lane_stack(height, order.len()).1 < arrangement_canvas::LANE_MIN_PX => {
@@ -509,7 +509,7 @@ fn item_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: bo
         .inside(lane)
         .with("selected", Value::Flag(selected))
         .with("name", Value::Text(item.label.as_deref().unwrap_or_default().into()))
-        .with("kind", Value::Text((&item.kind).into()))
+        .with("kind", Value::Text((&*item.kind).into()))
         .with("start", Value::Num(item.position.as_seconds()))
         .with("length", Value::Num(item.length.as_seconds()))
         .with("track_name", Value::Text(track_name));

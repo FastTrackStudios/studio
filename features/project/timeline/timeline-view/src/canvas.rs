@@ -35,7 +35,7 @@ pub(crate) fn lanes(
     plan: &[(ArrangeRowKind, f32, f32)],
     items: &[Item],
     spans: &[timeline_view_model::folds::Span],
-    previews: &HashMap<String, ItemPreview>,
+    previews: &HashMap<std::sync::Arc<str>, ItemPreview>,
     below: &Below<'_>,
     waves: Option<(Stores<'_>, u64)>,
     renders: Option<Rc<Renders>>,
@@ -198,7 +198,7 @@ pub(crate) struct ItemsFrom<'a> {
     pub lane_height: &'a HashMap<usize, (f64, f64)>,
     pub items: &'a [Item],
     pub spans: &'a [timeline_view_model::folds::Span],
-    pub previews: &'a HashMap<String, ItemPreview>,
+    pub previews: &'a HashMap<std::sync::Arc<str>, ItemPreview>,
     pub below: &'a Below<'a>,
     pub waves: Option<(Stores<'a>, u64)>,
     pub renders: Option<Rc<Renders>>,
@@ -211,9 +211,9 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     let ItemsFrom { look, tracks, row_of, lane_height, items, spans, previews, below, waves, ref renders } = *from;
     let version = waves.map_or(0, |(_, version)| version);
     let mut shown_items: Vec<Shown> = Vec::with_capacity(items.len());
-    let index: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
+    let index: rustc_hash::FxHashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
     // The real items by id: what a shut folder's spans are made of.
-    let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| item.kind != "folder").map(|item| (item.id, item)).collect();
+    let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| &*item.kind != "folder").map(|item| (item.id, item)).collect();
     let waves = waves.map(|(waves, _)| waves);
     let kit = look.hues.kit.map(::theme::pages::paint_of);
     // Each file's availability and peaks, asked once a build: a service
@@ -221,16 +221,16 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     // play from a few hundred files.
     let mut offline_of: HashMap<media::MediaId, bool> = HashMap::new();
     let mut peaks_of: HashMap<media::MediaId, Option<Arc<media::MediaPeaks>>> = HashMap::new();
-    let (mut was, mut memo_now) = (std::mem::take(&mut *memo.borrow_mut()), ShownMemo::with_capacity(items.len()));
+    let (mut was, mut memo_now) = (std::mem::take(&mut *memo.borrow_mut()), ShownMemo::with_capacity_and_hasher(items.len(), rustc_hash::FxBuildHasher));
     let look_key = std::ptr::from_ref(look) as usize;
     for item in items {
-        let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
+        let Some(row) = index.get(&*item.track_guid).and_then(|i| row_of[*i]) else { continue };
         // On a track with lanes: in its lane's band when they show; when
         // they don't, only what plays (old Studio drew the sounding lane).
         // (In its lane, in its take's colour, faint where it doesn't play;
         // and what plays again in the head over the lanes.)
         let (mut band, mut sounds, mut in_lane) = (None, true, None);
-        if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&item.track_guid)) {
+        if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&*item.track_guid)) {
             sounds = plays.contains(&lane);
             match lane_height.get(&row) {
                 Some((head, each)) => {
@@ -242,7 +242,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None => {}
             }
         }
-        let colour = index.get(item.track_guid.as_str()).and_then(|i| tracks[*i].color);
+        let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
         // with no audio on the machine).
@@ -256,16 +256,16 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             })
             .unwrap_or(false);
         // Drawn as last time when nothing it's drawn from changed.
-        let drawn_from = (item.kind != "folder").then(|| {
+        let drawn_from = (&*item.kind != "folder").then(|| {
             key_of((
                 (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
                 (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
                 (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
-                (below.fields.get(&item.guid), below.tempo, version, look_key),
+                (below.fields.get(&*item.guid), below.tempo, version, look_key),
             ))
         });
         if let Some(key) = drawn_from
-            && let Some((kept_key, shown)) = was.remove(&item.guid)
+            && let Some((kept_key, shown)) = was.remove(&*item.guid)
             && kept_key == key
         {
             shown_items.extend(shown.iter().cloned());
@@ -274,7 +274,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         }
         let mut mine: Vec<Shown> = Vec::with_capacity(2);
         let values = item_values(look, item, colour, offline, 1.0);
-        let preview = previews.get(&item.guid).cloned();
+        let preview = previews.get(&*item.guid).cloned();
         let mut wave: Option<Arc<dyn arrangement_canvas::Wave>> = None;
         let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
             (Some(preview), _) => {
@@ -299,7 +299,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 }
                 None => (None, 0),
             },
-            (None, None) if item.kind == "folder" => {
+            (None, None) if &*item.kind == "folder" => {
                 wave = folded_wave(item, spans, &project_items, waves, (below.roles, kit));
                 (None, wave.as_ref().map_or(0, |wave| wave.key()) ^ version)
             }
@@ -311,7 +311,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // (A folder's item never: its drums are drawn apart.)
         // (Items in a take lane, by their lane and whether they play.)
         let lane_key = in_lane.map(|(n, _)| (n, sounds));
-        let run = (fill.is_none() && item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind, lane_key)));
+        let run = (fill.is_none() && &*item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind, lane_key)));
         // Alike apart from its name, size and fades (whether it has any):
         // drawn from a page fitted once for all of them.
         let labelled = item.label.as_deref().is_some_and(|label| !label.is_empty());
@@ -343,7 +343,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 // What plays, again in the head over the lanes (alone, at
                 // the row's height, when the lanes are too thin to read).
                 if sounds {
-                    let run = (fill.is_none() && item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
+                    let run = (fill.is_none() && &*item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
                     mine.push(shown(values, Some((1.0, (head - 3.0).max(1.0))), true, (run, alike(None))));
                 }
             }
@@ -445,13 +445,13 @@ pub(crate) struct Below<'a> {
     /// Each item's fields' serial, by its guid
     /// ([`timeline_view_model::ItemsMemo::serials`]), and the tempo map's
     /// key: what an item drew from that its row doesn't say.
-    pub fields: &'a HashMap<String, u64>,
+    pub fields: &'a HashMap<std::sync::Arc<str>, u64>,
     pub tempo: u64,
 }
 
 /// What each item was drawn as last time, by its guid, and the key of
 /// what it was drawn from: drawn again only when that changed.
-pub(crate) type ShownMemo = HashMap<String, (u64, Vec<Shown>)>;
+pub(crate) type ShownMemo = rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec<Shown>)>;
 
 /// Each of `project`'s tracks' drums, by its guid (old Studio's kit roles):
 /// its folders, nearest first, before its own name.
@@ -533,14 +533,14 @@ pub(crate) struct Heads<'a> {
 fn folded_wave(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<Stores<'_>>, (roles, kit): (&HashMap<String, LaneRole>, [peniko::Color; 3])) -> Option<Arc<dyn arrangement_canvas::Wave>> {
     let waves = waves?;
     let start = span_row.position.as_seconds();
-    let span = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into()))?;
+    let span = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && *span_row.track_guid == *mixer_view_model::guid_of(span.folder.into()))?;
     // Each child where it starts in the span, by its drum.
     type Members = Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>;
     let mut by_role: Vec<(LaneRole, Members)> = Vec::new();
     for id in &span.items {
         let Some(item) = items.get(id) else { continue };
         let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else { continue };
-        let role = roles.get(item.track_guid.as_str()).copied().unwrap_or(LaneRole::Other);
+        let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
         let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate });
         let at = item.position.as_seconds() - span.start;
         match by_role.iter_mut().find(|(own, _)| *own == role) {

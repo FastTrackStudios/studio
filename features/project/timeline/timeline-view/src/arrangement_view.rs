@@ -219,7 +219,7 @@ pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, o
         .flag("item.selected", item.selected)
         .flag("item.muted", item.muted)
         // A shut folder's item, and a take on a lane shown (their bodies fainter).
-        .flag("item.folder", item.kind == "folder")
+        .flag("item.folder", &*item.kind == "folder")
         .flag("item.in_lane", false)
         .flag("item.locked", false)
         .flag("item.offline", offline)
@@ -598,6 +598,8 @@ pub fn ArrangementView(
         use_hook(|| apart.then(|| std::rc::Rc::new(crate::builder::Builder::start(crate::prelude::dioxus_vdom::schedule_update_any(), crate::prelude::dioxus_vdom::current_scope_id()))))
     };
     let built = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::builder::Built>)));
+    // What this person is in the middle of (see `mine` below).
+    let mine_signal = use_signal(|| None::<timeline::Gesture>);
     // The last build asked for: what it was made from, and its number.
     let asked_for = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, u64, u64)>)));
     if let Some(builder) = &builder
@@ -605,6 +607,19 @@ pub fn ArrangementView(
         && let Some(old) = built.borrow_mut().replace(made)
     {
         builder.retire(old);
+    }
+    // An item let go where it was dragged stays drawn there (the drag's
+    // ghost) until the build that has it moved is drawn: never back where
+    // it was for the frames a build takes.
+    let ghost = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(Ghost::Gone)));
+    if let Ghost::Until(asked) = ghost.get()
+        && built.borrow().as_ref().is_some_and(|made| made.asked >= asked)
+    {
+        ghost.set(Ghost::Gone);
+        let mut mine = mine_signal;
+        if mine.peek().is_some() {
+            mine.set(None);
+        }
     }
     let derived_from = DerivedFrom {
         project: ProjectState {
@@ -703,7 +718,7 @@ pub fn ArrangementView(
     let me_now = timeline_view_model::people::Someone { presence: timeline.presence.clone(), is_me: true, ..me.clone() };
     // What this person is in the middle of: set as the pointer moves while
     // a press holds something, read only by the selections leaf.
-    let mut mine = use_signal(|| None::<timeline::Gesture>);
+    let mut mine = mine_signal;
     let mut told = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((timeline::Tool::Pointer, false))));
     // The pointer over the lanes: where it last was (lanes' coordinates),
     // and the cursor the tool it would take up shows (a leaf of its own:
@@ -827,7 +842,7 @@ pub fn ArrangementView(
     let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
     let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
     let kept_items = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::canvas::KeptItems>)));
-    let shown_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::canvas::ShownMemo::new())));
+    let shown_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::canvas::ShownMemo::default())));
     let lanes_now = {
         // The song's tempo, key and chord marks, read again only when what
         // they're read from changes (the chart's item, the marks, tempo,
@@ -868,6 +883,16 @@ pub fn ArrangementView(
                     waves: waves.as_ref().map(|waves| (waves.store.clone(), waves.media.clone(), wave_version)),
                 });
                 *asked = Some((derived_from.clone(), items_from_now, number));
+                if ghost.get() == Ghost::Asked {
+                    ghost.set(Ghost::Until(number));
+                }
+            } else if ghost.get() == Ghost::Asked {
+                // Let go, and nothing to build: the ghost goes now.
+                ghost.set(Ghost::Gone);
+                let mut mine = mine_signal;
+                if mine.peek().is_some() {
+                    mine.set(None);
+                }
             }
         }
         let given = built.borrow().as_ref().map(|made| (made.items.clone(), made.runs.clone()));
@@ -1554,8 +1579,12 @@ pub fn ArrangementView(
                     // tool the profile picks does the gesture's maths.
                     onmousedown: {
                         let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
-                        let zoom_dragged = zoom_dragged.clone();
+                        let (zoom_dragged, ghost_down) = (zoom_dragged.clone(), ghost.clone());
                         move |evt: MouseEvent| {
+                            // A new press: a ghost still drawn from the last goes.
+                            if ghost_down.replace(Ghost::Gone) != Ghost::Gone && mine.peek().is_some() {
+                                mine.set(None);
+                            }
                             let at = evt.client_coordinates();
                             let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), drawn_geometry()) else { return };
                             if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
@@ -1582,6 +1611,7 @@ pub fn ArrangementView(
                     },
                     onmouseup: {
                         let (lanes_at, tools, drawn_geometry, scene, origin) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), origin.clone());
+                        let (ghost_up, keep_ghost) = (ghost.clone(), builder.is_some());
                         move |evt: MouseEvent| {
                             let Some(geometry) = drawn_geometry() else { return };
                             let holding = scene.borrow().holding;
@@ -1594,8 +1624,13 @@ pub fn ArrangementView(
                                 None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
                             };
                             let effects = tools.0.borrow_mut().input(&geometry, &raw);
-                            // Let go: nothing in the middle any more.
-                            if mine.peek().is_some() {
+                            // Let go: nothing in the middle any more; an item
+                            // moved stays drawn where it was let go until the
+                            // build that has it there is (`Ghost`).
+                            let moved = matches!(*mine.peek(), Some(timeline::Gesture::Item { .. })) && !effects.commit.is_empty();
+                            if moved && keep_ghost {
+                                ghost_up.set(Ghost::Asked);
+                            } else if mine.peek().is_some() {
                                 mine.set(None);
                             }
                             if let (Some(handler), Some(tool)) = (on_gesture, holding) {
@@ -1792,6 +1827,15 @@ pub fn ArrangementView(
 // `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
 // `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
 // peaks and MIDI notes no contract offers yet.
+
+/// A moved item's ghost after it's let go: gone, waiting for the build its
+/// move asks for, or until build `n` is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ghost {
+    Gone,
+    Asked,
+    Until(u64),
+}
 
 /// The cursor a tool shows over the lanes (the platform's own shapes: a
 /// razor's is the crosshair), and a held one's.
@@ -2070,7 +2114,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
     let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo };
     let kept = std::cell::RefCell::new(None);
-    let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::new())), None);
+    let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::default())), None);
     lanes.panel = f64::from(row_w);
     (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
     (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
@@ -2149,7 +2193,7 @@ pub(crate) struct Derived {
     pub(crate) revision: u64,
     pub(crate) items: std::sync::Arc<Vec<Item>>,
     pub(crate) spans: Vec<timeline_view_model::folds::Span>,
-    pub(crate) previews: std::sync::Arc<HashMap<String, ItemPreview>>,
+    pub(crate) previews: std::sync::Arc<HashMap<std::sync::Arc<str>, ItemPreview>>,
     pub(crate) placed: crate::presence::Shared<Vec<crate::presence::Placed>>,
     pub(crate) end: f64,
     /// Each track's take lanes, by its guid.
@@ -2161,7 +2205,7 @@ pub(crate) struct Derived {
     pub(crate) hits: std::sync::Arc<Vec<timeline_view_model::hits::HitMark>>,
     /// Each item's fields' serial, by its guid, and the tempo map's key:
     /// what the lanes keep each item's drawing by.
-    pub(crate) fields: std::sync::Arc<HashMap<String, u64>>,
+    pub(crate) fields: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
     pub(crate) tempo: u64,
     /// The song's chart's item (the MIDI item whose role is the chart).
     pub(crate) chart: Option<item::Item>,
@@ -2178,7 +2222,7 @@ impl Derived {
         let spans = timeline_view_model::folds::spans(project, shut);
         items.extend(timeline_view_model::folds::rows(project, &spans, &[]));
         let mut previews = memo.note_previews(project);
-        previews.extend(timeline_view_model::light_previews(project));
+        previews.extend(timeline_view_model::light_previews(project).into_iter().map(|(key, preview)| (key.into(), preview)));
         let colours: HashMap<track::TrackId, ::theme::look::Color> = tracks
             .iter()
             .filter_map(|strip| match strip.id {
@@ -2195,7 +2239,7 @@ impl Derived {
                 track: item.track,
                 start: item.position,
                 end: item.end(),
-                name: timeline_view_model::item_name(item),
+                name: memo.name_of(item.id).unwrap_or_else(|| timeline_view_model::item_name(item).into()),
                 colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
             })
             .collect();
@@ -2205,8 +2249,8 @@ impl Derived {
         let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project));
         let roles = std::sync::Arc::new(crate::canvas::roles(project));
         let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
-        let (fields, tempo) = (std::sync::Arc::new(memo.serials()), key_of_parts(format!("{:?}", project.tempo)));
-        let chart = chart_editing::chart_item(project).cloned();
+        let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));
+        let chart = memo.chart_item(project).cloned();
         Derived { revision, items: std::sync::Arc::new(items), spans, previews: std::sync::Arc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes, roles, hits, fields, tempo, chart }
     }
 }

@@ -78,15 +78,15 @@ fn items_are_boxes_with_their_track_times_and_names() {
     let items = crate::items(&project(), None);
     assert_eq!(items.len(), 2);
     let drum_loop = &items[0];
-    assert_eq!(drum_loop.guid, "10");
-    assert_eq!(drum_loop.track_guid, "1");
+    assert_eq!(&*drum_loop.guid, "10");
+    assert_eq!(&*drum_loop.track_guid, "1");
     assert_eq!(drum_loop.position, Seconds(2.0));
     assert_eq!(drum_loop.length.as_seconds(), 4.0);
-    assert_eq!(drum_loop.name, "Drum Loop");
+    assert_eq!(&*drum_loop.name, "Drum Loop");
     assert_eq!(drum_loop.label.as_deref(), Some("Drum Loop"));
     assert_eq!(drum_loop.color, None, "items have no colour yet");
     let riser = &items[1];
-    assert_eq!(riser.name, "midi");
+    assert_eq!(&*riser.name, "midi");
     assert!(riser.muted);
 }
 

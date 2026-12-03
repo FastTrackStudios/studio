@@ -80,23 +80,23 @@ pub struct TimeRange {
 pub struct ItemRow {
     pub id: ItemId,
     /// The item as text: its id in decimal.
-    pub guid: String,
+    pub guid: std::sync::Arc<str>,
     /// Its track, as text (the mixer rows' `guid`).
-    pub track_guid: String,
+    pub track_guid: std::sync::Arc<str>,
     pub position: Seconds,
     pub length: Seconds,
     /// What it's called: an audio item by its media's file name, any other
     /// by its kind. (**Unavailable**: take names.)
-    pub name: String,
+    pub name: std::sync::Arc<str>,
     /// What its box says: its name.
-    pub label: Option<String>,
+    pub label: Option<std::sync::Arc<str>>,
     pub muted: bool,
     /// Picked in this person's presence.
     pub selected: bool,
     /// **Unavailable**: items have no colour yet. Always `None`.
     pub color: Option<u32>,
     /// Which kind it is: `audio`, `midi`, `cue`.
-    pub kind: String,
+    pub kind: std::sync::Arc<str>,
     /// An audio item's media, and where in it the item starts and how fast
     /// it plays it: what its waveform is drawn from ([`waveform`]).
     pub media: Option<media::MediaId>,
@@ -306,11 +306,11 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
         .all()
         .iter()
         .map(|item| {
-            let name = item_name(item);
+            let name: std::sync::Arc<str> = item_name(item).into();
             ItemRow {
                 id: item.id,
-                guid: item_guid(item.id),
-                track_guid: mixer_view_model::guid_of(item.track.into()),
+                guid: item_guid(item.id).into(),
+                track_guid: mixer_view_model::guid_of(item.track.into()).into(),
                 position: Seconds(item.position),
                 length: Seconds(item.length),
                 label: Some(name.clone()),
@@ -318,7 +318,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 muted: item.muted,
                 selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
                 color: None,
-                kind: item.kind.clone(),
+                kind: item.kind.as_str().into(),
                 media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
                 offset: Seconds(item.offset),
                 rate: item.rate,
@@ -629,19 +629,24 @@ pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::
 /// item of 25,000 reads that one item's fields again, not all of them.
 #[derive(Default)]
 pub struct ItemsMemo {
-    kept: HashMap<ItemId, Memo>,
+    kept: rustc_hash::FxHashMap<ItemId, Memo>,
     /// Each track's key, made once.
-    tracks: HashMap<track::TrackId, String>,
+    tracks: rustc_hash::FxHashMap<track::TrackId, std::sync::Arc<str>>,
     /// The serial the next memo made gets.
     next: u64,
+    /// Each item's serial by its key, kept up to date as memos are made:
+    /// shared with whoever has the last, copied only when one changes.
+    serials: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
 }
 
 /// What one item's fields made.
 struct Memo {
     data: item::KindData,
-    kind: String,
-    name: String,
-    guid: String,
+    kind: std::sync::Arc<str>,
+    name: std::sync::Arc<str>,
+    guid: std::sync::Arc<str>,
+    /// Whether it's the song's chord chart.
+    chart: bool,
     media: Option<media::MediaId>,
     /// A MIDI item's notes in ticks: start, length, pitch.
     notes: Option<std::rc::Rc<Vec<(i64, i64, u8)>>>,
@@ -657,9 +662,10 @@ impl Memo {
             .map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
         Memo {
             data: item.data.clone(),
-            kind: item.kind.clone(),
-            name: item_name(item),
-            guid: item_guid(item.id),
+            kind: item.kind.as_str().into(),
+            name: item_name(item).into(),
+            guid: item_guid(item.id).into(),
+            chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
             media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
             notes,
             serial,
@@ -671,23 +677,37 @@ impl ItemsMemo {
     /// The memo of each of `project`'s items, made again for those whose
     /// fields changed; the rest of what was kept let go.
     fn update(&mut self, project: &ProjectState) {
-        let mut kept = std::mem::take(&mut self.kept);
-        let next = &mut self.next;
-        self.kept = project
-            .items
-            .all()
-            .iter()
-            .map(|item| {
-                let memo = match kept.remove(&item.id) {
-                    Some(memo) if memo.data.shares(&item.data) && memo.kind == item.kind => memo,
-                    _ => {
-                        *next += 1;
-                        Memo::of(item, *next)
-                    }
-                };
-                (item.id, memo)
-            })
-            .collect();
+        // In place: an item's memo made again only when its fields changed,
+        // and the memos of items gone let go (none, mostly: then nothing's
+        // looked for).
+        let items = project.items.all();
+        for item in items {
+            let made = match self.kept.get_mut(&item.id) {
+                Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind => continue,
+                Some(memo) => {
+                    self.next += 1;
+                    *memo = Memo::of(item, self.next);
+                    memo
+                }
+                None => {
+                    self.next += 1;
+                    self.kept.entry(item.id).or_insert(Memo::of(item, self.next))
+                }
+            };
+            std::sync::Arc::make_mut(&mut self.serials).insert(made.guid.clone(), made.serial);
+        }
+        if self.kept.len() != items.len() {
+            let here: rustc_hash::FxHashSet<ItemId> = items.iter().map(|item| item.id).collect();
+            self.kept.retain(|id, _| here.contains(id));
+            let kept: std::collections::HashSet<&str> = self.kept.values().map(|memo| &*memo.guid).collect();
+            std::sync::Arc::make_mut(&mut self.serials).retain(|guid, _| kept.contains(&**guid));
+        }
+    }
+
+    /// An item's name, as its row has it (call after [`ItemsMemo::items`]).
+    #[must_use]
+    pub fn name_of(&self, id: ItemId) -> Option<std::sync::Arc<str>> {
+        self.kept.get(&id).map(|memo| memo.name.clone())
     }
 
     /// [`items`], each item's fields read only when they changed.
@@ -700,7 +720,7 @@ impl ItemsMemo {
             .iter()
             .map(|item| {
                 let memo = &kept[&item.id];
-                let track_guid = tracks.entry(item.track).or_insert_with(|| mixer_view_model::guid_of(item.track.into())).clone();
+                let track_guid = tracks.entry(item.track).or_insert_with(|| mixer_view_model::guid_of(item.track.into()).into()).clone();
                 ItemRow {
                     id: item.id,
                     guid: memo.guid.clone(),
@@ -724,16 +744,23 @@ impl ItemsMemo {
             .collect()
     }
 
+    /// The song's chord chart's item, if it has one (each item's role read
+    /// only when its fields changed: call after [`ItemsMemo::items`]).
+    #[must_use]
+    pub fn chart_item<'a>(&self, project: &'a ProjectState) -> Option<&'a item::Item> {
+        project.items.all().iter().find(|item| self.kept.get(&item.id).is_some_and(|memo| memo.chart))
+    }
+
     /// Each item's serial, by its key: the same while its fields are (what
     /// a view keeps what it drew of an item by, past what its row says).
     #[must_use]
-    pub fn serials(&self) -> HashMap<String, u64> {
-        self.kept.values().map(|memo| (memo.guid.clone(), memo.serial)).collect()
+    pub fn serials(&self) -> std::sync::Arc<HashMap<std::sync::Arc<str>, u64>> {
+        self.serials.clone()
     }
 
     /// [`note_previews`], each MIDI item's notes decoded only when they
     /// changed (call after [`ItemsMemo::items`], which reads them).
-    pub fn note_previews(&mut self, project: &ProjectState) -> HashMap<String, ItemPreview> {
+    pub fn note_previews(&mut self, project: &ProjectState) -> HashMap<std::sync::Arc<str>, ItemPreview> {
         project
             .items
             .all()
@@ -774,12 +801,13 @@ mod memo_tests {
         let project = ProjectState::from_parts([track::Track::new(track, "Keys")], [piano, other]);
         let mut memo = ItemsMemo::default();
         assert_eq!(memo.items(&project, None), items(&project, None));
-        assert_eq!(memo.note_previews(&project), note_previews(&project));
+        let keyed = |previews: HashMap<std::sync::Arc<str>, ItemPreview>| previews.into_iter().map(|(key, preview)| (key.to_string(), preview)).collect::<HashMap<_, _>>();
+        assert_eq!(keyed(memo.note_previews(&project)), note_previews(&project));
         let untouched = memo.kept[&ItemId(2)].notes.clone().expect("notes");
         // One item's notes written: that one read again, the other kept.
         let edited = project.apply(&project::ProjectAction::Item(item::ItemAction::SetItemData { id: ItemId(1), data: midi(&[(0, 72)]) })).expect("applies");
         assert_eq!(memo.items(&edited, None), items(&edited, None));
-        assert_eq!(memo.note_previews(&edited), note_previews(&edited), "the written notes, as a fresh read has them");
+        assert_eq!(keyed(memo.note_previews(&edited)), note_previews(&edited), "the written notes, as a fresh read has them");
         assert!(std::rc::Rc::ptr_eq(&untouched, memo.kept[&ItemId(2)].notes.as_ref().expect("notes")), "the item not written wasn't read again");
     }
 }

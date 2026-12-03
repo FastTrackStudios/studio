@@ -842,8 +842,10 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
         write_records(&doc.get_map(TRACK_REGIONS), &track_mark_records(before, true), &track_mark_records(after, true))?;
         write_records(&doc.get_map(TRACK_MARKERS), &track_mark_records(before, false), &track_mark_records(after, false))?;
     }
-    let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
-    write_records(&doc.get_map(POINTS), &points(before), &points(after))?;
+    if before.points_of_interest != after.points_of_interest {
+        let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
+        write_records(&doc.get_map(POINTS), &points(before), &points(after))?;
+    }
     if before.mix_variants != after.mix_variants {
         let groups = |project: &ProjectState| keyed(project.mix_variants.all().map(|(id, group)| (id.0, group)));
         write_records(&doc.get_map(VARIANT_GROUPS), &groups(before), &groups(after))?;
@@ -1356,12 +1358,21 @@ fn write_record(
 /// Only what changed is written, one field per fact, so edits by
 /// different people to different fields all survive a merge.
 pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
-    write_records(&doc.get_map(TRACKS), &track_records(before), &track_records(after))?;
-    write_order(
-        &doc.get_movable_list(ORDER),
-        &after.tracks.all().iter().map(|track| track.id.0.to_string()).collect::<Vec<_>>(),
-    )?;
-    write_items(doc, before, after)?;
+    // Each part compared before it's written: an edit to one item writes
+    // that item, and turns no other part into Loro's values to find out
+    // it didn't change (an item moved was 15 ms of writing nothing).
+    let tracks_changed = before.tracks != after.tracks || before.mixer != after.mixer || before.routing != after.routing || before.timebases != after.timebases;
+    let first = doc.get_map(TRACKS).is_empty();
+    if tracks_changed || first {
+        write_records(&doc.get_map(TRACKS), &track_records(before), &track_records(after))?;
+        write_order(
+            &doc.get_movable_list(ORDER),
+            &after.tracks.all().iter().map(|track| track.id.0.to_string()).collect::<Vec<_>>(),
+        )?;
+    }
+    if !before.items.shares(&after.items) {
+        write_items(doc, before, after)?;
+    }
 
     let song = doc.get_map(SONG);
     if before.tempo != after.tempo || song.get(TEMPO).is_none() && after.tempo != TempoMap::default() {
@@ -1381,15 +1392,23 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         let had = (!master.is_empty()).then(|| fields_of(&before.mixer.master));
         write_fields(&master, had.as_ref(), &fields_of(&after.mixer.master))?;
     }
-    let markers = |marks: &Marks| keyed(marks.markers().iter().map(|marker| (marker.id.0, marker)));
-    write_records(&doc.get_map(MARKERS), &markers(&before.marks), &markers(&after.marks))?;
-    let regions = |marks: &Marks| keyed(marks.regions().iter().map(|region| (region.id.0, region)));
-    write_records(&doc.get_map(REGIONS), &regions(&before.marks), &regions(&after.marks))?;
-    let sends = |project: &ProjectState| keyed(project.routing.sends().iter().map(|send| (send.id.0, send)));
-    write_records(&doc.get_map(SENDS), &sends(before), &sends(after))?;
-    write_chains(doc, before, after)?;
-    let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
-    write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
+    if before.marks != after.marks {
+        let markers = |marks: &Marks| keyed(marks.markers().iter().map(|marker| (marker.id.0, marker)));
+        write_records(&doc.get_map(MARKERS), &markers(&before.marks), &markers(&after.marks))?;
+        let regions = |marks: &Marks| keyed(marks.regions().iter().map(|region| (region.id.0, region)));
+        write_records(&doc.get_map(REGIONS), &regions(&before.marks), &regions(&after.marks))?;
+    }
+    if before.routing != after.routing {
+        let sends = |project: &ProjectState| keyed(project.routing.sends().iter().map(|send| (send.id.0, send)));
+        write_records(&doc.get_map(SENDS), &sends(before), &sends(after))?;
+    }
+    if before.effects != after.effects {
+        write_chains(doc, before, after)?;
+    }
+    if before.automation != after.automation {
+        let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
+        write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
+    }
     // An owner's lanes, its comps, its record lane and its choice: one
     // field each, so a rename and a swipe by two people both survive.
     let compings = |project: &ProjectState| -> BTreeMap<String, Fields> {
@@ -1400,15 +1419,21 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
             .map(|owned| (owner_key(owned.owner), fields_of(&owned.comping)))
             .collect()
     };
-    write_records(&doc.get_map(COMPINGS), &compings(before), &compings(after))?;
-    let groups = |project: &ProjectState| keyed(project.groups.all().map(|(id, group)| (u64::from(id.0), group)));
-    write_records(&doc.get_map(GROUPS), &groups(before), &groups(after))?;
-    let snapshots = |project: &ProjectState| keyed(project.snapshots.all().map(|(id, snapshot)| (id.0, snapshot)));
-    write_records(&doc.get_map(SNAPSHOTS), &snapshots(before), &snapshots(after))?;
-    write_order(
-        &doc.get_movable_list(SNAPSHOT_ORDER),
-        &after.snapshots.all().map(|(id, _)| id.0.to_string()).collect::<Vec<_>>(),
-    )?;
+    if before.compings != after.compings {
+        write_records(&doc.get_map(COMPINGS), &compings(before), &compings(after))?;
+    }
+    if before.groups != after.groups {
+        let groups = |project: &ProjectState| keyed(project.groups.all().map(|(id, group)| (u64::from(id.0), group)));
+        write_records(&doc.get_map(GROUPS), &groups(before), &groups(after))?;
+    }
+    if before.snapshots != after.snapshots {
+        let snapshots = |project: &ProjectState| keyed(project.snapshots.all().map(|(id, snapshot)| (id.0, snapshot)));
+        write_records(&doc.get_map(SNAPSHOTS), &snapshots(before), &snapshots(after))?;
+        write_order(
+            &doc.get_movable_list(SNAPSHOT_ORDER),
+            &after.snapshots.all().map(|(id, _)| id.0.to_string()).collect::<Vec<_>>(),
+        )?;
+    }
     let settings = |project: &ProjectState| project.mixer.settings();
     if settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
         song.insert(MIXING, to_loro(&serde_json::to_value(settings(after)).expect("settings serialize")))?;

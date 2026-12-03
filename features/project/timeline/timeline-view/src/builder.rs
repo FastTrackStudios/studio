@@ -80,7 +80,7 @@ impl Builder {
         let thread = std::thread::Builder::new()
             .name("arrangement".into())
             .spawn(move || {
-                let (mut items, shown, mut revision) = (timeline_view_model::ItemsMemo::default(), std::cell::RefCell::new(ShownMemo::new()), 0u64);
+                let (mut items, shown, mut revision) = (timeline_view_model::ItemsMemo::default(), std::cell::RefCell::new(ShownMemo::default()), 0u64);
                 loop {
                     let job = {
                         let (lock, ready) = &*asks;

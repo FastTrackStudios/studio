@@ -17,18 +17,17 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // With `--trace <file.json>`, every span kept and written for Perfetto
-    // (warnings still printed); else the telemetry every app starts with.
-    let traced = value(&args, "--trace").map(|to| {
+    // Every span counted (the script's budgets), kept and written for
+    // Perfetto with `--trace <file.json>`; warnings printed.
+    let traced = {
         use tracing_subscriber::Layer as _;
         use tracing_subscriber::layer::SubscriberExt as _;
         use tracing_subscriber::util::SubscriberInitExt as _;
-        let (layer, written) = studio::trace::trace(PathBuf::from(to));
+        let (layer, written) = value(&args, "--trace").map(|to| studio::trace::trace(PathBuf::from(to))).unzip();
         let printed = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_filter(tracing_subscriber::filter::LevelFilter::WARN);
-        tracing_subscriber::registry().with(layer).with(printed).init();
+        tracing_subscriber::registry().with(studio::counts::Counting).with(layer).with(printed).init();
         written
-    });
-    let _telemetry = if traced.is_none() { Some(telemetry::setup::init("studio-harness")) } else { None };
+    };
     let outcome = run(&args);
     drop(traced);
     if let Err(why) = outcome {

@@ -45,6 +45,11 @@ fn now_ms() -> f64 {
     NOW_MS.with(std::cell::Cell::get)
 }
 
+/// The wall clock, milliseconds: what the engine's own thread runs on, live.
+fn wall_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1e3)
+}
+
 fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
 }
@@ -148,6 +153,8 @@ pub struct Harness {
     pub frames: Vec<(u64, String, Frame)>,
     /// What the script said and found, line by line.
     pub log: Vec<String>,
+    /// What the windows' thread did since the counts were last reset.
+    counted: std::collections::BTreeMap<String, u64>,
     /// The GPU every window renders on, when frames are rendered (one: a
     /// window's widgets keep their textures on the device that drew them),
     /// and its pixels.
@@ -159,6 +166,8 @@ impl Harness {
     /// relay on 127.0.0.1.
     pub fn open(folder: &Path, options: Options) -> Result<Harness, String> {
         NOW_MS.with(|now| now.set(0.0));
+        // What the windows' thread does, counted (with `crate::counts::Counting` installed).
+        crate::counts::watch_this_thread();
         let engine = studio_engine::start(Config { output: Output::Offline, capacity: 8192, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
         engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
         engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
@@ -166,8 +175,13 @@ impl Harness {
         let traffic = studio_assembly::Traffic::default();
         let network = Network { relay: studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("a relay: {why}"))?, traffic };
         let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), network.carrier(ENGINE.peer())?, network.invite())));
+        // Live, the engine takes in what arrives on a thread of its own, as
+        // the desktop's does; exact, in the frames.
+        if options.mode == Mode::Live {
+            hub.borrow_mut().receive_apart(wall_ms);
+        }
         let renderer = options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(options.size.0, options.size.1), Vec::new()));
-        Ok(Harness { engine, hub, network, people: Vec::new(), options, frame: 0, frames: Vec::new(), log: Vec::new(), renderer })
+        Ok(Harness { engine, hub, network, people: Vec::new(), options, frame: 0, frames: Vec::new(), log: Vec::new(), counted: std::collections::BTreeMap::new(), renderer })
     }
 
     /// `name` joins, with a copy and a window of their own, and the session
@@ -205,11 +219,12 @@ impl Harness {
         self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false });
         self.log.push(format!("{name} joined"));
         // Until the session has arrived and the window has drawn it.
-        let engine_items = self.engine.project.state().items.all().len();
-        for _ in 0..4_000 {
+        for _ in 0..20_000 {
             self.frames(1);
+            let engine_items = self.engine.project.state().items.all().len();
             let person = self.people.last().expect("just joined");
-            if person.studio.borrow().project().items.all().len() >= engine_items && person.screen.geometry.borrow().is_some() {
+            let latest = person.studio.borrow().latest();
+            if engine_items > 0 && latest.current && latest.project.items.all().len() == engine_items && person.screen.geometry.borrow().is_some() {
                 break;
             }
         }
@@ -227,6 +242,9 @@ impl Harness {
     pub fn frames(&mut self, n: u32) {
         let step = 1000.0 / self.options.hz;
         for _ in 0..n {
+            // Live, frames come at the display's pace: what's done on other
+            // threads (a build, a read) has the time it has on a desktop.
+            let began = Instant::now();
             self.frame += 1;
             let _span = tracing::info_span!("harness.frame", n = self.frame).entered();
             NOW_MS.with(|now| now.set(now.get() + step));
@@ -245,6 +263,11 @@ impl Harness {
                 let frame = draw(person, self.renderer.as_mut(), now, tick);
                 self.frames.push((self.frame, person.name.clone(), frame));
             }
+            if self.options.mode == Mode::Live
+                && let Some(rest) = std::time::Duration::from_secs_f64(step / 1e3).checked_sub(began.elapsed())
+            {
+                std::thread::sleep(rest);
+            }
         }
     }
 
@@ -260,7 +283,12 @@ impl Harness {
         let x = geometry.to_px(tool::Along::X, "seconds", seconds).ok_or("the arrangement has no time across")?;
         let (left, top, _, _) = person.window.find("[data-lanes=origin]").ok_or("the lanes aren't on screen")?;
         let visible = geometry.visible;
-        Ok((left + (x - visible.x) as f32, top + (lane.rect.y + lane.rect.h / 2.0 - visible.y) as f32))
+        let at = (left + (x - visible.x) as f32, top + (lane.rect.y + lane.rect.h / 2.0 - visible.y) as f32);
+        let size = self.options.size;
+        if at.0 < 0.0 || at.1 < 0.0 || at.0 >= size.0 as f32 || at.1 >= size.1 as f32 {
+            return Err(format!("{seconds} s on {track} isn't on screen (scroll-to it, or scroll the rows)"));
+        }
+        Ok(at)
     }
 
     /// `name`'s pointer to `at` in their window, the main button held or not.
@@ -386,6 +414,15 @@ impl Harness {
     }
 
     // ── what's there ─────────────────────────────────────────────────────
+
+    /// What the windows' thread did since the counts were last reset: each
+    /// span closed there by name, a component's render by its own.
+    pub fn counted(&mut self) -> std::collections::BTreeMap<String, u64> {
+        for (name, n) in crate::counts::take() {
+            *self.counted.entry(name).or_default() += n;
+        }
+        self.counted.clone()
+    }
 
     /// Everyone's copy the same as the engine's, after up to `rounds`
     /// heartbeats (each two seconds of the clock): the full state synced.
@@ -550,6 +587,8 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
 /// select-tracks Kick Bass       those tracks selected
 /// tracks                        every track with items, and how many, in the log
 /// fold Keys open                a folder opened (or shut) in this person's view
+/// scroll-to 280                 this person's view scrolled to 280 s
+/// show 285 "Violin 1"           scrolled across and down so that place is on screen
 /// items "Violin 1"              a track's items, where each starts and ends, in the log
 /// play / stop                   the engine's transport
 /// sync 10                       everyone's copy the engine's, within 10 heartbeats
@@ -557,6 +596,10 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
 /// expect selected 6             this person has that many items selected
 /// shot ana.png                  this person's window, pictured
 /// state run.txt                 what each copy holds, written (compare runs by it)
+/// reset-counts                  what the windows' thread does counted from here
+/// counts                        what it did since, in the log (each span by name;
+///                               a component's render as render:Name)
+/// expect-at-most render:MixerPanel 1   no more than that since the reset
 /// ```
 ///
 /// # Errors
@@ -698,6 +741,26 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             let tracks = rest(1).iter().map(|name| harness.track(who, name)).collect::<Result<Vec<_>, _>>()?;
             harness.timeline(who, TimelineAction::SelectTracks { tracks, how: Pick::Only })
         }
+        "reset-counts" => {
+            let _ = crate::counts::take();
+            harness.counted.clear();
+            Ok(())
+        }
+        "counts" => {
+            // Everything counted since the last reset, most first.
+            let counted = harness.counted();
+            let mut lines: Vec<(&String, &u64)> = counted.iter().collect();
+            lines.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            let lines: Vec<String> = lines.into_iter().map(|(name, n)| format!("  {n:>6} {name}")).collect();
+            harness.log.extend(lines);
+            Ok(())
+        }
+        "expect-at-most" => {
+            let name = word(&words, 1, "what")?;
+            let most = number(words.get(2), "how many")? as u64;
+            let have = harness.counted().get(name).copied().unwrap_or(0);
+            (have <= most).then_some(()).ok_or_else(|| format!("{name} {have} times, at most {most}"))
+        }
         "tracks" => {
             // Every track with items, and how many: what a script names.
             let person = harness.person(who)?;
@@ -721,6 +784,23 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             let project = person.studio.borrow().project();
             let lines: Vec<String> = project.items.on(track).map(|item| format!("  {:.3} to {:.3}: {}", item.position, item.position + item.length, timeline_view_model::item_name(item))).collect();
             harness.log.extend(lines);
+            Ok(())
+        }
+        "scroll-to" => harness.timeline(who, TimelineAction::ScrollTo { at: number(words.get(1), "seconds")? }),
+        "show" => {
+            // The view scrolled across to a little before the time and down
+            // to the track's row, both: what a person scrolls to before
+            // working there.
+            let seconds = number(words.get(1), "seconds")?;
+            let id = harness.track(who, word(&words, 2, "the track")?)?;
+            let top = {
+                let person = harness.person(who)?;
+                let geometry = person.screen.geometry.borrow().clone().ok_or("the arrangement isn't drawn")?;
+                geometry.get(&format!("lane:{}", id.0)).map(|lane| lane.rect.y).ok_or("its lane isn't drawn (in a shut folder?)")?
+            };
+            harness.timeline(who, TimelineAction::ScrollTo { at: (seconds - 2.0).max(0.0) })?;
+            harness.timeline(who, TimelineAction::ScrollTracks { top: (top - 40.0).max(0.0) })?;
+            harness.frames(5);
             Ok(())
         }
         "fold" => {

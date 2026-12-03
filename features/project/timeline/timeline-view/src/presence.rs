@@ -83,7 +83,7 @@ pub(crate) struct Placed {
     pub track: TrackId,
     pub start: f64,
     pub end: f64,
-    pub name: String,
+    pub name: std::sync::Arc<str>,
     pub colour: Color,
 }
 
@@ -265,7 +265,7 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
                 let values = me
                     .clone()
                     .text("gesture.how", how_name(*how))
-                    .text("item.name", placed.map_or("", |placed| placed.name.as_str()))
+                    .text("item.name", placed.map_or("", |placed| &*placed.name))
                     .color("item.color", placed.map_or(Color::rgb(128, 128, 128), |placed| placed.colour))
                     .num("item.fade_in", *fade_in * f64::from(lanes.pixels_per_second))
                     .num("item.fade_out", *fade_out * f64::from(lanes.pixels_per_second));

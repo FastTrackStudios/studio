@@ -18,6 +18,8 @@
 #[cfg(feature = "showcase")]
 pub mod bench;
 #[cfg(feature = "showcase")]
+pub mod counts;
+#[cfg(feature = "showcase")]
 pub mod harness;
 #[cfg(feature = "showcase")]
 pub mod trace;

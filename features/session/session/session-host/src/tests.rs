@@ -146,3 +146,24 @@ fn leaving_drops_the_carrier_and_everyone_else_and_connecting_says_who_we_are() 
     pump(&devices, 0.0);
     assert_eq!(devices[1].host.session().people().len(), 2, "b sees a again at once");
 }
+
+/// A step of our own goes out alone: what came in some other way (taken in
+/// apart, a whole session) is not sent with it again.
+#[test]
+fn a_step_announced_since_its_own_before_sends_the_step_alone() {
+    let network = FakeNetwork::new();
+    let devices: Vec<Device> = (1..=3).map(|person| on(&network, person)).collect();
+    pump(&devices, 0.0);
+    // Fifty edits of the first copy's, into the second's copy behind its host's back.
+    for n in 0..50 {
+        devices[0].document.edit(n);
+    }
+    let theirs = devices[0].document.updates_since(Version::NOTHING).expect("a version").expect("the edits");
+    devices[1].document.receive(vec![theirs]).expect("taken in");
+    // The second's own step, and only it, reaches the third.
+    let before = devices[1].document.version();
+    devices[1].document.edit(1_000);
+    devices[1].host.announce_since(before);
+    pump(&devices, 0.0);
+    assert_eq!(devices[2].document.state().len(), 1, "the step alone: {:?}", devices[2].document.state());
+}
