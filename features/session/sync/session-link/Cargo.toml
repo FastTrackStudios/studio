@@ -16,3 +16,7 @@ session.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+# Two copies over a carrier that takes 8 MiB at most: a frame over it in parts.
+carrier-fake.workspace = true
