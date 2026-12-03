@@ -828,6 +828,8 @@ fn wings_and_mirror() -> Vec<Trick> {
         Trick::Reverse,
         Trick::Mirror,
         Trick::Invert(Invert::PanTilt),
+        Trick::Pick { index: 1, of: None },
+        Trick::OnAxis(patch::Axis::X, alloc::boxed::Box::new(Trick::Pick { index: 0, of: Some(3) })),
     ]
 }
 
@@ -949,7 +951,7 @@ fn matricks_and_fans_round_trip_through_item_data() {
     assert_eq!(
         text("clip.3.tricks"),
         Some(item::KindValue::Text(
-            "wings 2, on y (shuffle 7), block 2, group 3, shift -1, reverse, mirror, invert pan_tilt".into()
+            "wings 2, on y (shuffle 7), block 2, group 3, shift -1, reverse, mirror, invert pan_tilt, pick 1, on x (pick 0 of 3)".into()
         ))
     );
     assert_eq!(text("clip.3.trick_preset"), Some(item::KindValue::Text("Odds and evens".into())));
@@ -971,6 +973,8 @@ fn matricks_and_fans_round_trip_through_item_data() {
     assert_eq!(json[1], serde_json::json!({"OnAxis": ["Y", {"Shuffle": 7}]}));
     assert_eq!(json[7], serde_json::json!({"Invert": "PanTilt"}));
     assert_eq!(json[5], serde_json::json!("Reverse"));
+    assert_eq!(json[8], serde_json::json!({"Pick": {"index": 1}}));
+    assert_eq!(json[9], serde_json::json!({"OnAxis": ["X", {"Pick": {"index": 0, "of": 3}}]}));
 }
 
 #[test]

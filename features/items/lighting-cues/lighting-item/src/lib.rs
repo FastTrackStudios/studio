@@ -163,6 +163,14 @@ pub enum Trick {
     Invert(Invert),
     /// The inner trick along one axis of the fixtures' grid.
     OnAxis(patch::Axis, alloc::boxed::Box<Trick>),
+    /// One unit kept, the rest dropped (grandMA3's single-position
+    /// select; "one section per Go"): unit `index` (wrapping), or with
+    /// `of`, every unit at `index` mod `of`.
+    Pick {
+        index: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<usize>,
+    },
 }
 
 /// Which relative values [`Trick::Invert`] flips.

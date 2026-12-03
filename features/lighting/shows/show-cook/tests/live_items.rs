@@ -392,3 +392,17 @@ fn an_effect_clips_matricks_change_what_plays() {
     };
     assert_ne!(at(&chase(Some(Vec::new()), None, reversed), 0.0), straight, "the other end leads");
 }
+
+/// A clip picks one position: the chase in blocks of four, one block per
+/// clip ("one section per Go"), the rest of the row left alone.
+#[test]
+fn a_clip_picks_one_block_of_its_effect() {
+    let stage = row();
+    let section = |index| {
+        let tricks = vec![Trick::Block(4), Trick::Pick { index, of: None }];
+        row_at(&stage, &chase(Some(tricks), None, TimingOverride::default()), None, 0.0, 0.3)
+    };
+    let (first, second) = (section(0), section(1));
+    assert!(first[..4].iter().all(|v| *v > 0.0) && first[4..].iter().all(|v| *v == 0.0), "{first:?}");
+    assert!(second[..4].iter().all(|v| *v == 0.0) && second[4..].iter().all(|v| *v > 0.0), "{second:?}");
+}

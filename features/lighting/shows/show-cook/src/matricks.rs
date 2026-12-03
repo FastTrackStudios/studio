@@ -36,6 +36,7 @@ pub fn trick(trick: &lighting_item::Trick) -> Trick {
             Invert::All => InvertStyle::All,
         }),
         lighting_item::Trick::OnAxis(axis, inner) => Trick::OnAxis(*axis, Box::new(self::trick(inner))),
+        lighting_item::Trick::Pick { index, of } => Trick::Pick { index: *index, of: *of },
     }
 }
 

@@ -18,7 +18,8 @@
 //!
 //! A chain of tricks is text, the tricks separated by `,`: `block 2`,
 //! `group 2`, `wings 2`, `shuffle 7`, `shift -1`, `reverse`, `mirror`,
-//! `invert pan` (`tilt`, `pan_tilt`, `all`), `on y (wings 2)`; the empty
+//! `invert pan` (`tilt`, `pan_tilt`, `all`), `pick 2`, `pick 0 of 3`,
+//! `on y (wings 2)`; the empty
 //! text is the empty chain. A direction is `forward`, `reverse`, `bounce`,
 //! `build` or `negative`.
 //!
@@ -208,6 +209,8 @@ fn trick_text(trick: &Trick) -> String {
         Trick::Mirror => "mirror".to_string(),
         Trick::Invert(style) => format!("invert {}", invert_name(*style)),
         Trick::OnAxis(axis, inner) => format!("on {} ({})", axis_name(*axis), trick_text(inner)),
+        Trick::Pick { index, of: None } => format!("pick {index}"),
+        Trick::Pick { index, of: Some(of) } => format!("pick {index} of {of}"),
     }
 }
 
@@ -227,6 +230,13 @@ fn trick_of(text: &str) -> Option<Trick> {
         "shift" => Trick::Shift(arg.parse().ok()?),
         "reverse" if arg.is_empty() => Trick::Reverse,
         "mirror" if arg.is_empty() => Trick::Mirror,
+        "pick" => match arg.split_once(" of ") {
+            Some((index, of)) => Trick::Pick {
+                index: index.trim().parse().ok()?,
+                of: Some(of.trim().parse().ok()?),
+            },
+            None => Trick::Pick { index: arg.parse().ok()?, of: None },
+        },
         "invert" => Trick::Invert([Invert::Pan, Invert::Tilt, Invert::PanTilt, Invert::All].into_iter().find(|i| invert_name(*i) == arg)?),
         _ => return None,
     })
