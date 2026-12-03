@@ -107,6 +107,11 @@ impl PartialEq for HostedProps {
 #[component]
 fn Hosted(props: HostedProps) -> Element {
     use_context_provider(|| props.platform.clone());
+    // The window's size as the platform measures it, resized or not: what
+    // the screen lays an ultrawide out by (the mixer beside the arrangement).
+    if let Some(app_shell::ui::ViewportSize(size)) = try_use_context() {
+        use_context_provider(|| studio::screen::Viewport(size));
+    }
     rsx! {
         div { style: "position:absolute; inset:0; display:flex;",
             AppShell { title: props.title.clone(), window: props.window.clone(),

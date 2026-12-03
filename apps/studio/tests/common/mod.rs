@@ -216,6 +216,12 @@ impl Window {
 
     /// The same, opening on screenset `screenset`: its number or its name.
     pub fn open_on(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>, screenset: &str) -> Window {
+        Window::open_sized(studio, hub, screenset, None)
+    }
+
+    /// The same, its host saying the window is `size` pixels (as a headless
+    /// host does); none says nothing, as the plain `open_on`.
+    pub fn open_sized(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>, screenset: &str, size: Option<(u32, u32)>) -> Window {
         let platform = Platform {
             kind: "headless",
             studio,
@@ -229,6 +235,9 @@ impl Window {
         };
         let slot = platform.screen.clone();
         let mut dom = VirtualDom::new(App).with_root_context(platform);
+        if let Some((w, h)) = size {
+            dom = dom.with_root_context(studio::screen::WindowSize(w, h));
+        }
         dom.rebuild_in_place();
         let screen = slot.borrow().clone().expect("the window made its screen");
         let mut window = Window { dom, screen };
