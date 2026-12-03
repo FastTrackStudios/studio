@@ -28,6 +28,7 @@ thiserror = "2"
 [dev-dependencies]
 lighting-data.workspace = true
 session-text.workspace = true
+loro-project.workspace = true
 flate2 = "1"
 light-frames.workspace = true
 song-map.workspace = true

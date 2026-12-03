@@ -71,3 +71,20 @@ fn the_project_round_trips_through_its_session_text() {
     assert_eq!(back.patch, imported.project.patch);
     assert_eq!(back.marks, imported.project.marks);
 }
+
+/// What the engine does on open: the session text's actions, executed into
+/// its document (loro-project), read back as the project.
+#[test]
+fn the_project_round_trips_through_the_engines_document() {
+    let imported = imported();
+    let text = session_text::to_text(&imported.project);
+    let actions = session_text::import(&text, &project::ProjectState::default()).unwrap();
+    let mut document = loro_project::LoroProject::new(1);
+    document.execute_all(&actions).unwrap();
+    let back = document.state();
+    assert_eq!(back.tempo, imported.project.tempo);
+    assert_eq!(back.patch, imported.project.patch);
+    assert_eq!(back.fixtures, imported.project.fixtures);
+    assert_eq!(back.show, imported.project.show);
+    assert_eq!(back.items, imported.project.items);
+}
