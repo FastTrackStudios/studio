@@ -684,6 +684,7 @@ pub fn ArrangementView(
             .map(|((_, top, height), (track, _, _))| (*track, *top, *height))
             .collect(),
         tracks: project.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect(),
+        folders: project.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?))).collect(),
         items: derived.placed.clone(),
         pixels_per_second,
         width: 0.0,

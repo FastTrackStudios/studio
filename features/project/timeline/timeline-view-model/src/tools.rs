@@ -809,6 +809,62 @@ impl Tool for LaneHeight {
     }
 }
 
+/// How far a press on a track's row moves before it's a drag, pixels.
+const DRAG_PX: f64 = 4.0;
+
+/// Tracks dragged in the track panel by one of them: where they'd land
+/// follows the pointer (between rows by its height, as deep in folders as
+/// its place across the panel says: [`crate::gesture::track_drop`]), shown
+/// to everyone as the gesture, moved there when let go.
+#[derive(Debug, Clone)]
+struct TrackDrag {
+    grabbed: TrackId,
+    from: Point,
+    /// The tracks it takes, once it's a drag, and where they'd land.
+    going: Option<(Vec<TrackId>, Option<crate::gesture::TrackDrop>)>,
+}
+
+impl TrackDrag {
+    fn new(grabbed: TrackId, from: Point) -> TrackDrag {
+        TrackDrag { grabbed, from, going: None }
+    }
+
+    /// The pointer at `at`: where they'd land now, once it's moved far enough.
+    fn moved(&mut self, scene: &SceneRef, geometry: &Geometry, at: Point) -> bool {
+        if self.going.is_none() && (at.y - self.from.y).abs() < DRAG_PX {
+            return false;
+        }
+        let mut scene = scene.borrow_mut();
+        let moving = match &self.going {
+            Some((moving, _)) => moving.clone(),
+            None => crate::gesture::tracks_dragged(&scene.project, self.grabbed, &scene.timeline.presence.tracks),
+        };
+        let mut rows: Vec<(TrackId, f64, f64)> = geometry.of_kind("lane").map(|lane| (TrackId(lane.num("track") as u64), lane.rect.y, lane.rect.h)).collect();
+        rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let panel = geometry.get("tcp").map_or(1.0, |tcp| tcp.rect.w.max(1.0));
+        let across = (at.x + panel) / panel;
+        let drop = crate::gesture::track_drop(&scene.project, &moving, &rows, at.y, across);
+        scene.gesture = drop.map(|drop| timeline::Gesture::Tracks { tracks: moving.clone(), after: drop.after, parent: drop.parent });
+        self.going = Some((moving, drop));
+        true
+    }
+
+    /// Let go: when it was a drag, the moves, and what was dragged
+    /// selected (one step); none when it lands where it was.
+    fn release(self, scene: &SceneRef) -> Option<Vec<Act>> {
+        let (moving, drop) = self.going?;
+        let mut scene = scene.borrow_mut();
+        scene.gesture = None;
+        let moves = drop.map(|drop| crate::gesture::move_tracks(&scene.project, &moving, drop)).unwrap_or_default();
+        if moves.is_empty() {
+            return Some(Vec::new());
+        }
+        let mut acts: Vec<Act> = moves.into_iter().map(|action| Act::Edit(Edit::Project(project::ProjectAction::Track(action)))).collect();
+        acts.push(Act::Edit(Edit::Timeline(timeline::TimelineAction::SelectTracks { tracks: moving, how: timeline::Pick::Only })));
+        Some(acts)
+    }
+}
+
 /// The reorder tool's id.
 pub const REORDER: &str = "fts.reorder";
 
@@ -816,7 +872,7 @@ pub const REORDER: &str = "fts.reorder";
 /// row, it takes that row's place ([`crate::gesture::reorder`]).
 pub struct Reorder {
     scene: SceneRef,
-    dragged: Option<TrackId>,
+    dragged: Option<TrackDrag>,
 }
 
 impl Reorder {
@@ -824,15 +880,6 @@ impl Reorder {
     pub fn new(scene: SceneRef) -> Reorder {
         Reorder { scene, dragged: None }
     }
-}
-
-/// The track whose row (in the panel or the lanes) is at `y`.
-fn track_at_y(geometry: &Geometry, y: f64) -> Option<TrackId> {
-    geometry
-        .anchors
-        .iter()
-        .find(|anchor| (anchor.kind == "tcp-row" || anchor.kind == "lane") && (anchor.rect.y..anchor.rect.y + anchor.rect.h).contains(&y))
-        .map(|anchor| TrackId(anchor.num("track") as u64))
 }
 
 impl Tool for Reorder {
@@ -850,24 +897,30 @@ impl Tool for Reorder {
         match input {
             Input::Press { at, .. } => {
                 let number = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "tcp-row@number");
-                self.dragged = number.and_then(|number| geometry.get(number.parent.as_deref()?)).map(|row| TrackId(row.num("track") as u64));
+                let grabbed = number.and_then(|number| geometry.get(number.parent.as_deref()?)).map(|row| TrackId(row.num("track") as u64));
+                self.dragged = grabbed.map(|grabbed| TrackDrag::new(grabbed, *at));
                 Out::Nothing
             }
+            Input::Move { at, .. } => {
+                let scene = self.scene.clone();
+                if self.dragged.as_mut().is_some_and(|dragged| dragged.moved(&scene, geometry, *at)) { Out::Preview { actions: Vec::new(), readout: None } } else { Out::Nothing }
+            }
             Input::Release { at, .. } => match self.dragged.take() {
-                Some(dragged) => {
-                    let scene = self.scene.borrow();
-                    match crate::gesture::reorder(&scene.project, dragged, track_at_y(geometry, at.y)) {
-                        Some(edit) => Out::Commit(vec![Act::Edit(edit)]),
-                        None => Out::Nothing,
+                Some(mut dragged) => {
+                    dragged.moved(&self.scene, geometry, *at);
+                    match dragged.release(&self.scene) {
+                        Some(moves) if !moves.is_empty() => Out::Commit(moves),
+                        _ => Out::Nothing,
                     }
                 }
                 None => Out::Nothing,
             },
             Input::Cancel => {
                 self.dragged = None;
+                self.scene.borrow_mut().gesture = None;
                 Out::Cancel
             }
-            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+            Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
 }
@@ -890,12 +943,19 @@ pub struct Panel {
     scene: SceneRef,
     /// A knob held: which, whose, its value and where it was grabbed.
     knob: Option<(crate::gesture::Knob, mixer::StripId, f64, f64)>,
+    /// A row pressed away from its controls: a drag of its track (and the
+    /// others selected with it) once it moves.
+    row: Option<TrackDrag>,
+    /// A press on a row: its track selected when it's let go without a
+    /// drag (Ctrl: added). A commit ends a press, so the selection waits
+    /// for the release: a drag takes the selected tracks with it.
+    select_on_release: Option<(TrackId, bool)>,
 }
 
 impl Panel {
     #[must_use]
     pub fn new(scene: SceneRef) -> Panel {
-        Panel { scene, knob: None }
+        Panel { scene, knob: None, row: None, select_on_release: None }
     }
 
     /// What a press at `at` does, `clicks` in a row, with `keys` held.
@@ -932,8 +992,14 @@ impl Panel {
             (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
             // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).
             (Some("lanes"), _) => Some(Edit::Timeline(timeline::TimelineAction::ShowLanes { track, shown: !scene.timeline.view.lanes_shown.contains(&track) })),
-            // Anywhere else on the row: the track selected.
-            _ if clicks == 1 => Some(crate::gesture::select_track(track, keys.ctrl || keys.meta)),
+            // Anywhere else on the row: the track selected (one already
+            // selected when it's let go undragged: a drag takes them all),
+            // and a drag of it begun.
+            _ if clicks == 1 => {
+                self.row = Some(TrackDrag::new(track, at));
+                self.select_on_release = Some((track, keys.ctrl || keys.meta));
+                None
+            }
             _ => None,
         };
         edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)]))
@@ -953,16 +1019,39 @@ impl Tool for Panel {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
-            Input::Press { at, held: keys, clicks, .. } => self.pressed(geometry, *at, *keys, *clicks),
-            Input::Release { at, held: keys } => match self.knob.take() {
-                Some((knob, strip, value, grab)) => Out::Commit(vec![Act::Edit(crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift))]),
-                None => Out::Nothing,
-            },
+            Input::Press { at, held: keys, clicks, .. } => {
+                (self.row, self.select_on_release) = (None, None);
+                self.pressed(geometry, *at, *keys, *clicks)
+            }
+            Input::Move { at, .. } => {
+                let scene = self.scene.clone();
+                if self.row.as_mut().is_some_and(|row| row.moved(&scene, geometry, *at)) { Out::Preview { actions: Vec::new(), readout: None } } else { Out::Nothing }
+            }
+            Input::Release { at, held: keys } => {
+                if let Some((knob, strip, value, grab)) = self.knob.take() {
+                    return Out::Commit(vec![Act::Edit(crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift))]);
+                }
+                let dragged = self.row.take().and_then(|mut row| {
+                    if row.going.is_some() {
+                        row.moved(&self.scene, geometry, *at);
+                    }
+                    row.release(&self.scene)
+                });
+                let select = self.select_on_release.take();
+                match (dragged, select) {
+                    // Dragged: moved, and what was dragged selected.
+                    (Some(moves), _) if !moves.is_empty() => Out::Commit(moves),
+                    (Some(_), _) => Out::Nothing,
+                    (None, Some((track, add))) => Out::Commit(vec![Act::Edit(crate::gesture::select_track(track, add))]),
+                    (None, None) => Out::Nothing,
+                }
+            }
             Input::Cancel => {
-                self.knob = None;
+                (self.knob, self.row, self.select_on_release) = (None, None, None);
+                self.scene.borrow_mut().gesture = None;
                 Out::Cancel
             }
-            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+            Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
 }

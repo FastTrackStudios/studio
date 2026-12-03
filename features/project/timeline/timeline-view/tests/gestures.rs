@@ -268,17 +268,54 @@ fn the_wheel_scrolls_the_tracks_on_screen() {
     assert_eq!(before - after, 144.0, "and drawn that much higher");
 }
 
+/// The tracks, top first, each with its folder's name.
+fn tree(view: &Mounted) -> Vec<(String, String)> {
+    let project = view.project();
+    let tracks = project.tracks.all();
+    tracks.iter().map(|track| (track.name.clone(), track.parent.and_then(|parent| tracks.iter().find(|t| t.id == parent)).map_or_else(String::new, |folder| folder.name.clone()))).collect()
+}
+
+/// A track panel row's box on screen, by its track's name.
+fn tcp_row(view: &Mounted, name: &str) -> (f32, f32, f32, f32) {
+    let track = view.project().tracks.all().iter().find(|track| track.name == name).map(|track| track.id).unwrap_or_else(|| panic!("a track named {name}"));
+    view.anchor(&format!("tcp:{}", track.0)).unwrap_or_else(|| panic!("{name}'s row"))
+}
+
+/// REAPER's drag in the track panel: a track grabbed by its row lands
+/// between the rows the pointer is between, as deep in folders as its
+/// place across the panel says: at the left, at the row below's level.
 #[test]
-fn a_track_dragged_by_its_number_onto_another_takes_its_place() {
+fn a_track_dragged_in_the_panel_lands_between_the_rows_at_the_left_s_level() {
     let mut view = opened();
-    let (from, to) = (
-        tcp_control(&view, "Bass", "number"),
-        tcp_control(&view, "Kick", "number"),
-    );
-    view.drag(from, to);
-    let order: Vec<String> = view.project().tracks.all().iter().map(|track| track.name.clone()).collect();
-    let (bass, kick) = (order.iter().position(|n| n == "Bass").unwrap(), order.iter().position(|n| n == "Kick").unwrap());
-    assert!(bass < kick, "Bass now above Kick: {order:?}");
+    // Bass grabbed by its number, let go over the top of Kick's row (between
+    // Drums and Kick: Kick's level, in Drums), at the panel's left.
+    let from = tcp_control(&view, "Bass", "number");
+    let (x, y, _, _) = tcp_row(&view, "Kick");
+    view.drag(from, (x + 4.0, y + 4.0));
+    let order = tree(&view);
+    let at = |name: &str| order.iter().position(|(n, _)| n == name).unwrap();
+    assert_eq!(at("Bass") + 1, at("Kick"), "Bass now just above Kick: {order:?}");
+    assert_eq!(order[at("Bass")].1, "Drums", "in Drums, at Kick's level");
+}
+
+/// Let go at the right of the panel under a track, it goes inside it: the
+/// track a folder of it (the row's folder icon's rule, REAPER's).
+#[test]
+fn a_track_let_go_at_the_right_goes_inside_the_row_above() {
+    let mut view = opened();
+    let (x, y, w, h) = tcp_row(&view, "Vocal");
+    let (gx, gy, gw, _) = tcp_row(&view, "Click");
+    // Click grabbed away from its controls, let go at the right under Vocal.
+    view.drag((gx + gw * 0.55, gy + 4.0), (x + w - 4.0, y + h + 2.0));
+    let order = tree(&view);
+    let click = order.iter().find(|(n, _)| n == "Click").expect("Click");
+    assert_eq!(click.1, "Vocal", "Click inside Vocal: {order:?}");
+    // And back to the top level, dragged to the left under the last row.
+    let (x, y, _, h) = tcp_row(&view, "Click");
+    let (lx, ly, _, lh) = tcp_row(&view, &order.last().expect("a last").0);
+    view.drag((x + 200.0, y + h / 2.0), (lx + 2.0, ly + lh - 2.0));
+    let _ = (lx, ly);
+    assert!(tree(&view).iter().any(|(n, folder)| n == "Click" && folder.is_empty()), "Click at the top again: {:?}", tree(&view));
 }
 
 /// The middle of a track panel control (its row page's hit area, as

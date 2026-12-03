@@ -329,6 +329,22 @@
     </Frame>
   </Page>
 
+  <!-- Where tracks someone is dragging in the track panel would land: a
+       line between the rows, indented as deep as the folder they'd go in,
+       and a chip saying which (a folder icon when it's the row above, made
+       a folder of), across every lane. -->
+  <Page name="drag.tracks">
+    <Frame name="Drop" w=800 h=18 bind:w="w" bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Line" x=6 y=8 w=794 h=2 radius=1 bind:x="6 + drop.depth * 16" bind:w="max(w - 6 - drop.depth * 16, 0)" bind:fill="person.is_me ? $accent : person.color" />
+      <Rectangle name="Dot" x=2 y=5 w=8 h=8 radius=4 bind:x="2 + drop.depth * 16" bind:fill="person.is_me ? $accent : person.color" />
+      <Frame name="Chip" x=16 y=0 w=220 h=17 bind:x="16 + drop.depth * 16">
+        <Rectangle name="Face" w=220 h=17 radius=3 bind:fill="person.is_me ? $accent : person.color" />
+        <Vector name="Folder" x=5 y=4 w=12 h=9 geometry="M0,1 L4,1 L5,0 L12,0 L12,9 L0,9 Z" bind:visible="drop.inside" bind:fill="ink(person.is_me ? $accent : person.color, #000000, #ffffff)" />
+        <Text name="Where" x=5 y=3 w=210 h=11 size=9 weight=600 bind:x="drop.inside ? 21 : 5" bind:text="(drop.count > 1 ? fmt(drop.count, 0) + \" tracks\" : drop.name) + (drop.into != \"\" ? \" → in \" + drop.into : \" → top level\") + (person.is_me ? \"\" : \" · \" + person.name)" bind:fill="ink(person.is_me ? $accent : person.color, #000000, #ffffff)">Track</Text>
+      </Frame>
+    </Frame>
+  </Page>
+
   <!-- ── the tool bar and its browsers ─────────────────────────────── -->
   <Page name="toolbar">
     <Frame name="Bar" w=800 h=29 bind:w="w" bind:h="h">

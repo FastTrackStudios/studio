@@ -922,7 +922,7 @@ pub const SHOTS: &[Shot] = &[
     Shot {
         name: "arrangement.people",
         title: "Three people, their selections",
-        about: "The golden session with others in it: Sam's time selection, razor area, selected track, edit cursor and pointer holding the razor; Ana copying the bass intro onto the keys, the copy on its way; Carter's selected take, idle. Each in their colour, drawn by the pack's presence pages.",
+        about: "The golden session with others in it: Sam's time selection, razor area, selected track, edit cursor and pointer holding the razor; Ana copying the bass intro onto the keys, the copy on its way; Carter's selected take, and the bass he's dragging to under the keys, idle. Each in their colour, drawn by the pack's presence pages.",
         view: View::Arrangement,
         size: DESKTOP,
         frame: Frame {
@@ -930,7 +930,7 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES],
-        parts: &[&["selection.time", "razor", "cursor.edit", "cursor.other", "selection.item", "selection.track", "drag.ghost"]],
+        parts: &[&["selection.time", "razor", "cursor.edit", "cursor.other", "selection.item", "selection.track", "drag.ghost", "drag.tracks"]],
     },
 ];
 

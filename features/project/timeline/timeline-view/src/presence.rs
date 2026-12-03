@@ -36,6 +36,8 @@ pub(crate) struct Lanes {
     pub rows: Vec<(Option<TrackId>, f32, f32)>,
     /// The tracks, top to bottom, and their names.
     pub tracks: Vec<(TrackId, String)>,
+    /// Each track's folder, if it's in one.
+    pub folders: Vec<(TrackId, TrackId)>,
     /// Every item: where it is and what it's called, in its colour; by id.
     pub items: Shared<Vec<Placed>>,
     pub pixels_per_second: f32,
@@ -102,6 +104,42 @@ impl Lanes {
 
     fn span(&self, range: Range) -> (f32, f32) {
         (self.x(range.start), ((range.end - range.start) as f32 * self.pixels_per_second).max(1.0))
+    }
+
+    fn folder_of(&self, track: TrackId) -> Option<TrackId> {
+        self.folders.iter().find(|(inside, _)| *inside == track).map(|(_, folder)| *folder)
+    }
+
+    /// How deep `track` is in folders (0: at the top).
+    fn depth_of(&self, track: TrackId) -> u32 {
+        let (mut depth, mut at) = (0, self.folder_of(track));
+        while let Some(folder) = at {
+            depth += 1;
+            at = self.folder_of(folder);
+        }
+        depth
+    }
+
+    /// Whether `track` is `folder` or in it, however deep.
+    fn within(&self, track: TrackId, folder: TrackId) -> bool {
+        let mut at = Some(track);
+        while let Some(here) = at {
+            if here == folder {
+                return true;
+            }
+            at = self.folder_of(here);
+        }
+        false
+    }
+
+    /// Where tracks dropped after `after` land, down the rows: under its
+    /// row when they go into it, else under the last row of what's in it.
+    fn row_through(&self, after: TrackId, into: bool) -> Option<f32> {
+        self.rows
+            .iter()
+            .filter(|(track, _, _)| track.is_some_and(|track| if into { track == after } else { self.within(track, after) }))
+            .map(|(_, top, height)| top + height)
+            .reduce(f32::max)
     }
 
     fn name_of(&self, track: TrackId) -> &str {
@@ -239,6 +277,26 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
                 put("ghost", "drag.ghost", Place::Span { start: range.start, end: range.end, min: 1.0 }, (top + 1.0, height - 3.0), me.clone().text("gesture.how", "swipe"), 9);
             }
         }
+        // Tracks dragged in the panel: a line where they'd land, as deep as
+        // their folder, its name when it's one.
+        Some(Gesture::Tracks { tracks, after, parent }) => {
+            let gap = match after {
+                Some(after) => lanes.row_through(*after, *parent == Some(*after)),
+                None => lanes.rows.iter().find_map(|(track, top, _)| track.map(|_| *top)),
+            };
+            if let Some(y) = gap {
+                let depth = parent.map_or(0, |parent| lanes.depth_of(parent) + 1);
+                let first = tracks.first().map_or("", |track| lanes.name_of(*track));
+                let values = me
+                    .clone()
+                    .num("drop.depth", f64::from(depth))
+                    .text("drop.into", parent.map_or("", |parent| lanes.name_of(parent)))
+                    .flag("drop.inside", parent.is_some() && parent == after)
+                    .text("drop.name", first)
+                    .num("drop.count", tracks.len() as f64);
+                put("drop", "drag.tracks", Place::Row, (y - 9.0, 18.0), values, 11);
+            }
+        }
         // Drawn above: razor areas being drawn or moved, time being selected.
         Some(Gesture::Razor { .. } | Gesture::MoveRazor { .. } | Gesture::Time { .. }) | None => {}
     }
@@ -339,6 +397,7 @@ mod tests {
         Lanes {
             rows: vec![(Some(DRUMS), 0.0, 60.0), (Some(KICK), 60.0, 60.0), (Some(BASS), 120.0, 60.0)],
             tracks: vec![(DRUMS, "Drums".into()), (KICK, "Kick".into()), (BASS, "Bass".into())],
+            folders: vec![(KICK, DRUMS)],
             items: Shared::new(vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")]),
             pixels_per_second: 100.0,
             width: 2_000.0,

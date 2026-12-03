@@ -260,8 +260,8 @@ mod tests {
 ///   their pointer over Guitar L holding the razor.
 /// - Ana is copying the bass intro onto Guitar L (the copy on its way),
 ///   her pointer where she holds it, her edit cursor at 8.6 s.
-/// - Carter has the snare's intro selected and has done nothing for two
-///   minutes.
+/// - Carter has the snare's intro selected and is dragging the bass in the
+///   track panel to under the keys, but has done nothing for two minutes.
 pub fn people() -> Fixture {
     use crate::song::*;
     use timeline::{Gesture, Range, RazorArea, Reshape, Spot, Tool};
@@ -290,6 +290,7 @@ pub fn people() -> Fixture {
     let mut carter = person("4-4", "Carter", 307);
     carter.presence.edit_cursor = 7.5;
     carter.presence.items = vec![snare_intro];
+    carter.gesture = Some(Gesture::Tracks { tracks: vec![BASS], after: Some(KEYS), parent: None });
     carter.idle_seconds = 120.0;
     Fixture { name: "people", people: vec![sam, ana, carter], ..golden() }
 }

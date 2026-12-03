@@ -393,11 +393,16 @@ fn a_knob_dragged_is_one_edit_when_let_go() {
 }
 
 #[test]
-fn a_press_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() {
+fn a_click_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() {
     let mut panel = Panel::new(scene());
     let (none, ctrl) = (tool::Held::default(), tool::Held { ctrl: true, ..tool::Held::default() });
-    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -200.0, y: 100.0 }, none)), Out::Commit(vec![Act::Edit(crate::gesture::select_track(BASS, false))]));
-    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -200.0, y: 30.0 }, ctrl)), Out::Commit(vec![Act::Edit(crate::gesture::select_track(GUITAR, true))]), "Ctrl adds it");
+    // Selected when it's let go without a drag (a press may be a drag's).
+    let click = |panel: &mut Panel, at: Point, held: tool::Held| {
+        assert_eq!(panel.input(&panel_geometry(), &press(at, held)), Out::Nothing, "held: it may be a drag");
+        panel.input(&panel_geometry(), &Input::Release { at, held })
+    };
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 100.0 }, none), Out::Commit(vec![Act::Edit(crate::gesture::select_track(BASS, false))]));
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 30.0 }, ctrl), Out::Commit(vec![Act::Edit(crate::gesture::select_track(GUITAR, true))]), "Ctrl adds it");
     assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -200.0, y: 14.0 }, none, 2)), Out::Commit(vec![Act::Rename(GUITAR)]));
 }
 
