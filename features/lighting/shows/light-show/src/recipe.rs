@@ -6276,6 +6276,25 @@ mod matricks_tests {
         assert!(near(value(&plain, 2, &Attribute::Pan), 30.0));
     }
 
+    /// Width turns a line into rows the Y spread can run down: eight in
+    /// a row at `Width(4)`, half a cycle of Y spread, and the second
+    /// four sit half a cycle on from the first.
+    // r[verify tricks.grid]
+    #[test]
+    fn width_lets_a_y_spread_run_down_a_wrapped_line() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let mut recipe = one_step((1..=8).collect(), RecipeApply::Dimmer(0.0), vec![Trick::Width(4)]);
+        recipe.steps = (1..=4u8)
+            .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+            .collect();
+        recipe.timing.phase_spread_y_deg = 360.0;
+        let emits = expand_recipe(&recipe, &show, 0.0);
+        for chan in 1..=4 {
+            assert!(near(value(&emits, chan, &Attribute::Dimmer), 0.1), "{chan}");
+            assert!(near(value(&emits, chan + 4, &Attribute::Dimmer), 0.3), "{}", chan + 4);
+        }
+    }
+
     /// On disk: relative and axis are left out at their defaults.
     #[test]
     fn a_fan_apply_round_trips_as_json() {

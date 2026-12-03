@@ -198,6 +198,17 @@ pub enum Trick {
     // r[impl tricks.grid.degenerate-axes]
     // r[impl tricks.shuffle.axes]
     OnAxis(Axis, Box<Self>),
+    /// Wrap an axis onto the next every `n` units — grandMA3's *width*.
+    /// Twelve pars in a line at `Width(4)` are a grid of four across and
+    /// three deep, so the Tricks and spreads after it see rows: a Y
+    /// phase spread runs down them, `OnAxis(X, Wings(2))` folds each.
+    /// Bare it wraps X onto Y; `OnAxis(Y, Width(n))` wraps Y onto Z; Z
+    /// has nothing to wrap onto. Where it sits in the chain matters,
+    /// like any reshaping: put it before the Tricks that should see the
+    /// rows. `n` of 0, or at least the axis's length, is inert, and on
+    /// a plain list (no grid) it is too. On disk: `{"Width":4}`.
+    // r[impl tricks.grid]
+    Width(usize),
     /// Keep one unit and drop the rest — grandMA3's single-position
     /// select, and the "one section per Go" pattern: a chain ending in
     /// `Block(3), Pick { index }` lights one block, and the next cue's
@@ -430,7 +441,8 @@ impl Trick {
     /// differently.
     fn apply_line(&self, pieces: Vec<Piece>, axis: Axis, line: usize) -> Vec<Piece> {
         match self {
-            Self::InvertWith { .. } => pieces,
+            // Reshapes the grid, so a list (one axis) has nothing to wrap.
+            Self::InvertWith { .. } | Self::Width(_) => pieces,
             Self::Block(n) => block(pieces, *n),
             Self::Group(n) => group(pieces, *n),
             Self::Wings(n) => wings(pieces, *n, axis),
@@ -978,12 +990,14 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
     for trick in tricks {
         match trick {
             Trick::Invert(_) | Trick::InvertWith { .. } => {}
+            Trick::Width(n) => count = wrap(&mut units, count, Axis::X, *n),
             Trick::OnAxis(..) => {
                 let (axis, inner) = trick.on_axis();
-                if matches!(inner, Trick::Invert(_) | Trick::InvertWith { .. }) {
-                    continue;
+                match inner {
+                    Trick::Invert(_) | Trick::InvertWith { .. } => {}
+                    Trick::Width(n) => count = wrap(&mut units, count, axis, *n),
+                    _ => (units, count) = along(units, count, axis, inner),
                 }
-                (units, count) = along(units, count, axis, inner);
             }
             bare => {
                 sort_row_major(&mut units);
@@ -1014,6 +1028,37 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
         count,
         sides,
     }
+}
+
+/// [`Trick::Width`]: every `n` units along `axis` start a new line of
+/// the next axis, each old line's wraps kept together. Returns the new
+/// unit-grid size.
+// r[impl tricks.grid]
+fn wrap(units: &mut [Placed], mut count: [usize; 3], axis: Axis, n: usize) -> [usize; 3] {
+    let next = match axis {
+        Axis::X => Axis::Y,
+        Axis::Y => Axis::Z,
+        Axis::Z => return count,
+    };
+    let size = axis_get(count, axis);
+    if n == 0 || n >= size {
+        return count;
+    }
+    let wraps = size.div_ceil(n);
+    for u in units.iter_mut() {
+        let c = axis_get(u.pos, axis);
+        let line = axis_get(u.pos, next);
+        axis_set(&mut u.pos, axis, c.checked_rem(n).unwrap_or(0));
+        axis_set(
+            &mut u.pos,
+            next,
+            line.saturating_mul(wraps).saturating_add(c.checked_div(n).unwrap_or(0)),
+        );
+    }
+    axis_set(&mut count, axis, n);
+    let lines = axis_get(count, next).saturating_mul(wraps);
+    axis_set(&mut count, next, lines);
+    count
 }
 
 /// One Trick along one axis: see [`apply_all_grid`].
@@ -1806,6 +1851,40 @@ mod tests {
         let scrambled = apply_all_grid(&[Trick::Shuffle(5)], &grid);
         assert_eq!(scrambled.count, [16, 1, 1]);
         assert_eq!(scrambled.units.flat(), apply_all(&all, &[Trick::Shuffle(5)]).flat());
+    }
+
+    /// Width wraps a line into rows, so what comes after sees a grid:
+    /// twelve in a row at `Width(4)` are four across and three deep.
+    // r[verify tricks.grid]
+    #[test]
+    fn width_wraps_a_line_into_rows() {
+        let rig = Rig::new((0..12u32).map(|i| fixture(i + 1, f64::from(i), 0.0, 4.0)).collect());
+        let chans: Vec<ChanId> = (1..=12).collect();
+        let grid = Grid::from_rig(&chans, &rig, GridAxes::default());
+        assert_eq!(grid.size, [12, 1, 1]);
+        let gu = apply_all_grid(&[Trick::Width(4)], &grid);
+        assert_eq!(gu.count, [4, 3, 1]);
+        assert_eq!(gu.units.flat(), chans, "row-major order is unchanged");
+        let at = |chan: ChanId| gu.units.0.iter().position(|u| u[0] == chan).map(|i| (gu.pos[i].x, gu.pos[i].y));
+        assert_eq!(at(1), Some((0, 0)));
+        assert_eq!(at(6), Some((1, 1)));
+        assert_eq!(at(12), Some((3, 2)));
+        // After it, a Trick along X works on each row of four.
+        let folded = apply_all_grid(&[Trick::Width(4), Trick::OnAxis(Axis::X, Box::new(Trick::Wings(2)))], &grid);
+        assert_eq!(folded.count, [2, 3, 1]);
+        assert_eq!(folded.units.0[0], vec![1, 4]);
+        assert_eq!(folded.units.0[2], vec![5, 8]);
+        // A ragged last row: ten at Width(4) is 4, 4, 2.
+        let ten_grid = Grid::from_rig(&chans[..10], &rig, GridAxes::default());
+        assert_eq!(apply_all_grid(&[Trick::Width(4)], &ten_grid).count, [4, 3, 1]);
+        // Y wraps onto Z; inert values and Z change nothing.
+        let two_rows = apply_all_grid(&[Trick::Width(6), Trick::OnAxis(Axis::Y, Box::new(Trick::Width(1)))], &grid);
+        assert_eq!(two_rows.count, [6, 1, 2]);
+        for t in [Trick::Width(0), Trick::Width(12), Trick::OnAxis(Axis::Z, Box::new(Trick::Width(2)))] {
+            assert_eq!(apply_all_grid(std::slice::from_ref(&t), &grid).count, [12, 1, 1], "{t:?}");
+        }
+        assert_eq!(apply_all(&chans, &[Trick::Width(4)]).flat(), chans, "a list has nothing to wrap");
+        assert_eq!(serde_json::to_string(&Trick::Width(4)).unwrap(), r#"{"Width":4}"#);
     }
 
     /// Linked, every row of a matrix takes the same order, so a column
