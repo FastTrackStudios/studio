@@ -524,6 +524,9 @@ vello = "0.11"
 wgpu = { version = "30", features = ["wgsl"] }
 wgpu_context = "0.10"
 naga = "30"
+# The 3D stage (apps/stage-viz): old Studio's Bevy revision, on the wgpu 30
+# above (Bevy main at 948cc827, the pin old Studio's visualizer was built on).
+bevy = { git = "https://github.com/bevyengine/bevy", rev = "948cc8270204b46fd37353eb786144a677d0c0ce", default-features = false }
 nice-plug = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
 nice-plug-core = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
 nice-plug-dioxus = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }

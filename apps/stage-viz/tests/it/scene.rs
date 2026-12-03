@@ -1,0 +1,176 @@
+//! The venue loads, spawns a fixture for every patched one, and a DMX
+//! frame with one fixture's dimmer up reads back as that fixture lit.
+//!
+//! The viewer's own startup and frame systems (`spawn_venue`,
+//! `resolve_live_dmx`, `update_live_fixtures`) in a Bevy app with no
+//! renderer: what they spawn and decide is read back from the world.
+
+use bevy::prelude::*;
+use fixture::Attribute;
+use stage_viz::camera::{CameraSources, ProgrammeView};
+use stage_viz::spawn::{
+    BeamEmitter, DmxRes, EmitterState, Fixture, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings,
+    resolve_live_dmx, spawn_venue, update_live_fixtures,
+};
+use stage_viz::{DmxUniverses, Venue};
+use std::collections::BTreeSet;
+
+fn room138() -> Venue {
+    Venue::load(lighting_data::root().join("data/venues/room138-cbu")).unwrap()
+}
+
+/// The viewer's scene and frame systems over `venue`, reading `dmx`.
+fn scene(venue: Venue, dmx: &DmxUniverses) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .insert_resource(VenueRes(venue))
+        .insert_resource(DmxRes(dmx.clone()))
+        .insert_resource(VizSettings {
+            haze: 0.6,
+            ambient: 0.15,
+            // People and props are models the asset server would load;
+            // the rig is what this is about.
+            show_props: false,
+            overlay: false,
+            fps: false,
+            exclude: Vec::new(),
+            body_glow: false,
+            reflective_deck: false,
+            screen_content: None,
+            canvas_content: std::collections::HashMap::default(),
+            canvas_focus: std::collections::HashMap::default(),
+            assets_dir: stage_viz::app::default_assets_dir(),
+        })
+        .insert_resource(GdtfLibraryRes(None))
+        .insert_resource(ProgrammeView {
+            target: Handle::default(),
+            size: stage_viz::camera::SOURCE_SIZE,
+            host_wants: false,
+            canvas_wants: false,
+            camera: None,
+        })
+        .init_resource::<CameraSources>()
+        .init_resource::<LiveDmx>()
+        .init_resource::<stage_viz::haze::HazeLevel>()
+        .add_systems(Startup, spawn_venue)
+        .add_systems(Update, (resolve_live_dmx, update_live_fixtures).chain());
+    app
+}
+
+/// Every fixture index with an emitter putting out light.
+fn lit(app: &mut App) -> BTreeSet<usize> {
+    let world = app.world_mut();
+    let mut emitters = world.query::<(&BeamEmitter, &EmitterState)>();
+    emitters
+        .iter(world)
+        .filter(|(_, state)| state.color.is_some_and(|c| c.iter().any(|v| *v > 0.0)))
+        .map(|(emitter, _)| emitter.fixture)
+        .collect()
+}
+
+/// The fixtures the venue's patch resolves (an address and a channel
+/// map) that are drawn: all but lamp 0 of a fixture patched lamp by lamp,
+/// which is the fixture's own level and colour, drawn by its lamps.
+fn patched(venue: &Venue) -> BTreeSet<usize> {
+    (0..venue.fixtures.len())
+        .filter(|i| venue.fixtures[*i].patched && venue.patch().get(*i).is_some())
+        .filter(|i| venue.fixtures[*i].cell != Some(0))
+        .collect()
+}
+
+#[test]
+fn room138_spawns_a_fixture_for_every_patched_fixture() {
+    let venue = room138();
+    assert_eq!(venue.fixtures.len(), 60, "room138's fixtures.json");
+    let resolved = (0..60).filter(|i| venue.patch().get(*i).is_some()).count();
+    assert_eq!(resolved, 60, "every fixture in room138 resolves to a channel map");
+    // Four towers are patched lamp by lamp: each tower's own record (lamp
+    // 0) is its level and colour, drawn by its lamps.
+    let lamp_zero = venue.fixtures.iter().filter(|f| f.cell == Some(0)).count();
+    assert_eq!(lamp_zero, 4);
+    let expected = patched(&venue);
+    assert_eq!(expected.len(), 56);
+
+    let mut app = scene(venue, &DmxUniverses::new());
+    app.update();
+    let world = app.world_mut();
+    let spawned: BTreeSet<usize> = world.query::<&Fixture>().iter(world).map(|f| f.index).collect();
+    assert_eq!(spawned, expected, "one fixture entity per patched fixture");
+    let emitting: BTreeSet<usize> = world.query::<&BeamEmitter>().iter(world).map(|e| e.fixture).collect();
+    assert_eq!(emitting, expected, "every patched fixture has an emitter");
+    assert!(lit(&mut app).is_empty(), "with no DMX the rig is dark");
+}
+
+#[test]
+fn a_frame_with_one_par_s_dimmer_up_lights_that_par_and_nothing_else() {
+    let venue = room138();
+    let par = venue
+        .fixtures
+        .iter()
+        .position(|f| f.name == "Tree 1 Par 1 — Bass")
+        .expect("room138 has Tree 1 Par 1");
+    let patch = venue.patch().get(par).expect("the par is patched").clone();
+    let offset = |wanted: &Attribute| {
+        patch
+            .map
+            .channels
+            .iter()
+            .find(|(_, attr)| attr == wanted)
+            .map(|(offset, _)| *offset)
+    };
+    let dimmer = offset(&Attribute::Dimmer).expect("a par has a dimmer");
+    let red = offset(&Attribute::ColorAdd { channel: fixture::ColorChannel::Red });
+
+    // One universe's frame, as the outlet sends it: the par's dimmer and
+    // red at full, everything else zero.
+    let mut frame = [0_u8; 512];
+    let start = usize::from(patch.address.start_channel) - 1;
+    frame[start + usize::from(dimmer)] = 255;
+    if let Some(red) = red {
+        frame[start + usize::from(red)] = 255;
+    }
+    let dmx = DmxUniverses::new();
+    let mut app = scene(venue, &dmx);
+    app.update();
+    assert!(lit(&mut app).is_empty());
+
+    dmx.write_universe(patch.address.universe, &frame);
+    app.update();
+    assert_eq!(lit(&mut app), BTreeSet::from([par]), "the par, and only the par, is lit");
+
+    // And dark again when the frame says so.
+    dmx.write_universe(patch.address.universe, &[0; 512]);
+    app.update();
+    assert!(lit(&mut app).is_empty());
+}
+
+/// The golden's frame at 60 s, through the same path the viewer takes
+/// (`FramesFile::write_frame`): what it lights is what its bytes say.
+#[test]
+fn the_golden_lights_the_rig_its_bytes_light() {
+    let venue = room138();
+    let path = lighting_data::root().join("data/goldens/out-of-the-black.frames.zz");
+    let file = stage_viz::FramesFile::read(&path, 40, &venue.declared_universes()).unwrap();
+    let k = file.index_at(60.0);
+    let dmx = DmxUniverses::new();
+    file.write_frame(k, &dmx);
+    let expected: BTreeSet<usize> = patched(&venue)
+        .into_iter()
+        .filter(|i| {
+            let p = venue.patch().get(*i).unwrap();
+            let live = dmx.resolve(&p.address, &p.map);
+            let open = live.strobe.is_none_or(|s| s <= 0.0);
+            let coloured = !live.has_color || live.color.iter().any(|c| *c > 0.0);
+            live.dimmer > 0.02 && open && coloured
+        })
+        .collect();
+    let mut app = scene(venue, &dmx);
+    app.update();
+    app.update();
+    let lit = lit(&mut app);
+    assert!(!lit.is_empty(), "something is lit a minute into Out of the Black");
+    assert_eq!(lit, expected);
+}
