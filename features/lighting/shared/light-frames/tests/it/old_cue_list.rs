@@ -132,3 +132,54 @@ fn diagnose_by_fixture() {
         println!("{name:44} {n:6} frames, first {first:6}, largest {largest}");
     }
 }
+
+/// Golden frame `g` of universe 1 and the rewrite's, the lights played in
+/// order from the first frame up to it.
+fn played_to(g: usize) -> ([u8; 512], [u8; 512]) {
+    let text = ootb::song_text();
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let tempo = ootb::clock(&document);
+    let mut list: light_show::CueList = serde_json::from_str(&text).unwrap();
+    list.resolve_positions(&ootb::song_map(&document, &tempo));
+    let stage = ootb::stage(&document);
+    let golden = ootb::golden();
+    let mut lights = Lights::build(&Playing {
+        stage,
+        list: Some(&list),
+        tempo: &tempo,
+        rate: SampleRate::constant(48_000),
+        hz: ootb::HZ,
+        master: 1.0,
+    });
+    let mut got = [0; 512];
+    for f in 0..=g {
+        got.copy_from_slice(lights.evaluate(ootb::engine_frame(f), 0.0).universe(1).unwrap());
+    }
+    let mut want = [0; 512];
+    want.copy_from_slice(golden.universe(g, 1).unwrap());
+    (want, got)
+}
+
+/// The movers pre-position in the dark for the first hit's cue, at the
+/// venue's `Audience Front` under the profile's name `Audience` (old viz
+/// `venue.rs:861-894`, `alias_focus`): pan, tilt and their fine bytes.
+#[test]
+fn the_movers_aim_at_the_venues_point_for_a_profile_focus_role() {
+    let (want, got) = played_to(0);
+    for mover in [201, 212, 223, 234] {
+        assert_eq!(got[mover - 1..mover + 3], want[mover - 1..mover + 3], "mover at {mover}");
+    }
+    assert_ne!(got[200], 128, "aimed, not at rest");
+}
+
+/// A tower blinder (six warm-white lamps and six RGB zones: 27 emitters)
+/// solves its colour intent (old `colour/src/color.rs:841`, no emitter
+/// cap): the first hit's red on the tower's shared RGB.
+#[test]
+fn a_tower_of_27_emitters_solves_its_colour() {
+    let (want, got) = played_to(10);
+    for tower in [1, 34, 67, 100] {
+        assert_eq!(got[tower - 1..tower + 10], want[tower - 1..tower + 10], "tower at {tower}");
+    }
+    assert_eq!(got[8], 255, "the tower's red");
+}
