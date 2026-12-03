@@ -421,7 +421,9 @@ fn main() {
     eprintln!("arrangement-raw: {} rows ({tall:.0} px tall), {} items, {} runs, {song:.0} s long; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
     let camera = Camera { scroll: 0.0, zoom: 40.0, top: 0.0, width: 1.0, height: 1.0, rows: 1.0 };
     let instanced = Rc::new(std::cell::RefCell::new(arrangement_canvas::Instanced::new()));
-    let mut renderer = anyrender_vello::VelloWindowRenderer::new();
+    // Under the lanes, the theme's arrangement ground (as Studio paints it).
+    let ground = ::theme::pages::paint_of(look.arrange.ground);
+    let mut renderer = anyrender_vello::VelloWindowRenderer::with_options(anyrender_vello::VelloRendererOptions::default().base_color(ground));
     {
         // The items over vello's drawing, each frame.
         let instanced = instanced.clone();
@@ -468,8 +470,8 @@ fn main() {
     if args.iter().any(|arg| arg == "--offscreen") {
         let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE").ok().and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((5120u32, 1440u32));
         let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
-        // From the window's base colour, as the window draws.
-        renderer.set_base_color(peniko::Color::WHITE);
+        // From the arrangement's ground, as Studio paints it under the lanes.
+        renderer.set_base_color(ground);
         {
             let instanced = instanced.clone();
             renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
@@ -502,8 +504,8 @@ fn main() {
             height: f64::from(height),
         };
         let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
-        // From the window's base colour, as the window draws.
-        renderer.set_base_color(peniko::Color::WHITE);
+        // From the arrangement's ground, as Studio paints it under the lanes.
+        renderer.set_base_color(ground);
         {
             let instanced = instanced.clone();
             renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
