@@ -16511,6 +16511,8 @@ dependencies = [
  "account",
  "action-call",
  "actions",
+ "anyrender",
+ "anyrender_vello",
  "app-shell",
  "app-shell-native",
  "audio-device",
