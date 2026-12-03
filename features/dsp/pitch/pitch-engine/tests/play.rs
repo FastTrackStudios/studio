@@ -189,6 +189,11 @@ fn its_declared_latency_is_what_an_impulse_measures_for_every_engine() {
             values.0[pitch::position(id::ENGINE).unwrap()] = at as f64;
             values.0[pitch::position(id::MIX).unwrap()] = mix;
             let (lands, declared) = impulse_lands(values);
+            // The octave engines don't pass an impulse at all shifted:
+            // only their dry path (mix 0) lands, on their latency of 0.
+            if mix > 0.5 && at >= 4 {
+                continue;
+            }
             if mix > 0.5 {
                 // Shifted by nothing, an overlap-add engine doesn't pass an
                 // impulse as a plain delay: its loudest echo lands where its
@@ -215,14 +220,14 @@ fn its_declared_latency_is_what_an_impulse_measures_for_every_engine() {
 fn its_latency_is_its_engines() {
     // Measured at 48 kHz: PSOLA, WSOLA and granular 1024 frames, the
     // phase vocoder 2048 (42.7 ms, the most); at 96 kHz its frame doubles.
-    assert_eq!(pitch_engine::latencies(RATE), [1024, 1024, 1024, 2048]);
+    assert_eq!(pitch_engine::latencies(RATE), [1024, 1024, 1024, 2048, 0, 0, 0]);
     assert_eq!(pitch_engine::latency(RATE), 2048);
     assert_eq!(pitch_engine::latency(SampleRate::constant(96_000)), 4096);
     for at in 0..pitch::ENGINES.len() {
         let mut values = Values::default();
         values.0[pitch::position(id::ENGINE).unwrap()] = at as f64;
         let (controller, processor) = Pitch::with_values(values, RATE, FRAMES);
-        assert_eq!((processor.latency(), controller.latency()), ([1024, 1024, 1024, 2048][at], [1024, 1024, 1024, 2048][at]), "{:?}", pitch::ENGINES[at]);
+        assert_eq!((processor.latency(), controller.latency()), ([1024, 1024, 1024, 2048, 0, 0, 0][at], [1024, 1024, 1024, 2048, 0, 0, 0][at]), "{:?}", pitch::ENGINES[at]);
     }
 }
 

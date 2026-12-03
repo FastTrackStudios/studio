@@ -34,9 +34,21 @@ pub const MAX_OUTPUT_DB: f64 = 24.0;
 
 /// The engines the shifter offers, in the plug-in's order: a position in
 /// this list is the `algo` parameter's value.
-pub const ENGINES: [Algorithm; 4] = [Algorithm::Psola, Algorithm::Wsola, Algorithm::Granular, Algorithm::Spectral];
+///
+/// The last three are octaves only (a shift to the nearest octave), with
+/// no latency: a bass rig's sub (the polyphonic octave, an OC-2 style
+/// divider, a tracking PLL). Appended, so the first four keep their places.
+pub const ENGINES: [Algorithm; 7] = [
+    Algorithm::Psola,
+    Algorithm::Wsola,
+    Algorithm::Granular,
+    Algorithm::Spectral,
+    Algorithm::PolyOctave,
+    Algorithm::FreqDivider,
+    Algorithm::Pll,
+];
 /// Their names, as the plug-in shows them.
-pub const ENGINE_NAMES: [&str; 4] = ["PSOLA", "WSOLA", "Granular", "Spectral"];
+pub const ENGINE_NAMES: [&str; 7] = ["PSOLA", "WSOLA", "Granular", "Spectral", "Poly Octave", "Octave Divider", "Sub (PLL)"];
 /// The engine a new shifter opens on: Spectral (polyphonic, no grain warble).
 pub const DEFAULT_ENGINE: usize = 3;
 
@@ -149,9 +161,13 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_is_a_choice_of_four_opening_on_spectral() {
+    fn the_engine_is_a_choice_of_seven_opening_on_spectral() {
         let engine_parameter = &parameters()[2];
-        assert_eq!(engine_parameter.step_count(), Some(4));
+        assert_eq!(engine_parameter.step_count(), Some(7));
+        assert_eq!(
+            (engine(4.0), engine(5.0), engine(6.0)),
+            (Algorithm::PolyOctave, Algorithm::FreqDivider, Algorithm::Pll)
+        );
         assert_eq!(engine_parameter.text(engine_parameter.default), "Spectral");
         assert_eq!(engine(engine_parameter.default), Algorithm::Spectral);
         assert_eq!(
