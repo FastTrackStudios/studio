@@ -158,7 +158,12 @@ pub struct Screen {
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
     /// What the mixer costs, taken into each report.
-    pub mixer: mixer_view::MixerMeter,
+    pub mixer: mixer_canvas::Meter,
+    /// What the MIDI editor costs, taken into each report.
+    pub midi: midi_editor_canvas::Meter,
+    /// What the MIDI editor last published of what it draws (its notes,
+    /// keys, rows and the lane's points).
+    pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
     /// Every strip's levels, for the mixer's meters: the engine's meters
     /// read each frame (none without an engine in this process).
     pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
@@ -276,7 +281,9 @@ impl Screen {
             }),
             perf: Signal::new(None),
             arrangement: timeline_view::ArrangementMeter::new(),
-            mixer: mixer_view::MixerMeter::new(),
+            mixer: mixer_canvas::Meter::new(),
+            midi: midi_editor_canvas::Meter::new(),
+            midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             refused: Signal::new(None),
@@ -1030,6 +1037,7 @@ impl Screen {
         if let Some(mut report) = report {
             report.arrangement = Some(self.arrangement.report());
             report.mixer = Some(self.mixer.report());
+            report.midi = Some(self.midi.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -1809,6 +1817,7 @@ fn MidiEditorPanel() -> Element {
     let ids = (me % (u64::MAX / midi_editor_view::model::gesture::ID_SPAN)) * midi_editor_view::model::gesture::ID_SPAN;
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
+    let published = screen.midi_geometry.clone();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             // A key on its way to the window: the MIDI editor's bindings first.
@@ -1820,6 +1829,8 @@ fn MidiEditorPanel() -> Element {
                 others,
                 ids,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
+                on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
+                meter: Some(screen.midi.clone()),
             }
         }
     }

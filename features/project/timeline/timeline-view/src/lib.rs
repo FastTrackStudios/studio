@@ -47,7 +47,7 @@ pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 /// the arrangement's canvas paints has no element, and is found by the
 /// anchors it publishes (`tool::Geometry`), each an element `data-anchor`
 /// its kind and `data-<field>` each field, inside its parent anchor
-/// (`showcase_kit::point::with_anchors`). A `{hole}` in the phrase fills the same
+/// (`headless_window::with_anchors`). A `{hole}` in the phrase fills the same
 /// hole in `find`. A phrase starting `… ` is a place along the timeline
 /// that ends another phrase.
 pub const POINTING: &[(&str, &str)] = &[

@@ -7338,6 +7338,7 @@ dependencies = [
  "fontique 0.12.0",
  "png 0.17.16",
  "skrifa 0.44.0",
+ "tool",
 ]
 
 [[package]]
@@ -9957,6 +9958,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-editor-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "frame",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "theme",
+ "web-time",
+]
+
+[[package]]
 name = "midi-editor-view"
 version = "0.1.0"
 dependencies = [
@@ -9965,6 +9983,7 @@ dependencies = [
  "facet-styx",
  "headless-window",
  "item",
+ "midi-editor-canvas",
  "midi-item",
  "project",
  "proptest",
@@ -9976,6 +9995,7 @@ dependencies = [
  "time 0.1.0",
  "timebase",
  "timeline-view-model",
+ "tool",
  "track",
  "view-fixtures",
  "view-shell",
@@ -16526,9 +16546,11 @@ dependencies = [
  "lighting-item-view",
  "marker",
  "media",
+ "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
  "mixer",
+ "mixer-canvas",
  "mixer-view",
  "mixer-view-model",
  "notation-view",
@@ -17962,6 +17984,7 @@ dependencies = [
  "arrangement-canvas",
  "audio-item",
  "automation",
+ "chart-editing",
  "chart-reader",
  "comping",
  "curve",
@@ -19879,8 +19902,10 @@ dependencies = [
  "lighting-item",
  "lighting-item-view",
  "media",
+ "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
+ "mixer-canvas",
  "mixer-view",
  "mixer-view-model",
  "notation-view",

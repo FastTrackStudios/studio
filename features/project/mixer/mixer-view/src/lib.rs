@@ -28,8 +28,6 @@ mod prelude {
 }
 
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
-/// What the mixer costs, measured (its canvas's), for a host's report.
-pub use mixer_canvas::{Meter as MixerMeter, MixerReport};
 
 /// The compiled Tailwind chrome classes the mixer panel uses. Exported so
 /// a host window can embed it with `document::Style`: a linked stylesheet
@@ -40,7 +38,7 @@ pub const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
 /// What can be pointed at in the mixer, by name: `(phrase, find)`, for a
 /// script (`showcase`'s vocabulary); see `timeline_view::POINTING`. The
 /// strips are one painted widget: they're found by the anchors the mixer
-/// publishes (`showcase_kit::point::with_anchors`).
+/// publishes (`headless_window::with_anchors`).
 pub const POINTING: &[(&str, &str)] = &[
     ("the mixer", "[data-mixer]"),
     ("the strip of track {track}", "[data-anchor=strip][data-name={track}]"),

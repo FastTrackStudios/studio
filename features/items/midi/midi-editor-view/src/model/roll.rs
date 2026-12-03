@@ -88,6 +88,20 @@ pub fn spellings(content: &MidiItem) -> BTreeMap<NoteId, Spelling> {
         .collect()
 }
 
+/// Every note of `content`, wherever the view is: its name in its spelling,
+/// whether it's selected, and the bar it starts in (what a painted roll
+/// places for itself as its camera moves).
+pub fn named(content: &MidiItem, spelt: &BTreeMap<NoteId, Spelling>, selection: &BTreeSet<NoteId>, bar_of: impl Fn(i64) -> i32) -> Vec<(NoteId, String, bool, i32)> {
+    content
+        .notes
+        .iter()
+        .map(|(id, note)| {
+            let spelling = spelt.get(id).copied().unwrap_or_else(|| KeySignature::C_MAJOR.spell(note.pitch));
+            (*id, name(spelling, note.pitch), selection.contains(id), bar_of(note.start))
+        })
+        .collect()
+}
+
 /// The notes inside a roll `width` by `height` seen by `camera`, in the
 /// order they're stored (a later one is drawn over an earlier one).
 pub fn shown(
