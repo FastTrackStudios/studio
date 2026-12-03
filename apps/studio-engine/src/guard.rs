@@ -193,13 +193,18 @@ pub(crate) struct EngineAhead {
     pub(crate) scratch: Vec<Vec<f32>>,
     /// The print last read.
     pub(crate) taken: u64,
+    /// It holds the ahead steps for the chunk not yet handed over.
+    pub(crate) holding: bool,
 }
 
 impl Ahead for EngineAhead {
     fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
         feed.reset(frames, 0, 0);
-        if !self.pass.begin() {
-            return;
+        if !self.holding {
+            if !self.pass.begin() {
+                return;
+            }
+            self.holding = true;
         }
         let state = transport::Transport::state(&*self.transport);
         let lanes = self.pass.lanes();
@@ -237,9 +242,14 @@ impl Ahead for EngineAhead {
             self.clock += n as u64;
             done += n;
         }
-        self.pass.end();
         for (n_lane, lane) in self.scratch.iter().enumerate() {
             feed.give_lane(n_lane, lane, false);
+        }
+    }
+
+    fn handed_over(&mut self) {
+        if std::mem::take(&mut self.holding) {
+            self.pass.end();
         }
     }
 
@@ -361,33 +371,33 @@ impl Guarded {
             }
             Mode::Ahead | Mode::Draining => {
                 if self.locating > 0 {
-                    // What's rendered ahead is of the old place: whole
-                    // through the jump, as soon as the steps are back.
-                    self.lose(graph);
-                    if graph.take_back() {
-                        self.mode = Mode::Whole;
-                        let _ = graph.process_into::<Audio>(block, outlet, out);
-                    } else {
-                        let _ = graph.process_live_into::<Audio>(block, &NoLanes, outlet, out);
-                    }
-                    self.follow(graph, block);
-                    return;
-                }
-                if self.mode == Mode::Ahead && !wanted {
-                    let _ = graph.take_back();
+                    // A locate: whole through the jump, as soon as the
+                    // steps are back (offline, waiting for them); until
+                    // then the window, which is the old place the
+                    // transport still plays until it lands.
                     self.player.hold();
-                    self.mode = Mode::Draining;
-                }
-                if self.mode == Mode::Draining && !self.covered(frames) {
-                    if graph.take_back() {
-                        // Played to the frame the render ahead stopped on:
-                        // whole from here.
+                    if self.back(graph) {
                         self.player.pause();
                         self.mode = Mode::Whole;
                         let _ = graph.process_into::<Audio>(block, outlet, out);
                         self.follow(graph, block);
                         return;
                     }
+                    self.mode = Mode::Draining;
+                }
+                if self.mode == Mode::Ahead && !wanted {
+                    let _ = graph.take_back();
+                    self.player.hold();
+                    self.mode = Mode::Draining;
+                }
+                if self.mode == Mode::Draining && self.drained(graph, frames) {
+                    // Played to the frame the render ahead stopped on:
+                    // whole from here.
+                    self.player.pause();
+                    self.mode = Mode::Whole;
+                    let _ = graph.process_into::<Audio>(block, outlet, out);
+                    self.follow(graph, block);
+                    return;
                 }
                 let start = self.next.map_or(0.0, |(at, _)| at);
                 if self.mode == Mode::Ahead {
@@ -402,7 +412,7 @@ impl Guarded {
                         // (the transport declicks it), else live alone
                         // until they are.
                         self.lose(graph);
-                        if graph.take_back() {
+                        if self.back(graph) {
                             self.mode = Mode::Whole;
                             let _ = graph.process_into::<Audio>(block, outlet, out);
                         } else {
@@ -416,7 +426,7 @@ impl Guarded {
                 }
             }
             Mode::Lost => {
-                if graph.take_back() {
+                if self.back(graph) {
                     self.mode = Mode::Whole;
                     let _ = graph.process_into::<Audio>(block, outlet, out);
                 } else {
@@ -427,23 +437,42 @@ impl Guarded {
         }
     }
 
+    /// The ahead steps back: at once on a device's thread (it never
+    /// waits), offline once the render under way has handed its chunk over.
+    fn back(&self, graph: &mut GraphProcessor) -> bool {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if graph.take_back() || !self.offline || std::time::Instant::now() >= until {
+                return graph.holds_everything();
+            }
+            std::thread::yield_now();
+        }
+    }
+
     fn lose(&mut self, graph: &mut GraphProcessor) {
         let _ = graph.take_back();
         self.player.pause();
         self.mode = Mode::Lost;
     }
 
-    /// Whether the held run still has the next block (offline: once the
-    /// render under way has handed it over).
-    fn covered(&mut self, frames: usize) -> bool {
-        if self.offline {
-            // The render under way when it was held may still hand a chunk over.
-            let until = std::time::Instant::now() + std::time::Duration::from_millis(200);
-            while !self.player.covers(frames) && std::time::Instant::now() < until {
-                std::thread::yield_now();
+    /// Whether a held run has been played to its end: the steps are back
+    /// (so every chunk rendered has been handed over: the render ahead lets
+    /// them go only after) and none has the next block. Offline it waits
+    /// for one or the other, so a block never runs whole early.
+    fn drained(&mut self, graph: &mut GraphProcessor, frames: usize) -> bool {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            // Back first, then covered: a chunk handed over before the
+            // steps came back is seen.
+            let back = graph.take_back();
+            if self.player.covers(frames) {
+                return false;
             }
+            if back || !self.offline || std::time::Instant::now() >= until {
+                return back;
+            }
+            std::thread::yield_now();
         }
-        self.player.covers(frames)
     }
 
     /// Offline: wait (a while at most) until the next block is rendered.

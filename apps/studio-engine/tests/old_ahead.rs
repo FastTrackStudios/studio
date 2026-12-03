@@ -30,6 +30,8 @@
 //!   (`render_ahead.set_render_ahead {"on": false}`); "dual" is on.
 //! - Old `meters().cell(kick).peak(0)` is the engine's `levels().track(Kick).peak_left`.
 
+architect::rt::count_allocations!();
+
 #[allow(dead_code)] // each old suite's port uses part of it
 mod old_support;
 
@@ -504,4 +506,49 @@ fn a_track_leaving_and_joining_the_live_set_while_playing_plays_on_without_a_cli
     // differ).
     let parted: Vec<usize> = (0..260).filter(|b| (b * 256..(b + 1) * 256).any(|i| (whole.out[i] - dual.out[i]).abs() >= 1e-5)).collect();
     assert_eq!(parted, Vec::<usize>::new(), "blocks where Buffer Guard parts from the whole render");
+}
+
+/// Buffer Guard on, through the engine: a song of
+/// built-in effects (four tracks with an EQ and a compressor, track 1 kept live),
+/// played rendered ahead: the device's block (the player's window, the
+/// live steps from the lanes) never touches the allocator, edits to a
+/// track ahead between renders included.
+#[test]
+fn played_ahead_the_device_block_allocates_nothing() {
+    let song = Song::configured(
+        "alloc",
+        None,
+        Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            buffer_guard: Some(BufferGuard { block: 512, window_ms: 200 }),
+            ..Config::default()
+        },
+    );
+    for id in 1..=4u64 {
+        song.track(id, &format!("T{id}"), None);
+        let sine: Vec<f32> = (0..96_000).map(|i| ((i as f32) * 0.002 * id as f32).sin() * 0.2).collect();
+        song.audio(id, id, 0.0, &sine);
+        song.effect(Owner::Track(TrackId(id)), 100 + id, "fts:eq", &[]);
+        song.effect(Owner::Track(TrackId(id)), 200 + id, "fts:comp", &[]);
+    }
+    // Track 1 kept live by the song (its input would be the device's).
+    song.act(ProjectAction::LiveTracks(render_ahead::LiveTrackAction::SetTrackRenderLive { track: TrackId(1), live: true }));
+    set_render_ahead(&song, true);
+    song.play_from(0.0);
+    for _ in 0..40 {
+        let _ = song.render(u64::from(BLOCK));
+    }
+    let mut samples = Vec::with_capacity(2 * 200 * BLOCK as usize);
+    for n in 0..4 {
+        // The song's actions applied before the count, not inside it.
+        let engine = song.engine();
+        architect::rt::assert_no_alloc(|| engine.render_into(50 * u64::from(BLOCK), &mut samples).unwrap());
+        // An edit to a track ahead between renders (off the count): a new
+        // edition, faded in on the device's block.
+        set_volume(&song, 3, 0.5 + 0.1 * f64::from(n));
+    }
+    let health = song.engine().audio_health().unwrap_or_default();
+    assert_eq!(health.ahead_restarts, 1, "played ahead throughout");
+    assert!(health.ahead_rewinds >= 1, "the edits were heard as editions");
 }

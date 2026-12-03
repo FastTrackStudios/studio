@@ -467,6 +467,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             clock: 0,
             scratch: Vec::new(),
             taken: 0,
+            holding: false,
         };
         let mut prefs = render_ahead_player::Prefs::at(config.rate.hz());
         let window = (u64::from(settings.window_ms) * u64::from(config.rate.hz()) / 1_000) as usize;
