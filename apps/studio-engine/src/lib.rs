@@ -185,6 +185,9 @@ pub struct Config {
     /// offline render, and the mixdown's copies); `Some`: it can, from when
     /// the render-ahead setting turns it on (`render_ahead.set_render_ahead`).
     pub buffer_guard: Option<BufferGuard>,
+    /// The sound card's devices (a rig's interface), when not the system's
+    /// defaults: chosen once at launch, so held for the process.
+    pub sound_card: Option<&'static sound_card::Choice>,
 }
 
 impl Default for Config {
@@ -203,6 +206,7 @@ impl Default for Config {
             workers: None,
             realtime_workers: None,
             buffer_guard: None,
+            sound_card: None,
         }
     }
 }
@@ -532,7 +536,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         inputs: config.inputs,
     };
     let mut device = match (config.output, config.loopback) {
-        (Output::SoundCard, _) => Device::SoundCard(SoundCard::new()),
+        (Output::SoundCard, _) => Device::SoundCard(config.sound_card.map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone()))),
         (Output::Null, _) => Device::Null(config.on_audio_thread.map_or_else(NullDevice::new, NullDevice::starting_with)),
         (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
         (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
