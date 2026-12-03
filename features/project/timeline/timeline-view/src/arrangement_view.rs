@@ -890,6 +890,9 @@ pub fn ArrangementView(
         held.pixels_per_second = f64::from(pixels_per_second);
         held.rows = view.rows as f32;
     }
+    // A press in the lanes while `z` held the zoom tool: `z` let go then
+    // was the tool's, not the zoom group's first key.
+    let zoom_dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     let tools = use_hook({
         let scene = scene.clone();
         move || {
@@ -983,7 +986,7 @@ pub fn ArrangementView(
             // `s` splits the selected items at the edit cursor (REAPER's).
             // While a track's name is being typed, every key is the name's.
             onkeydown: {
-                let (project, tools, drawn_geometry) = (project.clone(), tools.clone(), drawn_geometry.clone());
+                let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 move |evt: KeyboardEvent| {
                     if let Some(typing) = retyping() {
                         evt.prevent_default();
@@ -1010,10 +1013,14 @@ pub fn ArrangementView(
                         }
                         return;
                     }
-                    // `z` held is the zoom (old Studio's): the zoom tool
-                    // armed until it's let go.
+                    // `z` held is the zoom tool (old Studio's), armed until
+                    // it's let go; and it goes on to the window's keys as
+                    // the zoom group's first key (`z z`, `z v`): both, as
+                    // old Studio's arrangement had it.
                     if is_zoom_key(&evt) {
-                        evt.prevent_default();
+                        if !evt.is_auto_repeating() {
+                            zoom_dragged.set(false);
+                        }
                         tools.0.borrow_mut().arm(timeline_view_model::tools::ZOOM);
                         return;
                     }
@@ -1036,10 +1043,15 @@ pub fn ArrangementView(
                 }
             },
             onkeyup: {
-                let tools = tools.clone();
+                let (tools, zoom_dragged) = (tools.clone(), zoom_dragged.clone());
                 move |evt: KeyboardEvent| {
                     if is_zoom_key(&evt) {
                         tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                        // Dragged as the zoom tool: `z` was no sequence's
+                        // first key, and the window drops it.
+                        if zoom_dragged.replace(false) {
+                            evt.prevent_default();
+                        }
                     }
                 }
             },
@@ -1255,9 +1267,13 @@ pub fn ArrangementView(
                     // tool the profile picks does the gesture's maths.
                     onmousedown: {
                         let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
+                        let zoom_dragged = zoom_dragged.clone();
                         move |evt: MouseEvent| {
                             let at = evt.client_coordinates();
                             let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), drawn_geometry()) else { return };
+                            if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
+                                zoom_dragged.set(true);
+                            }
                             // A press may itself be the edit (Shift on an envelope lane adds a point).
                             let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: button_of(&evt), clicks: 1 });
                             acted(live(effects));

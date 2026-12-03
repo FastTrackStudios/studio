@@ -37,7 +37,7 @@ fn down(window: &mut Window, key: &str, ctrl: bool, alt: bool, shift: bool) -> b
 /// A key going up.
 fn up(window: &mut Window, key: &str) {
     let key = studio::keys::released(key).expect("a key");
-    window.does(|screen| screen.key_up(&key));
+    window.does(|screen| screen.key_up(&key, false));
 }
 
 /// A key tapped: down, then up.
@@ -169,4 +169,85 @@ fn a_key_a_panel_used_is_not_the_profiles_and_a_panel_names_its_context() {
     assert!(window.does(|screen| screen.key(chord.clone(), false, false)), "the MIDI editor's j");
     assert!(refused(&mut window).is_some_and(|why| why.contains("isn't served here yet")), "{:?}", refused(&mut window));
     assert!(selected_tracks(&window).is_empty(), "not the arrangement's");
+}
+
+/// This window's view of the arrangement, once what a key deferred has run.
+fn view_after(window: &mut Window) -> timeline::View {
+    for _ in 0..6 {
+        window.tick();
+    }
+    window.screen.studio().borrow().timeline().view.clone()
+}
+
+/// The lanes the arrangement drew, as the zoom keys fit them.
+fn lanes(window: &Window) -> studio::keys::zoom::Lanes {
+    let rows = window.screen.studio().borrow().timeline().view.rows;
+    studio::keys::zoom::Lanes::of(&window.geometry(), rows).expect("the lanes are drawn")
+}
+
+#[test]
+fn z_lists_the_zoom_group_as_studios_own_commands() {
+    let (_room, mut window) = opened();
+    assert!(press(&mut window, "z", false, false, false));
+    let shown = which_key(&mut window).expect("which-key shows what follows z");
+    let keys: Vec<&str> = shown.entries.iter().map(|entry| entry.key.as_str()).collect();
+    for key in ["f", "h", "r", "s", "t", "u", "v", "x", "z"] {
+        assert!(keys.contains(&key), "z {key} listed: {keys:?}");
+    }
+    assert!(shown.entries.iter().all(|entry| entry.available), "every zoom key does something here: {shown:?}");
+    assert!(shown.entries.iter().all(|entry| !entry.label.starts_with('_') && entry.label.parse::<u32>().is_err()), "no REAPER ids: {shown:?}");
+}
+
+#[test]
+fn z_z_fits_the_whole_song_and_z_z_again_goes_back() {
+    let (_room, mut window) = opened();
+    let before = view_after(&mut window);
+    let width = lanes(&window).width;
+    press(&mut window, "z", false, false, false);
+    assert!(press(&mut window, "z", false, false, false), "z z is the profile's");
+    assert_eq!(refused(&mut window), None);
+    assert_eq!(which_key(&mut window), None, "the sequence ran: which-key goes");
+    let all = view_after(&mut window);
+    assert_eq!((all.zoom, all.scroll), ((width / 4.0).clamp(2.0, 4000.0), 0.0), "the song (0 to 4 s) across the lanes");
+    assert_eq!(line(&mut window).as_deref(), Some("z z → The whole song, every track (again: back)"));
+    press(&mut window, "z", false, false, false);
+    press(&mut window, "z", false, false, false);
+    let back = view_after(&mut window);
+    assert_eq!((back.zoom, back.scroll, back.rows), (before.zoom, before.scroll, before.rows), "again: back");
+}
+
+#[test]
+fn z_v_fits_every_track_down_and_z_u_goes_back() {
+    let (_room, mut window) = opened();
+    let before = view_after(&mut window);
+    press(&mut window, "z", false, false, false);
+    press(&mut window, "v", false, false, false);
+    assert_eq!(refused(&mut window), None);
+    let fitted = view_after(&mut window);
+    assert_eq!(fitted.zoom, before.zoom, "across as it was");
+    assert_ne!(fitted.rows, before.rows, "the two tracks fill the lanes: {fitted:?}");
+    press(&mut window, "z", false, false, false);
+    press(&mut window, "u", false, false, false);
+    assert_eq!(view_after(&mut window).rows, before.rows, "z u: the zoom before");
+}
+
+#[test]
+fn z_then_a_key_not_in_its_group_cancels_and_does_nothing() {
+    let (_room, mut window) = opened();
+    let before = view_after(&mut window);
+    press(&mut window, "z", false, false, false);
+    assert!(!press(&mut window, "y", false, false, false), "z y is no binding: the key is the window's");
+    assert_eq!(which_key(&mut window), None, "the sequence is gone");
+    assert_eq!(view_after(&mut window), before, "nothing zoomed");
+    assert_eq!(refused(&mut window), None);
+}
+
+#[test]
+fn z_let_go_after_dragging_the_zoom_tool_drops_the_sequence() {
+    let (_room, mut window) = opened();
+    down(&mut window, "z", false, false, false);
+    assert!(which_key(&mut window).is_some());
+    let key = studio::keys::released("z").expect("a key");
+    window.does(|screen| screen.key_up(&key, true));
+    assert_eq!(which_key(&mut window), None, "the zoom tool had z: no sequence");
 }

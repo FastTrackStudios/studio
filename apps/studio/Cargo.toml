@@ -89,6 +89,8 @@ key-profiles.workspace = true
 key-sequence.workspace = true
 which-key.workspace = true
 keyboard-focus.workspace = true
+# The views a zoom key framed, for `z u`, `z r` and the toggles.
+timeline-editing.workspace = true
 action-call.workspace = true
 item.workspace = true
 # A best comp the engine proposes, applied.

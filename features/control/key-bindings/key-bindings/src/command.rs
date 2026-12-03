@@ -73,6 +73,30 @@ pub enum Command {
     /// Zoom in or out (1012, 1011).
     ZoomIn,
     ZoomOut,
+    /// The tracks drawn taller or shorter: a step of the rows' zoom (40111, 40112).
+    ZoomRowsIn,
+    ZoomRowsOut,
+    /// `z z`: the whole thing, the song start to end across and every
+    /// track down. Again, to go back (the owner's `z z`; old Studio's was
+    /// SWS's `_SWS_TOGZOOMIMIN`, the selection, which is `z s` here).
+    ZoomAll,
+    /// `z h`: the time selection or the selected items across only, else
+    /// the whole song. Again, to go back (`_SWS_TOGZOOMHORIZ`).
+    ZoomToggleHorizontal,
+    /// `z x`: the whole song, start to end (40295).
+    ZoomSong,
+    /// `z v`: every track, top to bottom (`_SWS_VZOOMFITMIN`).
+    ZoomFitTracks,
+    /// `z t`: the selected tracks fill the lanes, and the time selection
+    /// when there is one. Again, to go back (`_SWS_TOGZOOMTTMIN`).
+    ZoomToggleTracks,
+    /// `z s`: the time selection, else the selected items, across (`_SWS_ZOOMSITMIN`).
+    ZoomSelection,
+    /// `z f`: the selected items, across and down (`_SWS_ITEMZOOMMIN`).
+    ZoomItems,
+    /// `z u` / `z r`: back and forward through the views zoomed to (40848, 40762).
+    ZoomBack,
+    ZoomForward,
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
@@ -107,6 +131,17 @@ impl Command {
             Command::MuteSelectedTracks => "command.mute_selected_tracks",
             Command::ZoomIn => "command.zoom_in",
             Command::ZoomOut => "command.zoom_out",
+            Command::ZoomRowsIn => "command.zoom_rows_in",
+            Command::ZoomRowsOut => "command.zoom_rows_out",
+            Command::ZoomAll => "command.zoom_all",
+            Command::ZoomToggleHorizontal => "command.zoom_toggle_horizontal",
+            Command::ZoomSong => "command.zoom_song",
+            Command::ZoomFitTracks => "command.zoom_fit_tracks",
+            Command::ZoomToggleTracks => "command.zoom_toggle_tracks",
+            Command::ZoomSelection => "command.zoom_selection",
+            Command::ZoomItems => "command.zoom_items",
+            Command::ZoomBack => "command.zoom_back",
+            Command::ZoomForward => "command.zoom_forward",
             Command::ToggleSnap => "command.toggle_snap",
             Command::RecallScreenset { .. } => "command.recall_screenset",
         }
@@ -140,8 +175,39 @@ impl Command {
             | Command::MuteSelectedTracks
             | Command::ZoomIn
             | Command::ZoomOut
+            | Command::ZoomRowsIn
+            | Command::ZoomRowsOut
+            | Command::ZoomAll
+            | Command::ZoomToggleHorizontal
+            | Command::ZoomSong
+            | Command::ZoomFitTracks
+            | Command::ZoomToggleTracks
+            | Command::ZoomSelection
+            | Command::ZoomItems
+            | Command::ZoomBack
+            | Command::ZoomForward
             | Command::ToggleSnap => call,
         }
+    }
+
+    /// The frame a zoom command asks the view for (`z` and what follows
+    /// it); `None` for any other command. What it frames depends on the
+    /// lanes' size on screen, which only the window knows, so the window
+    /// frames it (old Studio's `daw_view::zoom::Command`, `crates/
+    /// studio-core/proto/daw-view/src/zoom.rs:19` at 6985ad98f).
+    pub fn zoom(&self) -> Option<Zoom> {
+        Some(match self {
+            Command::ZoomAll => Zoom::All,
+            Command::ZoomToggleHorizontal => Zoom::ToggleHorizontal,
+            Command::ZoomSong => Zoom::Song,
+            Command::ZoomFitTracks => Zoom::FitTracks,
+            Command::ZoomToggleTracks => Zoom::ToggleTracks,
+            Command::ZoomSelection => Zoom::Selection,
+            Command::ZoomItems => Zoom::Items,
+            Command::ZoomBack => Zoom::Back,
+            Command::ZoomForward => Zoom::Forward,
+            _ => return None,
+        })
     }
 
     /// The command a call names, with its arguments; `None` when it names
@@ -152,4 +218,26 @@ impl Command {
         fields.insert(action_call::ACTION.to_owned(), Value::Text(String::from(name)));
         Command::deserialize(Value::Map(fields)).ok()
     }
+}
+
+/// A frame a zoom key asks for: [`Command::zoom`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Zoom {
+    /// The whole song across and every track down; a toggle.
+    All,
+    /// The selection across only, else the whole song; a toggle.
+    ToggleHorizontal,
+    /// The whole song across.
+    Song,
+    /// Every track down.
+    FitTracks,
+    /// The selected tracks down, and the time selection across; a toggle.
+    ToggleTracks,
+    /// The time selection, else the selected items, across.
+    Selection,
+    /// The selected items, across and down.
+    Items,
+    /// Back and forward through the views zoomed to.
+    Back,
+    Forward,
 }
