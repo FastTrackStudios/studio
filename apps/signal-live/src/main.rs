@@ -129,6 +129,7 @@ fn run(args: &[String]) -> Result<(), String> {
     );
 
     let saves = saver(profile_path);
+    let tuner = adapter::Tuner::start(control.clone(), rate);
     tablet::run(adapter::Live {
         engine,
         control,
@@ -137,6 +138,7 @@ fn run(args: &[String]) -> Result<(), String> {
         block,
         rate,
         profile,
+        tuner,
     });
     Ok(())
 }

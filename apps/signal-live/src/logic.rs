@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use signal_performance::Outcome;
+
 /// Holding a switch this long is its hold-row action.
 pub const HOLD: Duration = Duration::from_millis(500);
 
@@ -16,6 +18,20 @@ const TAPS: usize = 4;
 #[must_use]
 pub fn is_hold(held: Duration) -> bool {
     held >= HOLD
+}
+
+/// What the tuner does with an outcome, as old Signal's rig did
+/// (`toggle_tuner`, `tap_tempo`): `(shown after, carry the outcome out)`.
+/// The Tuner switch shows or hides it; while it's shown, Tap Tempo only
+/// dismisses it, and a patch played dismisses it and plays.
+#[must_use]
+pub fn tuner_rule(shown: bool, outcome: &Outcome) -> (bool, bool) {
+    match outcome {
+        Outcome::Tuner => (!shown, false),
+        Outcome::Tap if shown => (false, false),
+        Outcome::Play(_) => (false, true),
+        Outcome::Tap | Outcome::Toggle { .. } | Outcome::Nothing => (shown, true),
+    }
 }
 
 /// The last few taps.
@@ -67,6 +83,21 @@ mod tests {
         assert_eq!(tempo.tap(start + Duration::from_millis(1500)), Some(120.0));
         // The oldest drops out: 600, 400, 600 ms average 533 ms.
         assert_eq!(tempo.tap(start + Duration::from_millis(2100)), Some(112.5));
+    }
+
+    #[test]
+    fn the_tuner_switch_toggles_and_tap_or_a_patch_dismisses() {
+        use signal_performance::{PatchId, Playing, StackId};
+        assert_eq!(tuner_rule(false, &Outcome::Tuner), (true, false));
+        assert_eq!(tuner_rule(true, &Outcome::Tuner), (false, false));
+        // Tap Tempo with the tuner up: dismissed, no tap.
+        assert_eq!(tuner_rule(true, &Outcome::Tap), (false, false));
+        assert_eq!(tuner_rule(false, &Outcome::Tap), (false, true));
+        let play = Outcome::Play(Playing { stack: StackId("clean".into()), patch: PatchId("clean".into()) });
+        assert_eq!(tuner_rule(true, &play), (false, true));
+        assert_eq!(tuner_rule(false, &play), (false, true));
+        let boost = Outcome::Toggle { block: "boost".into() };
+        assert_eq!(tuner_rule(true, &boost), (true, true));
     }
 
     #[test]

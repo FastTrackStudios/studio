@@ -306,7 +306,7 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: b
             let subtitle = if on { format!("{name} on") } else { format!("{name} off") };
             rsx! { FnTile { no, title: name, subtitle, bg, lit: on, gig, place } }
         }
-        Switch::Tuner => rsx! { TunerTile { no, muted: false, gig, place } },
+        Switch::Tuner => rsx! { TunerTile { no, muted: rig.tuner.read().shown, gig, place } },
     }
 }
 
@@ -482,14 +482,32 @@ fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[
     }
 }
 
-/// The tuner switch. This build has no tuner: the tile is drawn as the
-/// old one idle (a dash, the needle's scale), and a press says so.
+/// The tuner switch: while the tuner is up, lit ("MUTE": the instrument
+/// is muted into the chain) with the note and how far off, the needle
+/// about the middle, green when in tune (old tablet `TunerTile`, its
+/// reading now the adapter's).
 #[component]
 fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, place: Place) -> Element {
     let rig = use_context::<Rig>();
     let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
-    let (bg, ink) = (TUNER_BG, INK);
-    let _ = (TUNED_BG, TUNED_INK);
+    let r = rig.tuner.read().reading.clone();
+    let in_tune = r.active && r.cents.abs() <= super::tuner::IN_TUNE_CENTS;
+    let (bg, ink, needle) = if in_tune {
+        (TUNED_BG, TUNED_INK, TUNED_INK)
+    } else {
+        (TUNER_BG, INK, "#facc15")
+    };
+    let at = 50.0 + r.cents.clamp(-50.0, 50.0);
+    let note = if r.active {
+        r.note.clone()
+    } else {
+        "—".to_string()
+    };
+    let cents = if r.active {
+        format!("{:+.0}", r.cents)
+    } else {
+        String::new()
+    };
     rsx! {
         button {
             "aria-label": if muted { "Tuner, muted" } else { "Tuner" },
@@ -501,12 +519,18 @@ fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, place: Place) ->
             onpointerleave: move |e| on_leave.call(e),
             if muted { LitRing { radius: pick(gig, 8, 0) } }
             SwitchNo { no, ink: ink.to_string() }
-            span { style: "font-size: 17px; font-weight: 800; min-width: 34px; color: {ink};", "—" }
+            if muted {
+                span { style: "position: absolute; top: 5px; right: 9px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {ink}; opacity: 0.85;", "MUTE" }
+            }
+            span { style: "font-size: 17px; font-weight: 800; min-width: 34px; color: {ink};", "{note}" }
             div { style: "position: relative; flex: 1; height: 16px;",
                 div { style: "position: absolute; left: 0; right: 0; top: 7px; height: 2px; background: rgba(255,255,255,0.18);" }
                 div { style: "position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(255,255,255,0.5);" }
+                if r.active {
+                    div { style: "position: absolute; left: {at}%; top: 0; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: {needle};" }
+                }
             }
-            span { style: "font-size: 12px; font-weight: 700; min-width: 24px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.8;", "" }
+            span { style: "font-size: 12px; font-weight: 700; min-width: 24px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.8;", "{cents}" }
         }
     }
 }

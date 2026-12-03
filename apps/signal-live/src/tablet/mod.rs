@@ -22,6 +22,7 @@ mod switches;
 #[allow(dead_code)]
 mod tokens;
 mod topbar;
+mod tuner;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -132,8 +133,11 @@ fn TabletRemote() -> Element {
                     }
                 }
                 Main {
-                    div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;",
+                    div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
                         fx_row::BlockRow {}
+                        if rig.tuner.read().shown {
+                            tuner::TunerOverlay {}
+                        }
                     }
                     if fx_on() {
                         Dock { fx_row::FxRow {} }

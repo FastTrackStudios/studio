@@ -4,13 +4,20 @@
 
 use std::{
     rc::Rc,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter};
-use signal_performance::{Outcome, PatchId, PerformAction, Profile, StackId};
+use signal_performance::{
+    Outcome, PatchId, PerformAction, Profile, StackId,
+    tuner::{self as pitch, TunerReading},
+};
 use studio_engine::rig::RigControl;
 
 use crate::{logic, rig};
@@ -25,6 +32,57 @@ pub struct Live {
     pub block: u32,
     pub rate: u32,
     pub profile: Profile,
+    pub tuner: Tuner,
+}
+
+/// The tuner's listening, off the screen's thread: while it's shown, ten
+/// times a second, the instrument's latest frames read for their pitch.
+#[derive(Clone)]
+pub struct Tuner {
+    shown: Arc<AtomicBool>,
+    latest: Arc<Mutex<Option<TunerReading>>>,
+}
+
+impl Tuner {
+    /// Starts its thread, listening to `control` at `rate`.
+    pub fn start(control: Arc<RigControl>, rate: u32) -> Self {
+        let tuner = Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)) };
+        let (shown, latest) = (tuner.shown.clone(), tuner.latest.clone());
+        std::thread::Builder::new()
+            .name("tuner".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(100));
+                    if shown.load(Relaxed) {
+                        let reading = pitch::read(&control.heard(), rate as f32, pitch::BASS_FLOOR_HZ);
+                        *latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
+                    }
+                }
+            })
+            .expect("a thread for the tuner");
+        tuner
+    }
+
+    fn show(&self, shown: bool) {
+        self.shown.store(shown, Relaxed);
+        if !shown {
+            *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
+    /// The reading since the last take, if any.
+    fn take(&self) -> Option<TunerReading> {
+        self.latest.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// What the tuner shows: whether it's up, the last reading, and its cents
+/// smoothed so the needle glides (old Signal's EMA, 0.35).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TunerView {
+    pub shown: bool,
+    pub reading: TunerReading,
+    pub cents: f32,
 }
 
 /// A switch held down.
@@ -73,6 +131,7 @@ pub struct Rig {
     pub toast: Signal<Option<(String, Instant)>>,
     pub pressed: Signal<Option<Press>>,
     pub taps: Signal<logic::TapTempo>,
+    pub tuner: Signal<TunerView>,
 }
 
 impl PartialEq for Rig {
@@ -93,6 +152,7 @@ impl Rig {
             toast: Signal::new(None),
             pressed: Signal::new(None),
             taps: Signal::new(logic::TapTempo::default()),
+            tuner: Signal::new(TunerView::default()),
         }
     }
 
@@ -145,6 +205,16 @@ impl Rig {
     pub fn perform(&self, action: PerformAction) {
         let mut profile = self.profile;
         let outcome = profile.write().apply(action.clone());
+        if let Ok(outcome) = &outcome {
+            let shown = self.tuner.peek().shown;
+            let (after, carry) = logic::tuner_rule(shown, outcome);
+            if after != shown {
+                self.show_tuner(after);
+            }
+            if !carry {
+                return;
+            }
+        }
         match outcome {
             Ok(Outcome::Play(playing)) => {
                 let id = rig::patch_id(&playing.stack.0, &playing.patch.0);
@@ -162,13 +232,19 @@ impl Rig {
                     self.save();
                 }
             }
-            Ok(Outcome::Tuner) => {
-                let mut toast = self.toast;
-                toast.set(Some(("Tuner not in this build".into(), Instant::now())));
-            }
-            Ok(Outcome::Nothing) => {}
+            Ok(Outcome::Tuner | Outcome::Nothing) => {}
             Err(why) => tracing::warn!(%why, ?action, "refused"),
         }
+    }
+
+    /// Show the tuner (the instrument muted into the chain, its tails ringing
+    /// on) or hide it (the instrument back).
+    pub fn show_tuner(&self, shown: bool) {
+        self.live.control.mute_input(shown);
+        self.live.tuner.show(shown);
+        let mut tuner = self.tuner;
+        tuner.set(TunerView { shown, ..TunerView::default() });
+        tracing::info!(shown, "tuner");
     }
 
     /// Bypass block `block` of the playing patch (`None`: flip it), on the rig and in the profile.
@@ -249,6 +325,19 @@ impl Rig {
         {
             pressed.set(Some(Press { held: true, ..press }));
             self.perform(PerformAction::Press { switch: press.switch, hold: true });
+        }
+        if let Some(reading) = self.live.tuner.take() {
+            let mut tuner = self.tuner;
+            let mut view = tuner.peek().clone();
+            if view.shown {
+                if reading.active {
+                    view.cents = (reading.cents - view.cents).mul_add(0.35, view.cents);
+                }
+                view.reading = reading;
+                if *tuner.peek() != view {
+                    tuner.set(view);
+                }
+            }
         }
         let mut toast = self.toast;
         if toast.peek().as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(2)) {
