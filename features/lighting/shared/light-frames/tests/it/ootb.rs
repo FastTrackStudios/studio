@@ -4,16 +4,14 @@
 
 use std::sync::Arc;
 
-use light_frames::{AudioPlan, Golden, bar_starts, inflate, song_clock};
+use light_frames::{Golden, inflate};
+use show_import::{AudioPlan, audio_start, bar_starts, song_clock};
 use light_show::library::{Library, Pools};
 use show_cook::Stage;
 use song_map::{Section, SongMap};
 use tempo_map::TempoMap;
 
 pub const HZ: u32 = 40;
-/// The audio starts 115 frames (2.875 s) into the project: the count-in's
-/// 7.625 beats at about the song's tempo, on a whole frame.
-pub const LEAD: u32 = 115;
 
 pub fn data() -> std::path::PathBuf {
     lighting_data::root().join("data")
@@ -43,7 +41,7 @@ pub fn section_bars(document: &serde_json::Value) -> Vec<(String, f64)> {
 
 pub fn clock(document: &serde_json::Value) -> TempoMap {
     let bars: Vec<f64> = section_bars(document).into_iter().map(|(_, b)| b).collect();
-    song_clock(&plan(), &bar_starts(&bars), HZ, LEAD)
+    song_clock(&plan(), &bar_starts(&bars))
 }
 
 /// The sections at their real bars (old `cook_timeline::song_map`).
@@ -88,8 +86,16 @@ pub fn stage(document: &serde_json::Value) -> Arc<Stage> {
     Arc::new(stage)
 }
 
-/// The engine frame that shows golden frame `g`: frame k shows its last
-/// sample, about (k + 1) / HZ seconds.
-pub fn engine_frame(g: usize) -> u64 {
-    u64::try_from(g).unwrap() + u64::from(LEAD) - 1
+/// The project time golden frame `g` was recorded at: the audio's second
+/// `g / HZ`, after the count-in.
+pub fn at(g: usize) -> time::Seconds {
+    time::Seconds(audio_start(&plan()) + f64::from(u32::try_from(g).unwrap()) / f64::from(HZ))
+}
+
+/// Golden frames before the song's first tempo change (the second warp
+/// segment's start).
+pub fn steady_frames() -> usize {
+    let plan = plan();
+    let change = plan.segments().get(1).map_or(plan.seconds, |(s, _)| *s);
+    (change * f64::from(HZ)).floor() as usize + 1
 }

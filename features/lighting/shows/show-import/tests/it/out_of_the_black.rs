@@ -4,9 +4,6 @@ use std::io::Read as _;
 
 use show_import::{AudioPlan, Imported, Sources, import};
 
-/// The audio starts 115 frames (2.875 s) in: the count-in's 7.625 beats at
-/// about the song's tempo, on a whole frame.
-pub const LEAD: u32 = 115;
 
 fn data() -> std::path::PathBuf {
     lighting_data::root().join("data")
@@ -28,7 +25,6 @@ pub fn imported() -> Imported {
         venue: &data().join("venues/room138-cbu"),
         profile: &data().join("profiles/ignition.ig-profile"),
         fixtures: &fixtures,
-        lead_frames: LEAD,
     })
     .unwrap()
 }

@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! cargo run -p show-import --example import_old_song -- \
-//!     <lighting data dir> <set>/<song> <venue> <out.session> [lead frames]
+//!     <lighting data dir> <set>/<song> <venue> <out.session>
 //! # Out of the Black, from this repository's copy of old Studio's data:
 //! cargo run -p show-import --example import_old_song -- \
 //!     features/lighting/shared/lighting-data/data jt-recital/out-of-the-black room138-cbu out-of-the-black.session
@@ -21,9 +21,8 @@ use std::path::Path;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let (Some(data), Some(song), Some(venue), Some(out)) = (args.get(1), args.get(2), args.get(3), args.get(4)) else {
-        return Err("usage: import_old_song <lighting data dir> <set>/<song> <venue> <out.session> [lead frames]".into());
+        return Err("usage: import_old_song <lighting data dir> <set>/<song> <venue> <out.session>".into());
     };
-    let lead: u32 = args.get(5).map_or(Ok(115), |l| l.parse())?;
     let data = Path::new(data);
     let songs = data.join("songs");
     let plain = songs.join(format!("{song}.json"));
@@ -46,7 +45,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         venue: &data.join("venues").join(venue),
         profile: &data.join("profiles/ignition.ig-profile"),
         fixtures: &fixtures,
-        lead_frames: lead,
     })?;
     std::fs::write(out, session_text::to_text(&imported.project))?;
     println!("{:#?}", imported.translation.counts);

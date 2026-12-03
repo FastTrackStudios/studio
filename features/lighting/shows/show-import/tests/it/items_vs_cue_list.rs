@@ -12,9 +12,9 @@ use song_map::{Section, SongMap};
 use time::SampleRate;
 
 use crate::out_of_the_black::imported;
-use crate::plays_as_old::{engine_frame, lights};
+use crate::plays_as_old::{at, lights};
 
-fn cue_list_frames(stage: Arc<show_cook::Stage>, tempo: &tempo_map::TempoMap, frames: usize) -> Golden {
+fn cue_list_frames(stage: Arc<show_cook::Stage>, tempo: &tempo_map::TempoMap, frames: usize, start: f64) -> Golden {
     let mut text = String::new();
     flate2::read::ZlibDecoder::new(std::fs::read(lighting_data::root().join("data/songs/jt-recital/out-of-the-black.json.zz")).unwrap().as_slice())
         .read_to_string(&mut text)
@@ -49,7 +49,7 @@ fn cue_list_frames(stage: Arc<show_cook::Stage>, tempo: &tempo_map::TempoMap, fr
     });
     let mut raw = Vec::with_capacity(frames * 512);
     for g in 0..frames {
-        raw.extend_from_slice(lights.evaluate(engine_frame(g), 0.0).universe(1).unwrap());
+        raw.extend_from_slice(lights.evaluate_at(g as u64, at(start, g), 0.0).universe(1).unwrap());
     }
     Golden::from_raw(&raw, 40, &[1]).unwrap()
 }
@@ -62,8 +62,8 @@ fn items_vs_cue_list() {
     let imported = imported();
     let frames: usize = std::env::var("UPTO").ok().and_then(|u| u.parse().ok()).unwrap_or(12_965);
     let stage = Arc::new(imported.stage.clone());
-    let reference = cue_list_frames(stage.clone(), &imported.tempo, frames);
-    let (mut items, kinds) = lights();
+    let (mut items, kinds, start) = lights();
+    let reference = cue_list_frames(stage.clone(), &imported.tempo, frames, start);
     let mut names = BTreeMap::new();
     for (chan, p) in stage.table.iter() {
         for (offset, attr) in &p.map.channels {
@@ -74,7 +74,7 @@ fn items_vs_cue_list() {
     }
     let mut off: BTreeMap<String, (usize, usize, u8)> = BTreeMap::new();
     let report = compare(&reference, 0..frames, &kinds, &Tolerance::exact(), |g, out| {
-        out.copy_from_slice(items.evaluate(engine_frame(g)).universe(1).unwrap());
+        out.copy_from_slice(items.evaluate_at(g as u64, at(start, g), 0.0).universe(1).unwrap());
         let want = reference.universe(g, 1).unwrap();
         if std::env::var("FRAMES").is_ok_and(|f| f.split(',').any(|f| f.parse() == Ok(g))) {
             println!("frame {g}:");

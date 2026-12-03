@@ -8888,6 +8888,7 @@ dependencies = [
  "serde_json",
  "show",
  "show-cook",
+ "show-import",
  "song-map",
  "tempo-map",
  "time 0.1.0",

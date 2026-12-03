@@ -13,15 +13,13 @@ use tempo_map::TempoMap;
 use time::Seconds;
 use track::{Track, TrackId};
 
-use crate::clock::{AudioPlan, bar_starts, song_clock};
+use crate::clock::{AudioPlan, audio_start, bar_starts, song_clock};
 use crate::translate::{OldSong, Translation, translate};
 
 /// The lighting track.
 pub const LIGHTS: TrackId = TrackId(1);
 /// The song's lighting item.
 pub const SONG_ITEM: ItemId = ItemId(1);
-/// DMX frames a second the clock lines the audio up with.
-pub const HZ: u32 = 40;
 
 /// Where an old show's files are.
 #[derive(Debug, Clone)]
@@ -36,9 +34,6 @@ pub struct Sources<'a> {
     pub venue: &'a Path,
     pub profile: &'a Path,
     pub fixtures: &'a light_fixture::Library,
-    /// The audio's start in DMX frames from the project's start: room for
-    /// the count-in, on a whole frame.
-    pub lead_frames: u32,
 }
 
 /// Why an old show couldn't be imported.
@@ -62,6 +57,8 @@ pub struct Imported {
     /// included, which a project's patch doesn't hold yet).
     pub stage: Stage,
     pub tempo: TempoMap,
+    /// Where the song's audio starts in the project, in seconds.
+    pub audio_start: f64,
 }
 
 /// The venue with the set's library, then the song's, laid over the
@@ -100,8 +97,8 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
     let song: OldSong = serde_json::from_str(sources.song)?;
     let bars: Vec<f64> = song.sections.iter().map(|s| s.bars).collect();
     let starts = bar_starts(&bars);
-    let tempo = song_clock(sources.plan, &starts, HZ, sources.lead_frames);
-    let lead = f64::from(sources.lead_frames) / f64::from(HZ);
+    let tempo = song_clock(sources.plan, &starts);
+    let lead = audio_start(sources.plan);
     let end_seconds = lead + sources.plan.seconds;
     let end_beat = tempo.beats_at(Seconds(end_seconds)).0;
     let translation = translate(&song, end_beat, &|beat| tempo.tempo_at(tempo.seconds_at(time::Beats(beat))));
@@ -135,5 +132,6 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
         translation,
         stage,
         tempo,
+        audio_start: lead,
     })
 }

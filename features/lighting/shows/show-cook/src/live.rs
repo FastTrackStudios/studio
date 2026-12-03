@@ -210,8 +210,16 @@ impl Lights {
     /// span), `wall_dt` seconds of wall time after the last one (what the
     /// hand take runs on). Allocates nothing.
     pub fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
+        let at = seconds_of(k, self.state.rate, self.state.hz);
+        self.evaluate_at(k, at, wall_dt)
+    }
+
+    /// Frame `k` of a run worked out at the timeline time `at` instead of
+    /// the time its last sample is (a frame-golden harness's exact
+    /// instants: `light-frames`). `k` only tells play (the next frame)
+    /// from a jump. Allocates nothing.
+    pub fn evaluate_at(&mut self, k: u64, at: Seconds, wall_dt: f32) -> &Frame {
         let state = &mut self.state;
-        let at = seconds_of(k, state.rate, state.hz);
         // The same frame again: the transport stopped, a hand take running
         // over it.
         let again = state.last_k == Some(k);

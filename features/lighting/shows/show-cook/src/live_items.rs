@@ -224,6 +224,15 @@ impl ItemLights {
     /// [`ItemLights::evaluate`], a hand take run on by `wall_dt` seconds of
     /// wall time first (its fades go on while the transport stands still).
     pub fn evaluate_with(&mut self, k: u64, wall_dt: f32) -> &Frame {
+        let at = seconds_of(k, self.state.rate, self.state.hz);
+        self.evaluate_at(k, at, wall_dt)
+    }
+
+    /// Frame `k` of a run worked out at the timeline time `at` instead of
+    /// the time its last sample is (a frame-golden harness's exact
+    /// instants: `light-frames`). `k` only tells play (the next frame)
+    /// from a jump. Allocates nothing.
+    pub fn evaluate_at(&mut self, k: u64, at: Seconds, wall_dt: f32) -> &Frame {
         if self.state.silent {
             return &self.frame;
         }
@@ -248,7 +257,6 @@ impl ItemLights {
             triggers,
             ..
         } = &mut self.state;
-        let at = seconds_of(k, *rate, *hz);
         let bpm = tempo.tempo_at(at);
         if let Some(song) = speeds.get_mut("Song") {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]

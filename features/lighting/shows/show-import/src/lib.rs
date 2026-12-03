@@ -7,7 +7,8 @@
 //! `.session`.
 //!
 //! - [`clock`]: the song's beats against its audio (the warp markers) as a
-//!   tempo map, the audio starting on a whole DMX frame.
+//!   tempo map, the count-in at the song's first tempo so the clock runs
+//!   from beat 0 as old Studio's did.
 //! - [`translate`]: the lighting item. A lane per role; on each, one
 //!   set of palettes per cue that lights the role (a preset of kind set:
 //!   its colour, position, level and the effects riding on them),
@@ -21,6 +22,6 @@ pub mod clock;
 pub mod project;
 pub mod translate;
 
-pub use clock::{AudioPlan, bar_starts, beat_of, song_clock};
+pub use clock::{AudioPlan, audio_start, bar_starts, beat_of, song_clock};
 pub use project::{Imported, ImportError, Sources, import};
 pub use translate::{Counts, NotCarried, OldSong, Translation, translate};

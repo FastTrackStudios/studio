@@ -27,10 +27,19 @@ fn the_old_cue_list_on_the_rewrites_evaluator() {
         hz: ootb::HZ,
         master: 1.0,
     });
-    let report = compare(&golden, 0..golden.frames.len(), &kinds, &Tolerance::exact(), |g, out| {
-        out.copy_from_slice(lights.evaluate(ootb::engine_frame(g), 0.0).universe(1).unwrap());
+    // Up to the song's first tempo change (audio 265.42 s) old Studio's
+    // clock and the project's agree; after it old Studio held the effects
+    // at the first tempo while the song slowed (the new model follows the
+    // tempo map).
+    let steady = ootb::steady_frames();
+    let report = compare(&golden, 0..steady, &kinds, &Tolerance::exact(), |g, out| {
+        out.copy_from_slice(lights.evaluate_at(g as u64, ootb::at(g), 0.0).universe(1).unwrap());
     });
-    println!("{report}");
+    println!("before the first tempo change: {report}");
+    let after = compare(&golden, steady..golden.frames.len(), &kinds, &Tolerance::exact(), |g, out| {
+        out.copy_from_slice(lights.evaluate_at(g as u64, ootb::at(g), 0.0).universe(1).unwrap());
+    });
+    println!("after it: {after}");
 }
 
 /// `FRAMES=0,400 cargo test -p light-frames -- --ignored diagnose --nocapture`:
@@ -69,9 +78,9 @@ fn diagnose() {
     });
     let frames: Vec<usize> = std::env::var("FRAMES").unwrap_or_else(|_| "0".into()).split(',').map(|f| f.parse().unwrap()).collect();
     for g in frames {
-        let got = lights.evaluate(ootb::engine_frame(g), 0.0).universe(1).unwrap().to_vec();
+        let got = lights.evaluate_at(g as u64, ootb::at(g), 0.0).universe(1).unwrap().to_vec();
         let want = golden.universe(g, 1).unwrap();
-        let at = time::Seconds(f64::from(ootb::LEAD + u32::try_from(g).unwrap()) / f64::from(ootb::HZ));
+        let at = ootb::at(g);
         println!("golden frame {g}: project {:.3} s, beat {:.3}, bar {:?}", at.0, tempo.beats_at(at).0, tempo.bar_at(at));
         if std::env::var("ALL").is_ok() {
             for c in 0..512 {
@@ -117,7 +126,7 @@ fn diagnose_by_fixture() {
     });
     let mut off: std::collections::BTreeMap<String, (usize, usize, usize)> = std::collections::BTreeMap::new();
     for g in 0..golden.frames.len() {
-        let got = lights.evaluate(ootb::engine_frame(g), 0.0).universe(1).unwrap();
+        let got = lights.evaluate_at(g as u64, ootb::at(g), 0.0).universe(1).unwrap();
         let want = golden.universe(g, 1).unwrap();
         for c in 0..512 {
             if got[c] != want[c] {
@@ -153,7 +162,7 @@ fn played_to(g: usize) -> ([u8; 512], [u8; 512]) {
     });
     let mut got = [0; 512];
     for f in 0..=g {
-        got.copy_from_slice(lights.evaluate(ootb::engine_frame(f), 0.0).universe(1).unwrap());
+        got.copy_from_slice(lights.evaluate_at(f as u64, ootb::at(f), 0.0).universe(1).unwrap());
     }
     let mut want = [0; 512];
     want.copy_from_slice(golden.universe(g, 1).unwrap());

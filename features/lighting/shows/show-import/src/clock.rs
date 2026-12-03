@@ -74,20 +74,29 @@ pub fn beat_of(bar_starts: &[f64], bar: u32, beat: f64) -> f64 {
     bar_starts.get(index).copied().unwrap_or(0.0) + beat - 1.0
 }
 
-/// The project tempo map the song's clock comes to: the audio starts at
-/// `lead_frames / hz` seconds (a whole DMX frame, so frames recorded
-/// against the audio fall on the engine's), the beats before it (the
-/// count-in) spread evenly over the lead, then each warp segment's tempo,
-/// and a meter change wherever a bar is not four beats.
+/// Where the audio starts in the project, in seconds: the beats before it
+/// (the count-in) at the tempo the audio starts at, so the song's clock
+/// runs from beat 0 at the project's start, as old Studio's did (song
+/// seconds are beats at that tempo: `cook_timeline::secs_of`).
 #[must_use]
-pub fn song_clock(plan: &AudioPlan, bar_starts: &[f64], hz: u32, lead_frames: u32) -> TempoMap {
-    let lead = f64::from(lead_frames) / f64::from(hz.max(1));
-    let first = plan.beat_at(0.0);
-    let count_in = first * 60.0 / lead;
+pub fn audio_start(plan: &AudioPlan) -> f64 {
+    let bpm = plan.segments().first().map_or(120.0, |(_, bpm)| *bpm);
+    plan.beat_at(0.0) * 60.0 / bpm
+}
+
+/// The project tempo map the song's clock comes to: the count-in and the
+/// first warp segment at one tempo from beat 0 (the audio starting at
+/// [`audio_start`]), then each later segment's tempo, and a meter change
+/// wherever a bar is not four beats.
+#[must_use]
+pub fn song_clock(plan: &AudioPlan, bar_starts: &[f64]) -> TempoMap {
+    let lead = audio_start(plan);
+    let segments_in = plan.segments();
+    let first_bpm = segments_in.first().map_or(120.0, |(_, bpm)| *bpm);
     // Tempo segments in project seconds: (from, bpm, beat at from).
-    let mut segments = vec![(0.0, count_in, 0.0)];
-    for (s, bpm) in plan.segments() {
-        segments.push((lead + s, bpm, plan.beat_at(s)));
+    let mut segments = vec![(0.0, first_bpm, 0.0)];
+    for (s, bpm) in segments_in.iter().skip(1) {
+        segments.push((lead + s, *bpm, plan.beat_at(*s)));
     }
     let second_of = |beat: f64| -> (f64, f64) {
         let seg = segments.iter().rev().find(|(_, _, b)| *b <= beat + 1e-9).copied().unwrap_or(segments[0]);
@@ -108,7 +117,7 @@ pub fn song_clock(plan: &AudioPlan, bar_starts: &[f64], hz: u32, lead_frames: u3
             });
         }
     }
-    TempoMap::from_points(count_in, TimeSignature::COMMON, points)
+    TempoMap::from_points(first_bpm, TimeSignature::COMMON, points)
 }
 
 #[cfg(test)]
@@ -128,8 +137,9 @@ mod tests {
             beat_offset: 4.0,
             warp: vec![(0.0, 3.625), (6.0, 19.625), (10.0, 27.625)],
         };
-        let map = song_clock(&plan, &bar_starts(&[16.0]), 40, 115);
-        let lead = 115.0 / 40.0;
+        let map = song_clock(&plan, &bar_starts(&[16.0]));
+        let lead = audio_start(&plan);
+        assert!((lead - 7.625 * 60.0 / 160.0).abs() < 1e-12);
         for s in [0.0, 1.0, 6.0, 8.0] {
             let beats = map.beats_at(time::Seconds(lead + s)).0;
             assert!((beats - plan.beat_at(s)).abs() < 1e-9, "{s}: {beats} vs {}", plan.beat_at(s));
@@ -143,7 +153,7 @@ mod tests {
             beat_offset: 0.0,
             warp: vec![(0.0, 2.0), (100.0, 202.0)],
         };
-        let map = song_clock(&plan, &bar_starts(&[1.75, 1.0]), 40, 40);
+        let map = song_clock(&plan, &bar_starts(&[1.75, 1.0]));
         let bar3 = map.beats_at_bar(tempo_map::BarPosition { bar: 3, beat: 1, fraction: 0.0 }).0;
         assert!((bar3 - 7.0).abs() < 1e-9, "{bar3}");
     }
