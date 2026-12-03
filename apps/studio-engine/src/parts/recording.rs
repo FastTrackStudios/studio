@@ -48,7 +48,9 @@ impl Engine {
                 let armed: Vec<recorder::Armed> = state
                     .mixer
                     .strips()
-                    .filter(|(_, strip)| strip.armed)
+                    // Armed, and recording its input: monitor-only tracks
+                    // play through and write nothing.
+                    .filter(|(_, strip)| strip.records())
                     .filter_map(|(track, strip)| {
                         Some(recorder::Armed {
                             track,

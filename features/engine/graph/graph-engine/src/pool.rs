@@ -83,6 +83,9 @@ struct Shared {
     /// and raised again on the real-time thread once every claimed step of
     /// its job is done.
     panicked: Mutex<Option<Box<dyn std::any::Any + Send>>>,
+    /// Set with `panicked`: the real-time thread looks at the mutex only
+    /// after a step's panic (a std mutex's first lock allocates on macOS).
+    any_panicked: AtomicBool,
 }
 
 /// The priority the workers are to take: real-time for blocks of `period`,
@@ -189,6 +192,7 @@ impl Pool {
             waits: AtomicU64::new(0),
             longest_wait: AtomicU64::new(0),
             panicked: Mutex::new(None),
+            any_panicked: AtomicBool::new(false),
         });
         let handles: Vec<JoinHandle<()>> = (0..workers)
             .map(|n| {
@@ -268,7 +272,8 @@ impl Pool {
             self.block_wait += u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX).max(1);
         }
         // Every claimed step is done: a step's panic is the caller's now.
-        if let Ok(mut held) = shared.panicked.try_lock()
+        if shared.any_panicked.swap(false, Ordering::AcqRel)
+            && let Ok(mut held) = shared.panicked.try_lock()
             && let Some(payload) = held.take()
         {
             drop(held);
@@ -314,6 +319,7 @@ fn claim_and_run(shared: &Shared, generation: u32) {
             if let Err(payload) = ran {
                 let mut held = shared.panicked.lock().unwrap_or_else(PoisonError::into_inner);
                 held.get_or_insert(payload);
+                shared.any_panicked.store(true, Ordering::Release);
             }
         }
         shared.done.fetch_add(1, Ordering::Release);

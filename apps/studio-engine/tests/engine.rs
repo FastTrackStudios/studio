@@ -342,6 +342,20 @@ fn the_owners_song_opens_in_an_engine_made_for_fewer_processors() {
     std::fs::write(&path, serde_json::to_string(&*golden_session::project()).unwrap()).unwrap();
     engine.open(&path).expect("the song opens");
     assert_eq!(engine.graph_fault(), None, "the graph built whole");
+    // Saved with 63 tracks monitoring unarmed: they open as they were (the
+    // setting kept), and none is live: monitoring is an armed track's only.
+    use project::Project as _;
+    let state = engine.project.state();
+    let monitoring_unarmed: Vec<_> = state
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| state.mixer.strip(*id).monitoring != mixer::Monitoring::Off && !state.mixer.strip(*id).armed)
+        .collect();
+    assert_eq!(monitoring_unarmed.len(), 63, "kept as saved");
+    let live = engine.live_tracks();
+    assert!(monitoring_unarmed.iter().all(|id| !live.contains(id)), "none of them live: {live:?}");
     assert!(engine.graph_capacity() > 512, "it grew: {}", engine.graph_capacity());
     let wav = engine.render_wav(512).expect("a block renders");
     assert!(!wav.is_empty());

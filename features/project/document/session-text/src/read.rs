@@ -13,7 +13,7 @@ use timebase::{BeatPlace, Ruler};
 use marker::{MarkId, Marker, Region};
 use group::{Family, Group, GroupId, Groups, Member};
 use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
-use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Settings, Strip};
+use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
 use recording::{RecordMode, RecordingSettings};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -321,6 +321,9 @@ impl<'t> Reader<'t> {
         }
         if let Some(v) = fields.take("monitor") {
             strip.monitoring = self.word::<Monitoring>(v)?;
+        }
+        if let Some(v) = fields.take("record") {
+            strip.record = self.word::<Record>(v)?;
         }
         if let Some(v) = fields.take("input") {
             const WHAT: &str = "an input (@audio(1) or @midi{device 0, channel 1})";

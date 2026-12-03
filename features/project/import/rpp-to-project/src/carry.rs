@@ -214,6 +214,12 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
             .and_then(|send| u32::try_from(send.unknown_field_2).ok())
             .map_or(0, |offset| offset.min(routing::MAX_CHANNELS - 2)),
         midi_output: from.midi_output.as_ref().and_then(|out| midi_output(out.device, out.channel)),
+        // `I_RECMODE` 2: "record: disable (input monitoring only)". REAPER's
+        // other modes record something (its input or its output): input.
+        record: match record.map(|record| record.record_mode) {
+            Some(rpp::types::track::RecordMode::DisableMonitor) => mixer::Record::MonitorOnly,
+            _ => mixer::Record::Input,
+        },
         ..Strip::default()
     }
 }

@@ -6,8 +6,8 @@
 //! tracks and everything they pass through, reading what the tracks ahead
 //! hand them (each fed input's lane) from the player's window.
 //!
-//! - **What is live** ([`live_tracks`]): a track whose input is heard
-//!   (monitoring on, or armed on auto), armed with an input, sending MIDI
+//! - **What is live** ([`live_tracks`]): a track armed with an input
+//!   (monitoring is an armed track's only: the owner's rule), sending MIDI
 //!   to a device, holding lighting or video (real time by decision), with
 //!   an open live tap, or kept live by the song (`LiveTracks`); and
 //!   everything a live track passes through on its way out: its folders,
@@ -121,18 +121,16 @@ pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) ->
         .iter()
         .map(|track| {
             let strip = project.mixer.strip(track.id);
-            let heard = match strip.monitoring {
-                mixer::Monitoring::On => true,
-                mixer::Monitoring::Auto => strip.armed,
-                mixer::Monitoring::Off => false,
-            };
             let kinds_live = project.items.on(track.id).any(|item| item.kind == lighting_item::KIND || item.kind == video_item::KIND);
             render_ahead_player::Routed {
                 parent: track.parent.and_then(place),
                 parent_send: project.routing.parent_send(track.id),
                 sends: project.routing.sends_from(track.id).filter_map(|send| send.to_track_id()).filter_map(place).collect(),
-                plays_live: heard
-                    || (strip.armed && strip.input.is_some())
+                // Armed with an input: its input can be heard (monitoring
+                // is an armed track's only), so it plays on the device's
+                // block. Monitoring set on a track not armed counts for
+                // nothing.
+                plays_live: (strip.armed && strip.input.is_some())
                     || strip.midi_output.is_some()
                     || kinds_live
                     || tapped.contains(&track.id)

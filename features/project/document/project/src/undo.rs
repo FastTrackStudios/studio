@@ -94,6 +94,7 @@ impl ProjectAction {
                 X::SetSolo { .. } | X::SoloOnly { .. } | X::ClearSolo => "Solo track",
                 X::SetRecordArm { .. } => "Arm track",
                 X::SetMonitoring { .. } => "Monitoring",
+                X::SetRecord { .. } => "Track record mode",
                 X::SetInput { .. } => "Track input",
                 X::SetMidiOutput { .. } => "Track MIDI output",
                 X::SetWidth { .. } => "Track width",

@@ -518,6 +518,12 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
                 monitoring: to.monitoring,
             });
         }
+        if from.record != to.record {
+            actions.push(MixerAction::SetRecord {
+                id: track,
+                record: to.record,
+            });
+        }
         if from.input != to.input {
             actions.push(MixerAction::SetInput {
                 id: track,

@@ -32,11 +32,15 @@ fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, midir
     keys_guarded(monitoring, clock, None)
 }
 
+/// Armed, as a track played from a keyboard is: monitoring is an armed
+/// track's only (the owner, 2026-12-02).
+const ARMED: bool = true;
+
 /// [`keys`]; with `guard` (`Some(on)`), Buffer Guard there (blocks of
 /// 2,048 ahead), on or off, and a second synth track (track 2) playing a
 /// part from the timeline: rendered ahead, the keyboard's track live.
 fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
-    keys_armed(monitoring, false, clock, guard)
+    keys_armed(monitoring, ARMED, clock, guard)
 }
 
 /// [`keys_guarded`], the keys' track record-armed when `armed`.
@@ -209,7 +213,7 @@ fn a_note_played_on_a_port_sounds_from_the_track_s_synth_on_its_frame() {
 #[test]
 fn a_track_not_monitored_doesn_t_hear_its_input() {
     let clock = Clock::manual(0);
-    let (engine, ports, mut keyboard) = keys(Monitoring::Auto, &clock);
+    let (engine, ports, mut keyboard) = keys_armed(Monitoring::Auto, false, &clock, None);
     // Auto and not armed: not heard.
     let heard = play_c(&engine, &ports, &mut keyboard, &clock, 2);
     assert!(heard.iter().all(|sample| *sample == 0.0), "auto monitoring, not armed");
@@ -242,8 +246,8 @@ fn a_note_played_while_the_rest_plays_ahead_sounds_on_its_frame() {
 }
 
 /// Note to sound, in samples, while another track plays (rendered ahead
-/// with Buffer Guard on): the keys' track monitored, armed (monitoring on
-/// auto, playing, not recording), or neither. Each with Buffer Guard on and
+/// with Buffer Guard on): the keys' track armed and monitoring, armed on
+/// auto (playing, not recording), monitoring but not armed, or neither. Each with Buffer Guard on and
 /// off, rendered with the note and without it; the sound starts where the
 /// two first part. The note arrives 120 frames into a block's window
 /// (2.5 ms after it opened, the test's clock), so a sound `onset` frames
@@ -261,8 +265,9 @@ fn note_to_sound_is_the_device_block_with_or_without_buffer_guard() {
     };
     for (monitoring, armed, expected, case) in [
         // The block, and one frame: the synth's attack starts from 0.
-        (Monitoring::On, false, Some(BLOCK as usize + 1), "monitored"),
+        (Monitoring::On, true, Some(BLOCK as usize + 1), "armed, monitoring on"),
         (Monitoring::Auto, true, None, "armed, monitoring on auto, playing, not recording (tape style: heard only while stopped)"),
+        (Monitoring::On, false, None, "monitoring on, not armed: monitoring is an armed track's only"),
         (Monitoring::Off, false, None, "neither armed nor monitored: its input is heard nowhere"),
     ] {
         let (off, on) = (latency(monitoring, armed, false), latency(monitoring, armed, true));

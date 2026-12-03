@@ -65,7 +65,13 @@ pub use solo::Pass;
 /// The loudest a strip's volume goes: 4 is about +12 dB.
 pub const MAX_GAIN: f64 = 4.0;
 
-/// When a track's input is heard: REAPER's `I_RECMON`.
+/// How an armed track hears its input: REAPER's `I_RECMON`. Monitoring is
+/// an armed track's only (the owner, 2026-12-02: "you shouldn't be able to
+/// monitor something without it being record enabled"): a track not armed
+/// never hears its input, whatever this says. Set on a track not armed, it
+/// is kept, and takes effect when the track is armed (a session saved with
+/// tracks monitoring unarmed opens as it was, those tracks silent on their
+/// input). [`Strip::hears_input`] is the rule.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Monitoring {
@@ -76,6 +82,20 @@ pub enum Monitoring {
     On,
     /// Except while playing (tape-style).
     Auto,
+}
+
+/// What an armed track does with its input when the project records:
+/// REAPER's `I_RECMODE`, its two kinds a person picks between.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Record {
+    /// Writes its input to a take.
+    #[default]
+    Input,
+    /// Writes nothing: armed only to play through it (a Signal instrument,
+    /// an amp chain), its input heard as its monitoring says. REAPER's
+    /// "record: disable (input monitoring only)".
+    MonitorOnly,
 }
 
 /// What a track records from: REAPER's `I_RECINPUT`, simplified as the old
@@ -160,6 +180,34 @@ pub struct Strip {
     /// Where its MIDI goes out, or nowhere. A track's only.
     #[serde(default)]
     pub midi_output: Option<MidiOutput>,
+    /// What it does with its input when the project records, armed. A
+    /// track's only.
+    #[serde(default)]
+    pub record: Record,
+}
+
+impl Strip {
+    /// Whether its input is heard now: armed, with an input, and its
+    /// monitoring on, or on auto while stopped or recording (tape style).
+    /// A track not armed never hears its input.
+    #[must_use]
+    pub fn hears_input(&self, playing: bool, recording: bool) -> bool {
+        self.armed
+            && self.input.is_some()
+            && match self.monitoring {
+                Monitoring::Off => false,
+                Monitoring::On => true,
+                Monitoring::Auto => recording || !playing,
+            }
+    }
+
+    /// Whether a recording writes its input: armed and recording it (not
+    /// [`Record::MonitorOnly`]). An armed track with no input chosen
+    /// records the sound card's first (REAPER's default for a new track).
+    #[must_use]
+    pub fn records(&self) -> bool {
+        self.armed && self.record == Record::Input
+    }
 }
 
 fn unity() -> f64 {
@@ -235,6 +283,7 @@ impl Default for Strip {
             solo_safe: false,
             parent_offset: 0,
             midi_output: None,
+            record: Record::Input,
         }
     }
 }
@@ -666,6 +715,7 @@ impl Mixer {
                     ..track_strip(*id)?
                 },
             ),
+            MixerAction::SetRecord { id, record } => put((*id).into(), Strip { record: *record, ..track_strip(*id)? }),
             MixerAction::SetInput { id, input } => {
                 if let Some(input) = input {
                     check_input(*input)?;
@@ -824,8 +874,12 @@ pub enum MixerAction {
     MuteAll { muted: bool },
     /// Arm a track to record, or disarm it.
     SetRecordArm { id: TrackId, armed: bool },
-    /// When a track's input is heard: off, on, or auto (not while playing).
+    /// How an armed track hears its input: off, on, or auto (not while
+    /// playing). Set unarmed, kept for when it is armed.
     SetMonitoring { id: TrackId, monitoring: Monitoring },
+    /// Whether an armed track writes its input when the project records,
+    /// or only plays through it.
+    SetRecord { id: TrackId, record: Record },
     /// What a track records from, or nothing.
     SetInput {
         id: TrackId,

@@ -643,3 +643,14 @@ fn a_forward_section_offsets_the_item_and_running_past_its_end_is_noted() {
     assert!(!state.items.all()[0].reversed);
     assert_eq!(whats(&notes), [&What::ReversedToTheSourcesEnd]);
 }
+
+/// REAPER's "record: disable (input monitoring only)" (`REC`'s fourth
+/// field, 2) is a track armed to play through, writing nothing.
+#[test]
+fn a_track_recording_nothing_in_reaper_is_monitor_only_here() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Amp\n    REC 1 0 1 2 0 0 0 0\n  >\n  <TRACK\n    NAME Vox\n    REC 1 0 1 0 0 0 0 0\n  >\n>\n";
+    let (state, _) = opened(file);
+    assert_eq!(state.mixer.strip(TrackId(1)).record, mixer::Record::MonitorOnly);
+    assert!(!state.mixer.strip(TrackId(1)).records());
+    assert_eq!(state.mixer.strip(TrackId(2)).record, mixer::Record::Input);
+}

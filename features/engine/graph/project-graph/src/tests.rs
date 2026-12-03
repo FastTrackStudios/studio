@@ -426,9 +426,11 @@ fn a_tracks_midi_goes_into_its_first_instrument_and_the_click_only_where_there_i
 
 #[test]
 fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the_graph() {
+    // Armed: monitoring is an armed track's only (the owner's rule).
     let input = |monitoring| Strip {
         input: Some(mixer::Input::Midi { device: None, channel: None }),
         monitoring,
+        armed: true,
         ..Strip::default()
     };
     let with = |id, strip| TrackEntry { strip, ..track(id, None) };
@@ -438,6 +440,7 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
             with(2, input(mixer::Monitoring::Off)),
             with(3, input(mixer::Monitoring::Auto)),
             track(4, None),
+            with(5, Strip { armed: false, ..input(mixer::Monitoring::On) }),
         ],
         items: vec![midi_item(1, 3, Some(midi_conventions::Role::Click))],
         effects: vec![owned(Chain::Track(TrackId(1)), vec![slot(10, "clap:eq"), slot(11, "clap:synth")])],
@@ -457,6 +460,7 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
     assert_eq!(into(&described, Role::MidiOutlet(TrackId(4))), [input(1)], "and through its MIDI send");
     assert!(!described.has_node(&input(2)), "not monitored: not in the graph");
     assert!(!described.has_node(&input(4)), "its input isn't MIDI");
+    assert!(!described.has_node(&input(5)), "monitored but not armed: never heard, not in the graph");
     assert_eq!(into(&described, Role::Click(TrackId(3))), [Role::Player { track: TrackId(3), kind: "midi" }, input(3)], "the click hears it too");
     assert!(!described.has_node(&Role::ClockOut), "the engine adds the clock out");
 }
