@@ -8861,23 +8861,30 @@ dependencies = [
 name = "golden-session"
 version = "0.1.0"
 dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
  "audio-files",
  "audio-item",
  "comping",
  "effect-chains",
+ "finale-import",
  "golden-template",
  "item",
+ "kurbo 0.13.1",
  "loro-project",
  "marker",
  "media",
  "midi-item",
  "mixer",
  "old-session",
+ "peniko 0.6.1",
  "pitch-detection-dsp",
+ "png 0.17.16",
  "project",
  "routing",
  "roxmltree 0.20.0",
  "rpp",
+ "score-items",
  "session-text",
  "signal",
  "song-key",
@@ -17057,22 +17064,16 @@ name = "score-items"
 version = "0.1.0"
 dependencies = [
  "anyrender",
- "anyrender_vello_cpu",
  "engraver",
  "engraving-canvas",
  "finale-import",
  "frame",
- "golden-session",
- "item",
  "kurbo 0.13.1",
  "midi-item",
  "peniko 0.6.1",
- "png 0.17.16",
- "project",
  "spelling",
  "tempo-map",
  "time 0.1.0",
- "track",
 ]
 
 [[package]]

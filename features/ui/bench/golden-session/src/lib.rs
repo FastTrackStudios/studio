@@ -181,3 +181,6 @@ pub fn played_media(project: &ProjectState) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod score_tests;

@@ -60,6 +60,7 @@ struct Engravings {
 }
 
 fn engravings() -> &'static Arc<Engravings> {
+    // layout:allow(static) one cache and two engraver threads for every window of the process: an engraving is the same whichever window asks, and windows (and the builds of their lanes) come and go
     static ENGRAVINGS: OnceLock<Arc<Engravings>> = OnceLock::new();
     ENGRAVINGS.get_or_init(|| Arc::new(Engravings { state: Mutex::new(State::default()), work: Condvar::new(), made: AtomicU64::new(0) }))
 }

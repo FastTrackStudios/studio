@@ -28,12 +28,3 @@ anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 
-[dev-dependencies]
-# The orchestra session: the Ode's items, engraved.
-golden-session.workspace = true
-project.workspace = true
-item.workspace = true
-track.workspace = true
-# Pictures to look at (target/score-items/*.png).
-anyrender_vello_cpu.workspace = true
-png.workspace = true

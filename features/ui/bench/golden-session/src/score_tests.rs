@@ -1,3 +1,6 @@
+//! The Ode to Joy's items engraved as the arrangement shows them
+//! (`score-items`, #1139): pictures in `target/score-items/`.
+
 use std::path::PathBuf;
 
 use anyrender::{ImageRenderer as _, PaintScene as _};
@@ -5,7 +8,7 @@ use score_items::{Geometry, Staff, engrave, written};
 
 /// The orchestra session's items on the track named `name`, as staves.
 fn staves_of(name: &str) -> Vec<Staff> {
-    let project = golden_session::orchestra();
+    let project = crate::orchestra();
     let track = project.tracks.all().iter().find(|track| track.name == name).unwrap_or_else(|| panic!("a track {name}")).id;
     let mut items: Vec<&item::Item> = project.items.on(track).collect();
     items.sort_by(|a, b| a.position.total_cmp(&b.position));
