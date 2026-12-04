@@ -251,7 +251,7 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
 /// CLAP event on its own frame), once its 64 frames of delay are through.
 #[test]
 fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
-    use automation::{AutomationAction, Envelope, EnvelopeId, Mode};
+    use automation::{AutomationAction, Envelope, EnvelopeId};
 use curve::Point;
     const LEVEL: f32 = 0.5;
     let dir = tempfile::tempdir().expect("a folder");
@@ -280,7 +280,6 @@ use curve::Point;
     let (from, to) = (48.0 / 72.0, 60.0 / 72.0);
     let envelope = Envelope {
         points: vec![Point::new(0.0, from), Point::new(1.0, to)],
-        mode: Mode::Read,
         ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)))
     };
     engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();

@@ -28,14 +28,19 @@ fn run(engine: &Engine, action: ProjectAction) {
 fn render(dir: &Path, block: u32, points: &[Point], frames: u64) -> Vec<f32> {
     let envelope = Envelope {
         points: points.to_vec(),
-        mode: Mode::Read,
         ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
     };
-    render_with(dir, block, envelope, frames)
+    render_in(dir, block, envelope, Mode::Read, frames)
 }
 
-/// [`render`] with `envelope` (any target) instead of a volume envelope.
+/// [`render`] with `envelope` (any target) instead of a volume envelope,
+/// track 1 in trim-read.
 fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f32> {
+    render_in(dir, block, envelope, Mode::TrimRead, frames)
+}
+
+/// [`render_with`], track 1 in `mode`.
+fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64) -> Vec<f32> {
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: block,
@@ -65,6 +70,7 @@ fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode }));
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(frames).unwrap();

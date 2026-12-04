@@ -26,6 +26,7 @@ patch.workspace = true
 show.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
+automation-conformance.workspace = true
 track-conformance.workspace = true
 item.workspace = true
 marker.workspace = true

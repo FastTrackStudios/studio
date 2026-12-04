@@ -1298,13 +1298,56 @@ impl<'t> Reader<'t> {
         })
     }
 
+    /// `{owner @track(1), mode latch}`, or `@master`.
+    fn automation_mode(&self, value: &Value) -> Result<automation::OwnedMode> {
+        const WHAT: &str = "whose mode (@track(1) or @master)";
+        let mut fields = self.fields(value, "a track's automation mode ({owner @track(1), mode latch})")?;
+        let owner_value = self.required(&mut fields, "owner")?;
+        let (tag, payload) = self.tagged(owner_value, WHAT)?;
+        let owner = match tag {
+            "track" => automation::ModeOwner::Track(TrackId(self.whole(&self.args(owner_value, payload, 1, WHAT)?[0], "a track's id")?)),
+            "master" => {
+                self.args(owner_value, payload, 0, WHAT)?;
+                automation::ModeOwner::Master
+            }
+            _ => return Err(self.expected(owner_value, WHAT)),
+        };
+        let mode = self.word(self.required(&mut fields, "mode")?)?;
+        self.finish(fields)?;
+        Ok(automation::OwnedMode { owner, mode })
+    }
+
     fn envelope(&mut self, value: &Value) -> Result<Envelope> {
         let mut fields = self.fields(value, "an envelope ({id 1, target @volume(1), points ((0 1))})")?;
         let id = EnvelopeId(self.id(&mut fields, Kind::Envelope)?);
         let target = self.target(self.required(&mut fields, "target")?)?;
         let mut envelope = Envelope::new(id, target);
+        // Written before modes were the track's: folded into its track's mode.
         if let Some(v) = fields.take("mode") {
-            envelope.mode = self.word(v)?;
+            envelope.saved_mode = Some(self.word(v)?);
+        }
+        if let Some(v) = fields.take("time") {
+            envelope.time = self.word(v)?;
+        }
+        if let Some(v) = fields.take("bypass") {
+            envelope.bypassed = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("default-shape") {
+            envelope.default_shape = self.word(v)?;
+        }
+        if let Some(v) = fields.take("placement") {
+            envelope.placement = self.word(v)?;
+        }
+        if let Some(v) = fields.take("colour") {
+            envelope.colour = Some(self.whole(v, "a colour (0xRRGGBB as a number)")?);
+        }
+        if let Some(v) = fields.take("order") {
+            envelope.order = self.whole(v, "a lane's place")?;
+        }
+        if let Some(v) = fields.take("point-ids") {
+            for id in self.sequence(v, "point ids (1 2 …)")? {
+                envelope.point_ids.push(automation::PointId(self.whole(id, "a point's id")?));
+            }
         }
         if let Some(v) = fields.take("visible") {
             envelope.visible = self.flag(v)?;
@@ -1374,7 +1417,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 43] = [
+const SECTIONS: [&str; 44] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1393,6 +1436,7 @@ const SECTIONS: [&str; 43] = [
     "effects",
     "signal-chains",
     "envelopes",
+    "automation-modes",
     "groups",
     "mix-snapshots",
     "editing",
@@ -1900,6 +1944,9 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
         .iter()
         .map(|line| reader.signal_chain(line))
         .collect::<Result<Vec<_>>>()?;
+    for line in list(&reader, &mut root, "automation-modes")? {
+        out.parts.automation_modes.push(reader.automation_mode(&line)?);
+    }
     for envelope in list(&reader, &mut root, "envelopes")? {
         out.parts.envelopes.push(reader.envelope(&envelope)?);
     }

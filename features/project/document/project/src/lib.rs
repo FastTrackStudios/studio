@@ -238,6 +238,39 @@ impl ProjectState {
         }
     }
 
+    /// Whose automation mode the envelope on `address` plays and writes by:
+    /// a strip's own track (or the master); a send's, its source track's;
+    /// an effect block's, the track whose chain holds it (an item's chain,
+    /// that item's track); an item's or take's, the item's track. `None`
+    /// for what no track owns (the project, lighting, video) or what isn't
+    /// there: such an envelope plays as read.
+    pub fn mode_owner(&self, address: &parameters::Address) -> Option<automation::ModeOwner> {
+        use automation::ModeOwner;
+        use parameters::Holder;
+        let item_track = |item: u64| self.items.get(item::ItemId(item)).map(|item| ModeOwner::Track(item.track));
+        match address.holder {
+            Holder::Track(_) | Holder::Master => automation::mode_owner_of(address),
+            Holder::Send(send) => self.routing.send(routing::SendId(send)).map(|send| ModeOwner::Track(send.from)),
+            Holder::Item(item) | Holder::Take { item, .. } => item_track(item),
+            Holder::Slot(block) => {
+                let (owner, _, _) = self.effects.block(block)?;
+                match owner {
+                    effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(ModeOwner::Track(track)),
+                    effect_chains::Owner::Master => Some(ModeOwner::Master),
+                    effect_chains::Owner::Item(item) => item_track(item.0),
+                    effect_chains::Owner::Monitoring => None,
+                }
+            }
+            Holder::Project | Holder::Lighting | Holder::Video => None,
+        }
+    }
+
+    /// The mode the envelope on `address` plays by (trim-read where no
+    /// track owns it).
+    pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {
+        self.mode_owner(address).map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
+    }
+
     /// Whether both lanes an edit works between are `track`'s.
     pub fn has_edit_lanes(&self, track: TrackId, lanes: &editing::EditLanes) -> bool {
         let owner = Owner::Track(track);
@@ -509,6 +542,8 @@ pub enum ProjectRefusal {
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]
     NoSuchTarget { target: parameters::Address },
+    #[error("there's no track {} to have an automation mode", track.0)]
+    NoTrackForMode { track: TrackId },
     #[error("there's no {owner:?} to have lanes")]
     NoSuchOwner { owner: Owner },
     #[error("{owner:?} has no lane {}", lane.0)]

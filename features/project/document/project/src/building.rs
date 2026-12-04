@@ -169,6 +169,12 @@ impl ProjectState {
             .into()
         }));
         actions.extend(
+            self.automation
+                .modes()
+                .iter()
+                .map(|owned| AutomationAction::SetTrackMode { owner: owned.owner, mode: owned.mode }.into()),
+        );
+        actions.extend(
             RecordingSettings::default()
                 .actions_to(&self.recording)
                 .into_iter()
@@ -384,6 +390,13 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::RemoveEnvelope { id: envelope.id }.into()),
         );
+        actions.extend(self.automation.modes().iter().map(|owned| {
+            AutomationAction::SetTrackMode {
+                owner: owned.owner,
+                mode: automation::Mode::TrimRead,
+            }
+            .into()
+        }));
         actions.extend(self.effects.chains().iter().map(|owned| {
             EffectsAction {
                 owner: owned.owner,

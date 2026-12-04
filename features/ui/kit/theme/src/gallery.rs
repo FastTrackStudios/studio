@@ -263,6 +263,8 @@ const AUTOMATION: &[&str] = &[
     "automation.touch",
     "automation.latch",
     "automation.preview",
+    "automation.trim",
+    "automation.off",
 ];
 
 /// Comping lanes.

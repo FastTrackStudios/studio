@@ -412,6 +412,8 @@ pub const TOKENS: &[Token] = &[
     color("automation.touch", To("meter.warn"), "automation mode: touch"),
     color("automation.latch", Is("#bd62db"), "automation mode: latch"),
     color("automation.preview", To("accent"), "automation mode: latch preview"),
+    color("automation.trim", To("text"), "automation mode: trim-read (the control trims the envelope)"),
+    color("automation.off", Is("#4b5160"), "automation off, or an envelope bypassed"),
 ];
 
 const fn page(name: &'static str, doc: &'static str) -> Part {
