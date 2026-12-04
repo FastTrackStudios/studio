@@ -70,6 +70,16 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 Ok(answer(serde_json::to_value(lighting.live())))
             }
+            // What a lighting item plays that no press of the desk could.
+            Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
+                let project = self.project.state();
+                let found = project.items.get(*item).ok_or(Refusal::LightingItem(lighting_item::LightingItemError::NoSuchItem { id: *item }))?;
+                let lights = (found.kind == lighting_item::KIND)
+                    .then(|| lighting_item::LightingItem::from_data(&found.data))
+                    .flatten()
+                    .ok_or(Refusal::LightingItem(lighting_item::LightingItemError::NotLighting { id: *item }))?;
+                Ok(answer(serde_json::to_value(desk_items::unreachable(&lights, &project.show.desk))))
+            }
             _ => unreachable!("routed here by `run`"),
         }
     }

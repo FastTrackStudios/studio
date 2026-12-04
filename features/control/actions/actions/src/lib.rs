@@ -340,6 +340,7 @@ impl Action {
             | Action::LightsRead(_)
             | Action::Playback(_)
             | Action::PlaybackRead(_)
+            | Action::LightingItemRead(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::MixRead(_)
@@ -1866,6 +1867,9 @@ actions! {
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,
+    }
+    LightingItemRead("lighting_item_read", lighting_item::LightingItemRead, lighting_item::LightingItemRead) {
+        Unreachable "unreachable" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,

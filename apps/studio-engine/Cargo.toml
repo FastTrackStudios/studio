@@ -115,6 +115,8 @@ midi-item-document.workspace = true
 midi-item-player.workspace = true
 lighting-item-document.workspace = true
 lighting-item-player.workspace = true
+# `lighting_item_read.unreachable`: what an item plays that no press could.
+desk-items.workspace = true
 # What lighting items play against, made from the project; the DMX rate.
 show-cook.workspace = true
 show-player.workspace = true

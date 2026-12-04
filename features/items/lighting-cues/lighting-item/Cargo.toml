@@ -12,6 +12,8 @@ kind = "contract"
 [dependencies]
 # Who a lane or a clip plays on (`Target`, the palette contract's).
 palette.workspace = true
+# The desk column a lane plays (`ColumnId`, the playback contract's).
+playback.workspace = true
 item.workspace = true
 track.workspace = true
 fixture.workspace = true

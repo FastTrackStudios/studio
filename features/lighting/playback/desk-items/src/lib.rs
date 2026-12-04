@@ -21,10 +21,21 @@
 //!   rate as its speed, phase as its phase. An entry's fade waits for
 //!   presses that carry their time (#1149 step 5): a desk clip starts with
 //!   the timeline. Size is the effect's to read (none does yet).
+//!
+//! **The timeline's presses** (#1149 step 4): a lighting item's lane that
+//! plays a column ([`Lane::column`]) holds presses of its entries
+//! ([`ClipContent::Press`]). [`resolve`] makes each the clip a hand
+//! selecting that entry makes (the same content, the column's target, its
+//! tier's priority), over the press's own time, fades, level, rate and
+//! phase: what the timeline presses and what a hand presses light alike.
+//! A column is the timeline's unless someone else has something live on
+//! it ([`timelines`]); its presses then wait (until the hand lets go: the
+//! override rule of step 5 refines it). [`unreachable`] lists what an item
+//! plays that no press could.
 
 use lighting_item::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem, Palettes, PresetKind};
 use palette::{Body, PaletteKind, Position};
-use playback::{Column, Content, Desk, Entry, Family, Live, Params, Tier};
+use playback::{Column, ColumnId, Content, Desk, Entry, Family, Live, Owner, Params, Tier};
 
 /// A look column's priority: above every timeline clip (the timeline's
 /// run 2 to 4, Daslight's).
@@ -128,6 +139,77 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes) -> Lightin
 pub fn item(desk: &Desk, live: &Live, palettes: &palette::Palettes, (id, track): (item::ItemId, track::TrackId)) -> Option<item::Item> {
     let lights = lights(desk, live, palettes);
     (!lights.clips.is_empty()).then(|| lights.item(id, track, 0.0, FOREVER_BEATS))
+}
+
+/// Whether `column` is the timeline's: nobody else has anything of it live
+/// or held (a hand or the automation that let go gives it back).
+#[must_use]
+pub fn timelines(live: &Live, column: ColumnId) -> bool {
+    live.columns.get(&column).is_none_or(|state| state.owner == Owner::Timeline || (state.live.is_empty() && state.held.is_empty()))
+}
+
+/// The column `lane` of `lighting` plays, as `desk` has it.
+fn column_of<'d>(lighting: &LightingItem, lane: LaneId, desk: &'d Desk) -> Option<&'d Column> {
+    desk.column(lighting.lane(lane)?.column?)
+}
+
+/// `lighting` with its presses resolved against the desk: each the clip a
+/// hand selecting its entry makes, over the press's time; a press of a
+/// column someone else holds, of an entry its column doesn't have, on a
+/// lane that plays no column, or of an entry that plays nothing, gone.
+/// Its other clips as they are.
+#[must_use]
+pub fn resolve(lighting: &LightingItem, desk: &Desk, live: &Live, palettes: &palette::Palettes) -> LightingItem {
+    let mut resolved = lighting.clone();
+    resolved.clips.retain(|_, clip| {
+        let ClipContent::Press { entry } = &clip.content else { return true };
+        let Some(column) = column_of(lighting, clip.lane, desk) else { return false };
+        if !timelines(live, column.id) {
+            return false;
+        }
+        let Some(content) = column.entries.iter().find(|e| e.name == *entry).and_then(|e| content(e, column.family, palettes)) else {
+            return false;
+        };
+        clip.content = content;
+        clip.target.clone_from(&column.target);
+        clip.priority = priority(column.tier);
+        clip.blend = Blend::Ltp;
+        true
+    });
+    resolved
+}
+
+/// Whether `lighting` presses anything.
+#[must_use]
+pub fn presses(lighting: &LightingItem) -> bool {
+    lighting.clips.values().any(|clip| matches!(clip.content, ClipContent::Press { .. }))
+}
+
+/// [`resolve`] for an item of the engine's: a lighting item that presses
+/// anything with its presses resolved, any other as it is.
+#[must_use]
+pub fn resolve_item(item: &item::Item, desk: &Desk, live: &Live, palettes: &palette::Palettes) -> item::Item {
+    match (item.kind == lighting_item::KIND).then(|| LightingItem::from_data(&item.data)).flatten() {
+        Some(lighting) if presses(&lighting) => item::Item { data: resolve(&lighting, desk, live, palettes).to_data(), ..item.clone() },
+        _ => item.clone(),
+    }
+}
+
+/// What `lighting` plays that no press of the desk could (the clips a
+/// show written as presses has none of): every clip that isn't a press,
+/// and every press on a lane that plays no column of `desk` or of an entry
+/// its column doesn't have. By id.
+#[must_use]
+pub fn unreachable(lighting: &LightingItem, desk: &Desk) -> Vec<ClipId> {
+    lighting
+        .clips
+        .values()
+        .filter(|clip| match &clip.content {
+            ClipContent::Press { entry } => column_of(lighting, clip.lane, desk).is_none_or(|column| column.entries.iter().all(|e| e.name != *entry)),
+            _ => true,
+        })
+        .map(|clip| clip.id)
+        .collect()
 }
 
 #[cfg(test)]

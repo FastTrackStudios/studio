@@ -804,7 +804,8 @@ fn taken(c: &ContributionRef<'_>, lists: &Lists, show: &Show<'_>, stage: &Stage,
                 }
             }
         }
-        ClipContent::Item { .. } => return None,
+        // A press is the desk's to play (`desk-items` resolves it).
+        ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![crate::matricks::fanned(cue, c.fan)]);
     player.set_clock(take_at);
