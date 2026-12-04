@@ -28,6 +28,8 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// The click, on the project's tempo map.
+    pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
@@ -225,7 +227,7 @@ impl Live {
 pub(crate) fn wire(
     graph: &mut GraphController,
     transport: transport_engine::TransportProcessor,
-    metronome: Metronome,
+    metronome: metronome::MetronomeProcessor,
     master: strip_fader::StripFaderProcessor,
     meters: &Meters,
 ) -> Result<BTreeMap<Role, NodeId>, GraphError> {
@@ -385,6 +387,7 @@ impl Mix {
             self.uncommitted = false;
         }
         self.live.follow(project);
+        self.metronome.follow(&project.tempo);
         self.master
             .follow(automate::master_settings(project), automate::master_lanes(project));
         self.follow_inputs(project);
