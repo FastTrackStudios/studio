@@ -263,6 +263,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 # Every action called as an MCP tool against the engine (tests/served.rs, #1017).
 action-surface.workspace = true
 studio-mcp.workspace = true

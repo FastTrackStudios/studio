@@ -49,7 +49,6 @@ use alloc::{
     vec::Vec,
 };
 
-use fixture::ChanId;
 use item::{Item, ItemAction, ItemId, Items};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -75,67 +74,27 @@ pub struct LaneId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 pub struct ClipId(pub u32);
 
-/// Who a lane, a clip or an effect plays on: the forms of
-/// `patch::Selection` an item names directly.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Target {
-    /// A patch group by name.
-    Group(String),
-    /// A profile role ("Wash", "Movers"), bound per venue.
-    Role(String),
-    /// These fixtures, in this order.
-    Fixtures(Vec<ChanId>),
-    /// Every fixture carrying this tag.
-    Tag(String),
-    /// Everyone any of these names, in order, each once.
-    Union(Vec<Target>),
-    /// Those of `of` on one side of a plane through the stage: `axis`
-    /// compared with `at` metres (`x < 0` is stage left of centre).
-    Half {
-        of: alloc::boxed::Box<Target>,
-        axis: patch::Axis,
-        cmp: patch::Cmp,
-        at: f64,
-    },
-}
+// Who a lane, a clip or an effect plays on: the palette contract's (#868).
+use palette::Target;
 
-impl Target {
-    /// The same target as a selection.
-    #[must_use]
-    pub fn selection(&self) -> patch::Selection {
-        match self {
-            Target::Group(name) => patch::Selection::Group(name.clone()),
-            Target::Role(name) => patch::Selection::Role(name.clone()),
-            Target::Fixtures(chans) => patch::Selection::Chans(chans.clone()),
-            Target::Tag(name) => patch::Selection::Tag(name.clone()),
-            Target::Union(all) => patch::Selection::Union(all.iter().map(Target::selection).collect()),
-            Target::Half { of, axis, cmp, at } => patch::Selection::Where {
-                of: alloc::boxed::Box::new(of.selection()),
-                filter: patch::Where::Half { axis: *axis, cmp: *cmp, at: *at },
-            },
+/// Refused when a name is blank or can't be written in an item's text
+/// (inside a union or a half, a name may not hold `(`, `)`, `|` or
+/// `;`), or a half's plane isn't a finite number.
+pub(crate) fn check_target(target: &Target, nested: bool) -> Result<(), LightingItemError> {
+    let named = |name: &str| {
+        if name.trim().is_empty() || (nested && name.contains(['(', ')', '|', ';'])) {
+            Err(LightingItemError::NoName)
+        } else {
+            Ok(())
         }
-    }
-
-    /// Refused when a name is blank or can't be written in an item's text
-    /// (inside a union or a half, a name may not hold `(`, `)`, `|` or
-    /// `;`), or a half's plane isn't a finite number.
-    fn check(&self, nested: bool) -> Result<(), LightingItemError> {
-        let named = |name: &str| {
-            if name.trim().is_empty() || (nested && name.contains(['(', ')', '|', ';'])) {
-                Err(LightingItemError::NoName)
-            } else {
-                Ok(())
-            }
-        };
-        match self {
-            Target::Group(name) | Target::Role(name) | Target::Tag(name) => named(name),
-            Target::Fixtures(_) => Ok(()),
-            Target::Union(all) if all.is_empty() => Err(LightingItemError::NoName),
-            Target::Union(all) => all.iter().try_for_each(|t| t.check(true)),
-            Target::Half { at, .. } if !at.is_finite() => Err(LightingItemError::BadParameter),
-            Target::Half { of, .. } => of.check(true),
-        }
+    };
+    match target {
+        Target::Group(name) | Target::Role(name) | Target::Tag(name) => named(name),
+        Target::Fixtures(_) => Ok(()),
+        Target::Union(all) if all.is_empty() => Err(LightingItemError::NoName),
+        Target::Union(all) => all.iter().try_for_each(|t| check_target(t, true)),
+        Target::Half { at, .. } if !at.is_finite() => Err(LightingItemError::BadParameter),
+        Target::Half { of, .. } => check_target(of, true),
     }
 }
 
@@ -685,7 +644,7 @@ impl Clip {
             return Err(LightingItemError::IntensityOutOfRange { intensity: self.intensity });
         }
         if let Some(target) = &self.target {
-            target.check(false)?;
+            check_target(target, false)?;
         }
         if let Some(fan) = &self.fan {
             fan.check()?;
@@ -857,7 +816,7 @@ impl LightingItem {
             Edit::RenameLane { lane, name } => next.lanes[self.lane_index(*lane)?].name.clone_from(name),
             Edit::SetLaneTarget { lane, target } => {
                 if let Some(target) = target {
-                    target.check(false)?;
+                    check_target(target, false)?;
                 }
                 next.lanes[self.lane_index(*lane)?].target.clone_from(target);
             }

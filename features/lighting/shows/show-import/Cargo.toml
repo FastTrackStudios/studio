@@ -10,6 +10,8 @@ description = "Old Studio's light shows brought into the arrangement: a song's c
 kind = "library"
 
 [dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 lighting-item.workspace = true
 item.workspace = true
 track.workspace = true
@@ -27,8 +29,6 @@ serde_json.workspace = true
 thiserror = "2"
 
 [dev-dependencies]
-# The show's typed palettes, read in a test.
-palette.workspace = true
 light-safety.workspace = true
 lighting-data.workspace = true
 session-text.workspace = true

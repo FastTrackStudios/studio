@@ -87,6 +87,9 @@ const WAITS_ON: &[(&str, &str)] = &[
     // the engine here has none (tests/lighting.rs serves them with one).
     ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
     ("dmx_output_read", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
+    // The desk's presses and their state: the playback engine (#1149 step 3).
+    ("playback", "the playback engine: the desk's columns turned into frames (#1149 step 3)"),
+    ("playback_read", "the playback engine: the desk's columns turned into frames (#1149 step 3)"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

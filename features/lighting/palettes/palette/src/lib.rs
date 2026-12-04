@@ -14,7 +14,7 @@
 //!   re-colours with the scheme and with nothing else: a song is coloured
 //!   by choosing its scheme ([`PaletteAction::SetScheme`]).
 //! - [`PaletteRef`]: a palette by kind and name, what everything that uses
-//!   one stores.
+//!   one stores; [`Target`]: who it's put on.
 //!
 //! The rule ([`Palettes::apply`]): names are unique within a kind; a body
 //! is checked (colours and levels 0 to 1, finite); a palette something
@@ -39,6 +39,49 @@ use alloc::{
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// Who a palette is put on (a lighting item's lane or clip, a desk's
+/// column): the forms of `patch::Selection` a show names directly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// A patch group by name.
+    Group(String),
+    /// A profile role ("Wash", "Movers"), bound per venue.
+    Role(String),
+    /// These fixtures, in this order.
+    Fixtures(Vec<fixture::ChanId>),
+    /// Every fixture carrying this tag.
+    Tag(String),
+    /// Everyone any of these names, in order, each once.
+    Union(Vec<Target>),
+    /// Those of `of` on one side of a plane through the stage: `axis`
+    /// compared with `at` metres (`x < 0` is stage left of centre).
+    Half {
+        of: alloc::boxed::Box<Target>,
+        axis: patch::Axis,
+        cmp: patch::Cmp,
+        at: f64,
+    },
+}
+
+impl Target {
+    /// The same target as a selection.
+    #[must_use]
+    pub fn selection(&self) -> patch::Selection {
+        match self {
+            Target::Group(name) => patch::Selection::Group(name.clone()),
+            Target::Role(name) => patch::Selection::Role(name.clone()),
+            Target::Fixtures(chans) => patch::Selection::Chans(chans.clone()),
+            Target::Tag(name) => patch::Selection::Tag(name.clone()),
+            Target::Union(all) => patch::Selection::Union(all.iter().map(Target::selection).collect()),
+            Target::Half { of, axis, cmp, at } => patch::Selection::Where {
+                of: alloc::boxed::Box::new(of.selection()),
+                filter: patch::Where::Half { axis: *axis, cmp: *cmp, at: *at },
+            },
+        }
+    }
+}
 
 /// The kinds of palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]

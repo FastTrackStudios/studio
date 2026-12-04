@@ -12,6 +12,8 @@ kind = "contract"
 [dependencies]
 # A beam palette's attributes.
 fixture.workspace = true
+# Who a palette is put on (`Target`, a selection's forms).
+patch.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

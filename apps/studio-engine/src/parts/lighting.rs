@@ -54,6 +54,8 @@ impl Engine {
                 lights::check(read).map_err(Refusal::from)?;
                 Ok(answer(serde_json::to_value(self.lights_read(*read))))
             }
+            // The desk's presses: the playback engine plays them (#1149 step 3).
+            Action::Playback(_) | Action::PlaybackRead(_) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
             _ => unreachable!("routed here by `run`"),
         }
     }

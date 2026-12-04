@@ -10,7 +10,8 @@
 
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Fixture, FixtureAction, FixtureType, Movement};
 use item::{ItemAction, ItemId};
-use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, Target};
+use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem};
+use palette::Target;
 use patch::{DmxAddress, Group, PatchAction, Placement, Quat, Vec3};
 use project::{ProjectAction, ProjectState};
 use show::{Appearance, Cue, CueId, CueListId, CueValue, ShowAction};

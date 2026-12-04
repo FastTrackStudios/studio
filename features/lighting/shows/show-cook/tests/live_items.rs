@@ -13,8 +13,9 @@ use std::sync::Arc;
 
 use item::{Item, ItemId};
 use lighting_item::{
-    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind, Target, TimingOverride, Trick,
+    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind, TimingOverride, Trick,
 };
+use palette::Target;
 use show::CueListId;
 use show_cook::Stage;
 use show_cook::items::{ItemsCook, frame, lists};

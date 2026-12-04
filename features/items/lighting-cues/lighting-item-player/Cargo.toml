@@ -24,6 +24,8 @@ dmx.workspace = true
 time.workspace = true
 
 [dev-dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 # The allocation counter the real-time tests use.
 architect = { workspace = true, features = ["rt"] }
 timebase.workspace = true

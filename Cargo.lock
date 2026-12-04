@@ -224,6 +224,7 @@ dependencies = [
  "palette 0.1.0",
  "patch",
  "performance-meter",
+ "playback",
  "plugin-host",
  "project",
  "project-export",
@@ -5462,6 +5463,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "lighting-item",
+ "palette 0.1.0",
  "roxmltree 0.21.2",
  "serde_json",
  "thiserror 2.0.21",
@@ -11117,6 +11119,7 @@ version = "0.1.0"
 dependencies = [
  "fixture",
  "item",
+ "palette 0.1.0",
  "patch",
  "schemars",
  "serde",
@@ -11151,6 +11154,7 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
+ "palette 0.1.0",
  "patch",
  "processor",
  "processor-conformance",
@@ -14270,6 +14274,7 @@ name = "palette"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "patch",
  "schemars",
  "serde",
  "serde_json",
@@ -14993,6 +14998,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "playback"
+version = "0.1.0"
+dependencies = [
+ "palette 0.1.0",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "plist"
 version = "1.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15551,6 +15567,7 @@ dependencies = [
  "palette 0.1.0",
  "parameters",
  "patch",
+ "playback",
  "recording",
  "render",
  "render-ahead",
@@ -15589,6 +15606,7 @@ dependencies = [
  "mixer",
  "palette 0.1.0",
  "patch",
+ "playback",
  "project",
  "render-ahead",
  "routing",
@@ -17855,6 +17873,7 @@ dependencies = [
  "palette 0.1.0",
  "parameters",
  "patch",
+ "playback",
  "plugin-host",
  "project",
  "project-conformance",
@@ -18076,6 +18095,7 @@ dependencies = [
  "fixture",
  "palette 0.1.0",
  "patch",
+ "playback",
  "schemars",
  "serde",
  "serde_json",
@@ -18100,6 +18120,7 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
+ "palette 0.1.0",
  "patch",
  "processor",
  "rtrb 0.4.1",
@@ -19496,6 +19517,7 @@ dependencies = [
  "null-device",
  "offline-device",
  "old-session",
+ "palette 0.1.0",
  "parameters",
  "patch",
  "patch-change",
@@ -22775,6 +22797,7 @@ dependencies = [
  "marker",
  "midi-item",
  "mixer",
+ "palette 0.1.0",
  "patch",
  "project",
  "serde_json",

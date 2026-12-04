@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use lighting_item::{Clip, ClipContent, ClipId, EffectRef, Lane, LaneId, LightingItem, Palettes, PresetKind, Target};
+use lighting_item::{Clip, ClipContent, ClipId, EffectRef, Lane, LaneId, LightingItem, Palettes, PresetKind};
+use palette::Target;
 use serde::Deserialize;
 use serde_json::Value;
 

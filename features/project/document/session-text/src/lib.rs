@@ -390,6 +390,11 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
             return Err(refuse("show".into(), "palettes", why));
         }
     }
+    // The show's desk as its own actions make it: a column or entry name or
+    // number twice, or an entry its column's family can't hold, is refused.
+    if parts.show.desk.actions().iter().try_fold(playback::Desk::default(), |desk, action| desk.apply(action)).as_ref() != Ok(&parts.show.desk) {
+        return Err(refuse("show".into(), "desk", "a column or an entry named or numbered twice, or an entry its column's family can't hold"));
+    }
     for (id, group) in parts.mix_variants.all() {
         let mut ours = project.mix_variants.get(id).cloned();
         if let Some(ours) = &mut ours {

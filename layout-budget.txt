@@ -110,7 +110,7 @@
   19 face
   22 face-form
   18 finale-import
-  85 fixture
+  86 fixture
   29 fts-audio-ui
   42 fts-theme
   32 gate
@@ -227,11 +227,11 @@
    3 null-device
    3 offline-device
    4 old-session
-  74 palette
+  75 palette
  164 parameters
    1 parameters-conformance
    0 parameters-fake
-  82 patch
+  84 patch
   19 patch-change
    2 patch-change-conformance
    0 patch-change-fake
@@ -243,6 +243,7 @@
   33 pitch-dsp
    3 pitch-engine
    4 placement-dsp
+  74 playback
   21 plugin-core
   16 plugin-editor
   12 plugin-faces

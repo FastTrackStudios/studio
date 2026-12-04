@@ -284,6 +284,13 @@ pub struct ShowDocument {
     /// over the library by name where it's played.
     #[serde(default, skip_serializing_if = "is_default")]
     pub palettes: palette::Palettes,
+    /// The show's desk: its columns of entries (`desk.*`, #1149).
+    #[serde(default, skip_serializing_if = "no_desk")]
+    pub desk: playback::Desk,
+}
+
+fn no_desk(desk: &playback::Desk) -> bool {
+    desk.columns.is_empty()
 }
 
 fn is_default(palettes: &palette::Palettes) -> bool {
