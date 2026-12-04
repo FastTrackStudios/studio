@@ -18,6 +18,7 @@ project.workspace = true
 chart-apply.workspace = true
 # What a chart lays, moved so its bar 1 is the session's song start.
 item.workspace = true
+track.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
 time.workspace = true
