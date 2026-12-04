@@ -523,8 +523,9 @@ impl Studio {
     }
 
     /// Shut the folders the golden template shows shut on open (the
-    /// utility and reference tracks, the bus tree), each the first time this
-    /// window sees it.
+    /// utility and reference tracks, the bus tree), and a chart's folder
+    /// (its row the whole chart, its tracks its parts: #1139), each the
+    /// first time this window sees it.
     fn shut_on_open(&mut self, project: &ProjectState) {
         let version = self.shared.version();
         if self.shut_looked.as_ref() == Some(&version) {
@@ -638,14 +639,16 @@ pub fn named(action: ProjectAction) -> Option<Action> {
 /// The top-level folders the golden template shows shut on open, by name.
 static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| golden_template::golden().mix.order.shut);
 
-/// The top-level folders of `project` named in `names` (any case) that
-/// `seen` hasn't had yet, now in it.
+/// The folders of `project` named in `names` (any case), or holding the
+/// whole of a chart (an item of their own with its text), that `seen`
+/// hasn't had yet, now in it.
 fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
     let tracks = project.tracks.all();
+    let holds_chart = |track: track::TrackId| project.items.on(track).any(|item| item.data.contains_key(midi_conventions::chart::SOURCE));
     tracks
         .iter()
         .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
-        .filter(|track| names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())))
+        .filter(|track| names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id))
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
         .collect()
@@ -674,5 +677,20 @@ mod shut_tests {
         for name in ["MIX BUS", "Kick", "Lead Harm", "Keys"] {
             assert!(SHUT_ON_OPEN.iter().any(|shut| shut == name), "the template's list has {name}: {:?}", *SHUT_ON_OPEN);
         }
+    }
+
+    #[test]
+    fn a_folder_holding_a_whole_chart_shuts_once() {
+        let mut next = 100;
+        let mut fresh = || {
+            next += 1;
+            next
+        };
+        let applied = chart_apply::apply("Shut Test - Nobody\n#C 120bpm 4/4\n\nVS 2\n>C_4 r2.\nG\n", "Shut Test", &ProjectState::default(), &mut fresh).expect("lays out");
+        let project = ProjectState::default().apply_all(&applied.actions).expect("takes it");
+        let folder = project.tracks.all().iter().find(|track| track.name == chart_apply::midi::FOLDER).expect("the chart's folder").id;
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(shut_on_open(&project, &[], &mut seen), [folder], "shut: its row the whole chart");
+        assert!(shut_on_open(&project, &[], &mut seen).is_empty(), "once");
     }
 }

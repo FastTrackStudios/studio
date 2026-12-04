@@ -48,6 +48,8 @@ showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep
 [dependencies]
 # The folders the golden template shows shut when a project opens.
 golden-template.workspace = true
+# A chart's folder, shut on open too: the item holding the chart's text (#1139).
+midi-conventions.workspace = true
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
 blitz-traits.workspace = true
 # The window shell with custom widgets on: a widget drawn into its own
@@ -181,6 +183,8 @@ fontique = { workspace = true, optional = true }
 [dev-dependencies]
 # The session's profile's promises, kept by a window's (tests/layout.rs).
 signal-performance-conformance.workspace = true
+# A chart laid over a song, its folder shut on open (src/studio.rs).
+chart-apply.workspace = true
 # A transport state to check each press against (src/presses.rs).
 time.workspace = true
 # What the library test reads back (tests/library.rs).

@@ -16,7 +16,9 @@
 //! - **An instrument's cues** (Guitar, Keys, Drums…): the chart's `@guitar
 //!   "…"` lines for it, as words over its bars.
 //!
-//! Each with the chart's keys, so it's written in them.
+//! Each in pieces: an item for every run of bars the chart writes the
+//! part in (an empty bar between starts another), where they play, each
+//! with the key in force there, so a part is items to move like any other.
 
 use std::collections::BTreeMap;
 
@@ -120,10 +122,59 @@ fn title_case(name: &str) -> String {
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
+/// `content` in pieces: each run of bars (`bars`, each bar's start in
+/// ticks, in order) it has something in, from its run's first bar to the
+/// end of its last, moved to start at 0, with the key in force where it
+/// starts. A bar with nothing between ends a run.
+pub fn pieces(content: &MidiItem, bars: &[i64]) -> Vec<(i64, i64, MidiItem)> {
+    let bar_of = |tick: i64| bars.partition_point(|start| *start <= tick).saturating_sub(1);
+    let end_of = |bar: usize| bars.get(bar + 1).copied().unwrap_or_else(|| content.end().max(bars.last().copied().unwrap_or(0) + 1));
+    let mut used: Vec<usize> = content.notes.values().map(|note| bar_of(note.start)).collect();
+    used.extend(content.events.values().filter(|event| !matches!(event.body, Body::Key { .. })).map(|event| bar_of(event.at)));
+    used.sort_unstable();
+    used.dedup();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for bar in used {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == bar => *last = bar,
+            _ => runs.push((bar, bar)),
+        }
+    }
+    runs.into_iter()
+        .map(|(first, last)| {
+            let (start, end) = (bars.get(first).copied().unwrap_or(0), end_of(last));
+            let mut piece = MidiItem::new();
+            for (id, note) in content.notes.iter().filter(|(_, note)| note.start >= start && note.start < end) {
+                piece.notes.insert(*id, Note { start: note.start - start, length: note.length.min(end - note.start).max(1), ..note.clone() });
+                if let Some(notation) = content.notation.get(id) {
+                    piece.notation.insert(*id, notation.clone());
+                }
+            }
+            // The key in force where it starts, then its changes in it.
+            let keys = content.events.values().filter(|event| matches!(event.body, Body::Key { .. }));
+            if let Some(key) = keys.clone().filter(|event| event.at <= start).max_by_key(|event| event.at) {
+                piece.events.insert(EventId(piece.events.len() as u64), Event { at: 0, body: key.body.clone() });
+            }
+            for event in content.events.values().filter(|event| event.at > start && event.at < end || (event.at == start && !matches!(event.body, Body::Key { .. }))) {
+                piece.events.insert(EventId(piece.events.len() as u64), Event { at: event.at - start, body: event.body.clone() });
+            }
+            piece.length = end - start;
+            (start, end, piece)
+        })
+        .collect()
+}
+
 /// The chart's parts as items on their tracks in `folder` (each made when
-/// missing), from 0 for `length` seconds; a part the chart no longer has
+/// missing), in pieces where they play (`bars`: each bar's start, ticks;
+/// `seconds`: a tick's time on the song); a part the chart no longer has
 /// taken off its track.
-pub fn items(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool, length: f64, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+pub fn items(
+    chart: &MidiItem,
+    (bass_at, bars, seconds): (&dyn Fn(i64) -> bool, &[i64], &dyn Fn(i64) -> f64),
+    state: &ProjectState,
+    folder: TrackId,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Vec<ProjectAction> {
     let parts = parts(chart, bass_at);
     let mut actions = Vec::new();
     // Parts gone from the chart: their items off their tracks.
@@ -138,18 +189,16 @@ pub fn items(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool, length: f64, state
     }
     for part in &parts {
         let now = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
-        actions.extend(super::one_item(
-            &now,
-            folder,
-            &part.name,
-            Role::ChartPart,
-            |track| {
-                let mut item = part.content.item(item::ItemId(0), track, 0.0, length);
+        let wanted: Vec<item::Item> = pieces(&part.content, bars)
+            .into_iter()
+            .map(|(start, end, piece)| {
+                let (from, to) = (seconds(start), seconds(end));
+                let mut item = piece.item(item::ItemId(0), TrackId(0), from, (to - from).max(1e-3));
                 Role::ChartPart.write_into(&mut item.data);
                 item
-            },
-            fresh,
-        ));
+            })
+            .collect();
+        actions.extend(super::some_items(&now, folder, &part.name, Role::ChartPart, wanted, fresh));
     }
     actions
 }

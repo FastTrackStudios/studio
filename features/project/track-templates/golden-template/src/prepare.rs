@@ -497,23 +497,28 @@ fn is_separated_record(work: &Work) -> bool {
     stems >= rule.at_least as usize
         && leaves.iter().all(|t| {
             let top = work.path(t.id).first().cloned().unwrap_or_default();
-            stem(&t.name) || top.eq_ignore_ascii_case("Guide") || top.eq_ignore_ascii_case("Reference") || top.eq_ignore_ascii_case(KEYFLOW)
+            stem(&t.name) || top.eq_ignore_ascii_case("Guide") || top.eq_ignore_ascii_case("Reference") || is_chart_folder(&top)
         })
 }
 
-/// The chart's folder (`chart_apply::midi::FOLDER`, old Studio's
-/// `keyflow/scaffold.rs:83`): left where it is by filing, and nothing in it
-/// mixed (the template's `referenced`), so the chart's MIDI never reaches
-/// an instrument: its chord notes (octave 4) are the guide instrument's
-/// click notes, and filed anywhere with one they'd sound. Not music of the
-/// record either (a separated record is its stems, the Guide, the
-/// references and this).
-pub const KEYFLOW: &str = "Keyflow";
+/// The chart's folder (`chart_apply::midi::FOLDER`, Chart; Keyflow as old
+/// Studio's `keyflow/scaffold.rs:83` named it): left where it is by filing,
+/// and nothing in it mixed (the template's `referenced`), so the chart's
+/// MIDI never reaches an instrument: its chord notes (octave 4) are the
+/// guide instrument's click notes, and filed anywhere with one they'd
+/// sound. Not music of the record either (a separated record is its stems,
+/// the Guide, the references and this).
+pub const CHART_FOLDERS: [&str; 2] = ["Chart", "Keyflow"];
+
+/// Whether a top-level track called `name` is the chart's folder.
+pub fn is_chart_folder(name: &str) -> bool {
+    CHART_FOLDERS.iter().any(|folder| folder.eq_ignore_ascii_case(name.trim()))
+}
 
 /// 1. Every top-level track filed into the golden template.
 pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
     let template = work.golden.template()?;
-    let incoming: Vec<TrackId> = work.children(None).into_iter().filter(|id| !work.track(*id).name.trim().eq_ignore_ascii_case(KEYFLOW)).collect();
+    let incoming: Vec<TrackId> = work.children(None).into_iter().filter(|id| !is_chart_folder(&work.track(*id).name)).collect();
     let state = work.state.clone();
     let song = Song {
         tracks: &state.tracks,
