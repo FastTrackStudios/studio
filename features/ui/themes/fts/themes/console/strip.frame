@@ -26,37 +26,37 @@
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="((h - 12 - 26) - 16)" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
       <Frame name="Channel" x=0 y=50 w=86 h=154 bind:w="w" bind:visible="h >= 560">
         <Frame name="@trim" y=0 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.trim_label">Trim</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 1 9 A 5 5 0 1 1 11 9 M 6 4 L 6 7" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@phase" y=0 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.phase ? #3f3f46 : #0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:fill="track.phase ? #fafafa : #a1a1aa">Ø</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 10 5 A 4 4 0 1 1 2 5 A 4 4 0 1 1 10 5 M 2 10 L 10 0" stroke-weight=1.2 bind:stroke="track.phase ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@pan-mode" y=22 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa">Pan</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 4 1 L 4 9 Z M 12 5 L 8 1 L 8 9 Z" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@width" y=22 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" fill="#0a0a0c">
           <Rectangle name="Width" x=2 y=8 w=32 h=4 fill="#71717a" bind:x="pw / 2 - (pw / 2 - 2) * clamp(abs(track.width), 0, 1)" bind:w="max((pw - 4) * clamp(abs(track.width), 0, 1), 1)" />
         </Frame>
         <Frame name="@output" y=44 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.output">Master</Text>
+          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.output"></Text>
         </Frame>
         <Frame name="@sends" y=66 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa">Sends</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 9 5 M 6 2 L 9 5 L 6 8" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@automation" y=88 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa">Auto</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@solo-safe" y=88 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.solo_safe ? #3f3f46 : #0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:fill="track.solo_safe ? #fafafa : #a1a1aa">Safe</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 6 0 L 11 2 L 10 7 L 6 10 L 2 7 L 1 2 Z" stroke-weight=1.2 bind:stroke="track.solo_safe ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@group" y=110 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.group">Group</Text>
+          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.group"></Text>
         </Frame>
         <Frame name="@notes" y=110 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.has_notes ? #3f3f46 : #0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:fill="track.has_notes ? #fafafa : #a1a1aa">Notes</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 1 1 L 11 1 M 1 4 L 11 4 M 1 7 L 8 7" stroke-weight=1.2 bind:stroke="track.has_notes ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@readout" y=132 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Text name="Label" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.volume_label">0.0</Text>
+          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.volume_label" bind:visible="ui.pressed == \"fader\" || ui.hover == \"readout\""></Text>
         </Frame>
       </Frame>
       <Frame name="@icon" w=14 h=12 bind:x="w - 14" bind:y="h - 12" />
