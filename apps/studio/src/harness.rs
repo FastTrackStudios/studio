@@ -134,7 +134,15 @@ pub struct Person {
 struct Network {
     relay: studio_assembly::Relay,
     traffic: studio_assembly::Traffic,
+    /// A wait has run out: something written will never be read.
+    lost: std::cell::Cell<bool>,
 }
+
+/// How long a frame waits for what's in flight: everything sent in one
+/// process arrives well within it.
+const SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
+/// And once something is lost: what's new still arrives within it.
+const SETTLE_AFTER_A_LOSS: std::time::Duration = std::time::Duration::from_millis(20);
 
 impl Network {
     fn carrier(&self, peer: u64) -> Result<carrier::CarrierRef, String> {
@@ -145,10 +153,17 @@ impl Network {
         carrier::Invite(self.relay.addr().to_string())
     }
 
-    /// Until everything in flight has arrived (bounded).
+    /// Until everything in flight has arrived (bounded). A frame written
+    /// to a window's copy that has gone (swapped for another song's) is
+    /// never read, so the counts never meet again: once a wait has run
+    /// out, a frame waits only a little (every frame would otherwise wait
+    /// the whole bound: ten seconds a frame after a song switched back).
     fn settle(&self) {
         let _span = tracing::info_span!("harness.network").entered();
-        let _ = self.traffic.settle(std::time::Duration::from_secs(10));
+        let bound = if self.lost.get() { SETTLE_AFTER_A_LOSS } else { SETTLE };
+        if !self.traffic.settle(bound) && !self.lost.replace(true) {
+            tracing::warn!("harness: a frame in flight was never read (a window's copy gone); frames wait {SETTLE_AFTER_A_LOSS:?} from now");
+        }
     }
 }
 
@@ -185,7 +200,7 @@ impl Harness {
         engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let engine = Arc::new(engine);
         let traffic = studio_assembly::Traffic::default();
-        let network = Network { relay: studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("a relay: {why}"))?, traffic };
+        let network = Network { relay: studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("a relay: {why}"))?, traffic, lost: std::cell::Cell::new(false) };
         let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), network.carrier(ENGINE.peer())?, network.invite())));
         // A song switched to: each window back into the session on a carrier of its own.
         {
