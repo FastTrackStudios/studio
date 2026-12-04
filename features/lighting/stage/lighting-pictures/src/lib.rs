@@ -400,13 +400,26 @@ impl Pictures {
         self.inner.lock().version
     }
 
-    /// Every tile and stage frame asked for made (or let go): for tests and headless pictures, which
-    /// want the picture, not a stand-in.
-    pub fn settle(&self) {
+    /// Every tile and stage frame asked for made (or let go), waiting at
+    /// most `limit`: for tests and headless pictures, which want the
+    /// picture, not a stand-in.
+    ///
+    /// # Errors
+    /// What was still waiting when `limit` ran out (tiles and stage frames
+    /// asked for and not made), said for a test's failure.
+    pub fn settle_within(&self, limit: std::time::Duration) -> Result<(), String> {
+        let until = std::time::Instant::now() + limit;
         let mut shared = self.inner.lock();
         while !shared.waiting.is_empty() || !shared.frames_waiting.is_empty() {
-            shared = self.inner.wake.wait(shared).unwrap_or_else(PoisonError::into_inner);
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                let mut frames: Vec<u64> = shared.frames_waiting.iter().map(|(_, frame)| *frame).collect();
+                frames.sort_unstable();
+                return Err(format!("after {limit:?}, still waiting for {} tiles and stage frames {frames:?} ({} frame jobs and {} tile jobs queued)", shared.waiting.len(), shared.frames_asked.len(), shared.asked.len()));
+            }
+            shared = self.inner.wake.wait_timeout(shared, left).unwrap_or_else(PoisonError::into_inner).0;
         }
+        Ok(())
     }
 }
 
@@ -434,7 +447,9 @@ fn work(inner: &Weak<Inner>) {
                 }
                 if let Some((of, frame, project)) = shared.frames_asked.pop() {
                     if shared.frame_now.get(&of).is_some_and(|now| *now > frame) {
+                        // Let go: whoever waits for every frame (`settle_within`) hears it.
                         shared.frames_waiting.remove(&(of, frame));
+                        strong.wake.notify_all();
                         continue;
                     }
                     break Job::Frame(of, frame, project);
@@ -442,7 +457,9 @@ fn work(inner: &Weak<Inner>) {
                 if let Some(job) = shared.asked.pop() {
                     let ((show_key, item_key, level, _), _, item) = &job;
                     if shared.level_now.get(&(*show_key, *item_key, *item)).is_some_and(|now| now != level) {
+                        // Let go: whoever waits for every tile hears it.
                         shared.waiting.remove(&job.0);
+                        strong.wake.notify_all();
                         continue;
                     }
                     break Job::Tile(job);
@@ -604,9 +621,14 @@ impl Picture {
         before.map(|image| (image, false))
     }
 
+    /// Frame `frame` asked for, unless it's made or asked already; a
+    /// worker woken for it (the frame asked ahead of a frame found made
+    /// too: without this it waited for the next miss, and a sleeping
+    /// worker never made it).
     fn ask_frame(&self, shared: &mut Shared, of: FrameOf, frame: u64) {
         let made = shared.frames.get(&of).is_some_and(|kept| kept.iter().any(|(at, _)| *at == frame));
         if !made && shared.frames_waiting.insert((of, frame)) {
+            self.pictures.inner.wake.notify_all();
             // Newest last; the frame after this one under it, so this one's made first.
             shared.frames_asked.push((of, frame, self.project.clone()));
             let n = shared.frames_asked.len();
