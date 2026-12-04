@@ -274,10 +274,16 @@ impl MtcDecoder {
             [0xF1, data] => {
                 let piece = (data >> 4) & 0x7;
                 let nibble = data & 0xF;
-                if piece == 0 {
-                    // Piece 0 opens a new frame; anything half-collected
-                    // from before is a torn set.
+                // Piece 0 opens a new frame; anything half-collected from
+                // before is a torn set. A piece out of order (one missed,
+                // or the stream located) tears the set too: it's
+                // dropped, so a frame is never spelled from two places.
+                let expected = self.nibbles.iter().position(Option::is_none);
+                if piece == 0 || expected != Some(usize::from(piece)) {
                     self.nibbles = [None; 8];
+                    if piece != 0 {
+                        return None;
+                    }
                 }
                 if let Some(slot) = self.nibbles.get_mut(usize::from(piece)) {
                     *slot = Some(nibble);
@@ -296,13 +302,17 @@ impl MtcDecoder {
                     hours, minutes, seconds, frames, rate,
                 )))
             }
-            [0xF0, 0x7F, _, 0x01, 0x01, hh, mm, ss, ff, 0xF7] => Some(Timecode::new(
+            [0xF0, 0x7F, _, 0x01, 0x01, hh, mm, ss, ff, 0xF7] => {
+                // A locate: what was half-collected is from before it.
+                self.nibbles = [None; 8];
+                Some(Timecode::new(
                 hh & 0x1F,
                 mm & 0x3F,
                 ss & 0x3F,
                 ff & 0x1F,
                 FrameRate::from_code((hh >> 5) & 0x3),
-            )),
+            ))
+            }
             _ => None,
         }
     }
@@ -882,6 +892,25 @@ mod tests {
             let t = tc(23, 59, 59, 0, rate);
             assert_eq!(Timecode::from_frame_count(t.frame_count(), rate), t);
         }
+    }
+
+    /// A set torn by a locate (the old frame's first pieces, a piece
+    /// missed, the new one's last) spells nothing; the next whole set does.
+    /// (A locate landing on the very piece expected can't be told from the
+    /// pieces: the follower sees that frame isn't one on from the last.)
+    #[test]
+    fn a_torn_set_spells_no_frame() {
+        let mut d = MtcDecoder::new();
+        let old = quarter_frames(tc(1, 0, 1, 0, FrameRate::Ebu25));
+        let new = quarter_frames(tc(1, 2, 3, 4, FrameRate::Ebu25));
+        assert!(old[..3].iter().all(|qf| d.feed(qf).is_none()));
+        assert!(new[4..].iter().all(|qf| d.feed(qf).is_none()), "torn");
+        let got = new.iter().find_map(|qf| d.feed(qf));
+        assert_eq!(got, Some(tc(1, 2, 3, 6, FrameRate::Ebu25)));
+        // A full frame clears what was half-collected.
+        assert!(old[..4].iter().all(|qf| d.feed(qf).is_none()));
+        assert!(d.feed(&[0xF0, 0x7F, 0x7F, 0x01, 0x01, (1 << 5) | 1, 2, 3, 4, 0xF7]).is_some());
+        assert!(old[4..].iter().all(|qf| d.feed(qf).is_none()));
     }
 
     #[test]

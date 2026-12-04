@@ -114,6 +114,10 @@ pub mod read {
         GetSetPerformance,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
+        /// Following an outside clock now (`transport_link::Following`):
+        /// locked, riding a dropout or lost; where it says; the song note
+        /// held; the song and place that is.
+        GetFollowing,
         /// Who one is: signed in or out, the organisations
         /// (`account::AccountState`), from the app's accounts.
         GetAccount,
@@ -1405,6 +1409,7 @@ actions! {
         FreeClock "free_clock" Changes,
         SetClockOffset "set_clock_offset" Changes,
         SetFrameRate "set_frame_rate" Changes,
+        SetArrangement "set_arrangement" Changes,
     }
     KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
         AddProfile "add_profile" Changes,
@@ -1784,6 +1789,7 @@ actions! {
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
         GetFollowedSong "get_followed_song" Reads,
+        GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,
     }
 }

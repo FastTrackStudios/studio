@@ -5,16 +5,24 @@
 //!
 //! - [`ClockFollower`]: MIDI beat clock (`F8`, 24 a beat) with start,
 //!   continue, stop and Song Position Pointer; the first tick after a
-//!   start or continue is the downbeat. Its tempo is the line
-//!   through the last beat of ticks; a gap of about two ticks is one tick
-//!   dropped, not a slower tempo; it's [`Lock::Locked`] once a beat of
-//!   ticks has come, [`Lock::Lost`] when none has for
-//!   [`transport_link::LOST_AFTER_MS`].
+//!   start or continue is the downbeat. Locked at once on a start or a
+//!   continue (where it is is known exactly); its tempo is the line through
+//!   the last beat of ticks; a gap of about two ticks is one tick dropped,
+//!   not a slower tempo. A position from a pointer is
+//!   [`wrapped`](Heard::wrapped): a pointer reaches only
+//!   [`transport_link::POINTER_BEATS`].
 //! - [`MtcFollower`]: MIDI Time Code through `timecode`'s decoder: where
 //!   the outside clock is, how fast it runs against ours (drift), locked
-//!   once two frames have come in a row.
-//! - [`correction`]: what the transport does to follow (play, stop, a
-//!   locate past a tolerance, a tempo).
+//!   once two frames have come in a row. A full-frame message is a locate
+//!   while stopped: parked there until quarter frames come again.
+//! - Both: quiet for [`RIDE_AFTER_US`] is [`Lock::Riding`] (carried on at
+//!   its speed: a dropout is ridden); quiet for
+//!   [`transport_link::LOST_AFTER_MS`] is [`Lock::Lost`], which is stopped
+//!   where it was last heard. A stop and a lost cable look the same.
+//! - [`SongNote`]: the song note held (one long note per song on a track
+//!   of its own): the song's identity, whatever the position says.
+//! - [`follow`]: what the transport does to follow (play, stop, a locate
+//!   past a tolerance); it never sets the tempo, which is the song's.
 //! - [`ClockLeader`], [`MtcLeader`]: what goes out for one block of the
 //!   transport, each message on its frame of the block.
 
@@ -31,17 +39,19 @@ const DROPPED_AFTER: f64 = 1.5;
 /// Following, the playhead is moved when it's off by more than this, in
 /// beats (one tick).
 pub const LOCATE_BEYOND_BEATS: f64 = 1.0 / PPQN as f64;
-/// Following, the tempo is set when it differs by more than this, bpm.
-pub const TEMPO_BEYOND_BPM: f64 = 0.05;
+/// Quiet this long while playing is riding a dropout, in µs: about two
+/// frames of timecode, or a few ticks of clock.
+pub const RIDE_AFTER_US: u64 = 50_000;
 
 const LOST_AFTER_US: u64 = (LOST_AFTER_MS * 1_000.0) as u64;
 
-fn lock(heard_us: Option<u64>, now_us: u64, enough: bool) -> Lock {
+fn lock(heard_us: Option<u64>, now_us: u64, enough: bool, ride_after_us: u64) -> Lock {
     match heard_us {
         None => Lock::Seeking,
         Some(heard) if now_us.saturating_sub(heard) > LOST_AFTER_US => Lock::Lost,
-        Some(_) if enough => Lock::Locked,
-        Some(_) => Lock::Seeking,
+        Some(_) if !enough => Lock::Seeking,
+        Some(heard) if now_us.saturating_sub(heard) > ride_after_us => Lock::Riding,
+        Some(_) => Lock::Locked,
     }
 }
 
@@ -49,12 +59,46 @@ fn lock(heard_us: Option<u64>, now_us: u64, enough: bool) -> Lock {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Heard {
     pub lock: Lock,
+    /// Playing: locked or riding, and not stopped or lost.
     pub playing: bool,
     /// Where it is, in beats (MIDI clock) or seconds (MTC); `None` before
-    /// it has said.
+    /// it has said. Lost or stopped, where it was last heard.
     pub position: Option<f64>,
     /// Its tempo (MIDI clock), or its speed against ours, 1 the same (MTC).
     pub rate: Option<f64>,
+    /// The position came from a Song Position Pointer, so is known only
+    /// modulo [`transport_link::POINTER_BEATS`].
+    pub wrapped: bool,
+    /// The song note held.
+    pub note: Option<u8>,
+}
+
+/// The song note held: one long note per song, on any channel. A note-on
+/// is that song; its note-off (or a note-on of velocity 0, or all notes
+/// off) ends it; another note-on is the next song.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SongNote {
+    held: Option<u8>,
+}
+
+impl SongNote {
+    pub fn message(&mut self, bytes: &[u8]) {
+        match bytes {
+            [status, note, velocity, ..] if status & 0xf0 == 0x90 && *velocity > 0 => self.held = Some(*note),
+            [status, note, ..] if status & 0xf0 == 0x80 || status & 0xf0 == 0x90 => {
+                if self.held == Some(*note) {
+                    self.held = None;
+                }
+            }
+            // All notes off, all sound off.
+            [status, 120 | 123, ..] if status & 0xf0 == 0xb0 => self.held = None,
+            _ => {}
+        }
+    }
+
+    pub fn held(&self) -> Option<u8> {
+        self.held
+    }
 }
 
 /// MIDI beat clock followed.
@@ -62,18 +106,20 @@ pub struct Heard {
 pub struct ClockFollower {
     /// Beats at the last start, continue or pointer.
     base: f64,
+    /// That came from a pointer.
+    wrapped: bool,
     /// Ticks counted since, dropped ones included.
     ticks: u64,
     playing: bool,
     heard_us: Option<u64>,
-    /// A beat of ticks has come since it was last lost: it stays locked
-    /// through a stop, a start and a locate.
+    /// When it was last heard to start, continue, stop, locate or tick.
     locked: bool,
     /// The next tick is the first after a start or continue: the downbeat
     /// itself, counted as no step.
     downbeat: bool,
     /// The last beat of ticks: (tick count, when).
     window: std::collections::VecDeque<(u64, u64)>,
+    notes: SongNote,
 }
 
 impl ClockFollower {
@@ -98,11 +144,13 @@ impl ClockFollower {
         (den > 0.0).then(|| num / den).filter(|tick| *tick > 0.0)
     }
 
-    /// One message, stamped `at_us`. Anything not clock or transport is
-    /// ignored.
+    /// One message, stamped `at_us`. Anything not clock, transport or a
+    /// note is ignored.
     pub fn message(&mut self, at_us: u64, bytes: &[u8]) {
+        self.notes.message(bytes);
         if self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
-            // Heard again after going quiet: locked again once it's steady.
+            // Heard again after going quiet: locked again by a start,
+            // continue or pointer, or once it's steady.
             self.locked = false;
             self.window.clear();
         }
@@ -110,19 +158,23 @@ impl ClockFollower {
             [0xf2, lsb, msb, ..] => {
                 let sixteenths = u16::from(*lsb & 0x7f) | (u16::from(*msb & 0x7f) << 7);
                 self.base = f64::from(sixteenths) / 4.0;
+                self.wrapped = true;
                 self.ticks = 0;
                 self.heard_us = Some(at_us);
             }
             [0xfa, ..] => {
                 self.base = 0.0;
+                self.wrapped = false;
                 self.ticks = 0;
                 self.playing = true;
                 self.downbeat = true;
+                self.locked = true;
                 self.heard_us = Some(at_us);
             }
             [0xfb, ..] => {
                 self.playing = true;
                 self.downbeat = true;
+                self.locked = true;
                 self.heard_us = Some(at_us);
             }
             [0xfc, ..] => {
@@ -167,20 +219,25 @@ impl ClockFollower {
         self.base + self.ticks as f64 / f64::from(PPQN)
     }
 
-    /// What it says at `now_us`: locked once a beat of ticks has come; the
-    /// position carried on from the last tick at the tempo, never more
-    /// than a tick ahead.
+    /// What it says at `now_us`: the position carried on from the last
+    /// tick at the tempo while playing (through a dropout too); lost, where
+    /// it was last counted, stopped.
     pub fn heard(&self, now_us: u64) -> Heard {
         let tick = self.tick_us();
+        let ride_after = tick.map_or(RIDE_AFTER_US, |tick| RIDE_AFTER_US.max((3.0 * tick) as u64));
+        let lock = lock(self.heard_us, now_us, self.locked, ride_after);
+        let playing = self.playing && matches!(lock, Lock::Locked | Lock::Riding);
         let mut position = self.heard_us.map(|_| self.counted());
-        if let (Some(at), Some(tick), Some(beats), true) = (self.window.back().map(|(_, at)| *at), tick, position.as_mut(), self.playing) {
-            *beats += (now_us.saturating_sub(at) as f64 / tick).min(1.0) / f64::from(PPQN);
+        if let (Some(at), Some(tick), Some(beats), true) = (self.window.back().map(|(_, at)| *at), tick, position.as_mut(), playing) {
+            *beats += now_us.saturating_sub(at) as f64 / tick / f64::from(PPQN);
         }
         Heard {
-            lock: lock(self.heard_us, now_us, self.locked),
-            playing: self.playing,
+            lock,
+            playing,
             position,
             rate: tick.map(|tick| 60_000_000.0 / (tick * f64::from(PPQN))),
+            wrapped: self.wrapped,
+            note: self.notes.held(),
         }
     }
 }
@@ -195,6 +252,9 @@ pub struct MtcFollower {
     run: u32,
     speed: Option<f64>,
     heard_us: Option<u64>,
+    /// A full frame came after the last quarter frame: parked there.
+    parked: bool,
+    notes: SongNote,
 }
 
 impl MtcFollower {
@@ -204,12 +264,23 @@ impl MtcFollower {
 
     /// One message, stamped `at_us`.
     pub fn message(&mut self, at_us: u64, bytes: &[u8]) {
+        self.notes.message(bytes);
         if bytes.first() == Some(&0xf1) {
             self.heard_us = Some(at_us);
+            self.parked = false;
         }
         let Some(frame) = self.decoder.feed(bytes) else { return };
         self.heard_us = Some(at_us);
         let seconds = frame.to_seconds();
+        if bytes.first() == Some(&0xf0) {
+            // A full frame: the sender located while stopped (the MTC
+            // spec's rule), so it's stopped there.
+            self.parked = true;
+            self.run = 1;
+            self.speed = None;
+            self.last = Some((seconds, at_us));
+            return;
+        }
         match self.last {
             Some((before, then)) if at_us > then && seconds > before && seconds - before < 1.0 => {
                 let speed = (seconds - before) / ((at_us - then) as f64 / 1e6);
@@ -225,15 +296,18 @@ impl MtcFollower {
     }
 
     /// What it says at `now_us`: where it is (carried on from the last
-    /// frame while it runs), its speed against ours.
+    /// frame while it runs, a dropout included), its speed against ours;
+    /// parked or lost, the last frame, stopped.
     pub fn heard(&self, now_us: u64) -> Heard {
-        let lock = lock(self.heard_us, now_us, self.run >= 1);
-        let playing = lock == Lock::Locked;
+        let lock = lock(self.heard_us, now_us, self.run >= 1, RIDE_AFTER_US);
+        let playing = !self.parked && matches!(lock, Lock::Locked | Lock::Riding);
         Heard {
             lock,
             playing,
             position: self.last.map(|(seconds, at)| if playing { seconds + now_us.saturating_sub(at) as f64 / 1e6 * self.speed.unwrap_or(1.0) } else { seconds }),
             rate: self.speed,
+            wrapped: false,
+            note: self.notes.held(),
         }
     }
 }
@@ -242,33 +316,43 @@ impl MtcFollower {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ours {
     pub playing: bool,
-    /// Where it is, in the same unit as the clock followed (beats or seconds).
-    pub position: f64,
-    pub bpm: f64,
+    /// Where it is, in the session's seconds.
+    pub seconds: f64,
 }
 
-/// What the transport does to follow `outside` (MIDI clock: positions in
-/// beats, a rate a tempo). Lost or seeking, nothing: the transport holds.
-/// A start or stop is followed; a playhead off by more than `tolerance`
-/// is moved (`to_seconds` turns the outside position into the song's
-/// seconds); a tempo off by more than [`TEMPO_BEYOND_BPM`] is set.
-pub fn correction(outside: &Heard, ours: Ours, tolerance: f64, to_seconds: impl Fn(f64) -> f64, tempo: bool) -> Vec<TransportAction> {
+/// What the transport does to follow `outside`, whose place in our session
+/// is `target` seconds (`None`: between songs, or not known). Seeking,
+/// nothing. Playing (riding a dropout too): a playhead off by more than
+/// `tolerance` seconds is moved and play starts; with no place, it stops
+/// and holds. Stopped or lost: it stops, at the place it stopped.
+pub fn follow(outside: &Heard, target: Option<f64>, ours: Ours, tolerance: f64) -> Vec<TransportAction> {
     let mut actions = Vec::new();
-    if outside.lock != Lock::Locked {
+    if outside.lock == Lock::Seeking {
         return actions;
     }
-    if let Some(position) = outside.position
-        && (position - ours.position).abs() > tolerance
-    {
-        actions.push(TransportAction::Seek { seconds: to_seconds(position) });
-    }
-    if tempo && let Some(bpm) = outside.rate.filter(|bpm| (bpm - ours.bpm).abs() > TEMPO_BEYOND_BPM) {
-        actions.push(TransportAction::SetTempo { bpm: bpm.clamp(transport::MIN_BPM, transport::MAX_BPM) });
-    }
-    match (outside.playing, ours.playing) {
-        (true, false) => actions.push(TransportAction::Play),
-        (false, true) => actions.push(TransportAction::Stop),
-        _ => {}
+    let off = |to: f64| (to - ours.seconds).abs() > tolerance;
+    match (outside.playing, target) {
+        (true, Some(to)) => {
+            if off(to) {
+                actions.push(TransportAction::Seek { seconds: to });
+            }
+            if !ours.playing {
+                actions.push(TransportAction::Play);
+            }
+        }
+        (true, None) | (false, None) => {
+            if ours.playing {
+                actions.push(TransportAction::Stop);
+            }
+        }
+        (false, Some(to)) => {
+            if ours.playing {
+                actions.push(TransportAction::Stop);
+            }
+            if off(to) {
+                actions.push(TransportAction::Seek { seconds: to });
+            }
+        }
     }
     actions
 }
@@ -352,20 +436,10 @@ impl ClockLeader {
     }
 }
 
-/// The timecode of `seconds` at `rate` (non-drop arithmetic at its nominal
-/// frame count; a drop-frame clock is spelled as 30 fps would be).
+/// The timecode of `seconds` at `rate`: the frame it's in, drop-frame
+/// skipping its numbers as the clock does.
 pub fn timecode_at(seconds: f64, rate: FrameRate) -> Timecode {
-    let fps = rate.frames_per_second();
-    let frames = (seconds.max(0.0) * rate.fps()).floor() as u64;
-    let per_hour = u64::from(fps) * 3600;
-    let within = frames % (per_hour * 24);
-    Timecode::new(
-        (within / per_hour) as u8,
-        (within / (u64::from(fps) * 60) % 60) as u8,
-        (within / u64::from(fps) % 60) as u8,
-        (within % u64::from(fps)) as u8,
-        rate,
-    )
+    Timecode::from_frame_count((seconds.max(0.0) * rate.fps() + 1e-9).floor() as u64, rate)
 }
 
 /// Quarter frame `piece` (0 to 7) of `frame`.

@@ -28,6 +28,7 @@ impl Engine {
             Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
             // Keeping time with the outside over MIDI.
             Action::TransportLink(change) => self.transport_link(change).map(|link| answer(serde_json::to_value(link))),
+            Action::Read(actions::read::ReadAction::GetFollowing) => Ok(answer(serde_json::to_value(self.following()))),
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -101,23 +102,26 @@ impl Engine {
         }
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.lead.set(leading);
+        mix.following = follow.is_some();
         mix.follow(&self.project.state());
     }
 
-    /// Once every few milliseconds, from the app's control loop: what the
-    /// followed clock said, and the transport moved to keep with it (a
-    /// start or stop, a locate past a tick or a frame, the tempo).
-    /// `now_us` is the MIDI ports' clock.
+    /// Once every few milliseconds, from a control loop (the window's, or
+    /// `engine serve`'s): what the followed clock said, where that is (the
+    /// outside arrangement's song and place, through its tempo map), and
+    /// the transport moved to keep with it (a start or stop, a locate past
+    /// a frame, a song of the setlist gone to). Never the tempo: that's the
+    /// song's. `now_us` is the MIDI ports' clock.
     pub fn link_tick(&self, now_us: u64) {
-        use transport::Transport as _;
-        use transport_link::{Mode, Source};
-        let (heard, mtc) = {
+        use transport_link::{Following, Mode, Place, Source};
+        let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-            let messages: Vec<(u64, Vec<u8>)> = host.heard.as_ref().map(|from| from.try_iter().collect()).unwrap_or_default();
             let mtc = matches!(host.link.mode, Mode::Follow { source: Source::Mtc { .. } });
             if !matches!(host.link.mode, Mode::Follow { source: Source::MidiClock { .. } | Source::Mtc { .. } }) {
+                host.following = Following::default();
                 return;
             }
+            let messages: Vec<(u64, Vec<u8>)> = host.heard.as_ref().map(|from| from.try_iter().collect()).unwrap_or_default();
             for (at, bytes) in &messages {
                 if mtc {
                     host.mtc.message(*at, bytes);
@@ -126,28 +130,78 @@ impl Engine {
                 }
             }
             let heard = if mtc { host.mtc.heard(now_us) } else { host.clock.heard(now_us) };
-            (heard, mtc.then_some(host.link.offset))
+            (heard, host.link.clone())
         };
-        let state = self.transport.sent();
-        let seconds = self.playhead();
-        let ours = midi_sync::Ours {
-            playing: state.playing,
-            position: match mtc {
-                // Timecode is the outside clock's seconds: ours less the offset.
-                Some(offset) => seconds - offset,
-                None => seconds * state.bpm / 60.0,
-            },
-            bpm: state.bpm,
-        };
-        let actions = match mtc {
-            Some(offset) => midi_sync::correction(&heard, ours, 1.0 / 30.0, |outside| outside + offset, false),
-            None => {
-                let bpm = heard.rate.unwrap_or(state.bpm);
-                midi_sync::correction(&heard, ours, midi_sync::LOCATE_BEYOND_BEATS, |beats| beats * 60.0 / bpm, true)
+        let mtc = matches!(link.mode, Mode::Follow { source: Source::Mtc { .. } });
+        // Where the heard position is: a place of the outside arrangement,
+        // or with none, the song's own time (timecode less the offset, or
+        // beats through the song's tempo map).
+        let place = heard.position.map(|position| match (&link.arrangement, mtc) {
+            (Some(arrangement), true) => arrangement.place_seconds(link.song_seconds(position), heard.note),
+            (Some(arrangement), false) => arrangement.place_beats(position, heard.note, heard.wrapped),
+            (None, true) => Place::Song { entry: 0, seconds: link.song_seconds(position) },
+            (None, false) => Place::Song { entry: 0, seconds: self.project.state().tempo.seconds_at(time::Beats(position)).0 },
+        });
+        let target = match place {
+            Some(Place::Song { entry, seconds }) => {
+                if link.arrangement.is_some() {
+                    self.follow_entry(entry);
+                }
+                Some(seconds)
             }
+            Some(Place::Between | Place::Unknown { .. }) | None => None,
         };
-        for action in actions {
+        {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            host.following = Following {
+                lock: Some(heard.lock),
+                playing: heard.playing,
+                position: heard.position,
+                note: heard.note,
+                place: link.arrangement.as_ref().and(place),
+            };
+        }
+        let ours = midi_sync::Ours { playing: self.transport.sent().playing, seconds: self.heading() };
+        // A frame of timecode; for clock, a tick at 120 bpm.
+        let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
+        for action in midi_sync::follow(&heard, target, ours, tolerance) {
+            // A move refused (the queue full) is asked again next tick.
             let _ = self.move_transport(action);
+        }
+    }
+
+    /// Where the playhead is going: a locate under way's target (where it
+    /// will be when it lands, on the clock now), else where it is. What
+    /// following compares with, so a locate isn't asked twice.
+    pub(crate) fn heading(&self) -> f64 {
+        use transport::Transport as _;
+        let state = self.transport.sent();
+        let now = self.transport.now();
+        match state.locating.filter(|locate| now < locate.at) {
+            Some(locate) => {
+                let early = i64::try_from(locate.at - now).unwrap_or(i64::MAX);
+                state.rate.seconds(time::Samples(locate.to.0 - early)).0
+            }
+            None => self.playhead(),
+        }
+    }
+
+    /// What following an outside clock reads now (locked, riding, lost;
+    /// where it says; the song note; the place): for a screen or an agent.
+    pub fn following(&self) -> transport_link::Following {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).following
+    }
+
+    /// The setlist open goes to `entry` when it's another song: its
+    /// session loaded if it isn't (a part of the same show only locates).
+    fn follow_entry(&self, entry: u64) {
+        use setlist::{EntryId, PerformAction, SetPerformer as _};
+        let Some(performer) = self.performer() else { return };
+        let Some(performance) = performer.performance() else { return };
+        if performance.current != EntryId(entry) {
+            // Refused (not a song here): the place still follows within
+            // what's loaded; the state shows the entry asked for.
+            let _ = performer.perform(PerformAction::GoToSong { entry: EntryId(entry) });
         }
     }
 
@@ -209,4 +263,6 @@ pub(crate) struct LinkHost {
     pub(crate) mtc: midi_sync::MtcFollower,
     pub(crate) heard: Option<std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
     pub(crate) listening: Option<midi_device::PortId>,
+    /// What following read at the last tick.
+    pub(crate) following: transport_link::Following,
 }

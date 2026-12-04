@@ -28,6 +28,9 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// Silent while the transport follows an outside player over MIDI:
+    /// it plays the sound, Studio the lights (the transport link's follow).
+    pub(crate) following: bool,
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
@@ -393,8 +396,10 @@ impl Mix {
         }
         self.live.follow(project);
         self.metronome.follow(&project.tempo);
-        self.master
-            .follow(automate::master_settings(project), automate::master_lanes(project));
+        self.metronome.silence(self.following);
+        let mut master = automate::master_settings(project);
+        master.silent |= self.following;
+        self.master.follow(master, automate::master_lanes(project));
         self.follow_inputs(project);
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
