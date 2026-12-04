@@ -120,14 +120,22 @@ fn Hosted(props: HostedProps) -> Element {
         screen.in_title_bar.set(true);
         screen
     });
-    app_shell::ui::use_top_bar_span("studio/setlist", app_shell::ui::BarSpan::Center, move || {
-        rsx! { studio::screen::SetlistTitleHere { screen: studio::screen::ScreenHandle(screen.clone()) } }
-    });
     rsx! {
         div { style: "position:absolute; inset:0; display:flex;",
             AppShell { title: props.title.clone(), window: props.window.clone(),
+                SetlistInTitleBar { screen: studio::screen::ScreenHandle(screen) }
                 div { style: "position:relative; flex:1; width:100%; height:100%;", App {} }
             }
         }
     }
+}
+
+/// The setlist handed to the shell's title bar: inside `AppShell`, where
+/// the shell's own context is (asked for above it, there is none).
+#[component]
+fn SetlistInTitleBar(screen: studio::screen::ScreenHandle) -> Element {
+    app_shell::ui::use_top_bar_span("studio/setlist", app_shell::ui::BarSpan::Center, move || {
+        rsx! { studio::screen::SetlistTitleHere { screen: screen.clone() } }
+    });
+    rsx! {}
 }
