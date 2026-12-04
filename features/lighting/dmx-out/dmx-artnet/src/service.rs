@@ -4,7 +4,9 @@
 //! is stopped first, so sACN receivers are told a universe is gone). The
 //! desk toggle goes straight to [`Sender::set_enabled`]. Frames are counted
 //! and kept through the sender's loopback [`Sink`], which sees exactly
-//! what passed the rate limiter.
+//! what passed the rate limiter, and offers it to the universe's USB port
+//! ([`UsbPorts`]), whose links outlive a rebind when their port's settings
+//! didn't change.
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -13,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use dmx_out::{Destination, DmxOut, Frame, Levels, OutputAction, OutputError, OutputKind, OutputStatus, Outputs, UniverseStatus};
 
+use crate::usb::{NoPorts, Offering, UsbPorts, link::Ports, serial::SystemPorts};
 use crate::{ArtnetOutput, BindAddrs, OutputConfig, Protocol, SacnOutput, Sender, UniverseOutput, default_broadcast_addr};
 
 /// What went out per universe: how many frames, and the last.
@@ -30,6 +33,7 @@ pub struct ArtnetOut {
     /// The clock a frame's `at` counts from.
     start: Instant,
     sent: Sent,
+    usb: UsbPorts,
     state: Mutex<State>,
 }
 
@@ -52,6 +56,7 @@ pub fn config_of(outputs: &Outputs) -> OutputConfig {
                 enabled: output.enabled,
                 sacn: None,
                 artnet: None,
+                usb: None,
                 max_hz: output.max_hz,
                 keepalive_hz: output.keepalive_hz,
             };
@@ -74,6 +79,7 @@ pub fn config_of(outputs: &Outputs) -> OutputConfig {
                             broadcast_addr: default_broadcast_addr(),
                         });
                     }
+                    OutputKind::Usb(usb) => universe.usb = Some(usb.clone()),
                 }
             }
             (output.universe, universe)
@@ -84,31 +90,42 @@ pub fn config_of(outputs: &Outputs) -> OutputConfig {
 
 impl ArtnetOut {
     /// A sender named `source` (its sACN CID comes from the name) with no
-    /// outputs yet, binding at `addrs` (the defaults are a real rig's).
+    /// outputs yet, binding at `addrs` (the defaults are a real rig's) and
+    /// sending to the machine's USB serial ports.
     #[must_use]
     pub fn new(source: &str, addrs: BindAddrs) -> ArtnetOut {
+        ArtnetOut::with_ports(source, addrs, Arc::new(SystemPorts))
+    }
+
+    /// [`ArtnetOut::new`], with the USB ports found in `ports`.
+    #[must_use]
+    pub fn with_ports(source: &str, addrs: BindAddrs, ports: Arc<dyn Ports>) -> ArtnetOut {
         let sent: Sent = Arc::default();
         let outputs = Outputs::default();
-        let sender = Self::bind(&outputs, source, addrs, &sent);
+        let usb = UsbPorts::new(ports);
+        let sender = Self::bind(&outputs, source, addrs, &sent, usb.offering());
         ArtnetOut {
             source: source.to_string(),
             addrs,
             start: Instant::now(),
             sent,
+            usb,
             state: Mutex::new(State { outputs, sender }),
         }
     }
 
-    /// Bound to loopback on ports the system picks: for tests.
+    /// Bound to loopback on ports the system picks, and opening no USB
+    /// port: for tests.
     #[must_use]
     pub fn loopback(source: &str) -> ArtnetOut {
         let any = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
-        ArtnetOut::new(source, BindAddrs { sacn: any, artnet: any })
+        ArtnetOut::with_ports(source, BindAddrs { sacn: any, artnet: any }, Arc::new(NoPorts))
     }
 
-    fn bind(outputs: &Outputs, source: &str, addrs: BindAddrs, sent: &Sent) -> Sender {
+    fn bind(outputs: &Outputs, source: &str, addrs: BindAddrs, sent: &Sent, usb: Offering) -> Sender {
         let counts = Arc::clone(sent);
         let sender = Sender::bind_at(config_of(outputs), source, addrs).with_sink(Box::new(move |universe: u16, data: &[u8; 512]| {
+            usb.offer(universe, data);
             let mut counts = lock(&counts);
             let entry = counts.entry(universe).or_insert((0, [0; 512]));
             entry.0 += 1;
@@ -123,11 +140,12 @@ impl DmxOut for ArtnetOut {
     fn execute(&self, action: OutputAction) -> Result<(), OutputError> {
         let mut state = lock(&self.state);
         let next = state.outputs.apply(&action)?;
+        self.usb.follow(&next);
         if let OutputAction::SetEnabled { enabled } = action {
             state.sender.set_enabled(enabled);
         } else {
             state.sender.stop();
-            state.sender = Self::bind(&next, &self.source, self.addrs, &self.sent);
+            state.sender = Self::bind(&next, &self.source, self.addrs, &self.sent, self.usb.offering());
             // A universe that's gone or changed starts its count afresh.
             lock(&self.sent).retain(|universe, _| next.get(*universe) == state.outputs.get(*universe));
         }
@@ -152,25 +170,38 @@ impl DmxOut for ArtnetOut {
     fn status(&self) -> OutputStatus {
         let status = lock(&self.state).sender.status();
         let sent = lock(&self.sent);
+        let mut errors = status.errors;
+        let universes = status
+            .per_universe
+            .iter()
+            .map(|u| {
+                let mut protocols: Vec<dmx_out::Protocol> = u
+                    .protocols
+                    .iter()
+                    .map(|p| match p {
+                        Protocol::Sacn => dmx_out::Protocol::Sacn,
+                        Protocol::Artnet => dmx_out::Protocol::Artnet,
+                    })
+                    .collect();
+                let usb = self.usb.status(u.universe).map(|(port, error)| {
+                    if port.connected {
+                        protocols.push(dmx_out::Protocol::Usb);
+                    }
+                    errors.extend(error);
+                    port
+                });
+                UniverseStatus {
+                    universe: u.universe,
+                    protocols,
+                    sent: sent.get(&u.universe).map_or(0, |(count, _)| *count),
+                    usb,
+                }
+            })
+            .collect();
         OutputStatus {
             enabled: status.enabled,
-            universes: status
-                .per_universe
-                .iter()
-                .map(|u| UniverseStatus {
-                    universe: u.universe,
-                    protocols: u
-                        .protocols
-                        .iter()
-                        .map(|p| match p {
-                            Protocol::Sacn => dmx_out::Protocol::Sacn,
-                            Protocol::Artnet => dmx_out::Protocol::Artnet,
-                        })
-                        .collect(),
-                    sent: sent.get(&u.universe).map_or(0, |(count, _)| *count),
-                })
-                .collect(),
-            errors: status.errors,
+            universes,
+            errors,
         }
     }
 }

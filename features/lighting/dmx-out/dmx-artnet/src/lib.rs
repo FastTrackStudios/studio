@@ -1,5 +1,5 @@
-//! The DMX transport: one socket set, and a frame out of it per universe
-//! at a bounded rate.
+//! The DMX transport: one socket set and the USB serial ports, and a frame
+//! out of them per universe at a bounded rate.
 //!
 //! The facade of the `dmx` feature. It owns the sockets, the rate
 //! limiting and the Art-Net poll/reply loop; it owns no packet layout.
@@ -33,6 +33,7 @@ pub mod artnet;
 pub mod proto;
 pub mod sacn;
 pub mod service;
+pub mod usb;
 
 pub use artnet::PortAddress;
 pub use proto::*;
@@ -223,7 +224,7 @@ impl Sender {
         let universes = config
             .universes
             .iter()
-            .filter(|(_, u)| u.sacn.is_some() || u.artnet.is_some())
+            .filter(|(_, u)| u.has_protocol())
             .map(|(n, u)| {
                 (
                     *n,

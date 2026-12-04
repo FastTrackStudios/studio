@@ -41,6 +41,9 @@ pub struct UniverseOutput {
     pub sacn: Option<SacnOutput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artnet: Option<ArtnetOutput>,
+    /// A USB serial port ("Open DMX" converter), sent by [`crate::usb`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb: Option<dmx_out::Usb>,
     /// Ceiling on how often a changed frame goes out. DMX itself refreshes
     /// at ~44 Hz, so sending faster only burns the network.
     #[serde(default = "default_max_hz")]
@@ -56,6 +59,7 @@ impl Default for UniverseOutput {
             enabled: true,
             sacn: None,
             artnet: None,
+            usb: None,
             max_hz: default_max_hz(),
             keepalive_hz: default_keepalive_hz(),
         }
@@ -145,6 +149,14 @@ pub const fn default_broadcast_addr() -> Ipv4Addr {
     Ipv4Addr::BROADCAST
 }
 
+impl UniverseOutput {
+    /// Whether it goes out by anything at all.
+    #[must_use]
+    pub const fn has_protocol(&self) -> bool {
+        self.sacn.is_some() || self.artnet.is_some() || self.usb.is_some()
+    }
+}
+
 impl OutputConfig {
     /// The key this config lives under in a venue manifest.
     pub const VENUE_KEY: &'static str = "dmx";
@@ -165,9 +177,7 @@ impl OutputConfig {
     /// True if at least one enabled universe has a protocol.
     #[must_use]
     pub fn has_output(&self) -> bool {
-        self.universes
-            .values()
-            .any(|u| u.enabled && (u.sacn.is_some() || u.artnet.is_some()))
+        self.universes.values().any(|u| u.enabled && u.has_protocol())
     }
 }
 
