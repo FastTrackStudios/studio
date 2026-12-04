@@ -649,7 +649,7 @@ fn track_named(state: &ProjectState, parent: Option<TrackId>, name: &str) -> Opt
 /// The Keyflow folder: the top-level track of that name, or the action
 /// that makes it.
 fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<ProjectAction>, TrackId) {
-    if let Some(folder) = track_named(state, None, midi::FOLDER) {
+    if let Some(folder) = track_named(state, None, midi::FOLDER).or_else(|| track_named(state, None, midi::OLD_FOLDER)) {
         return (Vec::new(), folder);
     }
     let folder = TrackId(fresh_id(state, fresh));

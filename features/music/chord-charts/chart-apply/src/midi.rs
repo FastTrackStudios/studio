@@ -32,8 +32,12 @@ use tempo_map::TempoMap;
 use time::Seconds;
 
 
-/// The Keyflow folder (old `scaffold.rs:83`), first after the Guide.
-pub const FOLDER: &str = "Keyflow";
+/// The chart's folder, first after the Guide: its row the whole chart, its
+/// tracks its parts (#1139).
+pub const FOLDER: &str = "Chart";
+/// The name old Studio gave it (`scaffold.rs:83`): a song with a folder so
+/// named has its chart there.
+pub const OLD_FOLDER: &str = "Keyflow";
 /// The track the chart's item is on, in the Keyflow folder.
 pub const CHORD_TRACK: &str = "CHORD";
 

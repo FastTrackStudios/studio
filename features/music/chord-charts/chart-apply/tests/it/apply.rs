@@ -189,10 +189,10 @@ fn the_chart_shown_keeps_step_with_the_sections_laid() {
     }
 }
 
-/// The chart item on Keyflow/CHORD: `(start beats, pitches)` per chord and
+/// The chart item on Chart/CHORD: `(start beats, pitches)` per chord and
 /// its text events `(beats, text)`.
 fn chart_item(state: &ProjectState) -> (Vec<(f64, Vec<u8>)>, Vec<(f64, String)>, item::Item) {
-    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == "Keyflow").expect("the Keyflow folder").id;
+    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER).expect("the chart's folder").id;
     let chord = state.tracks.all().iter().find(|t| t.parent == Some(folder) && t.name == "CHORD").expect("its CHORD track").id;
     let item = state.items.on(chord).next().expect("the chart item").clone();
     let content = midi_item::MidiItem::of(&item).expect("MIDI");
@@ -298,7 +298,7 @@ fn the_lyrics_are_lyric_events_on_their_own_track() {
     // chart-repeats (0-16 s, 2 s a bar at 120: 2 quarters a second).
     let applied = apply_with_lyrics(REPEATS, Some(LRC), "Song", &ProjectState::default(), &mut ids()).unwrap();
     let state = ProjectState::default().apply_all(&applied.actions).unwrap();
-    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == "Keyflow").unwrap().id;
+    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER).unwrap().id;
     let track = state.tracks.all().iter().find(|t| t.parent == Some(folder) && t.name == "Lyrics").expect("the Lyrics track").id;
     let item = state.items.on(track).next().unwrap();
     assert_eq!(midi_conventions::Role::of(&item.data), Some(midi_conventions::Role::Lyrics));
