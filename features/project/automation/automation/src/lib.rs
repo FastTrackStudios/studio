@@ -46,6 +46,7 @@ pub mod by_section;
 mod items;
 pub mod edits;
 pub mod follow;
+pub mod manager;
 pub mod generate;
 mod modes;
 pub mod timebase;
@@ -879,6 +880,49 @@ impl Automation {
                 envelope.point_ids.clear();
                 envelope.authors.clear();
             }
+            AutomationAction::ShowEnvelopes { filter, visible } => {
+                for envelope in next.envelopes.iter_mut().filter(|envelope| filter.takes(envelope)) {
+                    envelope.visible = *visible;
+                }
+            }
+            AutomationAction::ArmEnvelopes { filter, armed } => {
+                for envelope in next.envelopes.iter_mut().filter(|envelope| filter.takes(envelope)) {
+                    envelope.armed = *armed;
+                }
+            }
+            AutomationAction::BypassEnvelopes { filter, bypassed } => {
+                for envelope in next.envelopes.iter_mut().filter(|envelope| filter.takes(envelope)) {
+                    envelope.bypassed = *bypassed;
+                }
+            }
+            AutomationAction::RemoveEmptyEnvelopes { holder } => {
+                next.envelopes.retain(|envelope| !(envelope.points.is_empty() && holder.is_none_or(|holder| envelope.target.holder == holder)));
+            }
+            AutomationAction::Automate { address, new_id } => {
+                check_address(address)?;
+                match next.envelopes.iter_mut().find(|envelope| envelope.target == *address) {
+                    Some(envelope) => {
+                        envelope.visible = true;
+                        envelope.armed = true;
+                    }
+                    None => {
+                        if self.get(*new_id).is_some() {
+                            return Err(AutomationError::EnvelopeExists { id: *new_id });
+                        }
+                        let made = Envelope { visible: true, armed: true, ..Envelope::new(*new_id, address.clone()) };
+                        let place = next.envelopes.partition_point(|other| other.id < *new_id);
+                        next.envelopes.insert(place, made);
+                    }
+                }
+            }
+            AutomationAction::Unautomate { address, force } => {
+                let envelope = self.on(address).ok_or(AutomationError::NotAutomated)?;
+                if !envelope.points.is_empty() && !force {
+                    return Err(AutomationError::HasPoints { points: envelope.points.len() as u32 });
+                }
+                let id = envelope.id;
+                next.envelopes.retain(|envelope| envelope.id != id);
+            }
             AutomationAction::WriteAuthored { id, author, points, keep_user_edits } => {
                 next.planned(*id, |envelope| plan_authored(envelope, author, points, *keep_user_edits))?;
             }
@@ -1034,6 +1078,28 @@ pub enum AutomationAction {
     PasteSpan { id: EnvelopeId, points: Vec<Point>, at: f64, replace: bool },
     /// Delete every point of an envelope (the envelope stays).
     ClearEnvelope { id: EnvelopeId },
+    /// Show or hide every envelope `filter` takes.
+    ShowEnvelopes { filter: manager::Filter, visible: bool },
+    /// Arm or disarm every envelope `filter` takes.
+    ArmEnvelopes { filter: manager::Filter, armed: bool },
+    /// Bypass or play every envelope `filter` takes.
+    BypassEnvelopes { filter: manager::Filter, bypassed: bool },
+    /// Remove every envelope with no points (on `holder`, or anywhere).
+    RemoveEmptyEnvelopes {
+        #[serde(default)]
+        holder: Option<Holder>,
+    },
+    /// Automate a parameter: its envelope made (as `new_id`) when it has
+    /// none, shown and armed (what a parameter's menu and "show last
+    /// touched" do).
+    Automate { address: Address, new_id: EnvelopeId },
+    /// Stop automating a parameter: its envelope removed; refused while it
+    /// has points unless `force`.
+    Unautomate {
+        address: Address,
+        #[serde(default)]
+        force: bool,
+    },
     /// Points written by `author` (a leveler, a plug-in, an agent) over the
     /// span they cover, replacing what's there; with `keep_user_edits`, the
     /// user's own points there stay and shape their stretches.
@@ -1092,6 +1158,10 @@ pub enum AutomationError {
     NoTrackMode,
     #[error("no points are selected")]
     EmptySelection,
+    #[error("that parameter has no envelope")]
+    NotAutomated,
+    #[error("its envelope has {points} points: say force to remove them")]
+    HasPoints { points: u32 },
     #[error("a ratio of {ratio} isn't a positive number")]
     BadRatio { ratio: f64 },
     #[error("those two parameters' units differ: copy them normalised")]

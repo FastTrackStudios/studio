@@ -1028,3 +1028,76 @@ mod following {
         assert_eq!(inserted.get(e(2)), start.get(e(2)), "track 2 not named: untouched");
     }
 }
+
+// ── the envelope manager (automation 10, #1120) ──────────────────────────
+
+mod managing {
+    use super::*;
+    use crate::manager::{Filter, manager};
+    use parameters::{Address, Catalogue, Holder, Parameter, ParameterId, Resolution, Unit, Unresolved, strip};
+
+    /// A catalogue of a strip's fixed list and one effect (block 7) with
+    /// two parameters: what `parameters-fake` does, written small here.
+    struct Small;
+    impl Catalogue for Small {
+        fn list(&self, holder: Holder) -> Vec<Parameter> {
+            match holder {
+                Holder::Slot(7) => vec![Parameter::new(3, "Cutoff", Unit::Hertz, 20.0, 20_000.0, 1000.0), Parameter::new(4, "Q", Unit::Number { decimals: 2 }, 0.1, 10.0, 0.7)],
+                other => strip::list(other),
+            }
+        }
+        fn describe(&self, address: Address) -> Result<Parameter, Unresolved> {
+            self.list(address.holder).into_iter().find(|p| p.id == address.parameter).ok_or(Unresolved::NoParameter)
+        }
+    }
+
+    #[test]
+    fn the_manager_lists_every_parameter_of_every_block_in_order_and_keeps_the_unresolved() {
+        // The fixture's effect envelope is on block 7's parameter 3 (Cutoff);
+        // add one on a parameter block 7 doesn't have.
+        let gone = Envelope { points: vec![pt(0.0, 0.5)], ..Envelope::new(e(5), Address::new(Holder::Slot(7), ParameterId::Number(99))) };
+        let automation = automation().apply(&AddEnvelope { envelope: gone }).unwrap();
+        let rows = manager(&automation, &AutomationItems::default(), &Small, &[Holder::Track(1), Holder::Slot(7)]);
+        let names: Vec<_> = rows.iter().map(|row| match &row.parameter {
+            Resolution::Resolved(parameter) => parameter.name.clone(),
+            Resolution::Unresolved { .. } => "?".into(),
+        }).collect();
+        assert_eq!(names, ["Volume", "Volume (pre-FX)", "Trim volume", "Pan", "Pan (pre-FX)", "Width", "Width (pre-FX)", "Mute", "Cutoff", "Q", "?"]);
+        assert_eq!((rows[0].envelope, rows[0].points), (Some(e(1)), 2), "the vocal's volume is automated");
+        assert_eq!(rows[8].envelope, Some(e(2)), "the EQ's cutoff");
+        assert_eq!(rows[10].envelope, Some(e(5)), "the unresolved one kept");
+    }
+
+    #[test]
+    fn show_all_with_points_shows_exactly_those() {
+        let shown = automation().apply(&ShowEnvelopes { filter: Filter::WithPoints, visible: true }).unwrap();
+        assert!(shown.get(e(1)).unwrap().visible, "it has points");
+        assert!(!shown.get(e(2)).unwrap().visible, "it has none");
+        let armed = automation().apply(&ArmEnvelopes { filter: Filter::Ids(vec![e(2)]), armed: true }).unwrap();
+        assert!(armed.get(e(2)).unwrap().armed && !armed.get(e(1)).unwrap().armed);
+        let bypassed = automation().apply(&BypassEnvelopes { filter: Filter::All, bypassed: true }).unwrap();
+        assert!(bypassed.envelopes().iter().all(|envelope| envelope.bypassed));
+        let cleaned = automation().apply(&RemoveEmptyEnvelopes { holder: None }).unwrap();
+        assert_eq!(cleaned.envelopes().len(), 1, "the empty effect envelope removed");
+    }
+
+    #[test]
+    fn automate_creates_shows_and_arms_in_one_step() {
+        let pan = Target::Pan(TrackId(1)).address();
+        let made = automation().apply(&Automate { address: pan.clone(), new_id: e(9) }).unwrap();
+        let envelope = made.on(&pan).unwrap();
+        assert_eq!((envelope.id, envelope.visible, envelope.armed), (e(9), true, true));
+        // Already automated: shown and armed, no second envelope.
+        let again = automation().apply(&Automate { address: Target::Volume(TrackId(1)).address(), new_id: e(9) }).unwrap();
+        assert!(again.get(e(9)).is_none() && again.get(e(1)).unwrap().visible);
+        assert_eq!(automation().apply(&Automate { address: Address::new(Holder::Track(1), "cutoff"), new_id: e(9) }), Err(AutomationError::NotAutomatable));
+    }
+
+    #[test]
+    fn unautomate_with_points_is_refused_without_force() {
+        let volume = Target::Volume(TrackId(1)).address();
+        assert_eq!(automation().apply(&Unautomate { address: volume.clone(), force: false }), Err(AutomationError::HasPoints { points: 2 }));
+        assert!(automation().apply(&Unautomate { address: volume, force: true }).unwrap().get(e(1)).is_none());
+        assert_eq!(automation().apply(&Unautomate { address: Target::Pan(TrackId(1)).address(), force: false }), Err(AutomationError::NotAutomated));
+    }
+}

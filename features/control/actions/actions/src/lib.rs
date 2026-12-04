@@ -1054,6 +1054,12 @@ actions! {
         PasteSpan "paste_span" Changes,
         ClearEnvelope "clear_envelope" Destroys,
         WriteAuthored "write_authored" Changes,
+        ShowEnvelopes "show_envelopes" Changes,
+        ArmEnvelopes "arm_envelopes" Changes,
+        BypassEnvelopes "bypass_envelopes" Changes,
+        RemoveEmptyEnvelopes "remove_empty_envelopes" Destroys,
+        Automate "automate" Changes,
+        Unautomate "unautomate" Destroys,
         ClearAuthored "clear_authored" Destroys,
         ClearPoints "clear_points" Changes,
     }
