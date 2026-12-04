@@ -110,8 +110,12 @@ fn key_at(staff: &Staff, tick: i64) -> KeySignature {
     KeySignature::from_sharps(i32::from(sharps), minor)
 }
 
-/// The written key at `tick`: the concert one moved by the instrument's interval.
+/// The written key at `tick`: the concert one moved by the instrument's
+/// interval; none on a percussion staff (its lines are sounds, not pitches).
 fn written_key_at(staff: &Staff, tick: i64) -> KeySignature {
+    if staff.instrument.clefs[0] == Some(crate::instrument::StaffClef::Percussion) {
+        return KeySignature::from_sharps(0, false);
+    }
     key_at(staff, tick).transposed(staff.instrument.written)
 }
 

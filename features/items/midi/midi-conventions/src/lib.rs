@@ -32,13 +32,18 @@ pub enum Role {
     Chart,
     /// The song's sung lines: [`lyrics`] events, no notes.
     Lyrics,
+    /// A part of the chart on a track of its own (its hits, its melodies,
+    /// its bass, an instrument's cues), cut from the chart's item and made
+    /// again with it: read, never sounded.
+    ChartPart,
 }
 
 /// The item data field that holds a MIDI item's [`Role`].
 pub const ROLE: &str = "role";
 
 impl Role {
-    const ALL: [(Role, &'static str); 5] = [(Role::Click, "click"), (Role::Count, "count"), (Role::Guide, "guide"), (Role::Chart, "chart"), (Role::Lyrics, "lyrics")];
+    const ALL: [(Role, &'static str); 6] =
+        [(Role::Click, "click"), (Role::Count, "count"), (Role::Guide, "guide"), (Role::Chart, "chart"), (Role::Lyrics, "lyrics"), (Role::ChartPart, "chart-part")];
 
     pub fn name(self) -> &'static str {
         Role::ALL.iter().find(|(role, _)| *role == self).expect("every role is listed").1

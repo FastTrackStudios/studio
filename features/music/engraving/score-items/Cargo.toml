@@ -15,6 +15,8 @@ midi-item.workspace = true
 # Where its bars are: the tempo map's meters and tempos.
 tempo-map.workspace = true
 time.workspace = true
+# A chord chart's Keyflow text, read to be engraved as a Master Rhythm row.
+keyflow-lang.workspace = true
 # How a written note is spelt, and a transposing instrument's interval.
 spelling.workspace = true
 # The one engraver: the score model and its system layout (ties, slurs,

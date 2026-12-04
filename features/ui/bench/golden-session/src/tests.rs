@@ -15,7 +15,7 @@ fn the_committed_fixture_opens_and_every_played_file_has_its_peaks() {
     assert_eq!(project.tracks.all().len(), 165, "the band's 139 less its second guide, the keys and synths' 5, the orchestra's 22");
     let top: Vec<&str> = project.tracks.all().iter().filter(|track| track.parent.is_none()).map(|track| track.name.as_str()).collect();
     assert_eq!(top, ["Guide", "Drums", "Bass", "Electric GTR", "Keys", "Synth", "Orchestra", "Reference", "REFERENCES", "UTILITY BUS", "MIX BUS"], "laid out as the owner does");
-    assert_eq!(project.items.all().len(), 25_519);
+    assert_eq!(project.items.all().len(), 25_523);
     assert_eq!(project.tempo.bpm, 160.0);
     let sections: Vec<&str> = project.marks.regions().iter().filter(|region| region.lane == Some(1) && region.end <= 277.5).map(|region| region.name.as_str()).collect();
     assert_eq!(sections.first(), Some(&"IN"));
@@ -310,7 +310,7 @@ mod orchestra_session {
             // The Ode is orchestrated without a harp (Going Home has one): its track is there, tacet.
             assert_eq!(project.items.on(track.id).count() >= 1, name != "Harp", "{name}");
         }
-        assert_eq!(project.items.all().len(), 44, "an item a phrase (8 bars) where each instrument plays in it");
+        assert_eq!(project.items.all().len(), 48, "an item a phrase (8 bars) where each instrument plays in it (the brass all three)");
         let regions: Vec<(&str, f64)> = project.marks.regions().iter().map(|region| (region.name.as_str(), region.start)).collect();
         assert_eq!(regions, [("Ode to Joy (Beethoven, orchestrated here)", 0.0)]);
         assert_eq!(project.tempo.points().first().map(|point| point.bpm), Some(120.0));

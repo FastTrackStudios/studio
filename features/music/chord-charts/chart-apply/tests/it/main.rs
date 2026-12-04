@@ -6,3 +6,4 @@
 mod apply;
 mod charts;
 mod fixtures;
+mod parts;

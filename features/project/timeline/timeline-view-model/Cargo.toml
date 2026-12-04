@@ -35,6 +35,10 @@ midi-conventions.workspace = true
 score-items.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
+# The chord chart's bars as played, for its Master Rhythm row (#1139).
+chart-apply.workspace = true
+# Why a chart's row couldn't be made, said once.
+tracing.workspace = true
 # An envelope point (the curve contract).
 curve.workspace = true
 parameters.workspace = true

@@ -1290,7 +1290,10 @@ impl Painter {
             };
             let recorded = self.recorded(lanes, key, item.page, (width, height), &values, fill.as_deref(), painted);
             if stand_in.get() {
-                // Drawn again when what it's waiting for arrives (its key changes).
+                // Drawn again when what it's waiting for arrives (its key
+                // changes), and not kept: kept, the next frame would find it
+                // and want no frame after, and the arrival would go undrawn.
+                self.kept.remove(&(key, item.page, width.round() as u32, (height * 4.0).round() as u32));
                 painted.pending += 1;
             }
             recorded

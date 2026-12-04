@@ -74,8 +74,12 @@ impl Instrument {
         let name = name.to_ascii_lowercase();
         let has = |word: &str| name.contains(word);
         let written = |clef: StaffClef, steps: i32, semitones: i32| Instrument { written: Interval::new(steps, semitones), ..Instrument::plain(clef) };
-        if has("harp") || has("piano") || has("celesta") || has("organ") || has("keys") {
+        // A keyboard's part is a grand staff once it has notes to put on two;
+        // with none (a chart's cues for the keys) one staff reads.
+        if (has("harp") || has("piano") || has("celesta") || has("organ") || has("keys")) && !pitches.is_empty() {
             Instrument::grand()
+        } else if has("keys") || has("piano") || has("organ") {
+            Instrument::plain(StaffClef::Treble)
         } else if has("piccolo") {
             written(StaffClef::Treble, -7, -12)
         } else if has("bass clarinet") {
@@ -96,7 +100,7 @@ impl Instrument {
             Instrument::plain(StaffClef::Alto)
         } else if has("cello") || has("bassoon") || has("trombone") || has("tuba") || has("timpani") || has("bass") {
             Instrument::plain(StaffClef::Bass)
-        } else if has("percussion") || has("drum") || has("cymbal") {
+        } else if has("percussion") || has("drum") || has("cymbal") || has("hits") {
             Instrument::plain(StaffClef::Percussion)
         } else if has("flute") || has("oboe") || has("violin") || has("soprano") || has("alto") {
             Instrument::plain(StaffClef::Treble)

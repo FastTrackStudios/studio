@@ -62,6 +62,7 @@
 //! isn't a chart reads as one with no sections.
 
 pub mod midi;
+pub mod parts;
 
 use std::collections::BTreeMap;
 
@@ -257,6 +258,23 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
     let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
     let chart_actions = chart_item(&layout, text, &charted, folder, &mut fresh_once);
     actions.extend(chart_actions);
+    let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
+    actions.extend(folder_view(&layout, text, &charted, folder, &mut fresh_once));
+    // Its parts beside it, each on a track of its own (#1139).
+    if let Ok(chart) = parse_chart(text) {
+        let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
+        // Where it writes in the bass clef: a section in it, or a chart that is.
+        let bass_bars: Vec<(i64, bool)> = layout
+            .bars
+            .iter()
+            .map(|bar| {
+                let clef = chart.sections.get(bar.section).and_then(|section| section.clef).or(chart.initial_clef);
+                ((bar.at * midi_item::TICKS_PER_QUARTER as f64).round() as i64, clef == Some(chord_chart::chart::ChartClef::Bass))
+            })
+            .collect();
+        let bass_at = |tick: i64| bass_bars.iter().take_while(|(at, _)| *at <= tick).last().is_some_and(|(_, bass)| *bass);
+        actions.extend(parts::items(&chart_midi::write(&chart, &layout.bars), &bass_at, layout.song_end, &charted, folder, &mut fresh_once));
+    }
     if let Some(lrc) = lrc {
         let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
         actions.extend(lyrics_item(lrc, &layout, &charted, folder, &mut fresh_once));
@@ -633,7 +651,12 @@ fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<
         return (Vec::new(), folder);
     }
     let folder = TrackId(fresh_id(state, fresh));
-    (vec![ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) })], folder)
+    // Twice a row: the whole chart is drawn on it, its parts on its tracks (#1139).
+    let made = vec![
+        ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) }),
+        ProjectAction::Track(TrackAction::SetHeight { id: folder, height: Some(midi::FOLDER_HEIGHT) }),
+    ];
+    (made, folder)
 }
 
 /// A fresh id no track or item of `state` has.
@@ -686,6 +709,26 @@ fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId
     let Ok(chart) = parse_chart(text) else { return Vec::new() };
     let content = chart_midi::write(&chart, &layout.bars);
     one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh)
+}
+
+/// The whole chart drawn on its folder (#1139): an item of the folder's
+/// own holding the chart's text and no notes (its Master Rhythm row),
+/// across the song; its tracks hold its parts.
+fn folder_view(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+    let mut wanted = midi_item::MidiItem::new().item(ItemId(0), folder, 0.0, layout.song_end);
+    midi_conventions::Role::ChartPart.write_into(&mut wanted.data);
+    wanted.data.insert(midi_conventions::chart::SOURCE.into(), item::KindValue::Text(text.to_string()));
+    let mine: Vec<&item::Item> = state.items.on(folder).filter(|i| midi_conventions::Role::of(&i.data) == Some(midi_conventions::Role::ChartPart)).collect();
+    if let [one] = mine.as_slice()
+        && one.position == wanted.position
+        && one.length == wanted.length
+        && one.data == wanted.data
+    {
+        return Vec::new();
+    }
+    let mut actions: Vec<ProjectAction> = mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })).collect();
+    actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(fresh_id(state, fresh)), ..wanted } }));
+    actions
 }
 
 /// The track the lyrics are on, in the Keyflow folder (`lyrics::LYRICS_TRACK`).
