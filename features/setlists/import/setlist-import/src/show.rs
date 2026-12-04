@@ -121,6 +121,33 @@ pub fn with_cards(project: &ProjectState, cards: &[Card]) -> (ProjectState, usiz
     (ProjectState::from(parts), cards.len())
 }
 
+/// What the show's `.rpp` (`text`) holds for its tracks' look, in words:
+/// colours set by hand (`PEAKCOL` with REAPER's custom-colour flag, the
+/// only ones old Studio read: `project_loader.rs` `custom_color`), item
+/// colours, folders opened and closed (`ISBUS`), heights (`TRACKHEIGHT`)
+/// and tracks hidden from the track list (`SHOWINMIX`). For the import
+/// report: what the session keeps of them and what it can't.
+#[must_use]
+pub fn track_look_notes(text: &str) -> Vec<String> {
+    let Ok(file) = rpp::parse_project_text(text) else { return Vec::new() };
+    const CUSTOM: i32 = 0x0100_0000;
+    let tracks = &file.tracks;
+    let own_colour = tracks.iter().filter(|t| t.peak_color.is_some_and(|c| c & CUSTOM != 0)).count();
+    let default_colour = tracks.iter().filter(|t| t.peak_color.is_some_and(|c| c & CUSTOM == 0)).count();
+    let item_colours = tracks.iter().flat_map(|t| &t.items).filter(|i| i.color.is_some_and(|c| c & CUSTOM != 0)).count();
+    let opened = tracks.iter().filter(|t| t.folder.as_ref().is_some_and(|f| f.indentation > 0)).count();
+    let closed: i32 = tracks.iter().filter_map(|t| t.folder.as_ref()).filter(|f| f.indentation < 0).map(|f| -f.indentation).sum();
+    let heights = tracks.iter().filter(|t| t.track_height.as_ref().is_some_and(|h| h.height > 0)).count();
+    let hidden = tracks.iter().filter(|t| t.show_in_mixer.as_ref().is_some_and(|m| !m.show_in_track_list)).count();
+    vec![
+        format!("track colours: {own_colour} of {} set by hand; {default_colour} REAPER's default (PEAKCOL without the custom flag, which old Studio ignored too): every track coloured by its group", tracks.len()),
+        format!("item colours: {item_colours} set (old Studio carried none)"),
+        format!("folders: {opened} opened, {closed} closed{}", if opened as i32 > closed { " (folders never closed: the Live set's groups didn't survive its conversion; the template's folders instead)" } else { "" }),
+        format!("track heights: {heights} set (the look's otherwise)"),
+        format!("hidden from the track list: {hidden}"),
+    ]
+}
+
 /// How far apart two tempo maps may put the same song beat before a song
 /// laid by one would land off the show's audio, seconds.
 pub const TEMPO_TOLERANCE: f64 = 0.010;

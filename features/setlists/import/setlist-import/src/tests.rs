@@ -557,3 +557,94 @@ fn a_song_laid_in_brings_its_sections_in_place_of_the_shows_cards() {
     assert_eq!(regions, [(90.0, 100.0, "Outro"), (100.0, 112.0, "intro"), (112.0, 130.0, "verse"), (140.0, 150.0, "Next")]);
     assert_eq!(laid.replaced, 2, "the cards in its stretch");
 }
+
+/// A show as the recital's REAPER project has it: tracks named by family
+/// (`VOX - `, `SYNTHS - `…), REAPER's default colours (one set by hand), a
+/// folder opened and never closed, every track with an item.
+const SHOW_TRACKS: &str = r#"<REAPER_PROJECT 0.1 "7.0" 1700000000
+  TEMPO 120 4 4
+  MARKER 1 0 "First Song" 0 0 0 B "" 0
+  MARKER 2 10 "SONG END" 0 0 0 B "" 0
+  <TRACK
+    NAME "SONG REFERENCE Reference +G:REFERENCE"
+    PEAKCOL 16738740
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "SONG REFERENCE Reference +G:REFERENCE"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "VOX - Lead"
+    PEAKCOL 8388863
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "VOX - Lead"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "SYNTHS - PADS"
+    PEAKCOL 16711680
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "SYNTHS - PADS"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "BASS - SUB"
+    PEAKCOL 16777471
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "BASS - SUB"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "DRUMS - KICK"
+    PEAKCOL 16711680
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "DRUMS - KICK"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "[Group] Ghosts +G:GHOSTS"
+    ISBUS 1 1
+  >
+>
+"#;
+
+#[test]
+fn what_a_shows_tracks_carry_of_their_look_is_said() {
+    let notes = crate::show::track_look_notes(SHOW_TRACKS);
+    assert!(notes[0].starts_with("track colours: 1 of 6 set by hand; 4 REAPER's default"), "{notes:?}");
+    assert!(notes[2].starts_with("folders: 1 opened, 0 closed (folders never closed"), "{notes:?}");
+}

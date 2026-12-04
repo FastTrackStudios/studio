@@ -19355,6 +19355,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "track",
+ "track-colours",
  "transport",
  "transport-bar",
  "transport-link",
