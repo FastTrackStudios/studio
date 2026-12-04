@@ -191,10 +191,10 @@ fn fts_draws_every_page_of_the_bar() {
     }
     let white = theme::Color::rgb(255, 255, 255);
     let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
-    let drawn = pages.draw(crate::SONG, (200.0, crate::HEIGHT), &crate::tab_values(&tab, false, false), "k", white, &mut |_, _| {}).expect("FTS draws a song's tab");
+    let drawn = pages.draw(crate::SONG, (200.0, crate::HEIGHT), &crate::tab_values(&tab, false), "k", white, &mut |_, _| {}).expect("FTS draws a song's tab");
     assert!(drawn.svg.contains("Two"), "{}", drawn.svg);
-    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true, false), "k", white, &mut |_, _| {});
-    assert!(arrow.expect("FTS draws an arrow").svg.contains('›'));
+    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true), "k", white, &mut |_, _| {});
+    assert!(arrow.expect("FTS draws an arrow").svg.contains("<path"), "a chevron");
     let bar = pages.draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Silent Night", 0x39d052, 0.4, true), "k", white, &mut |_, _| {});
     assert!(bar.expect("FTS draws a navigator bar").svg.contains("Silent Night"));
 }
@@ -275,4 +275,35 @@ fn a_part_of_a_session_with_no_regions_still_fills_as_it_plays() {
     let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(1), playable: vec![EntryId(1)], ..performance(1) }));
     let tabs = model::tabs(&set, &BTreeMap::new(), None, 200.0, &BTreeMap::new(), 0);
     assert_eq!(tabs[0].progress, 0.5);
+}
+
+/// Old Studio's tab: the dot and the title together, centred in the tab
+/// (a 9 px dot, 7 apart), padded 12; the title at 12, weight 600.
+#[test]
+fn a_tabs_dot_and_title_are_centred_together() {
+    let pages = theme::pages::Pages::fts();
+    let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
+    let svg = pages
+        .draw(crate::SONG, (400.0, crate::HEIGHT), &crate::tab_values(&tab, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {})
+        .expect("FTS draws a tab")
+        .svg;
+    // The title drawn whole, and as wide as the page measured it: the dot's
+    // left edge and the title's right edge equally far from the tab's.
+    assert!(svg.contains(">Two</text>"), "the whole title: {svg}");
+    let x_of = |tag: &str, attribute: &str| -> f64 {
+        let at = svg.find(tag).unwrap_or_else(|| panic!("{tag} in {svg}"));
+        let rest = &svg[at..];
+        let from = rest.find(&format!("{attribute}=\"")).expect("the attribute") + attribute.len() + 2;
+        rest[from..rest[from..].find('"').expect("closed") + from].parse().expect("a number")
+    };
+    let dot = x_of("rx=\"4.5\"", "x");
+    let dot = svg[..svg.find("rx=\"4.5\"").expect("the dot")].rfind("<rect").map(|at| {
+        let rest = &svg[at..];
+        let from = rest.find("x=\"").expect("x") + 3;
+        rest[from..rest[from..].find('"').expect("closed") + from].parse::<f64>().expect("a number")
+    }).unwrap_or(dot);
+    let title = x_of("<text", "x");
+    assert!((title - dot - 16.0).abs() < 1.5, "the title 7 after the 9 px dot (a pixel of the text box's inset): dot {dot}, title {title}");
+    let width = 400.0 - 2.0 * dot - 16.0;
+    assert!(width > 15.0 && width < 40.0, "the group centred: a title {width:.1} wide for \"Two\" (dot at {dot})");
 }

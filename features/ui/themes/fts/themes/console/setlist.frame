@@ -16,7 +16,6 @@
     <!-- The navigator's switch: three lines; lit while the column is open. -->
     <Frame name="Navigator" w=48 h=40>
       <Rectangle name="Lit" w=48 h=40 bind:w="w" bind:h="h" bind:visible="button.on" bind:fill="$surface.raised" />
-      <Rectangle name="Hover" w=48 h=40 bind:w="w" bind:h="h" bind:visible="!button.on && button.hover" bind:fill="alpha($surface.raised, 0.5)" />
       <Rectangle name="Line 1" x=15 w=18 h=2 radius=1 bind:x="w / 2 - 9" bind:y="h / 2 - 6" bind:fill="button.on ? $text.bright : $text.dim" />
       <Rectangle name="Line 2" x=15 w=18 h=2 radius=1 bind:x="w / 2 - 9" bind:y="h / 2 - 1" bind:fill="button.on ? $text.bright : $text.dim" />
       <Rectangle name="Line 3" x=15 w=18 h=2 radius=1 bind:x="w / 2 - 9" bind:y="h / 2 + 4" bind:fill="button.on ? $text.bright : $text.dim" />
@@ -29,12 +28,16 @@
     </Frame>
   </Page>
   <Page name="setlist.song">
+    <!-- Old Studio's tab: its colour's dot and its title together, centred
+         in the tab (7 apart), padded 12 (4 in a set of more than five); the
+         song showing raised; a hairline on the left of a tab when neither
+         it nor the one before is raised; a line along the foot filled as
+         far as the set has got through the song. No hover (old had none). -->
     <Frame name="Song" w=200 h=40>
       <Rectangle name="Raised" w=200 h=40 bind:w="w" bind:h="h" bind:visible="song.current" bind:fill="$surface.raised" />
-      <Rectangle name="Hover" w=200 h=40 bind:w="w" bind:h="h" bind:visible="!song.current && button.hover" bind:fill="alpha($surface.raised, 0.5)" />
       <Rectangle name="Divider" w=1 h=40 bind:h="h" bind:visible="song.divider" bind:fill="$border" />
-      <Ellipse name="Dot" x=12 y=16 w=9 h=9 bind:x="song.dot_x" bind:y="h / 2 - 4.5" bind:fill="song.here ? song.color : alpha($text.faint, 0.6)" />
-      <Text name="Title" x=28 y=13 w=160 h=16 size=12 weight=600 truncate="end" bind:x="song.dot_x + 16" bind:w="max(w - song.dot_x - 22, 0)" bind:y="h / 2 + 4 - 0.8 * 12 - 3" bind:text="song.title" bind:fill="song.current ? $text.bright : (song.here ? $text.dim : alpha($text.faint, 0.7))">Song</Text>
+      <Ellipse name="Dot" x=12 y=16 w=9 h=9 bind:x="max((w - 16 - min(text_width(song.title, 12), max(w - 2 * song.pad - 16, 0))) / 2, song.pad)" bind:y="h / 2 - 4.5" bind:fill="song.here ? song.color : alpha($text.faint, 0.6)" />
+      <Text name="Title" x=28 y=13 w=160 h=16 size=12 weight=600 truncate="end" bind:x="max((w - 16 - min(text_width(song.title, 12), max(w - 2 * song.pad - 16, 0))) / 2, song.pad) + 16" bind:w="max(w - max((w - 16 - min(text_width(song.title, 12), max(w - 2 * song.pad - 16, 0))) / 2, song.pad) - 16 - song.pad, 0)" bind:y="h / 2 + 4 - 0.8 * 12 - 3" bind:text="song.title" bind:fill="song.current ? $text.bright : (song.here ? $text.dim : alpha($text.faint, 0.7))">Song</Text>
       <!-- How far through the song: a line along the foot. -->
       <Rectangle name="Line" y=38 w=200 h=2 bind:y="h - 2" bind:w="w" bind:fill="alpha(#ffffff, 0.08)" />
       <Rectangle name="Played" y=38 w=0 h=2 bind:y="h - 2" bind:w="w * song.progress" bind:fill="song.color" />
@@ -59,10 +62,12 @@
     </Frame>
   </Page>
   <Page name="setlist.step">
-    <!-- The song before or after, either side of the tabs. -->
+    <!-- The song before or after, either side of the tabs: a chevron (old
+         Studio's lucide ChevronLeft/Right, 16), bright when there's a song
+         to go to, faint when not. -->
     <Frame name="Step" w=40 h=40>
-      <Rectangle name="Hover" w=40 h=40 bind:w="w" bind:h="h" bind:visible="button.hover && button.enabled" bind:fill="alpha($surface.raised, 0.5)" />
-      <Text name="Arrow" w=40 y=10 h=18 size=16 text-align="center" bind:w="w" bind:y="h / 2 + 5 - 0.8 * 16 - 3" bind:text="button.label" bind:fill="button.enabled ? $text.bright : alpha($text.faint, 0.5)">‹</Text>
+      <Vector name="Before" w=40 h=40 geometry="M22,16 L18,20 L22,24" bind:geometry="\"M\" + fmt(w / 2 + 2, 2) + \",\" + fmt(h / 2 - 4, 2) + \" L\" + fmt(w / 2 - 2, 2) + \",\" + fmt(h / 2, 2) + \" L\" + fmt(w / 2 + 2, 2) + \",\" + fmt(h / 2 + 4, 2)" stroke-weight=1.5 bind:stroke="button.enabled ? $text.bright : alpha($text.faint, 0.5)" bind:visible="!button.forward" />
+      <Vector name="After" w=40 h=40 geometry="M18,16 L22,20 L18,24" bind:geometry="\"M\" + fmt(w / 2 - 2, 2) + \",\" + fmt(h / 2 - 4, 2) + \" L\" + fmt(w / 2 + 2, 2) + \",\" + fmt(h / 2, 2) + \" L\" + fmt(w / 2 - 2, 2) + \",\" + fmt(h / 2 + 4, 2)" stroke-weight=1.5 bind:stroke="button.enabled ? $text.bright : alpha($text.faint, 0.5)" bind:visible="button.forward" />
     </Frame>
   </Page>
   <!-- The navigator: the set down the window's left, a vertical progress
