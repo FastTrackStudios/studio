@@ -19,6 +19,22 @@ name = "studio-showcase"
 path = "src/bin/studio-showcase.rs"
 required-features = ["showcase"]
 
+# The golden session at the owner's display size, driven and timed (`just golden-bench`).
+# A script run against a real session, headless (`just harness <script>`).
+[[bin]]
+name = "studio-harness"
+path = "src/bin/studio-harness.rs"
+required-features = ["showcase"]
+
+[[bin]]
+name = "golden-bench"
+path = "src/bin/golden-bench.rs"
+required-features = ["showcase"]
+
+[[test]]
+name = "harness"
+required-features = ["showcase"]
+
 [features]
 default = ["window"]
 # The window on screen (app-shell on dioxus-native, Blitz): `just studio`.
@@ -27,19 +43,28 @@ default = ["window"]
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device"]
+showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:anyrender", "dep:tracing-subscriber"]
 
 [dependencies]
+# The folders the golden template shows shut when a project opens.
+golden-template.workspace = true
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
 blitz-traits.workspace = true
 # The window shell with custom widgets on: a widget drawn into its own
 # texture (the arrangement's canvas) is composited over the page Blitz kept,
 # so a scroll repaints the canvas alone. dioxus-native takes blitz-shell
 # without its default features, which compiled that path out.
-blitz-shell = { workspace = true, features = ["custom-widget"] }
+blitz-shell = { workspace = true, features = ["custom-widget", "tracing"] }
+# How long the widgets drawn as layers took, a frame (the scripted run's report).
+fts-audio-ui.workspace = true
 session-people.workspace = true
 showcase-kit = { workspace = true, optional = true }
 headless-window = { workspace = true, optional = true }
+# The golden bench paints its frames on the GPU, offscreen, as the window does.
+anyrender_vello = { workspace = true, optional = true }
+anyrender = { workspace = true, optional = true }
+# The golden bench's trace: every span, written for Perfetto.
+tracing-subscriber = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }
@@ -48,6 +73,8 @@ audio-item.workspace = true
 audio-device = { workspace = true, optional = true }
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
+# The window thread's own CPU time: a late frame it was busy for is a freeze.
+libc.workspace = true
 # The implementations, named: the engine, the copies of the project, the carrier.
 studio-assembly.workspace = true
 studio-engine.workspace = true
@@ -83,12 +110,16 @@ key-profiles.workspace = true
 key-sequence.workspace = true
 which-key.workspace = true
 keyboard-focus.workspace = true
+# The views a zoom key framed, for `z u`, `z r` and the toggles.
+timeline-editing.workspace = true
 action-call.workspace = true
 item.workspace = true
 # A best comp the engine proposes, applied.
 comping.workspace = true
 # The screens.
 timeline-view.workspace = true
+# The headless harness fits the canvas's pages in place.
+arrangement-canvas.workspace = true
 # What the arrangement's canvas publishes of what it draws: a script finds it by its anchors.
 tool.workspace = true
 # The engine's peak store, for the arrangement's waveforms.

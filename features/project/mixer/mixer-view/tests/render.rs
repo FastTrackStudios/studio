@@ -78,7 +78,7 @@ fn strips() -> Vec<String> {
             .of_kind("strip")
             .filter_map(|strip| strip.fields.iter().find(|(name, _)| name == "name").map(|(_, value)| value.clone()))
             .filter_map(|value| match value {
-                tool::Value::Text(text) => Some(text),
+                tool::Value::Text(text) => Some(text.to_string()),
                 _ => None,
             })
             .collect()

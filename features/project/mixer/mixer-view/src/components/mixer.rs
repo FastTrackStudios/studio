@@ -348,13 +348,13 @@ fn geometry(strips: &mixer_canvas::Strips, shown: &[(Track, bool, bool)], (scrol
         let x = index as f64 * strips.width;
         let top = if strip.step.is_some() { strips.step_h } else { 0.0 };
         let id = format!("strip:{}", strip.guid);
-        let mut anchor = Anchor::new(id.clone(), "strip", Rect { x, y: top, w: strips.width, h: (height - top).max(1.0) }).with("name", Value::Text(track.name.clone()));
+        let mut anchor = Anchor::new(id.clone(), "strip", Rect { x, y: top, w: strips.width, h: (height - top).max(1.0) }).with("name", Value::Text(track.name.as_str().into()));
         if let StripId::Track(track) = track.id {
             anchor = anchor.with("track", Value::Num(track.0 as f64));
         }
         anchors.push(anchor);
         if strip.step.is_some() {
-            anchors.push(Anchor::new(format!("step:{}", strip.guid), "step", Rect { x, y: 0.0, w: strips.width, h: strips.step_h }).with("name", Value::Text(track.name.clone())));
+            anchors.push(Anchor::new(format!("step:{}", strip.guid), "step", Rect { x, y: 0.0, w: strips.width, h: strips.step_h }).with("name", Value::Text(track.name.as_str().into())));
         }
         // Hit areas near the view only: laying a page out for them costs.
         if x + strips.width < scroll - width || x > scroll + 2.0 * width {

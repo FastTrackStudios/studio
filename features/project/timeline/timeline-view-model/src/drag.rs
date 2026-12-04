@@ -435,14 +435,39 @@ impl IntoEdit for ItemAction {
     }
 }
 
+/// A take lane's height as a share of its track's head (22 px at the
+/// default 70: old Studio's `LANE_H`).
+pub const TAKE_LANE_SHARE: f64 = 22.0 / 70.0;
+
+/// How a row `height` tall with `count` take lanes shown is stacked (old
+/// Studio's lane stack): its head, what plays, at the track's own height
+/// on top; under it each take lane, a share of that ([`TAKE_LANE_SHARE`]).
+/// The head's height and each lane's, at any zoom of the rows.
+#[must_use]
+pub fn lane_stack(height: f64, count: usize) -> (f64, f64) {
+    let head = height / (1.0 + TAKE_LANE_SHARE * count as f64);
+    (head, head * TAKE_LANE_SHARE)
+}
+
+/// Where lane `n` of `count` is in a row `height` tall ([`lane_stack`]):
+/// its top from the row's and its height.
+#[must_use]
+pub fn lane_band(height: f64, count: usize, n: usize) -> (f64, f64) {
+    let (head, each) = lane_stack(height, count);
+    (head + each * n as f64, each)
+}
+
 /// The lane under `y` pixels into a track's row `row_h` tall, its `lanes`
-/// sharing the height equally, top first.
+/// stacked under its head ([`lane_stack`]), top first; none over the head.
 pub fn lane_at(y: f64, row_h: f64, lanes: &[LaneId]) -> Option<LaneId> {
     if lanes.is_empty() || !(0.0..row_h).contains(&y) {
         return None;
     }
-    let each = row_h / lanes.len() as f64;
-    lanes.get((y / each) as usize).copied()
+    let (head, each) = lane_stack(row_h, lanes.len());
+    if y < head {
+        return None;
+    }
+    lanes.get(((y - head) / each) as usize).copied()
 }
 
 /// Split every selected item the edit cursor is inside, at the cursor
@@ -607,12 +632,17 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_is_its_share_of_the_row() {
+    fn lanes_are_stacked_under_the_head() {
+        // A 70 px head and two lanes of 22 under it: 114 px.
         let lanes = [LaneId(1), LaneId(2)];
-        assert_eq!(lane_at(10.0, 60.0, &lanes), Some(LaneId(1)));
-        assert_eq!(lane_at(45.0, 60.0, &lanes), Some(LaneId(2)));
-        assert_eq!(lane_at(70.0, 60.0, &lanes), None);
-        assert_eq!(lane_at(10.0, 60.0, &[]), None);
+        let row = 70.0 * (1.0 + 2.0 * TAKE_LANE_SHARE);
+        assert!((row - 114.0).abs() < 1e-9);
+        assert_eq!(lane_stack(row, 2), (70.0, 22.0));
+        assert_eq!(lane_at(10.0, row, &lanes), None, "the head: what plays");
+        assert_eq!(lane_at(80.0, row, &lanes), Some(LaneId(1)));
+        assert_eq!(lane_at(100.0, row, &lanes), Some(LaneId(2)));
+        assert_eq!(lane_at(120.0, row, &lanes), None);
+        assert_eq!(lane_at(10.0, row, &[]), None);
     }
 
     #[test]

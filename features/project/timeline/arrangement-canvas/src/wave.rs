@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Rect, Shape as _};
 use peniko::{Brush, Fill};
@@ -16,7 +17,7 @@ use theme::pages::{Canvas, SlotAt};
 
 /// An item's audio as a waveform: how loud it gets over a stretch of the
 /// item's own time.
-pub trait Wave {
+pub trait Wave: Send + Sync {
     /// What it's drawn from, as a number: another once its peaks arrive or
     /// change, so what was kept of the old ones isn't drawn.
     fn key(&self) -> u64;
@@ -28,6 +29,138 @@ pub trait Wave {
     /// `step` seconds wide, the first `from` seconds into the item; false
     /// while its peaks aren't here.
     fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool;
+
+    /// Waves drawn over one another in its slot instead, first to last,
+    /// each in its own ink (none: the slot's): a folder item's drums, the
+    /// kick in red over the snare in blue ([`Layered`]).
+    fn layers(&self) -> Option<&[WaveLayer]> {
+        None
+    }
+}
+
+/// A wave drawn over others in its ink (none: the slot's) ([`Wave::layers`]).
+pub type WaveLayer = (Arc<dyn Wave>, Option<peniko::Color>);
+
+/// Waves drawn over one another, each in its ink ([`Wave::layers`]); as a
+/// wave of its own, the loudest of them (where layers aren't drawn).
+pub struct Layered {
+    layers: Vec<WaveLayer>,
+    length: f64,
+    key: u64,
+}
+
+impl Layered {
+    /// `layers`, first drawn first (under the rest), over `length` seconds.
+    #[must_use]
+    pub fn new(layers: Vec<WaveLayer>, length: f64) -> Layered {
+        let key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for (wave, ink) in &layers {
+                (wave.key(), ink.map(|ink| ink.components.map(f32::to_bits))).hash(&mut hasher);
+            }
+            length.to_bits().hash(&mut hasher);
+            hasher.finish()
+        };
+        Layered { layers, length, key }
+    }
+}
+
+impl Wave for Layered {
+    fn key(&self) -> u64 {
+        self.key
+    }
+
+    fn length(&self) -> f64 {
+        self.length
+    }
+
+    fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
+        out.fill(0.0);
+        let mut own = vec![0.0f32; out.len()];
+        let mut any = false;
+        for (wave, _) in &self.layers {
+            if wave.columns(from, step, &mut own) {
+                any = true;
+                for (slot, amp) in out.iter_mut().zip(&own) {
+                    *slot = slot.max(*amp);
+                }
+            }
+        }
+        any
+    }
+
+    fn layers(&self) -> Option<&[WaveLayer]> {
+        Some(&self.layers)
+    }
+}
+
+/// Several items' waveforms as one: a run of them ([`crate::Lanes::join_runs`]),
+/// each where it starts in the run; where two overlap (a cross-fade), the
+/// louder.
+pub struct Joined {
+    members: Vec<(f64, Arc<dyn Wave>)>,
+    length: f64,
+    key: u64,
+}
+
+impl Joined {
+    /// `members` (where each starts in the run, seconds, in order) over `length` seconds.
+    #[must_use]
+    pub fn new(members: Vec<(f64, Arc<dyn Wave>)>, length: f64) -> Joined {
+        let key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for (at, wave) in &members {
+                (at.to_bits(), wave.key()).hash(&mut hasher);
+            }
+            hasher.finish()
+        };
+        Joined { members, length, key }
+    }
+}
+
+impl Wave for Joined {
+    fn key(&self) -> u64 {
+        self.key
+    }
+
+    fn length(&self) -> f64 {
+        self.length
+    }
+
+    fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
+        out.fill(0.0);
+        let to = from + step * out.len() as f64;
+        // The first that may reach `from`: members are in order of start.
+        let first = self.members.partition_point(|(at, wave)| at + wave.length() < from - step).saturating_sub(1);
+        let mut own = Vec::new();
+        let mut any = false;
+        for (at, wave) in &self.members[first..] {
+            if *at >= to {
+                break;
+            }
+            let end = at + wave.length();
+            if end <= from {
+                continue;
+            }
+            // The columns it covers, and its own seconds at the first.
+            let a = (((at - from) / step).ceil().max(0.0)) as usize;
+            let b = ((((end - from) / step).ceil()) as usize).min(out.len());
+            if b <= a {
+                continue;
+            }
+            own.clear();
+            own.resize(b - a, 0.0);
+            if wave.columns(from + a as f64 * step - at, step, &mut own) {
+                any = true;
+                for (slot, amp) in out[a..b].iter_mut().zip(&own) {
+                    *slot = slot.max(*amp);
+                }
+            }
+        }
+        any
+    }
 }
 
 /// Columns a chunk: a path short enough to build in a fraction of a frame,
@@ -76,6 +209,21 @@ impl Waves {
     /// `pixels_per_second`: the chunks the slot shows, as one shape each
     /// mirrored about the slot's middle, in `slot`'s ink.
     pub fn draw(&mut self, wave: &dyn Wave, canvas: &mut dyn Canvas, slot: &SlotAt<'_>, (from, pixels_per_second): (f64, f64)) {
+        // Layers, each in its ink, then the one centre line.
+        if let Some(layers) = wave.layers() {
+            for (layer, ink) in layers {
+                let own = SlotAt { ink: ink.unwrap_or(slot.ink), ..*slot };
+                self.draw_shape(&**layer, canvas, &own, (from, pixels_per_second));
+            }
+            self.centre_line(canvas, slot);
+            return;
+        }
+        self.draw_shape(wave, canvas, slot, (from, pixels_per_second));
+        self.centre_line(canvas, slot);
+    }
+
+    /// `wave`'s shape in `slot` ([`Waves::draw`]), no centre line.
+    fn draw_shape(&mut self, wave: &dyn Wave, canvas: &mut dyn Canvas, slot: &SlotAt<'_>, (from, pixels_per_second): (f64, f64)) {
         let at = slot.rect;
         if at.height() <= 3.0 || at.width() <= 0.0 {
             return;
@@ -112,8 +260,16 @@ impl Waves {
                 canvas.fill(place, Fill::NonZero, &brush, None, path);
             }
         }
-        // The centre line, at half the ink: an empty stretch still reads as
-        // audio (REAPER's way).
+    }
+
+    /// The centre line, at half the ink: an empty stretch still reads as
+    /// audio (REAPER's way).
+    fn centre_line(&self, canvas: &mut dyn Canvas, slot: &SlotAt<'_>) {
+        let at = slot.rect;
+        if at.height() <= 3.0 || at.width() <= 0.0 {
+            return;
+        }
+        let (mid, half) = (at.y0 + at.height() / 2.0, at.height() / 2.0);
         let line = Rect::new(at.x0, mid - 0.015 * half, at.x1, mid + 0.015 * half);
         canvas.fill(slot.at, Fill::NonZero, &Brush::Solid(slot.ink.multiply_alpha(0.5)), None, &line.to_path(0.1));
     }

@@ -221,6 +221,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let network_ref = network.network();
     let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
+    // On a real clock, the engine takes in what the windows send on a
+    // thread of its own: the frames don't wait while it reads a change.
+    if !options.headless {
+        hub.borrow_mut().receive_apart(now_ms);
+    }
     let me = accounts.state();
     let platforms = (0..options.people)
         .map(|n| {
@@ -230,7 +235,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
             };
-            let copy = studio_assembly::copy(author.peer());
+            // A window on the display's clock reads changes from elsewhere
+            // apart; headless, in place (what a step drew is what it made).
+            let copy = if options.headless { studio_assembly::copy(author.peer()) } else { studio_assembly::copy_reading_apart(author.peer()) };
             let parts = Parts {
                 project: copy.project,
                 shared: copy.shared,
@@ -268,6 +275,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
+    // A crowd of made-up collaborators, when asked for (`STUDIO_CROWD=3`):
+    // real copies of the session on a thread of their own, for as long as
+    // the app runs.
+    let _crowd = if options.headless { None } else { studio::crowd::Crowd::from_env(network_ref.clone(), invite.clone(), engine.transport.clone(), seed, now_ms) };
     let host_gone = network.host_gone();
     let ran = if options.drive {
         drive::run(&platforms, &engine, joining.is_some().then_some(&host_gone))

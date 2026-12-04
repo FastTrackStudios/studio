@@ -56,6 +56,9 @@
     <Var name="editor.pitch_9" value="#6366f1" />
     <Var name="editor.pitch_10" value="#a855f7" />
     <Var name="editor.pitch_11" value="#ec4899" />
+    <Var name="arrange.kick" value="#e5484d" />
+    <Var name="arrange.snare" value="#3e8ef7" />
+    <Var name="arrange.toms" value="#9b6be0" />
     <Var name="editor.drum_kick" value="#ef4444" />
     <Var name="editor.drum_snare" value="#f59e0b" />
     <Var name="editor.drum_tom" value="#a3e635" />

@@ -29,6 +29,9 @@ struct Counts {
     pending: u64,
     placed_max: u64,
     columns: u64,
+    incomplete: u32,
+    undrawn_max: u64,
+    fitted: u64,
 }
 
 /// The canvas's frames over a stretch of time.
@@ -43,9 +46,15 @@ pub struct CanvasReport {
     pub paint_max_ms: f64,
     /// Pages recorded: what a frame couldn't take from what it kept.
     pub recorded: u64,
-    /// Pages placed from a recording at another size, stretched, to be
-    /// recorded on a later frame.
+    /// Items a frame left for a later one (no time left to fit their page
+    /// while the view moved).
     pub pending: u64,
+    /// Frames that left something undrawn, and the most one left: what a
+    /// person scrolling sees missing.
+    pub incomplete: u32,
+    pub undrawn_max: u64,
+    /// Item pages fitted over a new span of sizes.
+    pub fitted: u64,
     /// The most pages one frame placed.
     pub placed_max: u64,
     /// Waveform columns read from peaks.
@@ -71,6 +80,11 @@ impl Meter {
         counts.pending += painted.pending as u64;
         counts.placed_max = counts.placed_max.max(painted.placed as u64);
         counts.columns += painted.columns as u64;
+        counts.fitted += painted.fitted as u64;
+        if painted.pending > 0 {
+            counts.incomplete += 1;
+            counts.undrawn_max = counts.undrawn_max.max(painted.pending as u64);
+        }
     }
 
     /// What was counted since the last report, and start again.
@@ -88,6 +102,9 @@ impl Meter {
             pending: counts.pending,
             placed_max: counts.placed_max,
             columns: counts.columns,
+            incomplete: counts.incomplete,
+            undrawn_max: counts.undrawn_max,
+            fitted: counts.fitted,
         }
     }
 }
@@ -101,7 +118,7 @@ mod tests {
         let meter = Meter::new();
         meter.reused();
         for (ms, recorded) in [(1.0, 3), (3.0, 0), (2.0, 1)] {
-            let painted = Painted { placed: 10 * recorded, recorded, pending: 1, columns: 256 };
+            let painted = Painted { placed: 10 * recorded, recorded, pending: 1, columns: 256, runs: 0, fitted: 0, sections: [0.0; 5], instanced: (0, 0) };
             meter.painted(&painted, Duration::from_secs_f64(ms / 1e3));
         }
         let report = meter.report();

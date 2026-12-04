@@ -306,8 +306,9 @@ fn every_built_in_set_has_a_whole_layout_for_every_class() {
     assert_eq!(sets.active, Some(dock::builtin::id::SESSION));
     for set in &sets.sets {
         for class in FormClass::ALL {
+            // What the class shows: its own, or (an ultrawide) the desk's.
             let mut space = set
-                .variant(class)
+                .for_class(class)
                 .unwrap_or_else(|| panic!("{} has no {class:?} layout", set.name))
                 .clone();
             assert!(

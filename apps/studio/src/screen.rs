@@ -58,6 +58,9 @@ use crate::studio::{Studio, named};
 const PRESENCE_EVERY_FRAMES: u64 = 2;
 /// How often we say who we are and what we have: about two seconds.
 const HEARTBEAT_FRAMES: u64 = 120;
+/// How often everyone's presence is looked at again with nothing heard,
+/// ms: someone goes idle in steps of seconds.
+const PEOPLE_EVERY_MS: f64 = 1_000.0;
 
 /// What the window needs from wherever it runs.
 #[derive(Clone)]
@@ -151,7 +154,26 @@ pub struct Screen {
     pub me: Signal<Someone>,
     /// When each of the others last changed what they're doing.
     seen: Rc<RefCell<people::Seen>>,
+    /// Late frames the window thread was busy for, told as they happen.
+    freezes: Rc<RefCell<crate::freezes::Freezes>>,
+    /// The project's version when it was last read ([`Screen::redraw`]).
+    project_version: Rc<RefCell<Option<sync::Version>>>,
+    /// The project last taken was a read behind its version.
+    project_behind: Rc<Cell<bool>>,
+    /// When everyone's presence was last looked at, and how much had been
+    /// heard then ([`Studio::heard`]).
+    people_looked: Rc<Cell<Option<(f64, u64)>>>,
+    /// Whether the project has a video item: only then is the engine asked
+    /// for the picture (which reads its whole project).
+    has_video: Rc<std::cell::Cell<bool>>,
     pub pointer: Signal<Option<Pointer>>,
+    /// The arrangement's view, moved by a scripted run (`studio --bench`).
+    pub driver: timeline_view::Driver,
+    /// The scripted run on this screen, when asked for (`STUDIO_BENCH`).
+    pub bench: Rc<RefCell<Option<crate::benchrun::Run>>>,
+    /// Made-up people moving about (`STUDIO_FAKE_PEOPLE=3`), drawn with
+    /// everyone else ([`crate::fakes`]).
+    pub fakes: Option<Rc<RefCell<crate::fakes::Fakes>>>,
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
@@ -172,8 +194,9 @@ pub struct Screen {
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
     frames: Rc<Cell<u64>>,
-    /// How far the arrangement's lanes are scrolled, `(left, top)`: read
-    /// only by what's drawn over them (the pointers).
+    /// Where the arrangement's lanes are drawn, `(left, zoom)`: scrolled
+    /// `left` pixels across at `zoom` pixels a second. Read only by what's
+    /// drawn over them (the pointer's hairline).
     pub scroll: Signal<(f64, f64)>,
     /// What the arrangement last published of what its canvas draws (its
     /// anchors): what a script's words find there.
@@ -188,6 +211,8 @@ pub struct Screen {
     key_context: Rc<RefCell<Option<key_bindings::Context>>>,
     /// The context the sequence pending is typed in.
     typed_in: Rc<RefCell<key_bindings::Context>>,
+    /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
+    zooms: Rc<RefCell<crate::keys::zoom::History>>,
     /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
     /// While a sequence waits for its next key, what can follow it: shown
@@ -264,7 +289,13 @@ impl Screen {
             let (session, author) = (studio.session(), studio.who().author);
             (studio.project(), studio.timeline().clone(), drawn(&studio.others()), people::others(&session, author, now, &mut seen.borrow_mut()), people::me(&session, author))
         };
+        let version = platform.studio.borrow().version();
         Screen {
+            freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
+            has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
+            project_version: Rc::new(RefCell::new(Some(version))),
+            project_behind: Rc::new(Cell::new(false)),
+            people_looked: Rc::new(Cell::new(None)),
             project: Signal::new(project),
             timeline: Signal::new(timeline),
             others: Signal::new(others),
@@ -272,6 +303,9 @@ impl Screen {
             me: Signal::new(me),
             seen,
             pointer: Signal::new(None),
+            driver: timeline_view::Driver::new(),
+            bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
+            fakes: crate::fakes::Fakes::from_env().map(|fakes| Rc::new(RefCell::new(fakes))),
             playhead: Signal::new(0.0),
             transport: Signal::new(Shown {
                 playing: false,
@@ -297,6 +331,7 @@ impl Screen {
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
+            zooms: Rc::default(),
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
@@ -501,32 +536,67 @@ impl Screen {
     /// drawn from it, and only the parts that really changed.
     pub fn redraw(&self) {
         let now = (self.platform.now_ms)();
+        // Everyone's presence looked at again only when some arrived since,
+        // or a second on (someone going idle): copying the session and
+        // making everyone again was a frame's work at 240 frames a second.
+        let heard = self.platform.studio.borrow().heard();
+        let people_due = self.fakes.is_some() || self.people_looked.get().is_none_or(|(at, was)| was != heard || now - at >= PEOPLE_EVERY_MS);
+        if people_due {
+            self.people_looked.set(Some((now, heard)));
+        }
         let (project, timeline, others, everyone, me) = {
             let studio = self.platform.studio.borrow();
-            let (session, author) = (studio.session(), studio.who().author);
+            let session = people_due.then(|| studio.session());
+            let author = studio.who().author;
+            // The project taken again only when its version moved, or the
+            // last taken was a read behind it (made on the reader's thread:
+            // taken once it's made, never waited for).
+            let version = studio.version();
+            let changed = self.project_version.borrow().as_ref() != Some(&version) || self.project_behind.get();
+            let latest = changed.then(|| {
+                *self.project_version.borrow_mut() = Some(version);
+                let latest = studio.latest();
+                self.project_behind.set(!latest.current);
+                latest.project
+            });
             (
-                studio.project(),
+                latest,
                 studio.timeline().clone(),
-                drawn(&studio.others()),
-                people::others(&session, author, now, &mut self.seen.borrow_mut()),
-                people::me(&session, author),
+                session.as_ref().map(|_| drawn(&studio.others())),
+                session.as_ref().map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
+                session.as_ref().map(|session| people::me(session, author)),
             )
         };
-        let (mut people_signal, mut me_signal) = (self.people, self.me);
-        if *people_signal.peek() != everyone {
-            people_signal.set(everyone);
-        }
-        if *me_signal.peek() != me {
-            me_signal.set(me);
+        if let (Some(mut everyone), Some(me)) = (everyone, me) {
+            // And the made-up people, as they last moved.
+            if let Some(fakes) = &self.fakes {
+                everyone.extend(fakes.borrow().people.iter().cloned());
+            }
+            let (mut people_signal, mut me_signal) = (self.people, self.me);
+            if *people_signal.peek() != everyone {
+                people_signal.set(everyone);
+            }
+            if *me_signal.peek() != me {
+                me_signal.set(me);
+            }
         }
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
-        if *project_signal.peek() != project {
+        // Taken again: set unless it's the same read (its items one list,
+        // so the comparison doesn't walk them).
+        if let Some(project) = project
+            && !project.same_as(&project_signal.peek())
+        {
+            if !project.items.shares(&project_signal.peek().items) {
+                self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
+            }
             project_signal.set(project);
         }
         if *timeline_signal.peek() != timeline {
             timeline_signal.set(timeline);
         }
-        if *others_signal.peek() != others {
+        if let Some(others) = others
+            && *others_signal.peek() != others
+        {
             others_signal.set(others);
         }
     }
@@ -637,6 +707,7 @@ impl Screen {
     /// otherwise), with any sequence begun. True when the key was the
     /// profile's (the window shouldn't use it otherwise).
     pub fn key(&self, chord: key_bindings::Chord, repeat: bool, used: bool) -> bool {
+        let _span = tracing::info_span!("ui.key", repeat).entered();
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
@@ -649,6 +720,12 @@ impl Screen {
                 line.set(Some(format!("{} → {description}", binding.keys)));
                 self.run_binding(binding.run.clone(), &description);
                 true
+            }
+            key_sequence::Pressed::Ignored if repeat => {
+                // A held key repeating, which changed nothing: which-key is
+                // as it was (a held `z` repeats 30 times a second).
+                *self.typed_in.borrow_mut() = context;
+                return true;
             }
             key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => true,
             key_sequence::Pressed::Unhandled => false,
@@ -664,15 +741,45 @@ impl Screen {
         *self.key_context.borrow_mut() = Some(context);
     }
 
-    /// A key gone up: a held first key let go ends its sequence.
-    pub fn key_up(&self, key: &str) {
-        self.sequence.borrow_mut().release(key);
+    /// A key gone up: a held first key let go ends its sequence. `used`:
+    /// a panel used the key while it was down (`z` held and dragged as the
+    /// zoom tool), so it was no sequence's first key: the sequence goes.
+    pub fn key_up(&self, key: &str, used: bool) {
+        let mut sequence = self.sequence.borrow_mut();
+        sequence.release(key);
+        if used && sequence.pending().0.first().is_some_and(|first| first.key == key) {
+            sequence.cancel();
+        }
+        drop(sequence);
         let context = self.typed_in.borrow().clone();
         self.show_which_key(&context);
     }
 
+    /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
+    /// lanes as last drawn, run as the timeline's view actions.
+    fn frame(&self, zoom: key_bindings::Zoom) {
+        let geometry = self.geometry.borrow().clone();
+        let asked = {
+            let studio = self.platform.studio.borrow();
+            let timeline = studio.timeline();
+            match geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows)) {
+                Some(lanes) => crate::keys::zoom::frame(zoom, &studio.project(), &timeline, &lanes, &mut self.zooms.borrow_mut()),
+                None => Err("the arrangement isn't on screen to zoom".to_owned()),
+            }
+        };
+        match asked {
+            Ok(actions) if actions.is_empty() => {}
+            Ok(actions) => self.run_actions(actions.into_iter().map(Action::from).collect()),
+            Err(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why));
+            }
+        }
+    }
+
     /// Which-key: what can follow the sequence pending, or nothing.
     fn show_which_key(&self, context: &key_bindings::Context) {
+        let _span = tracing::info_span!("ui.which_key").entered();
         let pending = self.sequence.borrow().pending();
         let shown = which_key::WhichKey::of(&self.keys, context, &pending, crate::keys::served);
         let mut which = self.which_key;
@@ -698,6 +805,9 @@ impl Screen {
                 }
             }
             return;
+        }
+        if let Some(zoom) = key_bindings::Command::of_call(&run).and_then(|command| command.zoom()) {
+            return self.frame(zoom);
         }
         if actions::is_action(&run.name) {
             match Action::from_call(run) {
@@ -729,7 +839,7 @@ impl Screen {
             Some(actions) => self.run_actions(actions),
             None => {
                 let mut refused = self.refused;
-                refused.set(Some(format!("{description} ({}) isn't served here yet", run.name)));
+                refused.set(Some(format!("{description} isn't served here yet")));
             }
         }
     }
@@ -861,8 +971,11 @@ impl Screen {
     /// media store: what the media browser lists. Set only when it changed.
     fn follow_media(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let engine = hub.borrow().engine().clone();
-        let Some(folder) = engine.session_folder() else { return };
+        let (engine, folder) = {
+            let hub = hub.borrow();
+            (hub.engine().clone(), hub.session_folder())
+        };
+        let Some(folder) = folder else { return };
         let Ok(entries) = std::fs::read_dir(folder.join("media")) else { return };
         let mut files: Vec<(String, f64)> = entries
             .filter_map(Result::ok)
@@ -943,18 +1056,28 @@ impl Screen {
     /// One screen refresh: take in what arrived, send our presence at its
     /// rate, say who we are now and then, move the playhead, measure.
     pub fn tick(&self) {
+        let _span = tracing::info_span!("ui.tick").entered();
         let frame = self.frames.get() + 1;
         self.frames.set(frame);
         let now = self.now();
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
-            hub.receive(now);
-            hub.keep_time(now);
+            {
+                let _span = tracing::info_span!("engine.receive").entered();
+                hub.receive(now);
+            }
+            {
+                let _span = tracing::info_span!("engine.keep_time").entered();
+                hub.keep_time(now);
+            }
             // New peaks, told at most every 150 ms (old Studio's re-cut): a
             // session opening holds a file's peaks after another, and each
             // told draws the arrangement again. The last of a burst is told
             // on a later frame.
-            let version = media::PeakStore::version(&*hub.engine().peaks);
+            let version = {
+                let _span = tracing::info_span!("engine.peaks_version").entered();
+                media::PeakStore::version(&*hub.engine().peaks)
+            };
             let mut peaks = self.peaks;
             if *peaks.peek() != version && now - self.peaks_told.get() >= PEAKS_EVERY_MS {
                 self.peaks_told.set(now);
@@ -963,14 +1086,17 @@ impl Screen {
             // The picture heard now (video_outlet's rule); a different
             // frame only redraws the panel.
             let engine = hub.engine();
-            let frame = engine.picture_at(engine.heard_frame());
+            let frame = if self.has_video.get() { engine.picture_at(engine.heard_frame()) } else { None };
             let mut picture = self.picture;
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
                 picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
             }
             // The stage: the engine's lights as they leave it (the bytes DMX
             // out sends), read through the patch; a changed one redraws it.
-            let lights = engine.lights();
+            let lights = {
+                let _span = tracing::info_span!("engine.lights").entered();
+                engine.lights()
+            };
             let stage = {
                 let project = self.project.peek();
                 stage_picture::picture(&project.patch, &project.fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)))
@@ -992,7 +1118,10 @@ impl Screen {
         if let Some(action) = next {
             self.run_action(action);
         }
-        let arrived = self.platform.studio.borrow_mut().receive(now);
+        let arrived = {
+            let _span = tracing::info_span!("session.receive").entered();
+            self.platform.studio.borrow_mut().receive(now)
+        };
         self.meter.borrow_mut().took_in(arrived.frames);
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             self.platform.studio.borrow_mut().send_presence(now);
@@ -1003,10 +1132,34 @@ impl Screen {
                 hub.borrow_mut().heartbeat(now);
             }
         }
-        self.redraw();
-        self.follow_transport();
-        self.follow_levels();
+        // The made-up people move (on the clock, not on frames shown: a
+        // window with nothing else moving shows them moving), and now and
+        // then make an edit.
+        if let Some(fakes) = &self.fakes {
+            let _span = tracing::info_span!("ui.fakes").entered();
+            let stepped = {
+                let project = self.project.peek();
+                let studio = self.platform.studio.borrow();
+                fakes.borrow_mut().step(now / 1_000.0, &project, &studio.timeline().view)
+            };
+            if let Some((_, Some(edit))) = stepped {
+                self.run(edit);
+            }
+        }
+        {
+            let _span = tracing::info_span!("ui.redraw").entered();
+            self.redraw();
+        }
+        {
+            let _span = tracing::info_span!("ui.follow_transport").entered();
+            self.follow_transport();
+        }
+        {
+            let _span = tracing::info_span!("ui.follow_levels").entered();
+            self.follow_levels();
+        }
         if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
+            let _span = tracing::info_span!("ui.follow_live").entered();
             self.follow_live();
         }
         if frame.is_multiple_of(PRESETS_EVERY_FRAMES) {
@@ -1023,6 +1176,16 @@ impl Screen {
     /// The window presented a frame (the host says so: a redraw), and what
     /// the last one cost when the host's shell timed it.
     pub fn presented(&self, cost: Option<crate::meter::Cost>) {
+        self.freezes.borrow_mut().presented((self.platform.now_ms)());
+        // A scripted run moves the view a step for each frame presented.
+        let play = self.bench.borrow_mut().as_mut().is_some_and(crate::benchrun::Run::starts_playing);
+        if play {
+            self.run_action(transport::TransportAction::Play.into());
+        }
+        if let Some(run) = self.bench.borrow_mut().as_mut() {
+            let folder = self.platform.hub.as_ref().and_then(|hub| hub.borrow().session_folder());
+            run.presented(&self.driver, cost.map(|cost| cost.encode), folder.as_deref());
+        }
         let now = self.now();
         if let Some(cost) = cost {
             self.meter.borrow_mut().cost(cost);
@@ -1140,6 +1303,9 @@ pub fn App() -> Element {
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
     use_context_provider(|| screen.renders.lanes.clone());
+    // A window on the display's clock makes the arrangement's items apart
+    // from its frames; one on its own clock (headless) in place.
+    use_context_provider(|| timeline_view::builder::Apart(platform.kind == "desktop"));
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 
@@ -1157,7 +1323,7 @@ pub fn App() -> Element {
 
     let starting = screen.studio().borrow().workspace().clone();
     let sets = use_signal(move || screensets(&starting));
-    let class = use_signal(|| FormClass::Desk);
+    let class = use_window_class();
     let dock = use_dock_provider(sets, class, catalog());
     use_hook({
         let screen = screen.clone();
@@ -1208,14 +1374,16 @@ pub fn App() -> Element {
             onkeyup: {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
+                    // A key a panel used while it was down (the zoom tool
+                    // dragged with `z`) comes with its default prevented.
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
-                        screen.key_up(&key);
+                        screen.key_up(&key, !e.default_action_enabled());
                     }
                 }
             },
-            div { style: "flex:1 1 0; min-height:0; display:flex;", DockHost {} }
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
             RefusedLine {}
-            WhichKeyLine {}
+            KeyLine {}
             PerfLine {}
         }
     }
@@ -1451,7 +1619,7 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         .iter()
         .filter_map(|set| {
             let holds = holds(&set.name)?;
-            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds));
+            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds)).with(FormClass::Wide, wide_layout(holds));
             Some(match set.slot {
                 Some(slot) => made.in_slot(slot),
                 None => made,
@@ -1464,6 +1632,54 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         sets.recall(id);
     }
     sets
+}
+
+/// The window's size as it changes, logical px: the native window's, put
+/// in context by its host (`native.rs`, from app-shell's measure). A host
+/// without one (headless) gives a [`WindowSize`] instead, or nothing.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Viewport(pub Signal<(f64, f64)>);
+
+/// The dock's form class, followed as the window is resized: an ultrawide
+/// ([`FormClass::desk_window`]) shows each screenset's wide layout, any
+/// other desk window its desk one. Each class keeps its own working copy
+/// (a divider dragged), so turning wide and back loses nothing.
+fn use_window_class() -> Signal<FormClass> {
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let measured = move || match (viewport, given) {
+        (Some(Viewport(size)), _) => FormClass::desk_window(size().0, size().1),
+        (None, Some(WindowSize(w, h))) => FormClass::desk_window(f64::from(w), f64::from(h)),
+        (None, None) => FormClass::Desk,
+    };
+    let mut class = use_signal(measured);
+    use_effect(move || {
+        let now = measured();
+        if *class.peek() != now {
+            class.set(now);
+        }
+    });
+    class
+}
+
+/// The mixer's width beside the arrangement on an ultrawide, logical px:
+/// old Studio's (`apps/studio/src/stage.rs:46`, `MIXER_WIDTH`).
+pub const MIXER_BESIDE: f32 = 1070.0;
+
+/// The layout a screenset holding `holds` shows on an ultrawide: where the
+/// arrangement is over the mixer, the mixer beside it on its right,
+/// [`MIXER_BESIDE`] wide, and the arrangement the full height (old
+/// Studio's main window, `apps/studio/src/stage.rs:126-131`); any other
+/// screenset as on a desk.
+pub fn wide_layout(holds: Holds) -> Dockspace {
+    let Holds { centre: "arrangement", under: Some(("mixer", _)), .. } = holds else {
+        return layout(holds);
+    };
+    let mut space = layout(Holds { under: None, ..holds });
+    let arrangement = space.of_kind("arrangement").next().map(|panel| panel.id).expect("the arrangement is in the centre");
+    let (_, stack) = space.locate(arrangement).expect("just opened");
+    space.open("mixer", Place::Stack(stack, Zone::Split(Side::Right, Share::Second(MIXER_BESIDE)))).expect("a split beside the arrangement");
+    space
 }
 
 /// The top edge's height where a screenset holds the transport, pixels:
@@ -1707,6 +1923,7 @@ fn ArrangementPanel() -> Element {
             ArrangementView {
                 // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
                 view_settle_ms: 120,
+                driver: Some(screen.driver.clone()),
                 meter: Some(screen.arrangement.clone()),
                 project,
                 timeline,
@@ -1742,8 +1959,23 @@ fn ArrangementPanel() -> Element {
 fn MixerPanelHere() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
-    let project = screen.project.read().clone();
-    let timeline = screen.timeline.read().clone();
+    // What the mixer is drawn from and nothing else, each kept until it
+    // changes: the project's tracks, mixer, routing and effects (an item
+    // moved, a note written, draws no strip again), and the timeline's
+    // selected tracks and shut folders (an edit cursor moved neither).
+    let (project_now, timeline_now) = (screen.project, screen.timeline);
+    let project = use_memo(move || {
+        let project = project_now.read();
+        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), ..project::ProjectState::default() }
+    });
+    let timeline = use_memo(move || {
+        let timeline = timeline_now.read();
+        let mut kept = timeline::Timeline::default();
+        kept.presence.tracks.clone_from(&timeline.presence.tracks);
+        kept.view.folded.clone_from(&timeline.view.folded);
+        kept
+    });
+    let (project, timeline) = (project.read().clone(), timeline.read().clone());
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
         running.run(edit.into());
@@ -1839,8 +2071,10 @@ fn MidiEditorPanel() -> Element {
 /// Where a time is across the arrangement panel, in pixels: past the
 /// track panel, at the zoom, less the scroll. `None` when it's scrolled
 /// out of sight (under the track panel).
-fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, scrolled_left: f64) -> Option<f64> {
-    let x = f64::from(row_w) + seconds * timeline.view.zoom - scrolled_left;
+fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, (scrolled_left, zoom): (f64, f64)) -> Option<f64> {
+    // The zoom the lanes are drawn at; before they've said, the document's.
+    let zoom = if zoom > 0.0 { zoom } else { timeline.view.zoom };
+    let x = f64::from(row_w) + seconds * zoom - scrolled_left;
     (x >= f64::from(row_w)).then_some(x)
 }
 
@@ -1849,8 +2083,8 @@ fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, scrolled_left: f64) -> Op
 fn OwnPointer(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.pointer);
-    let (left, _) = (screen.scroll)();
-    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, left));
+    let drawn = (screen.scroll)();
+    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
     // Every property in every state: Dioxus doesn't clear one that drops out.
     let (display, left) = match shown {
         Some(x) => ("block", x),
@@ -1865,34 +2099,43 @@ fn OwnPointer(row_w: f32) -> Element {
 }
 
 /// Everyone else's pointers, each in their colour, with their name.
-/// While a sequence waits for its next key, which-key in the key line's
-/// place: what can follow it. Otherwise the key line.
+/// While a sequence waits for its next key, which-key: what can follow
+/// it, floating over the panels' bottom-right corner (it takes no layout
+/// space, so nothing moves). Always there, hidden when nothing waits:
+/// nodes that come and go are what Blitz walks a stale path through.
 #[component]
-fn WhichKeyLine() -> Element {
+fn WhichKeyPopup() -> Element {
     let screen: Screen = use_context();
-    let showing = (screen.which_key)();
-    // Both always there, one hidden: nodes that come and go are what Blitz
-    // walks a stale path through.
-    rsx! {
-        which_key::Panel { showing }
-        KeyLine {}
-    }
+    let look = theme::current::use_look();
+    let (chrome, space) = (&look.chrome, look.spacing);
+    let look = which_key::Look {
+        surface: chrome.surface_raised.css(),
+        border: chrome.border.css(),
+        text: chrome.text.css(),
+        faint: chrome.text_faint.css(),
+        accent: chrome.accent.css(),
+        font: look.type_.ui.clone(),
+        size: look.type_.body,
+        radius: look.radii.panel,
+        unit: space.unit,
+        gap: space.gap,
+        pad: space.pad,
+    };
+    rsx! { which_key::Panel { showing: (screen.which_key)(), look } }
 }
 
-/// What the last key did.
+/// What the last key did: always one line high, so it showing (or not)
+/// never moves the panels.
 #[component]
 fn KeyLine() -> Element {
     let screen: Screen = use_context();
     let line = (screen.key_line)();
-    let pending = (screen.which_key)().is_some();
-    let (display, text) = match &line {
-        Some(text) if !pending => ("block", text.as_str()),
-        Some(_) | None => ("none", ""),
-    };
+    let text = line.as_deref().unwrap_or("\u{a0}");
     rsx! {
         div {
-            style: "display:{display}; flex:0 0 auto; padding:2px 8px; color:#a1a1aa; font-size:11px; \
-                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31;",
+            "data-testid": "key-line",
+            style: "flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31; white-space:nowrap; overflow:hidden;",
             "{text}"
         }
     }

@@ -27,6 +27,6 @@ mod geometry;
 mod profile;
 mod tool;
 
-pub use self::geometry::{Along, Anchor, Axis, Geometry, Point, Rect, Value};
+pub use self::geometry::{Along, Anchor, Axis, Geometry, Name, Point, Rect, Value};
 pub use self::profile::{Pick, Profile, Trigger};
 pub use self::tool::{Button, Held, Hit, Input, Mark, Out, Tool};

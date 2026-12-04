@@ -224,6 +224,26 @@ impl Mounted {
         self
     }
 
+    /// The cursor the window shows where the pointer is (`Crosshair`).
+    #[must_use]
+    pub fn cursor(&self) -> String {
+        self.window.cursor()
+    }
+
+    /// A key pressed and held (`"Control"`), `held` the keys down with it.
+    pub fn key_down(&mut self, name: &str, held: Modifiers) -> &mut Mounted {
+        self.window.hold(held);
+        self.window.key_down(name, now_ms());
+        self
+    }
+
+    /// A key let go, `held` the keys still down.
+    pub fn key_up(&mut self, name: &str, held: Modifiers) -> &mut Mounted {
+        self.window.hold(held);
+        self.window.key_up(name, now_ms());
+        self
+    }
+
     /// Send `edit` as the view would (an undo, say), then draw what changed.
     pub fn run(&mut self, edit: Edit) -> Result<(), timeline_view_model::Refusal> {
         let bench = self.bench.clone();
@@ -317,6 +337,12 @@ impl Mounted {
     ///
     /// # Panics
     /// When the view isn't the arrangement.
+    /// What the arrangement last said this person is in the middle of.
+    #[must_use]
+    pub fn gesture(&self) -> Option<timeline::Gesture> {
+        self.bench.gesture.borrow().clone()
+    }
+
     pub fn geometry(&self) -> Arc<tool::Geometry> {
         self.bench.geometry.borrow().clone().expect("the arrangement has published its geometry")
     }
@@ -352,7 +378,7 @@ impl Mounted {
             Some(tool::Value::Flag(flag)) => flag.to_string() == value,
             _ => false,
         };
-        geometry.of_kind(kind).find(matches).map(|anchor| anchor.id.clone())
+        geometry.of_kind(kind).find(matches).map(|anchor| anchor.id.to_string())
     }
 
     /// The box of the first anchor of `kind` whose field `field` is

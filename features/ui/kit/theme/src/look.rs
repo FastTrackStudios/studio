@@ -550,6 +550,9 @@ pub const DRUMS: [&str; 7] = [
     "editor.drum_cymbal",
     "editor.drum_other",
 ];
+/// A folder item's drums, each drawn in its own colour over the rest: the
+/// kick, the snare, the toms (anything else is the item's own ink).
+pub const KIT: [&str; 3] = ["arrange.kick", "arrange.snare", "arrange.toms"];
 /// Behind each piece's rows: kick, snare, tom, hi-hat, cymbal, ride, other.
 pub const FAMILIES: [&str; 7] = [
     "editor.family_kick",
@@ -595,6 +598,8 @@ pub const PALETTE: [&str; 16] = [
 pub struct Hues {
     pub pitch: [Color; 12],
     pub drums: [Color; 7],
+    /// A folder item's drums ([`KIT`]).
+    pub kit: [Color; 3],
     pub families: [Color; 7],
     pub cc: [Color; 8],
     pub strings: [Color; 8],
@@ -763,6 +768,7 @@ impl Look {
         let hues = Hues {
             pitch: run(&mut r, &PITCH, base.map(|b| &b.hues.pitch)),
             drums: run(&mut r, &DRUMS, base.map(|b| &b.hues.drums)),
+            kit: run(&mut r, &KIT, base.map(|b| &b.hues.kit)),
             families: run(&mut r, &FAMILIES, base.map(|b| &b.hues.families)),
             cc: run(&mut r, &CC, base.map(|b| &b.hues.cc)),
             strings: run(&mut r, &STRINGS, base.map(|b| &b.hues.strings)),
@@ -950,6 +956,7 @@ impl Look {
             (&PALETTE[..], &self.tracks.palette[..]),
             (&PITCH[..], &self.hues.pitch[..]),
             (&DRUMS[..], &self.hues.drums[..]),
+            (&KIT[..], &self.hues.kit[..]),
             (&FAMILIES[..], &self.hues.families[..]),
             (&CC[..], &self.hues.cc[..]),
             (&STRINGS[..], &self.hues.strings[..]),
@@ -986,6 +993,7 @@ impl Look {
             &PALETTE,
             &PITCH,
             &DRUMS,
+            &KIT,
             &FAMILIES,
             &CC,
             &STRINGS,

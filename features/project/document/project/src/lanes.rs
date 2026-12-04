@@ -37,9 +37,20 @@ pub struct OwnedComping {
 
 /// Every owner's comping, by owner; an owner with no lanes and no comps
 /// has none.
-#[derive(Debug, Clone, Default, PartialEq)]
+///
+/// Shared until written: a copy of the project (every edit makes one)
+/// shares every track's lanes and comps, which a comped kit has thousands
+/// of, until one of them changes.
+#[derive(Debug, Clone, Default)]
 pub struct Compings {
-    list: Vec<OwnedComping>,
+    list: alloc::sync::Arc<Vec<OwnedComping>>,
+}
+
+/// Two copies sharing their lanes are equal without looking at them.
+impl PartialEq for Compings {
+    fn eq(&self, other: &Compings) -> bool {
+        alloc::sync::Arc::ptr_eq(&self.list, &other.list) || self.list == other.list
+    }
 }
 
 impl Compings {
@@ -57,15 +68,19 @@ impl Compings {
     }
 
     pub(crate) fn set(&mut self, owner: Owner, comping: Comping) {
-        self.list.retain(|owned| owned.owner != owner);
+        let list = alloc::sync::Arc::make_mut(&mut self.list);
+        list.retain(|owned| owned.owner != owner);
         if !comping.is_empty() {
-            let at = self.list.partition_point(|owned| owned.owner < owner);
-            self.list.insert(at, OwnedComping { owner, comping });
+            let at = list.partition_point(|owned| owned.owner < owner);
+            list.insert(at, OwnedComping { owner, comping });
         }
     }
 
     pub(crate) fn retain(&mut self, keep: impl Fn(Owner) -> bool) {
-        self.list.retain(|owned| keep(owned.owner));
+        // Copied only when one goes.
+        if self.list.iter().any(|owned| !keep(owned.owner)) {
+            alloc::sync::Arc::make_mut(&mut self.list).retain(|owned| keep(owned.owner));
+        }
     }
 }
 

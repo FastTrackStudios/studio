@@ -11,10 +11,11 @@ use anyrender::PaintScene as _;
 use anyrender::recording::RenderCommand;
 use kurbo::{Affine, Rect};
 
-use crate::model::{Camera, Fill, Lanes};
+use crate::model::{Camera, Lanes};
 
 /// A recording, kept by reference.
-type Recorded = Arc<Vec<RenderCommand>>;
+/// Commands recorded once and drawn by reference (`append_shared`).
+pub type Recorded = Arc<Vec<RenderCommand>>;
 
 /// A page at a size: what it depends on, its name, width and height in
 /// quarter pixels.
@@ -64,12 +65,287 @@ pub struct Painter {
     meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
+    /// Each item page's drawing as a function of its size, by what it shows:
+    /// one for each span of sizes it's been drawn in ([`Fitted`]).
+    scaled: HashMap<(u64, &'static str), Vec<Rc<Fitted>>>,
+    /// Spans an item's page couldn't be fitted over (its structure changes
+    /// inside it however it's split): recorded at its size there, never
+    /// tried again.
+    unfitted: std::collections::HashSet<(u64, &'static str, u64, u64)>,
+    /// When this frame began: what it may spend fitting ([`BUDGET`]).
+    started: Option<Instant>,
+    /// Whether the view is moving (a scroll or a zoom under way): only then
+    /// does a frame leave fits to later frames to keep up. A still view is
+    /// drawn whole.
+    hurry: bool,
+    /// Where the last lanes frame put each head's meter (in the window's
+    /// device space, the panel's clip, the slot, its ink, the strip): what
+    /// the moving layer paints levels into ([`Painter::paint_moving`]).
+    meter_spots: Vec<(Affine, Rect, peniko::Color, String)>,
+    /// How many lanes frames have been painted: the moving layer follows.
+    pub generation: u64,
+    /// The edit cursor and time selection, when the moving layer draws them.
+    edits: Option<crate::cursor::Edits>,
+    /// Whether rows' items are drawn from chunks recorded once at a zoom
+    /// ([`Painter::set_chunked`]).
+    chunked: bool,
+    /// Rows' items in chunks recorded at one zoom: drawn scaled while a zoom
+    /// stays near it, recorded again once it's moved further ([`Chunks`]).
+    chunks: Chunks,
+    /// The chunks of the zoom before: what stands in, scaled, where the
+    /// zoom drawn now has no chunk recorded yet.
+    previous: Option<Chunks>,
+    /// Every row's items over the whole song, recorded at a zoom that shows
+    /// it in one view, as frames have time: what stands in, scaled, where
+    /// neither the zoom drawn nor the one before has the row yet (a
+    /// browser's low-resolution tiles), so no frame records a row whole.
+    overview: Option<Chunks>,
+    /// The threads that record chunks, when it has them ([`Painter::record_on`]):
+    /// then a frame asks for chunks and never records one while anything
+    /// stands in.
+    recorders: Option<crate::record::Recorders>,
+    /// The lanes as the recording threads have them (by the items' identity).
+    shared: Option<(usize, Arc<Lanes>)>,
+    /// What this frame wants recorded, by how soon (lower first).
+    wanted: Vec<(f64, crate::record::Job)>,
+    /// Where items whose pages it can draw go instead of the scene
+    /// ([`Painter::draw_instanced`]).
+    instanced: Option<Rc<RefCell<crate::instanced::Instanced>>>,
+    /// What the instanced items were placed for (the lanes and the view):
+    /// the same again, they stand as they are.
+    instanced_for: Option<(usize, [u64; 6])>,
+    /// Items left to the scene last frame (pages it couldn't draw instanced).
+    fell_back: usize,
+    /// This frame, the instanced items stand as they were: none placed.
+    keep_items: bool,
+    /// What the instanced heads were placed for (the lanes, the view's top,
+    /// the rows' zoom, its height); heads left to the scene last time.
+    heads_for: Option<(usize, [u64; 4])>,
+    heads_fell_back: usize,
+    /// The threads that fit pages, when it has them ([`Painter::fit_on`]),
+    /// and what's been asked of them and not come back (by page and spans).
+    fitters: Option<crate::fits::Fitters>,
+    asked_fits: std::collections::HashSet<AskedFit>,
+    /// How many looks' pages it has drawn: a fit asked under an earlier
+    /// one is dropped when it comes back.
+    looks: u64,
+}
+
+/// Each row's items over spans of time, recorded at one zoom: by row,
+/// whether its lanes are folded, and the chunk's place; each with the row
+/// height it was recorded at.
+#[derive(Default)]
+struct Chunks {
+    /// The lanes they were recorded from (by identity).
+    lanes: usize,
+    zoom: f64,
+    /// Each with the row height it was recorded at and whether it's whole
+    /// (an unfinished one, items left for a later frame, is recorded again
+    /// when a frame has time).
+    kept: HashMap<(usize, bool, i64), (Recorded, f64, bool)>,
+}
+
+impl Chunks {
+    fn id(&self) -> crate::record::SetId {
+        (self.lanes, self.zoom.to_bits())
+    }
+}
+
+/// How far a zoom (or a row's height) moves from the chunks' before they're
+/// recorded again, as a factor: until then they're drawn scaled. Further
+/// in (less detail than the screen could show, briefly) than out (more
+/// detail than it can show, which the GPU pays for: a waveform's columns
+/// thinner than a pixel).
+const CHUNK_STRETCH: (f64, f64) = (0.8, 2.0);
+
+/// How long a frame may spend recording chunks, seconds: past it, the zoom
+/// before's stand in (the GPU needs the rest of a 240 Hz frame).
+const CHUNK_BUDGET: f64 = 0.001;
+
+/// How many chunks are kept before they start again.
+const CHUNKS_KEPT: usize = 32_768;
+
+/// Which chunks a row is drawn from.
+#[derive(Clone, Copy, PartialEq)]
+enum Set {
+    Current,
+    Previous,
+    Overview,
+}
+
+/// How long a frame may spend filling in the overview, seconds, past what
+/// it spent on its own chunks.
+const OVERVIEW_BUDGET: f64 = 0.0005;
+
+/// A fit asked of the threads: its page's key and its spans (as bits).
+type AskedFit = (u64, &'static str, [(u64, u64); 4]);
+
+/// A row as a page is placed on it: its top and height, its share of its
+/// laid-out height, and whether its take lanes are folded.
+type OnRow = (((f64, f64), f64), bool);
+
+/// How wide a chunk of a row is, pixels at its zoom.
+const CHUNK_PX: f64 = 2048.0;
+
+/// Items longer than this, pixels, are drawn each frame (cut to the view)
+/// rather than recorded into a chunk.
+const LONG_PX: f64 = 4.0 * CHUNK_PX;
+
+/// An item page over a span of sizes: its drawing as a function of its size
+/// (Frame's `Scaled`), and where its slots are, the same way.
+pub(crate) struct Fitted {
+    pub(crate) page: frame::render::canvas::Scaled,
+    /// Each slot's box, its edges as functions of the inputs.
+    pub(crate) slots: Vec<(String, [Inputs; 4], peniko::Color)>,
+    /// The span of each input it was fitted over: width, height, fade in,
+    /// fade out (pixels).
+    spans: [(f64, f64); 4],
+    /// Its page as the instanced renderer's primitives, compiled the first
+    /// time it's drawn instanced ([`crate::instanced`]).
+    pub(crate) prims: std::cell::OnceCell<Option<Rc<Vec<crate::instanced::Prim>>>>,
+}
+
+/// A page fitted, as it's made (on any thread): [`Fitted`] without what's
+/// kept with it for drawing.
+pub(crate) struct Fit {
+    page: frame::render::canvas::Scaled,
+    slots: Vec<(String, [Inputs; 4], peniko::Color)>,
+    spans: [(f64, f64); 4],
+}
+
+impl From<Fit> for Fitted {
+    fn from(fit: Fit) -> Fitted {
+        Fitted { page: fit.page, slots: fit.slots, spans: fit.spans, prims: std::cell::OnceCell::new() }
+    }
+}
+
+/// `page` fitted over spans holding `inputs`: the spans as asked, then
+/// halves of them where the page changes inside (fades first: a page's
+/// bends are most often there, a handle kept off an item's edge, then the
+/// size). None where it changes however they're split. `tries` counts fits.
+pub(crate) fn search(lanes: &Lanes, page: &'static str, values_at: &dyn Fn(&[f64; 4]) -> theme::pages::Values, mut spans: [(f64, f64); 4], inputs: &[f64; 4], tries: &mut usize) -> Option<Fit> {
+    let order = [2usize, 3, 0, 1];
+    for _ in 0..64 {
+        *tries += 1;
+        if let Some(fit) = fit(lanes, page, values_at, spans, inputs) {
+            return Some(fit);
+        }
+        // The page changes inside: the half holding these inputs.
+        let halve = |(low, high): (f64, f64), at: f64| {
+            let mid = (low + high) / 2.0;
+            if at < mid { (low, mid) } else { (mid, high) }
+        };
+        // Down to a twentieth of a pixel: a page bends at round sizes (a
+        // fade's handle at 2 and 4 px), and a span across one never fits.
+        let splittable = |d: usize| spans[d].1 - spans[d].0 > 0.05;
+        let Some(d) = order.into_iter().find(|d| splittable(*d)) else {
+            if std::env::var_os("ARRANGEMENT_DEBUG_FITS").is_some() {
+                // Which input changes the page's structure here.
+                let count = |x: &[f64; 4]| {
+                    let mut recording = frame::render::canvas::Recording::new();
+                    lanes.pages.paint(page, (x[0], x[1]), &values_at(x), &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, _| frame::render::canvas::mark_slot(canvas));
+                    let kinds: Vec<String> = recording.cmds.iter().map(|c| format!("{:?}", std::mem::discriminant(c))).collect();
+                    (recording.cmds.len(), kinds)
+                };
+                let base: [f64; 4] = spans.map(|(low, _)| low);
+                let (n0, k0) = count(&base);
+                for d in 0..4 {
+                    let mut x = base;
+                    x[d] = spans[d].1;
+                    let (n, k) = count(&x);
+                    if n != n0 || k != k0 {
+                        eprintln!("bend {page} input {d} between {:?} and {:?}: {n0} calls, then {n}", base, x);
+                    }
+                }
+                eprintln!("unfittable {page} at {inputs:?}, spans {spans:?}");
+            }
+            return None;
+        };
+        spans[d] = halve(spans[d], inputs[d]);
+    }
+    None
+}
+
+/// A number as a function of an item's inputs (width, height, fades):
+/// `a + Σ k·input`.
+type Inputs = [f64; 5];
+
+pub(crate) fn value_at(lin: &Inputs, inputs: &[f64; 4]) -> f64 {
+    lin[0] + lin[1] * inputs[0] + lin[2] * inputs[1] + lin[3] * inputs[2] + lin[4] * inputs[3]
+}
+
+impl Fitted {
+    fn covers(&self, inputs: &[f64; 4]) -> bool {
+        self.spans.iter().zip(inputs).all(|((low, high), x)| (*low..=*high).contains(x))
+    }
+}
+
+/// The name a page shared by many items is fitted with; each draws its own.
+pub(crate) const STAND_IN: &str = "Item";
+
+/// An item's inputs at `zoom`, drawn `size`: width, height, its fades in pixels.
+fn inputs_of(item: &crate::model::Shown, (width, height): (f64, f64), zoom: f64) -> [f64; 4] {
+    [width, height, item.fades.0 * zoom, item.fades.1 * zoom]
+}
+
+/// The narrowest an item is drawn from a fitted page, pixels: narrower,
+/// it's recorded at its size (a few sizes, each laid out once for all).
+const FIT_MIN_PX: f64 = 16.0;
+
+/// What [`Painter::fitted_item`] found for an item.
+#[derive(Clone)]
+enum Fitting {
+    /// Its page fitted over a span holding its size (or, out of time, one
+    /// it has drawn past its span).
+    Yes(Rc<Fitted>),
+    /// None to be had here: recorded at its size.
+    No,
+    /// None yet, and no time left this frame to fit one: a later frame.
+    Later,
+}
+
+impl PartialEq for Fitting {
+    fn eq(&self, other: &Self) -> bool {
+        matches!((self, other), (Fitting::No, Fitting::No) | (Fitting::Later, Fitting::Later))
+    }
+}
+
+/// The span a size is fitted over first: the octave it's in (half as long
+/// again either way when that one won't fit), from a pixel up.
+fn octave(n: f64) -> (f64, f64) {
+    let low = 2f64.powf(n.max(1.0).log2().floor());
+    (low, low * 2.0)
+}
+
+/// Whether a factor is near enough one to draw chunks scaled by it ([`CHUNK_STRETCH`]).
+fn near(factor: f64) -> bool {
+    (CHUNK_STRETCH.0..=CHUNK_STRETCH.1).contains(&factor)
+}
+
+/// The chunks of row `index` at `zoom` the view reaches: from those whose
+/// items can start left of it and still reach into it, to its right edge.
+fn chunk_span(lanes: &Lanes, index: usize, zoom: f64, camera: &Camera) -> (i64, i64) {
+    let runs = &lanes.runs[lanes.runs_on(index)];
+    let reach = runs.iter().map(|run| run.shown.length * zoom).filter(|px| *px <= LONG_PX).fold(0.0, f64::max);
+    let across = camera.zoom.max(f64::EPSILON) / zoom;
+    let left = camera.scroll * zoom;
+    let first = ((left - reach) / CHUNK_PX).floor().max(0.0) as i64;
+    (first, ((left + camera.width / across) / CHUNK_PX).floor().max(0.0) as i64)
+}
+
+/// `a` mixed `t` of the way to `b`.
+fn mix(a: peniko::Color, b: peniko::Color, t: f32) -> peniko::Color {
+    let (a, b) = (a.components, b.components);
+    peniko::Color::new([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3]])
 }
 
 /// What a frame took: how many instances it placed and how many it had to
 /// record.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Painted {
+    /// Where the frame's time went, milliseconds: the rows' grounds and the
+    /// grid, the take lanes, the items, the heads, the ruler and bands.
+    pub sections: [f32; 5],
     pub placed: usize,
     pub recorded: usize,
     /// Pages placed stretched, to be recorded exactly on a later frame:
@@ -77,6 +353,13 @@ pub struct Painted {
     pub pending: usize,
     /// Waveform columns read from peaks.
     pub columns: usize,
+    /// Runs of items drawn as one.
+    pub runs: usize,
+    /// Item pages fitted over a new span of sizes (each five recordings).
+    pub fitted: usize,
+    /// Pages drawn instanced on the GPU ([`Painter::draw_instanced`]), and
+    /// heads among them.
+    pub instanced: (usize, usize),
 }
 
 impl Painter {
@@ -90,19 +373,50 @@ impl Painter {
         self.levels = Some(levels);
     }
 
-    /// Paint `overlay`'s pages over the lanes from now on.
-    pub fn show_overlay(&mut self, overlay: crate::Overlay) {
-        self.overlay = Some(overlay);
+    /// Whether the view is moving now ([`Painter::hurry`]): a moving view's
+    /// frames keep to their time and finish what's left on later frames.
+    pub fn set_hurry(&mut self, hurry: bool) {
+        self.hurry = hurry;
     }
 
-    /// The lanes as the camera sees them, at `scale` device pixels a
-    /// logical one, into `scene`.
-    /// `play` is where the play cursor is drawn now and how long its trail
-    /// is, pixels ([`crate::Play::at`]).
-    pub fn paint(&mut self, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+    /// Draw each row's items from chunks of it recorded once at a zoom and
+    /// replayed as the view scrolls or plays (old Studio's lanes, recorded
+    /// once and replayed under the view): a frame appends what it sees.
+    pub fn set_chunked(&mut self, chunked: bool) {
+        self.chunked = chunked;
+    }
+
+    /// Draw items on the GPU from now on, a primitive an instance
+    /// (`instanced`, which the host renders over the scene after it):
+    /// those whose pages it can draw; the rest are recorded as before.
+    pub fn draw_instanced(&mut self, instanced: Rc<RefCell<crate::instanced::Instanced>>) {
+        self.instanced = Some(instanced);
+    }
+
+    /// Record rows' chunks on `recorders`' threads from now on: a frame
+    /// draws what has come back, the zoom before's or the overview standing
+    /// in for the rest, and records one itself only where nothing does.
+    pub fn record_on(&mut self, recorders: crate::record::Recorders) {
+        self.recorders = Some(recorders);
+    }
+
+    /// Forget what was recorded under other pages (another look), and
+    /// start again where it has kept too much.
+    pub(crate) fn follow_pages(&mut self, lanes: &Lanes) {
         if self.pages.as_ref() != Some(&lanes.pages) {
             self.kept.clear();
             self.latest.clear();
+            // Another look: every page fitted under the last is another page.
+            self.scaled.clear();
+            self.unfitted.clear();
+            // And everything else drawn from them: fits still out, chunks,
+            // what's placed instanced.
+            self.asked_fits.clear();
+            self.looks += 1;
+            (self.chunks, self.previous, self.overview) = (Chunks::default(), None, None);
+            (self.instanced_for, self.heads_for) = (None, None);
+            self.moving.clear();
+            self.meters.clear();
             self.pages = Some(lanes.pages.clone());
         }
         if self.kept.len() > KEPT {
@@ -113,8 +427,178 @@ impl Painter {
         if self.latest.len() > KEPT {
             self.latest.clear();
         }
+        if self.scaled.len() > KEPT {
+            self.scaled.clear();
+        }
+        if self.unfitted.len() > KEPT {
+            self.unfitted.clear();
+        }
+    }
+
+    /// The lanes as the recording threads have them: shared once for each
+    /// set of items.
+    fn shared_lanes(&mut self, lanes: &Lanes) -> Arc<Lanes> {
+        let id = Arc::as_ptr(&lanes.items) as usize;
+        match &self.shared {
+            Some((was, shared)) if *was == id => shared.clone(),
+            _ => {
+                let shared = Arc::new(lanes.clone());
+                self.shared = Some((id, shared.clone()));
+                shared
+            }
+        }
+    }
+
+    /// The chunks the threads have finished, each into its set (those of a
+    /// set gone dropped).
+    fn take_finished(&mut self) {
+        let Some(recorders) = &self.recorders else { return };
+        for done in recorders.finished() {
+            let sets = [Some(&mut self.chunks), self.previous.as_mut(), self.overview.as_mut()];
+            if let Some(set) = sets.into_iter().flatten().find(|set| set.id() == done.set) {
+                set.kept.insert(done.key, (done.recorded, done.height, done.whole));
+            }
+        }
+    }
+
+    /// Chunk `key` of `set` wanted from the threads, `soon` its order.
+    #[allow(clippy::too_many_arguments)]
+    fn want(&mut self, lanes: &Lanes, set: (crate::record::SetId, f64), key: crate::record::ChunkKey, (height, share): (f64, f64), camera: &Camera, soon: f64) {
+        let lanes = self.shared_lanes(lanes);
+        self.wanted.push((soon, crate::record::Job { set: set.0, key, lanes, zoom: set.1, height, share, camera: *camera }));
+    }
+
+    /// What the item pages fitted so far are made of, by kind of call (a
+    /// probe for what a GPU instancer must draw).
+    #[must_use]
+    pub fn census(&self) -> String {
+        use frame::render::canvas::Lowered;
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        let moving = |t: &[frame::render::canvas::LinN; 6]| t[..4].iter().any(|n| !n.constant());
+        for fitted in self.scaled.values().flatten() {
+            for call in fitted.page.lowered() {
+                let (kind, brush, transform) = match &call {
+                    Lowered::Fill { brush, transform, shape, .. } => (format!("fill path ({} els)", shape.elements().len()), Some(*brush), Some(transform)),
+                    Lowered::Stroke { brush, transform, shape, .. } => (format!("stroke path ({} els)", shape.elements().len()), Some(*brush), Some(transform)),
+                    Lowered::PushClip { transform, shape, .. } => (format!("clip path ({} els)", shape.elements().len()), None, Some(transform)),
+                    Lowered::PushOpacity { transform, alpha, .. } => (if call.is_slot() { "slot".into() } else { format!("opacity {alpha}") }, None, Some(transform)),
+                    Lowered::Pop => ("pop".into(), None, None),
+                    Lowered::FillRect { brush, transform, .. } => ("fill rect".into(), Some(*brush), Some(transform)),
+                    Lowered::StrokeRect { brush, transform, .. } => ("stroke rect".into(), Some(*brush), Some(transform)),
+                    Lowered::PushClipRect { transform, .. } => ("clip rect".into(), None, Some(transform)),
+                    Lowered::Text { run, transform, .. } => (format!("text cut={}", run.cut.as_ref().map_or("-".to_owned(), |cut| format!("{:?}", cut.how))), None, Some(transform)),
+                    Lowered::Glyphs { transform, .. } => ("glyphs".into(), None, Some(transform)),
+                };
+                *counts.entry(kind).or_default() += 1;
+                if let Some(brush) = brush
+                    && !matches!(brush, peniko::Brush::Solid(_))
+                {
+                    let what = match brush {
+                        peniko::Brush::Gradient(g) => format!("  gradient {:?} {} stops", std::mem::discriminant(&g.kind), g.stops.len()),
+                        _ => "  image brush".to_owned(),
+                    };
+                    *counts.entry(what).or_default() += 1;
+                    if let peniko::Brush::Gradient(g) = brush {
+                        *counts.entry(format!("  gradient {:?}", g.kind).chars().take(60).collect()).or_default() += 1;
+                    }
+                }
+                if transform.is_some_and(moving) {
+                    *counts.entry("  transform scales with inputs".into()).or_default() += 1;
+                }
+            }
+        }
+        let pages = self.scaled.values().map(Vec::len).sum::<usize>();
+        let mut out = format!("{pages} fitted pages, {} looks\n", self.scaled.len());
+        for (kind, n) in counts {
+            out += &format!("  {n:6} {kind}\n");
+        }
+        out
+    }
+
+    /// Draw the edit cursor and time selection from `edits`, on the moving
+    /// layer, from now on (not from the lanes).
+    pub fn show_edits(&mut self, edits: crate::cursor::Edits) {
+        self.edits = Some(edits);
+    }
+
+    /// Paint `overlay`'s pages over the lanes from now on.
+    pub fn show_overlay(&mut self, overlay: crate::Overlay) {
+        self.overlay = Some(overlay);
+    }
+
+    /// The lanes as the camera sees them, at `scale` device pixels a
+    /// logical one, into `scene`.
+    /// `play` is where the play cursor is drawn now and how long its trail
+    /// is, pixels ([`crate::Play::at`]).
+    pub fn paint(&mut self, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        self.paint_part(Part::Both, lanes, camera, play, scale, scene)
+    }
+
+    /// [`Painter::paint`]'s lanes alone (grounds, grid, items, ruler and
+    /// bands across): a layer a horizontal scroll or zoom repaints, never
+    /// the track panel.
+    pub fn paint_lanes(&mut self, lanes: &Lanes, camera: &Camera, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        self.paint_part(Part::Lanes, lanes, camera, None, scale, scene)
+    }
+
+    /// [`Painter::paint`]'s track panel alone (the rows' heads, its foot,
+    /// its column over the ruler): a layer only a vertical scroll, a rows'
+    /// zoom or a head that changed repaints.
+    pub fn paint_panel(&mut self, lanes: &Lanes, camera: &Camera, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        self.paint_part(Part::Panel, lanes, camera, None, scale, scene)
+    }
+
+    fn paint_part(&mut self, part: Part, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        // Instanced only once its pass has run on a GPU (none headless):
+        // until then the items go into the scene.
+        let parked = if self.instanced.as_ref().is_some_and(|instanced| !instanced.borrow().active()) { self.instanced.take() } else { None };
+        let painted = self.paint_part_with(part, lanes, camera, play, scale, scene);
+        if parked.is_some() {
+            self.instanced = parked;
+        }
+        painted
+    }
+
+    fn paint_part_with(&mut self, part: Part, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        let (with_lanes, with_panel) = (part != Part::Panel, part != Part::Lanes);
+        // Scrolled a whole number of pixels: an item lands on the same
+        // pixel whether it's drawn alone or from a chunk recorded once.
+        let zoom = camera.zoom.max(f64::EPSILON);
+        let camera = &Camera { scroll: (camera.scroll * zoom).round() / zoom, ..*camera };
+        self.follow_pages(lanes);
+        let fitted_elsewhere = self.take_fits();
         let mut painted = Painted::default();
+        painted.fitted += fitted_elsewhere;
         let started = Instant::now();
+        let mut mark = started;
+        self.started = Some(started);
+        if with_lanes && let Some(instanced) = &self.instanced {
+            let now = (Arc::as_ptr(&lanes.items) as usize, [camera.scroll, camera.zoom, camera.top, camera.rows, camera.width, camera.height].map(f64::to_bits));
+            // (Not while a fit is out: what stands in for it is placed again
+            // when it's back.)
+            let same = self.instanced_for == Some(now) && self.fell_back == 0 && instanced.borrow().pending == 0 && self.asked_fits.is_empty();
+            self.instanced_for = Some(now);
+            self.keep_items = same;
+            if !same {
+                self.fell_back = 0;
+            }
+            instanced.borrow_mut().begin(!same);
+        }
+        if self.chunked && with_lanes {
+            self.choose_chunks(lanes, camera);
+            self.take_finished();
+            self.wanted.clear();
+        }
+        if with_panel {
+            self.meter_spots.clear();
+        }
+        self.generation = self.generation.wrapping_add(1);
+        if self.scaled.len() > KEPT {
+            self.scaled.clear();
+        }
+        if self.unfitted.len() > KEPT {
+            self.unfitted.clear();
+        }
         let window = Affine::scale(scale);
         // The lanes are right of the panel: drawn in their own space, moved.
         let device = window * Affine::translate((lanes.panel, 0.0));
@@ -122,17 +606,33 @@ impl Painter {
         // first row's top is drawn, scrolled.
         let lanes_h = (camera.height - lanes.top).max(0.0);
         let y0 = lanes.top - camera.top;
-        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
         // Where each row is drawn: as laid out, or taller or shorter by a
         // rows' zoom moved since.
         let plan = crate::model::Plan::of(lanes, camera.rows);
         let rows = plan.between(camera.top, camera.top + lanes_h);
         let (left_s, right_s) = camera.seconds();
+        if with_lanes {
+        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
 
         // Each row's ground, at the view's width: it doesn't scroll across.
         for index in rows.clone().filter(|index| lanes.rows[*index].follow.is_none()) {
             let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
-            let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, (camera.width, height), &row.values, row.fill.as_ref(), (started, false), &mut painted);
+            // Instanced, a row without a fill of its own is replayed from its
+            // page fitted over heights (no layout at each height of a rows'
+            // zoom); still under the grid, in the scene.
+            if self.instanced.is_some() && row.fill.is_none() {
+                let inputs = [camera.width, height, 0.0, 0.0];
+                let spans = [(camera.width, camera.width), octave(height), (0.0, 0.0), (0.0, 0.0)];
+                let values = || crate::fits::ValuesOf::Fixed(row.values.clone());
+                if let Fitting::Yes(fitted) = self.fitted_page(lanes, ((row.key, row.page), row.page), (inputs, spans), &values, &mut painted) {
+                    let font = lanes.pages.theme_of(row.page).map(|theme| theme.font().clone()).unwrap_or_default();
+                    let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
+                    fitted.page.replay_inputs(&mut canvas, device * Affine::translate((0.0, y0 + top)), &inputs, &font, None, &mut |_, _| {});
+                    painted.placed += 1;
+                    continue;
+                }
+            }
+            let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, (camera.width, height), &row.values, row.fill.as_deref().map(|fill| fill as &crate::model::Paints), (started, false), &mut painted);
             scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top)) * fit);
             painted.placed += 1;
         }
@@ -160,13 +660,13 @@ impl Painter {
             let Some(follow) = &row.follow else { continue };
             let size = (camera.width, height);
             let found: Rc<RefCell<Option<(String, Rect, peniko::Color)>>> = Rc::default();
-            let noting: Fill = {
+            let noting: Rc<crate::model::Paints> = {
                 let found = found.clone();
                 Rc::new(move |_: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
                     found.borrow_mut().get_or_insert_with(|| (slot.name.to_owned(), slot.rect, slot.ink));
                 })
             };
-            let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, size, &row.values, Some(&noting), (started, false), &mut painted);
+            let (recorded, fit) = self.fitted(lanes, (row.key, row.key), row.page, size, &row.values, Some(&*noting), (started, false), &mut painted);
             let sized = (row.key, row.page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
             if let Some(slot) = found.borrow_mut().take() {
                 self.moving.insert(sized, slot);
@@ -181,9 +681,15 @@ impl Painter {
             }
         }
 
-        // Each row's bands (its take lanes), at the view's width.
+        painted.sections[0] += mark.elapsed().as_secs_f32() * 1e3;
+        mark = Instant::now();
+        // Each row's bands (its take lanes), at the view's width; none where
+        // they're drawn too thin to read (the row shows what plays).
         for index in rows.clone() {
             let (row, (top, _), share) = (&lanes.rows[index], plan.span(index), plan.share(index));
+            if row.layers.first().is_some_and(|layer| layer.height * share < crate::model::LANE_MIN_PX) {
+                continue;
+            }
             for layer in &row.layers {
                 let (recorded, fit) = self.fitted(lanes, (layer.key, layer.key), layer.page, (camera.width, layer.height * share), &layer.values, None, (started, false), &mut painted);
                 scene.append_shared(&recorded, device * Affine::translate((0.0, y0 + top + layer.top * share)) * fit);
@@ -191,18 +697,79 @@ impl Painter {
             }
         }
 
+        painted.sections[1] += mark.elapsed().as_secs_f32() * 1e3;
+        mark = Instant::now();
         // The spans under the items (a comp's areas), then the items over
         // them, culled by row and time.
         for index in rows.clone() {
-            let row = (plan.span(index), plan.share(index));
-            for shown in &lanes.under[lanes.under_on(index)] {
-                self.place(lanes, shown, row, camera, (device, y0), scene, &mut painted);
+            if self.keep_items {
+                break;
             }
-            for shown in &lanes.items[lanes.items_on(index)] {
-                self.place(lanes, shown, row, camera, (device, y0), scene, &mut painted);
+            let row = (plan.span(index), plan.share(index));
+            // A comp's areas, on take lanes drawn wide enough to see.
+            let folded_lanes = lanes.rows[index].layers.first().is_some_and(|layer| layer.height * row.1 < crate::model::LANE_MIN_PX);
+            if !folded_lanes {
+                for shown in &lanes.under[lanes.under_on(index)] {
+                    self.place(lanes, shown, (row, false), camera, (device, y0), scene, &mut painted);
+                }
+            }
+            if lanes.runs.is_empty() {
+                for shown in &lanes.items[lanes.items_on(index)] {
+                    self.place(lanes, shown, (row, false), camera, (device, y0), scene, &mut painted);
+                }
+                continue;
+            }
+            // Its runs: one drawn as one where its items are narrow on
+            // average, else each item; what's off screen isn't looked at.
+            // Take lanes too thin to read: what plays, the row's height.
+            let folded = lanes.rows[index].layers.first().is_some_and(|layer| layer.height * row.1 < crate::model::LANE_MIN_PX);
+            if self.chunked && !lanes.runs.is_empty() {
+                self.paint_row_chunks(lanes, index, (row, folded), camera, (device, y0), scene, &mut painted);
+                continue;
+            }
+            for run in &lanes.runs[lanes.runs_on(index)] {
+                if folded && !run.shown.plays {
+                    continue;
+                }
+                // (Runs are in order of start within each band: past the
+                // view here, another band's may still be in it.)
+                if run.shown.start > right_s {
+                    continue;
+                }
+                if run.shown.start + run.shown.length < left_s {
+                    continue;
+                }
+                let count = run.items.len();
+                if count > 1 && run.shown.length * camera.zoom / (count as f64) < crate::model::RUN_PX {
+                    self.place(lanes, &run.shown, (row, folded), camera, (device, y0), scene, &mut painted);
+                    painted.runs += 1;
+                } else {
+                    for shown in &lanes.items[run.items.clone()] {
+                        self.place(lanes, shown, (row, folded), camera, (device, y0), scene, &mut painted);
+                    }
+                }
             }
         }
 
+        if self.chunked && !lanes.runs.is_empty() {
+            self.grow_overview(lanes, (&plan, rows.clone()), camera, &mut painted);
+            // What this frame wants, soonest first, to the threads; another
+            // frame is wanted until it's here.
+            if let Some(recorders) = &self.recorders {
+                let mut wanted = std::mem::take(&mut self.wanted);
+                wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+                if !wanted.is_empty() {
+                    painted.pending += 1;
+                }
+                recorders.ask(wanted.into_iter().map(|(_, job)| job));
+            }
+        }
+        // The hits over the items (old Studio's hit overlay).
+        if !lanes.hits.is_empty() && !self.keep_items {
+            self.paint_hits(lanes, (&plan, rows.clone()), camera, (device, y0), scene);
+        }
+        painted.sections[2] += mark.elapsed().as_secs_f32() * 1e3;
+        mark = Instant::now();
         // Pages at a time on a row (envelope points), over the items.
         for dot in &lanes.dots {
             if !rows.contains(&dot.row) {
@@ -219,29 +786,6 @@ impl Painter {
             painted.placed += 1;
         }
 
-        // The pages over the lanes for the people here (their selections,
-        // razor areas, cursors, gestures, pointers), by layer; a span longer
-        // than the view is cut a margin outside it.
-        if let Some(overlay) = &self.overlay {
-            for over in overlay.pages() {
-                let (x0, x1) = if over.full_width {
-                    (0.0, camera.width)
-                } else {
-                    let x0 = camera.x_of(over.start);
-                    (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
-                };
-                let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
-                let (top, bottom) = (y0 + plan.y(over.top), y0 + plan.y(over.top + over.height));
-                if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
-                    continue;
-                }
-                let size = ((right - left).round().max(1.0), (bottom - top).max(1.0));
-                let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
-                painted.placed += 1;
-            }
-        }
-
         // The lines the bands' edges drop through the lanes (old Studio's
         // `lane_lines`), from under their bands.
         for drop in &lanes.drops {
@@ -256,24 +800,77 @@ impl Painter {
         // The time selection and the edit cursor, then the play cursor over
         // them (where the audio is reads over where you left off).
         let x_of = |at: f64| camera.x_of(at);
-        crate::cursor::paint_edit(scene, device, lanes.edit, lanes.selection, (lanes.colours.edit, lanes.colours.selection), x_of, lanes.top, camera.height, 0.0);
+        if self.edits.is_none() {
+            crate::cursor::paint_edit(scene, device, lanes.edit, lanes.selection, (lanes.colours.edit, lanes.colours.selection), x_of, lanes.top, camera.height, 0.0);
+        }
+        // The play cursor: here only when no moving layer draws it (and
+        // over instanced items, with them).
         if let Some((at, trail)) = play {
-            crate::cursor::paint_play(scene, device, crate::cursor::Look::of(lanes.colours.play), trail, camera.x_of(at), lanes.top, camera.height, 0.0);
+            let look = crate::cursor::Look::of(lanes.colours.play);
+            match &self.instanced {
+                Some(instanced) => {
+                    let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+                    let (top, bottom) = (device * kurbo::Point::new(0.0, lanes.top), device * kurbo::Point::new(camera.x_of(at), camera.height));
+                    instanced.borrow_mut().play(look, trail, (bottom.x, top.y, bottom.y), (device.as_coeffs()[0], clip));
+                }
+                None => crate::cursor::paint_play(scene, device, look, trail, camera.x_of(at), lanes.top, camera.height, 0.0),
+            }
         }
         scene.pop_layer();
+        }
 
         // The rows' heads in the panel, scrolled down with them, each
         // with its strip's meter; under the last, the panel's foot.
-        if lanes.panel > 0.0 {
+        if with_panel && lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+            // Instanced heads stand as they were unless the view moved down,
+            // the rows' zoom changed or a head was left to the scene.
+            let keep_heads = match &self.instanced {
+                Some(instanced) if with_lanes => {
+                    let now = (Arc::as_ptr(&lanes.items) as usize, [camera.top, camera.rows, camera.height, lanes.panel].map(f64::to_bits));
+                    let same = self.heads_for == Some(now) && self.heads_fell_back == 0 && self.asked_fits.is_empty();
+                    self.heads_for = Some(now);
+                    self.heads_fell_back = 0;
+                    instanced.borrow_mut().begin_panel(!same);
+                    same
+                }
+                _ => false,
+            };
             for index in rows.clone() {
                 let (row, (top, height)) = (&lanes.rows[index], plan.span(index));
                 let Some(head) = &row.head else { continue };
                 // Its meter where its page puts it at this height: noted as
                 // it's recorded, kept with the recording.
                 let size = (lanes.panel, height - 1.0);
+                // Instanced, where its page can be (drawn with the items: one
+                // painter drawing both): its meter where the fitted page puts it.
+                if with_lanes
+                    && let Some(instanced) = self.instanced.clone()
+                {
+                    let fitting = self.fitted_head(lanes, head, size, &mut painted);
+                    if let Fitting::Yes(fitted) = fitting
+                        && instanced.borrow_mut().draws(&fitted)
+                    {
+                        let at = window * Affine::translate((0.0, y0 + top));
+                        let inputs = [size.0, size.1, 0.0, 0.0];
+                        if !keep_heads {
+                            let font = lanes.pages.theme_of(head.page).map(|theme| theme.font().clone()).unwrap_or_default();
+                            let clip = window.transform_rect_bbox(Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+                            instanced.borrow_mut().place(&crate::instanced::Placed { page: fitted.clone(), at, inputs, wave: None, rename: None, font, zoom: camera.zoom, clip, fill: None, cut: 0.0 });
+                        }
+                        painted.placed += 1;
+                        painted.instanced.1 += 1;
+                        if let Some(meter) = &head.meter {
+                            let found = fitted.slots.iter().find(|(name, ..)| name == "meter").map(|(_, edges, ink)| (Rect::new(value_at(&edges[0], &inputs), value_at(&edges[1], &inputs), value_at(&edges[2], &inputs), value_at(&edges[3], &inputs)), *ink));
+                            let (rect, ink) = found.unwrap_or((meter.rect, meter.ink));
+                            self.meter_spots.push((at, rect, ink, meter.strip.clone()));
+                        }
+                        continue;
+                    }
+                    self.heads_fell_back += 1;
+                }
                 let found: Rc<std::cell::Cell<Option<(Rect, peniko::Color)>>> = Rc::default();
-                let noting: Fill = {
+                let noting: Rc<crate::model::Paints> = {
                     let found = found.clone();
                     Rc::new(move |_: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
                         if slot.name == "meter" {
@@ -281,7 +878,7 @@ impl Painter {
                         }
                     })
                 };
-                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, size, &head.values, Some(&noting), (started, true), &mut painted);
+                let (recorded, fit) = self.fitted(lanes, (head.key, head.key), head.page, size, &head.values, Some(&*noting), (started, true), &mut painted);
                 let at_height = (head.key, (size.1 * 4.0).round() as u32);
                 if let Some(meter) = found.get() {
                     self.meters.insert(at_height, meter);
@@ -289,12 +886,13 @@ impl Painter {
                 let at = window * Affine::translate((0.0, y0 + top));
                 scene.append_shared(&recorded, at * fit);
                 painted.placed += 1;
-                if let (Some(meter), Some(levels)) = (&head.meter, &self.levels)
-                    && let Some(level) = levels.get(&meter.strip)
-                {
+                if let Some(meter) = &head.meter {
                     let (rect, ink) = self.meters.get(&at_height).copied().unwrap_or((meter.rect, meter.ink));
-                    paint_meter(scene, at, (rect, ink), level);
+                    self.meter_spots.push((at, rect, ink, meter.strip.clone()));
                 }
+            }
+            if let Some(instanced) = &self.instanced {
+                instanced.borrow_mut().end_panel();
             }
             let bottom = y0 + plan.height();
             if let Some(foot) = &lanes.foot
@@ -307,9 +905,11 @@ impl Painter {
             scene.pop_layer();
         }
 
+        painted.sections[3] += mark.elapsed().as_secs_f32() * 1e3;
+        mark = Instant::now();
         // The ruler over the top: its ground, then its ticks as dense as
         // the zoom leaves room for (old Studio's).
-        if lanes.ruler > 0.0 {
+        if with_lanes && lanes.ruler > 0.0 {
             let strip = Rect::new(0.0, 0.0, camera.width, lanes.ruler);
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             let ground = self.recorded(lanes, 0, "ruler", (camera.width, lanes.ruler), &theme::pages::Values::new(), None, &mut painted);
@@ -326,7 +926,7 @@ impl Painter {
         }
 
         // The bands: each one's ground, then what's on it.
-        if !lanes.bands.is_empty() {
+        if with_lanes && !lanes.bands.is_empty() {
             let strip = Rect::new(0.0, lanes.ruler, camera.width, lanes.top);
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             for band in &lanes.bands {
@@ -356,9 +956,10 @@ impl Painter {
             scene.pop_layer();
         }
 
+        painted.sections[4] += mark.elapsed().as_secs_f32() * 1e3;
         // The panel's column over the ruler and bands: the corner, and each
         // band's name.
-        if lanes.panel > 0.0 {
+        if with_panel && lanes.panel > 0.0 {
             scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, 0.0, lanes.panel, lanes.top));
             if lanes.ruler > 0.0 {
                 let corner = self.recorded(lanes, 0, "ruler.corner", (lanes.panel, lanes.ruler), &theme::pages::Values::new(), None, &mut painted);
@@ -371,15 +972,153 @@ impl Painter {
             scene.pop_layer();
         }
         painted.columns = self.waves.borrow_mut().take_read();
+        if let Some(instanced) = &self.instanced {
+            painted.pending += instanced.borrow().pending;
+        }
+        painted
+    }
+
+    /// The hits on the rows in view, as old Studio drew them: a line down the
+    /// row in the drum's ink at 0.7 (heavier, and nearer white, placed by
+    /// hand; half the row's height, a ghost), a 7 by 5 flag at its top
+    /// (outlined while it's not been looked at), a 5 px handle at its foot
+    /// on a row taller than 30; a hit closer than 6 px to the one before is
+    /// dimmed and has no flag (where they crowd, the zoom shows them as a
+    /// shade). Instanced with the items when they are, else into `scene`.
+    fn paint_hits(&mut self, lanes: &Lanes, (plan, rows): (&crate::model::Plan<'_>, std::ops::Range<usize>), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene) {
+        const CLEAR: f64 = 6.0;
+        let (left_s, right_s) = camera.seconds();
+        let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+        let instanced = self.instanced.clone();
+        for index in rows {
+            let (top, height) = plan.span(index);
+            let first = lanes.hits.partition_point(|hit| hit.row < index || (hit.row == index && hit.at < left_s));
+            let mut last_x = f64::NEG_INFINITY;
+            for hit in lanes.hits[first..].iter().take_while(|hit| hit.row == index && hit.at <= right_s) {
+                let x = camera.x_of(hit.at);
+                let crowded = x - last_x < CLEAR;
+                last_x = x;
+                let (row_top, row_bottom) = (y0 + top, y0 + top + height - 1.0);
+                let bottom = if hit.ghost { row_top + (row_bottom - row_top) / 2.0 } else { row_bottom };
+                let ink = if hit.hand { mix(hit.ink, peniko::Color::WHITE, 0.55) } else { hit.ink };
+                let alpha = if crowded { 0.45 } else { 0.7 };
+                let line = ink.multiply_alpha(alpha);
+                let width = if hit.hand { 1.75 } else { 1.0 };
+                let flag = !crowded && height > 10.0;
+                let flag_at = [kurbo::Point::new(x, row_top), kurbo::Point::new(x + 7.0, row_top + 2.5), kurbo::Point::new(x, row_top + 5.0)];
+                let foot = (!crowded && height > 30.0).then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
+                match &instanced {
+                    Some(instanced) => {
+                        let mut instanced = instanced.borrow_mut();
+                        let to_device = |p: kurbo::Point| device * p;
+                        instanced.fill_rect(device.transform_rect_bbox(Rect::new(x - width / 2.0, row_top, x + width / 2.0, bottom)), line.components, clip);
+                        if flag {
+                            let p = flag_at.map(to_device);
+                            if hit.auto {
+                                for (a, b) in [(p[0], p[1]), (p[1], p[2])] {
+                                    instanced.segment((a, b), device.as_coeffs()[0], ink.components, clip);
+                                }
+                            } else {
+                                instanced.triangle(p, ink.components, clip);
+                            }
+                        }
+                        if let Some(foot) = foot {
+                            instanced.fill_rect(device.transform_rect_bbox(foot), ink.multiply_alpha(0.7).components, clip);
+                        }
+                    }
+                    None => {
+                        use anyrender::PaintScene as _;
+                        scene.fill(peniko::Fill::NonZero, device, line, None, &Rect::new(x - width / 2.0, row_top, x + width / 2.0, bottom));
+                        if flag {
+                            let mut path = kurbo::BezPath::new();
+                            path.move_to(flag_at[0]);
+                            path.line_to(flag_at[1]);
+                            path.line_to(flag_at[2]);
+                            if hit.auto {
+                                scene.stroke(&kurbo::Stroke::new(1.0), device, ink, None, &path);
+                            } else {
+                                path.close_path();
+                                scene.fill(peniko::Fill::NonZero, device, ink, None, &path);
+                            }
+                        }
+                        if let Some(foot) = foot {
+                            scene.fill(peniko::Fill::NonZero, device, ink.multiply_alpha(0.7), None, &foot);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// What moves over the lanes, as the last lanes frame laid them out: the
+    /// pages for the people here (selections, razor areas, cursors,
+    /// gestures, pointers), the play cursor (`play`, [`crate::Play::at`])
+    /// and the heads' meters at their levels. Its own layer over the lanes,
+    /// painted every frame while any of it moves; the lanes stay as they were.
+    pub fn paint_moving(&mut self, lanes: &Lanes, camera: &Camera, play: Option<(f64, f64)>, scale: f64, scene: &mut anyrender::Scene) -> Painted {
+        let mut painted = Painted::default();
+        let window = Affine::scale(scale);
+        let device = window * Affine::translate((lanes.panel, 0.0));
+        let lanes_h = (camera.height - lanes.top).max(0.0);
+        let _ = lanes_h;
+        let y0 = lanes.top - camera.top;
+        let plan = crate::model::Plan::of(lanes, camera.rows);
+        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
+        // The pages over the lanes for the people here (their selections,
+        // razor areas, cursors, gestures, pointers), by layer; a span longer
+        // than the view is cut a margin outside it.
+        if let Some(overlay) = self.overlay.clone() {
+            let now = web_time::Instant::now();
+            for over in overlay.pages() {
+                // Someone's pointer on its way from where it was drawn.
+                let (start, over_top) = overlay.placed(&over, now);
+                let (x0, x1) = if over.full_width {
+                    (0.0, camera.width)
+                } else {
+                    let x0 = camera.x_of(start);
+                    (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
+                };
+                let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
+                let (top, bottom) = (y0 + plan.y(over_top), y0 + plan.y(over_top + over.height));
+                if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
+                    continue;
+                }
+                let size = ((right - left).round().max(1.0), (bottom - top).max(1.0));
+                let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
+                painted.placed += 1;
+            }
+        }
+
+        if let Some(edits) = &self.edits {
+            let (edit, selection) = edits.get();
+            crate::cursor::paint_edit(scene, device, edit, selection, (lanes.colours.edit, lanes.colours.selection), |at: f64| camera.x_of(at), lanes.top, camera.height, 0.0);
+        }
+        if let Some((at, trail)) = play {
+            crate::cursor::paint_play(scene, device, crate::cursor::Look::of(lanes.colours.play), trail, camera.x_of(at), lanes.top, camera.height, 0.0);
+        }
+        scene.pop_layer();
+        if lanes.panel > 0.0
+            && let Some(levels) = &self.levels
+        {
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, lanes.top, lanes.panel, camera.height));
+            for (at, rect, ink, strip) in &self.meter_spots {
+                if let Some(level) = levels.get(strip) {
+                    paint_meter(scene, *at, (*rect, *ink), level);
+                }
+            }
+            scene.pop_layer();
+        }
         painted
     }
 
     /// One span on a row drawn at `row` (its top and height) and `share`
     /// times as tall as laid out (an item, or a span under the items): culled by
     /// time, cut to the view when it's much longer, recorded at its pixel
-    /// size.
+    /// size. `whole`: at the row's whole height, its band set aside (its
+    /// row's take lanes too thin to read).
     #[allow(clippy::too_many_arguments)]
-    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, ((row_top, row_height), share): ((f64, f64), f64), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
+    fn place(&mut self, lanes: &Lanes, item: &crate::model::Shown, (((row_top, row_height), share), whole): (((f64, f64), f64), bool), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
         let (left_s, right_s) = camera.seconds();
         let end = item.start + item.length;
         if end < left_s || item.start > right_s {
@@ -396,24 +1135,81 @@ impl Painter {
             (x0, x1)
         };
         let width = (to - from).round().max(1.0);
-        let (top, height) = item.band.map_or((1.0, row_height - 3.0), |(top, height)| (top * share, height * share));
+        let (top, height) = item.band.filter(|_| !whole).map_or((1.0, row_height - 3.0), |(top, height)| (top * share, height * share));
         let height = height.max(1.0);
         let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
         // What its waveform is drawn from: recorded again when its peaks arrive.
         let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
+        // A whole item whose slots the canvas fills (its waveform): drawn
+        // from its page fitted to its size. Narrower than a few pixels it's
+        // recorded at its size (few sizes, laid out once for every item).
+        // Instanced, every item is drawn from a fitted page, a piece cut to
+        // the view or one with a fill of its own too: no size is recorded.
+        let whole = (from, to) == (x0, x1) && item.fill.is_none();
+        let fits = (whole && width >= FIT_MIN_PX) || self.instanced.is_some();
+        let fitted = if fits { self.fitted_item(lanes, item, (width, height), camera.zoom, painted) } else { Fitting::No };
+        if fitted == Fitting::Later {
+            // Placed again next frame, when it's fitted.
+            self.fell_back += 1;
+            // No time left this frame to fit it: drawn on a later frame (the
+            // window never waits on a whole screen of fits at once).
+            painted.pending += 1;
+            return;
+        }
+        if let Fitting::Yes(fitted) = &fitted
+            && let Some(instanced) = &self.instanced
+            && instanced.borrow_mut().draws(fitted)
+        {
+            let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
+            let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+            let rename = (item.look.is_some() && !item.name.is_empty()).then(|| (STAND_IN, item.name.clone()));
+            let cut = (from - x0) / camera.zoom.max(f64::EPSILON);
+            let placed = crate::instanced::Placed { page: fitted.clone(), at, inputs: inputs_of(item, (width, height), camera.zoom), wave: item.wave.clone(), rename, font, zoom: camera.zoom, clip, fill: item.fill.clone(), cut };
+            instanced.borrow_mut().place(&placed);
+            painted.placed += 1;
+            painted.instanced.0 += 1;
+            return;
+        }
+        if self.instanced.is_some() {
+            self.fell_back += 1;
+            if std::env::var_os("ARRANGEMENT_DEBUG_FALLBACK").is_some() {
+                let why = if (from, to) != (x0, x1) { "cut to the view" } else if item.fill.is_some() { "own fill" } else if fitted == Fitting::No { "unfitted" } else { "not drawable" };
+                eprintln!("fallback {} {why}", item.page);
+            }
+        }
+        if let Fitting::Yes(fitted) = fitted.clone()
+            && whole
+        {
+            let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
+            let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
+            let inputs = inputs_of(item, (width, height), camera.zoom);
+            let waves = &self.waves;
+            // Drawn with its own name where the page is shared by items alike.
+            let rename = (item.look.is_some() && !item.name.is_empty()).then(|| (STAND_IN, &*item.name));
+            // Its waveform in its slot, in its place among the page's drawing.
+            fitted.page.replay_inputs(&mut canvas, at, &inputs, &font, rename, &mut |canvas, n| {
+                let (Some(wave), Some((name, rect, ink))) = (&item.wave, fitted.slots.get(n)) else { return };
+                if name != "peaks" {
+                    return;
+                }
+                let rect = kurbo::Rect::new(value_at(&rect[0], &inputs), value_at(&rect[1], &inputs), value_at(&rect[2], &inputs), value_at(&rect[3], &inputs));
+                let slot = theme::pages::SlotAt { name, rect, at, ink: *ink };
+                waves.borrow_mut().draw(&**wave, canvas, &slot, (0.0, camera.zoom));
+            });
+            painted.placed += 1;
+            return;
+        }
         let exact = (key, item.page, width as u32, (height * 4.0).round() as u32);
-        // Always at its size now, never a recording stretched: a zoom
-        // resizes every item each frame, as old Studio's did (its boxes
-        // were replayed under the zoom; only waveforms built from new detail
-        // waited for a later frame).
+        // Always at its size, never a recording stretched: a stretched
+        // recording stretches the item's name with it (the owner saw it).
         let recorded = if let Some(recorded) = self.kept.get(&exact) {
             recorded.clone()
         } else {
             let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
             // Its waveform from what's kept of it, the part this recording
             // shows (from where it's cut) at this zoom; its other slots its own.
-            let fill: Option<Fill> = match &item.wave {
+            let fill: Option<Rc<crate::model::Paints>> = match &item.wave {
                 Some(wave) => {
                     let (wave, waves, own) = (wave.clone(), self.waves.clone(), item.fill.clone());
                     let (cut, zoom) = ((from - x0) / camera.zoom.max(f64::EPSILON), camera.zoom);
@@ -425,12 +1221,340 @@ impl Painter {
                         }
                     }))
                 }
-                None => item.fill.clone(),
+                None => item.fill.clone().map(|fill| Rc::new(move |canvas: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| fill(canvas, slot)) as Rc<crate::model::Paints>),
             };
-            self.recorded(lanes, key, item.page, (width, height), &values, fill.as_ref(), painted)
+            self.recorded(lanes, key, item.page, (width, height), &values, fill.as_deref(), painted)
         };
         scene.append_shared(&recorded, at);
         painted.placed += 1;
+    }
+
+    /// The chunks a frame at `camera` draws from: those it has while the
+    /// view is moving and their zoom is near (drawn scaled); else chunks at
+    /// this zoom, begun now, those it had standing in until they're recorded.
+    fn choose_chunks(&mut self, lanes: &Lanes, camera: &Camera) {
+        let (id, zoom) = (std::ptr::from_ref(lanes.items.as_ref()) as usize, camera.zoom.max(f64::EPSILON));
+        if self.chunks.lanes != id {
+            (self.chunks, self.previous) = (Chunks { lanes: id, zoom, kept: HashMap::new() }, None);
+            let end = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
+            self.overview = (end > 0.0).then(|| Chunks { lanes: id, zoom: camera.width.max(1.0) / end, kept: HashMap::new() });
+            return;
+        }
+        if self.chunks.zoom == zoom {
+            return;
+        }
+        if self.chunks.kept.is_empty() {
+            self.chunks.zoom = zoom;
+            return;
+        }
+        if self.hurry && near(zoom / self.chunks.zoom) {
+            return;
+        }
+        let old = std::mem::replace(&mut self.chunks, Chunks { lanes: id, zoom, kept: HashMap::new() });
+        self.previous = Some(old);
+    }
+
+    /// Row `index`'s items from chunks: those of the zoom drawn now, each
+    /// recorded the first time it's seen while the frame has time
+    /// ([`BUDGET`]); past it, the zoom before's chunks stand in, scaled,
+    /// where they cover the row (another frame is wanted); where they
+    /// don't, it's recorded now. Items too long for a chunk are drawn this
+    /// frame, cut to the view.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_row_chunks(&mut self, lanes: &Lanes, index: usize, (row, folded): (((f64, f64), f64), bool), camera: &Camera, (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
+        let ((row_top, row_height), share) = row;
+        if self.chunks.kept.len() > CHUNKS_KEPT {
+            self.chunks.kept.clear();
+        }
+        let still = !self.hurry;
+        // Usable: recorded at this height, or near it while the view moves.
+        let usable = |height: f64, stand_in: bool| if still && !stand_in { (height - row_height).abs() < 0.5 } else { near(row_height / height.max(f64::EPSILON)) };
+        let needed = |set: &Chunks| chunk_span(lanes, index, set.zoom, camera);
+        let (first, last) = needed(&self.chunks);
+        let missing: Vec<i64> = (first..=last).filter(|k| !self.chunks.kept.get(&(index, folded, *k)).is_some_and(|(_, height, _)| usable(*height, false))).collect();
+        let unfinished: Vec<i64> = (first..=last).filter(|k| self.chunks.kept.get(&(index, folded, *k)).is_some_and(|(_, _, whole)| !whole)).collect();
+        let out_of_time = |painter: &Painter| painter.started.is_some_and(|started| started.elapsed().as_secs_f64() > CHUNK_BUDGET);
+        // Once the frame has no time left to record: the zoom before's
+        // chunks where they cover the row, else the overview's.
+        let covers = |set: &Option<Chunks>, stand_in: bool| {
+            set.as_ref().is_some_and(|set| {
+                let (first, last) = needed(set);
+                (first..=last).all(|k| set.kept.get(&(index, folded, k)).is_some_and(|(_, height, _)| !stand_in || usable(*height, true)))
+            })
+        };
+        let stand_in = if covers(&self.previous, true) {
+            Some(Set::Previous)
+        } else if covers(&self.overview, false) {
+            Some(Set::Overview)
+        } else {
+            None
+        };
+        let mut from = Set::Current;
+        if self.recorders.is_some() {
+            // Asked of the threads, nearest the view's middle first, a chunk
+            // either side of the view after; drawn from here once they're
+            // all back.
+            let id = (self.chunks.id(), self.chunks.zoom);
+            let middle = (camera.scroll + camera.width / camera.zoom.max(f64::EPSILON) / 2.0) * self.chunks.zoom;
+            let soon = |k: i64| ((k as f64 + 0.5) * CHUNK_PX - middle).abs();
+            for k in missing.iter().chain(&unfinished).copied() {
+                self.want(lanes, id, (index, folded, k), (row_height, share), camera, soon(k));
+            }
+            for k in [first - 1, last + 1] {
+                if k >= 0 && !self.chunks.kept.contains_key(&(index, folded, k)) {
+                    self.want(lanes, id, (index, folded, k), (row_height, share), camera, 1e7 + soon(k));
+                }
+            }
+            if !missing.is_empty()
+                && let Some(set) = stand_in
+            {
+                from = set;
+                painted.pending += 1;
+            }
+        }
+        let missing = if from == Set::Current && self.recorders.is_some() && !missing.is_empty() && stand_in.is_none() {
+            // Nothing stands in (the first frames): recorded here.
+            missing
+        } else if self.recorders.is_some() {
+            Vec::new()
+        } else {
+            missing
+        };
+        let unfinished = if self.recorders.is_some() { Vec::new() } else { unfinished };
+        for k in missing {
+            if out_of_time(self)
+                && let Some(set) = stand_in
+            {
+                from = set;
+                painted.pending += 1;
+                break;
+            }
+            let (recorded, whole) = self.record_chunk(lanes, index, (row_height, share, folded), self.chunks.zoom, camera, k, painted);
+            self.chunks.kept.insert((index, folded, k), (recorded, row_height, whole));
+        }
+        // Those left unfinished, finished while the frame has time.
+        if from == Set::Current {
+            for k in unfinished {
+                if out_of_time(self) {
+                    painted.pending += 1;
+                    break;
+                }
+                let (recorded, whole) = self.record_chunk(lanes, index, (row_height, share, folded), self.chunks.zoom, camera, k, painted);
+                self.chunks.kept.insert((index, folded, k), (recorded, row_height, whole));
+            }
+        }
+        let set = match from {
+            Set::Current => &self.chunks,
+            Set::Previous => self.previous.as_ref().expect("chosen only when there"),
+            Set::Overview => self.overview.as_ref().expect("chosen only when there"),
+        };
+        let (first, last) = needed(set);
+        let drawn: Vec<(i64, Recorded, f64)> = (first..=last).filter_map(|k| set.kept.get(&(index, folded, k)).map(|(recorded, height, _)| (k, recorded.clone(), *height))).collect();
+        let set_zoom = set.zoom;
+        // Each chunk where its zoom puts it, scaled to this zoom and this
+        // row's height (whole pixels when not scaled across).
+        let across = camera.zoom.max(f64::EPSILON) / set_zoom;
+        let left = camera.scroll * camera.zoom.max(f64::EPSILON);
+        for (k, recorded, height) in drawn {
+            let x = (k as f64) * CHUNK_PX * across - left;
+            let down = row_height / height.max(f64::EPSILON);
+            let x = if across == 1.0 { x.round() } else { x };
+            scene.append_shared(&recorded, device * Affine::translate((x, y0 + row_top)) * Affine::scale_non_uniform(across, down));
+            painted.placed += 1;
+        }
+        // Too long for a chunk at the chunks' zoom: this frame's, cut to the view.
+        let (left_s, right_s) = camera.seconds();
+        let runs = &lanes.runs[lanes.runs_on(index)];
+        for run in runs.iter().filter(|run| (!folded || run.shown.plays) && run.shown.length * set_zoom > LONG_PX && run.shown.start <= right_s && run.shown.start + run.shown.length >= left_s) {
+            self.place_run(lanes, run, ((row, folded), camera), (device, y0), scene, painted);
+        }
+    }
+
+    /// The overview's chunks recorded while the frame has time left (its
+    /// own chunks first, then [`OVERVIEW_BUDGET`] more): the rows in view
+    /// first, then the rest. Until it's whole, another frame is wanted.
+    fn grow_overview(&mut self, lanes: &Lanes, (plan, shown): (&crate::model::Plan<'_>, std::ops::Range<usize>), camera: &Camera, painted: &mut Painted) {
+        let Some(zoom) = self.overview.as_ref().map(|overview| overview.zoom) else { return };
+        let end = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
+        let last = (end * zoom / CHUNK_PX).floor() as i64;
+        let deadline = CHUNK_BUDGET + OVERVIEW_BUDGET;
+        let order = shown.clone().chain((0..lanes.rows.len()).filter(|index| !shown.contains(index)));
+        for index in order {
+            if lanes.runs_on(index).is_empty() {
+                continue;
+            }
+            let share = plan.share(index);
+            let height = plan.span(index).1;
+            let folded = lanes.rows[index].layers.first().is_some_and(|layer| layer.height * share < crate::model::LANE_MIN_PX);
+            for k in 0..=last {
+                if self.overview.as_ref().is_some_and(|overview| overview.kept.contains_key(&(index, folded, k))) {
+                    continue;
+                }
+                if let Some(overview) = &self.overview
+                    && self.recorders.is_some()
+                {
+                    let id = (overview.id(), overview.zoom);
+                    self.want(lanes, id, (index, folded, k), (height, share), camera, 1e9 + index as f64);
+                    continue;
+                }
+                if self.started.is_some_and(|started| started.elapsed().as_secs_f64() > deadline) {
+                    painted.pending += 1;
+                    return;
+                }
+                let (recorded, whole) = self.record_chunk(lanes, index, (height, share, folded), zoom, camera, k, painted);
+                if let Some(overview) = &mut self.overview {
+                    overview.kept.insert((index, folded, k), (recorded, height, whole));
+                }
+            }
+        }
+    }
+
+    /// Chunk `k` of row `index` (its height, share, whether folded) at
+    /// `zoom`: its items drawn from its own left edge, the row's top at 0;
+    /// and whether it's whole (no item left for a later frame's fit).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn record_chunk(&mut self, lanes: &Lanes, index: usize, (row_height, share, folded): (f64, f64, bool), zoom: f64, camera: &Camera, k: i64, painted: &mut Painted) -> (Recorded, bool) {
+        let (from, to) = (k as f64 * CHUNK_PX / zoom, (k + 1) as f64 * CHUNK_PX / zoom);
+        let local = Camera { scroll: from, width: f64::MAX / 4.0, zoom, ..*camera };
+        let mut chunk = anyrender::Scene::new();
+        let pending = painted.pending;
+        for n in lanes.runs_on(index) {
+            let run = &lanes.runs[n];
+            if (folded && !run.shown.plays) || run.shown.length * zoom > LONG_PX || !(from..to).contains(&run.shown.start) {
+                continue;
+            }
+            self.place_run(lanes, run, ((((0.0, row_height), share), folded), &local), (Affine::IDENTITY, 0.0), &mut chunk, painted);
+        }
+        (Arc::new(chunk.flattened()), painted.pending == pending)
+    }
+
+    /// One run on a row: as one where its items are narrow on average,
+    /// else each item.
+    fn place_run(&mut self, lanes: &Lanes, run: &crate::model::Run, ((row, folded), camera): (OnRow, &Camera), (device, y0): (Affine, f64), scene: &mut anyrender::Scene, painted: &mut Painted) {
+        let count = run.items.len();
+        if count > 1 && run.shown.length * camera.zoom / (count as f64) < crate::model::RUN_PX {
+            self.place(lanes, &run.shown, (row, folded), camera, (device, y0), scene, painted);
+            painted.runs += 1;
+        } else {
+            for shown in &lanes.items[run.items.clone()] {
+                self.place(lanes, shown, (row, folded), camera, (device, y0), scene, painted);
+            }
+        }
+    }
+
+    /// `item`'s page fitted over a span of sizes holding `size` (at
+    /// `zoom`): one it has; else fitted now, within the frame's time to
+    /// record ([`BUDGET`]), the octave of sizes first and halves of it where
+    /// the page changes inside it; past that time, one of another span drawn
+    /// past its ends (its own is fitted on a later frame). None: the page
+    /// can't be fitted around this size (it's recorded at it instead).
+    fn fitted_item(&mut self, lanes: &Lanes, item: &crate::model::Shown, size: (f64, f64), zoom: f64, painted: &mut Painted) -> Fitting {
+        // Items alike share one fitted page; an item unlike any, its own.
+        let key = (item.look.unwrap_or(item.key), item.page);
+        let inputs = inputs_of(item, size, zoom);
+        // The octave the size is in; a fade from half its length up to the
+        // widest the item can be in that octave (a fade of none, none):
+        // items alike share it, split smaller only where the page bends.
+        let (across, down) = (octave(inputs[0]), octave(inputs[1]));
+        // (Never longer than the narrowest the item is in that octave: a
+        // page draws a fade no longer than its item.)
+        // From the power of two at or under its length (items alike share
+        // it, and a page's bends sit at round lengths, a 4 px handle).
+        // (Under a pixel, from its own power of two: a span from a pixel up
+        // wouldn't hold it, and it'd be fitted again every frame.)
+        let fade = |x: f64| if x <= 0.0 { (0.0, 0.0) } else { (2f64.powf(x.log2().floor()), across.0.max(x)) };
+        let spans = [across, down, fade(inputs[2]), fade(inputs[3])];
+        let stand_in = item.look.is_some() && !item.name.is_empty();
+        let values = || crate::fits::ValuesOf::Item { values: item.values.clone(), stand_in };
+        self.fitted_page(lanes, (key, item.page), (inputs, spans), &values, painted)
+    }
+
+    /// A head's page fitted over a span of heights holding `size`'s (its
+    /// width the panel's): [`Painter::fitted_page`].
+    fn fitted_head(&mut self, lanes: &Lanes, head: &crate::model::Head, size: (f64, f64), painted: &mut Painted) -> Fitting {
+        let inputs = [size.0, size.1, 0.0, 0.0];
+        let spans = [(size.0, size.0), octave(size.1), (0.0, 0.0), (0.0, 0.0)];
+        let values = || crate::fits::ValuesOf::Fixed(head.values.clone());
+        self.fitted_page(lanes, ((head.key, head.page), head.page), (inputs, spans), &values, painted)
+    }
+
+    /// `page` (by `key`) fitted over `spans` of its inputs, holding
+    /// `inputs`, its values at any inputs from `values_at`: one it has; else
+    /// fitted now, within the frame's time to record ([`BUDGET`]), halves of
+    /// the spans where the page changes inside them (fades first); past that
+    /// time, one of another span drawn past its ends (its own is fitted on a
+    /// later frame). None: the page can't be fitted around these inputs.
+    fn fitted_page(&mut self, lanes: &Lanes, (key, page): ((u64, &'static str), &'static str), (inputs, spans): ([f64; 4], [(f64, f64); 4]), values: &dyn Fn() -> crate::fits::ValuesOf, painted: &mut Painted) -> Fitting {
+        let held = self.scaled.get(&key);
+        if let Some(fitted) = held.and_then(|all| all.iter().find(|fitted| fitted.covers(&inputs))) {
+            return Fitting::Yes(fitted.clone());
+        }
+        let unfitted = (key.0, key.1, spans[0].0.to_bits(), spans[1].0.to_bits());
+        if self.unfitted.contains(&unfitted) {
+            return Fitting::No;
+        }
+        let nearest = held.and_then(|all| all.last()).cloned();
+        // Threads to fit it: asked for, the nearest standing in meanwhile.
+        if self.fitters.is_some() {
+            let asked = (key.0, key.1, spans.map(|(low, high)| (low.to_bits(), high.to_bits())));
+            if !self.asked_fits.contains(&asked) {
+                let job = crate::fits::Job { pages: self.looks, key, page, spans, inputs, values: values(), lanes: self.shared_lanes(lanes) };
+                if let Some(fitters) = &self.fitters {
+                    fitters.ask(job);
+                }
+                self.asked_fits.insert(asked);
+            }
+            painted.pending += 1;
+            return nearest.map_or(Fitting::Later, Fitting::Yes);
+        }
+        let out_of_time = self.hurry && self.started.is_some_and(|started| started.elapsed().as_secs_f64() > BUDGET);
+        if out_of_time {
+            return nearest.map_or(Fitting::Later, Fitting::Yes);
+        }
+        let values = values();
+        let mut tries = 0;
+        let found = search(lanes, page, &|x| values.at(x), spans, &inputs, &mut tries);
+        painted.fitted += tries;
+        match found {
+            Some(fit) => {
+                let fitted = Rc::new(Fitted::from(fit));
+                self.scaled.entry(key).or_default().push(fitted.clone());
+                Fitting::Yes(fitted)
+            }
+            None => {
+                self.unfitted.insert(unfitted);
+                Fitting::No
+            }
+        }
+    }
+
+    /// Pages the threads have fitted, each kept with its kind (or, where
+    /// none would, remembered so it isn't asked for again).
+    fn take_fits(&mut self) -> usize {
+        let Some(fitters) = &self.fitters else { return 0 };
+        let mut tries = 0;
+        for done in fitters.finished() {
+            tries += done.tries;
+            if done.pages != self.looks {
+                continue;
+            }
+            self.asked_fits.remove(&(done.key.0, done.key.1, done.asked.map(|(low, high)| (low.to_bits(), high.to_bits()))));
+            match done.fit {
+                Some(fit) => self.scaled.entry(done.key).or_default().push(Rc::new(Fitted::from(fit))),
+                None => {
+                    if std::env::var_os("ARRANGEMENT_DEBUG_FALLBACK").is_some() {
+                        eprintln!("unfitted {} spans {:?}", done.key.1, done.asked);
+                    }
+                    self.unfitted.insert((done.key.0, done.key.1, done.asked[0].0.to_bits(), done.asked[1].0.to_bits()));
+                }
+            }
+        }
+        tries
+    }
+
+    /// Fit pages on `fitters`' threads from now on ([`crate::fits`]).
+    pub fn fit_on(&mut self, fitters: crate::fits::Fitters) {
+        self.fitters = Some(fitters);
     }
 
     /// `page` at `size`, recorded ([`Painter::recorded`], by `key`), and
@@ -440,7 +1564,7 @@ impl Painter {
     /// `crisp`: recorded at its size whatever the time, never stretched (a
     /// track's head: its buttons and name stay crisp through a rows' zoom).
     #[allow(clippy::too_many_arguments)]
-    fn fitted(&mut self, lanes: &Lanes, (key, stand_in): (u64, u64), page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, (started, crisp): (Instant, bool), painted: &mut Painted) -> (Recorded, Affine) {
+    fn fitted(&mut self, lanes: &Lanes, (key, stand_in): (u64, u64), page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&crate::model::Paints>, (started, crisp): (Instant, bool), painted: &mut Painted) -> (Recorded, Affine) {
         let exact = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
         if !self.kept.contains_key(&exact)
             && !crisp
@@ -458,7 +1582,7 @@ impl Painter {
     /// Page `page` at `size` with `values` (`key` naming them), recorded
     /// once.
     #[allow(clippy::too_many_arguments)]
-    fn recorded(&mut self, lanes: &Lanes, key: u64, page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&Fill>, painted: &mut Painted) -> Recorded {
+    fn recorded(&mut self, lanes: &Lanes, key: u64, page: &'static str, size: (f64, f64), values: &theme::pages::Values, fill: Option<&crate::model::Paints>, painted: &mut Painted) -> Recorded {
         let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
         if let Some(recorded) = self.kept.get(&at) {
             return recorded.clone();
@@ -470,10 +1594,96 @@ impl Painter {
             }
         });
         painted.recorded += 1;
-        let recorded = Arc::new(recording.flattened());
+        let recorded = Arc::new(undashed(recording.flattened()));
         self.kept.insert(at, recorded.clone());
         recorded
     }
+}
+
+/// `item`'s page fitted over `spans` of its inputs (width, height, fades
+/// in pixels), with a stand-in name when items alike share it: recorded at
+/// the spans' low ends, each input moved to its high end in turn, checked
+/// in the middle of every span and at `inputs`, its own.
+fn fit(lanes: &Lanes, page: &'static str, values_at: &dyn Fn(&[f64; 4]) -> theme::pages::Values, spans: [(f64, f64); 4], inputs: &[f64; 4]) -> Option<Fit> {
+    use frame::render::canvas::{Recording, Scaled};
+    type Slots = Vec<(String, kurbo::Rect, peniko::Color)>;
+    let record = |x: &[f64; 4]| -> (Recording, Slots) {
+        let values = values_at(x);
+        let mut recording = Recording::new();
+        let mut slots: Slots = Vec::new();
+        lanes.pages.paint(page, (x[0], x[1]), &values, &mut recording, Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
+            // Its place, for the slot to be drawn into each frame.
+            frame::render::canvas::mark_slot(canvas);
+            slots.push((slot.name.to_owned(), slot.rect, slot.ink));
+        });
+        (recording, slots)
+    };
+    let base: [f64; 4] = spans.map(|(low, _)| low);
+    let moved: Vec<[f64; 4]> = (0..4)
+        .map(|d| {
+            let mut x = base;
+            x[d] = spans[d].1;
+            x
+        })
+        .collect();
+    let mid: [f64; 4] = spans.map(|(low, high)| (low + high) / 2.0);
+    let r0 = record(&base);
+    let rs: Vec<(Recording, Slots)> = moved.iter().map(record).collect();
+    let moved_refs: Vec<(&[f64], &Recording)> = moved.iter().zip(&rs).map(|(x, r)| (&x[..], &r.0)).collect();
+    let (rm, _) = record(&mid);
+    let page = Scaled::fit_with((&base, &r0.0), &moved_refs, (&mid, &rm))?;
+    // And at this item's own inputs, exactly (a threshold the middle missed).
+    let (ri, _) = record(inputs);
+    Scaled::fit_with((&base, &r0.0), &moved_refs, (inputs, &ri))?;
+    // Its slots: the same in each, their boxes fitted the same way.
+    if rs.iter().any(|(_, slots)| slots.len() != r0.1.len() || slots.iter().zip(&r0.1).any(|(a, b)| a.0 != b.0)) {
+        return None;
+    }
+    let slots = r0
+        .1
+        .iter()
+        .enumerate()
+        .map(|(n, (name, rect, ink))| {
+            let edge = |f: fn(&kurbo::Rect) -> f64| -> Inputs {
+                let mut lin = [0.0; 5];
+                for d in 0..4 {
+                    let step = moved[d][d] - base[d];
+                    lin[d + 1] = if step.abs() > f64::EPSILON { (f(&rs[d].1[n].1) - f(rect)) / step } else { 0.0 };
+                }
+                lin[0] = f(rect) - (0..4).map(|d| lin[d + 1] * base[d]).sum::<f64>();
+                lin
+            };
+            (name.clone(), [edge(|r| r.x0), edge(|r| r.y0), edge(|r| r.x1), edge(|r| r.y1)], *ink)
+        })
+        .collect();
+    Some(Fit { page, slots, spans })
+}
+
+/// `commands` with each dashed stroke cut into its dashes once (a stroke
+/// still, its dashes gone): the renderer would cut them again every frame
+/// (a take lane's dashed rule across a 5,000 px view, hundreds of them).
+fn undashed(commands: Vec<RenderCommand>) -> Vec<RenderCommand> {
+    commands
+        .into_iter()
+        .map(|command| match command {
+            RenderCommand::Stroke(mut stroke) if !stroke.style.dash_pattern.is_empty() => {
+                let dashes: Vec<f64> = stroke.style.dash_pattern.iter().copied().collect();
+                stroke.shape = kurbo::dash(stroke.shape.iter(), stroke.style.dash_offset, &dashes).collect();
+                stroke.style.dash_pattern.clear();
+                stroke.style.dash_offset = 0.0;
+                RenderCommand::Stroke(stroke)
+            }
+            other => other,
+        })
+        .collect()
+}
+
+/// Which part of the canvas a frame paints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Both,
+    Lanes,
+    Panel,
 }
 
 /// A meter in its slot at `at`: left over right, each a bar from the

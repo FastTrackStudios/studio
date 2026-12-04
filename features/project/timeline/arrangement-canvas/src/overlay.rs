@@ -28,6 +28,21 @@ pub struct Over {
     pub full_width: bool,
     /// Drawn in this order, lowest first.
     pub layer: u8,
+    /// Whose it is, when it glides from where it was drawn to where it is
+    /// now (someone's pointer: heard a few dozen times a second, drawn
+    /// every frame on its way) rather than jumping there.
+    pub glide: Option<u64>,
+}
+
+/// How long a gliding page takes to get most of the way, seconds: the
+/// time between two of someone's pointer updates, about.
+const GLIDE_S: f64 = 0.05;
+
+/// Where a gliding page is drawn, and when it was last drawn.
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    shown: (f64, f64),
+    at: web_time::Instant,
 }
 
 /// The pages over the lanes, in parts (one a feeder: the selections, the
@@ -37,6 +52,10 @@ pub struct Over {
 pub struct Overlay {
     parts: Rc<RefCell<Vec<Vec<Over>>>>,
     changes: Rc<Cell<u64>>,
+    /// Where each gliding page is drawn ([`Over::glide`]); none glide
+    /// unless [`Overlay::glide`] says so (a window on the display's clock).
+    glides: Rc<RefCell<std::collections::HashMap<u64, Glide>>>,
+    gliding: Rc<Cell<bool>>,
 }
 
 impl PartialEq for Overlay {
@@ -71,6 +90,39 @@ impl Overlay {
         all
     }
 
+    /// Gliding pages glide from now on (a window on the display's clock;
+    /// one drawing frame for frame draws them where they are).
+    pub fn glide(&self, on: bool) {
+        self.gliding.set(on);
+    }
+
+    /// Where `over` is drawn now, `now`: where it is, or on its way there
+    /// from where it was last drawn.
+    #[must_use]
+    pub fn placed(&self, over: &Over, now: web_time::Instant) -> (f64, f64) {
+        let target = (over.start, over.top);
+        let Some(who) = over.glide.filter(|_| self.gliding.get()) else { return target };
+        let mut glides = self.glides.borrow_mut();
+        let glide = glides.entry(who).or_insert(Glide { shown: target, at: now });
+        let dt = now.saturating_duration_since(glide.at).as_secs_f64();
+        let k = 1.0 - (-dt / GLIDE_S).exp();
+        glide.shown = (glide.shown.0 + (target.0 - glide.shown.0) * k, glide.shown.1 + (target.1 - glide.shown.1) * k);
+        glide.at = now;
+        glide.shown
+    }
+
+    /// Whether a gliding page is still on its way (`px_per_second` across):
+    /// the layer is drawn again until it's there.
+    #[must_use]
+    pub fn on_the_way(&self, px_per_second: f64) -> bool {
+        if !self.gliding.get() {
+            return false;
+        }
+        let parts = self.parts.borrow();
+        let glides = self.glides.borrow();
+        parts.iter().flatten().filter_map(|over| Some((over, glides.get(&over.glide?)?))).any(|(over, glide)| (over.start - glide.shown.0).abs() * px_per_second > 0.25 || (over.top - glide.shown.1).abs() > 0.25)
+    }
+
     /// How many times the pages have changed.
     #[must_use]
     pub fn changes(&self) -> u64 {
@@ -83,7 +135,7 @@ mod tests {
     use super::*;
 
     fn over(layer: u8) -> Over {
-        Over { page: "selection.item", values: Values::new(), key: u64::from(layer), start: 1.0, end: Some(2.0), width: 2.0, top: 0.0, height: 10.0, full_width: false, layer }
+        Over { page: "selection.item", values: Values::new(), key: u64::from(layer), start: 1.0, end: Some(2.0), width: 2.0, top: 0.0, height: 10.0, full_width: false, layer, glide: None }
     }
 
     #[test]

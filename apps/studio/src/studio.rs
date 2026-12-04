@@ -23,7 +23,7 @@ use serde_json::Value;
 use session::{Author, Device, DeviceKind, Pointer, Presence, Role, Session, SessionError, SessionHost};
 use studio_engine::{Me, SessionHost as Host};
 use session_link::link::Arrived;
-use sync::SharedDocumentRef;
+use sync::{SharedDocument as _, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
@@ -51,6 +51,10 @@ pub struct Parts {
 pub struct Studio {
     who: Who,
     project: ProjectRef,
+    /// The same document as the session sees it: its version says, in a
+    /// few bytes, whether the project changed (reading the project is a
+    /// copy of all of it).
+    shared: SharedDocumentRef,
     /// This person's part in the session: frames, who is here, the lock,
     /// the connection.
     host: Host,
@@ -70,6 +74,16 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    /// The folders the template shows shut on open that this window has
+    /// seen: each is shut the first time it's here, then left as you leave it.
+    shut_once: std::collections::HashSet<track::TrackId>,
+    /// The project's version when the folders to shut were last looked for.
+    shut_looked: Option<sync::Version>,
+    /// The project wasn't read yet when last pruned against: prune again.
+    prune_behind: bool,
+    /// Frames taken in and joins seen, ever: whether anyone's presence may
+    /// have changed since last looked.
+    heard: u64,
     /// The engine's recorder, where this window can record
     /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
     recorder: Option<std::sync::Arc<dyn Recording>>,
@@ -189,10 +203,12 @@ impl Studio {
             role: who.role,
             device: who.device,
         };
+        let shared = parts.shared.clone();
         let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::window_network());
         host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
         let mut studio = Studio {
             project: parts.project,
+            shared,
             host,
             transport: parts.transport,
             recorder: None,
@@ -203,8 +219,13 @@ impl Studio {
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
             presence_changed: false,
+            shut_once: std::collections::HashSet::new(),
+            shut_looked: None,
+            prune_behind: false,
+            heard: 0,
             who,
         };
+        studio.prune();
         studio.heartbeat(now_ms);
         studio
     }
@@ -213,8 +234,28 @@ impl Studio {
         &self.who
     }
 
-    pub fn project(&self) -> ProjectState {
+    /// The project as it is now, read now if it must be (a test's, a
+    /// harness's: never a window's frame).
+    pub fn state(&self) -> ProjectState {
         self.project.state()
+    }
+
+    /// The project as last read: at once, a moment behind a change from
+    /// elsewhere while its read is made ([`Studio::latest`]).
+    pub fn project(&self) -> ProjectState {
+        self.project.latest().project
+    }
+
+    /// The project as last read, and whether it's the project as it is now
+    /// (when not, its read is under way: ask again next frame).
+    pub fn latest(&self) -> project::Latest {
+        self.project.latest()
+    }
+
+    /// The project's version: what it has seen, a few bytes. The same
+    /// version, the same project: no need to read it again.
+    pub fn version(&self) -> sync::Version {
+        self.shared.version()
     }
 
     /// This window's workspace: its screensets and which is shown.
@@ -232,6 +273,12 @@ impl Studio {
     }
 
     /// Who is here and what each is doing, now.
+    /// Frames taken in and joins seen so far (more since: someone's
+    /// presence may have changed).
+    pub fn heard(&self) -> u64 {
+        self.heard
+    }
+
     pub fn session(&self) -> Session {
         self.host.session()
     }
@@ -301,9 +348,12 @@ impl Studio {
         if let Some(needed) = action.needs() {
             self.host.session().check(by, needed)?;
         }
+        // What this copy has before a step of its own: the step alone is
+        // sent to everyone after it.
+        let before = self.shared.version();
         if let Some(project) = action.project() {
             self.project.execute(project)?;
-            self.host.announce();
+            self.host.announce_since(before);
             self.prune();
             return Ok(None);
         }
@@ -315,7 +365,7 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items, &state.tempo)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.host.announce();
+                self.host.announce_since(before);
                 self.prune();
                 Ok(None)
             }
@@ -329,7 +379,7 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.host.announce();
+                self.host.announce_since(before);
                 self.prune();
                 Ok(None)
             }
@@ -338,7 +388,7 @@ impl Studio {
             Action::Chart(action) => {
                 let edits = chart_editing::edit_song(&self.project.state(), &action)?;
                 self.project.execute_all(edits)?;
-                self.host.announce();
+                self.host.announce_since(before);
                 self.prune();
                 Ok(None)
             }
@@ -428,8 +478,9 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
+        let before = self.shared.version();
         self.project.execute_all(project)?;
-        self.host.announce();
+        self.host.announce_since(before);
         self.prune();
         Ok(())
     }
@@ -454,9 +505,35 @@ impl Studio {
         }
     }
 
+    /// Shut the folders the golden template shows shut on open (the
+    /// utility and reference tracks, the bus tree), each the first time this
+    /// window sees it.
+    fn shut_on_open(&mut self, project: &ProjectState) {
+        let version = self.shared.version();
+        if self.shut_looked.as_ref() == Some(&version) {
+            return;
+        }
+        self.shut_looked = Some(version);
+        let shut = shut_on_open(project, &SHUT_ON_OPEN, &mut self.shut_once);
+        if !shut.is_empty() {
+            let mut view = self.timeline.clone();
+            for track in shut {
+                if let Ok(next) = view.apply(&timeline::TimelineAction::FoldTrack { track, folded: true }) {
+                    view = next;
+                }
+            }
+            self.timeline = view;
+            self.presence_changed = true;
+        }
+    }
+
     /// Drop from our selection and view what's no longer in the project.
     fn prune(&mut self) {
-        let project = self.project.state();
+        let project::Latest { project, current } = self.project.latest();
+        self.prune_behind = !current;
+        if current {
+            self.shut_on_open(&project);
+        }
         let pruned = self.timeline.prune(
             |track| project.tracks.get(track).is_some(),
             |item| project.items.get(item).is_some(),
@@ -474,7 +551,8 @@ impl Studio {
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
         let arrived = self.host.receive(now_ms);
-        if arrived.changed {
+        self.heard += (arrived.frames + arrived.joined.len()) as u64;
+        if arrived.changed || self.prune_behind {
             self.prune();
         }
         arrived
@@ -538,4 +616,46 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::LiveTracks(action) => action.into(),
         ProjectAction::Grouped { .. } => return None,
     })
+}
+
+/// The top-level folders the golden template shows shut on open, by name.
+static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| golden_template::golden().mix.order.shut);
+
+/// The top-level folders of `project` named in `names` (any case) that
+/// `seen` hasn't had yet, now in it.
+fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
+    let tracks = project.tracks.all();
+    tracks
+        .iter()
+        .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
+        .filter(|track| names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())))
+        .filter(|track| seen.insert(track.id))
+        .map(|track| track.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod shut_tests {
+    use super::*;
+
+    #[test]
+    fn the_templates_shut_folders_shut_once_each() {
+        let mut project = ProjectState::default();
+        let (mix, inst, refs, drums, kick, sum) = (track::TrackId(1), track::TrackId(2), track::TrackId(3), track::TrackId(4), track::TrackId(5), track::TrackId(6));
+        project.tracks = track::Tracks::from_tracks(vec![
+            track::Track::new(mix, "MIX BUS"),
+            track::Track { parent: Some(mix), ..track::Track::new(inst, "INST BUS") },
+            track::Track::new(refs, "References"),
+            track::Track::new(drums, "Drums"),
+            track::Track { parent: Some(drums), ..track::Track::new(kick, "Kick") },
+            track::Track { parent: Some(kick), ..track::Track::new(sum, "Sum") },
+        ]);
+        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned(), "Kick".to_owned()];
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix, kick], "named folders, at any depth; an empty track of the name isn't a folder");
+        assert!(shut_on_open(&project, &names, &mut seen).is_empty(), "once: opened again, it stays open");
+        for name in ["MIX BUS", "Kick", "Lead Harm", "Keys"] {
+            assert!(SHUT_ON_OPEN.iter().any(|shut| shut == name), "the template's list has {name}: {:?}", *SHUT_ON_OPEN);
+        }
+    }
 }

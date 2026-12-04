@@ -21,6 +21,6 @@ mod snapshot;
 mod tree;
 mod window;
 
-pub use snapshot::{assert_pixels, assert_snapshot, diff};
+pub use snapshot::{assert_pixels, assert_snapshot, diff, write_png};
 pub use tree::{Element, Tree, compound, find_in, find_matching, matches, with_anchors};
 pub use window::{At, FrameCost, Headless, Picture, missing_glyphs};

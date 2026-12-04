@@ -36,6 +36,19 @@ pub fn copy(peer: u64) -> ProjectCopy {
     }
 }
 
+/// A window's copy: [`copy`], reading what arrives from elsewhere on a
+/// thread of its own, so the window's frames never wait for a read
+/// (`ProjectDocument::read_apart`; `Project::latest` answers at once).
+pub fn copy_reading_apart(peer: u64) -> ProjectCopy {
+    let document = ProjectDocument::new(peer);
+    document.read_apart(peer);
+    let document = Arc::new(Traced(document));
+    ProjectCopy {
+        project: document.clone(),
+        shared: document,
+    }
+}
+
 /// Where a session's copies meet: a relay on 127.0.0.1, at a free port.
 pub type Relay = loopback_carrier::Relay;
 

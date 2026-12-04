@@ -353,7 +353,7 @@ fn the_owners_song_opens_in_an_engine_made_for_fewer_processors() {
         .map(|track| track.id)
         .filter(|id| state.mixer.strip(*id).monitoring != mixer::Monitoring::Off && !state.mixer.strip(*id).armed)
         .collect();
-    assert_eq!(monitoring_unarmed.len(), 63, "kept as saved");
+    assert_eq!(monitoring_unarmed.len(), 62, "kept as saved (63 before the second guide track left the session)");
     let live = engine.live_tracks();
     assert!(monitoring_unarmed.iter().all(|id| !live.contains(id)), "none of them live: {live:?}");
     assert!(engine.graph_capacity() > 512, "it grew: {}", engine.graph_capacity());

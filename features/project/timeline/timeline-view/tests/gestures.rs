@@ -87,11 +87,33 @@ fn ctrl_wheel_zooms_about_the_time_under_the_pointer() {
     assert!((x - pointer.0).abs() < 1.0, "and the lanes scrolled so it's drawn there: {x} against {}", pointer.0);
 }
 
+/// Alt and the wheel zoom the rows about the pointer: scrolled down, the
+/// track under it stays under it (the scroll grows with the rows; kept in
+/// pixels, the view slid toward the top).
+#[test]
+fn alt_wheel_zooms_the_rows_about_the_track_under_the_pointer() {
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
+    let lanes = view.find("data-lanes", "origin").expect("the lanes");
+    view.wheel((lanes.0 + 200.0, 400.0), 4.0);
+    let pointer = (lanes.0 + 200.0, 500.0);
+    // The track whose lane is drawn under the pointer, by the lanes' boxes on screen.
+    let lane_under = |view: &Mounted| {
+        let ids: Vec<String> = view.geometry().of_kind("lane").map(|anchor| anchor.id.to_string()).collect();
+        ids.into_iter().find(|id| view.anchor(id).is_some_and(|(_, y, _, h)| pointer.1 >= y && pointer.1 < y + h))
+    };
+    let before = lane_under(&view).expect("a track under the pointer");
+    view.hold(Modifiers::ALT).wheel(pointer, -1.0);
+    view.hold(Modifiers::ALT).wheel(pointer, -1.0);
+    assert!(view.timeline().view.rows > 1.1, "the rows taller: {}", view.timeline().view.rows);
+    assert_eq!(lane_under(&view).as_deref(), Some(before.as_str()), "the same track under the pointer");
+}
+
 #[test]
 fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
     let mut view = opened();
-    // The vocal's lanes are shown: take 2 is the lower half of its row.
-    let (from, to) = (view.at_height(30.0, song::VOCAL, 0.75), view.at_height(34.0, song::VOCAL, 0.75));
+    // The vocal's lanes are shown, stacked under its head (what plays):
+    // take 2 is the lowest, the last fifth of its row.
+    let (from, to) = (view.at_height(30.0, song::VOCAL, 0.9), view.at_height(34.0, song::VOCAL, 0.9));
     view.drag(from, to);
     let swiped = LaneAction { owner: Owner::Track(song::VOCAL), action: comping::CompingAction::AddCompArea { comp: song::COMP, area: Area::new(30.0, 34.0, song::LANE_2) } };
     assert_eq!(view.applied(), [Edit::Project(swiped.into())]);
@@ -222,7 +244,7 @@ fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
     let areas = view.timeline().presence.razor;
     assert_eq!(areas.len(), 1, "one razor area: {areas:?}");
     let razor = view.geometry().get("razor:0").cloned().expect("drawn, and published");
-    assert_eq!(razor.parent, Some(format!("lane:{}", song::BASS.0)), "on Bass");
+    assert_eq!(razor.parent.as_deref(), Some(format!("lane:{}", song::BASS.0).as_str()), "on Bass");
     let items_before = view.project().items.all().len();
     let (grab, drop) = (view.at(2.0, song::BASS), view.at(6.0, song::BASS));
     view.hold(Modifiers::empty()).drag(grab, drop);
@@ -246,17 +268,54 @@ fn the_wheel_scrolls_the_tracks_on_screen() {
     assert_eq!(before - after, 144.0, "and drawn that much higher");
 }
 
+/// The tracks, top first, each with its folder's name.
+fn tree(view: &Mounted) -> Vec<(String, String)> {
+    let project = view.project();
+    let tracks = project.tracks.all();
+    tracks.iter().map(|track| (track.name.clone(), track.parent.and_then(|parent| tracks.iter().find(|t| t.id == parent)).map_or_else(String::new, |folder| folder.name.clone()))).collect()
+}
+
+/// A track panel row's box on screen, by its track's name.
+fn tcp_row(view: &Mounted, name: &str) -> (f32, f32, f32, f32) {
+    let track = view.project().tracks.all().iter().find(|track| track.name == name).map(|track| track.id).unwrap_or_else(|| panic!("a track named {name}"));
+    view.anchor(&format!("tcp:{}", track.0)).unwrap_or_else(|| panic!("{name}'s row"))
+}
+
+/// REAPER's drag in the track panel: a track grabbed by its row lands
+/// between the rows the pointer is between, as deep in folders as its
+/// place across the panel says: at the left, at the row below's level.
 #[test]
-fn a_track_dragged_by_its_number_onto_another_takes_its_place() {
+fn a_track_dragged_in_the_panel_lands_between_the_rows_at_the_left_s_level() {
     let mut view = opened();
-    let (from, to) = (
-        tcp_control(&view, "Bass", "number"),
-        tcp_control(&view, "Kick", "number"),
-    );
-    view.drag(from, to);
-    let order: Vec<String> = view.project().tracks.all().iter().map(|track| track.name.clone()).collect();
-    let (bass, kick) = (order.iter().position(|n| n == "Bass").unwrap(), order.iter().position(|n| n == "Kick").unwrap());
-    assert!(bass < kick, "Bass now above Kick: {order:?}");
+    // Bass grabbed by its number, let go over the top of Kick's row (between
+    // Drums and Kick: Kick's level, in Drums), at the panel's left.
+    let from = tcp_control(&view, "Bass", "number");
+    let (x, y, _, _) = tcp_row(&view, "Kick");
+    view.drag(from, (x + 4.0, y + 4.0));
+    let order = tree(&view);
+    let at = |name: &str| order.iter().position(|(n, _)| n == name).unwrap();
+    assert_eq!(at("Bass") + 1, at("Kick"), "Bass now just above Kick: {order:?}");
+    assert_eq!(order[at("Bass")].1, "Drums", "in Drums, at Kick's level");
+}
+
+/// Let go at the right of the panel under a track, it goes inside it: the
+/// track a folder of it (the row's folder icon's rule, REAPER's).
+#[test]
+fn a_track_let_go_at_the_right_goes_inside_the_row_above() {
+    let mut view = opened();
+    let (x, y, w, h) = tcp_row(&view, "Vocal");
+    let (gx, gy, gw, _) = tcp_row(&view, "Click");
+    // Click grabbed away from its controls, let go at the right under Vocal.
+    view.drag((gx + gw * 0.55, gy + 4.0), (x + w - 4.0, y + h + 2.0));
+    let order = tree(&view);
+    let click = order.iter().find(|(n, _)| n == "Click").expect("Click");
+    assert_eq!(click.1, "Vocal", "Click inside Vocal: {order:?}");
+    // And back to the top level, dragged to the left under the last row.
+    let (x, y, _, h) = tcp_row(&view, "Click");
+    let (lx, ly, _, lh) = tcp_row(&view, &order.last().expect("a last").0);
+    view.drag((x + 200.0, y + h / 2.0), (lx + 2.0, ly + lh - 2.0));
+    let _ = (lx, ly);
+    assert!(tree(&view).iter().any(|(n, folder)| n == "Click" && folder.is_empty()), "Click at the top again: {:?}", tree(&view));
 }
 
 /// The middle of a track panel control (its row page's hit area, as
@@ -371,4 +430,59 @@ fn every_zoom_and_scroll_is_an_action() {
     let visible = view.geometry().visible;
     assert_eq!((visible.x, visible.y), (200.0, 100.0), "4 s across at 50 px a second, 100 px down");
     assert!(view.run(Edit::Timeline(SetRows { rows: 9.0 })).is_err(), "out of range: refused");
+}
+
+#[test]
+fn a_drag_let_go_outside_the_window_ends_at_the_next_move() {
+    let mut view = opened();
+    let (from, to, past) = (view.at(1.0, song::BASS), view.at(3.0, song::BASS), view.at(4.0, song::BASS));
+    view.hold(Modifiers::CONTROL).down(from).move_to(to, true);
+    // Let go where the window didn't see it: the next move has no button held.
+    view.move_to(past, false);
+    let areas = view.timeline().presence.razor;
+    assert_eq!(areas.len(), 1, "the razor area made, let go where the pointer came back: {areas:?}");
+    let range = areas[0].range;
+    // Moving on with nothing held changes nothing: the drag is over.
+    let further = view.at(6.0, song::BASS);
+    view.hold(Modifiers::empty()).move_to(further, false);
+    assert_eq!(view.timeline().presence.razor.first().map(|area| area.range), Some(range), "nothing still held");
+}
+
+/// Holding Ctrl over the lanes shows the razor's cursor, and letting it go
+/// the one before again, without the pointer moving.
+#[test]
+fn holding_ctrl_shows_the_razor_cursor() {
+    let mut view = opened();
+    let cursor = |view: &Mounted| ["default", "crosshair", "grab", "ew-resize", "text"].into_iter().find(|cursor| view.find("data-cursor", cursor).is_some()).expect("the lanes' cursor");
+    let at = view.at(30.0, song::BASS);
+    // Clicked first: the view has the keys.
+    view.click(at);
+    view.move_to(at, false);
+    assert_eq!(cursor(&view), "grab", "over the bass's item, the hand that moves it");
+    assert_eq!(view.cursor(), "Grab", "and the window shows it");
+    view.key_down("Control", Modifiers::CONTROL);
+    assert_eq!(cursor(&view), "crosshair", "Ctrl held: the razor");
+    view.hold(Modifiers::CONTROL).move_to((at.0 + 1.0, at.1), false);
+    assert_eq!(view.cursor(), "Crosshair", "the window shows the razor's");
+    view.key_up("Control", Modifiers::empty());
+    assert_eq!(cursor(&view), "grab", "let go: the hand again");
+}
+
+/// A track dragged in the panel shows where it would land as it goes
+/// (everyone's `drag.tracks` page, this person's own included), and the
+/// line is gone once it's let go.
+#[test]
+fn a_track_dragged_in_the_panel_shows_where_it_would_land() {
+    let mut view = opened();
+    let from = tcp_control(&view, "Bass", "number");
+    let (x, y, _, _) = tcp_row(&view, "Kick");
+    view.move_to(from, false).down(from);
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        view.move_to((from.0 + (x + 4.0 - from.0) * t, from.1 + (y + 4.0 - from.1) * t), true);
+    }
+    let gesture = view.gesture();
+    assert!(matches!(gesture, Some(timeline::Gesture::Tracks { .. })), "where it would land, as the gesture: {gesture:?}");
+    view.up((x + 4.0, y + 4.0));
+    assert_eq!(view.gesture(), None, "let go: gone");
 }

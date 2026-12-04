@@ -119,6 +119,10 @@ impl Headless {
     }
 
     fn pointer_event(&self, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        self.pointer_event_of(at, MouseEventButton::Main, buttons)
+    }
+
+    fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
         BlitzPointerEvent {
             id: BlitzPointerId::Mouse,
             is_primary: true,
@@ -130,7 +134,7 @@ impl Headless {
                 client_x: at.0,
                 client_y: at.1,
             },
-            button: MouseEventButton::Main,
+            button,
             buttons,
             mods: self.held,
             details: PointerDetails::default(),
@@ -180,6 +184,27 @@ impl Headless {
         self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
     }
 
+    /// The middle button pressed at `at` (a pan, as a person drags one).
+    pub fn middle_down(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::Auxiliary);
+        self.send(UiEvent::PointerDown(event), now_ms);
+    }
+
+    /// The pointer moved to `at` with the middle button held.
+    pub fn middle_move(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::Auxiliary);
+        self.send(UiEvent::PointerMove(event), now_ms);
+    }
+
+    /// The middle button let go at `at`.
+    pub fn middle_up(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::None);
+        self.send(UiEvent::PointerUp(event), now_ms);
+    }
+
     /// The wheel turned at `at`: `lines` down (negative: up).
     pub fn wheel(&mut self, at: At, lines: f64, now_ms: f64) {
         self.move_to(at, false, now_ms);
@@ -218,9 +243,24 @@ impl Headless {
     /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
     /// to whatever has the focus.
     pub fn key(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Pressed, KeyState::Released], now_ms);
+    }
+
+    /// A key pressed and held, by its name (`"Control"`), with the keys
+    /// held now ([`Headless::hold`]) as the event's.
+    pub fn key_down(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Pressed], now_ms);
+    }
+
+    /// A key let go.
+    pub fn key_up(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Released], now_ms);
+    }
+
+    fn key_as(&mut self, name: &str, states: &[KeyState], now_ms: f64) {
         let single = name.chars().count() == 1;
         let key = if single { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
-        for state in [KeyState::Pressed, KeyState::Released] {
+        for &state in states {
             let event = BlitzKeyEvent {
                 key: key.clone(),
                 code: Code::Unidentified,
@@ -236,6 +276,13 @@ impl Headless {
     }
 
     // ── what's there ─────────────────────────────────────────────────────
+
+    /// The cursor the window would show where the pointer is now, by name
+    /// (`Crosshair`, `Default`): what the element under it asks for.
+    #[must_use]
+    pub fn cursor(&self) -> String {
+        format!("{:?}", self.document.inner().get_cursor().unwrap_or_default())
+    }
 
     /// Every element that carries a `data-` attribute or text of its own,
     /// with its box: what a script points at, and what a structural
@@ -339,10 +386,52 @@ impl Headless {
         FrameCost { work, resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
     }
 
+    /// What's due run and the page laid out, as a frame begins: the time
+    /// each took (`work`, `resolve`), for a caller that paints the frame
+    /// itself ([`Headless::paint_into`]: on a GPU, as the window does).
+    pub fn prepare(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration) {
+        let (work, resolve, _) = self.prepare_page(now_ms);
+        (work, resolve)
+    }
+
+    /// [`Headless::prepare`], and whether the page itself changed (an
+    /// element changed, a restyle, a scroll): a window paints the page then;
+    /// otherwise only the widgets drawn as layers that have something new.
+    pub fn prepare_page(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration, bool) {
+        self.now_ms = now_ms;
+        let started = std::time::Instant::now();
+        for _ in 0..8 {
+            if !self.document.poll(None) {
+                break;
+            }
+        }
+        let work = started.elapsed();
+        let started = std::time::Instant::now();
+        self.document.inner_mut().resolve(now_ms);
+        let resolve = started.elapsed();
+        let page = {
+            let mut inner = self.document.inner_mut();
+            inner.take_mutated() | inner.take_scrolled() | inner.resolve_damaged()
+        };
+        (work, resolve, page)
+    }
+
+    /// The page and its custom widgets painted into `painter`, as the
+    /// window's shell paints a frame (its `encode`).
+    pub fn paint_into(&mut self, painter: &mut impl anyrender::PaintScene) {
+        let (w, h) = self.size;
+        let mut inner = self.document.inner_mut();
+        blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+    }
+
     pub fn pixels(&mut self) -> Picture {
         let mut picture = self.paint();
         for _ in 0..4 {
-            if !self.document.poll(None) {
+            // A widget with more to draw (what a moving view's frame left
+            // for the next) is painted again, as a window would on its next
+            // frame.
+            let widgets = self.document.inner().widgets_need_redraw();
+            if !self.document.poll(None) && !widgets {
                 break;
             }
             self.settle(self.now_ms);

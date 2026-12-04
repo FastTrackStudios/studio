@@ -138,6 +138,15 @@ impl Host {
         self.inner().announce();
     }
 
+    /// Everyone gets the step just made here: what our copy gained since
+    /// `before`, its version just before the step. Only the step, whatever
+    /// else came in since we last announced (taken in apart, say, a whole
+    /// session: announced against the last announced version, a step was
+    /// the whole session again, a tenth of a second to write out).
+    pub fn announce_since(&self, before: Version) {
+        self.inner().announce_since(before);
+    }
+
     /// Take in what arrived: the project's updates, versions to answer,
     /// session actions; someone new is told who we are and what we have.
     pub fn receive(&self, now_ms: f64) -> Arrived {
@@ -220,6 +229,19 @@ impl Inner {
                 at_ms: now_ms,
             }],
         }))
+    }
+
+    fn announce_since(&mut self, before: Version) {
+        let now = self.shared.version();
+        if now == before {
+            return;
+        }
+        // All of ours went out with this, and the rest came from the others.
+        self.announced = now;
+        let Ok(Some(update)) = self.shared.updates_since(before) else { return };
+        if let Some(update) = self.hold.made(update) {
+            self.send(To::Everyone, &Frame::Update(update));
+        }
     }
 
     fn announce(&mut self) {

@@ -636,7 +636,7 @@ fn geometry(
 ) -> tool::Geometry {
     use tool::{Anchor, Rect, Value};
     let rect = |x: f64, y: f64, w: f64, h: f64| Rect { x, y, w, h };
-    let text = |text: &str| Value::Text(text.to_owned());
+    let text = |text: &str| Value::Text(text.into());
     let num = |n: f64| Value::Num(n);
     let (cam, (roll_w, roll_h)) = (at.cam, at.roll);
     let (roll_x, roll_y) = (KEYS_W, BAR_H + RULER_H);

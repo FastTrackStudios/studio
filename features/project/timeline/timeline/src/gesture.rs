@@ -9,6 +9,7 @@
 //! What letting go does is still the actions it sends; a gesture only says
 //! where it would land if they let go now.
 
+use alloc::vec::Vec;
 use item::ItemId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -72,6 +73,16 @@ pub enum Gesture {
     MoveRazor { by: f64, copy: bool },
     /// A stretch of a take lane being swiped into the comp.
     Swipe { track: TrackId, range: Range },
+    /// Tracks dragged in the track panel (those in folders among them
+    /// going with them): where they'd land, after `after`'s row (none:
+    /// before the first) and inside `parent` (none: at the top).
+    Tracks {
+        tracks: Vec<TrackId>,
+        #[serde(default)]
+        after: Option<TrackId>,
+        #[serde(default)]
+        parent: Option<TrackId>,
+    },
 }
 
 /// What a pointer over the tracks would do if pressed now: daw-lite's

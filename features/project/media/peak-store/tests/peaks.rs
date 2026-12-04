@@ -161,3 +161,38 @@ fn building_from_the_file_is_a_job_with_its_progress() {
     assert_eq!(seen.last().map(String::as_str), Some("finish"));
     assert!(seen.contains(&"65536/144000".to_string()) && seen.contains(&"144000/144000".to_string()), "{seen:?}");
 }
+
+#[test]
+fn a_missing_file_draws_from_the_peaks_its_session_carries() {
+    let session = tempfile::tempdir().unwrap();
+    // Peaks made for the file once, then carried in the session's own `Peaks/`.
+    let made = tempfile::tempdir().unwrap();
+    file(made.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    store(made.path(), &reads).build("Media/Tone.wav".into()).unwrap();
+    let carried = session.path().join("Peaks/set in stone/Media/Tone.wav.reapeaks");
+    std::fs::create_dir_all(carried.parent().unwrap()).unwrap();
+    std::fs::copy(made.path().join("Media/Peaks/Tone.wav.sessionpeaks"), &carried).unwrap();
+    assert_eq!(peak_store::carried_path(session.path(), "../set in stone/Media/Tone.wav"), carried);
+
+    let again = store_again(session.path());
+    assert_eq!(again.build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
+    let expected = MediaPeaks::of(&Decoded::new(RATE, RATE, signal()));
+    close_to(&again.peaks("../set in stone/Media/Tone.wav".into()).unwrap(), &expected);
+}
+
+#[test]
+fn media_outside_the_session_is_never_written_beside() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, sibling) = (root.path().join("song"), root.path().join("set in stone"));
+    std::fs::create_dir_all(&session).unwrap();
+    file(&sibling);
+    let reads = Arc::new(AtomicU32::new(0));
+    let built = store(&session, &reads).build("../set in stone/Media/Tone.wav".into()).unwrap();
+    let carried = session.join("Peaks/set in stone/Media/Tone.wav.reapeaks");
+    assert_eq!(built, Built::File { path: Some(carried.display().to_string()) });
+    assert!(!sibling.join("Media/Peaks").exists(), "nothing written beside the media");
+    assert_eq!(std::fs::read_dir(sibling.join("Media")).unwrap().count(), 1, "the media folder holds the file alone");
+    // The next store takes the session's copy while it's current.
+    assert_eq!(store_again(&session).build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
+}

@@ -1479,5 +1479,10 @@ mix {
         first (Guide Keyflow)
         instruments (Drums Process Percussion Bass Guitars Keys Synths Strings Orchestra Horns Harmonica Vocals Choir SFX)
         last (REFERENCES "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
+        /// Folders the arrangement shows shut when a project opens, at any
+        /// depth: the utility and reference tracks and the bus tree, out of
+        /// the way; each drum's mics and the drums' processing; the bass;
+        /// each guitar part's sides; the keys.
+        shut (REFERENCES "UTILITY BUS" "MIX BUS" Kick Snare Toms Cymbals Rooms Process Bass Clean Rhythm Lead "Lead Harm" Solo Keys)
     }
 }

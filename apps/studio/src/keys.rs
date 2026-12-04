@@ -8,7 +8,10 @@
 //! REAPER ids are read as these, `key-profiles`' `commands`) is worked out
 //! from what the window shows now (`timeline_view_model::commands`):
 //! play/stop depends on whether it's playing, delete on what's selected.
-//! An id no command does yet is said to be not served.
+//! An id no command does yet is said to be not served. A zoom key's frame
+//! (`z z`, `z v`) is worked out here, from the lanes as drawn ([`zoom`]).
+
+pub mod zoom;
 
 use actions::Action;
 use key_bindings::{Chord, Command, KeyBindings, Modifiers};

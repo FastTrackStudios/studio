@@ -66,6 +66,102 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
+# The same, optimised (release-fast: what `just golden-bench` measures): what to
+# judge speed on. `just studio-fast <folder>`
+studio-fast path="" *args="": helpers
+    cargo build --profile release-fast -p studio
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio {{path}} {{args}}
+
+# The golden bench's script on your screen: the golden session (a fresh copy in
+# target/golden-open/unbreakable) in a real window, playing, its view moved one
+# step a presented frame (scroll, zoom, rows zoom, deep zoom, fast pans back and
+# forth); each phase's fps on your display at the end, in the terminal and in
+# target/golden-open/unbreakable/bench-report.txt. The window stays open.
+studio-bench: helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/unbreakable && mkdir -p target/golden-open/unbreakable
+    cp features/ui/bench/golden-session/fixture/unbreakable.session target/golden-open/unbreakable/
+    cp -r features/ui/bench/golden-session/fixture/Peaks target/golden-open/unbreakable/
+    STUDIO_BENCH=1 OTEL_SDK_DISABLED=true \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/unbreakable
+
+# The golden bench headless under samply (no frame pointers needed): the
+# profile (open it with `samply load target/profiles/golden-bench.json.gz`,
+# the Firefox Profiler's flame graph and call tree), its main thread as
+# text, and an SVG flame graph (target/profiles/golden-bench.svg).
+profile *args="--screensets Session --rounds 1":
+    cargo build --profile release-fast -p studio --features showcase --bin golden-bench
+    mkdir -p target/profiles
+    OTEL_SDK_DISABLED=true RUST_LOG=warn \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    nix shell nixpkgs#samply -c samply record --save-only --unstable-presymbolicate --rate 2000 \
+        -o target/profiles/golden-bench.json.gz target/release-fast/golden-bench {{args}} > target/profiles/golden-bench.log
+    python3 -I scripts/profile-summary.py target/profiles/golden-bench.json.gz golden-bench 60 --collapsed target/profiles/golden-bench.folded
+    nix shell nixpkgs#inferno -c inferno-flamegraph --title "golden-bench: main thread" --width 2400 < target/profiles/golden-bench.folded > target/profiles/golden-bench.svg
+    @echo "flame graph: target/profiles/golden-bench.svg; interactive: samply load target/profiles/golden-bench.json.gz"
+
+# A script run against a real session, headless (`studio::harness`): the
+# golden session fresh from the fixture, opened by an offline engine on a
+# relay on 127.0.0.1, everyone the script names joining with a copy and a
+# window of their own. Exact by default (the same state and pictures every
+# run); `--live` runs as the desktop window does, `--gpu` renders each frame
+# on the GPU, `--trace x.json` writes every span for Perfetto. What it
+# writes goes in target/harness. `just harness apps/studio/harness/together.harness --live --gpu`
+harness script *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin studio-harness
+    mkdir -p target/harness
+    OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-error}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio-harness {{script}} --out target/harness {{args}}
+
+# The same run under samply: the main thread's flame graph
+# (target/profiles/harness.svg) and its summary, every thread in the
+# profile (`samply load target/profiles/harness.json.gz`).
+harness-profile script *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin studio-harness
+    mkdir -p target/harness target/profiles
+    OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-error}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    nix shell nixpkgs#samply -c samply record --save-only --unstable-presymbolicate --rate 2000 \
+        -o target/profiles/harness.json.gz target/release-fast/studio-harness {{script}} --out target/harness {{args}} > target/profiles/harness.log
+    python3 -I scripts/profile-summary.py target/profiles/harness.json.gz studio-harness 60 --collapsed target/profiles/harness.folded
+    nix shell nixpkgs#inferno -c inferno-flamegraph --title "studio-harness: main thread" --width 2400 < target/profiles/harness.folded > target/profiles/harness.svg
+    @echo "flame graph: target/profiles/harness.svg; interactive: samply load target/profiles/harness.json.gz"
+
+# The golden session with a crowd of made-up collaborators (each a real
+# copy of the session, joined as another machine joins), moving items and
+# groups of them, writing MIDI notes, turning volumes, renaming, recolouring
+# and reordering tracks, pressing mutes, selecting and playing, in places of
+# their own in the song. Every run starts from a fresh copy of the fixture
+# (target/golden-open/crowd/unbreakable, made again each time; the fixture is never
+# written), so it runs the same over and over. A frame the window was busy
+# for is told on the terminal with what ran longest.
+studio-crowd people="3": helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/crowd && mkdir -p target/golden-open/crowd/unbreakable
+    cp features/ui/bench/golden-session/fixture/unbreakable.session target/golden-open/crowd/unbreakable/
+    cp -r features/ui/bench/golden-session/fixture/Peaks target/golden-open/crowd/unbreakable/
+    STUDIO_CROWD={{people}} OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-warn}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/crowd/unbreakable
+
+# The arrangement alone in a window (winit and vello, no Dioxus): the golden
+# session through the bench's script, each phase's fps on your display at the
+# end. `just arrangement-raw --once` closes it then.
+arrangement-raw *args="":
+    cargo build --profile release-fast -p arrangement-raw
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    OTEL_SDK_DISABLED=true target/release-fast/arrangement-raw {{args}}
+
 # One view in a window, fast to rebuild: `just bench arrangement --fixture stress`,
 # `just bench mixer --session Song`. The crates around the view build at
 # opt-level 0 (their own keys; nothing else's change): a one-line edit in
@@ -98,6 +194,18 @@ bench-join view at *args="":
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/view-bench-join {{view}} --join {{at}} {{args}}
+
+# The golden session (features/ui/bench/golden-session) at the owner's display,
+# 5120x1440, opened as the app opens it and driven headless through a fixed script
+# (scroll, zoom, the rows' zoom, a mixer scroll) while it plays; one table of frame
+# times and the screen report's keys, each frame drawn on this machine's GPU
+# (offscreen, as the window draws it). Release-fast: what is measured is what runs.
+# `just golden-bench --screensets Session,Mix --hz 120 --rounds 1`
+golden-bench *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin golden-bench
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    OTEL_SDK_DISABLED=true target/release-fast/golden-bench {{args}} 2> target/golden-bench.log
 
 # The same, drawn off screen for two seconds, printing what it showed: no display, no window build
 studio-headless path="" *args="": helpers

@@ -301,13 +301,20 @@ const KEPT: usize = 4_096;
 pub struct Painter {
     kept: HashMap<(u64, &'static str, u32, u32), Recorded>,
     pages: Option<Pages>,
+    /// Each strip's live parts as last painted, by its index, and what they
+    /// were painted from (its hover, its meter's reading, its size): painted
+    /// again only when that changes. For one set of strips ([`Self::live_of`]).
+    live: HashMap<usize, (u64, Recorded)>,
+    live_of: usize,
 }
 
-/// What a frame did: pages placed, and recorded.
+/// What a frame did: pages placed, and recorded; strips whose live parts
+/// were painted again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Painted {
     pub placed: usize,
     pub recorded: usize,
+    pub live: usize,
 }
 
 impl Painter {
@@ -325,6 +332,13 @@ impl Painter {
         }
         if self.kept.len() > KEPT {
             self.kept.clear();
+        }
+        // Other strips (a render: their values may have changed): every
+        // strip's live parts are painted again.
+        let of = std::ptr::from_ref(strips) as usize;
+        if self.live_of != of {
+            self.live.clear();
+            self.live_of = of;
         }
         let mut painted = Painted::default();
         let window = Affine::scale(scale);
@@ -345,20 +359,41 @@ impl Painter {
             // field it's recorded with: this strip alone is recorded again).
             let over = hover.and_then(|hover| hover.on(&strip.guid));
             let (values, key) = match over {
-                Some(area) => (strip.values.clone().text("ui.hover", area), strip.key ^ area.len() as u64 ^ (u64::from(area.as_bytes()[0]) << 40)),
-                None => (strip.values.clone(), strip.key),
+                Some(area) => (std::borrow::Cow::Owned(strip.values.clone().text("ui.hover", area)), strip.key ^ area.len() as u64 ^ (u64::from(area.as_bytes()[0]) << 40)),
+                None => (std::borrow::Cow::Borrowed(&strip.values), strip.key),
             };
             let recorded = self.recorded(strips, key, STRIP, size, &values, &mut painted);
             scene.append_shared(&recorded, at);
             let reading = meters.map(|meters| meters.get(&strip.guid)).unwrap_or_default();
-            let values = values
-                .num("meter.left", reading.left)
-                .num("meter.right", reading.right)
-                .num("meter.hold_left", reading.hold_left)
-                .num("meter.hold_right", reading.hold_right)
-                .num("meter.peak", reading.peak)
-                .flag("meter.clip", reading.clip);
-            strips.pages.live(STRIP, size, &values, &mut frame::theme::runtime::AnyRender(scene), at);
+            // Its live parts: as last painted while what they're drawn from
+            // is the same (a silent strip's meter, a fader at rest).
+            let live_key = {
+                use std::hash::{Hash as _, Hasher as _};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (over, size.0.to_bits(), size.1.to_bits(), reading.left.to_bits(), reading.right.to_bits(), reading.hold_left.to_bits(), reading.hold_right.to_bits(), reading.peak.to_bits(), reading.clip).hash(&mut hasher);
+                hasher.finish()
+            };
+            let live = match self.live.get(&index) {
+                Some((was, live)) if *was == live_key => live.clone(),
+                _ => {
+                    let values = values
+                        .as_ref()
+                        .clone()
+                        .num("meter.left", reading.left)
+                        .num("meter.right", reading.right)
+                        .num("meter.hold_left", reading.hold_left)
+                        .num("meter.hold_right", reading.hold_right)
+                        .num("meter.peak", reading.peak)
+                        .flag("meter.clip", reading.clip);
+                    let mut recording = anyrender::Scene::new();
+                    strips.pages.live(STRIP, size, &values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY);
+                    let live = Arc::new(recording.flattened());
+                    self.live.insert(index, (live_key, live.clone()));
+                    painted.live += 1;
+                    live
+                }
+            };
+            scene.append_shared(&live, at);
             painted.placed += 1;
         }
         scene.pop_layer();
@@ -428,7 +463,12 @@ impl blitz_dom::Widget for Widget {
         }
         let mut scene = anyrender::Scene::new();
         let started = web_time::Instant::now();
+        let span = tracing::info_span!("mixer.paint", placed = tracing::field::Empty, recorded = tracing::field::Empty, live = tracing::field::Empty);
+        let _painting = span.enter();
         let painted = self.painter.paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        span.record("placed", painted.placed);
+        span.record("recorded", painted.recorded);
+        span.record("live", painted.live);
         if let Some(meter) = &self.meter {
             meter.painted(painted, started.elapsed());
         }
@@ -513,7 +553,9 @@ mod tests {
         let meters = Meters::new();
         meters.set("3", Reading { left: 0.8, right: 0.6, ..Reading::default() });
         let again = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
-        assert_eq!(again.recorded, 0, "a meter moving records nothing: it's painted live");
+        assert_eq!((again.recorded, again.live), (0, 1), "a meter moving records nothing: its strip's live parts alone are painted again");
+        let still = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
+        assert_eq!(still.live, 0, "nothing moved: every strip's live parts as last painted");
         let scrolled = painter.paint(&strips, &Camera { scroll: 43.0, ..camera }, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
         assert_eq!((scrolled.placed, scrolled.recorded), (11, 1), "half a strip along: one more on screen, recorded once");
     }

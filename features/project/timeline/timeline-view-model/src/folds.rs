@@ -23,33 +23,43 @@ pub struct Span {
     pub items: Vec<ItemId>,
 }
 
-/// Whether `track` is inside `folder`, at any depth.
-fn inside(project: &ProjectState, track: TrackId, folder: TrackId) -> bool {
-    let mut at = project.tracks.get(track).and_then(|track| track.parent);
-    // A parent chain is a tree; the bound only guards a malformed one.
-    for _ in 0..64 {
-        match at {
-            Some(parent) if parent == folder => return true,
-            Some(parent) => at = project.tracks.get(parent).and_then(|track| track.parent),
-            None => return false,
-        }
-    }
-    false
-}
-
 /// The spans of each folder in `shut`: its children's items (at any depth)
-/// merged where they touch or overlap.
+/// merged where they touch or overlap. One pass over the items: each
+/// track's shut folders worked out first (each item asked its track's
+/// chain of folders was most of an arrangement's build).
 #[must_use]
 pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
+    if shut.is_empty() {
+        return Vec::new();
+    }
+    let parent: std::collections::HashMap<TrackId, TrackId> = project.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?))).collect();
+    // Each track's shut folders, at any depth above it.
+    let folders_of: std::collections::HashMap<TrackId, Vec<TrackId>> = project
+        .tracks
+        .all()
+        .iter()
+        .filter_map(|track| {
+            let mut found = Vec::new();
+            let mut at = parent.get(&track.id).copied();
+            for _ in 0..64 {
+                let Some(folder) = at else { break };
+                if shut.contains(&folder) {
+                    found.push(folder);
+                }
+                at = parent.get(&folder).copied();
+            }
+            (!found.is_empty()).then_some((track.id, found))
+        })
+        .collect();
+    let mut each: std::collections::HashMap<TrackId, Vec<(f64, f64, ItemId)>> = std::collections::HashMap::new();
+    for item in project.items.all() {
+        for folder in folders_of.get(&item.track).into_iter().flatten() {
+            each.entry(*folder).or_default().push((item.position, item.position + item.length, item.id));
+        }
+    }
     let mut out = Vec::new();
     for folder in shut.iter().copied() {
-        let mut items: Vec<(f64, f64, ItemId)> = project
-            .items
-            .all()
-            .iter()
-            .filter(|item| inside(project, item.track, folder))
-            .map(|item| (item.position, item.position + item.length, item.id))
-            .collect();
+        let mut items = each.remove(&folder).unwrap_or_default();
         items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut current: Option<Span> = None;
         for (start, end, id) in items {
@@ -94,11 +104,11 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 }
             };
             let name = project.tracks.get(span.folder).map_or_else(|| "Folder".to_owned(), |track| track.name.clone());
-            let label = format!("{name} {n}");
+            let label: std::sync::Arc<str> = format!("{name} {n}").into();
             ItemRow {
                 id: ItemId(0),
-                guid: span_guid(span, n),
-                track_guid: mixer_view_model::guid_of(span.folder.into()),
+                guid: span_guid(span, n).into(),
+                track_guid: mixer_view_model::guid_of(span.folder.into()).into(),
                 position: crate::Seconds(span.start),
                 length: crate::Seconds(span.end - span.start),
                 label: Some(label.clone()),
@@ -106,12 +116,13 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 muted: false,
                 selected: !span.items.is_empty() && span.items.iter().all(|id| picked.contains(id)),
                 color: None,
-                kind: "folder".to_owned(),
+                kind: "folder".into(),
                 media: None,
                 offset: crate::Seconds(0.0),
                 rate: 1.0,
                 fade_in: 0.0,
                 fade_out: 0.0,
+                lane: None,
             }
         })
         .collect()
@@ -164,7 +175,7 @@ mod tests {
         let rows = rows(&project, &spans(&project, &[DRUMS]), &[ItemId(10), ItemId(20), ItemId(11)]);
         let named: Vec<(&str, bool)> = rows.iter().map(|row| (row.label.as_deref().unwrap_or_default(), row.selected)).collect();
         assert_eq!(named, [("Drums 1", true), ("Drums 2", true), ("Drums 3", false)]);
-        assert_eq!(rows[0].track_guid, mixer_view_model::guid_of(DRUMS.into()));
+        assert_eq!(&*rows[0].track_guid, mixer_view_model::guid_of(DRUMS.into()));
     }
 
     #[test]

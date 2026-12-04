@@ -1,0 +1,143 @@
+//! The arrangement's items, made on a thread of their own: what's derived
+//! from the project's items (each item's row, its preview, the folders'
+//! spans, the hits) and every item drawn, from the newest of what the view
+//! asked for. Neither is a frame's to wait for: 25,000 items made again
+//! after an edit is tens of milliseconds, where a frame at 240 Hz has four.
+//! The view keeps drawing what it has until what it asked for is made, then
+//! takes it (a frame or a few later, as an edit made elsewhere arrives).
+//!
+//! A host that draws on its own clock (a test, a headless bench, a clip)
+//! makes them in place instead ([`Apart`] not given), so what it draws after
+//! an input is what the input made, frame for frame.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use ::theme::look::Look;
+use arrangement_canvas::{Run, Shown};
+use crate::prelude::dioxus_vdom::ScopeId;
+use project::ProjectState;
+use timeline::Timeline;
+use timeline_view_model::EnvelopeLaneView;
+
+use crate::arrangement_view::{ArrangeRowKind, Derived, LaneBand};
+use crate::canvas::{Below, ItemsFrom, ShownMemo, Stores};
+use mixer_view_model::Strip as Track;
+
+/// Given by a host: whether its window draws on the display's clock (the
+/// arrangement's items made on a thread of their own) or on its own (in
+/// place, frame for frame: a test, a headless bench, a clip).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Apart(pub bool);
+
+/// What a build is made from.
+pub(crate) struct Job {
+    /// Which ask this is: the newest made is the one the view uses.
+    pub asked: u64,
+    pub project: ProjectState,
+    pub timeline: Timeline,
+    pub look: Arc<Look>,
+    pub tracks: Vec<Track>,
+    pub shut: Vec<track::TrackId>,
+    pub plan: Vec<(ArrangeRowKind, f32, f32)>,
+    pub takes: Vec<LaneBand>,
+    pub envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
+    pub waves: Option<(media::PeakStoreRef, Option<media::MediaStoreRef>, u64)>,
+}
+
+/// What a build made.
+pub(crate) struct Built {
+    pub asked: u64,
+    pub derived: Derived,
+    pub items: Arc<Vec<Shown>>,
+    pub runs: Arc<Vec<Run>>,
+}
+
+/// The thread, the ask waiting for it, and what it made last.
+pub(crate) struct Builder {
+    waiting: Arc<(Mutex<Option<Job>>, std::sync::Condvar)>,
+    made: Arc<Mutex<Option<Built>>>,
+    /// Builds the view is done with, let go here (25,000 rows and drawings
+    /// freed is a frame's worth of work).
+    retired: Arc<Mutex<Vec<Built>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Builder {
+    /// A builder that, once it has made a build, marks `scope` to render
+    /// again with `wake` (callable from any thread).
+    pub(crate) fn start(wake: Arc<dyn Fn(ScopeId) + Send + Sync>, scope: ScopeId) -> Builder {
+        let waiting: Arc<(Mutex<Option<Job>>, std::sync::Condvar)> = Arc::default();
+        let made: Arc<Mutex<Option<Built>>> = Arc::default();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let retired: Arc<Mutex<Vec<Built>>> = Arc::default();
+        let (asks, out, stopping, done_with) = (waiting.clone(), made.clone(), stop.clone(), retired.clone());
+        let thread = std::thread::Builder::new()
+            .name("arrangement".into())
+            .spawn(move || {
+                let (mut items, shown, mut revision) = (timeline_view_model::ItemsMemo::default(), std::cell::RefCell::new(ShownMemo::default()), 0u64);
+                loop {
+                    let job = {
+                        let (lock, ready) = &*asks;
+                        let mut waiting = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                        loop {
+                            if stopping.load(std::sync::atomic::Ordering::Acquire) {
+                                return;
+                            }
+                            if let Some(job) = waiting.take() {
+                                break job;
+                            }
+                            waiting = ready.wait(waiting).unwrap_or_else(PoisonError::into_inner);
+                        }
+                    };
+                    drop(std::mem::take(&mut *done_with.lock().unwrap_or_else(PoisonError::into_inner)));
+                    revision += 1;
+                    let built = build(&job, revision, &mut items, &shown);
+                    *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
+                    wake(scope);
+                }
+            })
+            .ok();
+        Builder { waiting, made, retired, stop, thread }
+    }
+
+    /// Ask for a build of `job` (replacing one not started yet).
+    pub(crate) fn ask(&self, job: Job) {
+        let (lock, ready) = &*self.waiting;
+        *lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(job);
+        ready.notify_one();
+    }
+
+    /// `built`, done with: let go on the builder's thread.
+    pub(crate) fn retire(&self, built: Built) {
+        self.retired.lock().unwrap_or_else(PoisonError::into_inner).push(built);
+    }
+
+    /// What was made since the last look, if anything.
+    pub(crate) fn take(&self) -> Option<Built> {
+        self.made.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+impl Drop for Builder {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        self.waiting.1.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// `job` made: what's derived from its items, and every item drawn.
+fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, shown: &std::cell::RefCell<ShownMemo>) -> Built {
+    let _span = tracing::info_span!("arrangement.build", items = job.project.items.all().len()).entered();
+    let derived = Derived::of(&job.project, &job.timeline, &job.look, &job.tracks, &job.shut, revision, items);
+    let (row_of, lane_height) = crate::canvas::row_index(&job.tracks, &job.plan, &job.envelopes, &job.takes);
+    let below = Below { takes: &job.takes, envelopes: &job.envelopes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo };
+    let waves = job.waves.as_ref().map(|(store, media, version)| (Stores { store, media: media.as_ref() }, *version));
+    let from = ItemsFrom { look: &job.look, tracks: &job.tracks, row_of: &row_of, lane_height: &lane_height, items: &derived.items, spans: &derived.spans, previews: &derived.previews, below: &below, waves, renders: None };
+    let (drawn, runs) = crate::canvas::draw_items(&from, shown);
+    Built { asked: job.asked, derived, items: drawn, runs }
+}

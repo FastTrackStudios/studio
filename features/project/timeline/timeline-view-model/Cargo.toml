@@ -10,6 +10,8 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# Maps of 25,000 items by id, hashed fast.
+rustc-hash.workspace = true
 # The tool interface its gestures are written against (#1138).
 tool.workspace = true
 # A lighting item's clips drawn in its box, named by the show's cues.
@@ -25,6 +27,8 @@ golden-template.workspace = true
 track-template.workspace = true
 # A MIDI item's notes, drawn in its box.
 midi-item.workspace = true
+# Which item is the song's chord chart (its role), read once an item.
+midi-conventions.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
 # An envelope point (the curve contract).

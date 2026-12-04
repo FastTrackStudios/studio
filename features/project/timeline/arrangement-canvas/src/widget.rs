@@ -39,15 +39,32 @@ impl Aim {
     }
 }
 
-/// A frame painted: what it was drawn from (the lanes by identity, the
-/// camera, the play cursor, the meters' and the overlay's change counts),
-/// at what size in device pixels, and the scene.
-type Frame = ((usize, Camera, Option<(f64, f64)>, u64, u64), (u32, u32), anyrender::Scene);
+/// A frame of the lanes painted: what it was drawn from (the lanes by
+/// identity, the camera), at what size in device pixels, and the scene.
+type Frame = ((usize, Camera), (u32, u32), anyrender::Scene);
 
+/// A frame of what moves painted: what it was drawn from (the lanes frame
+/// it's over, the camera, the play cursor, the meters' and the overlay's
+/// change counts), its size, and the scene.
+type MovingFrame = ((u64, Camera, Option<(f64, f64)>, u64, u64, u64), (u32, u32), anyrender::Scene);
+
+/// Which layer a [`Widget`] is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    /// The lanes: grounds, grid, items, ruler and bands across.
+    Lanes,
+    /// The track panel: the rows' heads, its foot, its column over the ruler.
+    Panel,
+}
+
+/// The lanes, or the track panel: everything that stays put while the song
+/// plays, each painted only when what it shows of the view, or what's drawn,
+/// changes (a horizontal scroll or zoom never repaints the panel).
 struct Widget {
+    layer: Layer,
     lanes: Rc<RefCell<Option<Rc<Lanes>>>>,
     aim: Aim,
-    painter: Painter,
+    painter: Rc<RefCell<Painter>>,
     kept: Option<Frame>,
     /// Items the last frame placed stretched: another frame records them.
     pending: bool,
@@ -55,12 +72,6 @@ struct Widget {
     /// changes (a window resized: the view's own box follows).
     size: Rc<Cell<(f64, f64)>>,
     resized: Told,
-    /// Where the play cursor is, when the view shows one.
-    play: Option<crate::cursor::Play>,
-    /// The strips' levels, when the heads show meters.
-    levels: Option<crate::Levels>,
-    /// The pages over the lanes for the people here.
-    overlay: Option<crate::Overlay>,
     /// Told of each frame, when someone measures the canvas.
     meter: Option<crate::Meter>,
     /// When the view last moved: frames are asked for at every refresh
@@ -83,12 +94,21 @@ const TRAIL: f64 = 90.0;
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
 impl Widget {
-    /// What the next frame would be drawn from, at `size` logical pixels.
+    /// What the next frame would be drawn from, at `size` logical pixels:
+    /// for the panel, the view with nothing across in it.
     fn wanted(&self, size: (f64, f64)) -> Option<(Rc<Lanes>, Camera)> {
         let lanes = self.lanes.borrow().clone()?;
         let camera = self.aim.get()?;
         let width = (size.0 - lanes.panel).max(0.0);
-        Some((lanes, Camera { width, height: size.1, ..camera }))
+        Some((lanes, self.seen(Camera { width, height: size.1, ..camera })))
+    }
+
+    /// What of `camera` this layer shows: the panel, only down.
+    fn seen(&self, camera: Camera) -> Camera {
+        match self.layer {
+            Layer::Lanes => camera,
+            Layer::Panel => Camera { scroll: 0.0, zoom: 1.0, width: 0.0, ..camera },
+        }
     }
 }
 
@@ -101,10 +121,7 @@ impl blitz_dom::Widget for Widget {
             told();
         }
         let Some((lanes, camera)) = self.wanted(logical) else { return anyrender::Scene::new() };
-        let play = self.play.as_ref().map(|play| play.at(web_time::Instant::now(), camera.zoom, TRAIL));
-        let changes = self.levels.as_ref().map_or(0, crate::Levels::changes);
-        let over = self.overlay.as_ref().map_or(0, crate::Overlay::changes);
-        let drawn = (Rc::as_ptr(&lanes) as usize, camera, play, changes, over);
+        let drawn = (Rc::as_ptr(&lanes) as usize, camera);
         if let Some((from, size, scene)) = &self.kept
             && !self.pending
             && *from == drawn
@@ -118,10 +135,44 @@ impl blitz_dom::Widget for Widget {
         if self.kept.as_ref().is_none_or(|(from, _, _)| from.1 != drawn.1) {
             self.moved = Some(web_time::Instant::now());
         }
+        // Only the lanes' meter says what the canvas costs (the panel's
+        // frames are fewer and small).
+        let meter = if self.layer == Layer::Lanes { self.meter.clone() } else { None };
         let mut scene = anyrender::Scene::new();
         let started = web_time::Instant::now();
-        let painted = self.painter.paint(&lanes, &camera, play, scale, &mut scene);
-        if let Some(meter) = &self.meter {
+        let span = tracing::info_span!(
+            "arrangement.paint",
+            layer = match self.layer {
+                Layer::Lanes => "lanes",
+                Layer::Panel => "panel",
+            },
+            moving = tracing::field::Empty,
+            placed = tracing::field::Empty,
+            recorded = tracing::field::Empty,
+            fitted = tracing::field::Empty,
+            undrawn = tracing::field::Empty,
+            runs = tracing::field::Empty,
+            columns = tracing::field::Empty,
+        );
+        let _painting = span.enter();
+        // While the view moves, a frame keeps to its time; still, it's whole.
+        // (Moving: the view changed since the last frame; the frame after a
+        // move finishes what it left.)
+        let moving = self.kept.as_ref().is_some_and(|(from, _, _)| from.1 != drawn.1);
+        self.painter.borrow_mut().set_hurry(moving);
+        // The play cursor, the meters and presence are the moving layer's.
+        let painted = match self.layer {
+            Layer::Lanes => self.painter.borrow_mut().paint_lanes(&lanes, &camera, scale, &mut scene),
+            Layer::Panel => self.painter.borrow_mut().paint_panel(&lanes, &camera, scale, &mut scene),
+        };
+        span.record("moving", moving);
+        span.record("placed", painted.placed);
+        span.record("recorded", painted.recorded);
+        span.record("fitted", painted.fitted);
+        span.record("undrawn", painted.pending);
+        span.record("runs", painted.runs);
+        span.record("columns", painted.columns);
+        if let Some(meter) = &meter {
             meter.painted(&painted, started.elapsed());
         }
         self.pending = painted.pending > 0;
@@ -136,13 +187,69 @@ impl blitz_dom::Widget for Widget {
         self.requires_redraw()
             || self.pending
             || self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
-            || self.kept.as_ref().zip(self.aim.get()).is_some_and(|((from, _, _), camera)| {
-                // New lanes (an edit), the view moved since the last frame,
-                // or a meter moved.
-                Some(from.0) != lanes
-                    || (from.1.scroll, from.1.zoom, from.1.top, from.1.rows) != (camera.scroll, camera.zoom, camera.top, camera.rows)
-                    || self.levels.as_ref().is_some_and(|levels| levels.changes() != from.3)
-                    || self.overlay.as_ref().is_some_and(|overlay| overlay.changes() != from.4)
+            || self.kept.as_ref().zip(self.aim.get().map(|camera| self.seen(camera))).is_some_and(|((from, _, _), camera)| {
+                // New lanes (an edit), or the view moved since the last frame.
+                Some(from.0) != lanes || (from.1.scroll, from.1.zoom, from.1.top, from.1.rows) != (camera.scroll, camera.zoom, camera.top, camera.rows)
+            })
+    }
+}
+
+/// What moves over the lanes (the play cursor, the heads' meters, the
+/// pages for the people here): its own layer, a small scene painted every
+/// frame while any of it moves, the lanes under it kept.
+struct Moving {
+    lanes: Rc<RefCell<Option<Rc<Lanes>>>>,
+    aim: Aim,
+    painter: Rc<RefCell<Painter>>,
+    kept: Option<MovingFrame>,
+    play: Option<crate::cursor::Play>,
+    levels: Option<crate::Levels>,
+    overlay: Option<crate::Overlay>,
+    edits: Option<crate::cursor::Edits>,
+}
+
+impl Moving {
+    fn wanted(&self, size: (f64, f64)) -> Option<(Rc<Lanes>, Camera)> {
+        let lanes = self.lanes.borrow().clone()?;
+        let camera = self.aim.get()?;
+        let width = (size.0 - lanes.panel).max(0.0);
+        Some((lanes, Camera { width, height: size.1, ..camera }))
+    }
+}
+
+impl blitz_dom::Widget for Moving {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+        let logical = (f64::from(width) / scale, f64::from(height) / scale);
+        let Some((lanes, camera)) = self.wanted(logical) else { return anyrender::Scene::new() };
+        let play = self.play.as_ref().map(|play| play.at(web_time::Instant::now(), camera.zoom, TRAIL));
+        let generation = self.painter.borrow().generation;
+        let drawn = (generation, camera, play, self.levels.as_ref().map_or(0, crate::Levels::changes), self.overlay.as_ref().map_or(0, crate::Overlay::changes), self.edits.as_ref().map_or(0, crate::cursor::Edits::changes));
+        // Someone's pointer on its way: drawn again however alike.
+        let gliding = self.overlay.as_ref().is_some_and(|overlay| overlay.on_the_way(camera.zoom));
+        if let Some((from, size, scene)) = &self.kept
+            && *from == drawn
+            && *size == (width, height)
+            && !gliding
+        {
+            return scene.clone();
+        }
+        let mut scene = anyrender::Scene::new();
+        let span = tracing::info_span!("arrangement.paint", layer = "moving", placed = tracing::field::Empty);
+        let _painting = span.enter();
+        let painted = self.painter.borrow_mut().paint_moving(&lanes, &camera, play, scale, &mut scene);
+        span.record("placed", painted.placed);
+        self.kept = Some((drawn, (width, height), scene.clone()));
+        scene
+    }
+
+    fn needs_redraw(&self) -> bool {
+        self.requires_redraw()
+            || self.kept.as_ref().is_some_and(|((generation, camera, _, metered, over, edited), _, _)| {
+                *generation != self.painter.borrow().generation
+                    || self.aim.get().is_some_and(|now| (now.scroll, now.zoom, now.top, now.rows) != (camera.scroll, camera.zoom, camera.top, camera.rows))
+                    || self.levels.as_ref().is_some_and(|levels| levels.changes() != *metered)
+                    || self.overlay.as_ref().is_some_and(|overlay| overlay.changes() != *over)
+                    || self.edits.as_ref().is_some_and(|edits| edits.changes() != *edited)
             })
     }
 
@@ -150,6 +257,8 @@ impl blitz_dom::Widget for Widget {
     /// trail catches up after a stop).
     fn requires_redraw(&self) -> bool {
         self.play.as_ref().is_some_and(|play| play.moving(web_time::Instant::now()))
+            // Someone's pointer gliding to where they are.
+            || self.overlay.as_ref().is_some_and(|overlay| overlay.on_the_way(self.aim.get().map_or(100.0, |camera| camera.zoom)))
     }
 }
 
@@ -160,6 +269,12 @@ impl blitz_dom::Widget for Widget {
 /// `moved` is bumped by whoever moves `aim` between renders (a scroll):
 /// only this leaf renders again, and the next frame paints the new view.
 /// `onsize` is told the size layout gave it, when that changes.
+/// Given by a host that draws frame for frame (a scripted run that must
+/// draw the same every time): pages are fitted on the frame that wants
+/// them, never on threads (whose fits land on whichever frame they're done).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FitInPlace;
+
 #[component]
 pub fn Canvas(
     lanes: ReadSignal<Rc<Lanes>>,
@@ -175,6 +290,10 @@ pub fn Canvas(
     /// The pages over the lanes for the people here (fed by presence).
     #[props(default)]
     overlay: Option<crate::Overlay>,
+    /// The edit cursor and time selection (fed by the view as they change):
+    /// drawn on the moving layer. None: from the lanes.
+    #[props(default)]
+    edits: Option<crate::cursor::Edits>,
     /// Told of each frame, for whoever reports what the canvas costs.
     #[props(default)]
     meter: Option<crate::Meter>,
@@ -209,20 +328,61 @@ pub fn Canvas(
         *shared.borrow_mut() = Some(lanes);
         drawn.set(drawn.get() + 1);
     }
-    let widget = use_hook({
-        let (shared, aim, size, resized, play, levels, overlay, meter) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), play.clone(), levels.clone(), overlay.clone(), meter.clone());
-        // In a texture of its own: a scroll or a zoom (the aim moved, no
-        // element changed) repaints this alone, over the page Blitz kept.
+    // One painter for both layers: the moving one paints over what the
+    // lanes' last frame laid out (the heads' meters where they were put).
+    // The items drawn instanced on the GPU, over what vello drew of the
+    // lanes (where there's a GPU; else into the lanes' scene).
+    let instanced = use_hook(|| Rc::new(RefCell::new(crate::instanced::Instanced::new())));
+    let in_place = try_consume_context::<FitInPlace>().is_some();
+    let painter = use_hook({
+        let (levels, overlay, edits, instanced) = (levels.clone(), overlay.clone(), edits.clone(), instanced.clone());
         move || {
             let mut painter = Painter::new();
+            painter.draw_instanced(instanced);
+            // Pages fitted on threads of their own, where there are threads
+            // (unless the host draws frame for frame: [`FitInPlace`]).
+            #[cfg(not(target_arch = "wasm32"))]
+            if !in_place {
+                painter.fit_on(crate::fits::Fitters::new(std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2).clamp(1, 8))));
+            }
+            if let Some(edits) = &edits {
+                painter.show_edits(edits.clone());
+            }
             if let Some(levels) = &levels {
                 painter.show_levels(levels.clone());
             }
             if let Some(overlay) = &overlay {
                 painter.show_overlay(overlay.clone());
             }
-            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { lanes: shared, aim, painter, kept: None, pending: false, size, resized, play, levels, overlay, meter, moved: None }))
+            Rc::new(RefCell::new(painter))
         }
+    });
+    let widget = use_hook({
+        let (shared, aim, size, resized, meter, painter, instanced) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone(), instanced.clone());
+        // In a texture of its own: a scroll or a zoom (the aim moved, no
+        // element changed) repaints this alone, over the page Blitz kept;
+        // the items drawn into it instanced, after vello's drawing.
+        move || {
+            let passes: fts_audio_ui::widget::PostPasses = Rc::new(move || {
+                let instanced = instanced.clone();
+                Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))
+            });
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None }).with_post_pass(passes))
+        }
+    });
+    // The track panel, in a texture of its own beside the lanes': a scroll
+    // or zoom across repaints the lanes alone, the panel kept.
+    let panel = use_hook({
+        let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
+        // Its size isn't the view's: nobody is told of it.
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None }))
+    });
+    let panel_w = shared.borrow().as_ref().map_or(0.0, |lanes| lanes.panel);
+    // What moves, in a texture of its own over the lanes': the song playing
+    // repaints this small layer alone, never the lanes.
+    let moving = use_hook({
+        let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
+        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits }))
     });
     rsx! {
         object {
@@ -230,6 +390,16 @@ pub fn Canvas(
             "data-lanes-canvas": "",
             data: widget,
             style: "display:block; pointer-events:none; {style}",
+        }
+        object {
+            "data-lanes-panel": "",
+            data: panel,
+            style: "display:block; pointer-events:none; position:absolute; left:0; top:0; width:{panel_w}px; height:100%;",
+        }
+        object {
+            "data-lanes-moving": "",
+            data: moving,
+            style: "display:block; pointer-events:none; position:absolute; left:0; top:0; width:100%; height:100%;",
         }
     }
 }

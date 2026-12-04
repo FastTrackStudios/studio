@@ -370,6 +370,9 @@ pub struct Bench {
     pub geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     /// What the mixer last published of what it draws (its strips).
     pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
+    /// What the arrangement last said this person is in the middle of (a
+    /// marquee, an item on its way, tracks dragged in the panel).
+    pub gesture: Rc<RefCell<Option<timeline::Gesture>>>,
     /// What the MIDI editor last published of what it draws.
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<tool::Geometry>>>>,
     /// What the MIDI editor costs, taken into each frame-rate report.
@@ -406,6 +409,7 @@ impl Bench {
             preset_edits: Signal::new(Vec::new()),
             geometry: Rc::new(RefCell::new(None)),
             mixer_geometry: Rc::new(RefCell::new(None)),
+            gesture: Rc::new(RefCell::new(None)),
             midi_geometry: Rc::new(RefCell::new(None)),
             midi_meter: midi_editor_canvas::Meter::new(),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
@@ -690,7 +694,13 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                 people: Some(bench.people.into()),
                 me,
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
-                on_gesture: move |(tool, gesture)| holding.host.source.borrow_mut().gesture(tool, gesture),
+                on_gesture: {
+                    let said = bench.gesture.clone();
+                    move |(tool, gesture): (timeline::Tool, Option<timeline::Gesture>)| {
+                        said.borrow_mut().clone_from(&gesture);
+                        holding.host.source.borrow_mut().gesture(tool, gesture);
+                    }
+                },
                 view_settle_ms,
                 meter: Some(bench.arrangement_meter.clone()),
             }

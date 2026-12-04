@@ -6,14 +6,16 @@
 use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
+use midi_editor_view_model::drum_families::{LaneRole, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
-use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, Waves, envelope_colour, item_page, item_values};
+use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, envelope_colour, item_page, item_values};
 use crate::painted::rgb;
 
 /// A number that differs when any of `parts` does.
@@ -33,15 +35,20 @@ pub(crate) fn lanes(
     plan: &[(ArrangeRowKind, f32, f32)],
     items: &[Item],
     spans: &[timeline_view_model::folds::Span],
-    previews: &HashMap<String, ItemPreview>,
+    previews: &HashMap<std::sync::Arc<str>, ItemPreview>,
     below: &Below<'_>,
-    waves: Option<(&Waves, u64)>,
+    waves: Option<(Stores<'_>, u64)>,
     renders: Option<Rc<Renders>>,
+    (items_from, kept, memo): (u64, &std::cell::RefCell<Option<KeptItems>>, &std::cell::RefCell<ShownMemo>),
+    given: Option<Drawn>,
 ) -> Lanes {
+    let _span = tracing::info_span!("arrangement.lanes", rows = plan.len(), items = items.len()).entered();
     let mut lanes = Lanes::empty(look.pages.clone());
     lanes.ink = ::theme::pages::paint_of(look.chrome.text);
     // Each track's row, by its index among the tracks.
     let mut row_of = vec![None; tracks.len()];
+    // Each row whose take lanes show: how tall each lane is.
+    let mut lane_height: HashMap<usize, (f64, f64)> = HashMap::new();
     for (kind, top, height) in plan {
         let i = match *kind {
             ArrangeRowKind::Track(i) => i,
@@ -76,11 +83,13 @@ pub(crate) fn lanes(
             strip: track.guid.clone(),
         });
         let head = Some(arrangement_canvas::Head { page: "tcp.row", key: key_of(head_values.key()), values: head_values, meter });
-        // Its take lanes when they're shown, each a share of its height,
-        // and its comp's areas on the lanes they take from.
+        // Its take lanes when they're shown, stacked under its head (what
+        // plays, at the track's own height: old Studio's lane stack), and
+        // its comp's areas on the lanes they take from.
         let mut layers = Vec::new();
         if let Some((count, areas)) = takes {
-            let each = f64::from(*height) / count.max(1) as f64;
+            let (head, each) = timeline_view_model::drag::lane_stack(f64::from(*height), count);
+            lane_height.insert(lanes.rows.len(), (head, each));
             for n in 0..count {
                 let values = Values::new()
                     .num("take.index", n as f64)
@@ -88,74 +97,306 @@ pub(crate) fn lanes(
                     .flag("take.active", areas.iter().any(|(lane, _, _)| *lane == n))
                     .color("track.color", look.track(own))
                     .flag("track.has_color", own.is_some());
-                layers.push(Layer { top: each * n as f64, height: each, page: "lane.take", key: key_of(values.key()), values });
+                layers.push(Layer { top: head + each * n as f64, height: each, page: "lane.take", key: key_of(values.key()), values });
             }
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((each * lane as f64, each)), wave: None });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Arc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
     }
-    let index: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
-    // The real items by id: what a shut folder's spans are made of.
-    let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| item.kind != "folder").map(|item| (item.id, item)).collect();
+    // The panel under the last row, where a double-click adds a track.
+    lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
+    lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
+    // The hits, on the rows of their tracks shown, in their drum's ink.
+    {
+        let kit = look.hues.kit.map(::theme::pages::paint_of);
+        let other = ::theme::pages::paint_of(look.chrome.text);
+        let row_by_guid: HashMap<&str, usize> = tracks.iter().enumerate().filter_map(|(i, track)| Some((track.guid.as_str(), row_of[i]?))).collect();
+        lanes.hits = below
+            .hits
+            .iter()
+            .filter_map(|mark| {
+                let row = *row_by_guid.get(mixer_view_model::guid_of(mixer::StripId::Track(mark.track)).as_str())?;
+                let ink = match midi_editor_view_model::drum_families::folder_role(&mark.class) {
+                    Some(LaneRole::Kick) => kit[0],
+                    Some(LaneRole::Snare) => kit[1],
+                    Some(LaneRole::Toms) => kit[2],
+                    Some(LaneRole::Other) | None => other,
+                };
+                Some(arrangement_canvas::Hit { row, at: mark.at, ink, auto: mark.auto, hand: mark.hand, ghost: mark.ghost })
+            })
+            .collect();
+        lanes.hits.sort_by(|a, b| a.row.cmp(&b.row).then(a.at.total_cmp(&b.at)));
+    }
+    // The items and their runs, as they were when nothing they're drawn
+    // from has changed (`items_from`: the items, previews and lanes; and
+    // here the rows they're on, the tracks' colours, the peaks): a track
+    // soloed builds its rows again, never 25,000 items.
     let version = waves.map_or(0, |(_, version)| version);
+    let drawn_from = {
+        let mut heights: Vec<(usize, u64, u64)> = lane_height.iter().map(|(row, (head, each))| (*row, head.to_bits(), each.to_bits())).collect();
+        heights.sort_unstable();
+        let colours: Vec<(&str, Option<u32>)> = tracks.iter().map(|track| (track.guid.as_str(), track.color)).collect();
+        key_of((items_from, &row_of, heights, colours, version))
+    };
+    if let Some((was, items, runs)) = kept.borrow().as_ref()
+        && *was == drawn_from
+    {
+        (lanes.items, lanes.runs) = (items.clone(), runs.clone());
+        return lanes;
+    }
+    let (drawn, runs) = match given {
+        Some(given) => given,
+        None => draw_items(&ItemsFrom { look, tracks, row_of: &row_of, lane_height: &lane_height, items, spans, previews, below, waves, renders }, memo),
+    };
+    (lanes.items, lanes.runs) = (drawn, runs);
+    *kept.borrow_mut() = Some((drawn_from, lanes.items.clone(), lanes.runs.clone()));
+    lanes
+}
+
+/// Each track's row, and each take-lane row's head and lane heights.
+pub(crate) type RowIndex = (Vec<Option<usize>>, HashMap<usize, (f64, f64)>);
+
+/// Every item drawn, in drawing order, and their runs.
+pub(crate) type Drawn = (Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>);
+
+/// Each track's row (by its index among the tracks) and each row whose take
+/// lanes show, its head's and each lane's height: where `plan` puts items
+/// (as [`lanes`] lays its rows: an envelope lane a row of its own).
+pub(crate) fn row_index(tracks: &[Track], plan: &[(ArrangeRowKind, f32, f32)], envelopes: &HashMap<String, Vec<EnvelopeLaneView>>, takes: &[LaneBand]) -> RowIndex {
+    let (mut row_of, mut lane_height, mut rows) = (vec![None; tracks.len()], HashMap::new(), 0usize);
+    for (kind, _, height) in plan {
+        match *kind {
+            ArrangeRowKind::EnvelopeLane { track, lane } => {
+                if envelopes.get(&tracks[track].guid).is_some_and(|lanes| lanes.get(lane).is_some()) {
+                    rows += 1;
+                }
+            }
+            ArrangeRowKind::Track(i) => {
+                row_of[i] = Some(rows);
+                if let Some((_, count, _)) = takes.iter().find(|(guid, _, _)| *guid == tracks[i].guid) {
+                    lane_height.insert(rows, timeline_view_model::drag::lane_stack(f64::from(*height), *count));
+                }
+                rows += 1;
+            }
+        }
+    }
+    (row_of, lane_height)
+}
+
+/// What items are drawn from: the look, the tracks and the rows they're
+/// on, the items, the folders' spans, the previews, what's drawn below
+/// them, where waveforms come from. All of it `Send`: a build can be made
+/// on a thread of its own ([`crate::builder`]).
+pub(crate) struct ItemsFrom<'a> {
+    pub look: &'a Look,
+    pub tracks: &'a [Track],
+    pub row_of: &'a [Option<usize>],
+    pub lane_height: &'a HashMap<usize, (f64, f64)>,
+    pub items: &'a [Item],
+    pub spans: &'a [timeline_view_model::folds::Span],
+    pub previews: &'a HashMap<std::sync::Arc<str>, ItemPreview>,
+    pub below: &'a Below<'a>,
+    pub waves: Option<(Stores<'a>, u64)>,
+    pub renders: Option<Rc<Renders>>,
+}
+
+/// Every item drawn (each kept from `memo` when nothing it's drawn from
+/// changed), in drawing order, and their runs.
+pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMemo>) -> Drawn {
+    let _span = tracing::info_span!("arrangement.items", items = from.items.len()).entered();
+    let ItemsFrom { look, tracks, row_of, lane_height, items, spans, previews, below, waves, ref renders } = *from;
+    let version = waves.map_or(0, |(_, version)| version);
+    let mut shown_items: Vec<Shown> = Vec::with_capacity(items.len());
+    let index: rustc_hash::FxHashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
+    // The real items by id: what a shut folder's spans are made of.
+    let project_items: HashMap<item::ItemId, &Item> = items.iter().filter(|item| &*item.kind != "folder").map(|item| (item.id, item)).collect();
     let waves = waves.map(|(waves, _)| waves);
+    let kit = look.hues.kit.map(::theme::pages::paint_of);
+    // Each file's availability and peaks, asked once a build: a service
+    // call is a span (every one printed and exported), and 25,000 items
+    // play from a few hundred files.
+    let mut offline_of: HashMap<media::MediaId, bool> = HashMap::new();
+    let mut peaks_of: HashMap<media::MediaId, Option<Arc<media::MediaPeaks>>> = HashMap::new();
+    let (mut was, mut memo_now) = (std::mem::take(&mut *memo.borrow_mut()), ShownMemo::with_capacity_and_hasher(items.len(), rustc_hash::FxBuildHasher));
+    let look_key = std::ptr::from_ref(look) as usize;
     for item in items {
-        let Some(row) = index.get(item.track_guid.as_str()).and_then(|i| row_of[*i]) else { continue };
-        let colour = index.get(item.track_guid.as_str()).and_then(|i| tracks[*i].color);
+        let Some(row) = index.get(&*item.track_guid).and_then(|i| row_of[*i]) else { continue };
+        // On a track with lanes: in its lane's band when they show; when
+        // they don't, only what plays (old Studio drew the sounding lane).
+        // (In its lane, in its take's colour, faint where it doesn't play;
+        // and what plays again in the head over the lanes.)
+        let (mut band, mut sounds, mut in_lane) = (None, true, None);
+        if let (Some(lane), Some(TrackLanes { order, plays })) = (item.lane, below.lanes.get(&*item.track_guid)) {
+            sounds = plays.contains(&lane);
+            match lane_height.get(&row) {
+                Some((head, each)) => {
+                    let Some(n) = order.iter().position(|own| *own == lane) else { continue };
+                    band = Some((head + each * n as f64 + 1.0, (each - 2.0).max(1.0)));
+                    in_lane = Some((n, *head));
+                }
+                None if !sounds => continue,
+                None => {}
+            }
+        }
+        let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
+        // Offline: its media isn't here and there's nothing of it to draw.
+        // Peaks the session carries draw as a waveform (the golden session
+        // with no audio on the machine).
+        let mut peaks_for = |waves: Stores<'_>, media: media::MediaId| peaks_of.entry(media.clone()).or_insert_with(|| media::PeakStore::peaks(&**waves.store, media)).clone();
         let offline = waves
-            .and_then(|waves| Some(media::MediaStore::availability(&**waves.media.as_ref()?, item.media.clone()?) == media::Availability::Offline))
+            .and_then(|waves| {
+                let media = item.media.clone()?;
+                let store = waves.media?;
+                let missing = *offline_of.entry(media.clone()).or_insert_with(|| media::MediaStore::availability(&**store, media.clone()) == media::Availability::Offline);
+                Some(missing && peaks_for(waves, media).is_none())
+            })
             .unwrap_or(false);
+        // Drawn as last time when nothing it's drawn from changed.
+        let drawn_from = (&*item.kind != "folder").then(|| {
+            key_of((
+                (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
+                (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
+                (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
+                (below.fields.get(&*item.guid), below.tempo, version, look_key),
+            ))
+        });
+        if let Some(key) = drawn_from
+            && let Some((kept_key, shown)) = was.remove(&*item.guid)
+            && kept_key == key
+        {
+            shown_items.extend(shown.iter().cloned());
+            memo_now.insert(item.guid.clone(), (key, shown));
+            continue;
+        }
+        let mut mine: Vec<Shown> = Vec::with_capacity(2);
         let values = item_values(look, item, colour, offline, 1.0);
-        let preview = previews.get(&item.guid).cloned();
-        let mut wave: Option<Rc<dyn arrangement_canvas::Wave>> = None;
+        let preview = previews.get(&*item.guid).cloned();
+        let mut wave: Option<Arc<dyn arrangement_canvas::Wave>> = None;
         let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
             (Some(preview), _) => {
                 let length = item.length.as_seconds();
                 let content = key_of(format!("{preview:?}"));
-                (Some(Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
+                (Some(Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
                     ("notes", ItemPreview::Notes(notes)) => crate::slots::notes(canvas, slot, notes, length as f32),
                     ("swatches", ItemPreview::Lights(lights)) => crate::slots::lights(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
                     ("peaks", ItemPreview::Waveform(amps)) => crate::slots::waveform(canvas, slot, amps),
                     _ => {}
                 })), content)
             }
-            (None, Some((waves, media))) => match media::PeakStore::peaks(&*waves.store, media) {
+            (None, Some((waves, media))) => match peaks_for(waves, media) {
                 Some(peaks) => {
                     // Its waveform, handed to the canvas, which keeps it a
                     // level and a chunk at a time (counted for whoever watches).
                     if let Some(renders) = &renders {
                         renders.waveforms.set(renders.waveforms.get() + 1);
                     }
-                    wave = Some(Rc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
+                    wave = Some(Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
                     (None, version)
                 }
                 None => (None, 0),
             },
-            (None, None) if item.kind == "folder" => folded_fill(item, spans, &project_items, waves, version),
+            (None, None) if &*item.kind == "folder" => {
+                wave = folded_wave(item, spans, &project_items, waves, (below.roles, kit));
+                (None, wave.as_ref().map_or(0, |wave| wave.key()) ^ version)
+            }
             (None, None) => (None, 0),
         };
-        lanes.items.push(Shown {
+        let page = item_page(&item.kind, item.media.is_some());
+        // Drawn as one with its neighbours when they're narrow: items drawn
+        // alike (an item whose slots its own fill draws never joins).
+        // (A folder's item never: its drums are drawn apart.)
+        // (Items in a take lane, by their lane and whether they play.)
+        let lane_key = in_lane.map(|(n, _)| (n, sounds));
+        let run = (fill.is_none() && &*item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind, lane_key)));
+        // Alike apart from its name, size and fades (whether it has any):
+        // drawn from a page fitted once for all of them.
+        let labelled = item.label.as_deref().is_some_and(|label| !label.is_empty());
+        let alike = |lane_key: Option<(usize, bool)>| fill.is_none().then(|| key_of((page, colour, item.selected, item.muted, offline, &item.kind, labelled, item.fade_in > 0.0, item.fade_out > 0.0, lane_key)));
+        let name: Arc<str> = Arc::from(item.label.clone().unwrap_or_default());
+        let shown = |values: Values, band: Option<(f64, f64)>, plays: bool, (run, look): (Option<u64>, Option<u64>)| Shown {
             row,
             start: item.position.as_seconds(),
             length: item.length.as_seconds(),
-            page: item_page(&item.kind, item.media.is_some()),
+            page,
             key: key_of((&item.guid, values.key(), content)),
             fades: (item.fade_in, item.fade_out),
             values,
-            fill,
-            band: None,
-            wave,
-        });
+            fill: fill.clone(),
+            band,
+            wave: wave.clone(),
+            run,
+            plays,
+            look,
+            name: name.clone(),
+        };
+        match in_lane {
+            Some((n, head)) => {
+                // In its lane, in its take's colour (faint where it doesn't
+                // play); drawn only while the lanes are tall enough to read.
+                let take = look.tracks.palette[(n * 5 + 3) % look.tracks.palette.len()];
+                let own = values.clone().color("item.color", take).flag("item.muted", item.muted || !sounds).flag("item.in_lane", true);
+                mine.push(shown(own, band, false, (run, alike(lane_key))));
+                // What plays, again in the head over the lanes (alone, at
+                // the row's height, when the lanes are too thin to read).
+                if sounds {
+                    let run = (fill.is_none() && &*item.kind != "folder").then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
+                    mine.push(shown(values, Some((1.0, (head - 3.0).max(1.0))), true, (run, alike(None))));
+                }
+            }
+            None => mine.push(shown(values, band, sounds, (run, alike(None)))),
+        }
+        shown_items.extend(mine.iter().cloned());
+        if let Some(key) = drawn_from {
+            memo_now.insert(item.guid.clone(), (key, mine));
+        }
     }
-    // The panel under the last row, where a double-click adds a track.
-    lanes.foot = Some(arrangement_canvas::Head { page: "tcp.empty", values: Values::new(), key: 0, meter: None });
-    lanes.items.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
-    lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
-    lanes
+    *memo.borrow_mut() = memo_now;
+    // By row, then band (a take lane's items together, so narrow ones join
+    // as runs), then start.
+    let band_top = |shown: &Shown| shown.band.map_or(-1.0, |(top, _)| top);
+    shown_items.sort_by(|a, b| a.row.cmp(&b.row).then(band_top(a).total_cmp(&band_top(b))).then(a.start.total_cmp(&b.start)));
+    let mut lanes = Lanes::empty(look.pages.clone());
+    lanes.items = Arc::new(shown_items);
+    lanes.join_runs();
+    (lanes.items, lanes.runs)
+}
+
+/// The items and runs a lanes build made, and what they were drawn from.
+pub(crate) type KeptItems = (u64, Arc<Vec<Shown>>, Arc<Vec<arrangement_canvas::Run>>);
+
+/// A track's take lanes: all of them, top first, and those that play (the
+/// lane chosen, or the lanes the chosen comp takes from; every lane when
+/// nothing is chosen).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TrackLanes {
+    pub order: Vec<comping::LaneId>,
+    pub plays: Vec<comping::LaneId>,
+}
+
+/// Each track with take lanes, by its guid.
+pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, TrackLanes> {
+    project
+        .tracks
+        .all()
+        .iter()
+        .filter_map(|track| {
+            let comping = project.comping(project::lanes::Owner::Track(track.id));
+            let order: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
+            if order.is_empty() {
+                return None;
+            }
+            let plays = match comping.active() {
+                Some(comping::Choice::Lane(lane)) => vec![lane],
+                Some(comping::Choice::Comp(comp)) => comping.comp(comp).map(|comp| comp.areas.iter().map(|area| area.lane).collect()).unwrap_or_default(),
+                None => order.clone(),
+            };
+            Some((mixer_view_model::guid_of(mixer::StripId::Track(track.id)), TrackLanes { order, plays }))
+        })
+        .collect()
 }
 
 /// An item's audio from its media's peaks: the part it plays, at its rate.
@@ -181,6 +422,13 @@ impl arrangement_canvas::Wave for PeaksWave {
     }
 }
 
+/// Where an item's waveform and whether its media is here are read from.
+#[derive(Clone, Copy)]
+pub struct Stores<'a> {
+    pub store: &'a media::PeakStoreRef,
+    pub media: Option<&'a media::MediaStoreRef>,
+}
+
 /// What's drawn on the rows besides their grounds and items.
 pub(crate) struct Below<'a> {
     /// Each track whose take lanes show: its guid, how many lanes, and its
@@ -188,6 +436,39 @@ pub(crate) struct Below<'a> {
     pub takes: &'a [LaneBand],
     /// Each track's envelope lanes, by its guid.
     pub envelopes: &'a HashMap<String, Vec<EnvelopeLaneView>>,
+    /// Each track's take lanes, by its guid: which an item is drawn on.
+    pub lanes: &'a HashMap<String, TrackLanes>,
+    /// Each track's drum, by its guid ([`roles`]).
+    pub roles: &'a HashMap<String, LaneRole>,
+    /// The hits, on their tracks (and the folders over them).
+    pub hits: &'a [timeline_view_model::hits::HitMark],
+    /// Each item's fields' serial, by its guid
+    /// ([`timeline_view_model::ItemsMemo::serials`]), and the tempo map's
+    /// key: what an item drew from that its row doesn't say.
+    pub fields: &'a HashMap<std::sync::Arc<str>, u64>,
+    pub tempo: u64,
+}
+
+/// What each item was drawn as last time, by its guid, and the key of
+/// what it was drawn from: drawn again only when that changed.
+pub(crate) type ShownMemo = rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec<Shown>)>;
+
+/// Each of `project`'s tracks' drums, by its guid (old Studio's kit roles):
+/// its folders, nearest first, before its own name.
+pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, LaneRole> {
+    let all = project.tracks.all();
+    all.iter()
+        .map(|track| {
+            let mut folders: Vec<&str> = Vec::new();
+            let mut at = track.parent;
+            for _ in 0..64 {
+                let Some(parent) = at.and_then(|id| project.tracks.get(id)) else { break };
+                folders.push(&parent.name);
+                at = parent.parent;
+            }
+            (mixer_view_model::guid_of(track.id.into()), kit_role(&track.name, &folders))
+        })
+        .collect()
 }
 
 /// An envelope lane: its ground by the pack's `lane.envelope` with its
@@ -203,7 +484,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .flag("track.has_color", own.is_some());
     let points = view.envelope.points.clone();
     let key = key_of((values.key(), format!("{points:?}")));
-    let follow: Follow = Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
+    let follow: Follow = Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
         if slot.name == "curve" {
             // The curve from the song's start, which is as far left of the
             // slot as the view is scrolled; it still ends at the slot's right.
@@ -244,45 +525,61 @@ pub(crate) struct Heads<'a> {
     pub width: f32,
 }
 
-/// A shut folder's span's fill: at each point, the loudest of its children's
-/// waveforms there (old Studio's `fold_waves`), each child's from its own
-/// media's peaks.
-fn folded_fill(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<&Waves>, version: u64) -> (Option<Fill>, u64) {
-    let Some(waves) = waves else { return (None, 0) };
+/// A shut folder's span as its drums, one waveform each over the rest
+/// (old Studio's kit layers): everything else, then the toms, the snare and
+/// the kick on top, each the loudest of its children's waveforms (`fold_waves`),
+/// the drums in their colours (`kit`: the kick's, the snare's, the toms').
+/// A folder that's no kit is one layer in the item's own ink.
+fn folded_wave(span_row: &Item, spans: &[timeline_view_model::folds::Span], items: &HashMap<item::ItemId, &Item>, waves: Option<Stores<'_>>, (roles, kit): (&HashMap<String, LaneRole>, [peniko::Color; 3])) -> Option<Arc<dyn arrangement_canvas::Wave>> {
+    let waves = waves?;
     let start = span_row.position.as_seconds();
-    let Some(span) = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && span_row.track_guid == mixer_view_model::guid_of(span.folder.into())) else {
-        return (None, 0);
-    };
-    // Each child: its peaks, where in its media it starts, how long, how fast, and where in the span.
-    let children: Vec<_> = span
-        .items
-        .iter()
-        .filter_map(|id| {
-            let item = items.get(id)?;
-            let peaks = media::PeakStore::peaks(&*waves.store, item.media.clone()?)?;
-            Some((peaks, item.offset.as_seconds(), item.length.as_seconds(), item.rate, item.position.as_seconds() - span.start))
-        })
-        .collect();
-    if children.is_empty() {
-        return (None, 0);
+    let span = spans.iter().find(|span| (span.start - start).abs() < 1e-9 && *span_row.track_guid == *mixer_view_model::guid_of(span.folder.into()))?;
+    // Each child where it starts in the span, by its drum.
+    type Members = Vec<(f64, Arc<dyn arrangement_canvas::Wave>)>;
+    let mut by_role: Vec<(LaneRole, Members)> = Vec::new();
+    for id in &span.items {
+        let Some(item) = items.get(id) else { continue };
+        let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else { continue };
+        let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
+        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate });
+        let at = item.position.as_seconds() - span.start;
+        match by_role.iter_mut().find(|(own, _)| *own == role) {
+            Some((_, members)) => members.push((at, wave)),
+            None => by_role.push((role, vec![(at, wave)])),
+        }
+    }
+    if by_role.is_empty() {
+        return None;
     }
     let length = span.end - span.start;
-    let fill: Fill = Rc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| {
-        if slot.name != "peaks" {
-            return;
+    let ink = |role: LaneRole| match role {
+        LaneRole::Kick => Some(kit[0]),
+        LaneRole::Snare => Some(kit[1]),
+        LaneRole::Toms => Some(kit[2]),
+        LaneRole::Other => None,
+    };
+    let mut layers: Vec<(Arc<dyn arrangement_canvas::Wave>, Option<peniko::Color>)> = Vec::new();
+    for role in [LaneRole::Other, LaneRole::Toms, LaneRole::Snare, LaneRole::Kick] {
+        if let Some((_, members)) = by_role.iter_mut().find(|(own, _)| *own == role) {
+            members.sort_by(|a, b| a.0.total_cmp(&b.0));
+            layers.push((Arc::new(arrangement_canvas::Joined::new(std::mem::take(members), length)), ink(role)));
         }
-        let points = timeline_view_model::waveform::points_for(slot.rect.width() as f32);
-        let mut merged = vec![0.0f32; points];
-        for (peaks, offset, child_length, rate, at) in &children {
-            let (first, count) = (((at / length) * points as f64).floor() as usize, ((child_length / length) * points as f64).ceil().max(1.0) as usize);
-            let wave = timeline_view_model::waveform::waveform(peaks, *offset, *child_length, *rate, count);
-            for (n, amp) in wave.into_iter().enumerate() {
-                if let Some(slot) = merged.get_mut(first + n) {
-                    *slot = slot.max(amp);
-                }
-            }
-        }
-        crate::slots::waveform(canvas, slot, &merged);
-    });
-    (Some(fill), version ^ (span.items.len() as u64) << 48)
+    }
+    Some(Arc::new(arrangement_canvas::Layered::new(layers, length)))
+}
+
+#[cfg(test)]
+mod send_probe {
+    #[allow(dead_code)]
+    fn sendable<T: Send + Sync>() {}
+    #[test]
+    fn probe() {
+        sendable::<::theme::look::Look>();
+        sendable::<project::ProjectState>();
+        sendable::<mixer_view_model::Strip>();
+        sendable::<timeline_view_model::ItemRow>();
+        sendable::<timeline_view_model::ItemPreview>();
+        sendable::<media::PeakStoreRef>();
+        sendable::<media::MediaStoreRef>();
+    }
 }

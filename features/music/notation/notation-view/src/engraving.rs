@@ -276,7 +276,7 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
         .iter()
         .enumerate()
         .map(|(n, page)| Anchor {
-            id: format!("page:{}", n + 1),
+            id: format!("page:{}", n + 1).into(),
             kind: "page".into(),
             rect: Rect { x: 0.0, y: page.top, w: page.width, h: page.height },
             parent: None,
@@ -292,10 +292,10 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
         let id = format!("bar:{bar}");
         if !out.iter().any(|a| a.id == id) {
             out.push(Anchor {
-                id: id.clone(),
+                id: id.clone().into(),
                 kind: "bar".into(),
                 rect: placing.rect(beat.measure_x0, beat.staff_y, beat.measure_x1, beat.staff_y + beat.staff_height),
-                parent: Some(format!("page:{}", placing.page_of(beat.measure_x0, beat.staff_y) + 1)),
+                parent: Some(format!("page:{}", placing.page_of(beat.measure_x0, beat.staff_y) + 1).into()),
                 fields: vec![
                     ("number".into(), Value::Num(bar as f64)),
                     ("section".into(), Value::Num(f64::from(sections.get(bar - 1).copied().unwrap_or(0)))),
@@ -307,10 +307,10 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
         let slot = format!("beat:{bar}.{}", beat.tick);
         if !out.iter().any(|a| a.id == slot) {
             out.push(Anchor {
-                id: slot,
+                id: slot.into(),
                 kind: "beat".into(),
                 rect: placing.rect(beat.x, beat.staff_y, beat.x + beat.width.max(1.0), beat.staff_y + beat.staff_height),
-                parent: Some(id),
+                parent: Some(id.into()),
                 fields: vec![
                     ("bar".into(), Value::Num(bar as f64)),
                     ("tick".into(), Value::Num(f64::from(beat.tick))),
@@ -392,10 +392,10 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
             fields.push(("offset".into(), Value::Num(span.start as f64)));
         }
         if !written.is_empty() {
-            fields.push(("written".into(), Value::Text(written)));
+            fields.push(("written".into(), Value::Text(written.into())));
         }
         let parent = fields.iter().find(|(name, _)| name == "bar").and_then(|(_, v)| if let Value::Num(n) = v { Some(*n as usize) } else { None }).or(bar);
-        out.push(Anchor { id, kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}")), fields });
+        out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}").into()), fields });
     }
     out
 }

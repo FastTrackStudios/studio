@@ -165,6 +165,46 @@ impl From<Track> for TrackEntry {
 }
 
 impl ProjectState {
+    /// Whether this is `other` as far as a view needs to know without
+    /// looking at every item: its items the same list (shared, neither
+    /// changed since one was copied from the other) and everything else
+    /// equal. A project equal to `other` with its items read again apart
+    /// answers no: a view that keeps what it made by this makes it again,
+    /// never wrongly keeps it.
+    #[must_use]
+    pub fn same_as(&self, other: &ProjectState) -> bool {
+        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety } = self;
+        items.shares(&other.items)
+            && *tracks == other.tracks
+            && *tempo == other.tempo
+            && *marks == other.marks
+            && *routing == other.routing
+            && *mixer == other.mixer
+            && *effects == other.effects
+            && *automation == other.automation
+            && *compings == other.compings
+            && *recording == other.recording
+            && *groups == other.groups
+            && *snapshots == other.snapshots
+            && *timebases == other.timebases
+            && *editing == other.editing
+            && *fixtures == other.fixtures
+            && *patch == other.patch
+            && *show == other.show
+            && *track_marks == other.track_marks
+            && *points_of_interest == other.points_of_interest
+            && *mix_variants == other.mix_variants
+            && *comp_holds == other.comp_holds
+            && *key == other.key
+            && *chart == other.chart
+            && *levelers == other.levelers
+            && *automation_items == other.automation_items
+            && *live_tracks == other.live_tracks
+            && *safety == other.safety
+    }
+}
+
+impl ProjectState {
     /// Tracks and items, everything else as a new song has it. Each made
     /// valid by its own rule.
     pub fn from_parts(tracks: impl IntoIterator<Item = Track>, items: impl IntoIterator<Item = Item>) -> ProjectState {
@@ -508,6 +548,29 @@ pub trait Project {
     /// The project as it is now.
     #[traced(skip)]
     fn state(&self) -> ProjectState;
+
+    /// The project as last read, never waiting for a read (a window's frame
+    /// can't wait 15 ms for 25,000 items): a copy that reads what arrives
+    /// from elsewhere on a thread of its own answers what that thread read
+    /// last, a moment behind; any other copy reads now.
+    #[traced(skip)]
+    fn latest(&self) -> Latest;
+}
+
+/// The project as last read ([`Project::latest`]), and whether that is the
+/// project as it is now. When not, the read is under way: ask again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Latest {
+    pub project: ProjectState,
+    pub current: bool,
+}
+
+impl Latest {
+    /// `project`, read now.
+    #[must_use]
+    pub fn now(project: ProjectState) -> Latest {
+        Latest { project, current: true }
+    }
 }
 
 /// The JSON Schema of [`ProjectAction`]: every action of every part, and undo and redo.

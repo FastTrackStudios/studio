@@ -45,7 +45,7 @@ pub fn row_height(look: &Look) -> f32 {
 
 /// What a row's controls are called in a page (`@name`) and to a script
 /// (`data-control`): the same word.
-const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp"];
+const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
 
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {

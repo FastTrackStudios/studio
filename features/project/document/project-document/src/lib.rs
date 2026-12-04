@@ -3,34 +3,248 @@
 //! layout in Loro, an action stored as the difference it makes, undo per
 //! copy) is `loro-project`'s, so a copy kept on disk (`session-history`)
 //! is the same document.
+//!
+//! A window's copy ([`ProjectDocument::read_apart`]) never makes the
+//! window wait: what arrives from elsewhere is read on a thread of its own
+//! ([`Reader`]), and a large arrival (a session joined, half a second to
+//! take in) is taken in on another, the window drawing what it last read
+//! meanwhile.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 
 use loro_project::LoroProject;
-use project::{ProjectAction, ProjectError, ProjectState};
+use project::{Latest, ProjectAction, ProjectError, ProjectState};
 use sync::{SyncError, Update, Version};
 use track::{TrackAction, TrackError, Tracks};
+
+/// A read, and the state of the document it was read at.
+type Read = Arc<Mutex<Option<(Vec<u8>, ProjectState)>>>;
 
 /// Something that wants to know the project changed: the engine.
 type Follower = Box<dyn Fn(&ProjectState) + Send + Sync>;
 
+/// The most a window's copy takes in on the caller's thread at once,
+/// bytes: more is taken in on a thread of its own.
+const TAKEN_HERE: usize = 256 * 1024;
+
+/// A change this large is remembered once taken in, bytes.
+const REMEMBERED: usize = 64 * 1024;
+
+/// A number for `change`'s bytes.
+fn hash_of(change: &[u8]) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    change.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// One person's copy of the project.
 pub struct ProjectDocument {
-    inner: Mutex<LoroProject>,
+    inner: Arc<Mutex<LoroProject>>,
     followers: Mutex<Vec<Follower>>,
+    /// Another copy, read on a thread of its own ([`ProjectDocument::read_apart`]).
+    reader: OnceLock<Arc<Reader>>,
+    /// What arrived while a large arrival was being taken in apart: taken
+    /// in after it.
+    waiting: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The last project answered and the copy's last version, for when the
+    /// copy is busy taking something in.
+    answered: Mutex<(Option<ProjectState>, Vec<u8>)>,
+    /// Large changes taken in, by a hash of their bytes: the same sent again
+    /// (a whole session, to a copy that said it had nothing while it took
+    /// it in) is passed over, not taken in again (0.4 s for nothing).
+    taken: Mutex<std::collections::HashSet<u64>>,
+}
+
+/// A second copy of the project on a thread of its own, sent every change
+/// this copy takes or makes, and read there after each: what
+/// [`ProjectDocument::latest`] answers while this copy hasn't read a change
+/// yet, and what this copy takes as its own read once it's at the same
+/// state (reading 25,000 items after a change from elsewhere is 10 to 15
+/// ms, which a window's frame can't wait for).
+struct Reader {
+    feed: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+    /// The reader's last read, and the state it was read at.
+    read: Read,
+    /// What the reader has been sent (this copy's version then).
+    sent: Mutex<Vec<u8>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        drop(self.feed.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Reader {
+    /// A reader starting from `snapshot` (the copy as it is).
+    fn start(peer: u64, snapshot: Vec<u8>, version: Vec<u8>) -> Reader {
+        let (feed, changes) = std::sync::mpsc::channel::<Vec<u8>>();
+        let read: Read = Arc::default();
+        let out = read.clone();
+        let thread = std::thread::Builder::new()
+            .name("project-reader".into())
+            .spawn(move || {
+                let mut copy = LoroProject::new(peer);
+                let _ = copy.import_all(&[snapshot]);
+                while let Ok(first) = changes.recv() {
+                    let mut batch = vec![first];
+                    batch.extend(changes.try_iter());
+                    let _ = copy.receive(&batch);
+                    let project = {
+                        let _span = tracing::info_span!("project.read.apart", changes = batch.len()).entered();
+                        copy.state()
+                    };
+                    *out.lock().unwrap_or_else(PoisonError::into_inner) = Some((copy.at(), project));
+                }
+            })
+            .ok();
+        Reader { feed: Some(feed), read, sent: Mutex::new(version), thread }
+    }
+
+    /// Send the reader what `copy` has that it hasn't been sent.
+    fn feed(&self, copy: &LoroProject) {
+        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        let missing = copy.missing_from(&sent);
+        *sent = copy.version();
+        if let Some(feed) = &self.feed {
+            let _ = feed.send(missing);
+        }
+    }
+
+    /// Have `copy` take the reader's last read as its own, when it's at the
+    /// same state. Whether it did.
+    fn lend(&self, copy: &LoroProject) -> bool {
+        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        read.is_some_and(|(at, project)| copy.adopt(&at, project))
+    }
 }
 
 impl ProjectDocument {
     /// A new, empty copy. `peer` is different on every device and for every person.
     pub fn new(peer: u64) -> ProjectDocument {
         ProjectDocument {
-            inner: Mutex::new(LoroProject::new(peer)),
+            inner: Arc::new(Mutex::new(LoroProject::new(peer))),
             followers: Mutex::new(Vec::new()),
+            reader: OnceLock::new(),
+            waiting: Arc::default(),
+            answered: Mutex::default(),
+            taken: Mutex::default(),
         }
     }
 
+    /// From now on, read what arrives from elsewhere on a thread of its
+    /// own, and take a large arrival in on another (a window's copy):
+    /// [`latest`](Self::latest) answers at once, with the last read while
+    /// the next is made. Best made while the copy is small (it starts from
+    /// a copy of all of it).
+    pub fn read_apart(&self, peer: u64) {
+        let copy = self.copy();
+        let _ = self.reader.set(Arc::new(Reader::start(peer, copy.snapshot(), copy.version())));
+    }
+
+    /// The project as last read, at once ([`project::Project::latest`]).
+    pub fn latest(&self) -> Latest {
+        let _span = tracing::info_span!("project.latest").entered();
+        let Some(reader) = self.reader.get() else { return Latest::now(self.copy().state()) };
+        // Taking something large in: what was answered last.
+        let Some(copy) = self.try_copy() else { return self.answered_before() };
+        let latest = if copy.is_read() || reader.lend(&copy) {
+            Latest::now(copy.state())
+        } else {
+            match copy.last_read() {
+                Some(project) => Latest { project, current: false },
+                // Nothing read yet, and it's being read apart.
+                None => Latest { project: ProjectState::default(), current: false },
+            }
+        };
+        self.answered.lock().unwrap_or_else(PoisonError::into_inner).0 = Some(latest.project.clone());
+        latest
+    }
+
+    /// The project answered last, as behind: the copy is busy.
+    fn answered_before(&self) -> Latest {
+        let project = self.answered.lock().unwrap_or_else(PoisonError::into_inner).0.clone().unwrap_or_default();
+        Latest { project, current: false }
+    }
+
+    /// The copy, after a change to it: the reader sent what changed.
+    fn fed(&self, copy: &LoroProject) {
+        if let Some(reader) = self.reader.get() {
+            reader.feed(copy);
+        }
+    }
+
+    /// The copy, its reader's last read taken first when it's of now.
+    fn read_copy(&self) -> MutexGuard<'_, LoroProject> {
+        let copy = self.copy();
+        if let Some(reader) = self.reader.get()
+            && !copy.is_read()
+        {
+            reader.lend(&copy);
+        }
+        copy
+    }
+
+    /// The copy, waiting for it while it's busy, with what arrived while it
+    /// was taken in.
     fn copy(&self) -> MutexGuard<'_, LoroProject> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+        let mut copy = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        self.take_waiting(&mut copy);
+        copy
+    }
+
+    /// The copy, unless it's busy taking something large in.
+    fn try_copy(&self) -> Option<MutexGuard<'_, LoroProject>> {
+        let mut copy = match self.inner.try_lock() {
+            Ok(copy) => copy,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        self.take_waiting(&mut copy);
+        Some(copy)
+    }
+
+    /// What arrived while the copy was busy, taken in.
+    fn take_waiting(&self, copy: &mut LoroProject) {
+        let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
+        if !waiting.is_empty() {
+            let _ = copy.receive(&waiting);
+            self.fed(copy);
+        }
+    }
+
+    /// Take `changes` in on a thread of their own (a window's copy, and
+    /// they're large), the copy not held here. Whether they were sent there.
+    fn take_in_apart(&self, changes: &[Vec<u8>]) -> bool {
+        let Some(reader) = self.reader.get() else { return false };
+        let (inner, waiting, reader, changes) = (self.inner.clone(), self.waiting.clone(), reader.clone(), changes.to_vec());
+        let (started, ready) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new().name("project-arriving".into()).spawn(move || {
+            let mut copy = inner.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = started.send(());
+            let _span = tracing::info_span!("project.arrive.apart", bytes = changes.iter().map(Vec::len).sum::<usize>()).entered();
+            let _ = copy.receive(&changes);
+            // And what arrived meanwhile, until nothing's waiting.
+            loop {
+                let after = std::mem::take(&mut *waiting.lock().unwrap_or_else(PoisonError::into_inner));
+                if after.is_empty() {
+                    break;
+                }
+                let _ = copy.receive(&after);
+            }
+            // Read here too, the first time (the whole session).
+            if copy.last_read().is_none() {
+                let _ = copy.state();
+            }
+            reader.feed(&copy);
+        });
+        // Once it holds the copy: whatever asks next finds it busy.
+        spawned.is_ok() && ready.recv().is_ok()
     }
 
     /// Call `follower` with the project after every change to this copy:
@@ -55,30 +269,42 @@ impl ProjectDocument {
 
     /// The project as this copy has it, made valid by the contract's rules.
     pub fn state(&self) -> ProjectState {
-        self.copy().state()
+        self.read_copy().state()
     }
 
     /// Run actions as one step. Returns the bytes of the change, to send
     /// to every other copy. Undo and redo are steps of their own; in a
     /// batch with other actions they're refused as nothing to undo.
     pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
-        let change = self.copy().execute_all(actions)?;
+        let change = {
+            let mut copy = self.read_copy();
+            let change = copy.execute_all(actions)?;
+            self.fed(&copy);
+            change
+        };
         self.changed();
         Ok(change)
     }
 
     /// Take in changes from other copies, as one batch.
     pub fn import_all(&self, changes: &[Vec<u8>]) {
-        if let Err(error) = self.copy().import_all(changes) {
+        let mut copy = self.copy();
+        if let Err(error) = copy.import_all(changes) {
             // Bytes that aren't changes (corrupt, or not ours) are dropped.
             debug_assert!(false, "import failed: {error}");
         }
+        self.fed(&copy);
+        drop(copy);
         self.changed();
     }
 
-    /// What this copy has seen, encoded.
+    /// What this copy has seen, encoded; while it's busy taking something
+    /// in, what it had seen before.
     pub fn version(&self) -> Vec<u8> {
-        self.copy().version()
+        let Some(copy) = self.try_copy() else { return self.answered.lock().unwrap_or_else(PoisonError::into_inner).1.clone() };
+        let version = copy.version();
+        self.answered.lock().unwrap_or_else(PoisonError::into_inner).1.clone_from(&version);
+        version
     }
 
     /// What this copy has that a copy at `their_version` lacks.
@@ -96,13 +322,40 @@ impl sync::SharedDocument for ProjectDocument {
     }
 
     fn updates_since(&self, theirs: Version) -> Result<Option<Update>, SyncError> {
-        let missing = self.copy().updates_since(&theirs.0).map_err(|_| SyncError::NotAVersion)?;
+        // Busy taking something in: nothing now (asked again soon).
+        let Some(copy) = self.try_copy() else { return Ok(None) };
+        let missing = copy.updates_since(&theirs.0).map_err(|_| SyncError::NotAVersion)?;
         Ok(missing.map(Update))
     }
 
     fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
-        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
-        let taken = self.copy().receive(&changes);
+        let mut changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
+        // A large change taken in before, sent again: passed over.
+        {
+            let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+            changes.retain(|change| change.len() < REMEMBERED || taken.insert(hash_of(change)));
+        }
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let taken = {
+            // A window's copy busy taking something in: after it.
+            let copy = if self.reader.get().is_some() { self.try_copy() } else { Some(self.copy()) };
+            let Some(mut copy) = copy else {
+                self.waiting.lock().unwrap_or_else(PoisonError::into_inner).extend(changes);
+                return Ok(());
+            };
+            if self.reader.get().is_some() && changes.iter().map(Vec::len).sum::<usize>() >= TAKEN_HERE {
+                drop(copy);
+                if self.take_in_apart(&changes) {
+                    return Ok(());
+                }
+                copy = self.copy();
+            }
+            let taken = copy.receive(&changes);
+            self.fed(&copy);
+            taken
+        };
         self.changed();
         taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
     }
@@ -119,6 +372,10 @@ impl project::Project for ProjectDocument {
 
     fn state(&self) -> ProjectState {
         ProjectDocument::state(self)
+    }
+
+    fn latest(&self) -> Latest {
+        ProjectDocument::latest(self)
     }
 }
 

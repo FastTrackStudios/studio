@@ -309,6 +309,9 @@ pub const TOKENS: &[Token] = &[
     color("editor.drum_ride", Host, "a ride"),
     color("editor.drum_cymbal", Host, "a cymbal"),
     color("editor.drum_other", Host, "any other piece of a kit"),
+    color("arrange.kick", Host, "a folder item's kick"),
+    color("arrange.snare", Host, "a folder item's snare"),
+    color("arrange.toms", Host, "a folder item's toms"),
     // ── spec 2: the app's areas ───────────────────────────────────────
     // Each falls back to a version 1 token where one means the same, so a
     // version 1 pack keeps its own colours there.
@@ -469,6 +472,12 @@ const GHOST: &[&str] = &[
     "person.following", "gesture.how", "item.name", "item.color", "item.fade_in", "item.fade_out",
 ];
 
+/// Tracks on their way in the track panel.
+const DROP: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "drop.depth", "drop.into", "drop.inside", "drop.name", "drop.count",
+];
+
 /// What a mixer strip binds.
 const MCP_STRIP: &[&str] = &[
     "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
@@ -490,7 +499,7 @@ const TCP_ROW: &[&str] = &[
 
 /// Where a track panel row is hit.
 const TCP_TARGETS: &[&str] =
-    &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp"];
+    &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
 
 /// What a track's lane binds.
 const LANE: &[&str] = &["track.color", "track.has_color", "track.selected", "track.tint", "track.mute", "lane.alt", "lane.takes"];
@@ -498,7 +507,7 @@ const LANE: &[&str] = &["track.color", "track.has_color", "track.selected", "tra
 /// What an item binds, whatever its kind.
 const ITEM: &[&str] = &[
     "item.name", "item.labelled", "item.color", "item.selected", "item.muted", "item.locked", "item.offline", "item.fade_in", "item.fade_out",
-    "item.handles", "item.loops", "item.loop_x", "item.takes", "item.take",
+    "item.handles", "item.loops", "item.loop_x", "item.takes", "item.take", "item.folder", "item.in_lane",
 ];
 
 /// Where an item is pointed at (a press is the view model's to decide, by
@@ -573,6 +582,7 @@ pub const PARTS: &[Part] = &[
     drawn("selection.item", "over an item someone has selected", SELECTED_ITEM, &[], &[]),
     drawn("selection.track", "along the lane of a track someone has selected", SELECTED_TRACK, &[], &[]),
     drawn("drag.ghost", "where an item someone is dragging would land (moved, copied, trimmed, faded, slipped, or a swipe on a take lane)", GHOST, &[], &[]),
+    drawn("drag.tracks", "where tracks someone is dragging in the track panel would land: a line between rows, as deep as the folder they'd go in (drop.depth), its name (drop.into) and whether it's the row above (drop.inside)", DROP, &[], &[]),
     drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
     drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
     drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
@@ -749,6 +759,8 @@ pub const FIELDS: &[Field] = &[
     field("item.loop_x"),
     field("item.takes"),
     field("item.take"),
+    field("item.folder"),
+    field("item.in_lane"),
     field("automation.pooled"),
     field("envelope.armed"),
     field("envelope.bypassed"),
@@ -787,6 +799,11 @@ pub const FIELDS: &[Field] = &[
     field("pointer.row"),
     field("gesture.drawing"),
     field("gesture.how"),
+    field("drop.depth"),
+    field("drop.into"),
+    field("drop.inside"),
+    field("drop.name"),
+    field("drop.count"),
     field("typing"),
     field("typed"),
     field("status.text"),

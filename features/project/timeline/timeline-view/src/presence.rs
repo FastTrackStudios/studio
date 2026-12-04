@@ -18,6 +18,8 @@ use ::theme::current::use_look;
 use ::theme::look::{Color, Look};
 use ::theme::pages::Values;
 use arrangement_canvas::Over;
+use std::collections::HashMap;
+
 use item::ItemId;
 use timeline::{Gesture, Range, Reshape};
 use timeline_view_model::people::{self, Someone};
@@ -34,12 +36,44 @@ pub(crate) struct Lanes {
     pub rows: Vec<(Option<TrackId>, f32, f32)>,
     /// The tracks, top to bottom, and their names.
     pub tracks: Vec<(TrackId, String)>,
-    /// Every item: where it is and what it's called, in its colour.
-    pub items: Vec<Placed>,
+    /// Each track's folder, if it's in one.
+    pub folders: Vec<(TrackId, TrackId)>,
+    /// Every item: where it is and what it's called, in its colour; by id.
+    pub items: Shared<Vec<Placed>>,
     pub pixels_per_second: f32,
     /// The lanes' full size.
     pub width: f32,
     pub height: f32,
+}
+
+/// A value shared by reference: equal at once to another sharing it (a
+/// leaf's props compared each render without walking 25,000 items).
+#[derive(Debug, Default)]
+pub(crate) struct Shared<T>(std::sync::Arc<T>);
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Shared<T> {
+        Shared(std::sync::Arc::new(value))
+    }
+}
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Shared<T> {
+        Shared(self.0.clone())
+    }
+}
+
+impl<T: PartialEq> PartialEq for Shared<T> {
+    fn eq(&self, other: &Shared<T>) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
 }
 
 /// An item, as presence needs it.
@@ -49,11 +83,17 @@ pub(crate) struct Placed {
     pub track: TrackId,
     pub start: f64,
     pub end: f64,
-    pub name: String,
+    pub name: std::sync::Arc<str>,
     pub colour: Color,
 }
 
 impl Lanes {
+    /// The item `id`, where it's placed (the items are kept by id).
+    fn item(&self, id: ItemId) -> Option<&Placed> {
+        let items = &self.items.0;
+        items.binary_search_by_key(&id, |placed| placed.id).ok().map(|at| &items[at])
+    }
+
     fn row(&self, track: TrackId) -> Option<(f32, f32)> {
         self.rows.iter().find(|(t, _, _)| *t == Some(track)).map(|(_, top, height)| (*top, *height))
     }
@@ -64,6 +104,42 @@ impl Lanes {
 
     fn span(&self, range: Range) -> (f32, f32) {
         (self.x(range.start), ((range.end - range.start) as f32 * self.pixels_per_second).max(1.0))
+    }
+
+    fn folder_of(&self, track: TrackId) -> Option<TrackId> {
+        self.folders.iter().find(|(inside, _)| *inside == track).map(|(_, folder)| *folder)
+    }
+
+    /// How deep `track` is in folders (0: at the top).
+    fn depth_of(&self, track: TrackId) -> u32 {
+        let (mut depth, mut at) = (0, self.folder_of(track));
+        while let Some(folder) = at {
+            depth += 1;
+            at = self.folder_of(folder);
+        }
+        depth
+    }
+
+    /// Whether `track` is `folder` or in it, however deep.
+    fn within(&self, track: TrackId, folder: TrackId) -> bool {
+        let mut at = Some(track);
+        while let Some(here) = at {
+            if here == folder {
+                return true;
+            }
+            at = self.folder_of(here);
+        }
+        false
+    }
+
+    /// Where tracks dropped after `after` land, down the rows: under its
+    /// row when they go into it, else under the last row of what's in it.
+    fn row_through(&self, after: TrackId, into: bool) -> Option<f32> {
+        self.rows
+            .iter()
+            .filter(|(track, _, _)| track.is_some_and(|track| if into { track == after } else { self.within(track, after) }))
+            .map(|(_, top, height)| top + height)
+            .reduce(f32::max)
     }
 
     fn name_of(&self, track: TrackId) -> &str {
@@ -135,7 +211,7 @@ fn over(role: &'static str, values: Values, place: Place, (top, height): (f32, f
         Place::At { at, width } => (at, None, width, false),
         Place::Row => (0.0, None, 0.0, true),
     };
-    Over { page: role, values, key, start, end, width, top: f64::from(top), height: f64::from(height), full_width, layer }
+    Over { page: role, values, key, start, end, width, top: f64::from(top), height: f64::from(height), full_width, layer, glide: None }
 }
 
 /// Everything presence draws for `someone` but their pointer.
@@ -169,7 +245,7 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     }
     // Selected items: their own box, the item's.
     for id in people::selected_items(someone) {
-        if let Some(item) = lanes.items.iter().find(|item| item.id == *id)
+        if let Some(item) = lanes.item(*id)
             && let Some((top, height)) = lanes.row(item.track)
         {
             let values = me.clone().text("item.name", &item.name).color("item.color", item.colour);
@@ -185,11 +261,11 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         }
         Some(Gesture::Item { item, how, track, start, end, fade_in, fade_out }) => {
             if let Some((top, height)) = lanes.row(*track) {
-                let placed = lanes.items.iter().find(|placed| placed.id == *item);
+                let placed = lanes.item(*item);
                 let values = me
                     .clone()
                     .text("gesture.how", how_name(*how))
-                    .text("item.name", placed.map_or("", |placed| placed.name.as_str()))
+                    .text("item.name", placed.map_or("", |placed| &*placed.name))
                     .color("item.color", placed.map_or(Color::rgb(128, 128, 128), |placed| placed.colour))
                     .num("item.fade_in", *fade_in * f64::from(lanes.pixels_per_second))
                     .num("item.fade_out", *fade_out * f64::from(lanes.pixels_per_second));
@@ -199,6 +275,26 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         Some(Gesture::Swipe { track, range }) => {
             if let Some((top, height)) = lanes.row(*track) {
                 put("ghost", "drag.ghost", Place::Span { start: range.start, end: range.end, min: 1.0 }, (top + 1.0, height - 3.0), me.clone().text("gesture.how", "swipe"), 9);
+            }
+        }
+        // Tracks dragged in the panel: a line where they'd land, as deep as
+        // their folder, its name when it's one.
+        Some(Gesture::Tracks { tracks, after, parent }) => {
+            let gap = match after {
+                Some(after) => lanes.row_through(*after, *parent == Some(*after)),
+                None => lanes.rows.iter().find_map(|(track, top, _)| track.map(|_| *top)),
+            };
+            if let Some(y) = gap {
+                let depth = parent.map_or(0, |parent| lanes.depth_of(parent) + 1);
+                let first = tracks.first().map_or("", |track| lanes.name_of(*track));
+                let values = me
+                    .clone()
+                    .num("drop.depth", f64::from(depth))
+                    .text("drop.into", parent.map_or("", |parent| lanes.name_of(parent)))
+                    .flag("drop.inside", parent.is_some() && parent == after)
+                    .text("drop.name", first)
+                    .num("drop.count", tracks.len() as f64);
+                put("drop", "drag.tracks", Place::Row, (y - 9.0, 18.0), values, 11);
             }
         }
         // Drawn above: razor areas being drawn or moved, time being selected.
@@ -218,7 +314,14 @@ pub(crate) fn pointer(look: &Look, lanes: &Lanes, someone: &Someone) -> Option<S
     let track = spot.track.map_or("", |track| lanes.name_of(track));
     let values = person_values(someone).text("pointer.tool", people::tool_name(tool)).text("pointer.track", track);
     let top = lanes.at(spot).1;
-    Some(Shown { kind: "pointer", person: someone.name.clone(), over: over("cursor.other", values, Place::At { at: spot.seconds, width: f64::from(size.0) }, (top, size.1), 30) })
+    // Gliding from where it was drawn: heard a few dozen times a second.
+    let glide = Some({
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        someone.key.hash(&mut hasher);
+        hasher.finish()
+    });
+    Some(Shown { kind: "pointer", person: someone.name.clone(), over: Over { glide, ..over("cursor.other", values, Place::At { at: spot.seconds, width: f64::from(size.0) }, (top, size.1), 30) } })
 }
 
 fn how_name(how: Reshape) -> &'static str {
@@ -241,9 +344,37 @@ pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<O
     crate::Renders::count(|renders| &renders.selections);
     let look = use_look();
     let me = Someone { gesture: mine(), is_me: true, ..me };
-    let everyone: Vec<Over> = people.read().iter().chain(std::iter::once(&me)).flat_map(|someone| shown(&look, &lanes, someone)).map(|shown| shown.over).collect();
+    // Each person's drawn as last time unless they, the lanes or the look
+    // changed: one person's selection moving draws only theirs again.
+    let kept = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Kept::default())));
+    let mut kept = kept.borrow_mut();
+    let look_key = std::sync::Arc::as_ptr(&look) as usize;
+    if kept.lanes.as_ref() != Some(&lanes) || kept.look != look_key {
+        (kept.lanes, kept.look) = (Some(lanes.clone()), look_key);
+        kept.people.clear();
+    }
+    let mut now: HashMap<String, (Someone, Vec<Over>)> = HashMap::new();
+    let mut everyone: Vec<Over> = Vec::new();
+    for someone in people.read().iter().chain(std::iter::once(&me)) {
+        let drawn = match kept.people.remove(&someone.key) {
+            Some((was, drawn)) if was == *someone => drawn,
+            _ => shown(&look, &lanes, someone).into_iter().map(|shown| shown.over).collect(),
+        };
+        everyone.extend(drawn.iter().cloned());
+        now.insert(someone.key.clone(), (someone.clone(), drawn));
+    }
+    kept.people = now;
     overlay.set(0, everyone);
     rsx! {}
+}
+
+/// What the selections leaf drew last: each person's, and the lanes and
+/// look they were drawn against.
+#[derive(Default)]
+struct Kept {
+    lanes: Option<Lanes>,
+    look: usize,
+    people: HashMap<String, (Someone, Vec<Over>)>,
 }
 
 /// Other people's pointers, handed to the canvas as its overlay's second part.
@@ -273,7 +404,8 @@ mod tests {
         Lanes {
             rows: vec![(Some(DRUMS), 0.0, 60.0), (Some(KICK), 60.0, 60.0), (Some(BASS), 120.0, 60.0)],
             tracks: vec![(DRUMS, "Drums".into()), (KICK, "Kick".into()), (BASS, "Bass".into())],
-            items: vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")],
+            folders: vec![(KICK, DRUMS)],
+            items: Shared::new(vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")]),
             pixels_per_second: 100.0,
             width: 2_000.0,
             height: 180.0,

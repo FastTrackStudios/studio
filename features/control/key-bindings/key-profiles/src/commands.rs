@@ -60,6 +60,19 @@ pub fn command(id: &str, context: &Context) -> Option<Command> {
         "40281" => Command::MuteSelectedTracks,
         "1012" => Command::ZoomIn,
         "1011" => Command::ZoomOut,
+        "40111" => Command::ZoomRowsIn,
+        "40112" => Command::ZoomRowsOut,
+        // The zoom group's, as old Studio read them (`daw_view::zoom::
+        // Command::of`, `crates/studio-core/proto/daw-view/src/zoom.rs:47`
+        // at 6985ad98f), and SWS's horizontal toggle.
+        "40295" => Command::ZoomSong,
+        "_SWS_VZOOMFITMIN" => Command::ZoomFitTracks,
+        "_SWS_TOGZOOMTTMIN" => Command::ZoomToggleTracks,
+        "_SWS_TOGZOOMHORIZ" => Command::ZoomToggleHorizontal,
+        "_SWS_ZOOMSITMIN" => Command::ZoomSelection,
+        "_SWS_ITEMZOOMMIN" => Command::ZoomItems,
+        "40848" => Command::ZoomBack,
+        "40762" => Command::ZoomForward,
         "1157" => Command::ToggleSnap,
         _ => return numbered(id),
     })
@@ -126,7 +139,9 @@ mod tests {
         }
         assert!(unlisted.is_empty(), "bound, but neither a command nor listed as not yet: {unlisted:#?}");
         assert!(counts["command"] >= 100, "{counts:?}");
-        assert_eq!(counts.values().sum::<usize>(), 685, "every shipped binding counted: {counts:?}");
+        // 682: the zoom group dropped REAPER's preferences, marquee and
+        // item-only toggle, which Studio has no command for.
+        assert_eq!(counts.values().sum::<usize>(), 682, "every shipped binding counted: {counts:?}");
     }
 
     #[test]
@@ -162,5 +177,38 @@ mod tests {
         assert_eq!(command("40458", &Context::Global), Some(Command::RecallScreenset { slot: 5 }));
         assert_eq!(command("40170", &Context::Global), Some(Command::GoToMarker { number: 10 }));
         assert_eq!(command("40044", &Context::Midi), None, "the MIDI editor's ids are its own");
+    }
+
+    #[test]
+    fn the_default_profiles_zoom_group_is_studios_zoom_commands() {
+        let loaded = crate::embedded::fasttrackstudio().expect("reads");
+        let runs = |notation: &str| {
+            let keys = key_bindings::Keys::parse(notation).expect("keys");
+            let binding = loaded.profile.bindings.iter().find(|binding| binding.keys == keys && !midi(&binding.context)).expect("bound");
+            Command::of_call(&binding.run)
+        };
+        for (keys, command) in [
+            ("z z", Command::ZoomAll),
+            ("z x", Command::ZoomSong),
+            ("z h", Command::ZoomToggleHorizontal),
+            ("z v", Command::ZoomFitTracks),
+            ("z t", Command::ZoomToggleTracks),
+            ("z s", Command::ZoomSelection),
+            ("z f", Command::ZoomItems),
+            ("z u", Command::ZoomBack),
+            ("z r", Command::ZoomForward),
+            ("<plus>", Command::ZoomIn),
+            ("<minus>", Command::ZoomOut),
+            ("<S-plus>", Command::ZoomRowsIn),
+            ("<S-minus>", Command::ZoomRowsOut),
+        ] {
+            assert_eq!(runs(keys), Some(command), "{keys}");
+        }
+        let labels = &loaded.profile.labels;
+        assert!(labels.iter().any(|label| label.keys.to_string() == "z" && label.label == "Zoom"), "z is the Zoom group");
+        // Another profile's REAPER ids are read as the same commands.
+        assert_eq!(command("40295", &Context::Global), Some(Command::ZoomSong));
+        assert_eq!(command("_SWS_VZOOMFITMIN", &Context::Global), Some(Command::ZoomFitTracks));
+        assert_eq!(command("40848", &Context::Global), Some(Command::ZoomBack));
     }
 }
