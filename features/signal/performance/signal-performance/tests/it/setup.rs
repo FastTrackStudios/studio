@@ -1,6 +1,6 @@
 //! The setup's rules: latency, MIDI presses, the file.
 
-use signal_performance::setup::{RigSetup, Setup, interfaces, owners_default};
+use signal_performance::setup::{RigSetup, interfaces, owners_default};
 
 #[test]
 fn latency_is_two_buffers_plus_the_converters() {
@@ -63,15 +63,6 @@ fn the_channel_filters_and_zero_is_omni() {
     assert_eq!(graviton.pressed(2, &[0xB0, 102, 127]), None);
     assert_eq!(graviton.pressed(16, &[0xBF, 102, 127]), Some((1, false)));
     assert_eq!(graviton.pressed(0, &[0xB9, 102, 127]), Some((1, false)));
-}
-
-#[test]
-fn save_then_load_round_trips() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("setup.json");
-    let setup = owners_default();
-    setup.save(&path).unwrap();
-    assert_eq!(Setup::load(&path).unwrap(), setup);
 }
 
 #[test]

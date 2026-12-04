@@ -72,6 +72,10 @@ pub(crate) struct Mix {
     pub(crate) ahead: std::collections::BTreeSet<Role>,
     /// Why the graph couldn't be built whole, the last time it couldn't.
     pub(crate) fault: Option<String>,
+    /// The control of the Signal fx with patches the graph made last (a live rig: `crate::rig`).
+    pub(crate) rig: Option<Arc<signal_engine::patches::PatchesControl>>,
+    /// Why the last Signal fx with patches the graph tried to make wasn't.
+    pub(crate) rig_unmade: Option<String>,
 }
 
 /// One effect node in the graph.
@@ -674,7 +678,17 @@ impl Mix {
                     max_frames: self.max_frames,
                 };
                 self.made_effects += 1;
-                let (processor, node) = match effects::make_caught(&block, hosting, making) {
+                let made = if crate::rig::holds_patches(&block) {
+                    let made = crate::rig::make(&block, making).map(|(control, made)| {
+                        self.rig = Some(control);
+                        made
+                    });
+                    self.rig_unmade = made.as_ref().err().map(ToString::to_string);
+                    made
+                } else {
+                    effects::make_caught(&block, hosting, making)
+                };
+                let (processor, node) = match made {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
                         let (controller, processor) =

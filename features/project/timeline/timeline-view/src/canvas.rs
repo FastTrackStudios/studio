@@ -261,7 +261,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
                 (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
                 (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
-                (below.fields.get(&*item.guid), below.tempo, version, look_key, below.concert),
+                (below.fields.get(&*item.guid), below.tempo, below.faces.get(&*item.guid), version, look_key, below.concert),
             ))
         });
         if let Some(key) = drawn_from
@@ -467,6 +467,9 @@ pub(crate) struct Below<'a> {
     /// key: what an item drew from that its row doesn't say.
     pub fields: &'a HashMap<std::sync::Arc<str>, u64>,
     pub tempo: u64,
+    /// Each lighting item's face's key, by its guid: what it draws from the
+    /// show (its scenes' names and colours) besides its own fields.
+    pub faces: &'a HashMap<std::sync::Arc<str>, u64>,
     /// Transposing parts at concert pitch (the window's view).
     pub concert: bool,
 }

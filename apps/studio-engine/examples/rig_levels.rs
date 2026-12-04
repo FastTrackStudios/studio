@@ -15,12 +15,12 @@ fn db(x: f32) -> f64 {
 }
 
 fn main() {
-    let engine = studio_engine::start(Config {
+    let engine = std::sync::Arc::new(studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 128,
         ..Config::default()
     })
-    .expect("offline");
+    .expect("offline"));
     engine.transport.execute(TransportAction::SetMetronome { on: false }).expect("metronome off");
     // The guitar riff an octave down (every other sample twice: half the
     // pitch), looped by the offline inputs.
@@ -33,16 +33,8 @@ fn main() {
         view_fixtures::live::guitar(RATE).into_iter().map(|channel| channel.iter().flat_map(|s| [*s, *s]).collect()).collect()
     };
     engine.play_at_inputs(riff).expect("offline inputs");
-    let profile = signal_performance::worship_bass();
-    let patches = studio_engine::rig::Patches {
-        patches: profile
-            .stacks
-            .iter()
-            .flat_map(|stack| stack.patches.iter().map(move |patch| (format!("{}/{}", stack.id.0, patch.id.0), patch.chain.clone())))
-            .collect(),
-        playing: String::new(),
-    };
-    let control = engine.start_rig(&patches, 0).expect("the rig builds");
+    let patches = studio_engine::rig::starter().rig_patches();
+    let control = engine.start_rig("Worship Bass", &patches, 0).expect("the rig builds");
     let left = |samples: &[f32]| samples.iter().step_by(2).copied().collect::<Vec<f32>>();
     let mut out = Vec::new();
     engine.render_into(u64::from(RATE), &mut out).expect("render");

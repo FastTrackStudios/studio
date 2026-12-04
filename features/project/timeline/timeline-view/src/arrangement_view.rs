@@ -905,7 +905,7 @@ pub fn ArrangementView(
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
-                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, concert: view.concert };
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, concert: view.concert };
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
@@ -2134,7 +2134,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let bars_to = (derived.end * 2.0).max(600.0);
     let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
-    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, concert: view.concert };
+    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, concert: view.concert };
     let kept = std::cell::RefCell::new(None);
     let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::default())), None);
     lanes.panel = f64::from(row_w);
@@ -2229,6 +2229,8 @@ pub(crate) struct Derived {
     /// what the lanes keep each item's drawing by.
     pub(crate) fields: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
     pub(crate) tempo: u64,
+    /// Each lighting item's face's key, by its guid ([`crate::canvas::Below::faces`]).
+    pub(crate) faces: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
     /// The song's chart's item (the MIDI item whose role is the chart).
     pub(crate) chart: Option<item::Item>,
 }
@@ -2244,7 +2246,12 @@ impl Derived {
         let spans = timeline_view_model::folds::spans(project, shut);
         items.extend(timeline_view_model::folds::rows(project, &spans, &[]));
         let mut previews = memo.note_previews(project);
-        previews.extend(timeline_view_model::light_previews(project).into_iter().map(|(key, preview)| (key.into(), preview)));
+        let lights = timeline_view_model::light_previews(project);
+        // A lighting item's face draws from the show as well as its own
+        // fields: keyed by what it shows, so a scene renamed or recoloured
+        // in the library is drawn again.
+        let faces: HashMap<std::sync::Arc<str>, u64> = lights.iter().map(|(key, preview)| (key.as_str().into(), key_of_parts(format!("{preview:?}")))).collect();
+        previews.extend(lights.into_iter().map(|(key, preview)| (key.into(), preview)));
         let colours: HashMap<track::TrackId, ::theme::look::Color> = tracks
             .iter()
             .filter_map(|strip| match strip.id {
@@ -2273,7 +2280,21 @@ impl Derived {
         let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
         let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));
         let chart = memo.chart_item(project).cloned();
-        Derived { revision, items: std::sync::Arc::new(items), spans, previews: std::sync::Arc::new(previews), placed: crate::presence::Shared::new(placed), end, lanes, roles, hits, fields, tempo, chart }
+        Derived {
+            revision,
+            items: std::sync::Arc::new(items),
+            spans,
+            previews: std::sync::Arc::new(previews),
+            placed: crate::presence::Shared::new(placed),
+            end,
+            lanes,
+            roles,
+            hits,
+            fields,
+            tempo,
+            faces: std::sync::Arc::new(faces),
+            chart,
+        }
     }
 }
 

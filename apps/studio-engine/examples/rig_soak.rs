@@ -24,27 +24,19 @@ fn main() {
         input_from: input.saturating_sub(1),
         output_at: 0,
     }));
-    let engine = studio_engine::start(Config {
+    let engine = std::sync::Arc::new(studio_engine::start(Config {
         output: Output::SoundCard,
         block_frames: block,
         inputs: 2,
         sound_card: Some(choice),
         ..Config::default()
     })
-    .expect("the sound card opens");
+    .expect("the sound card opens"));
     engine.transport.execute(TransportAction::SetMetronome { on: false }).expect("the metronome off");
     let folder = std::env::temp_dir().join(format!("rig-soak-{}", std::process::id()));
     engine.new_session(&folder).expect("a session");
-    let profile = signal_performance::worship_bass();
-    let patches = studio_engine::rig::Patches {
-        patches: profile
-            .stacks
-            .iter()
-            .flat_map(|stack| stack.patches.iter().map(move |patch| (format!("{}/{}", stack.id.0, patch.id.0), patch.chain.clone())))
-            .collect(),
-        playing: String::new(),
-    };
-    let control = engine.start_rig(&patches, 0).expect("the rig builds");
+    let patches = studio_engine::rig::starter().rig_patches();
+    let control = engine.start_rig("Worship Bass", &patches, 0).expect("the rig builds");
     let ids = control.patches();
     let start = Instant::now();
     let first = engine.device_status();
@@ -69,7 +61,7 @@ fn main() {
             status.latency.input_frames,
             status.latency.output_frames,
             status.input_dropped,
-            control.blocks(),
+            engine.rig().map_or(0, |rig| rig.blocks()),
             control.take_peak(),
             control.playing()
         );

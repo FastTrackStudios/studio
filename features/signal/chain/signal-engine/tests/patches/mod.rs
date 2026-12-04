@@ -1,0 +1,7 @@
+//! A Signal block's patches, by hand: made-up blocks, every switch, mute,
+//! rebuild and value compared frame by frame, and the processor contract's
+//! promises.
+
+mod blocks;
+mod conformance;
+mod switching;

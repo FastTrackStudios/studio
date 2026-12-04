@@ -142,6 +142,10 @@ lighting-item.workspace = true
 show.workspace = true
 # The signal chain screen and the mixer strip's faces.
 signal-view.workspace = true
+# Signal Live: the rig's contract and its screen (the rig and its files
+# come from the engine's assembly).
+signal-performance.workspace = true
+signal-live-view.workspace = true
 # The engine's taps between a chain's blocks, read by the Signal panel (live.rs).
 render.workspace = true
 signal.workspace = true

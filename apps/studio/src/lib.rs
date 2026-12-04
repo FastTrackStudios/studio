@@ -12,6 +12,7 @@
 //!   transport link ticked every few milliseconds.
 //! - [`library`]: where the songs and setlists are, and who one is: the
 //!   app's one configuration read, handed to the engine.
+//! - [`signal_live`]: the bass rig on this engine, the "Signal Live" screenset.
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
@@ -37,4 +38,5 @@ pub mod presses;
 pub mod screen;
 #[cfg(feature = "showcase")]
 pub mod showcase;
+pub mod signal_live;
 pub mod studio;

@@ -70,7 +70,10 @@ pub(crate) fn lights(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, lights: &timeli
     for clip in &lights.clips {
         let colour = clip.colour.as_deref().and_then(::theme::look::Color::hex).map_or(slot.ink, ::theme::pages::paint_of);
         let opacity = 0.35 + 0.55 * clip.intensity.clamp(0.0, 1.0);
-        let (x, w) = (at.x0 + f64::from(clip.start) * pps, (f64::from(clip.length) * pps).max(2.0));
+        // A clip the item's start was trimmed into starts at the box's edge.
+        let (x, x_end) = (at.x0 + f64::from(clip.start) * pps, at.x0 + f64::from(clip.start + clip.length) * pps);
+        let x = x.max(at.x0);
+        let w = (x_end - x).max(2.0);
         let (y, h) = (at.y0 + lane_h * clip.lane as f64 + 1.0, (lane_h - 2.0).max(2.0));
         let body = kurbo::RoundedRect::new(x, y, x + w, y + h, 2.0).to_path(0.1);
         if !clip.muted {

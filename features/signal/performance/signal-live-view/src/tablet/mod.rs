@@ -32,9 +32,8 @@ mod tokens;
 mod topbar;
 mod tuner;
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
-use app_shell::{WindowId, ui::AppShell};
 use dioxus::prelude::*;
 
 use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
@@ -48,56 +47,31 @@ fn faces_dir() -> std::path::PathBuf {
     std::env::var_os("SIGNAL_FRAME_DIR").map_or_else(std::path::PathBuf::new, Into::into)
 }
 
-thread_local! {
-    // layout:allow(static) the rig, handed from `main` to the root app-shell builds (fn pointers take no arguments)
-    static LIVE: RefCell<Option<Rc<Live>>> = const { RefCell::new(None) };
-}
-
-/// Open the window, and run until it's closed.
-pub fn run(live: Live) {
-    LIVE.with(|slot| *slot.borrow_mut() = Some(Rc::new(live)));
-    let config = app_shell_native::Config {
-        title: "Signal Live".into(),
-        size: (1440.0, 900.0),
-        app_id: Some("signal-live".into()),
-        // SIGNAL_LIVE_CONTROL=<name>: answer `shot <path.png>` on a local socket.
-        control: std::env::var("SIGNAL_LIVE_CONTROL").ok(),
-        ..app_shell_native::Config::default()
-    };
-    app_shell_native::launch(main_window, popout, config);
-}
-
-fn popout(_: WindowId) -> Element {
-    rsx! {}
-}
-
-fn main_window() -> Element {
-    let Some(live) = LIVE.with(|slot| slot.borrow().clone()) else {
-        return rsx! { "No rig." };
-    };
-    rsx! {
-        div { style: "position:absolute; inset:0; display:flex;",
-            AppShell { title: "Signal Live".to_string(), window: WindowId::main(),
-                div { style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
-                    Root { live: Shared(live) }
-                }
-            }
-        }
-    }
-}
-
 /// The rig, as a prop (never changes, so always equal).
 #[derive(Clone)]
-struct Shared(Rc<Live>);
+pub struct LiveRef(pub Rc<Live>);
 
-impl PartialEq for Shared {
+impl PartialEq for LiveRef {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
+/// Signal Live's whole screen, filling what it's put in: the top bar, the
+/// sidebar (the profile) beside the main area (the macro bar, the block
+/// view or the browser, the tuner over them), the switches or the FX row
+/// docked at its foot, the foot bar.
 #[component]
-fn Root(live: Shared) -> Element {
+pub fn SignalLive(live: LiveRef) -> Element {
+    rsx! {
+        div { "data-signal-live": "screen", style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
+            Root { live }
+        }
+    }
+}
+
+#[component]
+fn Root(live: LiveRef) -> Element {
     let rig = use_context_provider(|| Rig::new(live.0.clone()));
     let ticking = rig.clone();
     use_future(move || {

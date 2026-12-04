@@ -1419,7 +1419,29 @@ fn catalog() -> Catalog {
         kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
+        kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
     ])
+}
+
+/// Signal Live: the rig on this window's engine (started the first time
+/// it's shown, unless `studio signal` started it), its whole screen; with
+/// no engine here (a window joined to another's), or a rig that didn't
+/// start, why not.
+#[component]
+fn SignalLivePanel() -> Element {
+    let screen: Screen = use_context();
+    let started = use_hook(|| match &screen.platform.hub {
+        Some(hub) => hub.borrow_mut().signal_live(),
+        None => Err("Signal Live plays on this computer's engine: this window has none".to_owned()),
+    });
+    match started {
+        Ok(live) => rsx! { signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) } },
+        Err(why) => rsx! {
+            div { "data-signal-live": "unavailable", style: "flex:1; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center;",
+                "Signal Live didn't start: {why}"
+            }
+        },
+    }
 }
 
 /// What a screenset holds in this window. Old Studio's main window was
@@ -1446,7 +1468,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 12] = [
+pub const LAYOUTS: [(&str, Holds); 13] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1554,6 +1576,19 @@ pub const LAYOUTS: [(&str, Holds); 12] = [
             under: Some(("arrangement", STAGE_OVER_THE_ARRANGEMENT)),
             track_panel: Some(THIN_TRACK_PANEL),
             beside: Some(("cue editor", CUE_EDITOR_WIDTH)),
+        },
+    ),
+    // By name: Signal Live, the bass rig on this engine, the whole window
+    // (`signal-live`'s screen as it was: the profile, the block view, the
+    // switches, the tuner, the macros, the browser).
+    (
+        crate::studio::SIGNAL_LIVE,
+        Holds {
+            transport: false,
+            centre: "signal live",
+            under: None,
+            track_panel: None,
+            beside: None,
         },
     ),
     // By name: the stage alone, for a lighting operator's second screen.

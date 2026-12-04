@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn tonights_scenes_fall_into_their_modules() {
-        let profile = signal_performance::worship_bass();
+        let profile = signal_performance::worship_bass("/signal/captures");
         let chain_of = |id: &str| profile.stacks.iter().find(|s| s.id.0 == id).unwrap().patches[0].chain.lanes.iter().flat_map(|l| l.blocks.clone()).collect::<Vec<Block>>();
         let names = |blocks: Vec<Block>| canvas_modules(&blocks).into_iter().map(|m| m.name).collect::<Vec<_>>();
         assert_eq!(names(chain_of("flame")), ["Input", "Drive", "Amp", "Core"]);

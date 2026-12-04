@@ -122,33 +122,9 @@ struct Disk {
     profiles: Vec<String>,
 }
 
-fn read_disk() -> Disk {
-    let home = signal_performance::home();
-    let mut captures = Vec::new();
-    if let Ok(folders) = std::fs::read_dir(home.join("captures")) {
-        for folder in folders.flatten() {
-            let name = folder.file_name().to_string_lossy().into_owned();
-            if let Ok(files) = std::fs::read_dir(folder.path()) {
-                for file in files.flatten() {
-                    let path = file.path();
-                    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("nam")) {
-                        captures.push((name.clone(), path));
-                    }
-                }
-            }
-        }
-    }
-    captures.sort();
-    let mut profiles: Vec<String> = std::fs::read_dir(home.join("profiles"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|f| f.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .collect();
-    profiles.sort();
-    Disk { captures, profiles }
+fn read_disk(files: &dyn signal_performance::RigFiles) -> Disk {
+    let captures = files.captures().into_iter().map(|(folder, path)| (folder, PathBuf::from(path))).collect();
+    Disk { captures, profiles: files.profiles() }
 }
 
 /// The block a capture tap fills: the routing grid's pick when it's a
@@ -282,7 +258,7 @@ pub fn focus_for(block: &signal::Block) -> Option<Kind> {
 #[component]
 pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
     let rig = use_context::<Rig>();
-    let disk = use_hook(read_disk);
+    let disk = use_hook(|| read_disk(&*rig.live.files));
     // Opens on the picked block's kind (old `focus_for`), else Patches.
     let mut kind_id = use_signal(|| Kind::Patches.id());
     let picked = rig.selected.read().clone();
