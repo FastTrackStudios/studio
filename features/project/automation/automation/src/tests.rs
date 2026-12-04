@@ -878,3 +878,62 @@ mod editing {
         assert_eq!(panned().apply(&ClearEnvelope { id: e(9) }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
     }
 }
+
+// ── automation by intent: who wrote a point (automation 16, #1128) ───────
+
+mod authored {
+    use super::*;
+
+    /// Volume 1 with the user's own points at 1 and 3, inside 0 to 4.
+    fn ridden() -> Automation {
+        automation().apply(&WritePoints { id: e(1), points: vec![pt(1.0, 0.9), pt(3.0, 0.7)] }).unwrap()
+    }
+
+    fn leveled(points: &[(f64, f64)], keep: bool) -> AutomationAction {
+        WriteAuthored { id: e(1), author: Author::Leveler, points: points.iter().map(|&(at, v)| pt(at, v)).collect(), keep_user_edits: keep }
+    }
+
+    #[test]
+    fn a_write_by_intent_replaces_its_span_and_tags_its_points() {
+        let written = ridden().apply(&leveled(&[(0.5, 0.6), (2.0, 0.6), (3.5, 0.6)], false)).unwrap();
+        let envelope = written.get(e(1)).unwrap();
+        assert_eq!(times(&written, 1), [0.0, 0.5, 2.0, 3.5, 4.0], "the user's 1 and 3 went");
+        let authors: Vec<Author> = envelope.identified().map(|(id, _)| envelope.author_of(id)).collect();
+        assert_eq!(authors, [Author::User, Author::Leveler, Author::Leveler, Author::Leveler, Author::User]);
+    }
+
+    #[test]
+    fn keep_user_edits_leaves_a_users_point_inside_a_plug_ins_write() {
+        let written = ridden()
+            .apply(&WriteAuthored {
+                id: e(1),
+                author: Author::Plugin(7),
+                points: vec![pt(0.5, 0.2), pt(2.0, 0.2), pt(3.9, 0.2)],
+                keep_user_edits: true,
+            })
+            .unwrap();
+        // The user's 1 and 3 stay, shaping 0..3 and 1..4: the plug-in's 2.0 and
+        // 0.5 and 3.9 fall inside those stretches and are left out.
+        assert_eq!(times(&written, 1), [0.0, 1.0, 3.0, 4.0]);
+        assert!(written.get(e(1)).unwrap().authors.is_empty());
+    }
+
+    #[test]
+    fn a_re_level_replaces_only_the_levelers_points() {
+        let once = automation().apply(&leveled(&[(5.0, 0.5), (6.0, 0.5)], true)).unwrap();
+        let user = once.apply(&AddPoint { id: e(1), point: pt(8.0, 0.25) }).unwrap();
+        let cleared = user.apply(&ClearAuthored { id: e(1), author: Author::Leveler }).unwrap();
+        assert_eq!(times(&cleared, 1), [0.0, 4.0, 8.0], "the leveler's gone, the user's 8 s kept");
+        let again = cleared.apply(&leveled(&[(5.0, 0.4), (6.0, 0.4)], true)).unwrap();
+        assert_eq!(times(&again, 1), [0.0, 4.0, 5.0, 6.0, 8.0]);
+    }
+
+    #[test]
+    fn a_deleted_point_forgets_its_author() {
+        let tagged = automation().apply(&leveled(&[(5.0, 0.5), (6.0, 0.5)], false)).unwrap();
+        let id = tagged.get(e(1)).unwrap().point_ids[2];
+        let deleted = tagged.apply(&DeletePoint { id: e(1), point: id }).unwrap();
+        assert!(!deleted.get(e(1)).unwrap().authors.contains_key(&id));
+        assert_eq!(automation().apply(&leveled(&[(2.0, 0.1), (1.0, 0.1)], false)), Err(AutomationError::OutOfOrder));
+    }
+}

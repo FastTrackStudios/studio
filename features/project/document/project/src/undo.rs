@@ -279,6 +279,8 @@ impl ProjectAction {
                 A::ShiftSpan { .. } | A::CutSpan { .. } => "Cut automation",
                 A::CopySpan { .. } | A::PasteSpan { .. } => "Paste automation",
                 A::ClearEnvelope { .. } => "Clear automation",
+                A::WriteAuthored { .. } => "Write automation",
+                A::ClearAuthored { .. } => "Clear written automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
             ProjectAction::Recording(action) => match action {

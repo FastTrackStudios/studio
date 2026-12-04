@@ -41,6 +41,7 @@
 extern crate alloc;
 
 mod address;
+mod authored;
 pub mod by_section;
 mod items;
 pub mod edits;
@@ -56,6 +57,7 @@ pub use self::address::OTHER;
 use curve::{Point, Shape, value_at};
 pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
 pub use self::timebase::EnvelopeTime;
+pub use self::authored::{Author, plan_authored, plan_clear_authored};
 pub use self::edits::{Convert, Pivot, PointSet, Span};
 pub use self::items::{
     ADDED_GRAIN, AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Combine, MOST_POINTS, MOST_RATE,
@@ -367,6 +369,11 @@ pub struct Envelope {
     /// Where its lane sits among its track's (lower first; ties by id).
     #[serde(default, skip_serializing_if = "is_default")]
     pub order: u32,
+    /// Who wrote each point that isn't the user's (a plug-in, a leveler,
+    /// an agent, a by-section move): what a re-level or a plug-in's rewrite
+    /// replaces, and what the user's own edits are kept from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub authors: BTreeMap<PointId, Author>,
     /// The mode an envelope was saved with before modes were the track's:
     /// read only, folded into its track's mode by
     /// [`Automation::from_envelopes`] (and `Off` into `bypassed`), never
@@ -396,6 +403,7 @@ impl Envelope {
             height: None,
             colour: None,
             order: 0,
+            authors: BTreeMap::new(),
             saved_mode: None,
         }
     }
@@ -447,6 +455,14 @@ impl Envelope {
         Ok(())
     }
 
+    /// Forget the authors of points it no longer has.
+    fn prune_authors(&mut self) {
+        if !self.authors.is_empty() {
+            let ids = &self.point_ids;
+            self.authors.retain(|id, _| ids.contains(id));
+        }
+    }
+
     /// Ids for points that have none: 1, 2, 3… in time order.
     fn number_points(&mut self) {
         if self.point_ids.len() != self.points.len() {
@@ -463,7 +479,10 @@ impl Envelope {
     }
 
     fn remove(&mut self, index: usize) -> (PointId, Point) {
-        (self.point_ids.remove(index), self.points.remove(index))
+        let id = self.point_ids.remove(index);
+        // A point moved keeps its author (it's inserted again under its id);
+        // one deleted is forgotten by its caller.
+        (id, self.points.remove(index))
     }
 
     fn retain_points(&mut self, keep: impl Fn(&Point) -> bool) {
@@ -592,6 +611,7 @@ impl Automation {
             }
             envelope.point_ids = identified.iter().map(|(id, _)| *id).collect();
             envelope.points = identified.into_iter().map(|(_, point)| point).collect();
+            envelope.prune_authors();
             kept.envelopes.push(envelope);
         }
         kept.envelopes.sort_by_key(|envelope| envelope.id);
@@ -856,6 +876,13 @@ impl Automation {
                 let envelope = next.envelope_mut(*id)?;
                 envelope.points.clear();
                 envelope.point_ids.clear();
+                envelope.authors.clear();
+            }
+            AutomationAction::WriteAuthored { id, author, points, keep_user_edits } => {
+                next.planned(*id, |envelope| plan_authored(envelope, author, points, *keep_user_edits))?;
+            }
+            AutomationAction::ClearAuthored { id, author } => {
+                next.planned(*id, |envelope| Ok(plan_clear_authored(envelope, author)))?;
             }
             AutomationAction::ClearPoints { id, from, to } => {
                 let envelope = next.envelope_mut(*id)?;
@@ -865,6 +892,10 @@ impl Automation {
                 }
                 envelope.retain_points(|point| point.at < from || point.at > to);
             }
+        }
+        // A point gone takes its author with it.
+        for envelope in &mut next.envelopes {
+            envelope.prune_authors();
         }
         Ok(next)
     }
@@ -1002,6 +1033,18 @@ pub enum AutomationAction {
     PasteSpan { id: EnvelopeId, points: Vec<Point>, at: f64, replace: bool },
     /// Delete every point of an envelope (the envelope stays).
     ClearEnvelope { id: EnvelopeId },
+    /// Points written by `author` (a leveler, a plug-in, an agent) over the
+    /// span they cover, replacing what's there; with `keep_user_edits`, the
+    /// user's own points there stay and shape their stretches.
+    WriteAuthored {
+        id: EnvelopeId,
+        author: Author,
+        points: Vec<Point>,
+        #[serde(default)]
+        keep_user_edits: bool,
+    },
+    /// Delete the points `author` wrote (the leveler's, a plug-in's).
+    ClearAuthored { id: EnvelopeId, author: Author },
     /// Delete the points from `from` to `to` (all of them when not given).
     ClearPoints {
         id: EnvelopeId,

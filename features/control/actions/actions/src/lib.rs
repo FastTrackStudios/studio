@@ -1053,6 +1053,8 @@ actions! {
         CopySpan "copy_span" Changes,
         PasteSpan "paste_span" Changes,
         ClearEnvelope "clear_envelope" Destroys,
+        WriteAuthored "write_authored" Changes,
+        ClearAuthored "clear_authored" Destroys,
         ClearPoints "clear_points" Changes,
     }
     Comping("comping", lanes::LaneAction => action, comping::CompingAction) {

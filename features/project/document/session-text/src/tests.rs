@@ -2862,3 +2862,29 @@ fn point_ids_out_of_their_first_order_are_written_and_read_back() {
         "the placement, the bypass and the point (its ids back in order)"
     );
 }
+
+#[test]
+fn who_wrote_a_point_is_written_and_read_back() {
+    let written = song()
+        .apply_all(&[
+            AutomationAction::WriteAuthored {
+                id: EnvelopeId(1),
+                author: automation::Author::Leveler,
+                points: vec![Point::new(5.0, 0.5), Point::new(6.0, 0.25)],
+                keep_user_edits: true,
+            }
+            .into(),
+            AutomationAction::WriteAuthored {
+                id: EnvelopeId(1),
+                author: automation::Author::Agent("helper \"one\"".into()),
+                points: vec![Point::new(8.0, 0.75)],
+                keep_user_edits: true,
+            }
+            .into(),
+        ])
+        .expect("the writes fit");
+    let text = to_text(&written);
+    assert!(text.contains("authors ((3 leveler) (4 leveler) (5 agent "), "{text}");
+    assert_eq!(from_text(&text), Ok(written.clone()));
+    assert!(import(&text, &song()).is_ok_and(|actions| !actions.is_empty()));
+}

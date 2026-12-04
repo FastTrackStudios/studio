@@ -822,6 +822,7 @@ fn envelope(envelope: &Envelope) -> String {
         height,
         colour,
         order,
+        authors,
         // Read from old texts only, and folded into the track's mode.
         saved_mode: _,
     } = envelope;
@@ -842,6 +843,20 @@ fn envelope(envelope: &Envelope) -> String {
     if !numbered {
         let ids: Vec<String> = point_ids.iter().map(|id| id.0.to_string()).collect();
         line.field("point-ids", format!("({})", ids.join(" ")));
+    }
+    // Who wrote the points that aren't the user's: (5 leveler) (6 plugin 7) (8 agent "name").
+    if !authors.is_empty() {
+        let written: Vec<String> = authors
+            .iter()
+            .map(|(point, author)| match author {
+                automation::Author::User => format!("({} user)", point.0),
+                automation::Author::Leveler => format!("({} leveler)", point.0),
+                automation::Author::Sections => format!("({} sections)", point.0),
+                automation::Author::Plugin(block) => format!("({} plugin {block})", point.0),
+                automation::Author::Agent(name) => format!("({} agent {})", point.0, text(name)),
+            })
+            .collect();
+        line.field("authors", format!("({})", written.join(" ")));
     }
     let points: Vec<String> = points.iter().map(point).collect();
     line.field("points", format!("({})", points.join(" ")));
