@@ -177,6 +177,39 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     rig.send(last + 1_000, &[0xfc]);
     rig.tick(last + 1_000);
     assert!(!rig.playing(), "stopped within a tick of the stop");
+    let held = rig.at();
+    assert!(held > 4.08, "stopped where the clock stopped, not back where play started (the device's stop behaviour): {held}");
+}
+
+/// Played along with the clock for a second (rendered as it goes, so the
+/// playhead agrees with the clock and nothing is located), a stop stops
+/// where the clock stopped: the device's stop behaviour (back to where
+/// play started, by default) is a person's, not the outside player's.
+#[test]
+fn a_followed_stop_stops_in_place() {
+    let mut rig = Rig::new("midi_clock", "clock");
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(true)})).unwrap();
+    rig.send(0, &[0x90, 61, 100]);
+    rig.send(10, &pointer(4_104.0));
+    rig.send(20, &[0xfb]);
+    rig.tick(20);
+    assert!(rig.playing());
+    // 60 bpm: a tick every 41,667 µs, 2,000 frames at 48 kHz.
+    let mut at = 20;
+    for k in 0..=24u64 {
+        at = 20 + k * 1_000_000 / 24;
+        rig.send(at, &[0xf8]);
+        rig.tick(at);
+        if k < 24 {
+            rig.render(2_000);
+        }
+    }
+    let before = rig.at();
+    assert!((before - 5.0).abs() < 1e-6, "a beat on, played along to the tick: {before}");
+    rig.send(at + 1_000, &[0xfc]);
+    rig.tick(at + 1_000);
+    assert!(!rig.playing());
+    assert!((rig.at() - before).abs() < 1e-6, "stopped in place, not back at 4 s: {}", rig.at());
 }
 
 /// The same jump with no note track: the pointer could be beat 8 (song 1)
