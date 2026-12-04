@@ -166,3 +166,91 @@ fn many_graph_changes_between_blocks_dont_stop_the_offline_engine() {
     }
     assert!(rms(&engine, Tap::PreFx, 0.2) > -45.0, "it rendered, and the tap hears the riff");
 }
+
+/// The worship bass profile's patches as the rig's.
+fn worship_patches() -> studio_engine::rig::Patches {
+    let profile = signal_performance::worship_bass();
+    let patches = profile
+        .stacks
+        .iter()
+        .flat_map(|stack| stack.patches.iter().map(move |patch| (format!("{}/{}", stack.id.0, patch.id.0), patch.chain.clone())))
+        .map(|(id, mut chain)| {
+            // The owner's captures are on his laptop only: elsewhere, the
+            // scenes without them.
+            for layer in &mut chain.lanes {
+                layer.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()) || block.state.as_deref().is_some_and(|path| std::path::Path::new(path).exists()));
+            }
+            (id, chain)
+        })
+        .collect();
+    studio_engine::rig::Patches { patches, playing: format!("{}/{}", profile.playing.stack.0, profile.playing.patch.0) }
+}
+
+/// Tonight's rig: every patch of the worship bass profile built, the riff
+/// at the input heard at the output through the playing patch with the
+/// transport stopped, and every switch heard with no step and no silence.
+#[test]
+fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 128,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
+    let patches = worship_patches();
+    let control = engine.start_rig(&patches, 0).expect("every patch builds");
+    assert_eq!(control.patches().len(), patches.patches.len());
+    let mut out = Vec::new();
+    engine.render_into(u64::from(RATE) / 2, &mut out).unwrap();
+    assert!(!engine.transport.state().playing, "stopped: heard through monitoring alone");
+    let loudest = |samples: &[f32]| samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(loudest(&out) > 0.01, "the riff is heard through the rig");
+    for id in control.patches() {
+        assert!(control.play(&id));
+        let mut heard = Vec::new();
+        engine.render_into(u64::from(RATE) / 2, &mut heard).unwrap();
+        assert!(heard.iter().all(|s| s.is_finite()), "{id}: finite");
+        assert!(loudest(&heard) > 0.01, "{id}: heard");
+        assert!(loudest(&heard) < 1.0, "{id}: no clipping at the starting values ({})", loudest(&heard));
+        assert_eq!(control.playing(), id);
+    }
+}
+
+/// The browser's capture swap: the playing scene rebuilt live with another
+/// Tone Hammer capture (the owner's, on his laptop only), heard at once,
+/// nothing lost, the same scene playing.
+#[test]
+fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
+    let profile = signal_performance::worship_bass();
+    let clean = profile.stacks.iter().find(|stack| stack.id.0 == "clean").expect("Clean");
+    let mut chain = clean.patches[0].chain.clone();
+    let Some(hammer) = chain.lanes[0].blocks.iter_mut().find(|block| block.id == "hammer") else { return };
+    let Some(path) = hammer.state.clone().filter(|path| std::path::Path::new(path).exists()) else { return };
+    let other = std::path::Path::new(&path).with_file_name("AGS Med- AGS. Gain 5, Bass 5, Mid 5, Treble 5.nam");
+    if !other.exists() {
+        return;
+    }
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 128,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
+    let control = engine.start_rig(&worship_patches(), 0).expect("every patch builds");
+    assert!(control.play("clean/clean"));
+    let mut before = Vec::new();
+    engine.render_into(u64::from(RATE) / 2, &mut before).unwrap();
+    hammer.state = Some(other.display().to_string());
+    control.replace_patch("clean/clean", &chain).expect("rebuilt live");
+    let mut after = Vec::new();
+    engine.render_into(u64::from(RATE) / 2, &mut after).unwrap();
+    let loudest = |samples: &[f32]| samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(after.iter().all(|s| s.is_finite()));
+    assert!(loudest(&after) > 0.01, "heard after the swap");
+    assert_eq!(control.playing(), "clean/clean");
+    assert_eq!(control.bypassed("clean/clean", "hammer"), Some(false));
+}

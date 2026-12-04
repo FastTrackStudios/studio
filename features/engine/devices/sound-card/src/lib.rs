@@ -38,9 +38,55 @@ use audio_device::{AudioDevice, Callback, Config, DeviceError, Latency, Status};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use time::Block;
 
-/// The default output device of the default host.
+/// Which device a sound card opens, when not the system's defaults: a rig's
+/// interface (old Signal's Setup: the device, the instrument's input, the
+/// house outputs).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// Part of the device's name, any case; empty: the default output.
+    pub output: String,
+    /// Part of the input device's name; empty: the output's device when
+    /// it has inputs, else the default input.
+    pub input: String,
+    /// The device's channel the engine's input 1 is (0-based).
+    pub input_from: u16,
+    /// The device's channel the engine's output 1 plays on (0-based).
+    pub output_at: u16,
+}
+
+/// The first device of the default host whose name holds `part`, any case.
+fn named(part: &str, input: bool) -> Option<cpal::Device> {
+    let part = part.trim().to_lowercase();
+    let host = cpal::default_host();
+    let devices = if input { host.input_devices().ok()?.collect::<Vec<_>>() } else { host.output_devices().ok()?.collect() };
+    devices.into_iter().find(|device| device.description().is_ok_and(|about| about.to_string().to_lowercase().contains(&part)))
+}
+
+/// The output device `choice` names (the default when it names none).
+fn output_device(choice: &Choice) -> Option<cpal::Device> {
+    if choice.output.trim().is_empty() {
+        return cpal::default_host().default_output_device();
+    }
+    named(&choice.output, false)
+}
+
+/// The input device `choice` names: its own, else the output's, else the
+/// default input.
+fn input_device(choice: &Choice) -> Option<cpal::Device> {
+    if !choice.input.trim().is_empty() {
+        return named(&choice.input, true);
+    }
+    if !choice.output.trim().is_empty() {
+        return named(&choice.output, true).or_else(|| cpal::default_host().default_input_device());
+    }
+    cpal::default_host().default_input_device()
+}
+
+/// The default output device of the default host, or the one a [`Choice`]
+/// names.
 #[derive(Default)]
 pub struct SoundCard {
+    choice: Choice,
     config: Option<Config>,
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
@@ -55,11 +101,25 @@ impl SoundCard {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// The devices `choice` names.
+    pub fn choosing(choice: Choice) -> Self {
+        Self { choice, ..Self::default() }
+    }
+}
+
+/// The names of the devices with outputs, then of those with inputs.
+pub fn device_names() -> (Vec<String>, Vec<String>) {
+    let host = cpal::default_host();
+    let names = |devices: Option<Vec<cpal::Device>>| {
+        devices.unwrap_or_default().iter().filter_map(|device| device.description().ok().map(|about| about.to_string())).collect()
+    };
+    (names(host.output_devices().ok().map(Iterator::collect)), names(host.input_devices().ok().map(Iterator::collect)))
 }
 
 impl AudioDevice for SoundCard {
     fn name(&self) -> String {
-        let device = cpal::default_host().default_output_device();
+        let device = output_device(&self.choice);
         device
             .and_then(|device| device.description().ok())
             .map_or_else(|| "sound card".into(), |about| about.to_string())
@@ -78,13 +138,17 @@ impl AudioDevice for SoundCard {
         let mut interleaver = Interleaver::new(config, callback, self.frames.clone()).with_inlet(inlet);
         let xruns = self.xruns.clone();
         let input_xruns = self.xruns.clone();
+        let choice = self.choice.clone();
+        let output_at = usize::from(choice.output_at);
         thread::Builder::new()
             .name("sound card".into())
             .spawn(move || {
-                let device = cpal::default_host().default_output_device().ok_or(DeviceError::NoDevice);
+                let device = output_device(&choice).ok_or(DeviceError::NoDevice);
                 let stream = device.and_then(|device| {
+                    // Outputs past the first: the device opened that wide,
+                    // the engine's played from `output_at` on.
                     let wanted = cpal::StreamConfig {
-                        channels: config.channels,
+                        channels: config.channels + choice.output_at,
                         sample_rate: config.rate.hz(),
                         buffer_size: cpal::BufferSize::Fixed(config.block_frames),
                     };
@@ -94,7 +158,7 @@ impl AudioDevice for SoundCard {
                     let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
                         let stamp = info.timestamp();
                         output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
-                        interleaver.fill(out, started.elapsed().as_nanos() as u64);
+                        interleaver.fill(out, output_at, started.elapsed().as_nanos() as u64);
                     };
                     let error = move |_: cpal::Error| {
                         xruns.fetch_add(1, Relaxed);
@@ -104,7 +168,7 @@ impl AudioDevice for SoundCard {
                         .map_err(|why| match why.kind() {
                             cpal::ErrorKind::UnsupportedConfig => DeviceError::Unsupported {
                                 hz: config.rate.hz(),
-                                channels: config.channels,
+                                channels: config.channels + choice.output_at,
                             },
                             _ => DeviceError::Driver(why.to_string()),
                         })?;
@@ -114,7 +178,7 @@ impl AudioDevice for SoundCard {
                     // still plays.
                     let input = match config.inputs {
                         0 => None,
-                        _ => open_input(config, into_ring, measured, input_xruns).ok(),
+                        _ => open_input(config, &choice, into_ring, measured, input_xruns).ok(),
                     };
                     Ok((stream, input))
                 });
@@ -184,17 +248,19 @@ fn frames_in(duration: std::time::Duration, rate: u32) -> u32 {
 /// `ring`; the stream, its name and its channel count.
 fn open_input(
     config: Config,
+    choice: &Choice,
     mut ring: rtrb::Producer<f32>,
     measured: Arc<Measured>,
     xruns: Arc<AtomicU64>,
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
-    let device = cpal::default_host().default_input_device().ok_or(DeviceError::NoInput)?;
+    let device = input_device(choice).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
     let channels = device.default_input_config().map_err(|why| DeviceError::Driver(why.to_string()))?.channels();
-    let wanted = cpal::StreamConfig {
+    let from = usize::from(choice.input_from);
+    let wanted = |buffer_size| cpal::StreamConfig {
         channels,
         sample_rate: config.rate.hz(),
-        buffer_size: cpal::BufferSize::Default,
+        buffer_size,
     };
     let rate = config.rate.hz();
     let (inputs, device_channels) = (usize::from(config.inputs), usize::from(channels.max(1)));
@@ -208,15 +274,24 @@ fn open_input(
                 continue;
             }
             for channel in 0..inputs {
-                let _ = ring.push(frame.get(channel).copied().unwrap_or(0.0));
+                let _ = ring.push(frame.get(from + channel).copied().unwrap_or(0.0));
             }
         }
     };
     let error = move |_: cpal::Error| {
         xruns.fetch_add(1, Relaxed);
     };
+    // The engine's block when the device's range holds it, so the input
+    // waits no longer than the output's own buffer; else the driver's.
+    let fits = device.supported_input_configs().is_ok_and(|mut configs| {
+        configs.any(|range| match range.buffer_size() {
+            cpal::SupportedBufferSize::Range { min, max } => (*min..=*max).contains(&config.block_frames),
+            cpal::SupportedBufferSize::Unknown => false,
+        })
+    });
+    let buffer = if fits { cpal::BufferSize::Fixed(config.block_frames) } else { cpal::BufferSize::Default };
     let stream = device
-        .build_input_stream(wanted, data, error, None)
+        .build_input_stream(wanted(buffer), data, error, None)
         .map_err(|why| match why.kind() {
             cpal::ErrorKind::UnsupportedConfig => DeviceError::Unsupported {
                 hz: config.rate.hz(),
@@ -300,8 +375,8 @@ impl Interleaver {
 
     /// Fill `out` (interleaved, every channel), woken `now_nanos` after the
     /// stream started. Real-time safe.
-    pub fn fill(&mut self, out: &mut [f32], now_nanos: u64) {
-        let channels = usize::from(self.config.channels.max(1));
+    pub fn fill(&mut self, out: &mut [f32], output_at: usize, now_nanos: u64) {
+        let channels = usize::from(self.config.channels.max(1)) + output_at;
         let mut clock = self.frames.load(Relaxed);
         // When this buffer was due: the frames played so far, at the rate.
         let due = clock.saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz());
@@ -315,7 +390,7 @@ impl Interleaver {
                 .block(&Block::new(clock, frames, self.config.rate), late, &self.input, &mut self.block);
             for (n, frame) in chunk.chunks_exact_mut(channels).enumerate() {
                 for (channel, sample) in frame.iter_mut().enumerate() {
-                    *sample = self.block.channel(channel).get(n).copied().unwrap_or(0.0);
+                    *sample = channel.checked_sub(output_at).and_then(|channel| self.block.channel(channel).get(n)).copied().unwrap_or(0.0);
                 }
             }
             clock += u64::from(frames);
@@ -356,12 +431,12 @@ mod tests {
         let seen = Arc::default();
         let mut interleaver = Interleaver::new(CONFIG, ramp(Arc::clone(&seen)), Arc::default());
         let mut out = [9.0; 2 * 10]; // ten frames: blocks of 4, 4 and 2
-        interleaver.fill(&mut out, 0);
+        interleaver.fill(&mut out, 0, 0);
         assert_eq!(*seen.lock().unwrap(), [(0, 4, 0), (4, 4, 0), (8, 2, 0)]);
         assert_eq!(out[..6], [0.0, -0.0, 1.0, -1.0, 2.0, -2.0]);
         assert_eq!(out[18..], [9.0, -9.0]);
         let mut next = [0.0; 2];
-        interleaver.fill(&mut next, 1_000_000);
+        interleaver.fill(&mut next, 0, 1_000_000);
         assert_eq!(next, [10.0, -10.0], "the clock carries on");
     }
 
@@ -389,9 +464,9 @@ mod tests {
         let seen = Arc::default();
         let mut interleaver = Interleaver::new(CONFIG, ramp(Arc::clone(&seen)), Arc::new(AtomicU64::new(48_000)));
         // Frame 48,000 was due one second in; woken at 1.002 s, it's 2 ms late.
-        interleaver.fill(&mut [0.0; 8], 1_002_000_000);
+        interleaver.fill(&mut [0.0; 8], 0, 1_002_000_000);
         assert_eq!(seen.lock().unwrap()[0], (48_000, 4, 2_000_000));
-        interleaver.fill(&mut [0.0; 8], 0);
+        interleaver.fill(&mut [0.0; 8], 0, 0);
         assert_eq!(seen.lock().unwrap()[1].2, 0, "early is not late");
     }
 }

@@ -17927,6 +17927,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-live"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "app-shell",
+ "app-shell-native",
+ "blitz-dom",
+ "blitz-traits",
+ "bytemuck",
+ "dioxus",
+ "dioxus-native-dom",
+ "frame",
+ "futures-timer",
+ "kurbo 0.13.1",
+ "parameters",
+ "parley 0.12.0",
+ "serde_json",
+ "signal",
+ "signal-performance",
+ "signal-widgets",
+ "sound-card",
+ "studio-engine",
+ "telemetry",
+ "time 0.1.0",
+ "tracing",
+ "transport",
+ "vello",
+]
+
+[[package]]
 name = "signal-model"
 version = "0.1.0"
 dependencies = [
@@ -17945,6 +17975,21 @@ dependencies = [
  "studio-utils",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "signal-performance"
+version = "0.1.0"
+dependencies = [
+ "midi-device",
+ "midi-ports",
+ "parameters",
+ "serde",
+ "serde_json",
+ "signal",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -19023,6 +19068,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "signal-engine",
+ "signal-performance",
  "signal-view-model",
  "song",
  "song-key",

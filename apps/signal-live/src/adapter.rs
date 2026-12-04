@@ -1,0 +1,508 @@
+//! What the old tablet screens called through the rig client
+//! (`RigClient`, `guitar::proto::*`), done here on the profile and the
+//! engine's rig: the reads they drew from, and the actions they sent.
+
+use std::{
+    rc::Rc,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
+
+use dioxus::prelude::*;
+use parameters::{Normalized, Parameter};
+use signal_performance::{
+    Outcome, PatchId, PerformAction, Profile, StackId,
+    tuner::{self as pitch, TunerReading},
+};
+use studio_engine::rig::RigControl;
+
+use crate::{logic, rig};
+
+/// What the screen plays and edits, handed over by `main`.
+pub struct Live {
+    pub engine: &'static studio_engine::Engine,
+    pub control: Arc<RigControl>,
+    /// The profile, to save (debounced on the saver's thread).
+    pub saves: mpsc::Sender<Profile>,
+    pub device: String,
+    pub block: u32,
+    pub rate: u32,
+    pub profile: Profile,
+    pub tuner: Tuner,
+    /// The MIDI foot controller, listened for (none: the setup names none,
+    /// or the computer's MIDI wouldn't open).
+    pub footswitch: Option<signal_performance::footswitch::Footswitch>,
+}
+
+/// The tuner's listening, off the screen's thread: while it's shown, ten
+/// times a second, the instrument's latest frames read for their pitch.
+#[derive(Clone)]
+pub struct Tuner {
+    shown: Arc<AtomicBool>,
+    latest: Arc<Mutex<Option<TunerReading>>>,
+}
+
+impl Tuner {
+    /// Starts its thread, listening to `control` at `rate`.
+    pub fn start(control: Arc<RigControl>, rate: u32) -> Self {
+        let tuner = Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)) };
+        let (shown, latest) = (tuner.shown.clone(), tuner.latest.clone());
+        std::thread::Builder::new()
+            .name("tuner".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(100));
+                    if shown.load(Relaxed) {
+                        let reading = pitch::read(&control.heard(), rate as f32, pitch::BASS_FLOOR_HZ);
+                        *latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
+                    }
+                }
+            })
+            .expect("a thread for the tuner");
+        tuner
+    }
+
+    fn show(&self, shown: bool) {
+        self.shown.store(shown, Relaxed);
+        if !shown {
+            *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
+    /// The reading since the last take, if any.
+    fn take(&self) -> Option<TunerReading> {
+        self.latest.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// What the tuner shows: whether it's up, the last reading, and its cents
+/// smoothed so the needle glides (old Signal's EMA, 0.35).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TunerView {
+    pub shown: bool,
+    pub reading: TunerReading,
+    pub cents: f32,
+}
+
+/// A switch held down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Press {
+    pub switch: usize,
+    pub at: Instant,
+    /// Its hold already fired.
+    pub held: bool,
+}
+
+/// The audio light's readings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Health {
+    /// `None` until the first reading, which is the baseline (start-up's glitches don't light it red).
+    pub xruns: Option<u64>,
+    pub last_xrun: Option<Instant>,
+    pub round_trip_ms: f64,
+    pub dropped: u64,
+    /// The output meter, in dBFS, falling slowly.
+    pub peak_db: f32,
+    /// The foot controller is heard.
+    pub midi: bool,
+}
+
+impl Health {
+    /// No xrun in the last five seconds.
+    #[must_use]
+    pub fn ok(&self) -> bool {
+        self.last_xrun.is_none_or(|at| at.elapsed() > Duration::from_secs(5))
+    }
+
+    /// The output meter, 0..1 over 60 dB.
+    #[must_use]
+    pub fn level(&self) -> f64 {
+        f64::from(((self.peak_db + 60.0) / 60.0).clamp(0.0, 1.0))
+    }
+}
+
+/// The rig as the screens see it: context, cheap to clone.
+#[derive(Clone)]
+pub struct Rig {
+    pub live: Rc<Live>,
+    pub profile: Signal<Profile>,
+    /// The block picked in the chain (the old routing selection).
+    pub selected: Signal<Option<String>>,
+    pub health: Signal<Health>,
+    pub toast: Signal<Option<(String, Instant)>>,
+    pub pressed: Signal<Option<Press>>,
+    pub taps: Signal<logic::TapTempo>,
+    pub tuner: Signal<TunerView>,
+    /// The block preset last applied to each block (by block id): what the
+    /// preset bar names, and what its dot compares against.
+    pub applied: Signal<std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)>>,
+}
+
+impl PartialEq for Rig {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.live, &other.live)
+    }
+}
+
+impl Rig {
+    /// Made once, in the root (its signals are the root's).
+    pub fn new(live: Rc<Live>) -> Self {
+        let profile = live.profile.clone();
+        Rig {
+            live,
+            profile: Signal::new(profile),
+            selected: Signal::new(None),
+            health: Signal::new(Health::default()),
+            toast: Signal::new(None),
+            pressed: Signal::new(None),
+            taps: Signal::new(logic::TapTempo::default()),
+            tuner: Signal::new(TunerView::default()),
+            applied: Signal::new(std::collections::BTreeMap::new()),
+        }
+    }
+
+    // ── Actions ────────────────────────────────────────────────────────────
+
+    /// A main-row switch went down.
+    pub fn switch_down(&self, switch: usize) {
+        let mut pressed = self.pressed;
+        pressed.set(Some(Press { switch, at: Instant::now(), held: false }));
+    }
+
+    /// A main-row switch came up: a tap, unless its hold already fired.
+    pub fn switch_up(&self, switch: usize) {
+        let mut pressed = self.pressed;
+        let press = pressed.take();
+        if let Some(press) = press.filter(|press| press.switch == switch && !press.held) {
+            let hold = logic::is_hold(press.at.elapsed());
+            self.perform(PerformAction::Press { switch, hold });
+        }
+    }
+
+    /// The pointer left a switch: the press is let go, nothing fires.
+    pub fn switch_left(&self, switch: usize) {
+        let mut pressed = self.pressed;
+        if pressed.peek().is_some_and(|press| press.switch == switch && !press.held) {
+            pressed.set(None);
+        }
+    }
+
+    /// A hold-row tile tapped: that switch's hold.
+    pub fn hold(&self, switch: usize) {
+        self.perform(PerformAction::Press { switch, hold: true });
+    }
+
+    pub fn play_stack(&self, stack: &StackId) {
+        self.perform(PerformAction::PlayStack { stack: stack.clone() });
+    }
+
+    pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
+        self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+    }
+
+    /// Pick a block in the chain (`None`: let it go).
+    pub fn select(&self, block: Option<String>) {
+        let mut selected = self.selected;
+        selected.set(block);
+    }
+
+    /// Does `action` on the profile, and what it says on the rig.
+    pub fn perform(&self, action: PerformAction) {
+        let mut profile = self.profile;
+        let outcome = profile.write().apply(action.clone());
+        if let Ok(outcome) = &outcome {
+            let shown = self.tuner.peek().shown;
+            let (after, carry) = logic::tuner_rule(shown, outcome);
+            if after != shown {
+                self.show_tuner(after);
+            }
+            if !carry {
+                return;
+            }
+        }
+        match outcome {
+            Ok(Outcome::Play(playing)) => {
+                let id = rig::patch_id(&playing.stack.0, &playing.patch.0);
+                if !self.live.control.play(&id) {
+                    tracing::warn!(%id, "the rig has no such patch");
+                }
+                self.save();
+            }
+            Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
+            Ok(Outcome::Tap) => {
+                let mut taps = self.taps;
+                let bpm = taps.write().tap(Instant::now());
+                if let Some(bpm) = bpm {
+                    profile.write().tempo_bpm = bpm;
+                    self.save();
+                }
+            }
+            Ok(Outcome::Tuner | Outcome::Nothing) => {}
+            Err(why) => tracing::warn!(%why, ?action, "refused"),
+        }
+    }
+
+    /// Show the tuner (the instrument muted into the chain, its tails ringing
+    /// on) or hide it (the instrument back).
+    pub fn show_tuner(&self, shown: bool) {
+        self.live.control.mute_input(shown);
+        self.live.tuner.show(shown);
+        let mut tuner = self.tuner;
+        tuner.set(TunerView { shown, ..TunerView::default() });
+        tracing::info!(shown, "tuner");
+    }
+
+    /// Put capture `path` in block `block` of the playing patch: the patch
+    /// rebuilt on the rig and swapped in with the switch's fade, then the
+    /// profile's chain the same, and saved.
+    pub fn set_capture(&self, block: &str, path: &std::path::Path) -> Result<(), String> {
+        let (id, mut chain) = {
+            let profile = self.profile.peek();
+            (rig::playing_id(&profile), profile.playing_patch().chain.clone())
+        };
+        let found = chain
+            .lanes
+            .iter_mut()
+            .flat_map(|lane| lane.blocks.iter_mut())
+            .find(|b| b.id == block)
+            .ok_or_else(|| format!("no block {block} in the playing patch"))?;
+        found.state = Some(path.display().to_string());
+        self.live.control.replace_patch(&id, &chain)?;
+        let mut signal = self.profile;
+        if let Some(patch) = rig::playing_patch_mut(&mut signal.write()) {
+            patch.chain = chain;
+        }
+        tracing::info!(%id, %block, capture = %path.display(), "capture swapped");
+        self.save();
+        Ok(())
+    }
+
+    /// Turn macro `name` of the playing patch to `value` (0 to 1): every
+    /// parameter it moves, on the rig and in the profile; saved.
+    pub fn set_macro(&self, name: &str, value: f64) {
+        let mut signal = self.profile;
+        let (id, moved) = {
+            let mut profile = signal.write();
+            let id = rig::playing_id(&profile);
+            (id, profile.set_macro(name, value))
+        };
+        match moved {
+            Ok(moved) => {
+                for (block, param, plain) in moved {
+                    self.live.control.set(&id, &block, &param, plain);
+                }
+                self.save();
+            }
+            Err(why) => tracing::warn!(%why, %name, "macro not turned"),
+        }
+    }
+
+    /// Where macro `name` rests in the playing scene: its value in the
+    /// starter profile's same scene, else the middle.
+    #[must_use]
+    pub fn macro_rest(&self, name: &str) -> f64 {
+        let playing = self.profile.peek().playing.clone();
+        let starter = signal_performance::worship_bass();
+        starter
+            .stacks
+            .iter()
+            .find(|s| s.id == playing.stack)
+            .and_then(|s| s.patches.iter().find(|p| p.id == playing.patch))
+            .and_then(|p| p.chain.macros.iter().find(|m| m.name == name))
+            .map_or(0.5, |m| m.value.get())
+    }
+
+    /// Apply block preset `name` to block `block` of the playing patch:
+    /// every value it holds and its on/off, on the rig and in the profile.
+    pub fn apply_block_preset(&self, block: &str, kind: &str, name: &str) {
+        let root = signal_performance::presets::root();
+        let preset = match signal_performance::presets::load(&root, kind, name) {
+            Ok(preset) => preset,
+            Err(why) => {
+                self.say(format!("Preset {name} didn't load: {why}"));
+                return;
+            }
+        };
+        for (key, value) in &preset.params {
+            self.set_parameter(block, key, *value);
+        }
+        self.set_bypass(block, Some(preset.bypass));
+        let mut applied = self.applied;
+        applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+    }
+
+    /// The playing patch's block `block` as a preset: its values and on/off.
+    #[must_use]
+    pub fn as_preset(&self, block: &str) -> Option<signal_performance::presets::BlockPreset> {
+        let profile = self.profile.peek();
+        rig::blocks(&profile).into_iter().find(|b| b.id == block).map(|b| signal_performance::presets::BlockPreset { params: b.params, bypass: b.bypass })
+    }
+
+    /// Save block `block` as preset `name` of its kind (over one of that name).
+    pub fn save_block_preset(&self, block: &str, kind: &str, name: &str) {
+        let Some(preset) = self.as_preset(block) else { return };
+        match signal_performance::presets::save(&signal_performance::presets::root(), kind, name, &preset) {
+            Ok(()) => {
+                let mut applied = self.applied;
+                applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+                self.say(format!("Saved {name}"));
+            }
+            Err(why) => self.say(format!("Not saved: {why}")),
+        }
+    }
+
+    /// Rename block `block`'s preset `from` to `to`.
+    pub fn rename_block_preset(&self, block: &str, kind: &str, from: &str, to: &str) {
+        match signal_performance::presets::rename(&signal_performance::presets::root(), kind, from, to) {
+            Ok(()) => {
+                let mut applied = self.applied;
+                if let Some(entry) = applied.write().get_mut(block) {
+                    entry.0 = to.to_owned();
+                }
+            }
+            Err(why) => self.say(format!("Not renamed: {why}")),
+        }
+    }
+
+    /// Delete preset `name` (kept aside on disk); block `block` no longer
+    /// names it.
+    pub fn delete_block_preset(&self, block: &str, kind: &str, name: &str) {
+        match signal_performance::presets::delete(&signal_performance::presets::root(), kind, name) {
+            Ok(_) => {
+                let mut applied = self.applied;
+                applied.write().remove(block);
+                self.say(format!("Deleted {name}"));
+            }
+            Err(why) => self.say(format!("Not deleted: {why}")),
+        }
+    }
+
+    /// Say `text` for two seconds over the screen.
+    pub fn say(&self, text: impl Into<String>) {
+        let mut toast = self.toast;
+        toast.set(Some((text.into(), Instant::now())));
+    }
+
+    /// Bypass block `block` of the playing patch (`None`: flip it), on the rig and in the profile.
+    pub fn set_bypass(&self, block: &str, bypass: Option<bool>) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let id = rig::playing_id(&profile);
+        let Some(found) = rig::block_mut(&mut profile, block) else {
+            tracing::warn!(%block, "no such block in the playing patch");
+            return;
+        };
+        found.bypass = bypass.unwrap_or(!found.bypass);
+        self.live.control.bypass(&id, block, found.bypass);
+        drop(profile);
+        self.save();
+    }
+
+    /// Set parameter `key` of block `block` of the playing patch, on the rig and in the profile.
+    pub fn set_parameter(&self, block: &str, key: &str, value: f64) {
+        let mut signal = self.profile;
+        let mut profile = signal.write();
+        let id = rig::playing_id(&profile);
+        let Some(found) = rig::block_mut(&mut profile, block) else { return };
+        found.params.insert(key.to_owned(), value);
+        if !self.live.control.set(&id, block, key, value) {
+            tracing::warn!(%id, %block, %key, "the rig has no such block");
+        }
+        drop(profile);
+        self.save();
+    }
+
+    /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
+    pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
+        let key = signal::parameter_key(&parameter.id);
+        let now = self.value(block, &key, parameter);
+        self.set_parameter(block, &key, stepped(parameter, now, delta));
+    }
+
+    fn save(&self) {
+        if self.live.saves.send(self.profile.peek().clone()).is_err() {
+            tracing::error!("the profile saver stopped");
+        }
+    }
+
+    // ── Reads ──────────────────────────────────────────────────────────────
+
+    /// A parameter's value as the profile has it now.
+    #[must_use]
+    pub fn value(&self, block: &str, key: &str, parameter: &Parameter) -> f64 {
+        let profile = self.profile.peek();
+        rig::blocks(&profile).into_iter().find(|b| b.id == block).and_then(|b| b.params.get(key).copied()).unwrap_or(parameter.default)
+    }
+
+    /// Ten times a second: the meter, the device's health, a hold that's
+    /// reached its time, the toast's end.
+    pub fn tick(&self) {
+        let peak = self.live.control.take_peak();
+        let status = self.live.engine.device_status();
+        let now = Instant::now();
+        let mut signal = self.health;
+        let mut health = signal.peek().clone();
+        if health.xruns.is_some_and(|seen| seen != status.xruns) {
+            health.last_xrun = Some(now);
+        }
+        health.xruns = Some(status.xruns);
+        health.dropped = status.input_dropped;
+        health.round_trip_ms = f64::from(status.latency.input_frames + status.latency.output_frames) / f64::from(self.live.rate.max(1)) * 1000.0;
+        let db = if peak > 0.0 { 20.0 * peak.log10() } else { -90.0 };
+        health.peak_db = db.max(health.peak_db - 3.0).max(-90.0);
+        health.midi = self.live.footswitch.as_ref().is_some_and(|footswitch| footswitch.connected().is_some());
+        if *signal.peek() != health {
+            signal.set(health);
+        }
+        // The foot controller's presses, as the screen's switches' (its own
+        // messages say which row).
+        if let Some(footswitch) = &self.live.footswitch {
+            while let Ok((switch, hold)) = footswitch.presses.try_recv() {
+                self.perform(PerformAction::Press { switch, hold });
+            }
+        }
+        let mut pressed = self.pressed;
+        let press = *pressed.peek();
+        if let Some(press) = press
+            && !press.held
+            && logic::is_hold(press.at.elapsed())
+        {
+            pressed.set(Some(Press { held: true, ..press }));
+            self.perform(PerformAction::Press { switch: press.switch, hold: true });
+        }
+        if let Some(reading) = self.live.tuner.take() {
+            let mut tuner = self.tuner;
+            let mut view = tuner.peek().clone();
+            if view.shown {
+                if reading.active {
+                    view.cents = (reading.cents - view.cents).mul_add(0.35, view.cents);
+                }
+                view.reading = reading;
+                if *tuner.peek() != view {
+                    tuner.set(view);
+                }
+            }
+        }
+        let mut toast = self.toast;
+        if toast.peek().as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(2)) {
+            toast.set(None);
+        }
+    }
+}
+
+/// `value` moved `delta` of its range (a stepped one by one step, either way).
+fn stepped(parameter: &Parameter, value: f64, delta: f64) -> f64 {
+    let at = parameter.normalize(value).get();
+    match parameter.step_count() {
+        Some(steps) if steps > 1 => {
+            let step = 1.0 / f64::from(steps - 1);
+            let position = (at / step).round() + delta.signum();
+            parameter.plain(Normalized::new(position * step))
+        }
+        _ => parameter.plain(Normalized::new(at + delta)),
+    }
+}

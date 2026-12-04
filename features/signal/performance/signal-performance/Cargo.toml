@@ -1,0 +1,24 @@
+[package]
+name = "signal-performance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A live rig's profile: stacks of patches on footswitches, what each press plays, and the profile file"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+signal.workspace = true
+parameters.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# The foot controller, heard (src/footswitch.rs).
+midi-ports.workspace = true
+midi-device.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3.8"
