@@ -80,11 +80,23 @@ pub struct Options {
     pub gpu: bool,
     /// The screenset each window opens on.
     pub screenset: String,
+    /// Each window mounted as the desktop mounts it: inside app-shell's
+    /// `AppShell` (`hosted::Hosted`), the setlist in the shell's title bar.
+    #[cfg(feature = "window")]
+    pub shell: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: (2560, 1440), hz: 120.0, mode: Mode::Exact, gpu: false, screenset: "Session".into() }
+        Options {
+            size: (2560, 1440),
+            hz: 120.0,
+            mode: Mode::Exact,
+            gpu: false,
+            screenset: "Session".into(),
+            #[cfg(feature = "window")]
+            shell: false,
+        }
     }
 }
 
@@ -221,7 +233,15 @@ impl Harness {
             themes: None,
         };
         let slot = platform.screen.clone();
-        let mut vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(self.options.size.0, self.options.size.1));
+        #[cfg(feature = "window")]
+        let root = if self.options.shell {
+            VirtualDom::new_with_props(crate::hosted::Hosted, crate::hosted::HostedProps { platform: platform.clone(), title: format!("Studio — {name}"), window: app_shell::WindowId::main() })
+        } else {
+            VirtualDom::new(App)
+        };
+        #[cfg(not(feature = "window"))]
+        let root = VirtualDom::new(App);
+        let mut vdom = root.with_root_context(platform).with_root_context(WindowSize(self.options.size.0, self.options.size.1));
         if self.options.mode == Mode::Exact {
             vdom = vdom.with_root_context(arrangement_canvas::FitInPlace);
         }

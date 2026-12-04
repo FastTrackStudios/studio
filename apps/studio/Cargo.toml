@@ -186,6 +186,10 @@ setlist-bar.workspace = true
 # `studio sync-check`: a session's sound at each of a REAPER project's regions.
 rpp.workspace = true
 hound.workspace = true
+# --lighting: old Studio's light shows, through the tree's importer.
+show-import.workspace = true
+light-fixture.workspace = true
+flate2 = "1"
 time.workspace = true
 song.workspace = true
 session-text.workspace = true

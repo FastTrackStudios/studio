@@ -127,6 +127,10 @@ pub fn hearing_actions(project: &ProjectState, by: Hearing) -> Vec<ProjectAction
 }
 
 struct Inner {
+    /// The session folder loaded, when this performer loaded it: a song
+    /// of the same session (a part of one show) is gone to without loading
+    /// it again.
+    loaded: Option<String>,
     stage: Stage,
     /// The setlist open, its songs looked for.
     resolved: Option<Resolved>,
@@ -134,6 +138,13 @@ struct Inner {
     set: SetState,
     /// The engine's clock, in frames, as last told.
     now: u64,
+}
+
+/// Where a song starts and ends in its session, seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Span {
+    start: f64,
+    end: f64,
 }
 
 /// A setlist played in the engine.
@@ -163,6 +174,7 @@ impl<E: Engine> Performer<E> {
             engine,
             store,
             inner: Mutex::new(Inner {
+                loaded: None,
                 stage: Stage::default(),
                 resolved: None,
                 set: SetState::default(),
@@ -180,25 +192,52 @@ impl<E: Engine> Performer<E> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Load `entry`'s song as the project, in its key, heard as the
-    /// performance says. Gives how long the song is, in seconds.
-    fn enter(&self, inner: &Inner, performance: &Performance, entry: EntryId) -> Result<f64, PerformError> {
+    /// Load `entry`'s song as the project (unless its session is the one
+    /// loaded: a part of the same show), in its key, heard as the
+    /// performance says. Gives where the song starts and ends, seconds: its
+    /// part's, else 0 and its session's end.
+    fn enter(&self, inner: &mut Inner, performance: &Performance, entry: EntryId) -> Result<Span, PerformError> {
         let resolved = inner.resolved.as_ref().ok_or(PerformError::NothingOpen)?;
         let (entry, availability) = resolved.find(entry).ok_or(PerformError::NoSuchEntry { entry })?;
         let Availability::Here { folder, key: own, .. } = availability else {
             return Err(PerformError::NoSuchEntry { entry: entry.id });
         };
-        self.engine.load(Path::new(folder)).map_err(stage_error(folder))?;
+        let part = match &entry.piece {
+            Piece::Song { part, .. } => *part,
+            _ => None,
+        };
+        let (folder, own) = (folder.clone(), *own);
+        let entry = entry.clone();
+        if inner.loaded.as_deref() != Some(folder.as_str()) {
+            self.engine.load(Path::new(&folder)).map_err(stage_error(&folder))?;
+            inner.loaded = Some(folder.clone());
+        }
+        let folder = &folder;
         let project = self.engine.project();
         let mut actions = Vec::new();
         if let Piece::Song { key: Some(key), .. } = &entry.piece {
-            actions.extend(key_actions(&project, *own, *key));
+            actions.extend(key_actions(&project, own, *key));
         }
         actions.extend(hearing_actions(&project, performance.hearing));
         if !actions.is_empty() {
             self.engine.change(actions).map_err(stage_error(folder))?;
         }
-        Ok(self.engine.project().end())
+        Ok(match part {
+            Some(part) => Span { start: part.start, end: part.end },
+            None => Span { start: 0.0, end: self.engine.project().end() },
+        })
+    }
+
+    /// Where the song now loaded starts and ends, without loading it.
+    fn span_of(&self, inner: &Inner, entry: EntryId) -> Span {
+        let part = inner.resolved.as_ref().and_then(|resolved| resolved.find(entry)).and_then(|(entry, _)| match &entry.piece {
+            Piece::Song { part, .. } => *part,
+            _ => None,
+        });
+        match part {
+            Some(part) => Span { start: part.start, end: part.end },
+            None => Span { start: 0.0, end: self.engine.project().end() },
+        }
     }
 
     /// Whether `entry` rolls on into the next: roll-on, or its segue.
@@ -211,7 +250,7 @@ impl<E: Engine> Performer<E> {
         performance.live || segue
     }
 
-    /// With the set playing `entry` (of length `end`), queue the next song
+    /// With the set playing `entry` (ending at `end`), queue the next song
     /// at its end if it rolls on; call off anything queued if it doesn't.
     fn queue_after(&self, inner: &mut Inner, performance: &Performance, end: f64) -> Result<(), PerformError> {
         let rate = self.engine.rate();
@@ -231,18 +270,18 @@ impl<E: Engine> Performer<E> {
         Ok(())
     }
 
-    /// Play `entry`, already loaded and `end` seconds long, from its start, now.
-    fn play_from_start(&self, inner: &mut Inner, performance: &Performance, end: f64) -> Result<(), PerformError> {
+    /// Play `entry`, already loaded, from its start, now.
+    fn play_from_start(&self, inner: &mut Inner, performance: &Performance, span: Span) -> Result<(), PerformError> {
         let rate = self.engine.rate();
         if inner.set.playing.is_some() {
             inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
         }
         inner.set = inner
             .set
-            .apply(&SetAction::PlaySong { song: PlayingId(performance.current.0), from: 0.0 }, inner.now, rate)
+            .apply(&SetAction::PlaySong { song: PlayingId(performance.current.0), from: span.start }, inner.now, rate)
             .map_err(set_refused)?;
-        self.engine.locate(0.0, true).map_err(stage_error(""))?;
-        self.queue_after(inner, performance, end)
+        self.engine.locate(span.start, true).map_err(stage_error(""))?;
+        self.queue_after(inner, performance, span.end)
     }
 
     /// The engine's clock has reached `now`: a hand-over that's come is
@@ -265,10 +304,10 @@ impl<E: Engine> Performer<E> {
             current: EntryId(after.0),
             ..performance
         };
-        let end = self.enter(&inner, &performance, performance.current)?;
-        self.engine.locate(0.0, true).map_err(stage_error(""))?;
+        let span = self.enter(&mut inner, &performance, performance.current)?;
+        self.engine.locate(span.start, true).map_err(stage_error(""))?;
         inner.stage.performance = Some(performance.clone());
-        self.queue_after(&mut inner, &performance, end)
+        self.queue_after(&mut inner, &performance, span.end)
     }
 
     /// The next frame something happens on (a queued hand-over), if any.
@@ -366,21 +405,21 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
                     self.engine.stop();
                 }
-                self.enter(&inner, &performance, performance.current)?;
-                self.engine.locate(0.0, false).map_err(stage_error(""))?;
+                let span = self.enter(&mut inner, &performance, performance.current)?;
+                self.engine.locate(span.start, false).map_err(stage_error(""))?;
             }
             (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
-                let end = self.enter(&inner, &performance, performance.current)?;
+                let span = self.enter(&mut inner, &performance, performance.current)?;
                 if playing {
-                    self.play_from_start(&mut inner, &performance, end)?;
+                    self.play_from_start(&mut inner, &performance, span)?;
                 } else {
-                    self.engine.locate(0.0, false).map_err(stage_error(""))?;
+                    self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 }
             }
             (PerformAction::PlaySetlist, Some(performance)) => {
                 if !playing {
-                    let end = self.engine.project().end();
-                    self.play_from_start(&mut inner, &performance, end)?;
+                    let span = self.span_of(&inner, performance.current);
+                    self.play_from_start(&mut inner, &performance, span)?;
                 }
             }
             (PerformAction::StopSetlist, Some(_)) => {
@@ -391,7 +430,7 @@ impl<E: Engine> SetPerformer for Performer<E> {
             }
             (PerformAction::SetLive { .. }, Some(performance)) => {
                 if playing {
-                    let end = self.engine.project().end();
+                    let end = self.span_of(&inner, performance.current).end;
                     self.queue_after(&mut inner, &performance, end)?;
                 }
             }
@@ -427,15 +466,18 @@ impl<E: Engine> SetPlayback for Performer<E> {
         let next = inner.set.apply(&action, inner.now, self.engine.rate())?;
         match action {
             SetAction::PlaySong { song, from } => {
+                // A part of a show starts where its part does: `from` before it is its start.
+                let mut at = from;
                 if let Some(performance) = inner.stage.performance.clone() {
                     let performance = Performance {
                         current: EntryId(song.0),
                         ..performance
                     };
-                    self.enter(&inner, &performance, performance.current).map_err(|_| SetError::NotHere { song })?;
+                    let span = self.enter(&mut inner, &performance, performance.current).map_err(|_| SetError::NotHere { song })?;
+                    at = at.max(span.start);
                     inner.stage.performance = Some(performance);
                 }
-                self.engine.locate(from, true).map_err(|_| SetError::NotHere { song })?;
+                self.engine.locate(at, true).map_err(|_| SetError::NotHere { song })?;
             }
             SetAction::StopSong => self.engine.stop(),
             SetAction::QueueSong { .. } | SetAction::Unqueue => {}

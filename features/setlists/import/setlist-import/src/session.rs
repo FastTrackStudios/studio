@@ -1,7 +1,11 @@
 //! A REAPER project made a session: the tree's importer (`rpp` read,
 //! `rpp-to-project` carried), with every relative media path made the
 //! absolute path beside the `.rpp`, so the session plays the media where
-//! it is (nothing copied) from a folder anywhere else.
+//! it is (nothing copied) from a folder anywhere else. An absolute path
+//! that isn't on this machine (a project saved on another, its folder
+//! copied here: the recital's `/Users/jt/…/Sr. Recital Showcase
+//! Project/Samples/…`) is looked for again below the `.rpp`'s folder, by
+//! what follows that folder's name in it.
 
 use std::path::Path;
 
@@ -51,8 +55,18 @@ pub enum NotImported {
 /// [`NotImported`]: the text isn't a REAPER project, or what the importer
 /// made of it doesn't build.
 pub fn from_rpp(text: &str, folder: &Path) -> Result<Imported, NotImported> {
+    from_rpp_finding(text, folder, &|_| true)
+}
+
+/// [`from_rpp`], `there` saying whether a file is on this machine: one
+/// that isn't is looked for again below `folder`.
+///
+/// # Errors
+///
+/// As [`from_rpp`].
+pub fn from_rpp_finding(text: &str, folder: &Path, there: &dyn Fn(&Path) -> bool) -> Result<Imported, NotImported> {
     let mut file = rpp::parse_project_text(text).map_err(|why| NotImported::NotAReaperProject(why.to_string()))?;
-    media_in_place(&mut file, folder);
+    media_in_place(&mut file, folder, there);
     let opened = rpp_to_project::open(&file);
     let project = ProjectState::default()
         .apply_all(&opened.actions)
@@ -66,13 +80,28 @@ pub fn from_rpp(text: &str, folder: &Path) -> Result<Imported, NotImported> {
 }
 
 /// Every take's media file named by its absolute path, `folder` before a relative one.
-fn media_in_place(file: &mut rpp::ReaperProject, folder: &Path) {
+fn media_in_place(file: &mut rpp::ReaperProject, folder: &Path, there: &dyn Fn(&Path) -> bool) {
     let items = file.tracks.iter_mut().flat_map(|track| track.items.iter_mut()).chain(file.items.iter_mut());
     for source in items.flat_map(|item| item.takes.iter_mut()).filter_map(|take| take.source.as_mut()) {
-        if !source.file_path.is_empty() && Path::new(&source.file_path).is_relative() {
+        if source.file_path.is_empty() {
+            continue;
+        }
+        if Path::new(&source.file_path).is_relative() {
             source.file_path = folder.join(&source.file_path).to_string_lossy().into_owned();
+        } else if !there(Path::new(&source.file_path))
+            && let Some(found) = found_below(&source.file_path, folder).filter(|found| there(found))
+        {
+            source.file_path = found.to_string_lossy().into_owned();
         }
     }
+}
+
+/// `path` (another machine's) below `folder`: what follows `folder`'s
+/// name in it, joined to `folder`.
+pub fn found_below(path: &str, folder: &Path) -> Option<std::path::PathBuf> {
+    let name = folder.file_name()?.to_str()?;
+    let at = path.rfind(&format!("/{name}/"))?;
+    Some(folder.join(&path[at + name.len() + 2..]))
 }
 
 fn file_counts(file: &rpp::ReaperProject) -> Counts {

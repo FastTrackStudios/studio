@@ -269,6 +269,9 @@ pub struct Screen {
     /// The setlist is drawn in the window's own title bar (the shell's,
     /// `native.rs`), not as a row of the window's.
     pub in_title_bar: Rc<Cell<bool>>,
+    /// The stage desk's right-hand window: it shows Ignition while the
+    /// song has lighting, the mixer ("Stage right") while it hasn't.
+    stage_right: bool,
 }
 
 /// How often the window looks at its theme's files, by its clock: four
@@ -370,6 +373,7 @@ impl Screen {
             sets_seen: Rc::new(Cell::new(None)),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
+            stage_right: platform.screenset.eq_ignore_ascii_case(crate::studio::STAGE_RIGHT),
             platform,
         }
     }
@@ -1138,6 +1142,24 @@ impl Screen {
         if followed {
             self.redraw();
         }
+        self.follow_the_lights();
+    }
+
+    /// The stage desk's right-hand window: Ignition while the song loaded
+    /// has lighting (lighting items), else the mixer.
+    /// Looked at when the song may have changed, and twice a second; a
+    /// screenset someone chose by hand that is neither is left alone.
+    fn follow_the_lights(&self) {
+        if !self.stage_right {
+            return;
+        }
+        let lit = lit(&self.project.peek());
+        let Some(shown) = self.screenset() else { return };
+        let wanted = if lit { crate::studio::IGNITION } else { crate::studio::STAGE_RIGHT };
+        let ours = shown.eq_ignore_ascii_case(crate::studio::IGNITION) || shown.eq_ignore_ascii_case(crate::studio::STAGE_RIGHT);
+        if ours && !shown.eq_ignore_ascii_case(wanted) {
+            self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(wanted.into()) }.into());
+        }
     }
 
     /// The window's screen for `platform`: the one made already (the
@@ -1220,6 +1242,9 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
+            // The song may have arrived since it was switched to (a new copy
+            // fills over a few frames): the stage desk's right window looks again.
+            self.follow_the_lights();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -1501,6 +1526,11 @@ pub fn App() -> Element {
     }
 }
 
+/// Whether a song has lighting: an item that plays lights.
+pub fn lit(project: &ProjectState) -> bool {
+    project.items.all().iter().any(|item| item.kind == lighting_item::KIND)
+}
+
 /// The window's screen, handed to what the shell draws outside the
 /// window's body (its title bar): always equal, it's one window's.
 #[derive(Clone)]
@@ -1677,7 +1707,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 13] = [
+pub const LAYOUTS: [(&str, Holds); 14] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1795,6 +1825,18 @@ pub const LAYOUTS: [(&str, Holds); 13] = [
         Holds {
             transport: false,
             centre: "signal live",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the stage desk's right-hand window: the mixer, Ignition
+    // while the song has lighting (`Screen::follow_the_lights`).
+    (
+        crate::studio::STAGE_RIGHT,
+        Holds {
+            transport: false,
+            centre: "mixer",
             under: None,
             track_panel: None,
             beside: None,

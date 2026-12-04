@@ -203,12 +203,18 @@ impl Hub {
         if was == now {
             return false;
         }
+        // Another song of the same session (a part of the show): a seek, no
+        // document replaced, nothing for the windows to follow.
+        let replaced = was.0 != now.0;
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
         if let Some(performance) = &performance
             && (self.sets.shown.as_ref() != Some(&performance.setlist) || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
         {
             self.sets.after(&PerformAction::GoToSong { entry: performance.current }, Some(performance));
             self.following.revision += 1;
+        }
+        if !replaced {
+            return false;
         }
         let Some(rejoin) = &self.following.rejoin else { return false };
         self.following.rejoins += 1;
@@ -260,6 +266,7 @@ impl Hub {
         let mut outlines = BTreeMap::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
             let setlist::Availability::Here { folder, .. } = available else { continue };
+            // A part of a show is cut to its part by the bar (`Song::part`).
             let outline = self.outlines.entry(folder.clone()).or_insert_with(|| outline_of(std::path::Path::new(folder)));
             if let Some(outline) = outline {
                 outlines.insert(entry.id, outline.clone());
