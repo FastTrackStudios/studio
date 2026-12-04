@@ -6,8 +6,8 @@
     </Frame>
   </Page>
   <Page name="editor.button">
-    <Frame name="Button" w=80 h=24>
-      <Rectangle name="Plate" w=80 h=24 radius=3 bind:w="w" bind:h="h" bind:visible="!button.readout || button.on" bind:fill="button.on ? $editor.control_active : (button.hover ? $editor.control_hover : $editor.control)" />
+    <Frame name="Button" w=80 h=20>
+      <Rectangle name="Plate" w=80 h=20 radius=3 bind:w="w" bind:h="h" bind:visible="!button.readout || button.on" bind:fill="button.on ? $editor.control_active : (button.hover ? $editor.control_hover : $editor.control)" />
       <Rectangle name="Sheen" x=1 y=1 w=78 h=1 bind:w="w - 2" bind:visible="!button.readout" bind:fill="$sheen" />
       <Text name="Label" w=80 h=14 size=10 text-align="center" bind:w="w" bind:y="h / 2 - 6.5" bind:text="button.label" bind:fill="!button.enabled ? $text.faint : (button.on ? $editor.text_bright : $editor.text)">Button</Text>
     </Frame>
@@ -129,6 +129,17 @@
       <Rectangle name="Edge" x=0.5 y=0.5 w=59 h=11 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:visible="!note.selected" bind:stroke="$editor.grid_beat" />
       <Rectangle name="Selected" x=1 y=1 w=58 h=10 radius=2 bind:w="w - 2" bind:h="h - 2" stroke-weight=2 bind:visible="note.selected" bind:stroke="$selected" />
       <Text name="Name" x=2 w=56 h=10 size=9 bind:w="max(w - 4, 0)" bind:y="h / 2 - 5" bind:visible="note.labelled" bind:text="note.label" bind:fill="$editor.gutter_bg">C4</Text>
+      <!-- Where a press takes hold of its start or its end, not the
+           whole note: 5 px, a third of a short note. -->
+      <Frame name="@start" w=5 h=12 bind:w="min(5, w / 3)" bind:h="h" />
+      <Frame name="@end" x=55 w=5 h=12 bind:x="w - min(5, w / 3)" bind:w="min(5, w / 3)" bind:h="h" />
+    </Frame>
+  </Page>
+  <!-- No MIDI item to edit: the whole editor says so. -->
+  <Page name="editor.empty">
+    <Frame name="Empty" w=800 h=400 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=800 h=400 bind:w="w" bind:h="h" bind:fill="$editor.gutter_bg" />
+      <Text name="Says" x=12 y=12 w=776 h=14 size=11 bind:w="w - 24" bind:text="empty.text" bind:fill="$editor.text_dim">Select a MIDI item to edit it here.</Text>
     </Frame>
   </Page>
   <Page name="editor.marquee">

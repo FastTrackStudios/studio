@@ -120,6 +120,32 @@ pub struct Sheet {
     pub marquee: Option<(f64, f64, u8, u8)>,
     /// Someone else's pointer: at a tick, its page's fields.
     pub pointers: Vec<(f64, Values)>,
+    /// No item to edit: the editor is the `editor.empty` page saying this,
+    /// and nothing else.
+    pub empty: Option<String>,
+}
+
+impl Sheet {
+    /// No item to edit: the `editor.empty` page saying `says`.
+    #[must_use]
+    pub fn saying(pages: Pages, ink: peniko::Color, says: &str) -> Sheet {
+        Sheet {
+            pages,
+            ink,
+            tpq: 960.0,
+            sizes: Sizes { keys: 0.0, bar: 0.0, ruler: 0.0, velocity: 0.0, lane: 0.0 },
+            bar: Vec::new(),
+            keys: Vec::new(),
+            notes: Vec::new(),
+            marks: Vec::new(),
+            grid: 0.0,
+            end: 0.0,
+            lane: None,
+            marquee: None,
+            pointers: Vec::new(),
+            empty: Some(says.to_owned()),
+        }
+    }
 }
 
 /// The pages each part is drawn by.
@@ -140,14 +166,17 @@ mod page {
     pub const STEM: &str = "editor.stem";
     pub const POINT: &str = "editor.point";
     pub const HOLD: &str = "editor.hold";
+    pub const EMPTY: &str = "editor.empty";
 }
 
-/// A tool bar button's height, and a ruler tick's width.
-const BUTTON_H: f64 = 20.0;
-const TICK_W: f64 = 60.0;
-/// A stem's width and a point's size.
-const STEM_W: f64 = 7.0;
-const POINT: f64 = 7.0;
+/// The size `page` is drawn at in its pack (its frame's authored size):
+/// how tall a tool bar button is, how wide a ruler tick, a stem and a
+/// controller point, and the pointer's line. A pack that draws a fatter
+/// stem gets a fatter stem, and its hit areas follow (`model::layout`).
+#[must_use]
+pub fn authored(pages: &Pages, page: &str) -> (f64, f64) {
+    pages.theme_of(page).and_then(|theme| theme.authored_size(page)).unwrap_or((0.0, 0.0))
+}
 
 /// The rows the camera shows of a roll `height` tall, top to bottom.
 fn rows(camera: &Camera, height: f64) -> impl Iterator<Item = u8> {
@@ -203,6 +232,18 @@ impl Painter {
         let mut painted = Painted::default();
         let window = Affine::scale(scale);
         let (width, height) = size;
+        let none = Values::new();
+        if let Some(says) = &sheet.empty {
+            let values = Values::new().text("empty.text", says);
+            let recorded = self.recorded(sheet, key_of(says), page::EMPTY, size, &values, &mut painted);
+            scene.append_shared(&recorded, window);
+            painted.placed += 1;
+            return painted;
+        }
+        let button_h = authored(&sheet.pages, page::BUTTON).1;
+        let tick_w = authored(&sheet.pages, page::TICK).0;
+        let stem_w = authored(&sheet.pages, page::STEM).0;
+        let point = authored(&sheet.pages, page::POINT);
         let s = sheet.sizes;
         let lanes_h = s.velocity + s.lane;
         let (roll_x, roll_y) = (s.keys, s.bar + s.ruler);
@@ -214,12 +255,11 @@ impl Painter {
             scene.append_shared(&recorded, window * Affine::translate(at));
             painted.placed += 1;
         };
-        let none = Values::new();
 
         // The tool bar, and its buttons and readouts.
         place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
         for button in &sheet.bar {
-            place(self, button.key, page::BUTTON, (button.width, BUTTON_H), &button.values, (button.x, (s.bar - BUTTON_H) / 2.0), scene);
+            place(self, button.key, page::BUTTON, (button.width, button_h), &button.values, (button.x, (s.bar - button_h) / 2.0), scene);
         }
 
         // The ruler: its ground, then a tick a beat (a bar's labelled).
@@ -227,7 +267,7 @@ impl Painter {
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, roll_y));
         for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
             let values = Values::new().flag("tick.bar", mark.bar).text("tick.label", &mark.label).flag("tick.labelled", mark.bar);
-            place(self, key_of((mark.bar, &mark.label)), page::TICK, (TICK_W, s.ruler), &values, (roll_x + x_of(mark.ticks).floor(), s.bar), scene);
+            place(self, key_of((mark.bar, &mark.label)), page::TICK, (tick_w, s.ruler), &values, (roll_x + x_of(mark.ticks).floor(), s.bar), scene);
         }
         scene.pop_layer();
 
@@ -287,7 +327,7 @@ impl Painter {
         }
         for (at, values) in &sheet.pointers {
             let x = x_of(*at);
-            let w = sheet.pages.theme_of(page::POINTER).and_then(|theme| theme.authored_size(page::POINTER)).map_or(120.0, |(w, _)| w);
+            let w = authored(&sheet.pages, page::POINTER).0;
             place(self, key_of(values.key()), page::POINTER, (w, roll_h), values, (roll_x + x, roll_y), scene);
         }
         scene.pop_layer();
@@ -298,7 +338,7 @@ impl Painter {
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, velocity_y, roll_x + roll_w, velocity_y + s.velocity));
         for note in sheet.notes.iter().filter(|note| note.start >= from - sheet.tpq && note.start <= to) {
             let top = (note.stem * s.velocity).round();
-            place(self, note.key, page::STEM, (STEM_W, (s.velocity - top).max(1.0)), &note.values, (roll_x + x_of(note.start).round() - 3.0, velocity_y + top), scene);
+            place(self, note.key, page::STEM, (stem_w, (s.velocity - top).max(1.0)), &note.values, (roll_x + x_of(note.start).round() - (stem_w / 2.0).floor(), velocity_y + top), scene);
         }
         scene.pop_layer();
 
@@ -316,7 +356,7 @@ impl Painter {
                 }
                 let y = lane_y + down * s.lane;
                 place(self, 0, page::HOLD, ((until - x).max(1.0).round(), 1.0), &none, (roll_x + x, y), scene);
-                place(self, 0, page::POINT, (POINT, POINT), &Values::new().flag("point.selected", false), (roll_x + x - 3.0, y - 3.0), scene);
+                place(self, 0, page::POINT, point, &Values::new().flag("point.selected", false), (roll_x + x - (point.0 / 2.0).floor(), y - (point.1 / 2.0).floor()), scene);
             }
             scene.pop_layer();
         }
@@ -563,6 +603,7 @@ mod tests {
             lane: None,
             marquee: None,
             pointers: Vec::new(),
+            empty: None,
         }
     }
 
@@ -577,5 +618,23 @@ mod tests {
         assert!(first.placed < 400, "only what's on screen is placed: {first:?}");
         let scrolled = painter.paint(&sheet, &Camera { left: 960.0 * 4.0, ..camera }, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
         assert!(scrolled.recorded <= 6, "a bar along, little is new: {scrolled:?}");
+    }
+
+    #[test]
+    fn the_sizes_of_its_parts_are_the_pack_s() {
+        let pages = Pages::fts();
+        assert_eq!(authored(&pages, page::STEM), (7.0, 64.0), "FTS's stem");
+        assert_eq!(authored(&pages, page::POINT), (7.0, 7.0));
+        assert_eq!(authored(&pages, page::TICK).0, 60.0);
+        assert_eq!(authored(&pages, page::BUTTON).1, 20.0);
+        assert_eq!(authored(&pages, "editor.nothing-like-it"), (0.0, 0.0), "a page no pack has: nothing drawn");
+    }
+
+    #[test]
+    fn no_item_is_the_empty_page_alone() {
+        let mut empty = sheet(10);
+        empty.empty = Some("Select a MIDI item to edit it here.".into());
+        let painted = Painter::new().paint(&empty, &Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 84.0 }, (800.0, 400.0), 1.0, &mut anyrender::Scene::new());
+        assert_eq!(painted, Painted { placed: 1, recorded: 1 });
     }
 }

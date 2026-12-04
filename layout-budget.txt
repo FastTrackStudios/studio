@@ -1,15 +1,13 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
-  11 account
+   8 account
    0 account-auth
    3 account-conformance
    0 account-fake
    3 account-local
-  30 action-call
-   5 action-surface
-   6 actions
-   1 agent-socket
+  27 action-call
+   3 actions
    1 alignment
    0 alignment-dsp
   14 amp-sim
@@ -20,27 +18,23 @@
    0 analysis-dsp
   12 arrangement-canvas
    0 arrangement-raw
-  58 audio
+  55 audio
   11 audio-controls
-  15 audio-device
+  12 audio-device
    3 audio-device-conformance
    2 audio-files
-  43 audio-item
+  40 audio-item
    3 audio-item-document
    3 audio-item-player
-  59 automation
-<<<<<<< HEAD
-   2 automation-conformance
-=======
->>>>>>> origin/rw/mcp-and-scripting
+  58 automation
    1 benchmark-scenarios
-  27 carrier
+  24 carrier
    3 carrier-conformance
    5 carrier-fake
-   9 changes
+   6 changes
    2 changes-conformance
    0 changes-fake
-  23 chart
+  20 chart
   22 chart-apply
    0 chart-bench
   18 chart-editing
@@ -55,20 +49,12 @@
   43 color-palette
   43 comp
    3 comp-engine
-<<<<<<< HEAD
  128 comping
-=======
- 125 comping
->>>>>>> origin/rw/mcp-and-scripting
    4 comping-dsp
   14 components
-   8 control-surface
+   5 control-surface
    0 cradle-mix
-<<<<<<< HEAD
  127 curve
-=======
- 124 curve
->>>>>>> origin/rw/mcp-and-scripting
    0 daslight
   37 delay
   28 delay-dsp
@@ -82,7 +68,7 @@
   15 dmx
    3 dmx-artnet
   14 dmx-encode
-  11 dmx-out
+   8 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    3 dmx-outlet
@@ -97,11 +83,11 @@
   10 dynamics-view
   19 edit-classes-dsp
    4 edit-plan-dsp
-  67 editing
+  66 editing
    2 editing-conformance
    3 editing-engine
    0 editing-fake
-  64 effect-chains
+  63 effect-chains
    3 effect-slot
   23 effect-stack
    0 engine
@@ -116,7 +102,7 @@
   19 face
   22 face-form
   18 finale-import
-  80 fixture
+  79 fixture
   29 fts-audio-ui
   42 fts-theme
   32 gate
@@ -129,25 +115,21 @@
    2 graph-conformance
    3 graph-engine
    0 graph-fake
-  57 group
+  56 group
   20 guide
    3 guide-instrument
    8 headless-window
-  10 history
+   7 history
    2 history-conformance
    0 history-fake
    4 hits-dsp
    1 interchange
-<<<<<<< HEAD
  126 item
-=======
- 123 item
->>>>>>> origin/rw/mcp-and-scripting
    3 job-board
-  13 jobs
+  10 jobs
    2 jobs-conformance
    2 jobs-fake
-  27 key-bindings
+  24 key-bindings
    2 key-profiles
    1 key-sequence
    2 keyboard-focus
@@ -164,12 +146,12 @@
    3 light-frames
   16 light-patch
   12 light-playback
-  61 light-safety
+  60 light-safety
   11 light-safety-engine
   15 light-show
    0 light-show-authoring
   27 lighting-data
-  34 lighting-item
+  31 lighting-item
    3 lighting-item-document
    3 lighting-item-player
   10 lighting-item-view
@@ -185,15 +167,11 @@
    0 lyrics-view
    4 mackie-control
   10 macro-modulation
-  77 marker
-<<<<<<< HEAD
+  76 marker
   45 media
-=======
-  48 media
->>>>>>> origin/rw/mcp-and-scripting
    2 media-conformance
    3 media-store
-  11 media-streaming
+   8 media-streaming
    2 media-streaming-conformance
    0 media-streaming-fake
    3 metronome
@@ -201,22 +179,23 @@
    4 mic-modeling-dsp
    3 mic-modeling-engine
   10 mic-modeling-view
-  23 midi
+  20 midi
   33 midi-conventions
-  10 midi-device
+   7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
   10 midi-editor-canvas
    9 midi-editor-view
   11 midi-editor-view-model
-  45 midi-item
+  56 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
+  27 midi-selection
    4 midi-sync
-  58 mix-snapshot
-  57 mix-variants
-  68 mixer
+  57 mix-snapshot
+  56 mix-variants
+  67 mixer
   11 mixer-canvas
   12 mixer-store
   10 mixer-view
@@ -239,21 +218,16 @@
    3 null-device
    3 offline-device
    4 old-session
-<<<<<<< HEAD
- 157 parameters
+ 156 parameters
    1 parameters-conformance
    0 parameters-fake
-  78 patch
+  77 patch
   19 patch-change
    2 patch-change-conformance
    0 patch-change-fake
    3 patch-change-local
-=======
- 152 parameters
-  78 patch
->>>>>>> origin/rw/mcp-and-scripting
    3 peak-store
-   8 performance-meter
+   5 performance-meter
   43 pitch
    1 pitch-detection-dsp
   33 pitch-dsp
@@ -262,11 +236,7 @@
   21 plugin-core
   16 plugin-editor
   12 plugin-faces
-<<<<<<< HEAD
-  87 plugin-host
-=======
-  84 plugin-host
->>>>>>> origin/rw/mcp-and-scripting
+  86 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
   11 plugin-instance
@@ -274,20 +244,16 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
-<<<<<<< HEAD
  183 processor
-=======
- 180 processor
->>>>>>> origin/rw/mcp-and-scripting
   40 processor-conformance
   10 progress-view
   11 progress-view-model
-  56 project
+  55 project
    3 project-conformance
    0 project-conversion
    3 project-document
-   7 project-export
-  10 project-file
+   4 project-export
+   7 project-file
    2 project-file-conformance
    0 project-file-fake
    3 project-graph
@@ -295,9 +261,9 @@
    4 quantize-dsp
    7 realtime-thread
    3 recorder
-  58 recording
-  60 render
-  60 render-ahead
+  57 recording
+  59 render
+  59 render-ahead
    3 render-ahead-player
    3 render-conformance
    3 render-engine
@@ -306,11 +272,11 @@
   28 reverb-dsp
    3 reverb-engine
   10 reverb-view
-  10 room
+   7 room
    2 room-conformance
    0 room-fake
    3 room-files
-  71 routing
+  70 routing
   12 rpp
    8 rpp-to-project
   13 sample-stream
@@ -323,7 +289,7 @@
    3 saturation-engine
   10 saturation-view
   16 score-items
-  21 session
+  18 session
    2 session-conformance
    0 session-fake
    3 session-history
@@ -332,31 +298,23 @@
    2 session-people
   12 session-text
    3 set-performance
-  10 set-playback
+   7 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-<<<<<<< HEAD
   10 setlist
    1 setlist-bar
-=======
-  12 setlist
->>>>>>> origin/rw/mcp-and-scripting
    3 setlist-conformance
    1 setlist-fake
    3 setlist-files
    1 setlist-import
-  70 show
+  69 show
   10 show-cook
    0 show-engine
-   3 show-import
+   2 show-import
   11 show-player
    0 showcase
    3 showcase-kit
-<<<<<<< HEAD
-  82 signal
-=======
-  79 signal
->>>>>>> origin/rw/mcp-and-scripting
+  81 signal
    2 signal-conformance
    4 signal-dsp
    3 signal-engine
@@ -375,18 +333,14 @@
    4 slicing-dsp
    4 slip-dsp
    3 socket-carrier
-<<<<<<< HEAD
   11 song
-=======
-  13 song
->>>>>>> origin/rw/mcp-and-scripting
-  58 song-chart
-  63 song-key
+  57 song-chart
+  62 song-key
   16 song-map
    3 sound-card
    1 sound-space
   14 sound-tags
-  90 spelling
+ 103 spelling
    6 stage-picture
    2 stage-view
    0 stage-viz
@@ -399,10 +353,9 @@
    2 studio-assembly
    3 studio-config
    2 studio-engine
-   3 studio-mcp
   30 studio-utils
    3 surface-host
-  28 sync
+  25 sync
    3 sync-conformance
    3 sync-fake
   15 synth
@@ -413,7 +366,6 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
-<<<<<<< HEAD
  132 tempo-map
    3 test-plugins
   40 theme
@@ -421,17 +373,8 @@
  195 time
    2 time-conformance
  127 timebase
-=======
- 128 tempo-map
-   3 test-plugins
-  39 theme
-  11 theme-widget
- 192 time
-   2 time-conformance
- 124 timebase
->>>>>>> origin/rw/mcp-and-scripting
    5 timecode
-  36 timeline
+  33 timeline
   14 timeline-editing
    0 timeline-state
   10 timeline-view
@@ -439,11 +382,7 @@
   22 tool
    3 tool-conformance
   13 tool-host
-<<<<<<< HEAD
  144 track
-=======
- 141 track
->>>>>>> origin/rw/mcp-and-scripting
    3 track-colours
    2 track-conformance
    3 track-fader
@@ -451,25 +390,25 @@
   17 transient
    7 transient-dsp
    3 transient-engine
-  50 transport
+  47 transport
   10 transport-bar
    2 transport-conformance
    3 transport-engine
    0 transport-fake
-  10 transport-link
+   7 transport-link
    0 transport-sync
    2 tuner-dsp
   21 unison
    3 unison-engine
    0 valverig-nam
-  36 video
-  14 video-decoder
+  33 video
+  11 video-decoder
    3 video-decoder-conformance
    3 video-decoder-fake
-  25 video-device
+  22 video-device
    0 video-device-conformance
    3 video-edit-list
-  23 video-item
+  20 video-item
    3 video-item-document
    3 video-item-player
    3 video-outlet
@@ -480,8 +419,8 @@
   11 view-fixtures
    8 view-shell
    5 view-test
-  57 vocal-leveling
+  56 vocal-leveling
    8 vocal-leveling-dsp
    1 which-key
-   7 workspace
+   4 workspace
    0 xtask

@@ -391,6 +391,8 @@ impl Studio {
             pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
             playhead: None,
             gesture: self.gesture.clone(),
+            // The MIDI editor's selection isn't published from here yet.
+            midi: Default::default(),
         }
     }
 

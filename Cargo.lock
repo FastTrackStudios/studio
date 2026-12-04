@@ -215,6 +215,7 @@ dependencies = [
  "media-streaming",
  "midi-device",
  "midi-item",
+ "midi-selection",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -12099,11 +12100,11 @@ dependencies = [
  "item",
  "midi-editor-canvas",
  "midi-item",
+ "midi-selection",
  "project",
  "proptest",
  "showcase-kit",
  "spelling",
- "strip-art",
  "tempo-map",
  "theme",
  "time 0.1.0",
@@ -12189,6 +12190,18 @@ dependencies = [
  "time 0.1.0",
  "transport",
  "transport-link",
+]
+
+[[package]]
+name = "midi-selection"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "midi-item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -17552,6 +17565,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "carrier",
+ "midi-selection",
  "schemars",
  "serde",
  "serde_json",
@@ -19264,6 +19278,7 @@ dependencies = [
  "midi-item-document",
  "midi-item-player",
  "midi-ports",
+ "midi-selection",
  "midi-sync",
  "midir",
  "mix-snapshot",

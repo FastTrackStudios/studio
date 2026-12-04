@@ -57,7 +57,7 @@ fn a_chord_whose_notes_moved_is_renamed_on_its_new_root() {
     let midi = write(&chart, &written_bars(&chart));
     let chord: Vec<NoteId> = midi.notes.iter().filter(|(_, n)| n.start == 0).map(|(id, _)| *id).collect();
     // Up a minor second, as the MIDI editor transposes: C#m7 becomes Dm7.
-    let moved = midi.apply(&MidiItemAction::TransposeNotes { id: item::ItemId(1), notes: chord.clone(), semitones: 1 }).unwrap();
+    let moved = midi.apply(&MidiItemAction::TransposeNotes { id: item::ItemId(1), notes: chord.clone().into(), semitones: 1 }).unwrap();
     let text = read(&moved).unwrap();
     assert!(text.contains("Dm7_2 G_2"), "{text}");
     // Spelt by its root note when that says: a person chose Ebb.
@@ -87,7 +87,7 @@ fn a_melody_is_spelt_notes_on_its_own_channel() {
     assert_eq!(melody, [(61, "C#".to_string()), (61, "Db".to_string()), (64, "E".to_string())], "one pitch, two spellings, kept");
     // A melody note moved in the MIDI is written where it is now.
     let id = *midi.notes.iter().find(|(_, n)| n.channel == MELODY_CHANNEL && n.pitch == 64).unwrap().0;
-    let moved = midi.apply(&MidiItemAction::TransposeNotes { id: item::ItemId(1), notes: vec![id], semitones: 1 }).unwrap();
+    let moved = midi.apply(&MidiItemAction::TransposeNotes { id: item::ItemId(1), notes: vec![id].into(), semitones: 1 }).unwrap();
     assert!(read(&moved).unwrap().contains("F:42"), "{}", read(&moved).unwrap());
 }
 

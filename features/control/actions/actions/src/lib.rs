@@ -299,6 +299,7 @@ impl Action {
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
+            | Action::MidiSelection(_)
             | Action::AudioItem(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
@@ -540,6 +541,8 @@ pub enum Refusal {
     #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
+    MidiSelection(midi_selection::SelectionError),
+    #[error(transparent)]
     Chart(chart::ChartRefusal),
     #[error(transparent)]
     VideoItem(video_item::VideoItemError),
@@ -683,6 +686,7 @@ from_errors!(
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
     MidiItem(midi_item::MidiItemError),
+    MidiSelection(midi_selection::SelectionError),
     Chart(chart::ChartRefusal),
     VideoItem(video_item::VideoItemError),
     LightingItem(lighting_item::LightingItemError),
@@ -1311,6 +1315,30 @@ actions! {
         ClearNoteNotation "clear_note_notation" Destroys,
         SetContentLength "set_content_length" Changes,
         JoinItems "join_items" Changes,
+        QuantizeTo "quantize_to" Changes,
+        QuantizeToGroove "quantize_to_groove" Changes,
+        StretchNotes "stretch_notes" Changes,
+        SetNoteLength "set_note_length" Changes,
+        ScaleNoteLength "scale_note_length" Changes,
+        TrimOverlaps "trim_overlaps" Changes,
+        FixLengthsToGrid "fix_lengths_to_grid" Changes,
+        StrumChords "strum_chords" Changes,
+        InvertNotes "invert_notes" Changes,
+        ReversePitches "reverse_pitches" Changes,
+        RetrogradeNotes "retrograde_notes" Changes,
+        TransposeInKey "transpose_in_key" Changes,
+        SnapToScale "snap_to_scale" Changes,
+        AddChordTones "add_chord_tones" Changes,
+        InvertChords "invert_chords" Changes,
+        SpreadVoicing "spread_voicing" Changes,
+        LimitVelocity "limit_velocity" Changes,
+        CurveVelocity "curve_velocity" Changes,
+        AccentGrid "accent_grid" Changes,
+        SplitNotesAt "split_notes_at" Changes,
+        SplitNotesAtGrid "split_notes_at_grid" Changes,
+        GlueNotes "glue_notes" Changes,
+        RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
+        Transform "transform" Changes,
     }
     VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
         SetVideoSource "set_video_source" Changes,
@@ -1343,6 +1371,15 @@ actions! {
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
         Relink "relink" Changes,
+    }
+    MidiSelection("midi_selection", midi_selection::SelectionAction, midi_selection::SelectionAction) {
+        SelectNotes "select_notes" Changes,
+        SelectWhere "select_where" Changes,
+        SelectSimilar "select_similar" Changes,
+        InvertSelection "invert_selection" Changes,
+        SelectEvents "select_events" Changes,
+        SelectEventsWhere "select_events_where" Changes,
+        SelectNone "select_none" Changes,
     }
     Session("session", session::SessionAction, session::SessionAction) {
         Join "join" Changes,

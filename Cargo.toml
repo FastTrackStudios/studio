@@ -222,6 +222,7 @@ midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }
 midi-ports = { path = "features/engine/devices/midi-ports" }
+midi-selection = { path = "features/items/midi/midi-selection" }
 midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }

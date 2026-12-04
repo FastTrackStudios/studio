@@ -50,8 +50,10 @@
 
 extern crate alloc;
 
+pub mod filter;
 mod notation;
 mod rule;
+pub mod tools;
 
 use alloc::{
     collections::BTreeMap,
@@ -66,6 +68,7 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
+pub use filter::{EventFilter, NoteFilter, Target};
 pub use rule::{LanePoint, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
 
 /// What the MIDI kind's items say they are.
@@ -542,30 +545,77 @@ impl MidiItem {
     pub fn from_data(data: &KindData) -> Option<MidiItem> {
         let mut content = MidiItem::new();
         for (name, value) in data {
-            if name == LENGTH {
-                match value {
-                    KindValue::Number(length) if *length >= 0.0 && *length == (*length as i64) as f64 => content.length = *length as i64,
-                    _ => return None,
-                }
-            } else if let Some(id) = name.strip_prefix(NOTE) {
-                let KindValue::Text(text) = value else { return None };
-                let note = Note::decode(text)?;
-                rule::check_note(&note).ok()?;
-                content.notes.insert(NoteId(id.parse().ok()?), note);
-            } else if let Some(id) = name.strip_prefix(EVENT) {
-                let KindValue::Text(text) = value else { return None };
-                let event = Event::decode(text)?;
-                rule::check_event(&event).ok()?;
-                content.events.insert(EventId(id.parse().ok()?), event);
-            } else if let Some(id) = name.strip_prefix(NOTATION) {
-                let KindValue::Text(text) = value else { return None };
-                let list = notation::decode_list(text)?;
-                if !list.is_empty() {
-                    content.notation.insert(NoteId(id.parse().ok()?), list);
-                }
-            }
+            content.read_field(name, value)?;
         }
         Some(content)
+    }
+
+    /// This content, read from `was`, updated to `now`: only the fields
+    /// that differ are read again (a remote one-note change reads one
+    /// note, #899), and how many were. `None` as [`from_data`](Self::from_data)
+    /// says.
+    pub fn reread(&self, was: &KindData, now: &KindData) -> Option<(MidiItem, usize)> {
+        if was.shares(now) {
+            return Some((self.clone(), 0));
+        }
+        let mut content = self.clone();
+        let mut read = 0;
+        for (name, value) in now {
+            if was.get(name) == Some(value) {
+                continue;
+            }
+            read += 1;
+            content.read_field(name, value)?;
+        }
+        for name in was.keys().filter(|name| !now.contains_key(*name)) {
+            read += 1;
+            content.forget_field(name)?;
+        }
+        Some((content, read))
+    }
+
+    /// One of its own fields read into it; any other left alone.
+    fn read_field(&mut self, name: &str, value: &KindValue) -> Option<()> {
+        if name == LENGTH {
+            match value {
+                KindValue::Number(length) if *length >= 0.0 && *length == (*length as i64) as f64 => self.length = *length as i64,
+                _ => return None,
+            }
+        } else if let Some(id) = name.strip_prefix(NOTE) {
+            let KindValue::Text(text) = value else { return None };
+            let note = Note::decode(text)?;
+            rule::check_note(&note).ok()?;
+            self.notes.insert(NoteId(id.parse().ok()?), note);
+        } else if let Some(id) = name.strip_prefix(EVENT) {
+            let KindValue::Text(text) = value else { return None };
+            let event = Event::decode(text)?;
+            rule::check_event(&event).ok()?;
+            self.events.insert(EventId(id.parse().ok()?), event);
+        } else if let Some(id) = name.strip_prefix(NOTATION) {
+            let KindValue::Text(text) = value else { return None };
+            let list = notation::decode_list(text)?;
+            let id = NoteId(id.parse().ok()?);
+            if list.is_empty() {
+                self.notation.remove(&id);
+            } else {
+                self.notation.insert(id, list);
+            }
+        }
+        Some(())
+    }
+
+    /// One of its own fields gone.
+    fn forget_field(&mut self, name: &str) -> Option<()> {
+        if name == LENGTH {
+            self.length = 0;
+        } else if let Some(id) = name.strip_prefix(NOTE) {
+            self.notes.remove(&NoteId(id.parse().ok()?));
+        } else if let Some(id) = name.strip_prefix(EVENT) {
+            self.events.remove(&EventId(id.parse().ok()?));
+        } else if let Some(id) = name.strip_prefix(NOTATION) {
+            self.notation.remove(&NoteId(id.parse().ok()?));
+        }
+        Some(())
     }
 
     /// `data` with its own fields replaced by this content's, and every
@@ -609,3 +659,7 @@ impl MidiItem {
 mod tests;
 #[cfg(test)]
 mod notation_tests;
+#[cfg(test)]
+mod tools_tests;
+#[cfg(test)]
+mod filter_tests;

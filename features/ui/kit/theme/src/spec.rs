@@ -665,13 +665,14 @@ pub const PARTS: &[Part] = &[
         "editor.note",
         "a note: note.color its pitch class's hue, note.velocity 0 to 1, its name when there's room",
         &["note.color", "note.velocity", "note.selected", "note.muted", "note.label", "note.labelled"],
-        &[],
+        &["start", "end"],
         &[],
     ),
     drawn("editor.stem", "a note's velocity in the velocity lane: a stem as tall as it's loud", &["note.color", "note.velocity", "note.selected"], &[], &[]),
     drawn("editor.point", "a controller lane's point", &["point.selected"], &[], &[]),
     drawn("editor.hold", "a controller lane's value held from a point to the next", &[], &[], &[]),
     drawn("editor.marquee", "the box a marquee drag sweeps over the notes", &[], &[], &[]),
+    drawn("editor.empty", "the whole editor when there's no MIDI item to edit, saying so", &["empty.text"], &[], &[]),
     // ── a pack's own pages of components ──────────────────────────────
     page("controls", "a page holding the shared components"),
     // ── the shared controls ───────────────────────────────────────────
@@ -822,6 +823,7 @@ pub const FIELDS: &[Field] = &[
     field("note.muted"),
     field("note.label"),
     field("note.labelled"),
+    field("empty.text"),
     field("roll.black"),
     field("roll.octave"),
     field("grid.kind"),
