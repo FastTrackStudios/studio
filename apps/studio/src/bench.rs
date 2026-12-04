@@ -195,7 +195,7 @@ pub struct Run {
     pub notes: Vec<String>,
 }
 
-/// Copy the fixture's session and peaks into `into/unbreakable` (the name it
+/// Copy the fixture's session and peaks into `into/<its session's name>` (the name it
 /// must open under), fresh.
 pub fn stage(fixture: &Path, into: &Path) -> Result<std::path::PathBuf, String> {
     // The fixture's session file (the golden session's, or another's: the

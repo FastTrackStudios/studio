@@ -8,8 +8,9 @@
 //!   2.5 spaces across. Both are faded over a stretch, so a zoom never pops.
 //! - **Off the window thread**: each item is engraved once for each zoom
 //!   bucket (an eighth of an octave of pixels a second) and row height, on
-//!   two threads of its own; meanwhile the nearest engraving it has is drawn
-//!   stretched to fit, or its bars. Kept for the 384 most recent.
+//!   two threads of its own; one a bucket away is drawn stretched rather
+//!   than another asked for, and while one is made the nearest it has is
+//!   drawn stretched to fit, or its bars. Kept for the 384 most recent.
 //! - **What plays, lit**: the noteheads the engraving published, with the
 //!   time each sounds, are where the look's `score.playing` page is drawn.
 
@@ -193,6 +194,13 @@ impl ScoreDetail {
         let key = self.key(pixels_per_second, height);
         let engravings = engravings();
         if let Some(made) = engravings.get(key) {
+            return (Some(made), true);
+        }
+        // One bucket away (about 9 %) is near enough to draw stretched: a
+        // zoom sweeping past asks for every other bucket, not each.
+        if let Some((bucket, made)) = engravings.nearest(key)
+            && (bucket - key.1).abs() <= 1
+        {
             return (Some(made), true);
         }
         let bucket = 2f64.powf(f64::from(key.1) / BUCKETS);
