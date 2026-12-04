@@ -11999,6 +11999,7 @@ dependencies = [
  "item",
  "midi-editor-canvas",
  "midi-item",
+ "midi-selection",
  "project",
  "proptest",
  "showcase-kit",
@@ -12088,6 +12089,18 @@ dependencies = [
  "time 0.1.0",
  "transport",
  "transport-link",
+]
+
+[[package]]
+name = "midi-selection"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "midi-item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

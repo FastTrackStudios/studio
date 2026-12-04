@@ -76,6 +76,8 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("select none", "click empty roll, or Escape"),
     ("select a row", "click a key"),
     ("select every note", "ctrl+A"),
+    ("select notes like this one", "shift+double-click a note"),
+    ("invert the selection", "ctrl+I"),
     ("move notes", "drag a note"),
     ("move notes off the grid", "shift+drag a note"),
     ("copy notes", "alt+drag or ctrl+drag a note"),

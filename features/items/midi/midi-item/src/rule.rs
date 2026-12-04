@@ -12,6 +12,7 @@ use timebase::{Ruler, Timebase};
 use spelling::{Interval, Spelling};
 
 use super::{Body, CurveShape, Event, EventId, Lane, MidiItem, Note, NoteId, Notation, TICKS_PER_QUARTER};
+use crate::filter::Target;
 use crate::tools::{self, Axis, BadScale, Direction, Grid, Groove, QuantizeWhat, Scale, StrumShape, Toward};
 
 /// A note to add, with the id its adder chose.
@@ -48,46 +49,46 @@ pub enum MidiItemAction {
     /// Add notes to a MIDI item.
     AddNotes { id: ItemId, notes: Vec<NewNote> },
     /// Remove notes, and the expression on them.
-    RemoveNotes { id: ItemId, notes: Vec<NoteId> },
+    RemoveNotes { id: ItemId, notes: Target },
     /// Replace one note's fields: place, pitch, velocity, channel, mute, release.
     SetNote { id: ItemId, note: NoteId, value: Note },
     /// Move notes by `ticks` and `semitones` together; a spelt note is
     /// respelt by the interval `semitones` is read as (the `spelling`
     /// crate's `Interval::for_semitones`).
-    MoveNotes { id: ItemId, notes: Vec<NoteId>, ticks: i64, semitones: i32 },
+    MoveNotes { id: ItemId, notes: Target, ticks: i64, semitones: i32 },
     /// Copy notes `ticks` later and `semitones` higher, as new notes with
     /// ids counting up from `first` in the order `notes` names them: the
     /// copies keep everything (velocity, channel, spelling moved by the
     /// interval, notation). The editor's alt-drag and duplicate: one edit,
     /// where adding copies would lose their notation.
-    CopyNotes { id: ItemId, notes: Vec<NoteId>, ticks: i64, semitones: i32, first: NoteId },
+    CopyNotes { id: ItemId, notes: Target, ticks: i64, semitones: i32, first: NoteId },
     /// Move one note's edges: it starts at `start` and lasts `length` ticks.
     ResizeNote { id: ItemId, note: NoteId, start: i64, length: i64 },
     /// Transpose notes by `semitones`; refused if one would leave 0 to 127.
     /// A spelt note is respelt by the interval `semitones` is read as: up
     /// four is a major third, so Db becomes F and C# becomes E#.
-    TransposeNotes { id: ItemId, notes: Vec<NoteId>, semitones: i32 },
+    TransposeNotes { id: ItemId, notes: Target, semitones: i32 },
     /// Transpose notes by an interval named exactly (`steps` letters and
     /// `semitones`: a diminished fourth is 3 and 4), spelt notes respelt by it.
-    TransposeNotesByInterval { id: ItemId, notes: Vec<NoteId>, interval: Interval },
+    TransposeNotesByInterval { id: ItemId, notes: Target, interval: Interval },
     /// Set notes' velocity, 1 to 127.
-    SetVelocity { id: ItemId, notes: Vec<NoteId>, velocity: u8 },
+    SetVelocity { id: ItemId, notes: Target, velocity: u8 },
     /// Add `by` to notes' velocity, kept inside 1 to 127.
-    NudgeVelocity { id: ItemId, notes: Vec<NoteId>, by: i32 },
+    NudgeVelocity { id: ItemId, notes: Target, by: i32 },
     /// Ramp notes' velocity, in time order, from `from` to `to` (velocity ramp up or down).
-    RampVelocity { id: ItemId, notes: Vec<NoteId>, from: u8, to: u8 },
+    RampVelocity { id: ItemId, notes: Target, from: u8, to: u8 },
     /// Scale notes' velocity about `pivot` by `factor` (compress below 1, expand above), kept inside 1 to 127.
-    ScaleVelocity { id: ItemId, notes: Vec<NoteId>, pivot: u8, factor: f64 },
+    ScaleVelocity { id: ItemId, notes: Target, pivot: u8, factor: f64 },
     /// Mute or unmute notes.
-    SetNotesMuted { id: ItemId, notes: Vec<NoteId>, muted: bool },
+    SetNotesMuted { id: ItemId, notes: Target, muted: bool },
     /// Put notes on a channel, 0 to 15.
-    SetNotesChannel { id: ItemId, notes: Vec<NoteId>, channel: u8 },
+    SetNotesChannel { id: ItemId, notes: Target, channel: u8 },
     /// Move every note and channel message on channel `from` to channel `to`.
     RemapChannel { id: ItemId, from: u8, to: u8 },
     /// Pull notes' starts (and ends, with `ends`) towards a grid of `grid` ticks from `offset`, by `strength` (0 to 1).
     Quantize {
         id: ItemId,
-        notes: Vec<NoteId>,
+        notes: Target,
         grid: i64,
         #[serde(default)]
         offset: i64,
@@ -96,9 +97,9 @@ pub enum MidiItemAction {
         ends: bool,
     },
     /// Move notes' starts by up to ±`timing` ticks and their velocity by up to ±`velocity`; one `seed` always gives one result.
-    Humanize { id: ItemId, notes: Vec<NoteId>, timing: i64, velocity: u8, seed: u64 },
+    Humanize { id: ItemId, notes: Target, timing: i64, velocity: u8, seed: u64 },
     /// Lengthen each note to the next note on its pitch and channel, less `gap` ticks.
-    Legato { id: ItemId, notes: Vec<NoteId>, gap: i64 },
+    Legato { id: ItemId, notes: Target, gap: i64 },
     /// Cut a note in two at tick `at`; the second part gets `new_id`.
     SplitNote { id: ItemId, note: NoteId, at: i64, new_id: NoteId },
     /// Join a note with a later one on its pitch and channel: the first lasts to the second's end, the second goes.
@@ -133,16 +134,16 @@ pub enum MidiItemAction {
     /// Write these notes with sharps (`sharps`) or with flats: a black key
     /// as C# or Db, a white key as its natural. A person's choice, kept
     /// like one set note by note.
-    RespellNotes { id: ItemId, notes: Vec<NoteId>, sharps: bool },
+    RespellNotes { id: ItemId, notes: Target, sharps: bool },
     /// Let the `spelling` rule write these notes again.
-    ClearNoteSpelling { id: ItemId, notes: Vec<NoteId> },
+    ClearNoteSpelling { id: ItemId, notes: Target },
     /// Replace a note's notation events (articulations, ornaments, dynamics,
     /// text, fingering, custom); an empty list clears them.
     SetNoteNotation { id: ItemId, note: NoteId, notation: Vec<Notation> },
     /// Add one notation event to a note, after its others.
     AddNoteNotation { id: ItemId, note: NoteId, notation: Notation },
     /// Clear these notes' notation events.
-    ClearNoteNotation { id: ItemId, notes: Vec<NoteId> },
+    ClearNoteNotation { id: ItemId, notes: Target },
     /// Set how long the content is, in ticks (0: as long as its last event).
     SetContentLength { id: ItemId, length: i64 },
     /// Join two MIDI items on one track into the first: it lasts to the second's end and takes its notes and events; the second goes.
@@ -155,7 +156,7 @@ pub enum MidiItemAction {
     /// within `leave` (0: none). Undo, not an action, unquantises.
     QuantizeTo {
         id: ItemId,
-        notes: Vec<NoteId>,
+        notes: Target,
         grid: Grid,
         strength: f64,
         #[serde(default)]
@@ -168,61 +169,68 @@ pub enum MidiItemAction {
     /// Quantise to a groove: starts toward its nearest step by `timing`,
     /// velocity and length scaled as the step says by `velocity` and
     /// `length` (each 0 to 1).
-    QuantizeToGroove { id: ItemId, notes: Vec<NoteId>, groove: Groove, timing: f64, velocity: f64, length: f64 },
+    QuantizeToGroove { id: ItemId, notes: Target, groove: Groove, timing: f64, velocity: f64, length: f64 },
     /// Time-stretch notes about tick `anchor` by `factor` (above 0): starts and ends both.
-    StretchNotes { id: ItemId, notes: Vec<NoteId>, anchor: i64, factor: f64 },
+    StretchNotes { id: ItemId, notes: Target, anchor: i64, factor: f64 },
     /// Give notes one length, ticks.
-    SetNoteLength { id: ItemId, notes: Vec<NoteId>, length: i64 },
+    SetNoteLength { id: ItemId, notes: Target, length: i64 },
     /// Scale notes' lengths by `factor` (above 0), starts kept.
-    ScaleNoteLength { id: ItemId, notes: Vec<NoteId>, factor: f64 },
+    ScaleNoteLength { id: ItemId, notes: Target, factor: f64 },
     /// End each note where the next note on its pitch and channel starts, if it overlaps it.
-    TrimOverlaps { id: ItemId, notes: Vec<NoteId> },
+    TrimOverlaps { id: ItemId, notes: Target },
     /// Round notes' lengths to whole `grid`s (at least one).
-    FixLengthsToGrid { id: ItemId, notes: Vec<NoteId>, grid: i64 },
+    FixLengthsToGrid { id: ItemId, notes: Target, grid: i64 },
     /// Strum the chords among the notes (notes starting on one tick): each
     /// chord's starts spread by the shape, ends kept; `seed` for its jitter.
-    StrumChords { id: ItemId, notes: Vec<NoteId>, shape: StrumShape, seed: u64 },
+    StrumChords { id: ItemId, notes: Target, shape: StrumShape, seed: u64 },
     /// Mirror the notes' pitches about an axis (a pitch, or a scale's
     /// degrees). Twice is the identity.
-    InvertNotes { id: ItemId, notes: Vec<NoteId>, axis: Axis },
+    InvertNotes { id: ItemId, notes: Target, axis: Axis },
     /// Play the pitches back to front, rhythm kept.
-    ReversePitches { id: ItemId, notes: Vec<NoteId> },
+    ReversePitches { id: ItemId, notes: Target },
     /// Play the notes back to front in time, within the span they fill,
     /// pitches kept. Twice is the identity.
-    RetrogradeNotes { id: ItemId, notes: Vec<NoteId> },
+    RetrogradeNotes { id: ItemId, notes: Target },
     /// Transpose by `steps` of a scale: a note off it keeps its distance
     /// above the degree below it. A spelt note in a seven-note scale is
     /// written on its degree's letter.
-    TransposeInKey { id: ItemId, notes: Vec<NoteId>, scale: Scale, steps: i32 },
+    TransposeInKey { id: ItemId, notes: Target, scale: Scale, steps: i32 },
     /// Move each note off the scale onto it, `toward` up, down or the nearer.
-    SnapToScale { id: ItemId, notes: Vec<NoteId>, scale: Scale, toward: Toward },
+    SnapToScale { id: ItemId, notes: Target, scale: Scale, toward: Toward },
     /// Stack a chord on each note, in the scale: a note `degrees` above it
     /// for each (2 and 4 a triad), with ids counting up from `first`.
-    AddChordTones { id: ItemId, notes: Vec<NoteId>, scale: Scale, degrees: Vec<i32>, first: NoteId },
+    AddChordTones { id: ItemId, notes: Target, scale: Scale, degrees: Vec<i32>, first: NoteId },
     /// Invert each chord among the notes: its lowest note an octave up
     /// (`up`), or its highest an octave down.
-    InvertChords { id: ItemId, notes: Vec<NoteId>, up: bool },
+    InvertChords { id: ItemId, notes: Target, up: bool },
     /// Drop a voicing: in each chord of `drop` notes or more, the `drop`th
     /// highest goes an octave down (drop 2, drop 3).
-    SpreadVoicing { id: ItemId, notes: Vec<NoteId>, drop: u8 },
+    SpreadVoicing { id: ItemId, notes: Target, drop: u8 },
     /// Keep notes' velocity inside `low` to `high`.
-    LimitVelocity { id: ItemId, notes: Vec<NoteId>, low: u8, high: u8 },
+    LimitVelocity { id: ItemId, notes: Target, low: u8, high: u8 },
     /// Ramp notes' velocity in time order from `from` to `to` along a curve.
-    CurveVelocity { id: ItemId, notes: Vec<NoteId>, from: u8, to: u8, shape: CurveShape },
+    CurveVelocity { id: ItemId, notes: Target, from: u8, to: u8, shape: CurveShape },
     /// Add `amount` to the velocity of notes starting on every `every`th
     /// point of the grid (the first, the fifth, …), kept inside 1 to 127.
-    AccentGrid { id: ItemId, notes: Vec<NoteId>, grid: Grid, every: u32, amount: i32 },
+    AccentGrid { id: ItemId, notes: Target, grid: Grid, every: u32, amount: i32 },
     /// Cut notes at each tick of `at` inside them; new parts get ids
     /// counting up from `first`, and no notation (the attack keeps it).
-    SplitNotesAt { id: ItemId, notes: Vec<NoteId>, at: Vec<i64>, first: NoteId },
+    SplitNotesAt { id: ItemId, notes: Target, at: Vec<i64>, first: NoteId },
     /// Cut notes at every grid point inside them.
-    SplitNotesAtGrid { id: ItemId, notes: Vec<NoteId>, grid: Grid, first: NoteId },
+    SplitNotesAtGrid { id: ItemId, notes: Target, grid: Grid, first: NoteId },
     /// Join notes on one pitch and channel that follow each other with at
     /// most `max_gap` ticks between (overlapping ones too) into the first.
-    GlueNotes { id: ItemId, notes: Vec<NoteId>, max_gap: i64 },
+    GlueNotes { id: ItemId, notes: Target, max_gap: i64 },
     /// Remove notes on the pitch and channel of an earlier one starting
     /// within `tolerance` ticks of it (de-flam, doubled notes).
-    RemoveDuplicateNotes { id: ItemId, notes: Vec<NoteId>, tolerance: i64 },
+    RemoveDuplicateNotes { id: ItemId, notes: Target, tolerance: i64 },
+    /// The logical editor's "do" (#836): `steps` run in order on the notes
+    /// `target` names (resolved once, before the first; a note a step
+    /// removed is left out of the steps after), as one edit and one undo
+    /// step. Each step's own `id` and `notes` are replaced by these. The
+    /// first step refused refuses the whole; a transform or a join can't
+    /// be a step.
+    Transform { id: ItemId, target: Target, steps: Vec<MidiItemAction> },
 }
 
 /// Why a MIDI edit was refused.
@@ -277,6 +285,8 @@ pub enum MidiItemError {
     EmptyGroove,
     #[error("pitch {pitch} isn't in the scale")]
     OffScale { pitch: u8 },
+    #[error("a transform needs at least one step")]
+    EmptyTransform,
 }
 
 type Refused = MidiItemError;
@@ -577,6 +587,16 @@ impl MidiItem {
     /// it changes nothing.
     pub fn apply(&self, action: &MidiItemAction) -> Result<MidiItem, MidiItemError> {
         use MidiItemAction as A;
+        // A filter whose grid or scale isn't one is refused before anything.
+        let target = match action {
+            A::Transform { target, .. } => Some(target),
+            other => other.notes(),
+        };
+        if let Some(Target::Where { filter }) = target
+            && !filter.is_valid()
+        {
+            return Err(Refused::BadAmount);
+        }
         let mut next = self.clone();
         match action {
             A::AddNotes { notes, .. } => {
@@ -589,12 +609,12 @@ impl MidiItem {
                 }
             }
             A::RemoveNotes { notes, .. } => {
-                for id in notes {
+                for id in &self.resolve(notes) {
                     next.remove_note(*id)?;
                 }
             }
             A::SetNote { note, value, .. } => *next.note_mut(*note)? = *value,
-            A::MoveNotes { notes, ticks, semitones, .. } => next.each(notes, |note| {
+            A::MoveNotes { notes, ticks, semitones, .. } => next.each(&self.resolve(notes), |note| {
                 note.start += ticks;
                 note.pitch = shifted(note.pitch, *semitones);
                 note.spelling = respelt(note.spelling, Interval::for_semitones(*semitones));
@@ -603,7 +623,7 @@ impl MidiItem {
                 notes, ticks, semitones, first, ..
             } => {
                 let interval = Interval::for_semitones(*semitones);
-                for (n, from) in notes.iter().enumerate() {
+                for (n, from) in self.resolve(notes).iter().enumerate() {
                     let id = NoteId(first.0 + n as u64);
                     let original = *next.note_mut(*from)?;
                     if next.notes.contains_key(&id) {
@@ -626,21 +646,21 @@ impl MidiItem {
                 let note = next.note_mut(*note)?;
                 (note.start, note.length) = (*start, *length);
             }
-            A::TransposeNotes { notes, semitones, .. } => next.each(notes, |note| {
+            A::TransposeNotes { notes, semitones, .. } => next.each(&self.resolve(notes), |note| {
                 note.pitch = shifted(note.pitch, *semitones);
                 note.spelling = respelt(note.spelling, Interval::for_semitones(*semitones));
             })?,
-            A::TransposeNotesByInterval { notes, interval, .. } => next.each(notes, |note| {
+            A::TransposeNotesByInterval { notes, interval, .. } => next.each(&self.resolve(notes), |note| {
                 note.pitch = shifted(note.pitch, interval.semitones);
                 note.spelling = respelt(note.spelling, *interval);
             })?,
-            A::SetVelocity { notes, velocity, .. } => next.each(notes, |note| note.velocity = *velocity)?,
+            A::SetVelocity { notes, velocity, .. } => next.each(&self.resolve(notes), |note| note.velocity = *velocity)?,
             A::NudgeVelocity { notes, by, .. } => {
-                next.each(notes, |note| note.velocity = velocity(i64::from(note.velocity) + i64::from(*by)))?;
+                next.each(&self.resolve(notes), |note| note.velocity = velocity(i64::from(note.velocity) + i64::from(*by)))?;
             }
             A::RampVelocity { notes, from, to, .. } => {
                 let mut order: Vec<(i64, NoteId)> = Vec::new();
-                for id in notes {
+                for id in &self.resolve(notes) {
                     order.push((next.note_mut(*id)?.start, *id));
                 }
                 order.sort();
@@ -656,10 +676,10 @@ impl MidiItem {
                     return Err(Refused::BadAmount);
                 }
                 let pivot = f64::from(*pivot);
-                next.each(notes, |note| note.velocity = velocity(round(pivot + (f64::from(note.velocity) - pivot) * factor)))?;
+                next.each(&self.resolve(notes), |note| note.velocity = velocity(round(pivot + (f64::from(note.velocity) - pivot) * factor)))?;
             }
-            A::SetNotesMuted { notes, muted, .. } => next.each(notes, |note| note.muted = *muted)?,
-            A::SetNotesChannel { notes, channel, .. } => next.each(notes, |note| note.channel = *channel)?,
+            A::SetNotesMuted { notes, muted, .. } => next.each(&self.resolve(notes), |note| note.muted = *muted)?,
+            A::SetNotesChannel { notes, channel, .. } => next.each(&self.resolve(notes), |note| note.channel = *channel)?,
             A::RemapChannel { from, to, .. } => {
                 if *from > 15 || *to > 15 {
                     return Err(Refused::ChannelOutOfRange);
@@ -687,7 +707,7 @@ impl MidiItem {
                     return Err(Refused::BadAmount);
                 }
                 let pull = |at: i64| at + round((nearest(at, *grid, *offset) - at) as f64 * strength);
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     let end = if *ends { pull(note.end()) } else { note.end() };
                     note.start = pull(note.start);
                     note.length = (end - note.start).max(1);
@@ -701,7 +721,7 @@ impl MidiItem {
                 ..
             } => {
                 let mut state = *seed;
-                for id in notes {
+                for id in &self.resolve(notes) {
                     let note = next.note_mut(*id)?;
                     note.start = (note.start + spread(&mut state, *timing)).max(0);
                     note.velocity = velocity(i64::from(note.velocity) + spread(&mut state, i64::from(*range)));
@@ -713,7 +733,7 @@ impl MidiItem {
                 }
                 // Old Studio's editor: to the next note on the same row (`model/edit.rs:753`).
                 let all = next.notes.clone();
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     let following = all
                         .values()
                         .filter(|other| other.pitch == note.pitch && other.channel == note.channel && other.start > note.start)
@@ -832,8 +852,8 @@ impl MidiItem {
                 channel, lane, start, end, ..
             } => next.erase(*channel, *lane, *start, *end),
             A::SetNoteSpelling { note, spelling, .. } => next.note_mut(*note)?.spelling = Some(*spelling),
-            A::RespellNotes { notes, sharps, .. } => next.each(notes, |note| note.spelling = Some(Spelling::plain(note.pitch, *sharps)))?,
-            A::ClearNoteSpelling { notes, .. } => next.each(notes, |note| note.spelling = None)?,
+            A::RespellNotes { notes, sharps, .. } => next.each(&self.resolve(notes), |note| note.spelling = Some(Spelling::plain(note.pitch, *sharps)))?,
+            A::ClearNoteSpelling { notes, .. } => next.each(&self.resolve(notes), |note| note.spelling = None)?,
             A::SetNoteNotation { note, notation, .. } => {
                 next.note_mut(*note)?;
                 if notation.is_empty() {
@@ -847,13 +867,31 @@ impl MidiItem {
                 next.notation.entry(*note).or_default().push(notation.clone());
             }
             A::ClearNoteNotation { notes, .. } => {
-                for id in notes {
+                for id in &self.resolve(notes) {
                     next.note_mut(*id)?;
                     next.notation.remove(id);
                 }
             }
             A::SetContentLength { length, .. } => next.length = *length,
             A::JoinItems { .. } => {}
+            A::Transform { target, steps, .. } => {
+                if steps.is_empty() {
+                    return Err(Refused::EmptyTransform);
+                }
+                let mut ids = self.resolve(target);
+                for step in steps {
+                    if matches!(step, A::Transform { .. } | A::JoinItems { .. }) {
+                        return Err(Refused::BadAmount);
+                    }
+                    ids.retain(|id| next.notes.contains_key(id));
+                    let mut step = step.clone();
+                    step.set_item(action.item());
+                    if let Some(notes) = step.notes_mut() {
+                        *notes = Target::Notes(ids.clone());
+                    }
+                    next = next.apply(&step)?;
+                }
+            }
             A::QuantizeTo {
                 notes,
                 grid,
@@ -866,7 +904,7 @@ impl MidiItem {
                 if !grid.is_valid() || !(0.0..=1.0).contains(strength) || (what.ends && what.lengths) || *within < 0 || *leave < 0 {
                     return Err(Refused::BadAmount);
                 }
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     (note.start, note.length, _) = tools::quantized((note.start, note.length, note.velocity), grid, *what, *strength, (*within, *leave));
                 })?;
             }
@@ -885,7 +923,7 @@ impl MidiItem {
                 if !groove.is_valid() || strengths.iter().any(|s| !(0.0..=1.0).contains(s)) {
                     return Err(Refused::BadAmount);
                 }
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     (note.start, note.length, note.velocity) = tools::grooved((note.start, note.length, note.velocity), groove, (*timing, *velocity, *length));
                 })?;
             }
@@ -894,22 +932,22 @@ impl MidiItem {
                     return Err(Refused::BadAmount);
                 }
                 let at = |t: i64| anchor + round((t - anchor) as f64 * factor);
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     let end = at(note.end());
                     note.start = at(note.start);
                     note.length = (end - note.start).max(1);
                 })?;
             }
-            A::SetNoteLength { notes, length, .. } => next.each(notes, |note| note.length = *length)?,
+            A::SetNoteLength { notes, length, .. } => next.each(&self.resolve(notes), |note| note.length = *length)?,
             A::ScaleNoteLength { notes, factor, .. } => {
                 if !(factor.is_finite() && *factor > 0.0) {
                     return Err(Refused::BadAmount);
                 }
-                next.each(notes, |note| note.length = round(note.length as f64 * factor).max(1))?;
+                next.each(&self.resolve(notes), |note| note.length = round(note.length as f64 * factor).max(1))?;
             }
             A::TrimOverlaps { notes, .. } => {
                 let all = next.notes.clone();
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     let following = all
                         .values()
                         .filter(|other| other.pitch == note.pitch && other.channel == note.channel && other.start > note.start)
@@ -924,14 +962,14 @@ impl MidiItem {
                 if *grid < 1 {
                     return Err(Refused::BadAmount);
                 }
-                next.each(notes, |note| note.length = round(note.length as f64 / *grid as f64).max(1) * grid)?;
+                next.each(&self.resolve(notes), |note| note.length = round(note.length as f64 / *grid as f64).max(1) * grid)?;
             }
             A::StrumChords { notes, shape, seed, .. } => {
                 if !shape.is_valid() {
                     return Err(Refused::BadAmount);
                 }
                 let mut state = *seed;
-                for (n, chord) in next.chords(notes)?.into_iter().enumerate() {
+                for (n, chord) in next.chords(&self.resolve(notes))?.into_iter().enumerate() {
                     let upward = match shape.direction {
                         Direction::Up => true,
                         Direction::Down => false,
@@ -950,7 +988,7 @@ impl MidiItem {
                 }
             }
             A::InvertNotes { notes, axis, .. } => {
-                for (id, note) in next.named(notes)? {
+                for (id, note) in next.named(&self.resolve(notes))? {
                     let p = i32::from(note.pitch);
                     let (to, spelt) = match axis {
                         Axis::Pitch { pitch: about } => (2 * i32::from(*about) - p, None),
@@ -973,7 +1011,7 @@ impl MidiItem {
                 }
             }
             A::ReversePitches { notes, .. } => {
-                let mut order = next.named(notes)?;
+                let mut order = next.named(&self.resolve(notes))?;
                 order.sort_by_key(|(id, note)| (note.start, note.pitch, *id));
                 let pitches: Vec<(u8, Option<Spelling>)> = order.iter().rev().map(|(_, note)| (note.pitch, note.spelling)).collect();
                 for ((id, note), (to, theirs)) in order.iter().zip(pitches) {
@@ -981,14 +1019,14 @@ impl MidiItem {
                 }
             }
             A::RetrogradeNotes { notes, .. } => {
-                let all = next.named(notes)?;
+                let all = next.named(&self.resolve(notes))?;
                 let low = all.iter().map(|(_, note)| note.start).min().unwrap_or(0);
                 let high = all.iter().map(|(_, note)| note.end()).max().unwrap_or(0);
-                next.each(notes, |note| note.start = low + high - note.end())?;
+                next.each(&self.resolve(notes), |note| note.start = low + high - note.end())?;
             }
             A::TransposeInKey { notes, scale, steps, .. } => {
                 check_scale(scale)?;
-                for (id, note) in next.named(notes)? {
+                for (id, note) in next.named(&self.resolve(notes))? {
                     let (degree, off) = scale.below(i32::from(note.pitch));
                     let to = scale.pitch_of(degree + steps) + off;
                     let spelt = if off == 0 { scale.spelling_of(degree + steps) } else { None };
@@ -997,7 +1035,7 @@ impl MidiItem {
             }
             A::SnapToScale { notes, scale, toward, .. } => {
                 check_scale(scale)?;
-                for (id, note) in next.named(notes)? {
+                for (id, note) in next.named(&self.resolve(notes))? {
                     let p = i32::from(note.pitch);
                     let (degree, off) = scale.below(p);
                     if off == 0 {
@@ -1018,7 +1056,7 @@ impl MidiItem {
             } => {
                 check_scale(scale)?;
                 let mut n = first.0;
-                for (from, note) in next.named(notes)? {
+                for (from, note) in next.named(&self.resolve(notes))? {
                     let (degree, off) = scale.below(i32::from(note.pitch));
                     if off != 0 {
                         return Err(Refused::OffScale { pitch: note.pitch });
@@ -1038,7 +1076,7 @@ impl MidiItem {
                 }
             }
             A::InvertChords { notes, up, .. } => {
-                for chord in next.chords(notes)? {
+                for chord in next.chords(&self.resolve(notes))? {
                     let moved = if *up { chord.first() } else { chord.last() };
                     if let Some((id, note)) = moved.copied().filter(|_| chord.len() > 1) {
                         let to = if *up { i32::from(note.pitch) + 12 } else { i32::from(note.pitch) - 12 };
@@ -1050,7 +1088,7 @@ impl MidiItem {
                 if *drop == 0 {
                     return Err(Refused::BadAmount);
                 }
-                for chord in next.chords(notes)? {
+                for chord in next.chords(&self.resolve(notes))? {
                     if chord.len() < usize::from(*drop) {
                         continue;
                     }
@@ -1065,13 +1103,13 @@ impl MidiItem {
                 if low > high {
                     return Err(Refused::BadAmount);
                 }
-                next.each(notes, |note| note.velocity = note.velocity.clamp(*low, *high))?;
+                next.each(&self.resolve(notes), |note| note.velocity = note.velocity.clamp(*low, *high))?;
             }
             A::CurveVelocity { notes, from, to, shape, .. } => {
                 if !(1..=127).contains(from) || !(1..=127).contains(to) {
                     return Err(Refused::VelocityOutOfRange);
                 }
-                let mut order = next.named(notes)?;
+                let mut order = next.named(&self.resolve(notes))?;
                 order.sort_by_key(|(id, note)| (note.start, *id));
                 let (first, last) = (order.first().map_or(0, |n| n.1.start), order.last().map_or(0, |n| n.1.start));
                 for (id, note) in order {
@@ -1085,7 +1123,7 @@ impl MidiItem {
                 if !grid.is_valid() || *every == 0 {
                     return Err(Refused::BadAmount);
                 }
-                next.each(notes, |note| {
+                next.each(&self.resolve(notes), |note| {
                     let (point, k) = grid.nearest(note.start);
                     if point == note.start && k.rem_euclid(i64::from(*every)) == 0 {
                         note.velocity = velocity(i64::from(note.velocity) + i64::from(*amount));
@@ -1094,7 +1132,7 @@ impl MidiItem {
             }
             A::SplitNotesAt { notes, at, first, .. } => {
                 let mut n = first.0;
-                for id in notes {
+                for id in &self.resolve(notes) {
                     n = next.split_at(*id, at, n)?;
                 }
             }
@@ -1103,7 +1141,7 @@ impl MidiItem {
                     return Err(Refused::BadAmount);
                 }
                 let mut n = first.0;
-                for (id, note) in next.named(notes)? {
+                for (id, note) in next.named(&self.resolve(notes))? {
                     n = next.split_at(id, &grid.points_between(note.start, note.end()), n)?;
                 }
             }
@@ -1111,7 +1149,7 @@ impl MidiItem {
                 if *max_gap < 0 {
                     return Err(Refused::BadAmount);
                 }
-                let mut order = next.named(notes)?;
+                let mut order = next.named(&self.resolve(notes))?;
                 order.sort_by_key(|(id, note)| (note.channel, note.pitch, note.start, *id));
                 let mut kept: Option<(NoteId, Note)> = None;
                 for (id, note) in order {
@@ -1128,7 +1166,7 @@ impl MidiItem {
                 if *tolerance < 0 {
                     return Err(Refused::BadAmount);
                 }
-                let mut order = next.named(notes)?;
+                let mut order = next.named(&self.resolve(notes))?;
                 order.sort_by_key(|(id, note)| (note.channel, note.pitch, note.start, *id));
                 let mut kept: Option<Note> = None;
                 for (id, note) in order {
@@ -1145,6 +1183,207 @@ impl MidiItem {
 }
 
 impl MidiItemAction {
+    /// The notes it's for, when it's an edit of notes.
+    pub fn notes_mut(&mut self) -> Option<&mut Target> {
+        use MidiItemAction as A;
+        match self {
+            A::RemoveNotes { notes, .. }
+            | A::MoveNotes { notes, .. }
+            | A::CopyNotes { notes, .. }
+            | A::TransposeNotes { notes, .. }
+            | A::TransposeNotesByInterval { notes, .. }
+            | A::SetVelocity { notes, .. }
+            | A::NudgeVelocity { notes, .. }
+            | A::RampVelocity { notes, .. }
+            | A::ScaleVelocity { notes, .. }
+            | A::SetNotesMuted { notes, .. }
+            | A::SetNotesChannel { notes, .. }
+            | A::Quantize { notes, .. }
+            | A::Humanize { notes, .. }
+            | A::Legato { notes, .. }
+            | A::RespellNotes { notes, .. }
+            | A::ClearNoteSpelling { notes, .. }
+            | A::ClearNoteNotation { notes, .. }
+            | A::QuantizeTo { notes, .. }
+            | A::QuantizeToGroove { notes, .. }
+            | A::StretchNotes { notes, .. }
+            | A::SetNoteLength { notes, .. }
+            | A::ScaleNoteLength { notes, .. }
+            | A::TrimOverlaps { notes, .. }
+            | A::FixLengthsToGrid { notes, .. }
+            | A::StrumChords { notes, .. }
+            | A::InvertNotes { notes, .. }
+            | A::ReversePitches { notes, .. }
+            | A::RetrogradeNotes { notes, .. }
+            | A::TransposeInKey { notes, .. }
+            | A::SnapToScale { notes, .. }
+            | A::AddChordTones { notes, .. }
+            | A::InvertChords { notes, .. }
+            | A::SpreadVoicing { notes, .. }
+            | A::LimitVelocity { notes, .. }
+            | A::CurveVelocity { notes, .. }
+            | A::AccentGrid { notes, .. }
+            | A::SplitNotesAt { notes, .. }
+            | A::SplitNotesAtGrid { notes, .. }
+            | A::GlueNotes { notes, .. }
+            | A::RemoveDuplicateNotes { notes, .. } => Some(notes),
+            A::AddNotes { .. }
+            | A::SetNote { .. }
+            | A::ResizeNote { .. }
+            | A::RemapChannel { .. }
+            | A::SplitNote { .. }
+            | A::JoinNotes { .. }
+            | A::AddEvents { .. }
+            | A::RemoveEvents { .. }
+            | A::SetEvent { .. }
+            | A::MoveEvents { .. }
+            | A::DrawLane { .. }
+            | A::RampLane { .. }
+            | A::ScaleLane { .. }
+            | A::EraseLane { .. }
+            | A::SetNoteSpelling { .. }
+            | A::SetNoteNotation { .. }
+            | A::AddNoteNotation { .. }
+            | A::SetContentLength { .. }
+            | A::JoinItems { .. }
+            | A::Transform { .. } => None,
+        }
+    }
+
+    /// The notes it's for, when it's an edit of notes.
+    pub fn notes(&self) -> Option<&Target> {
+        use MidiItemAction as A;
+        match self {
+            A::RemoveNotes { notes, .. }
+            | A::MoveNotes { notes, .. }
+            | A::CopyNotes { notes, .. }
+            | A::TransposeNotes { notes, .. }
+            | A::TransposeNotesByInterval { notes, .. }
+            | A::SetVelocity { notes, .. }
+            | A::NudgeVelocity { notes, .. }
+            | A::RampVelocity { notes, .. }
+            | A::ScaleVelocity { notes, .. }
+            | A::SetNotesMuted { notes, .. }
+            | A::SetNotesChannel { notes, .. }
+            | A::Quantize { notes, .. }
+            | A::Humanize { notes, .. }
+            | A::Legato { notes, .. }
+            | A::RespellNotes { notes, .. }
+            | A::ClearNoteSpelling { notes, .. }
+            | A::ClearNoteNotation { notes, .. }
+            | A::QuantizeTo { notes, .. }
+            | A::QuantizeToGroove { notes, .. }
+            | A::StretchNotes { notes, .. }
+            | A::SetNoteLength { notes, .. }
+            | A::ScaleNoteLength { notes, .. }
+            | A::TrimOverlaps { notes, .. }
+            | A::FixLengthsToGrid { notes, .. }
+            | A::StrumChords { notes, .. }
+            | A::InvertNotes { notes, .. }
+            | A::ReversePitches { notes, .. }
+            | A::RetrogradeNotes { notes, .. }
+            | A::TransposeInKey { notes, .. }
+            | A::SnapToScale { notes, .. }
+            | A::AddChordTones { notes, .. }
+            | A::InvertChords { notes, .. }
+            | A::SpreadVoicing { notes, .. }
+            | A::LimitVelocity { notes, .. }
+            | A::CurveVelocity { notes, .. }
+            | A::AccentGrid { notes, .. }
+            | A::SplitNotesAt { notes, .. }
+            | A::SplitNotesAtGrid { notes, .. }
+            | A::GlueNotes { notes, .. }
+            | A::RemoveDuplicateNotes { notes, .. } => Some(notes),
+            A::AddNotes { .. }
+            | A::SetNote { .. }
+            | A::ResizeNote { .. }
+            | A::RemapChannel { .. }
+            | A::SplitNote { .. }
+            | A::JoinNotes { .. }
+            | A::AddEvents { .. }
+            | A::RemoveEvents { .. }
+            | A::SetEvent { .. }
+            | A::MoveEvents { .. }
+            | A::DrawLane { .. }
+            | A::RampLane { .. }
+            | A::ScaleLane { .. }
+            | A::EraseLane { .. }
+            | A::SetNoteSpelling { .. }
+            | A::SetNoteNotation { .. }
+            | A::AddNoteNotation { .. }
+            | A::SetContentLength { .. }
+            | A::JoinItems { .. }
+            | A::Transform { .. } => None,
+        }
+    }
+
+    /// It, on item `item` (a transform's step takes the transform's).
+    pub fn set_item(&mut self, item: ItemId) {
+        use MidiItemAction as A;
+        match self {
+            A::JoinItems { first, .. } => *first = item,
+            A::AddNotes { id, .. } => *id = item,
+            A::RemoveNotes { id, .. } => *id = item,
+            A::SetNote { id, .. } => *id = item,
+            A::MoveNotes { id, .. } => *id = item,
+            A::CopyNotes { id, .. } => *id = item,
+            A::ResizeNote { id, .. } => *id = item,
+            A::TransposeNotes { id, .. } => *id = item,
+            A::TransposeNotesByInterval { id, .. } => *id = item,
+            A::SetVelocity { id, .. } => *id = item,
+            A::NudgeVelocity { id, .. } => *id = item,
+            A::RampVelocity { id, .. } => *id = item,
+            A::ScaleVelocity { id, .. } => *id = item,
+            A::SetNotesMuted { id, .. } => *id = item,
+            A::SetNotesChannel { id, .. } => *id = item,
+            A::RemapChannel { id, .. } => *id = item,
+            A::Quantize { id, .. } => *id = item,
+            A::Humanize { id, .. } => *id = item,
+            A::Legato { id, .. } => *id = item,
+            A::SplitNote { id, .. } => *id = item,
+            A::JoinNotes { id, .. } => *id = item,
+            A::AddEvents { id, .. } => *id = item,
+            A::RemoveEvents { id, .. } => *id = item,
+            A::SetEvent { id, .. } => *id = item,
+            A::MoveEvents { id, .. } => *id = item,
+            A::DrawLane { id, .. } => *id = item,
+            A::RampLane { id, .. } => *id = item,
+            A::ScaleLane { id, .. } => *id = item,
+            A::EraseLane { id, .. } => *id = item,
+            A::SetNoteSpelling { id, .. } => *id = item,
+            A::RespellNotes { id, .. } => *id = item,
+            A::ClearNoteSpelling { id, .. } => *id = item,
+            A::SetNoteNotation { id, .. } => *id = item,
+            A::AddNoteNotation { id, .. } => *id = item,
+            A::ClearNoteNotation { id, .. } => *id = item,
+            A::SetContentLength { id, .. } => *id = item,
+            A::QuantizeTo { id, .. } => *id = item,
+            A::QuantizeToGroove { id, .. } => *id = item,
+            A::StretchNotes { id, .. } => *id = item,
+            A::SetNoteLength { id, .. } => *id = item,
+            A::ScaleNoteLength { id, .. } => *id = item,
+            A::TrimOverlaps { id, .. } => *id = item,
+            A::FixLengthsToGrid { id, .. } => *id = item,
+            A::StrumChords { id, .. } => *id = item,
+            A::InvertNotes { id, .. } => *id = item,
+            A::ReversePitches { id, .. } => *id = item,
+            A::RetrogradeNotes { id, .. } => *id = item,
+            A::TransposeInKey { id, .. } => *id = item,
+            A::SnapToScale { id, .. } => *id = item,
+            A::AddChordTones { id, .. } => *id = item,
+            A::InvertChords { id, .. } => *id = item,
+            A::SpreadVoicing { id, .. } => *id = item,
+            A::LimitVelocity { id, .. } => *id = item,
+            A::CurveVelocity { id, .. } => *id = item,
+            A::AccentGrid { id, .. } => *id = item,
+            A::SplitNotesAt { id, .. } => *id = item,
+            A::SplitNotesAtGrid { id, .. } => *id = item,
+            A::GlueNotes { id, .. } => *id = item,
+            A::RemoveDuplicateNotes { id, .. } => *id = item,
+            A::Transform { id, .. } => *id = item,
+        }
+    }
+
     /// The item it edits (the first, for a join).
     pub fn item(&self) -> ItemId {
         use MidiItemAction as A;
@@ -1206,7 +1445,8 @@ impl MidiItemAction {
             | A::SplitNotesAt { id, .. }
             | A::SplitNotesAtGrid { id, .. }
             | A::GlueNotes { id, .. }
-            | A::RemoveDuplicateNotes { id, .. } => *id,
+            | A::RemoveDuplicateNotes { id, .. }
+            | A::Transform { id, .. } => *id,
             A::JoinItems { first, .. } => *first,
         }
     }

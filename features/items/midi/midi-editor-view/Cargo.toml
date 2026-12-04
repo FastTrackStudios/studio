@@ -12,6 +12,9 @@ kind = "ui"
 [dependencies]
 # What it edits, and the one rule each edit is judged by.
 midi-item.workspace = true
+# Every way of selecting, one rule a script and a gesture share; the
+# selection published as this person's presence.
+midi-selection.workspace = true
 item.workspace = true
 # Bars and beats over the item's ticks, and the seconds a pointer carries.
 tempo-map.workspace = true

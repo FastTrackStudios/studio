@@ -50,6 +50,7 @@
 
 extern crate alloc;
 
+pub mod filter;
 mod notation;
 mod rule;
 pub mod tools;
@@ -67,6 +68,7 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
+pub use filter::{EventFilter, NoteFilter, Target};
 pub use rule::{LanePoint, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
 
 /// What the MIDI kind's items say they are.
@@ -659,3 +661,5 @@ mod tests;
 mod notation_tests;
 #[cfg(test)]
 mod tools_tests;
+#[cfg(test)]
+mod filter_tests;

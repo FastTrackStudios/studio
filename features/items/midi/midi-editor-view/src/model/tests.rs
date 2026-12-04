@@ -102,7 +102,7 @@ fn a_double_click_on_empty_roll_inserts_a_cell_long_note_and_on_a_note_erases_it
     let Some(MidiItemAction::AddNotes { notes, .. }) = &done.action else { panic!("adds") };
     assert_eq!((notes[0].note.start, notes[0].note.length, notes[0].note.pitch), (960, 240, 70));
     let done = gesture::double_click(&ed(&c, &some(&[2])), Hit::Body(n(2)), at(1000, 64), PLAIN);
-    assert_eq!(done.action, Some(MidiItemAction::RemoveNotes { id: ITEM, notes: vec![n(2)] }));
+    assert_eq!(done.action, Some(MidiItemAction::RemoveNotes { id: ITEM, notes: vec![n(2)].into() }));
     assert!(!applied(&c, &done).expect("taken").notes.contains_key(&n(2)));
 }
 
@@ -176,7 +176,7 @@ fn a_dragged_note_moves_in_time_and_pitch_on_the_grid() {
     let c = content();
     // D (bar 2, beat 2) grabbed and dragged 1,000 ticks later, up two.
     let done = gesture(&ed(&c, &none()), Hit::Body(n(4)), at(4900, 62), at(5900, 64), PLAIN);
-    assert_eq!(done.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)], ticks: 960, semitones: 2 }), "the start lands on the grid");
+    assert_eq!(done.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: 960, semitones: 2 }), "the start lands on the grid");
     let after = applied(&c, &done).expect("taken");
     assert_eq!((after.notes[&n(4)].start, after.notes[&n(4)].pitch), (BAR + 1920, 64));
 }
@@ -185,23 +185,23 @@ fn a_dragged_note_moves_in_time_and_pitch_on_the_grid() {
 fn shift_drags_off_the_grid() {
     let c = content();
     let done = gesture(&ed(&c, &none()), Hit::Body(n(4)), at(4900, 62), at(5900, 62), SHIFT);
-    assert_eq!(done.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)], ticks: 1000, semitones: 0 }));
+    assert_eq!(done.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: 1000, semitones: 0 }));
 }
 
 #[test]
 fn a_selected_note_dragged_moves_the_whole_selection() {
     let c = content();
     let done = gesture(&ed(&c, &some(&[1, 2, 3])), Hit::Body(n(2)), at(100, 64), at(100 + BAR, 65), PLAIN);
-    assert_eq!(done.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(1), n(2), n(3)], ticks: BAR, semitones: 1 }));
+    assert_eq!(done.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(1), n(2), n(3)].into(), ticks: BAR, semitones: 1 }));
 }
 
 #[test]
 fn a_drag_is_never_refused_it_stops_at_the_start_and_the_keyboards_ends() {
     let c = content();
     let before = gesture(&ed(&c, &none()), Hit::Body(n(4)), at(4900, 62), at(-9000, 62), PLAIN);
-    assert_eq!(before.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)], ticks: -(BAR + 960), semitones: 0 }));
+    assert_eq!(before.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: -(BAR + 960), semitones: 0 }));
     let up = gesture(&ed(&c, &some(&[1, 2, 3])), Hit::Body(n(3)), at(100, 67), at(100, 127), PLAIN);
-    assert_eq!(up.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(1), n(2), n(3)], ticks: 0, semitones: 60 }), "G stops at 127");
+    assert_eq!(up.action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(1), n(2), n(3)].into(), ticks: 0, semitones: 60 }), "G stops at 127");
     assert!(applied(&c, &up).is_ok());
 }
 
@@ -209,7 +209,7 @@ fn a_drag_is_never_refused_it_stops_at_the_start_and_the_keyboards_ends() {
 fn alt_drag_copies_and_selects_the_copies() {
     let c = content();
     let done = gesture(&ed(&c, &some(&[1, 2, 3])), Hit::Body(n(1)), at(100, 60), at(100 + BAR, 60), ALT);
-    assert_eq!(done.action, Some(MidiItemAction::CopyNotes { id: ITEM, notes: vec![n(1), n(2), n(3)], ticks: BAR, semitones: 0, first: n(5) }));
+    assert_eq!(done.action, Some(MidiItemAction::CopyNotes { id: ITEM, notes: vec![n(1), n(2), n(3)].into(), ticks: BAR, semitones: 0, first: n(5) }));
     assert_eq!(done.selection, Some(some(&[5, 6, 7])));
     let after = applied(&c, &done).expect("taken");
     assert_eq!(after.notes.len(), 7);
@@ -227,17 +227,17 @@ fn ctrl_drag_copies_too() {
 fn ctrl_d_duplicates_the_selection_right_after_itself() {
     let c = content();
     let done = gesture::key(&ed(&c, &some(&[1, 2, 3])), "d", CTRL);
-    assert_eq!(done.action, Some(MidiItemAction::CopyNotes { id: ITEM, notes: vec![n(1), n(2), n(3)], ticks: BAR, semitones: 0, first: n(5) }));
+    assert_eq!(done.action, Some(MidiItemAction::CopyNotes { id: ITEM, notes: vec![n(1), n(2), n(3)].into(), ticks: BAR, semitones: 0, first: n(5) }));
 }
 
 #[test]
 fn arrows_nudge_by_a_cell_and_transpose_by_a_semitone_or_an_octave() {
     let c = content();
     let sel = some(&[4]);
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowRight", PLAIN).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)], ticks: 240, semitones: 0 }));
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowLeft", PLAIN).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)], ticks: -240, semitones: 0 }));
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowUp", PLAIN).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)], semitones: 1 }));
-    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowDown", SHIFT).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)], semitones: -12 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowRight", PLAIN).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: 240, semitones: 0 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowLeft", PLAIN).action, Some(MidiItemAction::MoveNotes { id: ITEM, notes: vec![n(4)].into(), ticks: -240, semitones: 0 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowUp", PLAIN).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)].into(), semitones: 1 }));
+    assert_eq!(gesture::key(&ed(&c, &sel), "ArrowDown", SHIFT).action, Some(MidiItemAction::TransposeNotes { id: ITEM, notes: vec![n(4)].into(), semitones: -12 }));
     assert_eq!(gesture::key(&ed(&c, &some(&[1])), "ArrowLeft", PLAIN), Done::default(), "at the start already: nothing");
 }
 
@@ -281,7 +281,7 @@ fn an_edge_never_passes_the_other_nor_the_content_start() {
 fn delete_removes_the_selection_and_with_none_does_nothing() {
     let c = content();
     let done = gesture::key(&ed(&c, &some(&[2, 3])), "Delete", PLAIN);
-    assert_eq!(done, Done { action: Some(MidiItemAction::RemoveNotes { id: ITEM, notes: vec![n(2), n(3)] }), selection: Some(none()) });
+    assert_eq!(done, Done { action: Some(MidiItemAction::RemoveNotes { id: ITEM, notes: vec![n(2), n(3)].into() }), selection: Some(none()) });
     assert_eq!(gesture::key(&ed(&c, &none()), "Delete", PLAIN), Done::default());
 }
 
@@ -290,7 +290,7 @@ fn q_quantizes_the_selection_to_the_grid() {
     let mut c = content();
     c.notes.insert(n(9), Note::new(250, 100, 72, 100));
     let done = gesture::key(&ed(&c, &some(&[9])), "q", PLAIN);
-    assert_eq!(done.action, Some(MidiItemAction::Quantize { id: ITEM, notes: vec![n(9)], grid: 240, offset: 0, strength: 1.0, ends: false }));
+    assert_eq!(done.action, Some(MidiItemAction::Quantize { id: ITEM, notes: vec![n(9)].into(), grid: 240, offset: 0, strength: 1.0, ends: false }));
     assert_eq!(applied(&c, &done).expect("taken").notes[&n(9)].start, 240);
 }
 
@@ -300,7 +300,7 @@ fn m_mutes_and_again_unmutes() {
     let done = gesture::key(&ed(&c, &some(&[4])), "m", PLAIN);
     let muted = applied(&c, &done).expect("taken");
     assert!(muted.notes[&n(4)].muted);
-    assert_eq!(gesture::key(&ed(&muted, &some(&[4])), "m", PLAIN).action, Some(MidiItemAction::SetNotesMuted { id: ITEM, notes: vec![n(4)], muted: false }));
+    assert_eq!(gesture::key(&ed(&muted, &some(&[4])), "m", PLAIN).action, Some(MidiItemAction::SetNotesMuted { id: ITEM, notes: vec![n(4)].into(), muted: false }));
 }
 
 // ── velocity ────────────────────────────────────────────────────────────
@@ -310,7 +310,7 @@ fn a_stem_dragged_sets_that_notes_velocity() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
     let done = gesture::release(&ed(&c, &none()), &grab, at(0, 0), 110, PLAIN);
-    assert_eq!(done.action, Some(MidiItemAction::SetVelocity { id: ITEM, notes: vec![n(4)], velocity: 110 }));
+    assert_eq!(done.action, Some(MidiItemAction::SetVelocity { id: ITEM, notes: vec![n(4)].into(), velocity: 110 }));
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
     let c = content();
     let grab = lanes::press_stem(&c, n(1), &some(&[1, 2, 4])).expect("a note");
     let done = gesture::release(&ed(&c, &some(&[1, 2, 4])), &grab, at(0, 0), 100, PLAIN);
-    assert_eq!(done.action, Some(MidiItemAction::NudgeVelocity { id: ITEM, notes: vec![n(1), n(2), n(4)], by: 10 }));
+    assert_eq!(done.action, Some(MidiItemAction::NudgeVelocity { id: ITEM, notes: vec![n(1), n(2), n(4)].into(), by: 10 }));
     let after = applied(&c, &done).expect("taken");
     assert_eq!(after.notes[&n(4)].velocity, 74);
 }
@@ -443,7 +443,7 @@ fn sharp_flat_and_n_set_and_clear_the_selections_spelling() {
     let flats = applied(&sharps, &gesture::key(&ed(&sharps, &sel), "b", PLAIN)).expect("taken");
     assert_eq!(flats.notes[&n(9)].spelling, Some(spelt("Db")));
     let cleared = gesture::key(&ed(&flats, &sel), "n", PLAIN);
-    assert_eq!(cleared.action, Some(MidiItemAction::ClearNoteSpelling { id: ITEM, notes: vec![n(9)] }));
+    assert_eq!(cleared.action, Some(MidiItemAction::ClearNoteSpelling { id: ITEM, notes: vec![n(9)].into() }));
     assert_eq!(applied(&flats, &cleared).expect("taken").notes[&n(9)].spelling, None);
 }
 
@@ -654,4 +654,26 @@ proptest! {
             prop_assert!(c.apply(action).is_ok(), "{action:?}");
         }
     }
+}
+
+#[test]
+fn ctrl_i_inverts_the_selection() {
+    let c = content();
+    let selection = BTreeSet::from([n(1)]);
+    let done = gesture::key(&ed(&c, &selection), "i", Mods { ctrl: true, ..PLAIN });
+    let inverted = done.selection.expect("a selection");
+    assert_eq!(inverted.len(), c.notes.len() - 1);
+    assert!(!inverted.contains(&n(1)));
+    assert_eq!(done.action, None, "selecting is never an edit");
+}
+
+#[test]
+fn shift_double_click_selects_every_note_on_its_pitch() {
+    let mut c = content();
+    let pitch = c.notes[&n(1)].pitch;
+    c.notes.insert(n(77), midi_item::Note::new(5000, 100, pitch, 90));
+    let none = BTreeSet::new();
+    let done = gesture::double_click(&ed(&c, &none), Hit::Body(n(1)), at(0, pitch), SHIFT);
+    assert_eq!(done.selection, Some(BTreeSet::from([n(1), n(77)])));
+    assert_eq!(done.action, None, "not erased");
 }

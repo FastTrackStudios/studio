@@ -1322,6 +1322,7 @@ actions! {
         SplitNotesAtGrid "split_notes_at_grid" Changes,
         GlueNotes "glue_notes" Changes,
         RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
+        Transform "transform" Changes,
     }
     VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
         SetVideoSource "set_video_source" Changes,

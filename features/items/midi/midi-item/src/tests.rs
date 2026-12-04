@@ -111,13 +111,13 @@ fn every_kind_of_event_reads_back_from_its_line() {
 fn adding_and_removing_notes() {
     let added = after(MidiItemAction::AddNotes { id: ID, notes: vec![NewNote { id: n(9), note: Note::new(0, 240, 48, 90) }] });
     assert_eq!(added.notes[&n(9)].pitch, 48);
-    let removed = after(MidiItemAction::RemoveNotes { id: ID, notes: vec![n(1)] });
+    let removed = after(MidiItemAction::RemoveNotes { id: ID, notes: vec![n(1)].into() });
     assert!(!removed.notes.contains_key(&n(1)));
     assert_eq!(
         refused(MidiItemAction::AddNotes { id: ID, notes: vec![NewNote { id: n(1), note: Note::new(0, 1, 60, 1) }] }),
         MidiItemError::NoteExists { note: n(1) }
     );
-    assert_eq!(refused(MidiItemAction::RemoveNotes { id: ID, notes: vec![n(9)] }), MidiItemError::NoSuchNote { note: n(9) });
+    assert_eq!(refused(MidiItemAction::RemoveNotes { id: ID, notes: vec![n(9)].into() }), MidiItemError::NoSuchNote { note: n(9) });
 }
 
 #[test]
@@ -139,15 +139,15 @@ fn refused_for_an_item_that_isnt_there_or_isnt_midi() {
 
 #[test]
 fn moving_resizing_transposing_and_setting_a_note() {
-    let moved = after(MidiItemAction::MoveNotes { id: ID, notes: vec![n(2)], ticks: 240, semitones: -1 });
+    let moved = after(MidiItemAction::MoveNotes { id: ID, notes: vec![n(2)].into(), ticks: 240, semitones: -1 });
     assert_eq!((moved.notes[&n(2)].start, moved.notes[&n(2)].pitch), (1200, 63));
-    assert_eq!(refused(MidiItemAction::MoveNotes { id: ID, notes: vec![n(1)], ticks: -1, semitones: 0 }), MidiItemError::BeforeTheContent);
+    assert_eq!(refused(MidiItemAction::MoveNotes { id: ID, notes: vec![n(1)].into(), ticks: -1, semitones: 0 }), MidiItemError::BeforeTheContent);
     let resized = after(MidiItemAction::ResizeNote { id: ID, note: n(1), start: 10, length: 20 });
     assert_eq!((resized.notes[&n(1)].start, resized.notes[&n(1)].length), (10, 20));
     assert_eq!(refused(MidiItemAction::ResizeNote { id: ID, note: n(1), start: 0, length: 0 }), MidiItemError::TooShort);
-    let up = after(MidiItemAction::TransposeNotes { id: ID, notes: all(), semitones: 12 });
+    let up = after(MidiItemAction::TransposeNotes { id: ID, notes: all().into(), semitones: 12 });
     assert_eq!(up.notes[&n(4)].pitch, 84);
-    assert_eq!(refused(MidiItemAction::TransposeNotes { id: ID, notes: all(), semitones: 60 }), MidiItemError::PitchOutOfRange);
+    assert_eq!(refused(MidiItemAction::TransposeNotes { id: ID, notes: all().into(), semitones: 60 }), MidiItemError::PitchOutOfRange);
     let set = after(MidiItemAction::SetNote { id: ID, note: n(1), value: Note { muted: true, ..Note::new(5, 5, 1, 1) } });
     assert!(set.notes[&n(1)].muted);
     assert_eq!(
@@ -158,22 +158,22 @@ fn moving_resizing_transposing_and_setting_a_note() {
 
 #[test]
 fn velocity_edits() {
-    assert_eq!(after(MidiItemAction::SetVelocity { id: ID, notes: vec![n(1)], velocity: 7 }).notes[&n(1)].velocity, 7);
-    assert_eq!(refused(MidiItemAction::SetVelocity { id: ID, notes: vec![n(1)], velocity: 0 }), MidiItemError::VelocityOutOfRange);
-    assert_eq!(after(MidiItemAction::NudgeVelocity { id: ID, notes: vec![n(1)], by: 100 }).notes[&n(1)].velocity, 127, "a nudge clamps");
-    let ramp = after(MidiItemAction::RampVelocity { id: ID, notes: all(), from: 10, to: 100 });
+    assert_eq!(after(MidiItemAction::SetVelocity { id: ID, notes: vec![n(1)].into(), velocity: 7 }).notes[&n(1)].velocity, 7);
+    assert_eq!(refused(MidiItemAction::SetVelocity { id: ID, notes: vec![n(1)].into(), velocity: 0 }), MidiItemError::VelocityOutOfRange);
+    assert_eq!(after(MidiItemAction::NudgeVelocity { id: ID, notes: vec![n(1)].into(), by: 100 }).notes[&n(1)].velocity, 127, "a nudge clamps");
+    let ramp = after(MidiItemAction::RampVelocity { id: ID, notes: all().into(), from: 10, to: 100 });
     assert_eq!(all().iter().map(|id| ramp.notes[id].velocity).collect::<Vec<_>>(), [10, 40, 70, 100]);
-    assert_eq!(refused(MidiItemAction::RampVelocity { id: ID, notes: all(), from: 0, to: 100 }), MidiItemError::VelocityOutOfRange);
-    let squashed = after(MidiItemAction::ScaleVelocity { id: ID, notes: vec![n(1)], pivot: 64, factor: 0.5 });
+    assert_eq!(refused(MidiItemAction::RampVelocity { id: ID, notes: all().into(), from: 0, to: 100 }), MidiItemError::VelocityOutOfRange);
+    let squashed = after(MidiItemAction::ScaleVelocity { id: ID, notes: vec![n(1)].into(), pivot: 64, factor: 0.5 });
     assert_eq!(squashed.notes[&n(1)].velocity, 82);
-    assert_eq!(refused(MidiItemAction::ScaleVelocity { id: ID, notes: vec![n(1)], pivot: 64, factor: -1.0 }), MidiItemError::BadAmount);
+    assert_eq!(refused(MidiItemAction::ScaleVelocity { id: ID, notes: vec![n(1)].into(), pivot: 64, factor: -1.0 }), MidiItemError::BadAmount);
 }
 
 #[test]
 fn mute_and_channels() {
-    assert!(after(MidiItemAction::SetNotesMuted { id: ID, notes: vec![n(1)], muted: true }).notes[&n(1)].muted);
-    assert_eq!(after(MidiItemAction::SetNotesChannel { id: ID, notes: vec![n(1)], channel: 9 }).notes[&n(1)].channel, 9);
-    assert_eq!(refused(MidiItemAction::SetNotesChannel { id: ID, notes: vec![n(1)], channel: 16 }), MidiItemError::ChannelOutOfRange);
+    assert!(after(MidiItemAction::SetNotesMuted { id: ID, notes: vec![n(1)].into(), muted: true }).notes[&n(1)].muted);
+    assert_eq!(after(MidiItemAction::SetNotesChannel { id: ID, notes: vec![n(1)].into(), channel: 9 }).notes[&n(1)].channel, 9);
+    assert_eq!(refused(MidiItemAction::SetNotesChannel { id: ID, notes: vec![n(1)].into(), channel: 16 }), MidiItemError::ChannelOutOfRange);
     let remapped = after(MidiItemAction::RemapChannel { id: ID, from: 0, to: 2 });
     assert!(remapped.notes.values().all(|note| note.channel == 2));
     assert!(matches!(remapped.events[&e(1)].body, Body::Channel { channel: 2, .. }));
@@ -182,14 +182,14 @@ fn mute_and_channels() {
 
 #[test]
 fn quantize_pulls_towards_the_grid_by_its_strength() {
-    let off = after(MidiItemAction::MoveNotes { id: ID, notes: vec![n(2)], ticks: 100, semitones: 0 });
+    let off = after(MidiItemAction::MoveNotes { id: ID, notes: vec![n(2)].into(), ticks: 100, semitones: 0 });
     assert_eq!(off.notes[&n(2)].start, 1060);
     let mut items = items();
     items = items
         .apply(&ItemAction::SetItemData { id: ID, data: off.write_into(&KindData::new()) })
         .unwrap();
     let quantize = |strength, ends| {
-        let action = MidiItemAction::Quantize { id: ID, notes: vec![n(2)], grid: 480, offset: 0, strength, ends };
+        let action = MidiItemAction::Quantize { id: ID, notes: vec![n(2)].into(), grid: 480, offset: 0, strength, ends };
         let ItemAction::SetItemData { data, .. } = &action.to_item_actions(&items, &TempoMap::default()).unwrap()[0] else { panic!() };
         MidiItem::from_data(data).unwrap().notes[&n(2)]
     };
@@ -197,15 +197,15 @@ fn quantize_pulls_towards_the_grid_by_its_strength() {
     assert_eq!(quantize(1.0, false).end(), 2020, "the end stays");
     assert_eq!(quantize(0.5, false).start, 1010);
     assert_eq!(quantize(1.0, true).end(), 1920);
-    for bad in [MidiItemAction::Quantize { id: ID, notes: all(), grid: 0, offset: 0, strength: 1.0, ends: false },
-        MidiItemAction::Quantize { id: ID, notes: all(), grid: 240, offset: 0, strength: 1.5, ends: false }] {
+    for bad in [MidiItemAction::Quantize { id: ID, notes: all().into(), grid: 0, offset: 0, strength: 1.0, ends: false },
+        MidiItemAction::Quantize { id: ID, notes: all().into(), grid: 240, offset: 0, strength: 1.5, ends: false }] {
         assert_eq!(refused(bad), MidiItemError::BadAmount);
     }
 }
 
 #[test]
 fn humanize_is_the_same_for_one_seed_and_stays_in_range() {
-    let human = |seed| after(MidiItemAction::Humanize { id: ID, notes: all(), timing: 30, velocity: 10, seed });
+    let human = |seed| after(MidiItemAction::Humanize { id: ID, notes: all().into(), timing: 30, velocity: 10, seed });
     assert_eq!(human(7), human(7));
     assert_ne!(human(7), human(8));
     for note in human(7).notes.values() {
@@ -218,12 +218,12 @@ fn legato_reaches_the_next_note_on_its_pitch() {
     let mut items = items();
     let content = after(MidiItemAction::AddNotes { id: ID, notes: vec![NewNote { id: n(5), note: Note::new(3000, 10, 60, 90) }] });
     items = items.apply(&ItemAction::SetItemData { id: ID, data: content.write_into(&KindData::new()) }).unwrap();
-    let action = MidiItemAction::Legato { id: ID, notes: vec![n(1), n(2)], gap: 10 };
+    let action = MidiItemAction::Legato { id: ID, notes: vec![n(1), n(2)].into(), gap: 10 };
     let ItemAction::SetItemData { data, .. } = &action.to_item_actions(&items, &TempoMap::default()).unwrap()[0] else { panic!() };
     let legato = MidiItem::from_data(data).unwrap();
     assert_eq!(legato.notes[&n(1)].length, 2990, "to the next C, less the gap");
     assert_eq!(legato.notes[&n(2)].length, 960, "no next E: unchanged");
-    assert_eq!(refused(MidiItemAction::Legato { id: ID, notes: all(), gap: -1 }), MidiItemError::BadAmount);
+    assert_eq!(refused(MidiItemAction::Legato { id: ID, notes: all().into(), gap: -1 }), MidiItemError::BadAmount);
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn removing_a_note_takes_its_expression_and_joining_moves_it() {
         events: vec![NewEvent { id: e(5), event: Event { at: 0, body: Body::Expression { note: n(1), dimension: Dimension::Pan, value: 0.5 } } }],
     };
     let content = after(with);
-    let gone = content.apply(&MidiItemAction::RemoveNotes { id: ID, notes: vec![n(1)] }).unwrap();
+    let gone = content.apply(&MidiItemAction::RemoveNotes { id: ID, notes: vec![n(1)].into() }).unwrap();
     assert!(!gone.events.contains_key(&e(5)));
 }
 
@@ -347,7 +347,7 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     assert_eq!(action, MidiItemAction::AddNotes { id: ID, notes: vec![NewNote { id: n(7), note: Note::new(0, 960, 60, 100) }] });
     let event: Event = serde_json::from_str(r#"{"at": 0, "type": "text", "kind": "lyric", "text": "la"}"#).unwrap();
     assert_eq!(event.body, Body::Text { kind: TextKind::Lyric, text: "la".to_string() });
-    assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 59, "the 36 edits and the 23 tools (#835)");
+    assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 60, "the 36 edits, the 23 tools (#835) and transform (#836)");
 }
 
 fn note() -> impl Strategy<Value = Note> {
@@ -370,16 +370,16 @@ proptest! {
     /// Transposing up then down is where it started, or refused whole.
     #[test]
     fn transposing_there_and_back(semitones in -127..127i32) {
-        let up = content().apply(&MidiItemAction::TransposeNotes { id: ID, notes: all(), semitones });
+        let up = content().apply(&MidiItemAction::TransposeNotes { id: ID, notes: all().into(), semitones });
         if let Ok(up) = up {
-            prop_assert_eq!(up.apply(&MidiItemAction::TransposeNotes { id: ID, notes: all(), semitones: -semitones }).unwrap(), content());
+            prop_assert_eq!(up.apply(&MidiItemAction::TransposeNotes { id: ID, notes: all().into(), semitones: -semitones }).unwrap(), content());
         }
     }
 
     /// Whatever a quantize does, every note is still a note, and full strength lands on the grid.
     #[test]
     fn quantize_keeps_notes_valid(grid in 1..2000i64, offset in 0..100i64, strength in 0.0..=1.0f64, ends in any::<bool>()) {
-        let action = MidiItemAction::Quantize { id: ID, notes: all(), grid, offset, strength, ends };
+        let action = MidiItemAction::Quantize { id: ID, notes: all().into(), grid, offset, strength, ends };
         if let Ok(quantized) = content().apply(&action) {
             prop_assert!(quantized.check().is_ok());
             if strength == 1.0 {
@@ -397,7 +397,7 @@ fn a_one_note_change_rereads_one_note() {
     }
     let was = big.write_into(&item::KindData::new());
     // Someone else moves one note: one field changes.
-    let moved = big.apply(&MidiItemAction::MoveNotes { id: ID, notes: vec![n(500)], ticks: 10, semitones: 0 }).unwrap();
+    let moved = big.apply(&MidiItemAction::MoveNotes { id: ID, notes: vec![n(500)].into(), ticks: 10, semitones: 0 }).unwrap();
     let now = moved.write_into(&was);
     let (reread, read) = big.reread(&was, &now).unwrap();
     assert_eq!(read, 1, "one field read again, not 100,000");
@@ -409,7 +409,7 @@ fn a_one_note_change_rereads_one_note() {
 fn a_reread_forgets_what_went() {
     let c = content();
     let was = c.write_into(&item::KindData::new());
-    let less = c.apply(&MidiItemAction::RemoveNotes { id: ID, notes: vec![n(2)] }).unwrap();
+    let less = c.apply(&MidiItemAction::RemoveNotes { id: ID, notes: vec![n(2)].into() }).unwrap();
     let (reread, read) = c.reread(&was, &less.write_into(&was)).unwrap();
     assert_eq!((reread, read), (less, 1));
 }

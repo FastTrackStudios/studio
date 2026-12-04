@@ -121,12 +121,12 @@ fn bulk_times() {
     let mut content = MidiItem::new();
     let decode = time(&mut || content = MidiItem::of(&item).expect("MIDI"));
     let all: Vec<NoteId> = content.notes.keys().copied().collect();
-    let quantize = MidiItemAction::QuantizeTo { id: ids::ITEM, notes: all.clone(), grid: Grid { division: 240, offset: 0, swing: 0.5 }, strength: 1.0, what: Default::default(), within: 0, leave: 0 };
+    let quantize = MidiItemAction::QuantizeTo { id: ids::ITEM, notes: all.clone().into(), grid: Grid { division: 240, offset: 0, swing: 0.5 }, strength: 1.0, what: Default::default(), within: 0, leave: 0 };
     let mut after = MidiItem::new();
     let rule = time(&mut || after = content.apply(&quantize).expect("quantised"));
     let mut written = item.data.clone();
     let write = time(&mut || written = after.write_into(&item.data));
-    let one = content.apply(&MidiItemAction::MoveNotes { id: ids::ITEM, notes: vec![NoteId(10_500)], ticks: 10, semitones: 0 }).expect("moved").write_into(&item.data);
+    let one = content.apply(&MidiItemAction::MoveNotes { id: ids::ITEM, notes: vec![NoteId(10_500)].into(), ticks: 10, semitones: 0 }).expect("moved").write_into(&item.data);
     let reread = time(&mut || {
         let _ = content.reread(&item.data, &one);
     });

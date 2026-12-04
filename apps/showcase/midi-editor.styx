@@ -47,6 +47,13 @@ interactions (
         {at 0.3, does click, on "the note G5 of bar 1", says "click a note"}
         {at 1.0, does key, key "ctrl+a", says "ctrl+A: every note"}
     )}
+    {name "select notes like this one", binding "shift+double-click a note", seconds 2, expect ("3 of the selected note G5"), steps (
+        {at 0.3, does double_click, on "the note G5 of bar 1", hold shift, says "shift+double-click: every note on its pitch"}
+    )}
+    {name "invert the selection", binding "ctrl+I", seconds 2.5, expect ("25 of the selected notes"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "click a note"}
+        {at 1.0, does key, key "ctrl+i", says "ctrl+I: every other note"}
+    )}
     {name "move notes", binding "drag a note", seconds 2.5, expect ("0 of the note F5 of bar 2" "2 of the note F5 of bar 3"), steps (
         {at 0.3, does drag, on "the note F5 of bar 2", by "288 0", lasts 1.0, says "drag the note a bar on"}
     )}
