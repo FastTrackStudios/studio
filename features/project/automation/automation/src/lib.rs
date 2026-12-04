@@ -43,6 +43,7 @@ extern crate alloc;
 mod address;
 pub mod by_section;
 mod items;
+pub mod edits;
 mod modes;
 pub mod timebase;
 
@@ -54,6 +55,7 @@ pub use self::address::OTHER;
 use curve::{Point, Shape, value_at};
 pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
 pub use self::timebase::EnvelopeTime;
+pub use self::edits::{Convert, Pivot, PointSet, Span};
 pub use self::items::{
     AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Pool, PoolId, curve_between,
     item_action_schema,
@@ -640,6 +642,18 @@ impl Automation {
             .ok_or(AutomationError::NoSuchEnvelope { id })
     }
 
+    /// Envelope `id` replaced by what `plan` makes of it, every point
+    /// checked (a time, a value in range, a tension).
+    fn planned(&mut self, id: EnvelopeId, plan: impl FnOnce(&Envelope) -> Result<Envelope, AutomationError>) -> Result<(), AutomationError> {
+        let envelope = self.envelope_mut(id)?;
+        let planned = plan(envelope)?;
+        for point in &planned.points {
+            check_point(&planned.target, point)?;
+        }
+        *envelope = planned;
+        Ok(())
+    }
+
     /// The automation after `action`, or why it's refused.
     pub fn apply(&self, action: &AutomationAction) -> Result<Automation, AutomationError> {
         let mut next = self.clone();
@@ -768,6 +782,69 @@ impl Automation {
                     }
                 }
             }
+            AutomationAction::MovePoints { set, by_time, by_value } => {
+                next.planned(set.envelope, |envelope| edits::plan_move(envelope, &set.ids, *by_time, *by_value))?;
+            }
+            AutomationAction::StretchPoints { set, span, to } => {
+                next.planned(set.envelope, |envelope| edits::plan_stretch(envelope, &set.ids, *span, *to))?;
+            }
+            AutomationAction::ScalePoints { set, factor, pivot } => {
+                next.planned(set.envelope, |envelope| edits::plan_scale(envelope, &set.ids, *factor, *pivot))?;
+            }
+            AutomationAction::OffsetPoints { set, by } => {
+                next.planned(set.envelope, |envelope| edits::plan_offset(envelope, &set.ids, *by))?;
+            }
+            AutomationAction::CompressPoints { set, ratio, pivot } => {
+                next.planned(set.envelope, |envelope| edits::plan_compress(envelope, &set.ids, *ratio, *pivot))?;
+            }
+            AutomationAction::TiltPoints { set, left_by, right_by } => {
+                next.planned(set.envelope, |envelope| edits::plan_tilt(envelope, &set.ids, *left_by, *right_by))?;
+            }
+            AutomationAction::SetShapes { set, shape, tension } => {
+                next.planned(set.envelope, |envelope| edits::plan_shapes(envelope, &set.ids, *shape, *tension))?;
+            }
+            AutomationAction::RampBetween { id, from, to, shape } => {
+                next.planned(*id, |envelope| edits::plan_ramp(envelope, *from, *to, *shape))?;
+            }
+            AutomationAction::ThinPoints { id, ids, span, tolerance } => {
+                next.planned(*id, |envelope| edits::plan_thin(envelope, ids.as_deref(), *span, *tolerance))?;
+            }
+            AutomationAction::ShiftSpan { id, from, by } => {
+                next.planned(*id, |envelope| edits::plan_shift(envelope, *from, *by))?;
+            }
+            AutomationAction::CutSpan { id, span, close } => {
+                next.planned(*id, |envelope| edits::plan_cut(envelope, *span, *close))?;
+            }
+            AutomationAction::CopySpan { from, span, to, at, convert, new_id } => {
+                let span = span.check()?;
+                let source = self.get(*from).ok_or(AutomationError::NoSuchEnvelope { id: *from })?;
+                check_address(to)?;
+                let points = edits::convert_points(&edits::take_span(source, span), &source.target, to, *convert)?;
+                let id = match self.on(to) {
+                    Some(target) => target.id,
+                    None => {
+                        if self.get(*new_id).is_some() {
+                            return Err(AutomationError::EnvelopeExists { id: *new_id });
+                        }
+                        let made = Envelope { time: source.time, ..Envelope::new(*new_id, to.clone()) };
+                        let place = next.envelopes.partition_point(|other| other.id < *new_id);
+                        next.envelopes.insert(place, made);
+                        *new_id
+                    }
+                };
+                next.planned(id, |envelope| Ok(edits::plan_paste(envelope, &points, *at, true)))?;
+            }
+            AutomationAction::PasteSpan { id, points, at, replace } => {
+                if points.windows(2).any(|pair| pair[1].at < pair[0].at) || points.first().is_some_and(|point| point.at < 0.0) {
+                    return Err(AutomationError::OutOfOrder);
+                }
+                next.planned(*id, |envelope| Ok(edits::plan_paste(envelope, points, *at, *replace)))?;
+            }
+            AutomationAction::ClearEnvelope { id } => {
+                let envelope = next.envelope_mut(*id)?;
+                envelope.points.clear();
+                envelope.point_ids.clear();
+            }
             AutomationAction::ClearPoints { id, from, to } => {
                 let envelope = next.envelope_mut(*id)?;
                 let (from, to) = (from.unwrap_or(f64::NEG_INFINITY), to.unwrap_or(f64::INFINITY));
@@ -866,6 +943,53 @@ pub enum AutomationAction {
     SetPoint { id: EnvelopeId, index: u32, point: Point },
     /// Write points in time order, replacing what was between the first and the last.
     WritePoints { id: EnvelopeId, points: Vec<Point> },
+    /// Move selected points by a time and a value (in the parameter's
+    /// space: dB on a strip's gain); each passes its neighbours.
+    MovePoints { set: PointSet, by_time: f64, by_value: f64 },
+    /// Map selected points' times from `span` onto `to`.
+    StretchPoints { set: PointSet, span: Span, to: Span },
+    /// Scale selected values by `factor` about `pivot` (in the parameter's space).
+    ScalePoints { set: PointSet, factor: f64, pivot: Pivot },
+    /// Offset selected values by `by` (dB on a strip's gain).
+    OffsetPoints { set: PointSet, by: f64 },
+    /// Compress selected values towards `pivot` by `ratio`.
+    CompressPoints { set: PointSet, ratio: f64, pivot: Pivot },
+    /// Tilt selected values: `left_by` at the first, `right_by` at the last.
+    TiltPoints { set: PointSet, left_by: f64, right_by: f64 },
+    /// Give selected points' segments a shape (and a tension).
+    SetShapes {
+        set: PointSet,
+        shape: Shape,
+        #[serde(default)]
+        tension: Option<f64>,
+    },
+    /// One segment from `from` to `to` in `shape`; what lay between goes.
+    RampBetween { id: EnvelopeId, from: PointId, to: PointId, shape: Shape },
+    /// Drop the points (these, or those in `span`, or all) the curve can
+    /// lose and stay within `tolerance` (in the parameter's space).
+    ThinPoints {
+        id: EnvelopeId,
+        #[serde(default)]
+        ids: Option<Vec<PointId>>,
+        #[serde(default)]
+        span: Option<Span>,
+        tolerance: f64,
+    },
+    /// Move every point after `from` by `by` (a ripple; the curve up to
+    /// `from` unchanged).
+    ShiftSpan { id: EnvelopeId, from: f64, by: f64 },
+    /// Delete what lies in `span` (the curve outside unchanged); with
+    /// `close`, pull what follows back by its length.
+    CutSpan { id: EnvelopeId, span: Span, close: bool },
+    /// Copy `span` of one envelope onto the parameter at `to`, starting
+    /// at `at`, replacing what was there; the envelope is made (as
+    /// `new_id`) when `to` has none.
+    CopySpan { from: EnvelopeId, span: Span, to: Address, at: f64, convert: Convert, new_id: EnvelopeId },
+    /// Lay `points` (times from 0, in order) into an envelope at `at`;
+    /// with `replace`, what was under them goes.
+    PasteSpan { id: EnvelopeId, points: Vec<Point>, at: f64, replace: bool },
+    /// Delete every point of an envelope (the envelope stays).
+    ClearEnvelope { id: EnvelopeId },
     /// Delete the points from `from` to `to` (all of them when not given).
     ClearPoints {
         id: EnvelopeId,
@@ -910,6 +1034,12 @@ pub enum AutomationError {
     PointIdTaken { point: PointId },
     #[error("no track's mode reads that envelope by itself: set its track's mode")]
     NoTrackMode,
+    #[error("no points are selected")]
+    EmptySelection,
+    #[error("a ratio of {ratio} isn't a positive number")]
+    BadRatio { ratio: f64 },
+    #[error("those two parameters' units differ: copy them normalised")]
+    CannotConvert,
 }
 
 /// The JSON Schema of [`AutomationAction`], for the command line's and MCP's lists.

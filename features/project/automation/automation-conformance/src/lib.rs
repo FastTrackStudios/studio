@@ -6,7 +6,7 @@
 //! runs them with `automation_conformance::suite!(<a way to make an empty
 //! one>)`, beside `project_conformance::suite!`.
 
-use automation::{AutomationAction as A, Envelope, EnvelopeId, EnvelopeTime, Mode, ModeOwner, Placement, PointId, Target};
+use automation::{AutomationAction as A, Convert, Envelope, EnvelopeId, EnvelopeTime, Mode, ModeOwner, Pivot, Placement, PointId, PointSet, Span, Target};
 use curve::{Point, Shape};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use tempo_map::{TempoMap, TimeSignature};
@@ -59,6 +59,21 @@ pub fn every_envelope_action_lands_and_is_one_undo_step<P: Project>(new: impl Fn
         A::MovePoint { id: EnvelopeId(1), point: PointId(1), to: Point::new(5.0, 0.25) },
         A::DeletePoint { id: EnvelopeId(1), point: PointId(2) },
         A::SetEnvelopeMode { id: EnvelopeId(2), mode: Mode::Off },
+        // The edits (automation 03).
+        A::MovePoints { set: PointSet { envelope: EnvelopeId(2), ids: vec![PointId(1)] }, by_time: 0.5, by_value: 0.1 },
+        A::ScalePoints { set: PointSet { envelope: EnvelopeId(2), ids: vec![PointId(1), PointId(9)] }, factor: 0.5, pivot: Pivot::Centre },
+        A::ShiftSpan { id: EnvelopeId(2), from: 1.0, by: 0.5 },
+        A::CutSpan { id: EnvelopeId(2), span: Span { from: 1.2, to: 1.8 }, close: true },
+        A::CopySpan {
+            from: EnvelopeId(2),
+            span: Span { from: 0.0, to: 3.0 },
+            to: Target::Pan(TrackId(1)).address(),
+            at: 0.0,
+            convert: Convert::Plain,
+            new_id: EnvelopeId(3),
+        },
+        A::ThinPoints { id: EnvelopeId(3), ids: None, span: None, tolerance: 0.01 },
+        A::ClearEnvelope { id: EnvelopeId(3) },
     ];
     for action in actions {
         let before = project.state();
@@ -89,6 +104,30 @@ pub fn a_point_keeps_its_id_through_moves_and_undo<P: Project>(new: impl Fn() ->
     assert_eq!(ids(&project.state()), [2, 1]);
     project.execute(A::AddPoint { id: EnvelopeId(1), point: Point::new(1.0, 0.9) }.into()).expect("an add");
     assert_eq!(ids(&project.state()), [3, 2, 1]);
+}
+
+/// A copy onto a parameter that has no envelope makes one only where its
+/// holder is there; refused (nothing changed) otherwise.
+pub fn a_copy_makes_an_envelope_only_where_the_parameter_is<P: Project>(new: impl Fn() -> P) {
+    let project = new();
+    build(&project);
+    let before = project.state();
+    let nowhere = Target::Volume(TrackId(9)).address();
+    let copy = |to: parameters::Address| A::CopySpan {
+        from: EnvelopeId(1),
+        span: Span { from: 0.0, to: 4.0 },
+        to,
+        at: 0.0,
+        convert: Convert::Plain,
+        new_id: EnvelopeId(5),
+    };
+    assert_eq!(
+        project.execute(copy(nowhere.clone()).into()),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+    );
+    assert_eq!(project.state(), before);
+    project.execute(copy(Target::Volume(TrackId(2)).address()).into()).expect("track 2 is there");
+    assert_eq!(project.state().automation.on(&Target::Volume(TrackId(2)).address()).map(|e| e.id), Some(EnvelopeId(5)));
 }
 
 /// A track's mode is refused for a track that isn't there (nothing
@@ -129,6 +168,11 @@ macro_rules! suite {
             #[test]
             fn a_point_keeps_its_id_through_moves_and_undo() {
                 $crate::a_point_keeps_its_id_through_moves_and_undo($new);
+            }
+
+            #[test]
+            fn a_copy_makes_an_envelope_only_where_the_parameter_is() {
+                $crate::a_copy_makes_an_envelope_only_where_the_parameter_is($new);
             }
 
             #[test]

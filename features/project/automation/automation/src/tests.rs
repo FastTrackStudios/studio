@@ -654,3 +654,227 @@ fn an_envelope_added_with_an_old_mode_sets_its_tracks_mode_or_is_bypassed() {
     assert!(bypassed.get(e(3)).unwrap().bypassed);
     assert_eq!(bypassed.mode_of(ModeOwner::Track(TrackId(1))), Mode::TrimRead);
 }
+
+// ── editing as actions (automation 03, #1087) ────────────────────────────
+
+mod editing {
+    use super::*;
+    use crate::edits::{Convert, Pivot, PointSet, Span, to_space};
+    use parameters::{Address, Holder, strip};
+
+    /// Track 1's pan (3): five points, and its volume (1) as in `automation`.
+    fn panned() -> Automation {
+        automation()
+            .apply(&AddEnvelope {
+                envelope: Envelope {
+                    points: vec![pt(0.0, 0.0), pt(1.0, 0.5), pt(2.0, -0.5), pt(3.0, 0.25), pt(4.0, 0.0)],
+                    ..Envelope::new(e(3), Target::Pan(TrackId(1)))
+                },
+            })
+            .unwrap()
+    }
+
+    fn set(envelope: u64, ids: &[u64]) -> PointSet {
+        PointSet { envelope: e(envelope), ids: ids.iter().map(|id| PointId(*id)).collect() }
+    }
+
+    fn ids(automation: &Automation, id: u64) -> Vec<u64> {
+        automation.get(e(id)).unwrap().point_ids.iter().map(|point| point.0).collect()
+    }
+
+    fn values(automation: &Automation, id: u64) -> Vec<f64> {
+        automation.get(e(id)).unwrap().points.iter().map(|point| point.value).collect()
+    }
+
+    fn near(a: &[f64], b: &[f64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9)
+    }
+
+    #[test]
+    fn move_points_moves_time_and_value_and_passes_neighbours() {
+        let moved = panned().apply(&MovePoints { set: set(3, &[2]), by_time: 1.5, by_value: 0.25 }).unwrap();
+        assert_eq!(times(&moved, 3), [0.0, 2.0, 2.5, 3.0, 4.0]);
+        assert_eq!(ids(&moved, 3), [1, 3, 2, 4, 5], "point 2 passed point 3 and kept its id");
+        assert_eq!(moved.get(e(3)).unwrap().points[2].value, 0.75);
+    }
+
+    #[test]
+    fn a_volume_moves_in_decibels() {
+        // Volume 1: 1.0 (0 dB) and 0.5 (−6.02 dB); +6 dB on both.
+        let louder = automation().apply(&MovePoints { set: set(1, &[1, 2]), by_time: 0.0, by_value: 6.0 }).unwrap();
+        let db: Vec<f64> = values(&louder, 1).iter().map(|v| to_space(&Target::Volume(TrackId(1)).address(), *v)).collect();
+        assert!((db[0] - 6.0).abs() < 1e-6 && (db[1] - (6.0 - 6.020_599_913)).abs() < 1e-6, "{db:?}");
+        // Past the most a strip takes: held at it.
+        let loudest = automation().apply(&OffsetPoints { set: set(1, &[1]), by: 40.0 }).unwrap();
+        assert_eq!(values(&loudest, 1)[0], MAX_GAIN);
+    }
+
+    #[test]
+    fn stretch_maps_times_from_one_span_onto_another() {
+        let stretched = panned()
+            .apply(&StretchPoints { set: set(3, &[2, 3, 4]), span: Span { from: 1.0, to: 3.0 }, to: Span { from: 1.0, to: 5.0 } })
+            .unwrap();
+        assert_eq!(times(&stretched, 3), [0.0, 1.0, 3.0, 4.0, 5.0]);
+        assert_eq!(
+            panned().apply(&StretchPoints { set: set(3, &[2]), span: Span { from: 3.0, to: 1.0 }, to: Span { from: 0.0, to: 1.0 } }),
+            Err(AutomationError::BackwardsRange { from: 3.0, to: 1.0 })
+        );
+    }
+
+    #[test]
+    fn scale_by_two_then_half_is_the_identity() {
+        for pivot in [Pivot::Min, Pivot::Max, Pivot::Centre, Pivot::Value(0.1), Pivot::FirstPoint, Pivot::LastPoint] {
+            let scaled = panned().apply(&ScalePoints { set: set(3, &[2, 3, 4]), factor: 0.5, pivot }).unwrap();
+            let back = scaled.apply(&ScalePoints { set: set(3, &[2, 3, 4]), factor: 2.0, pivot }).unwrap();
+            assert!(near(&values(&back, 3), &values(&panned(), 3)), "{pivot:?}: {:?}", values(&back, 3));
+        }
+        let halved = panned().apply(&ScalePoints { set: set(3, &[2, 3]), factor: 0.5, pivot: Pivot::Value(0.0) }).unwrap();
+        assert!(near(&values(&halved, 3), &[0.0, 0.25, -0.25, 0.25, 0.0]));
+    }
+
+    #[test]
+    fn offset_compress_and_tilt() {
+        let offset = panned().apply(&OffsetPoints { set: set(3, &[1, 5]), by: 0.5 }).unwrap();
+        assert!(near(&values(&offset, 3), &[0.5, 0.5, -0.5, 0.25, 0.5]));
+        let compressed = panned().apply(&CompressPoints { set: set(3, &[2, 3]), ratio: 2.0, pivot: Pivot::Centre }).unwrap();
+        assert!(near(&values(&compressed, 3), &[0.0, 0.25, -0.25, 0.25, 0.0]));
+        assert_eq!(
+            panned().apply(&CompressPoints { set: set(3, &[2]), ratio: 0.0, pivot: Pivot::Min }),
+            Err(AutomationError::BadRatio { ratio: 0.0 })
+        );
+        // 0 at the first selected (t=1), +0.4 at the last (t=3), +0.2 halfway.
+        let tilted = panned().apply(&TiltPoints { set: set(3, &[2, 3, 4]), left_by: 0.0, right_by: 0.4 }).unwrap();
+        assert!(near(&values(&tilted, 3), &[0.0, 0.5, -0.3, 0.65, 0.0]));
+    }
+
+    #[test]
+    fn shapes_and_a_ramp() {
+        let shaped = panned().apply(&SetShapes { set: set(3, &[1, 2]), shape: Shape::Bezier, tension: Some(0.5) }).unwrap();
+        let envelope = shaped.get(e(3)).unwrap();
+        assert_eq!((envelope.points[0].shape, envelope.points[1].tension), (Shape::Bezier, 0.5));
+        assert_eq!(
+            panned().apply(&SetShapes { set: set(3, &[1]), shape: Shape::Bezier, tension: Some(2.0) }),
+            Err(AutomationError::TensionOutOfRange { tension: 2.0 })
+        );
+        let ramped = panned().apply(&RampBetween { id: e(3), from: PointId(1), to: PointId(4), shape: Shape::SlowStartEnd }).unwrap();
+        assert_eq!(ids(&ramped, 3), [1, 4, 5]);
+        assert_eq!(ramped.get(e(3)).unwrap().points[0].shape, Shape::SlowStartEnd);
+    }
+
+    #[test]
+    fn a_selection_that_is_empty_or_names_a_missing_point_is_refused() {
+        assert_eq!(panned().apply(&OffsetPoints { set: set(3, &[]), by: 0.1 }), Err(AutomationError::EmptySelection));
+        assert_eq!(
+            panned().apply(&OffsetPoints { set: set(3, &[9]), by: 0.1 }),
+            Err(AutomationError::NoSuchPointId { point: PointId(9) })
+        );
+        assert_eq!(panned().apply(&OffsetPoints { set: set(8, &[1]), by: 0.1 }), Err(AutomationError::NoSuchEnvelope { id: e(8) }));
+    }
+
+    #[test]
+    fn thin_drops_what_lies_on_the_line() {
+        let straight = automation()
+            .apply(&AddEnvelope {
+                envelope: Envelope {
+                    points: vec![pt(0.0, -1.0), pt(1.0, -0.5), pt(2.0, 0.0), pt(3.0, 0.5), pt(4.0, 0.2)],
+                    ..Envelope::new(e(3), Target::Pan(TrackId(1)))
+                },
+            })
+            .unwrap();
+        let thinned = straight.apply(&ThinPoints { id: e(3), ids: None, span: None, tolerance: 0.01 }).unwrap();
+        assert_eq!(ids(&thinned, 3), [1, 4, 5]);
+        let in_span = straight.apply(&ThinPoints { id: e(3), ids: None, span: Some(Span { from: 0.0, to: 1.5 }), tolerance: 0.01 }).unwrap();
+        assert_eq!(ids(&in_span, 3), [1, 2, 3, 4, 5], "two points alone have nothing to drop");
+    }
+
+    /// A value the curve has at `at` before and after an edit, at times
+    /// outside `span`, is the same.
+    fn unchanged_outside(before: &Envelope, after: &Envelope, span: Span) {
+        let mut at = -1.0;
+        while at < 7.0 {
+            if at < span.from || at > span.to {
+                let (a, b) = (before.value_at(at).unwrap(), after.value_at(at).unwrap());
+                assert!((a - b).abs() < 1e-9, "at {at}: {a} became {b}");
+            }
+            at += 0.0625;
+        }
+    }
+
+    #[test]
+    fn an_edit_inside_a_span_never_changes_the_value_outside_it() {
+        let before = panned();
+        let span = Span { from: 1.5, to: 3.5 };
+        let cut = before.apply(&CutSpan { id: e(3), span, close: false }).unwrap();
+        unchanged_outside(before.get(e(3)).unwrap(), cut.get(e(3)).unwrap(), span);
+        let pasted = before.apply(&PasteSpan { id: e(3), points: vec![pt(0.0, 1.0), pt(2.0, -1.0)], at: 1.5, replace: true }).unwrap();
+        unchanged_outside(before.get(e(3)).unwrap(), pasted.get(e(3)).unwrap(), span);
+        let shifted = before.apply(&ShiftSpan { id: e(3), from: 1.5, by: 2.0 }).unwrap();
+        unchanged_outside(before.get(e(3)).unwrap(), shifted.get(e(3)).unwrap(), Span { from: 1.5, to: 100.0 });
+    }
+
+    #[test]
+    fn shift_moves_what_follows_and_a_cut_can_close_the_gap() {
+        let shifted = panned().apply(&ShiftSpan { id: e(3), from: 2.0, by: 1.0 }).unwrap();
+        assert_eq!(times(&shifted, 3), [0.0, 1.0, 2.0, 4.0, 5.0]);
+        let pulled = panned().apply(&ShiftSpan { id: e(3), from: 2.0, by: -1.5 }).unwrap();
+        assert_eq!(times(&pulled, 3), [0.0, 1.0, 2.0, 2.5], "the point at 3 lands before 2 and goes");
+        let closed = panned().apply(&CutSpan { id: e(3), span: Span { from: 1.0, to: 3.0 }, close: true }).unwrap();
+        assert_eq!(times(&closed, 3), [0.0, 1.0, 1.0, 2.0]);
+        assert_eq!(closed.get(e(3)).unwrap().value_at(1.5), Some(0.125), "the curve after the cut, pulled back");
+        assert_eq!(
+            panned().apply(&CutSpan { id: e(3), span: Span { from: 2.0, to: 1.0 }, close: false }),
+            Err(AutomationError::BackwardsRange { from: 2.0, to: 1.0 })
+        );
+    }
+
+    #[test]
+    fn a_volume_envelope_copied_to_a_send_keeps_its_decibels() {
+        let send = Address::new(Holder::Send(4), strip::VOLUME);
+        let copied = automation()
+            .apply(&CopySpan { from: e(1), span: Span { from: 0.0, to: 4.0 }, to: send.clone(), at: 10.0, convert: Convert::Plain, new_id: e(7) })
+            .unwrap();
+        let made = copied.on(&send).expect("made on the send");
+        assert_eq!(made.id, e(7));
+        assert_eq!(made.points.iter().map(|point| (point.at, point.value)).collect::<Vec<_>>(), [(10.0, 1.0), (14.0, 0.5)]);
+        assert_eq!(made.point_ids, [PointId(1), PointId(2)]);
+    }
+
+    #[test]
+    fn a_copy_between_unlike_units_goes_through_normalised_or_is_refused() {
+        let pan = Address::new(Holder::Track(2), strip::PAN);
+        assert_eq!(
+            automation().apply(&CopySpan { from: e(1), span: Span { from: 0.0, to: 4.0 }, to: pan.clone(), at: 0.0, convert: Convert::Plain, new_id: e(7) }),
+            Err(AutomationError::CannotConvert)
+        );
+        // Volume 1.0 of 0..4 is a quarter of the way; on a pan that's −0.5.
+        let normalised = automation()
+            .apply(&CopySpan { from: e(1), span: Span { from: 0.0, to: 4.0 }, to: pan.clone(), at: 0.0, convert: Convert::Normalised, new_id: e(7) })
+            .unwrap();
+        assert!(near(&normalised.on(&pan).unwrap().points.iter().map(|p| p.value).collect::<Vec<_>>(), &[-0.5, -0.75]));
+        // Onto an effect's parameter (normalized already): a quarter, an eighth.
+        let effect = Target::Parameter { slot: BlockId(7), index: 3 }.address();
+        let onto = automation()
+            .apply(&CopySpan { from: e(1), span: Span { from: 0.0, to: 4.0 }, to: effect.clone(), at: 0.0, convert: Convert::Normalised, new_id: e(7) })
+            .unwrap();
+        assert_eq!(onto.on(&effect).unwrap().id, e(2), "the parameter's own envelope takes it");
+        assert!(near(&values(&onto, 2), &[0.25, 0.125]));
+        assert_eq!(
+            automation().apply(&CopySpan { from: e(1), span: Span { from: 0.0, to: 4.0 }, to: pan, at: 0.0, convert: Convert::Normalised, new_id: e(1) }),
+            Err(AutomationError::EnvelopeExists { id: e(1) })
+        );
+    }
+
+    #[test]
+    fn paste_lays_points_in_with_new_ids_and_clear_envelope_empties_it() {
+        let pasted = panned().apply(&PasteSpan { id: e(3), points: vec![pt(0.0, 1.0), pt(0.5, -1.0)], at: 10.0, replace: false }).unwrap();
+        assert_eq!(times(&pasted, 3), [0.0, 1.0, 2.0, 3.0, 4.0, 10.0, 10.5]);
+        assert_eq!(ids(&pasted, 3)[5..], [6, 7]);
+        assert_eq!(
+            panned().apply(&PasteSpan { id: e(3), points: vec![pt(1.0, 0.0), pt(0.5, 0.0)], at: 0.0, replace: false }),
+            Err(AutomationError::OutOfOrder)
+        );
+        let cleared = panned().apply(&ClearEnvelope { id: e(3) }).unwrap();
+        assert!(cleared.get(e(3)).unwrap().points.is_empty() && cleared.get(e(3)).unwrap().point_ids.is_empty());
+        assert_eq!(panned().apply(&ClearEnvelope { id: e(9) }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
+    }
+}

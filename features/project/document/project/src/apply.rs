@@ -273,7 +273,7 @@ impl ProjectState {
             ProjectAction::Automation(action) => {
                 let target = match action {
                     AutomationAction::AddEnvelope { envelope } => Some(&envelope.target),
-                    AutomationAction::RemapEnvelope { to: target, .. } => Some(target),
+                    AutomationAction::RemapEnvelope { to: target, .. } | AutomationAction::CopySpan { to: target, .. } => Some(target),
                     _ => None,
                 };
                 if let Some(target) = target.filter(|target| !self.has_target(target)) {

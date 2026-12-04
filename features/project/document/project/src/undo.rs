@@ -270,6 +270,13 @@ impl ProjectAction {
                 | A::PlacePoint { .. }
                 | A::DeletePoint { .. } => "Edit automation",
                 A::WritePoints { .. } => "Write automation",
+                A::MovePoints { .. } | A::StretchPoints { .. } | A::TiltPoints { .. } => "Move automation",
+                A::ScalePoints { .. } | A::OffsetPoints { .. } | A::CompressPoints { .. } => "Scale automation",
+                A::SetShapes { .. } | A::RampBetween { .. } => "Automation shape",
+                A::ThinPoints { .. } => "Thin automation",
+                A::ShiftSpan { .. } | A::CutSpan { .. } => "Cut automation",
+                A::CopySpan { .. } | A::PasteSpan { .. } => "Paste automation",
+                A::ClearEnvelope { .. } => "Clear automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
             ProjectAction::Recording(action) => match action {
