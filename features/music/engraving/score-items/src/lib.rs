@@ -16,6 +16,6 @@ pub mod instrument;
 pub mod staff;
 pub mod written;
 
-pub use engrave::{Engraved, Geometry, Head, Inks, engrave, engrave_chart};
+pub use engrave::{Engraved, Geometry, Head, Inks, engrave, engrave_chart, engrave_chart_form};
 pub use instrument::{Instrument, StaffClef};
 pub use staff::{Bar, Staff, StaffNote};
