@@ -981,6 +981,14 @@ impl Instanced {
         self.to_overlay = false;
     }
 
+    /// `detail` moving `seconds` into its item, in `rect` (under `at`), over
+    /// everything this frame ([`crate::Detail::moving`]).
+    pub(crate) fn moving(&mut self, detail: &Arc<dyn crate::Detail>, at: Affine, rect: Rect, seconds: f64, clip: Rect) {
+        self.to_overlay = true;
+        let _ = detail.moving(&mut Instancing::new(self, clip, 1.0), at, rect, seconds);
+        self.to_overlay = false;
+    }
+
     /// `detail`'s start kept at `left` (under `at`) over the items placed
     /// so far ([`crate::Detail::start`]).
     pub(crate) fn detail_start(&mut self, detail: &Arc<dyn crate::Detail>, (at, left): (Affine, f64), whole: Rect, zoom: f64, clip: Rect) {

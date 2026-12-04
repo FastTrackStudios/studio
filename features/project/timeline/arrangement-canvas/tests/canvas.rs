@@ -510,3 +510,141 @@ fn rows_drawn_from_chunks_are_the_rows_drawn_item_by_item() {
         assert_eq!(off, 0, "scrolled to {scroll} s: {off} pixels differ");
     }
 }
+
+/// A lighting item's effect, as the canvas asks to draw it moving: which
+/// item and how far into it.
+struct Moves {
+    item: u64,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<(u64, f64)>>>,
+}
+
+impl arrangement_canvas::Detail for Moves {
+    fn slot(&self) -> &str {
+        "swatches"
+    }
+    fn key(&self) -> u64 {
+        self.item
+    }
+    fn paint(&self, _: &mut dyn theme::pages::Canvas, _: &theme::pages::SlotAt<'_>, _: kurbo::Rect, _: f64) -> bool {
+        true
+    }
+    fn moving_fps(&self) -> f64 {
+        15.0
+    }
+    fn moving(&self, _: &mut dyn theme::pages::Canvas, _: kurbo::Affine, rect: kurbo::Rect, seconds: f64) -> bool {
+        assert!(rect.width() > rect.height(), "a 16:9 box");
+        self.seen.lock().unwrap().push((self.item, seconds));
+        true
+    }
+}
+
+/// Twelve lighting items on twelve rows, 10 s each from 0 s; the first
+/// three also once more from 30 s, off screen. `selected` items selected.
+fn lighting_lanes(selected: &[u64], seen: &std::sync::Arc<std::sync::Mutex<Vec<(u64, f64)>>>) -> Lanes {
+    let mut lanes = Lanes::empty(Pages::fts());
+    for row in 0..12u64 {
+        lanes.rows.push(Row { top: row as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 0, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+        for (n, start) in [(0u64, 0.0), (100, 30.0)] {
+            if n == 100 && row >= 3 {
+                continue;
+            }
+            let item = row + n;
+            std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
+                row: row as usize,
+                start,
+                length: 10.0,
+                page: "item.lighting",
+                values: Values::new().flag("item.selected", selected.contains(&item)),
+                fades: (0.0, 0.0),
+                key: item,
+                fill: None,
+                band: None,
+                wave: None,
+                detail: Some(std::sync::Arc::new(Moves { item, seen: seen.clone() })),
+                run: None,
+                plays: true,
+                look: None,
+                name: std::sync::Arc::from(""),
+            });
+        }
+    }
+    (lanes.ruler, lanes.top) = (26.0, 66.0);
+    lanes
+}
+
+/// The rule (#1144): items on screen move while the cursor plays through
+/// them (at its time), selected ones loop their own length; eight at most,
+/// the playing first; none off screen, none while stopped and unselected.
+#[test]
+fn items_move_while_played_or_selected_eight_at_most() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    // 20 s across: the items at 30 s are off screen.
+    let camera = Camera { scroll: 0.0, zoom: 100.0, top: 0.0, width: 2000.0, height: 1400.0, rows: 1.0 };
+    let mut painter = Painter::new();
+    let moving = |painter: &mut Painter, lanes: &Lanes, play: Option<(f64, f64)>| {
+        seen.lock().unwrap().clear();
+        painter.paint_moving(lanes, &camera, play, 1.0, &mut anyrender::Scene::new());
+        let mut drawn = seen.lock().unwrap().clone();
+        drawn.sort_by_key(|(item, _)| *item);
+        drawn
+    };
+    let still = lighting_lanes(&[], &seen);
+    assert!(moving(&mut painter, &still, None).is_empty(), "stopped, none selected: still");
+    assert!(!painter.animating());
+    let played = moving(&mut painter, &still, Some((4.0, 1.0)));
+    assert_eq!(played.len(), 8, "eight of the twelve playing");
+    assert!(played.iter().all(|(item, at)| *item < 12 && (*at - 4.0).abs() < 1e-9), "at the cursor's time: {played:?}");
+    assert!(painter.animating());
+    let selected = lighting_lanes(&[2, 5, 101], &seen);
+    let looping = moving(&mut painter, &selected, None);
+    assert_eq!(looping.iter().map(|(item, _)| *item).collect::<Vec<_>>(), vec![2, 5], "selected on screen (101 is off it)");
+    assert!(looping.iter().all(|(_, at)| (0.0..10.0).contains(at)), "within its own length: {looping:?}");
+}
+
+/// A picture whose every frame is a new 64x36 image, made at once.
+struct Frames;
+
+impl arrangement_canvas::Tiles for Frames {
+    fn key(&self) -> u64 {
+        1
+    }
+    fn columns(&self) -> usize {
+        256
+    }
+    fn tile(&self, _: i32, _: usize) -> Option<(peniko::ImageData, bool)> {
+        None
+    }
+    fn moving_fps(&self) -> f64 {
+        15.0
+    }
+    fn frame(&self, frame: u64) -> Option<(peniko::ImageData, bool)> {
+        let pixels: Vec<u8> = [(frame % 255) as u8, 40, 200, 255].repeat(64 * 36);
+        Some((peniko::ImageData { data: peniko::Blob::new(std::sync::Arc::new(pixels)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 64, height: 36 }, true))
+    }
+}
+
+/// What eight items moving cost the window a frame (#1144's budget: under
+/// 0.2 ms): `cargo nextest run -p arrangement-canvas --run-ignored only
+/// --no-capture moving_cost`.
+#[test]
+#[ignore = "a measurement: prints, asserts nothing"]
+fn moving_cost() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut lanes = lighting_lanes(&[], &seen);
+    for shown in std::sync::Arc::make_mut(&mut lanes.items) {
+        shown.detail = Some(std::sync::Arc::new(arrangement_canvas::PictureDetail::new("swatches", std::sync::Arc::new(Frames), shown.length, None)));
+    }
+    let camera = Camera { scroll: 0.0, zoom: 100.0, top: 0.0, width: 2000.0, height: 1400.0, rows: 1.0 };
+    let mut painter = Painter::new();
+    let mut costs = Vec::new();
+    for n in 0..240 {
+        let mut scene = anyrender::Scene::new();
+        let started = Instant::now();
+        // The moving layer's frame, the cursor moving through the items.
+        painter.paint_moving(&lanes, &camera, Some((1.0 + f64::from(n) / 120.0, 1.0)), 1.0, &mut scene);
+        costs.push(started.elapsed().as_secs_f64() * 1e3);
+    }
+    costs.sort_by(f64::total_cmp);
+    let mean = costs.iter().sum::<f64>() / costs.len() as f64;
+    println!("eight items moving, the moving layer's frame: mean {mean:.3} ms, p99 {:.3} ms (the cursor and the layer's clip included)", costs[costs.len() * 99 / 100]);
+}

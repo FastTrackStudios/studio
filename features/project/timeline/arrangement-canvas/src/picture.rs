@@ -29,6 +29,19 @@ pub trait Tiles: Send + Sync {
     /// the same place drawn meanwhile (false), or nothing yet. Asked as the
     /// window draws, so quick.
     fn tile(&self, level: i32, n: usize) -> Option<(peniko::ImageData, bool)>;
+
+    /// Frames a second it moves at ([`Tiles::frame`]), or none (0, the
+    /// default): it doesn't move.
+    fn moving_fps(&self) -> f64 {
+        0.0
+    }
+
+    /// Frame `frame` of it moving (`frame / moving_fps` seconds into the
+    /// item): made (true), or asked for and an older one drawn meanwhile
+    /// (false), or nothing yet. Quick, as [`Tiles::tile`].
+    fn frame(&self, _frame: u64) -> Option<(peniko::ImageData, bool)> {
+        None
+    }
 }
 
 /// The level a picture is drawn at, `pixels_per_second` on the target: a
@@ -64,6 +77,24 @@ impl Detail for PictureDetail {
 
     fn key(&self) -> u64 {
         self.tiles.key()
+    }
+
+    fn moving_fps(&self) -> f64 {
+        self.tiles.moving_fps()
+    }
+
+    fn moving(&self, canvas: &mut dyn PageCanvas, at: Affine, rect: Rect, seconds: f64) -> bool {
+        let fps = self.tiles.moving_fps();
+        if fps <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return true;
+        }
+        let frame = (seconds.max(0.0) * fps).floor() as u64;
+        let Some((image, current)) = self.tiles.frame(frame) else { return false };
+        let (w, h) = (f64::from(image.width.max(1)), f64::from(image.height.max(1)));
+        let brush = Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(rect.width() / w, rect.height() / h);
+        let image = peniko::ImageBrush::new(image).with_quality(peniko::ImageQuality::Medium);
+        canvas.fill(at, peniko::Fill::NonZero, &peniko::Brush::Image(image), Some(brush), &rect.to_path(0.1));
+        current
     }
 
     fn paint(&self, canvas: &mut dyn PageCanvas, slot: &SlotAt<'_>, whole: Rect, pixels_per_second: f64) -> bool {
