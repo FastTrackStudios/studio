@@ -14,9 +14,11 @@
 
 extern crate alloc;
 
+mod cursor;
 mod maths;
 mod thin;
 
+pub use self::cursor::{Cursor, fill};
 pub use self::thin::thin;
 
 use schemars::JsonSchema;

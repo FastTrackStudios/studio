@@ -197,3 +197,104 @@ fn with_no_envelope_it_is_the_strips_mix() {
     let [left, right] = play(settings, Lanes::default(), 480, 2_000, None);
     assert!(left.iter().all(|s| *s == LEVEL * mix.left) && right.iter().all(|s| *s == LEVEL * mix.right));
 }
+
+/// A fader in a rig for blocks of `size`, room for `events` timeline events a block.
+fn rig(size: u32, events: u32, lanes: Lanes) -> (strip_fader::StripFaderController, strip_fader::StripFaderProcessor, Rig) {
+    let format = Format { max_frames: size, channels: 2, events };
+    let (controller, fader) = StripFader::new(unity(), RATE);
+    controller.play(lanes).expect("room for one set");
+    let rig = Rig::new(&fader, &format);
+    (controller, fader, rig)
+}
+
+/// One block of a steady `LEVEL` at `events` (offset, position), playing: the left side.
+fn block(rig: &mut Rig, fader: &mut strip_fader::StripFaderProcessor, block: &Block, events: &[(u32, i64)], out: &mut Vec<f32>) {
+    rig.clear_inputs(block.frames);
+    for channel in 0..2 {
+        rig.input::<Audio>(0).unwrap().channel_mut(channel)[..block.frames as usize].fill(LEVEL);
+    }
+    for &(offset, position) in events {
+        rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+            offset,
+            position: Samples(position),
+            playing: true,
+            bpm: 120.0,
+            metronome: false,
+        });
+    }
+    rig.run(fader, block);
+    out.extend_from_slice(&rig.output::<Audio>(0).unwrap().channel(0)[..block.frames as usize]);
+}
+
+fn steady(value: f64) -> Lanes {
+    Lanes { volume: lane(&[(0.0, value, Shape::Linear)]), volume_replaces: true, ..Lanes::default() }
+}
+
+#[test]
+fn an_edit_during_playback_does_not_step() {
+    let size = 256;
+    let (controller, mut fader, mut rig) = rig(size, 8, steady(1.0));
+    let mut out = Vec::with_capacity(size as usize * 12);
+    let mut at = Block::new(0, size, RATE);
+    for half in 0..2 {
+        if half == 1 {
+            // The control side's edit (it allocates there, not here).
+            controller.play(steady(0.25)).expect("room");
+        }
+        architect::rt::assert_no_alloc(|| {
+            for _ in 0..6 {
+                block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out);
+                at = at.next();
+            }
+        });
+    }
+    // The balance law at the centre: whatever it gives at the level, a quarter of it after.
+    let from = out[0];
+    let to = from * 0.25;
+    let steps = (48_000.0 * strip_fader::CROSSFADE_SECONDS) as f32;
+    let largest = out.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
+    assert!(largest <= (from - to) / steps * 1.01, "a step of {largest}");
+    assert!((out[6 * size as usize - 1] - from).abs() < 1e-6, "the old level up to the edit");
+    let settled = 6 * size as usize + steps as usize;
+    assert!(out[settled..].iter().all(|v| (v - to).abs() < 1e-6), "the new level after the crossfade");
+}
+
+#[test]
+fn a_mute_edit_lands_on_its_frame() {
+    let size = 128;
+    let (controller, mut fader, mut rig) = rig(size, 8, Lanes { mute: lane(&[(0.0, 0.0, Shape::Square)]), ..Lanes::default() });
+    let mut out = Vec::with_capacity(size as usize * 4);
+    let mut at = Block::new(0, size, RATE);
+    for n in 0..4 {
+        if n == 2 {
+            let _ = controller.play(Lanes { mute: lane(&[(0.0, 1.0, Shape::Square)]), ..Lanes::default() });
+        }
+        block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out);
+        at = at.next();
+    }
+    assert!(out[..2 * size as usize].iter().all(|v| *v != 0.0));
+    assert!(out[2 * size as usize..].iter().all(|v| *v == 0.0), "muted from the edit's first frame");
+}
+
+#[test]
+fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor() {
+    let size = 1024;
+    let ramp = Lanes {
+        volume: lane(&[(0.0, 0.0, Shape::Linear), (0.01, 1.0, Shape::SlowStartEnd), (0.02, 0.5, Shape::Linear)]),
+        volume_replaces: true,
+        ..Lanes::default()
+    };
+    let (_controller, mut fader, mut rig) = rig(size, 256, ramp.clone());
+    // Every 5 frames a run: a loop wrapping back to 0 after 960 frames,
+    // and locates back and forth.
+    let events: Vec<(u32, i64)> = (0..200).map(|n| (n * 5, if n % 2 == 0 { i64::from(n) * 5 } else { 960 - i64::from(n) * 3 })).collect();
+    let mut out = Vec::with_capacity(size as usize);
+    let at = Block::new(0, size, RATE);
+    architect::rt::assert_no_alloc(|| block(&mut rig, &mut fader, &at, &events, &mut out));
+    for (k, heard) in out.iter().enumerate() {
+        let (offset, position) = events.iter().rev().find(|(offset, _)| *offset as usize <= k).copied().unwrap();
+        let seconds = (position + (k as i64 - i64::from(offset))) as f64 / 48_000.0;
+        let (left, _) = ramp.gains(&unity(), seconds);
+        assert_eq!(heard.to_bits(), (LEVEL * left).to_bits(), "frame {k}");
+    }
+}

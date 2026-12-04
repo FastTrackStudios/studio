@@ -59,3 +59,38 @@ fn thinning_never_moves_the_curve_by_more_than_the_tolerance() {
         }
     }
 }
+
+#[test]
+fn a_cursor_gives_exactly_what_value_at_gives_for_every_shape_and_tension() {
+    let shapes = [Shape::Linear, Shape::Square, Shape::SlowStartEnd, Shape::FastStart, Shape::FastEnd, Shape::Bezier];
+    for seed in 0..100 {
+        let mut points = wobbly(seed, 40);
+        for (n, point) in points.iter_mut().enumerate() {
+            point.shape = shapes[(n + seed as usize) % shapes.len()];
+            point.tension = ((n as f64) * 0.37).sin();
+        }
+        // Two points at one time: a jump.
+        points[10].at = points[9].at;
+        let end = points[points.len() - 1].at + 1.0;
+        let mut cursor = Cursor::new();
+        let mut at = -1.0;
+        while at < end {
+            assert_eq!(cursor.value(&points, at).map(f64::to_bits), value_at(&points, at).map(f64::to_bits), "seed {seed} at {at}");
+            at += 0.003_7;
+        }
+        // Jumps back (a loop's wrap) and forward (a locate).
+        for at in [0.5, end * 0.9, 0.1, end * 0.3, end * 0.2, -3.0, end + 5.0] {
+            assert_eq!(cursor.value(&points, at).map(f64::to_bits), value_at(&points, at).map(f64::to_bits), "seed {seed} jump to {at}");
+        }
+    }
+}
+
+#[test]
+fn fill_is_the_cursor_along_a_row() {
+    let points = line(&[(0.0, 0.0), (1.0, 1.0)]);
+    let mut out = [0.0; 5];
+    fill(&points, &mut Cursor::new(), 0.0, 0.25, 9.0, &mut out);
+    assert_eq!(out, [0.0, 0.25, 0.5, 0.75, 1.0]);
+    fill(&[], &mut Cursor::new(), 0.0, 0.25, 9.0, &mut out);
+    assert_eq!(out, [9.0; 5], "no points: the fallback");
+}
