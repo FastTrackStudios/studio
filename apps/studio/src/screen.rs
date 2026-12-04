@@ -1177,18 +1177,12 @@ impl Screen {
             (hub.listed(), hub.bar(), left_at)
         };
         let (set, outlines) = bar.unwrap_or_default();
-        let (mut a, mut b, mut c, mut d) = (self.setlists, self.set, self.outlines, self.left_at);
-        if *a.peek() != listed {
-            a.set(listed);
-        }
-        if *b.peek() != set {
-            b.set(set);
-        }
-        if *c.peek() != outlines {
-            c.set(outlines);
-        }
-        if *d.peek() != left_at {
-            d.set(left_at);
+        // Each written only when it changed, and never while something up
+        // the stack is reading it (a press handler that asked for this
+        // switch): one that's busy is written on the next frame.
+        let all = put(self.setlists, listed) & put(self.set, set) & put(self.outlines, outlines) & put(self.left_at, left_at);
+        if !all {
+            self.sets_seen.set(None);
         }
         if followed {
             self.redraw();
@@ -1474,6 +1468,24 @@ impl Screen {
 /// What's drawn of everyone else: who, and what they're doing.
 fn drawn(others: &[Device]) -> Vec<(Author, Presence)> {
     others.iter().map(|device| (device.author, device.presence.clone())).collect()
+}
+
+/// `signal` holding `value`: written when it differs. False, and left as
+/// it is, while it's borrowed (a reader up the stack): it's written on a
+/// later frame instead of panicking (`AlreadyBorrowed`).
+fn put<T: PartialEq + 'static>(mut signal: Signal<T>, value: T) -> bool {
+    match signal.try_peek() {
+        Ok(now) if *now == value => return true,
+        Ok(_) => {}
+        Err(_) => return false,
+    }
+    match signal.try_write() {
+        Ok(mut held) => {
+            *held = value;
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Where the playhead is, in seconds, on frame `now` of the engine's clock.

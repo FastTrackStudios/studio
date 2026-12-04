@@ -188,7 +188,10 @@ pub fn SetlistTitle(
                 style: "position:relative; flex:none; width:{STEP}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
                 onclick: move |_| {
-                    if let Some(action) = model::step(&set.peek(), go) {
+                    // The set read, and let go, before the step is asked
+                    // for: the switch it makes writes the set.
+                    let action = model::step(&set.peek(), go);
+                    if let Some(action) = action {
                         on_perform.call(action);
                     }
                 },
@@ -267,7 +270,8 @@ pub fn SetlistTitle(
                                 style: "position:relative; flex:1 1 0px; min-width:0; height:100%; cursor:pointer;",
                                 onmousedown: move |event| event.stop_propagation(),
                                 onclick: move |_| {
-                                    if let Some(action) = model::press(&set.peek(), entry) {
+                                    let action = model::press(&set.peek(), entry); // let go before the switch writes the set
+                                    if let Some(action) = action {
                                         on_perform.call(action);
                                     }
                                 },
@@ -332,7 +336,8 @@ pub fn Navigator(
                             onclick: {
                                 let entry = song.entry;
                                 move |_| {
-                                    if let Some(action) = model::press(&set.peek(), entry) {
+                                    let action = model::press(&set.peek(), entry); // let go before the switch writes the set
+                                    if let Some(action) = action {
                                         on_perform.call(action);
                                     }
                                 }

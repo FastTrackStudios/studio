@@ -271,3 +271,29 @@ fn each_song_fits_when_first_shown_and_keeps_a_hands_view() {
     harness.settle_on_the_engines().expect("the windows follow");
     assert!(until(&mut harness, 900, |h| fits(h, 65.0)), "Two fits its 65 s: {:?}", view_and_width(&harness));
 }
+
+/// The owner's crash: playing a song, a press on another song's tab. The
+/// tab's press read the set while the switch it asked for wrote it
+/// (`AlreadyBorrowed` in `Screen::follow_sets`).
+#[test]
+fn a_tab_pressed_while_a_song_plays_switches_without_a_panic() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/tab-press");
+    let (songs, setlists) = two_songs(&base);
+    let mut harness = studio::harness::Harness::open(&songs.join("One"), studio::harness::Options::default()).expect("the session opens");
+    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness.join("Cody").expect("a window");
+    harness.frames(30);
+    studio::harness::script(&mut harness, r#"Cody: do {"action": "transport.play"}"#, &base).expect("plays");
+    harness.frames(30);
+    let at = {
+        let window = &harness.people[0].window;
+        let (left, top, width, height) = window.find(r#"[data-setlist-song="2"]"#).expect("the second song's tab is drawn");
+        (left + width / 2.0, top + height / 2.0)
+    };
+    harness.point_at("Cody", at).expect("over the tab");
+    harness.press("Cody").expect("pressed");
+    harness.release("Cody").expect("let go");
+    harness.settle_on_the_engines().expect("the windows follow");
+    let current = dioxus::prelude::ReadableExt::peek(&harness.people[0].screen.set).current;
+    assert_eq!(current, Some(setlist::EntryId(2)), "Two is the song now");
+}
