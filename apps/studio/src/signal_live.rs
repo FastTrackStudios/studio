@@ -11,7 +11,7 @@
 //! profile) whose Signal fx holds the profile's patches: a session's tracks
 //! are left as they are.
 
-use std::{rc::Rc, sync::Arc};
+use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use signal_live_view::Live;
 use studio_engine::Engine;
@@ -19,12 +19,16 @@ use studio_engine::Engine;
 /// The profile Signal Live opens when none is named.
 pub const PROFILE: &str = "Worship Bass";
 
-/// How the rig starts: which profile, and which of the engine's inputs it
-/// hears (none: the setup's interface's instrument input).
+/// How the rig starts: which profile, which of the engine's inputs it
+/// hears (none: the setup's interface's instrument input), where Signal's
+/// home is (none: the user's, `~/Library/Application Support/Signal/Studio`),
+/// and whether the foot controller is listened for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub profile: String,
     pub channel: Option<u32>,
+    pub home: Option<PathBuf>,
+    pub foot_controller: bool,
 }
 
 impl Default for Plan {
@@ -32,6 +36,8 @@ impl Default for Plan {
         Plan {
             profile: PROFILE.into(),
             channel: None,
+            home: None,
+            foot_controller: true,
         }
     }
 }
@@ -98,11 +104,12 @@ impl Options {
 ///
 /// The rig didn't build (a block that couldn't be made, say).
 pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Live, String> {
-    let setup = studio_engine::rig::open_setup();
+    let home = plan.home.clone().unwrap_or_else(studio_engine::rig::home);
+    let setup = studio_engine::rig::open_setup(&home);
     let channel = plan.channel.unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
-    let (path, profile) = studio_engine::rig::open_profile(&plan.profile);
+    let (path, profile) = studio_engine::rig::open_profile(&home, &plan.profile);
     let rig = engine.start_rig(&profile.name, &profile.rig_patches(), channel).map_err(|why| format!("the rig didn't build: {why}"))?;
-    let footswitch = setup.controller.clone().and_then(|controller| engine.listen_footswitch(controller));
+    let footswitch = setup.controller.clone().filter(|_| plan.foot_controller).and_then(|controller| engine.listen_footswitch(controller));
     let status = engine.device_status();
     let block = status.config.map_or(0, |config| config.block_frames);
     tracing::info!(
@@ -113,7 +120,7 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Live, String> {
         playing = %rig.playing(),
         "signal live is playing"
     );
-    Ok(Live::new(rig, studio_engine::rig::files(path), footswitch, engine.device_name(), block, profile, studio_engine::rig::starter()))
+    Ok(Live::new(rig, studio_engine::rig::files(&home, path), footswitch, engine.device_name(), block, profile, studio_engine::rig::starter_in(&home)))
 }
 
 /// Signal Live on one engine: started once (at launch, or when first

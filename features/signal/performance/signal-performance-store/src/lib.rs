@@ -43,13 +43,25 @@ pub fn home() -> PathBuf {
 /// Where profile `name` is saved: `home()/profiles/<name>.json`.
 #[must_use]
 pub fn profile_path(name: &str) -> PathBuf {
-    home().join("profiles").join(format!("{name}.json"))
+    profile_path_in(&home(), name)
+}
+
+/// Where profile `name` is saved under Signal's home `home`.
+#[must_use]
+pub fn profile_path_in(home: &Path, name: &str) -> PathBuf {
+    home.join("profiles").join(format!("{name}.json"))
 }
 
 /// Where the setup is saved: `home()/setup.json`.
 #[must_use]
 pub fn setup_path() -> PathBuf {
-    home().join("setup.json")
+    setup_path_in(&home())
+}
+
+/// Where the setup is saved under Signal's home `home`.
+#[must_use]
+pub fn setup_path_in(home: &Path) -> PathBuf {
+    home.join("setup.json")
 }
 
 /// Where the captures are: `home()/captures`, one folder per pedal or amp.
@@ -61,7 +73,13 @@ pub fn captures_folder() -> PathBuf {
 /// The starter profile, its captures in [`captures_folder`].
 #[must_use]
 pub fn starter() -> Profile {
-    signal_performance::worship_bass(&captures_folder().display().to_string())
+    starter_in(&home())
+}
+
+/// The starter profile, its captures under Signal's home `home`.
+#[must_use]
+pub fn starter_in(home: &Path) -> Profile {
+    signal_performance::worship_bass(&home.join("captures").display().to_string())
 }
 
 /// Reads and validates the profile at `path`.

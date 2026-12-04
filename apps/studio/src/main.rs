@@ -184,7 +184,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     let options = Options::parse(&args)?;
     // Signal Live plays through the rig's interface, as the setup says.
-    let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup()));
+    let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
     // Sessions between this user's processes: a Unix socket behind a pass.
     let network = studio_assembly::local_network()?;
     // The launcher: a session folder hosted on this machine already is
@@ -271,6 +271,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
             profile: signal.profile.clone().unwrap_or_else(|| studio::signal_live::PROFILE.into()),
             channel: Some(0),
+            ..studio::signal_live::Plan::default()
         });
         hub.borrow_mut().signal_live()?;
     }

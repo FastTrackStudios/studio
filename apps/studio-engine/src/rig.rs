@@ -187,33 +187,40 @@ impl LiveRig for EngineRig {
     }
 }
 
-/// The rig's files under Signal's home, the profile saved to `profile`
-/// (`signal-performance-store`).
+/// The rig's files under Signal's home `home`, the profile saved to
+/// `profile` (`signal-performance-store`).
 #[must_use]
-pub fn files(profile: std::path::PathBuf) -> Arc<dyn RigFiles> {
-    Arc::new(signal_performance_store::Files::new(profile))
+pub fn files(home: &std::path::Path, profile: std::path::PathBuf) -> Arc<dyn RigFiles> {
+    Arc::new(signal_performance_store::Files::under(home.to_owned(), profile))
 }
 
-/// Profile `name` from Signal's home, as `signal-live` opened it: its
-/// path, and the profile (the starter saved there when there's none; one
-/// that doesn't read kept aside, never overwritten).
+/// Profile `name` from Signal's home `home`, as `signal-live` opened it:
+/// its path, and the profile (the starter saved there when there's none;
+/// one that doesn't read kept aside, never overwritten).
 #[must_use]
-pub fn open_profile(name: &str) -> (std::path::PathBuf, signal_performance::Profile) {
-    let path = signal_performance_store::profile_path(name);
-    let profile = signal_performance_store::open_profile(&path, signal_performance_store::starter());
+pub fn open_profile(home: &std::path::Path, name: &str) -> (std::path::PathBuf, signal_performance::Profile) {
+    let path = signal_performance_store::profile_path_in(home, name);
+    let profile = signal_performance_store::open_profile(&path, signal_performance_store::starter_in(home));
     (path, profile)
 }
 
-/// The machine's rig setup from Signal's home (saved once when there was none).
+/// The machine's rig setup from Signal's home `home` (saved once when there
+/// was none).
 #[must_use]
-pub fn open_setup() -> signal_performance::setup::Setup {
-    signal_performance_store::open_setup(&signal_performance_store::setup_path())
+pub fn open_setup(home: &std::path::Path) -> signal_performance::setup::Setup {
+    signal_performance_store::open_setup(&signal_performance_store::setup_path_in(home))
 }
 
 /// The starter profile, its captures under Signal's home.
 #[must_use]
 pub fn starter() -> signal_performance::Profile {
     signal_performance_store::starter()
+}
+
+/// The starter profile, its captures under Signal's home `home`.
+#[must_use]
+pub fn starter_in(home: &std::path::Path) -> signal_performance::Profile {
+    signal_performance_store::starter_in(home)
 }
 
 impl crate::Engine {
@@ -235,6 +242,7 @@ impl crate::Engine {
         block.name = "Signal".into();
         block.state = Some(serde_json::to_string(patches).map_err(|why| not_started(why.to_string()))?);
         let built_before = self.rig().map(|control| Arc::as_ptr(&control));
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).rig_unmade = None;
         let state = self.project.state();
         let (track, exists) = rig_track(&state);
         let chain = signal::Chain::serial(name, vec![block]);
@@ -265,6 +273,10 @@ impl crate::Engine {
         loop {
             if let Some(control) = self.rig().filter(|control| Some(Arc::as_ptr(control)) != built_before) {
                 return Ok(Arc::new(EngineRig { control, engine: Arc::downgrade(self), rate }));
+            }
+            // A block of a patch that couldn't be made fails the rig, named.
+            if let Some(why) = self.mix.lock().unwrap_or_else(PoisonError::into_inner).rig_unmade.clone() {
+                return Err(not_started(why));
             }
             if std::time::Instant::now() > until {
                 return Err(not_started(self.graph_fault().unwrap_or_else(|| "the graph didn't build it in two seconds".into())));

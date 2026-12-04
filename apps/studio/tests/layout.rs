@@ -18,7 +18,7 @@ use workspace::{ScreensetRef, WorkspaceAction};
 const TAB_STRIP: &str = "flex:0 0 30px; height:30px;";
 
 /// Every screenset this window shows.
-const SHOWN: [&str; 7] = ["Session", "Mix", "Edit", "Collaborate", "Video", "Signal", "MIDI"];
+const SHOWN: [&str; 8] = ["Session", "Mix", "Edit", "Collaborate", "Video", "Signal", "MIDI", "Signal Live"];
 
 fn person() -> (Room, Rc<RefCell<Studio>>) {
     let mut room = Room::new(engine(), 0);
@@ -54,6 +54,72 @@ fn the_signal_screenset_shows_the_chain_editor() {
     let window = Window::open_on(cody, Some(room.hub.clone()), "Signal");
     let html = window.html();
     assert!(html.contains("data-browser") && html.contains("data-chain"), "the chain editor, its browser");
+}
+
+/// Signal Live: the rig started on this window's engine the first time its
+/// screenset is shown (a profile in a made-up Signal home, never the
+/// user's), its whole screen drawn, and the rig a track of the session
+/// whose Signal fx holds the profile's patches.
+#[test]
+fn the_signal_live_screenset_starts_the_rig_as_a_tracks_signal_fx_and_shows_its_screen() {
+    let (room, cody) = person();
+    let home = tempfile::tempdir().expect("a made-up Signal home");
+    // The starter's scenes without its captures (files only his machine has).
+    let mut profile = signal_performance::worship_bass("/made/up/captures");
+    for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+        lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
+    }
+    let saved = home.path().join("profiles/Worship Bass.json");
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, serde_json::to_vec(&profile).unwrap()).unwrap();
+    room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+        home: Some(home.path().to_owned()),
+        foot_controller: false,
+        channel: Some(0),
+        ..studio::signal_live::Plan::default()
+    });
+    let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    let html = window.html();
+    let body = html.rsplit("</style>").next().unwrap_or_default();
+    assert!(html.contains(r#"data-signal-live="screen""#), "Signal Live's screen, not why it didn't start: {}", body.chars().take(3000).collect::<String>());
+    for stack in ["Clean", "Moog", "Crunch", "Drive", "FLAME"] {
+        assert!(html.contains(stack), "the profile's {stack}");
+    }
+    let state = project::Project::state(&*room.engine.project);
+    let track = state.tracks.all().iter().find(|track| track.name == "Worship Bass").expect("a track named after the profile");
+    let fx = state.effects.chain(effect_chains::Owner::Track(track.id)).expect("its fx");
+    assert_eq!(fx.lanes[0].blocks.len(), 1, "one block: its Signal fx");
+    assert_eq!(fx.lanes[0].blocks[0].kind, signal::BlockKind::Signal("signal".into()));
+    let kept: signal_performance::Profile = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+    assert_eq!(kept, profile, "the profile in its home opened as it was, not replaced");
+}
+
+/// A patch block that can't be made (a capture not there) fails the rig,
+/// and the screenset says which block, not that it timed out.
+#[test]
+fn a_rig_that_cant_be_made_says_which_block() {
+    let (room, cody) = person();
+    let home = tempfile::tempdir().expect("a made-up Signal home");
+    room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+        home: Some(home.path().to_owned()),
+        foot_controller: false,
+        channel: Some(0),
+        ..studio::signal_live::Plan::default()
+    });
+    let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    let html = window.html();
+    assert!(html.contains(r#"data-signal-live="unavailable""#), "it didn't start");
+    assert!(html.contains("block hammer"), "the capture block named");
+    assert!(!html.contains("two seconds"), "not a timeout");
+}
+
+/// A window with no engine of its own says why Signal Live can't play.
+#[test]
+fn signal_live_without_an_engine_here_says_why() {
+    let (_room, cody) = person();
+    let window = Window::open_on(cody, None, studio::studio::SIGNAL_LIVE);
+    let html = window.html();
+    assert!(html.contains(r#"data-signal-live="unavailable""#) && html.contains("this window has none"), "why, said");
 }
 
 #[test]

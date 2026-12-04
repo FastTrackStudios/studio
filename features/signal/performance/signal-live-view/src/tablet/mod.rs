@@ -64,7 +64,7 @@ impl PartialEq for LiveRef {
 #[component]
 pub fn SignalLive(live: LiveRef) -> Element {
     rsx! {
-        div { style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
+        div { "data-signal-live": "screen", style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
             Root { live }
         }
     }
