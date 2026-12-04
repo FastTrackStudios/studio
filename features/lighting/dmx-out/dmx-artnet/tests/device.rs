@@ -1,6 +1,8 @@
-//! A real converter, for the owner to run with it plugged in: the port
-//! named in `DMX_USB` (a path such as `/dev/ttyUSB0` or
-//! `/dev/cu.usbserial-A10KXYZ1`, or `serial:<number>`), sending the levels
+//! A real converter, for the owner to run with it plugged in (`just
+//! dmx-usb`): the machine's serial ports listed with their USB ids, and the
+//! one that reports FTDI's 0403:6001 used, or the port named in `DMX_USB`
+//! (a path such as `/dev/ttyUSB0` or `/dev/cu.usbserial-A10KXYZ1`, or
+//! `serial:<number>`) when there are several; sending the levels
 //! in `DMX_USB_LEVELS` (`1=255,2=128`; every other channel 0, so nothing
 //! moves that wasn't asked to) for `DMX_USB_SECONDS` (10 by default), and
 //! reporting every ten seconds and at the end: frames written and dropped,
@@ -9,8 +11,9 @@
 //! and plug it in again while it runs). Ignored unless asked for:
 //!
 //! ```sh
-//! DMX_USB=/dev/ttyUSB0 DMX_USB_LEVELS=1=255 DMX_USB_SECONDS=3600 \
-//!     cargo test -p dmx-artnet --test device -- --ignored --nocapture
+//! just dmx-usb                  # ten seconds of black on the adapter it finds
+//! just dmx-usb 3600 1=255       # the hour's run, channel 1 full
+//! just dmx-usb-ports            # only the list; opens nothing
 //! ```
 
 use std::io;
@@ -19,7 +22,7 @@ use std::time::Instant;
 
 use dmx_artnet::usb::WallPace;
 use dmx_artnet::usb::link::{Link, Port, Ports, Shared};
-use dmx_artnet::usb::serial::SystemPorts;
+use dmx_artnet::usb::serial::{SystemPorts, ports, the_adapter};
 use dmx_out::{CHANNELS, Usb, UsbDevice};
 
 #[derive(Default)]
@@ -111,13 +114,33 @@ fn report(shared: &Shared, timings: &Timings, hz: f32) {
     );
 }
 
+/// The machine's serial ports, with their USB ids; opens none.
+fn list_ports() -> Vec<dmx_artnet::usb::serial::PortInfo> {
+    let found = ports();
+    println!("serial ports ({}):", found.len());
+    for port in &found {
+        println!("  {}", port.line());
+    }
+    found
+}
+
 #[test]
-#[ignore = "needs a USB DMX converter: DMX_USB=<path or serial:NUMBER>"]
+#[ignore = "lists the machine's serial ports: just dmx-usb-ports"]
+fn serial_ports() {
+    list_ports();
+}
+
+#[test]
+#[ignore = "needs a USB DMX converter plugged in: just dmx-usb"]
 fn a_real_converter() {
-    let named = std::env::var("DMX_USB").expect("DMX_USB names the port: a path, or serial:<number>");
-    let device = match named.strip_prefix("serial:") {
-        Some(serial) => UsbDevice::Serial(serial.to_string()),
-        None => UsbDevice::Path(named),
+    let found = list_ports();
+    let device = match std::env::var("DMX_USB") {
+        Ok(named) => UsbDevice::named(&named).expect("DMX_USB names the port: a path, or serial:<number>"),
+        Err(_) => {
+            let adapter = the_adapter(&found).unwrap_or_else(|why| panic!("{why}"));
+            println!("using {}", adapter.path.display());
+            UsbDevice::Path(adapter.path.display().to_string())
+        }
     };
     let seconds: u64 = std::env::var("DMX_USB_SECONDS").map_or(10, |s| s.parse().expect("seconds"));
     let usb = Usb::new(device);
@@ -132,6 +155,24 @@ fn a_real_converter() {
     };
     let link = Link::new(1, usb, Arc::new(ports), WallPace::new(shared.clone()), shared.clone());
     let thread = std::thread::spawn(move || link.run());
+    // The port opens at once, or it never will without a person: say why.
+    let opening = Instant::now();
+    while !shared.status().connected && opening.elapsed().as_secs() < 3 {
+        std::thread::park_timeout(std::time::Duration::from_millis(100));
+    }
+    if !shared.status().connected {
+        let why = shared.error().unwrap_or_default();
+        shared.stop();
+        thread.thread().unpark();
+        let hint = if why.contains("ermission denied") {
+            "\n  the port belongs to a group you're not in: on Linux add yourself to `dialout` (NixOS: users.users.<you>.extraGroups = [ \"dialout\" ]), log in again"
+        } else if why.contains("busy") || why.contains("Device or resource busy") {
+            "\n  another program has the port open (QLC+, OLA, a serial monitor?): close it"
+        } else {
+            ""
+        };
+        panic!("the port didn't open: {why}{hint}");
+    }
     let began = Instant::now();
     while began.elapsed().as_secs() < seconds {
         std::thread::park_timeout(std::time::Duration::from_secs(10).min(std::time::Duration::from_secs(seconds)));

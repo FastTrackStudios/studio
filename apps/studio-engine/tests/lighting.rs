@@ -568,7 +568,7 @@ fn universe_one(engine: &studio_engine::Engine) -> [u8; 512] {
 }
 
 /// On-stop (#1159), in the engine: `Hold` keeps the last frame on the wire
-/// (stopped where it was), and changes nothing the show sends.
+/// (stopped where it was).
 #[test]
 fn on_stop_hold_keeps_the_last_frame() {
     let (engine, show) = playing_with(serde_json::json!("Hold"));
@@ -578,19 +578,24 @@ fn on_stop_hold_keeps_the_last_frame() {
 }
 
 /// With the app's Stop (back to where play started, where this show is
-/// dark), `Hold` leaves the wire as the show gives it: the same frame as
-/// with a rule that's set back to hold while stopped.
+/// dark), `Hold` still keeps the frame sent before the stop: the return
+/// doesn't change the lights. The next Play resumes from the playhead: the
+/// show's frame there, the same as an engine whose rule is black gives.
 #[test]
-fn on_stop_hold_changes_nothing() {
-    let (held, _) = playing_with(serde_json::json!("Hold"));
+fn on_stop_hold_keeps_the_frame_through_the_return_to_where_play_started() {
+    let (held, show) = playing_with(serde_json::json!("Hold"));
     stop(&held);
     render_for(&held, 1.0);
+    assert_eq!(universe_one(&held), show, "the lit frame, though the playhead went back to a dark start");
     let (black, _) = playing_with(serde_json::json!("Black"));
     stop(&black);
     render_for(&black, 1.0);
-    set_on_stop(&black, serde_json::json!("Hold"));
-    render_for(&black, 0.1);
-    assert_eq!(universe_one(&held), universe_one(&black), "the show where the playhead is, either way");
+    for engine in [&held, &black] {
+        engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+        render_for(engine, 0.1);
+    }
+    assert_ne!(universe_one(&held), show, "playing again from the start");
+    assert_eq!(universe_one(&held), universe_one(&black), "the show's frame at the playhead, either rule");
 }
 
 /// The project's on-stop, by its action (`light_safety.set_on_stop`).
