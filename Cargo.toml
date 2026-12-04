@@ -99,6 +99,7 @@ delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
+desk-items = { path = "features/lighting/playback/desk-items" }
 device-input = { path = "features/engine/graph/device-input" }
 device-settings = { path = "features/engine/device-settings/device-settings" }
 device-settings-conformance = { path = "features/engine/device-settings/device-settings-conformance" }

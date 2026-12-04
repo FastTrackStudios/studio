@@ -5692,6 +5692,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "desk-items"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "lighting-item",
+ "palette 0.1.0",
+ "patch",
+ "playback",
+ "track",
+]
+
+[[package]]
 name = "device-input"
 version = "0.1.0"
 dependencies = [
@@ -11145,6 +11157,7 @@ name = "lighting-item-player"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "desk-items",
  "dmx",
  "dmx-encode",
  "fixture",
@@ -11156,6 +11169,7 @@ dependencies = [
  "lighting-item",
  "palette 0.1.0",
  "patch",
+ "playback",
  "processor",
  "processor-conformance",
  "show",
@@ -19526,6 +19540,7 @@ dependencies = [
  "performance-meter",
  "pitch",
  "pitch-engine",
+ "playback",
  "plugin-host",
  "plugin-host-fake",
  "plugin-instance",

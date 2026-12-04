@@ -60,6 +60,7 @@ const HEARD: &[(&str, &str)] = &[
     ("patch", "lighting.rs: the_lighting_reaches_the_dmx_output_a_universe_is_patched_to"),
     ("light_safety", "lighting.rs: a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes"),
     ("palette", "lighting.rs: a_scheme_in_use_colours_what_names_its_slot"),
+    ("desk", "lighting.rs: a_desk_column_colours_its_target_from_the_next_frame_and_lets_go"),
 ];
 
 /// Whether the test a [`HEARD`] line names is there.
@@ -87,9 +88,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     // the engine here has none (tests/lighting.rs serves them with one).
     ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
     ("dmx_output_read", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
-    // The desk's presses and their state: the playback engine (#1149 step 3).
-    ("playback", "the playback engine: the desk's columns turned into frames (#1149 step 3)"),
-    ("playback_read", "the playback engine: the desk's columns turned into frames (#1149 step 3)"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

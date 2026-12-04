@@ -490,6 +490,7 @@ impl Mix {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
             self.lighting.set_safety(&project.safety);
+            self.lighting.set_desk(&project.show.desk, &project.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
