@@ -49,7 +49,7 @@ impl Fader {
 /// Whether `envelope` plays: it has points, isn't bypassed, and its
 /// track's mode isn't off.
 fn plays(project: &ProjectState, envelope: &automation::Envelope) -> bool {
-    !envelope.points.is_empty() && !envelope.bypassed && project.mode_for(&envelope.target) != Mode::Off
+    project.plays(envelope)
 }
 
 /// The envelope on `target`, if it plays: its lane (its points in seconds,
@@ -130,15 +130,32 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
     }
 }
 
+/// A track's fader's envelopes: its volume, pan and mute. Its pre-FX
+/// volume and pan play on a node of their own, before its effects
+/// ([`pre_fx_lanes`]).
 pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
-    lanes(
-        project,
-        Some(Target::Volume(track)),
-        Some(Target::VolumePreFx(track)),
-        Some(Target::Pan(track)),
-        Some(Target::PanPreFx(track)),
-        Some(Target::Mute(track)),
-    )
+    lanes(project, Some(Target::Volume(track)), None, Some(Target::Pan(track)), None, Some(Target::Mute(track)))
+}
+
+/// What a track's pre-FX node is set to: unity, centred, its envelopes the
+/// only thing it plays.
+pub(crate) const PRE_FX: Settings = Settings {
+    gain: 1.0,
+    pan: 0.0,
+    inverted: false,
+    silent: false,
+};
+
+/// A track's pre-FX volume and pan envelopes, as its pre-FX node plays
+/// them: each multiplies (volume) or adds (pan) whatever the mode, as they
+/// did at the fader.
+pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
+    let get = |target: Target| lane(project, target).map(|(lane, _)| lane);
+    Lanes {
+        volume: get(Target::VolumePreFx(track)),
+        pan: get(Target::PanPreFx(track)),
+        ..Lanes::default()
+    }
 }
 
 /// The master's fader's settings.

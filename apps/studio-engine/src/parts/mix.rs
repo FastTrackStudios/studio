@@ -31,6 +31,8 @@ pub(crate) struct Mix {
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
+    /// Each track's pre-FX volume and pan, while it has an envelope on one.
+    pub(crate) pre_faders: BTreeMap<TrackId, Fader>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
@@ -394,6 +396,9 @@ impl Mix {
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
+        for (id, fader) in &mut self.pre_faders {
+            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
+        }
         for (id, send) in &mut self.sends {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
@@ -551,6 +556,9 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::PreFx(track) => {
+                    self.pre_faders.remove(&track);
+                }
                 Role::MidiInput(track) => self.live.untap(track),
                 Role::Input(track) => {
                     // Silent at once: the node leaves the graph at the
@@ -612,6 +620,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = StripFader::new(strip_fader::Settings::SILENT, self.rate);
                 self.faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::PreFx(track) => {
+                let (fader, processor) = StripFader::new(automate::PRE_FX, self.rate);
+                self.pre_faders.insert(track, Fader::new(fader));
                 self.graph.add(processor)
             }
             Role::Meter(track) => {

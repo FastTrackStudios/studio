@@ -141,3 +141,60 @@ fn an_item_s_mute_lands_on_its_frame_and_old_saved_envelopes_still_load() {
     assert!(heard[..12_000].iter().all(|s| *s == LEVEL));
     assert!(heard[12_000..].iter().all(|s| *s == 0.0));
 }
+
+/// Track 1 playing two seconds of a 220 Hz sine of amplitude `level` through `effect` (an
+/// `fts:` effect, when given, at its defaults), with `envelope` on it (track 1 in read): the
+/// first `frames` played, left.
+fn through(dir: &Path, level: f32, effect: Option<&str>, envelope: Option<Envelope>, frames: u64) -> Vec<f32> {
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    let path = dir.join(format!("sine-{level}.wav"));
+    if !path.exists() {
+        let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+        for n in 0..2 * RATE {
+            let phase = 2.0 * std::f64::consts::PI * 220.0 * f64::from(n) / f64::from(RATE);
+            writer.write_sample(level * phase.sin() as f32).expect("write");
+        }
+        writer.finalize().expect("finish the wav");
+    }
+    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
+    let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0);
+    run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    if let Some(effect) = effect {
+        let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+        let block = signal::Block::new(String::from("10"), signal::BlockKind::from_processor(&processor, String::new()));
+        let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+        run(&engine, ProjectAction::Effects(effect_chains::EffectsAction { owner: effect_chains::Owner::Track(TrackId(1)), action }));
+    }
+    if let Some(envelope) = envelope {
+        run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+        run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Read }));
+    }
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let wav = engine.render_wav(frames).unwrap();
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+}
+
+/// A pre-FX volume envelope is applied before the effects: a sine of 0.9
+/// halved by a pre-FX envelope into a saturation is exactly a sine of 0.45
+/// into it; the same envelope after the effects (the volume) is not.
+#[test]
+fn pre_fx_volume_is_heard_before_a_saturation() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let half = |target: Target| Envelope { points: vec![Point::new(0.0, 0.5)], ..Envelope::new(EnvelopeId(1), target) };
+    let frames = 24_000;
+    let pre = through(dir.path(), 0.9, Some("fts:saturation"), Some(half(Target::VolumePreFx(TrackId(1)))), frames);
+    let quieter = through(dir.path(), 0.45, Some("fts:saturation"), None, frames);
+    let post = through(dir.path(), 0.9, Some("fts:saturation"), Some(half(Target::Volume(TrackId(1)))), frames);
+    let differs = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(pre.iter().any(|s| s.abs() > 0.01), "it plays");
+    assert!(differs(&pre, &quieter) <= 1e-6, "pre-FX: {} off a quieter source", differs(&pre, &quieter));
+    assert!(differs(&post, &quieter) > 1e-3, "post-FX isn't the same through a saturation: {}", differs(&post, &quieter));
+    // Through no effect, pre and post are one gain: both the halved level.
+    let pre_dry = through(dir.path(), 0.9, None, Some(half(Target::VolumePreFx(TrackId(1)))), frames);
+    let post_dry = through(dir.path(), 0.9, None, Some(half(Target::Volume(TrackId(1)))), frames);
+    assert!(differs(&pre_dry, &post_dry) <= 1e-7, "{}", differs(&pre_dry, &post_dry));
+}
+

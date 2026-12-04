@@ -108,6 +108,9 @@ pub enum Role {
     Outlet,
     /// A track's fader (volume, pan, mute).
     Fader(TrackId),
+    /// A track's pre-FX volume and pan, before its effects: there only
+    /// while a pre-FX envelope plays (`ProjectState::pre_fx_automated`).
+    PreFx(TrackId),
     /// The player for one kind of item on one track.
     Player { track: TrackId, kind: &'static str },
     /// A track's MIDI input, while it's monitored: MIDI from a device,
@@ -444,7 +447,18 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             description.node(Role::Player { track: track.id, kind: plays.kind });
         }
         let effects = in_graph(project, makes, Chain::Track(track.id));
-        let into = entry(&effects, fader);
+        // What the track's sound goes into: its pre-FX node when it has
+        // one (into its effects, else its fader), else its effects' entry.
+        let into = if project.pre_fx_automated(track.id) {
+            let pre = Role::PreFx(track.id);
+            description
+                .node(pre)
+                .connect(Role::Transport, "timeline", pre, "timeline")
+                .connect(pre, "out", entry(&effects, fader), "in");
+            pre
+        } else {
+            entry(&effects, fader)
+        };
         let instrument = effects
             .iter()
             .find(|placed| placed.takes.midi())

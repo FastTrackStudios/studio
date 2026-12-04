@@ -15470,6 +15470,8 @@ name = "project-graph"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "automation",
+ "curve",
  "dmx",
  "effect-chains",
  "graph",
