@@ -38,9 +38,7 @@ pub const NAME: &str = "rig";
 /// next number after them: [`rig_track`]).
 pub const TRACK: track::TrackId = track::TrackId(1);
 
-/// The highest [`signal::PATCH`] value: a MIDI value's range, so a patch
-/// can be picked by a controller's message.
-const LAST_PATCH: f64 = 127.0;
+const LAST_PATCH: f64 = signal::LAST_PATCH;
 
 /// Whether `block` is a Signal fx (or a rig `signal-live` saved).
 fn is_signal(block: &signal::Block) -> bool {

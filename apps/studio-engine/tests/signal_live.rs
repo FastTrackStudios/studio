@@ -434,3 +434,32 @@ fn two_tracks_keep_their_own_rigs() {
     assert!(guitar.play(&guitar.patches()[1]));
     assert_ne!(bass.playing(), guitar.playing());
 }
+
+/// A patch change item on the rig's track: as the song plays past its
+/// start, the track's Signal fx switches to the patch it asks for (by
+/// the patch's id, so a renamed patch still answers), nothing made again;
+/// an item asking for a sound this rig hasn't changes nothing.
+#[test]
+fn a_patch_change_item_switches_the_tracks_rig_as_the_song_plays() {
+    use project::Project as _;
+    let engine = offline();
+    let profile = made_up_profile("Made Up Bass");
+    let (track, rig) = engine.load_profile(&profile, None, 0).expect("loaded");
+    let first = rig.playing();
+    let wanted = profile.rig_patches().patches[3].0.clone();
+    let items: Vec<ProjectAction> = vec![
+        item::ItemAction::AddItem { item: patch_change::PatchChange::of(&wanted).item(item::ItemId(500), track, 0.5, 2.0) }.into(),
+        item::ItemAction::AddItem { item: patch_change::PatchChange::of("No Such Sound").item(item::ItemId(501), track, 1.0, 2.0) }.into(),
+    ];
+    engine.project.execute_all(items).expect("the items go on the track");
+    render(&engine, 0.05);
+    let made = engine.effects_made();
+    engine.transport.execute(TransportAction::Play).expect("plays");
+    render(&engine, 0.4);
+    assert_eq!(rig.playing(), first, "before the item: what was playing");
+    render(&engine, 0.3);
+    assert_eq!(rig.playing(), wanted, "from the item's start: its patch");
+    render(&engine, 0.6);
+    assert_eq!(rig.playing(), wanted, "a sound the rig hasn't changes nothing");
+    assert_eq!(engine.effects_made(), made, "nothing made again");
+}

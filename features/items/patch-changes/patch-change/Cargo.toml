@@ -1,0 +1,19 @@
+[package]
+name = "patch-change"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A patch change item: from here, play this sound, by name; and the mapping that resolves it to a rig"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+item.workspace = true
+curve.workspace = true
+parameters.workspace = true
+signal.workspace = true
+signal-performance.workspace = true
+track.workspace = true
+

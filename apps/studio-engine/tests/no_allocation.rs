@@ -23,7 +23,9 @@
 //!
 //! A Signal fx holding patches (a live rig) is swept on its own
 //! ([`sweep_rig`]): built from a made-up profile of the engine's effects, while the control thread
-//! switches patches (each switch a fade, the patch left ringing), moves
+//! switches patches (each switch a fade, the patch left ringing; and this
+//! thread moves the `patch` value inside blocks, as a patch change item's
+//! lane does), moves
 //! every parameter of every block of every patch, bypasses blocks, mutes
 //! the input (the tuner's) and rebuilds patches, the playing one too (the
 //! old one swapped out and handed back on the audio thread).
@@ -397,9 +399,19 @@ fn sweep_rig() -> Result<Option<String>, String> {
     let mut rig = Rig::new(&processor, &FORMAT);
     let mut block = Block::new(0, FRAMES, RATE);
     let mut found = None;
+    let mut n = 0_u64;
     while !done.load(Ordering::Acquire) {
         feed(&mut rig, block.start);
-        if let Some(trace) = watched(|| rig.run(&mut processor, &block)) {
+        n += 1;
+        // A patch change landing inside the block (as its item's lane does):
+        // the block split there, on this thread.
+        let moved = (n % 5 == 0).then(|| ((n / 5) % 3) as f64 / signal::LAST_PATCH);
+        if let Some(trace) = watched(|| {
+            if let Some(value) = moved {
+                processor::Processor::automate(&mut processor, block.start + 37, 0, value);
+            }
+            rig.run(&mut processor, &block);
+        }) {
             found = Some(ours(trace));
             done.store(true, Ordering::Release);
         }
