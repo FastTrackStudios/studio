@@ -98,3 +98,19 @@ fn a_light_show_laid_into_its_show_plays_there_as_it_plays_alone() {
     let again = session_text::from_text(&session_text::to_text(&laid.project)).expect("the show with it reads back");
     assert_eq!(lit_at(&again, part.start + 21.0), lit_at(&song, 21.0));
 }
+
+/// The song progress bar for a part of a show: its stretch across the
+/// whole bar, its own sections, the fill how far through the part.
+#[test]
+fn a_part_of_a_show_fills_the_progress_bar_by_its_own_stretch() {
+    let (show, song) = (session_text::from_text(SHOW).expect("the show reads"), light_show());
+    let part = setlist_import::show::part_of(&show, "Out Of The Black").expect("the show marks it");
+    let show = setlist_import::show::lay_in(&show, &song, part.start).expect("laid").project;
+    let on_bar = setlist_bar::model::on_the_bar(&show, Some(((part.start, part.end), "Out Of The Black")));
+    let bar = progress_view_model::song(&on_bar);
+    assert_eq!((bar.start, bar.end), (100.0, 140.0), "the part, not the show");
+    let sections: Vec<(&str, f64, f64)> = bar.sections.iter().map(|s| (s.name.as_str(), s.from, s.to)).collect();
+    assert_eq!(sections, [("intro", 0.0, 0.3), ("verse", 0.3, 1.0)], "its sections across the bar");
+    let halfway = progress_view_model::place(&bar, 120.0);
+    assert!((halfway.through_song - 0.5).abs() < 1e-9, "20 s into its 40: half full ({})", halfway.through_song);
+}

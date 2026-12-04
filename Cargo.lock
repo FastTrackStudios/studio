@@ -19348,6 +19348,7 @@ dependencies = [
  "palette 0.1.0",
  "png 0.17.16",
  "progress-view",
+ "progress-view-model",
  "project",
  "recording",
  "render",

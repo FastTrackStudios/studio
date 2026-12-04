@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use marker::Region;
+use marker::{MarkId, Marker, Marks, Region};
 use project::ProjectState;
 use setlist::{Availability, EntryId, Performance, PerformAction, Piece, Resolved};
 use song::Library;
@@ -388,4 +388,46 @@ pub fn tabs_shown(width: f64) -> usize {
         let fit = ((width - CONTROLS) / TAB_MIN).floor().max(3.0) as usize;
         fit
     }
+}
+
+/// Where a song starts and ends, as the song progress bar reads them
+/// (`render::song_start` and `render::song_end`).
+const START_MARKER: &str = "=START";
+const END_MARKER: &str = "=END";
+
+/// What the song progress bar draws for the song shown, from its session
+/// `project`: only the tempo and the marks (an edit to an item redraws
+/// nothing). A part of a show (`part`: its stretch, and its title) spans
+/// that stretch, from `=START` to `=END`, with only the sections that start
+/// inside it (cut at its end), or the song as one plain section when none
+/// do: the fill is how far through the part the playhead is. A song with
+/// a session of its own: its marks, its end where the session ends.
+#[must_use]
+pub fn on_the_bar(project: &ProjectState, part: Option<((f64, f64), &str)>) -> ProjectState {
+    let marks = match part {
+        Some(((start, end), title)) => {
+            let mut regions: Vec<Region> = project
+                .marks
+                .regions()
+                .iter()
+                .filter(|region| region.start >= start - 1e-6 && region.start < end - 1e-6)
+                .map(|region| Region { end: region.end.min(end), ..region.clone() })
+                .collect();
+            if regions.is_empty() {
+                regions.push(Region::new(MarkId(1), start, end, title));
+            }
+            let next = regions.iter().map(|region| region.id.0).max().unwrap_or(0);
+            let markers = [Marker::new(MarkId(next + 1), start, START_MARKER), Marker::new(MarkId(next + 2), end, END_MARKER)];
+            Marks::from_parts(markers, regions, project.marks.lanes().to_vec())
+        }
+        None => {
+            let mut markers = project.marks.markers().to_vec();
+            if !markers.iter().any(|marker| marker.name == END_MARKER) {
+                let next = markers.iter().map(|m| m.id.0).chain(project.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
+                markers.push(Marker::new(MarkId(next + 1), project.end(), END_MARKER));
+            }
+            Marks::from_parts(markers, project.marks.regions().to_vec(), project.marks.lanes().to_vec())
+        }
+    };
+    ProjectState::from(project::Parts { tempo: project.tempo.clone(), marks, ..project::Parts::default() })
 }

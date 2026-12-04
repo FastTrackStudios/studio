@@ -337,3 +337,37 @@ fn how_far_a_song_has_played_is_drawn() {
     let svg = draw(crate::NAV_EDGE_PAGE, (6.0, 200.0), &crate::nav_values("", 0x34D399, 0.5, false));
     assert!(rects_in(&svg, "rgb(52,211,153)").iter().any(|r| (r.3 - 100.0).abs() < 1e-6), "half the edge filled: {svg}");
 }
+
+/// A show made up: sections of two songs, the second's from 100 s.
+fn a_show() -> project::ProjectState {
+    let regions = [(0.0, 40.0, "Verse"), (40.0, 90.0, "Chorus"), (100.0, 120.0, "Intro"), (120.0, 160.0, "Verse 1"), (160.0, 200.0, "Outro")];
+    project::ProjectState::from(project::Parts {
+        marks: marker::Marks::from_parts([], regions.iter().enumerate().map(|(n, (from, to, name))| marker::Region::new(marker::MarkId(n as u64 + 1), *from, *to, *name)), []),
+        ..project::Parts::default()
+    })
+}
+
+#[test]
+fn a_part_of_a_show_is_its_stretch_on_the_bar_with_only_its_sections() {
+    let bar = model::on_the_bar(&a_show(), Some(((100.0, 180.0), "Two")));
+    let at = |name: &str| bar.marks.markers().iter().find(|m| m.name == name).map(|m| m.at);
+    assert_eq!((at("=START"), at("=END")), (Some(100.0), Some(180.0)), "from its start to its end");
+    let regions: Vec<(f64, f64, &str)> = bar.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
+    assert_eq!(regions, [(100.0, 120.0, "Intro"), (120.0, 160.0, "Verse 1"), (160.0, 180.0, "Outro")], "its own, the last cut at its end");
+    assert!(bar.items.all().is_empty(), "the bar reads no item");
+}
+
+#[test]
+fn a_part_with_no_sections_is_one_plain_section() {
+    let bar = model::on_the_bar(&a_show(), Some(((300.0, 360.0), "Three")));
+    let regions: Vec<(f64, f64, &str, Option<u32>)> = bar.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str(), r.color)).collect();
+    assert_eq!(regions, [(300.0, 360.0, "Three", None)]);
+}
+
+#[test]
+fn a_song_of_its_own_is_its_whole_session_on_the_bar() {
+    let show = a_show();
+    let bar = model::on_the_bar(&show, None);
+    assert_eq!(bar.marks.regions(), show.marks.regions());
+    assert_eq!(bar.marks.markers().iter().find(|m| m.name == "=END").map(|m| m.at), Some(200.0), "where the session ends");
+}

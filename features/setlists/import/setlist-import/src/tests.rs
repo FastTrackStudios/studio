@@ -480,3 +480,80 @@ fn the_sections_are_coloured_by_kind_and_nothing_else_is() {
     assert_eq!(done.marks.markers(), project.marks.markers(), "markers untouched");
     assert_eq!(coloured(&done).1, 0, "coloured once");
 }
+
+/// A show as a Live set saved as a REAPER project keeps its section cards:
+/// named, empty MIDI items on its `SECTIONS +CC` track (one unnamed, one
+/// on another track: not cards).
+const SHOW_WITH_CARDS: &str = r#"<REAPER_PROJECT 0.1 "7.0" 1700000000
+  TEMPO 120 4 4
+  MARKER 1 0 "First Song" 0 0 0 B "" 0
+  MARKER 2 60 "SONG END" 0 0 0 B "" 0
+  <TRACK
+    NAME "SECTIONS +CC"
+    <ITEM
+      POSITION 30
+      LENGTH 30
+      NAME " Chorus "
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+    <ITEM
+      POSITION 0
+      LENGTH 30
+      NAME "Verse 1"
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+    <ITEM
+      POSITION 60
+      LENGTH 4
+      NAME ""
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+  >
+  <TRACK
+    NAME CLICK
+    <ITEM
+      POSITION 0
+      LENGTH 60
+      NAME Click
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+  >
+>
+"#;
+
+#[test]
+fn a_shows_sections_are_its_cards_as_old_studio_read_them() {
+    let cards = crate::show::cards(SHOW_WITH_CARDS);
+    let read: Vec<(f64, f64, &str)> = cards.iter().map(|c| (c.start, c.end, c.name.as_str())).collect();
+    assert_eq!(read, [(0.0, 30.0, "Verse 1"), (30.0, 60.0, "Chorus")], "in order, trimmed; unnamed and other tracks' items aren't cards");
+    let show = session::from_rpp(SHOW_WITH_CARDS, Path::new("/here")).unwrap().project;
+    let (with, added) = crate::show::with_cards(&show, &cards);
+    assert_eq!(added, 2);
+    let regions: Vec<(f64, f64, &str)> = with.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
+    assert_eq!(regions, [(0.0, 30.0, "Verse 1"), (30.0, 60.0, "Chorus")]);
+    assert_eq!(with.marks.markers(), show.marks.markers(), "the songs' markers as they were");
+}
+
+#[test]
+fn a_song_laid_in_brings_its_sections_in_place_of_the_shows_cards() {
+    let show = the_show();
+    let cards = [
+        crate::show::Card { start: 90.0, end: 100.0, name: "Outro".into() },
+        crate::show::Card { start: 100.0, end: 110.0, name: "Intro".into() },
+        crate::show::Card { start: 110.0, end: 132.0, name: "Verse".into() },
+        crate::show::Card { start: 140.0, end: 150.0, name: "Next".into() },
+    ];
+    let (show, _) = crate::show::with_cards(&show, &cards);
+    let laid = crate::show::lay_in(&show, &light_show(), 100.0).unwrap();
+    let regions: Vec<(f64, f64, &str)> = laid.project.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
+    assert_eq!(regions, [(90.0, 100.0, "Outro"), (100.0, 112.0, "intro"), (112.0, 130.0, "verse"), (140.0, 150.0, "Next")]);
+    assert_eq!(laid.replaced, 2, "the cards in its stretch");
+}
