@@ -26,6 +26,10 @@
 //!   where the show's clock has it.
 //! - **A `.rpp` in its folder**: a session of its own.
 //!
+//! Every session written has its sections coloured by kind
+//! (`setlist_import::sections`), as old Studio coloured them on opening:
+//! the REAPER projects carry no region colours.
+//!
 //! The vault is only read. Run again, it writes the same files again (a
 //! song's session text is written over; a folder with a history opens it
 //! with the text's differences on top). `--charts` lays each song's `.kf`
@@ -38,7 +42,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use setlist::{SetlistAction, SetlistId, SetlistStore as _};
-use setlist_import::{chart, plan, session, show, vault};
+use setlist_import::{chart, plan, sections, session, show, vault};
 use studio_engine::Engine;
 
 /// What the command was asked.
@@ -359,6 +363,8 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                 }
             }
         }
+        let (project, coloured) = sections::coloured(&project);
+        let _ = writeln!(report, "  sections coloured by kind: {coloured}");
         std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let file = folder.join(format!("{}.session", planned.folder));
         std::fs::write(&file, session_text::to_text(&project)).map_err(|why| format!("{}: {why}", file.display()))?;
@@ -366,10 +372,12 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
     }
     // The show, written once every song of it is laid in.
     if let Some((planned, project)) = &show {
+        let (project, coloured) = sections::coloured(project);
+        let _ = writeln!(report, "\nthe show's sections coloured by kind: {coloured}");
         let folder = songs_root.join(&planned.folder);
         std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let file = folder.join(format!("{}.session", planned.folder));
-        std::fs::write(&file, session_text::to_text(project)).map_err(|why| format!("{}: {why}", file.display()))?;
+        std::fs::write(&file, session_text::to_text(&project)).map_err(|why| format!("{}: {why}", file.display()))?;
         let _ = writeln!(report, "\nthe show written: {}", file.display());
     }
     for action in library {

@@ -40,7 +40,7 @@
       <Text name="Title" x=28 y=13 w=160 h=16 size=12 weight=600 truncate="end" bind:x="max((w - 16 - min(text_width(song.title, 12), max(w - 2 * song.pad - 16, 0))) / 2, song.pad) + 16" bind:w="max(w - max((w - 16 - min(text_width(song.title, 12), max(w - 2 * song.pad - 16, 0))) / 2, song.pad) - 16 - song.pad, 0)" bind:y="h / 2 + 4 - 0.8 * 12 - 3" bind:text="song.title" bind:fill="song.current ? $text.bright : (song.here ? $text.dim : alpha($text.faint, 0.7))">Song</Text>
       <!-- How far through the song: a line along the foot. -->
       <Rectangle name="Line" y=38 w=200 h=2 bind:y="h - 2" bind:w="w" bind:fill="alpha(#ffffff, 0.08)" />
-      <Rectangle name="Played" y=38 w=0 h=2 bind:y="h - 2" bind:w="w * song.progress" bind:fill="song.color" />
+      <Rectangle name="Played" y=38 w=200 h=2 bind:y="h - 2" bind:w="w * song.progress" bind:fill="song.color" />
     </Frame>
   </Page>
   <Page name="setlist.switcher">
@@ -78,14 +78,14 @@
   <Page name="setlist.nav.bar">
     <Frame name="Bar" w=300 h=50>
       <Rectangle name="Ground" w=300 h=50 bind:w="w" bind:h="h" bind:fill="alpha(nav.color, nav.lit ? 0.25 : 0.12)" />
-      <Rectangle name="Filled" w=0 h=50 bind:w="w * nav.progress" bind:h="h" bind:fill="alpha(nav.color, nav.lit ? 0.6 : 0.33)" />
+      <Rectangle name="Filled" w=300 h=50 bind:w="w * nav.progress" bind:h="h" bind:fill="alpha(nav.color, nav.lit ? 0.6 : 0.33)" />
       <Text name="Label" x=14 y=16 w=272 h=18 size=14 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:y="h / 2 + 5 - 0.8 * 14 - 3" bind:text="nav.label" bind:fill="nav.lit ? $text.bright : $text">Song</Text>
     </Frame>
   </Page>
   <Page name="setlist.nav.edge">
     <Frame name="Edge" w=6 h=200>
       <Rectangle name="Ground" w=6 h=200 bind:w="w" bind:h="h" bind:fill="alpha(nav.color, 0.2)" />
-      <Rectangle name="Filled" w=6 h=0 bind:w="w" bind:h="h * nav.progress" bind:fill="nav.color" />
+      <Rectangle name="Filled" w=6 h=200 bind:w="w" bind:h="h * nav.progress" bind:fill="nav.color" />
     </Frame>
   </Page>
 </Document>

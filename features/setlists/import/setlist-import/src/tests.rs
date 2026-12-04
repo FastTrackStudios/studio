@@ -435,3 +435,48 @@ fn the_clocks_are_compared_only_as_far_as_the_song_goes() {
     show.tempo = show.tempo.apply(&tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(100.0 + end, 60.0) }).unwrap();
     assert!(crate::show::tempo_apart(&show, &song, 100.0) < 1e-6, "the next song's clock isn't the song's");
 }
+
+#[test]
+fn a_regions_name_says_its_kind_as_old_studio_read_it() {
+    use chord_chart::sections::SectionType;
+    use crate::sections::kind_of;
+    let pre_chorus = Some(SectionType::Pre(Box::new(SectionType::Chorus)));
+    assert_eq!(kind_of("Verse 1"), Some(SectionType::Verse));
+    assert_eq!(kind_of("Pre-Chorus 1"), pre_chorus);
+    assert_eq!(kind_of("pre chorus"), pre_chorus, "joined before the trailing word: not a chorus");
+    assert_eq!(kind_of("PRE"), pre_chorus);
+    assert_eq!(kind_of("TAG"), Some(SectionType::Tag));
+    assert_eq!(kind_of("Outro"), Some(SectionType::Outro));
+    assert_eq!(kind_of("VS 2:"), Some(SectionType::Verse));
+    assert_eq!(kind_of("drum solo"), Some(SectionType::Solo));
+    assert_eq!(kind_of("pre chorus/drum solo"), pre_chorus, "named for the first of two");
+    assert_eq!(kind_of("Count In"), Some(SectionType::CountIn));
+    assert_eq!(kind_of("Sleigh Ride"), None);
+    assert_eq!(kind_of(""), None);
+}
+
+#[test]
+fn the_sections_are_coloured_by_kind_and_nothing_else_is() {
+    use chord_chart::sections::SectionType;
+    use crate::sections::{colour_of, coloured};
+    let region = |id: u64, start: f64, name: &str, lane: Option<u32>| marker::Region { lane, ..marker::Region::new(marker::MarkId(id), start, start + 10.0, name) };
+    let project = project::ProjectState::from(project::Parts {
+        marks: marker::Marks::from_parts(
+            [marker::Marker::new(marker::MarkId(9), 0.0, "Verse marker")],
+            [region(1, 0.0, "Verse 1", None), region(2, 10.0, "Chorus", Some(1)), region(3, 20.0, "Sleigh Ride", None), region(4, 0.0, "Verse", Some(0)), region(5, 30.0, "Count In", None)],
+            [],
+        ),
+        ..project::Parts::default()
+    });
+    let (done, changed) = coloured(&project);
+    let colour = |id: u64| done.marks.region(marker::MarkId(id)).unwrap().color;
+    assert_eq!(changed, 3);
+    assert_eq!(colour(1), Some(colour_of(&SectionType::Verse)));
+    assert_eq!(colour(2), Some(colour_of(&SectionType::Chorus)), "the SECTIONS lane");
+    assert_eq!(colour(3), None, "a name that names no kind");
+    assert_eq!(colour(4), None, "the SONG lane isn't a section");
+    assert_eq!(colour(5), Some(0x00EC_4899), "a count-in in the COUNT-IN marker's colour");
+    assert_ne!(colour_of(&SectionType::Verse), colour_of(&SectionType::Chorus));
+    assert_eq!(done.marks.markers(), project.marks.markers(), "markers untouched");
+    assert_eq!(coloured(&done).1, 0, "coloured once");
+}

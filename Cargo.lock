@@ -17939,6 +17939,8 @@ name = "setlist-import"
 version = "0.1.0"
 dependencies = [
  "chart-apply",
+ "chord-chart",
+ "color-palette",
  "item",
  "marker",
  "midi-conventions",
