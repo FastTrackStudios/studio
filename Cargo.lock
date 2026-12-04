@@ -10990,6 +10990,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-pictures"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "flate2",
+ "item",
+ "light-fixture",
+ "light-patch",
+ "lighting-data",
+ "lighting-item",
+ "project",
+ "serde_json",
+ "show-cook",
+ "show-import",
+ "stage-picture",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "limiter"
 version = "0.1.0"
 dependencies = [

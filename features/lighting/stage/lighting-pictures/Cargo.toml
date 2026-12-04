@@ -1,0 +1,27 @@
+[package]
+name = "lighting-pictures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A lighting item drawn as what it does: its colour strip, every fixture it lights over its length, worked out by the engine's evaluator off the window thread and kept in tiles for the arrangement (#1144)"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+fixture.workspace = true
+item.workspace = true
+project.workspace = true
+lighting-item.workspace = true
+light-patch.workspace = true
+show-cook.workspace = true
+stage-picture.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+show-import.workspace = true
+lighting-data.workspace = true
+light-fixture.workspace = true
+flate2 = "1"
+serde_json.workspace = true

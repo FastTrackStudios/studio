@@ -1,0 +1,131 @@
+//! Out of the Black's lighting items as colour strips: rows of the
+//! fixtures each lights, the colours the engine plays.
+
+use std::io::Read as _;
+use std::sync::Arc;
+
+use lighting_pictures::{Grid, Pictures, Show, TILE, rows, tile};
+use project::ProjectState;
+
+fn data() -> std::path::PathBuf {
+    lighting_data::root().join("data")
+}
+
+/// The recital show imported (show-import's tests do the same).
+fn ootb() -> Arc<ProjectState> {
+    let mut song = String::new();
+    flate2::read::ZlibDecoder::new(std::fs::read(data().join("songs/jt-recital/out-of-the-black.json.zz")).unwrap().as_slice()).read_to_string(&mut song).unwrap();
+    let plan: show_import::AudioPlan = serde_json::from_str(&std::fs::read_to_string(data().join("songs/jt-recital/out-of-the-black.audio.json")).unwrap()).unwrap();
+    let set = std::fs::read_to_string(data().join("library/jt-recital.json")).unwrap();
+    let mut fixtures = light_fixture::Library::load_dir(data().join("fixtures"));
+    fixtures.load_aliases(data().join("gdtf/aliases.json"));
+    let imported = show_import::import(&show_import::Sources {
+        song: &song,
+        plan: &plan,
+        set_library: Some(&set),
+        venue: &data().join("venues/room138-cbu"),
+        profile: &data().join("profiles/ignition.ig-profile"),
+        fixtures: &fixtures,
+    })
+    .unwrap();
+    Arc::new(imported.project)
+}
+
+/// The item on the track named `track` playing at `seconds`.
+fn item_at(project: &ProjectState, track: &str, seconds: f64) -> item::ItemId {
+    let track = project.tracks.all().iter().find(|t| t.name == track).unwrap_or_else(|| panic!("a {track} track")).id;
+    project.items.all().iter().find(|i| i.track == track && i.position <= seconds && seconds < i.end()).unwrap_or_else(|| panic!("an item on it at {seconds}")).id
+}
+
+/// The trees' colour layer in the first chorus (audio ~50 s, project ~53 s):
+/// eight pars, a Fire split, so its strip is eight rows in several colours,
+/// none of them black.
+#[test]
+fn the_chorus_trees_are_eight_rows_of_their_split() {
+    let project = ootb();
+    let item = project.items.get(item_at(&project, "Key + Fill", 53.0)).unwrap().clone();
+    let mut show = Show::of(project.clone());
+    let rows = rows(&show, &item);
+    assert_eq!(rows.len(), 8, "the eight tree pars");
+    let mut column = Vec::new();
+    show.column(53.0, &mut column);
+    let trees: Vec<[u8; 3]> = rows.iter().map(|r| column[*r]).collect();
+    assert!(trees.iter().all(|c| c.iter().any(|v| *v > 0)), "every par lit: {trees:?}");
+    let mut colours = trees.clone();
+    colours.sort_unstable();
+    colours.dedup();
+    assert!(colours.len() > 1, "a split, not one colour: {trees:?}");
+}
+
+/// A tile is its columns: the show's colour at each column's time, each
+/// pixel row on its fixture's row; past the item's end, clear.
+#[test]
+fn a_tile_is_its_columns_row_by_row() {
+    let project = ootb();
+    let item = project.items.get(item_at(&project, "Key + Fill", 53.0)).unwrap().clone();
+    let mut show = Show::of(project.clone());
+    let rows = rows(&show, &item);
+    let mut grid = Grid::default();
+    let level = -2; // a quarter second a column
+    let made = tile(&mut show, &mut grid, &item, &rows, (level, 0, 16));
+    assert_eq!((made.width as usize, made.height, made.rgba.len()), (TILE, 16, TILE * 16 * 4));
+    // Column 0 is the grid's column nearest the item's start + 1/8 s.
+    let global = ((item.position + 0.125) / 0.25 - 0.5).round() as usize;
+    let mut column = Vec::new();
+    show.column((global as f64 + 0.5) * 0.25, &mut column);
+    let pixel = |x: usize, y: usize| [made.rgba[(y * TILE + x) * 4], made.rgba[(y * TILE + x) * 4 + 1], made.rgba[(y * TILE + x) * 4 + 2]];
+    // Eight rows on sixteen pixel rows: row 0 is pixel rows 0 and 1.
+    assert_eq!(pixel(0, 0), column[rows[0]]);
+    assert_eq!(pixel(0, 15), column[rows[7]]);
+    let columns = (item.length / 0.25).floor() as usize;
+    if columns + 1 < TILE {
+        assert_eq!(made.rgba[(columns + 1) * 4 + 3], 0, "past the end, clear");
+    }
+}
+
+/// Asked for, a tile is made off the caller's thread: nothing at first,
+/// then the same pixels `tile` makes.
+#[test]
+fn a_picture_makes_its_tiles_off_the_callers_thread() {
+    let project = ootb();
+    let id = item_at(&project, "Key + Fill", 53.0);
+    let pictures = Pictures::new();
+    let picture = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
+    assert!(picture.tile(-2, 0, 16).is_none(), "asked for, not made yet");
+    pictures.settle();
+    let made = picture.tile(-2, 0, 16).expect("made");
+    let item = project.items.get(id).unwrap().clone();
+    let mut show = Show::of(project);
+    let rows = rows(&show, &item);
+    assert_eq!(*made, tile(&mut show, &mut Grid::default(), &item, &rows, (-2, 0, 16)));
+    assert!(pictures.version() > 0);
+}
+
+/// What the pictures cost to make, off the window thread: `cargo nextest
+/// run -p lighting-pictures --run-ignored only --no-capture picture_cost`.
+#[test]
+#[ignore = "a measurement: prints, asserts nothing"]
+fn picture_cost() {
+    let project = ootb();
+    let started = std::time::Instant::now();
+    let mut show = Show::of(project.clone());
+    println!("the show's evaluator built in {:?}", started.elapsed());
+    let mut grid = Grid::default();
+    for level in [-4, -2, 0] {
+        let started = std::time::Instant::now();
+        let _ = grid.chunk(&mut show, level, 0);
+        println!("level {level}: a chunk of {TILE} columns in {:?}", started.elapsed());
+    }
+    let lighting: Vec<item::Item> = project.items.all().iter().filter(|i| i.kind == lighting_item::KIND).cloned().collect();
+    let started = std::time::Instant::now();
+    let mut tiles = 0;
+    for item in &lighting {
+        let rows = rows(&show, item);
+        let count = (item.length / 1.0 / TILE as f64).ceil().max(1.0) as usize;
+        for n in 0..count {
+            let _ = tile(&mut show, &mut grid, item, &rows, (0, n, 48));
+            tiles += 1;
+        }
+    }
+    println!("every lighting item ({}) at 1 s a column, 48 px: {tiles} tiles in {:?}", lighting.len(), started.elapsed());
+}
