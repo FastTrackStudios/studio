@@ -366,8 +366,9 @@ fn lighting_name(item: &item::Item, show: &show::ShowDocument) -> String {
     }
 }
 
-/// The show library's colour pool and scenes, read once for a frame of
-/// faces: what a scene's swatch is coloured by. The pool as its JSON has it
+/// The show's colours, read once for a frame of faces: what a scene's
+/// swatch is coloured by. Its typed palettes first (#868), then the
+/// library's colour pool as its JSON has it
 /// (`light_colour::Palettes`: `colors` of `name`, `red`, `green`, `blue`;
 /// `splits` of `name` and `colors`, each a name or a colour), and the
 /// profile's named colours where the pool has none of the name.
@@ -383,6 +384,28 @@ impl ShowColours {
         let rgb = |c: &serde_json::Value| Some([c.get("red")?.as_f64()?, c.get("green")?.as_f64()?, c.get("blue")?.as_f64()?]);
         let mut colours = HashMap::new();
         let mut splits = HashMap::new();
+        // The show's typed palettes first, as the evaluator lays them (#868):
+        // a colour, a split by its first colour's name, and the scheme in
+        // use's slots under their own names.
+        let mut typed = |name: &str, body: &palette::Body| match body {
+            palette::Body::Colour(c) => drop(colours.insert(name.to_owned(), [f64::from(c.red), f64::from(c.green), f64::from(c.blue)])),
+            palette::Body::Split(split) => {
+                if let Some(first) = split.colours.first() {
+                    splits.insert(name.to_owned(), serde_json::Value::String(first.clone()));
+                }
+            }
+            _ => {}
+        };
+        for entry in &show.palettes.palettes {
+            typed(&entry.name, &entry.body);
+        }
+        if let Some(scheme) = show.palettes.scheme.as_deref().and_then(|name| show.palettes.scheme_named(name)) {
+            for (slot, named) in &scheme.slots {
+                if let Some(entry) = show.palettes.get(palette::PaletteKind::Colour, named) {
+                    typed(slot, &entry.body);
+                }
+            }
+        }
         if let Some(pool) = show.library.palettes.as_ref().and_then(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()) {
             for colour in pool.get("colors").and_then(serde_json::Value::as_array).into_iter().flatten() {
                 if let (Some(name), Some(rgb)) = (colour.get("name").and_then(serde_json::Value::as_str), rgb(colour)) {
@@ -391,7 +414,7 @@ impl ShowColours {
             }
             for split in pool.get("splits").and_then(serde_json::Value::as_array).into_iter().flatten() {
                 if let (Some(name), Some(first)) = (split.get("name").and_then(serde_json::Value::as_str), split.get("colors").and_then(|c| c.get(0))) {
-                    splits.insert(name.to_owned(), first.clone());
+                    splits.entry(name.to_owned()).or_insert_with(|| first.clone());
                 }
             }
         }

@@ -541,7 +541,7 @@ fn lighting_actions() -> Vec<ProjectAction> {
 /// cleared, a palette removed.
 fn palette_actions() -> Vec<ProjectAction> {
     use palette::{Beam, Body, Colour, Distribute, Fx, Intensity, Meta, Palette, PaletteAction as A, PaletteKind, Position, Scheme, Split};
-    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette { palette: Palette::new(name, Body::Colour(Colour { red, green, blue })) };
+    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette { palette: Palette::new(name, Body::Colour(Colour::rgb(red, green, blue))) };
     vec![
         colour("Red", 1.0, 0.0, 0.0).into(),
         colour("Amber", 1.0, 0.5, 0.0).into(),

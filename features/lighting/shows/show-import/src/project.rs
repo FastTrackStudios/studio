@@ -43,6 +43,8 @@ pub enum ImportError {
     Song(#[from] serde_json::Error),
     #[error("the venue: {0}")]
     Venue(#[from] show_cook::StageError),
+    #[error("the show's library: {0}")]
+    Library(#[from] light_show::contract::FromContractError),
     #[error("the song's lighting item: {0}")]
     Item(String),
 }
@@ -198,6 +200,11 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
         .iter()
         .map(|(name, palettes)| (name.clone(), show::Json(serde_json::to_string(palettes).expect("palettes serialize"))))
         .collect();
+    // Its colours, colour pool and beams as typed palettes (#868), the
+    // rest of the library as it was: the desk picks from these.
+    let (library, palettes) = light_show::contract::split_library(&project.show.library)?;
+    project.show.library = library;
+    project.show.palettes = palettes;
     let mut stage = stage;
     stage.scenes = scenes;
     Ok(Imported {

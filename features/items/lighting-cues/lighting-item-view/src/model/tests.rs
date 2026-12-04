@@ -41,6 +41,7 @@ fn done(project: &ProjectState, change: &Change) -> ProjectState {
     let actions: Vec<ProjectAction> = match change {
         Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(ProjectAction::from).collect(),
         Change::Show(actions) => actions.iter().cloned().map(ProjectAction::from).collect(),
+        Change::Palette(actions) => actions.iter().cloned().map(ProjectAction::from).collect(),
         Change::Hand(_) => panic!("the engine's, not the document's"),
     };
     project.apply_all(&actions).unwrap()
@@ -123,4 +124,31 @@ fn a_swatch_on_a_palette_colour_recolours_the_entry_itself() {
     assert_eq!(palette_css(&again, "Red").as_deref(), Some("#ff0d08"), "the others kept");
     assert_eq!(palette(&editor, &ClipRow { palette: Some("Nothing".into()), ..row.clone() }, magenta), None, "not in the palette");
     assert_eq!(palette(&editor, &cue_row, magenta), None, "a cue's clip has no palette colour");
+}
+
+/// A typed colour palette (#868) is drawn and recoloured before the
+/// library's: a clip naming the scheme in use's slot recolours the palette
+/// the slot names, with `palette.replace_palette`.
+#[test]
+fn a_swatch_on_a_typed_palette_or_its_slot_recolours_that_palette() {
+    use palette::{Body, Colour, Palette, PaletteAction as A, Scheme};
+    let mut project = song();
+    for action in [
+        A::AddPalette { palette: Palette::new("Sky", Body::Colour(Colour::rgb(0.45, 0.72, 1.0))) },
+        A::AddScheme { scheme: Scheme { name: "Day".into(), slots: [("Primary".to_owned(), "Sky".to_owned())].into(), ..Scheme::default() } },
+        A::SetScheme { scheme: Some("Day".into()) },
+    ] {
+        project = project.apply(&action.into()).unwrap();
+    }
+    let editor = editor(&project, ItemId(7), 0.0).unwrap();
+    assert_eq!(palette_css(&editor, "Primary").as_deref(), Some("#73b8ff"), "the slot is Sky");
+    let row = ClipRow { palette: Some("Primary".into()), cue: None, ..row(&editor) };
+    let magenta = SWATCHES.iter().find(|s| s.name == "Magenta").unwrap();
+    let change = palette(&editor, &row, magenta).expect("Primary is Sky");
+    assert!(matches!(&change, Change::Palette(actions) if matches!(&actions[..], [A::ReplacePalette { name, .. }] if name == "Sky")), "{change:?}");
+    let after = done(&project, &change);
+    let again = super::editor(&after, ItemId(7), 0.0).unwrap();
+    assert_eq!(palette_css(&again, "Sky").as_deref(), Some("#ff1acc"), "Sky is magenta now");
+    assert_eq!(palette_css(&again, "Primary").as_deref(), Some("#ff1acc"), "and so the slot");
+    assert!(after.show.library.colours.is_empty(), "the library untouched");
 }

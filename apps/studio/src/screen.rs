@@ -935,6 +935,7 @@ impl Screen {
         let done = match change {
             Change::Item(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::LightingItem(action) }, now).map(drop),
             Change::Show(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Show).collect(), now),
+            Change::Palette(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Palette).collect(), now),
             Change::Hand(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::Hand(action) }, now).map(drop),
         };
         let mut refused = self.refused;

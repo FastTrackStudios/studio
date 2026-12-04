@@ -21,6 +21,9 @@ pub struct Editor {
     /// The show's library: its palette's named colours, what a palette
     /// clip's swatch recolours.
     pub library: show::Library,
+    /// The show's typed palettes (#868): a colour named here is drawn and
+    /// recoloured here before the library's.
+    pub palettes: palette::Palettes,
     /// The cue taken by hand over the items, if one is (the engine says).
     pub hand: Option<(CueListId, CueId)>,
 }
@@ -70,6 +73,8 @@ pub struct CueChip {
 pub enum Change {
     Item(LightingItemAction),
     Show(Vec<ShowAction>),
+    /// The show's palettes, one step (`palette.*`).
+    Palette(Vec<palette::PaletteAction>),
     /// The cue list by hand: GO, back, go to, release (the engine's).
     Hand(show::HandAction),
 }
@@ -162,7 +167,7 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
             })
         })
         .collect();
-    Some(Editor { item, lanes, clips, cues, at, library: project.show.library.clone(), hand: None })
+    Some(Editor { item, lanes, clips, cues, at, library: project.show.library.clone(), palettes: project.show.palettes.clone(), hand: None })
 }
 
 /// What a clip plays, by name, in its cue's colour, and the cue.
@@ -256,6 +261,14 @@ pub fn chase_rate(row: &ClipRow, factor: f32) -> Option<Change> {
 /// plays no palette colour, or one the library doesn't name.
 pub fn palette(editor: &Editor, row: &ClipRow, swatch: &Swatch) -> Option<Change> {
     let name = row.palette.as_ref()?;
+    // A typed colour palette (or the one the scheme in use's slot names): replaced.
+    if let Some(found) = typed_colour(&editor.palettes, name) {
+        let mut palette = found.clone();
+        if let palette::Body::Colour(colour) = &mut palette.body {
+            (colour.red, colour.green, colour.blue) = swatch.rgb;
+        }
+        return Some(Change::Palette(vec![palette::PaletteAction::ReplacePalette { kind: palette::PaletteKind::Colour, name: found.name.clone(), palette }]));
+    }
     let mut library = editor.library.clone();
     let entry = library.colours.iter_mut().find(|json| serde_json::from_str::<serde_json::Value>(&json.0).is_ok_and(|v| v["name"].as_str() == Some(name)))?;
     let mut colour: serde_json::Value = serde_json::from_str(&entry.0).ok()?;
@@ -270,9 +283,23 @@ pub fn palette(editor: &Editor, row: &ClipRow, swatch: &Swatch) -> Option<Change
 /// A palette colour's levels as CSS, for its swatch (None when the library
 /// doesn't name it).
 pub fn palette_css(editor: &Editor, name: &str) -> Option<String> {
+    if let Some(palette::Body::Colour(c)) = typed_colour(&editor.palettes, name).map(|p| &p.body) {
+        let level = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        return Some(format!("#{:02x}{:02x}{:02x}", level(c.red), level(c.green), level(c.blue)));
+    }
     let colour = editor.library.colours.iter().filter_map(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()).find(|v| v["name"].as_str() == Some(name))?;
     let level = |key: &str| (colour[key].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
     Some(format!("#{:02x}{:02x}{:02x}", level("red"), level("green"), level("blue")))
+}
+
+/// The typed colour palette `name` is (one colour, not a split): its own,
+/// else the one the scheme in use's slot of that name names.
+fn typed_colour<'a>(palettes: &'a palette::Palettes, name: &str) -> Option<&'a palette::Palette> {
+    let colour = |name: &str| palettes.get(palette::PaletteKind::Colour, name).filter(|p| matches!(p.body, palette::Body::Colour(_)));
+    colour(name).or_else(|| {
+        let scheme = palettes.scheme_named(palettes.scheme.as_deref()?)?;
+        colour(scheme.slots.get(name)?)
+    })
 }
 
 /// Beats a cue placed from the editor lasts.

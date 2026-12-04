@@ -23,6 +23,8 @@ patch-change.workspace = true
 signal-performance.workspace = true
 signal.workspace = true
 show.workspace = true
+# The show's typed palettes, for the faces' colours.
+palette.workspace = true
 # The chord band: the chart's page (the chart view's), and its edits.
 # The editing tools asked of the engine.
 editing.workspace = true
