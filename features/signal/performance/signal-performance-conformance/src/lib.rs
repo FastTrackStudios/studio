@@ -1,7 +1,7 @@
 //! The live rig's promises, as tests every implementation runs:
 //!
 //! ```ignore
-//! signal_performance_conformance::rig_suite!(<make one>);   // Fn(&RigPatches) -> impl LiveRig
+//! signal_performance_conformance::rig_suite!(<make one>);   // Fn(&signal::Patches) -> impl LiveRig
 //! signal_performance_conformance::files_suite!(<make one>); // Fn() -> impl RigFiles, each fresh and empty
 //! ```
 //!
@@ -9,13 +9,12 @@
 //! implementation can make those.
 
 use signal::{Block, Chain};
-use signal_performance::{LiveRig, PresetError, RigError, RigFiles, RigPatches, TUNER_WINDOW, presets::BlockPreset};
+use signal_performance::{LiveRig, PresetError, RigError, RigFiles, TUNER_WINDOW, presets::BlockPreset};
 
 /// Two patches: `clean/one` (an EQ and a compressor) playing, and
 /// `drive/one` (a gain).
-#[must_use]
-pub fn patches() -> RigPatches {
-    RigPatches {
+fn patches() -> signal::Patches {
+    signal::Patches {
         patches: vec![
             ("clean/one".into(), Chain::serial("clean", vec![Block::signal("eq", "eq"), Block::signal("comp", "comp")])),
             ("drive/one".into(), Chain::serial("drive", vec![Block::signal("gain", "gain")])),
@@ -25,14 +24,14 @@ pub fn patches() -> RigPatches {
 }
 
 /// The patches are the rig's, in order, the one named playing first.
-pub fn its_patches_are_the_ones_it_was_given<R: LiveRig>(new: impl Fn(&RigPatches) -> R) {
+pub fn its_patches_are_the_ones_it_was_given<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
     assert_eq!(rig.patches(), ["clean/one", "drive/one"]);
     assert_eq!(rig.playing(), "clean/one");
 }
 
 /// A patch it has plays; one it hasn't is refused and changes nothing.
-pub fn a_patch_plays_by_its_id_and_an_unknown_one_is_refused<R: LiveRig>(new: impl Fn(&RigPatches) -> R) {
+pub fn a_patch_plays_by_its_id_and_an_unknown_one_is_refused<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
     assert!(rig.play("drive/one"));
     assert_eq!(rig.playing(), "drive/one");
@@ -41,7 +40,7 @@ pub fn a_patch_plays_by_its_id_and_an_unknown_one_is_refused<R: LiveRig>(new: im
 }
 
 /// Values and bypass reach a block it has; one it hasn't is refused.
-pub fn values_and_bypass_reach_a_named_block_only<R: LiveRig>(new: impl Fn(&RigPatches) -> R) {
+pub fn values_and_bypass_reach_a_named_block_only<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
     assert!(rig.set("clean/one", "comp", "threshold", -20.0));
     assert!(!rig.set("clean/one", "nope", "threshold", -20.0));
@@ -56,7 +55,7 @@ pub fn values_and_bypass_reach_a_named_block_only<R: LiveRig>(new: impl Fn(&RigP
 
 /// A patch rebuilt is the rig's at once (its new block answers); one it
 /// hasn't is refused by name.
-pub fn a_patch_rebuilt_answers_with_its_new_blocks<R: LiveRig>(new: impl Fn(&RigPatches) -> R) {
+pub fn a_patch_rebuilt_answers_with_its_new_blocks<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
     let more = Chain::serial("drive", vec![Block::signal("gain", "gain"), Block::signal("eq", "eq")]);
     loop {
@@ -72,7 +71,7 @@ pub fn a_patch_rebuilt_answers_with_its_new_blocks<R: LiveRig>(new: impl Fn(&Rig
 }
 
 /// The tuner's reads: never more than its window, and the peak a level.
-pub fn the_tuner_and_the_meter_read_within_bounds<R: LiveRig>(new: impl Fn(&RigPatches) -> R) {
+pub fn the_tuner_and_the_meter_read_within_bounds<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
     rig.mute_input(true);
     assert!(rig.heard().len() <= TUNER_WINDOW);
@@ -83,7 +82,7 @@ pub fn the_tuner_and_the_meter_read_within_bounds<R: LiveRig>(new: impl Fn(&RigP
 }
 
 /// A block it can make has its parameters; the rig's blocks are known.
-pub fn a_blocks_parameters_are_known<R: LiveRig>(new: impl Fn(&RigPatches) -> R) {
+pub fn a_blocks_parameters_are_known<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
     let parameters = rig.parameters_of(&Block::signal("comp", "comp")).expect("a compressor's parameters");
     assert!(!parameters.is_empty());
@@ -136,11 +135,13 @@ pub fn a_deleted_preset_is_gone_from_the_list<F: RigFiles>(new: impl Fn() -> F) 
     assert!(files.load_preset("eq", "Warm").is_err());
 }
 
-/// Every [`LiveRig`] promise as a `#[test]` of its own, in a module called
-/// `rig_conformance`. Give it `Fn(&RigPatches) -> impl LiveRig`.
+/// Every promise as a `#[test]` of its own: `suite!(rig, <make one>)` for a
+/// [`LiveRig`] (`Fn(&signal::Patches) -> impl LiveRig`), in a module called
+/// `rig_conformance`; `suite!(files, <make one>)` for [`RigFiles`]
+/// (`Fn() -> impl RigFiles`, each fresh and empty), in `files_conformance`.
 #[macro_export]
-macro_rules! rig_suite {
-    ($new:expr) => {
+macro_rules! suite {
+    (rig, $new:expr) => {
         /// The live rig's promises (`signal-performance-conformance`), one test each.
         #[allow(unused_imports)]
         mod rig_conformance {
@@ -172,14 +173,7 @@ macro_rules! rig_suite {
             }
         }
     };
-}
-
-/// Every [`RigFiles`] promise as a `#[test]` of its own, in a module
-/// called `files_conformance`. Give it `Fn() -> impl RigFiles`, each one
-/// fresh and empty.
-#[macro_export]
-macro_rules! files_suite {
-    ($new:expr) => {
+    (files, $new:expr) => {
         /// The rig's files' promises (`signal-performance-conformance`), one test each.
         #[allow(unused_imports)]
         mod files_conformance {

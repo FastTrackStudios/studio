@@ -9,7 +9,7 @@ use std::sync::{
 
 use audio::Audio;
 use processor::{Inputs, Outputs, Port, Processor};
-use signal_rig_engine::{MadeBlock, MakeBlock, Making};
+use signal_engine::patches::{MadeBlock, MakeBlock, Making};
 use time::{Block, SampleRate};
 
 struct Gain {

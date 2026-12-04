@@ -1,6 +1,10 @@
 //! `process`, called by hand: the chain on the engine plays exactly what
 //! signal-dsp's processor plays called directly, and declares its latency.
 
+// A Signal block's patches (tests/patches): a module of this binary.
+#[path = "patches/mod.rs"]
+mod patches;
+
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use processor::{Format, Processor, Rig};

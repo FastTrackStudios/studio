@@ -164,7 +164,6 @@ signal.workspace = true
 # The live rig: its contract (the profile, its patches, the services a
 # screen reaches it through), the rig on the audio thread, and its files.
 signal-performance.workspace = true
-signal-rig-engine.workspace = true
 signal-performance-store.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true

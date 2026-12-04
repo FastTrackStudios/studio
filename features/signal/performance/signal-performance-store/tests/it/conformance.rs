@@ -44,4 +44,4 @@ impl RigFiles for InFolder {
     }
 }
 
-signal_performance_conformance::files_suite!(fresh);
+signal_performance_conformance::suite!(files, fresh);

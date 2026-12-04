@@ -2,5 +2,5 @@
 
 use signal_performance_fake::{FakeFiles, FakeRig};
 
-signal_performance_conformance::rig_suite!(FakeRig::new);
-signal_performance_conformance::files_suite!(FakeFiles::default);
+signal_performance_conformance::suite!(rig, FakeRig::new);
+signal_performance_conformance::suite!(files, FakeFiles::default);

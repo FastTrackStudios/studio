@@ -36,7 +36,7 @@ fn main() {
     let folder = std::env::temp_dir().join(format!("rig-soak-{}", std::process::id()));
     engine.new_session(&folder).expect("a session");
     let patches = studio_engine::rig::starter().rig_patches();
-    let control = engine.start_rig(&patches, 0).expect("the rig builds");
+    let control = engine.start_rig("Worship Bass", &patches, 0).expect("the rig builds");
     let ids = control.patches();
     let start = Instant::now();
     let first = engine.device_status();

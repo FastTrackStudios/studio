@@ -1,11 +1,12 @@
 //! A live rig's profile: stacks of patches, five footswitches with a hold
 //! row, the patch playing, and what each press does. The contract: the
 //! values, [`Profile::apply`] (what each [`PerformAction`] does and when it
-//! is refused), the rig's patches as the engine plays them
-//! ([`RigPatches`]), and the services a screen reaches the rig through
-//! ([`LiveRig`], [`FootController`], [`RigFiles`]). The profile file (JSON)
-//! is `signal-performance-store`'s; the rig on the audio thread is
-//! `signal-rig-engine`'s.
+//! is refused), the profile as a Signal fx's patches
+//! ([`Profile::rig_patches`]: a live rig is a track whose Signal fx holds
+//! them), and the services a screen reaches the rig through ([`LiveRig`],
+//! [`FootController`], [`RigFiles`]). The profile file (JSON) is
+//! `signal-performance-store`'s; the patches on the audio thread are
+//! `signal-engine`'s.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -19,7 +20,7 @@ pub mod presets;
 mod rig;
 pub mod setup;
 mod starter;
-pub use rig::{DeviceHealth, FootController, LiveRig, RIG_BLOCK, PresetError, RigError, RigFiles, RigPatches, TUNER_WINDOW, patch_id};
+pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, RigError, RigFiles, TUNER_WINDOW, patch_id};
 pub use starter::worship_bass;
 
 /// How many footswitches a row has.

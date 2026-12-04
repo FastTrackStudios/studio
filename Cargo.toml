@@ -342,7 +342,6 @@ signal-performance = { path = "features/signal/performance/signal-performance" }
 signal-performance-conformance = { path = "features/signal/performance/signal-performance-conformance" }
 signal-performance-fake = { path = "features/signal/performance/signal-performance-fake" }
 signal-performance-store = { path = "features/signal/performance/signal-performance-store" }
-signal-rig-engine = { path = "features/signal/performance/signal-rig-engine" }
 signal-support = { path = "features/signal/chain/signal-support" }
 signal-view = { path = "features/signal/chain/signal-view" }
 signal-view-model = { path = "features/signal/chain/signal-view-model" }

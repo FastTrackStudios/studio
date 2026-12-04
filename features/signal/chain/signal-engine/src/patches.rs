@@ -1,23 +1,25 @@
-//! A live rig: every patch of a profile built and prepared when it loads,
-//! one of them playing, the instrument's input through it to the output.
-//! Only an assembly depends on it (`studio-engine`, which hands it the way
-//! to make each block: [`MakeBlock`]).
+//! A Signal block's patches ([`signal::Patches`]): every patch built and
+//! prepared when the block is made, one playing, the instrument's input
+//! through it. The block is the track's Signal fx like any other; its
+//! patches are what makes it a live rig (Signal Live's profile).
 //!
-//! The rig is one processor ([`RigProcessor`]) on one armed, monitoring
-//! track. Each patch is a row of blocks made by the assembly's registry
-//! (as a track's chain makes them), run in order by hand
+//! Each patch is a row of blocks made by the assembly's registry, as a
+//! track's chain makes them ([`MakeBlock`]: the engine's own effects, the
+//! sound a chain on a track has), run in order by hand
 //! ([`processor::Rig`]), their buffers made here, on the control side.
 //!
-//! **A switch** ([`RigControl::play`]) is a swap with an equal-power fade
-//! of [`FADE_MS`] (old Signal's): the input fades out of the patch that was
-//! playing and into the new one, and the old one keeps running on silence
-//! for up to [`TAIL_SECONDS`], so its delay and reverb ring on across the
-//! switch (the cheap way: two patches run while one rings). Nothing is
-//! built, allocated or locked on the audio thread: a switch is an atomic.
+//! **A switch** ([`PatchesControl::play`], or the block's
+//! [`signal::PATCH`] value) fades the input out of the patch that was
+//! playing and into the new one over [`signal::FADE_MS`] (equal power, old
+//! Signal's), and the one left keeps running on silence for up to
+//! [`signal::TAIL_SECONDS`], so its delay and reverb ring on across the
+//! switch. Nothing is built, allocated or locked on the audio thread: a
+//! switch is an atomic.
 //!
 //! **Its blocks' values** go to each block's own controller from the
-//! control side ([`RigControl::set`]), every value of the block at once (as
-//! a slot sends them); bypass is an atomic the audio thread reads.
+//! control side ([`PatchesControl::set`]), every value of the block at once
+//! (as a slot sends them); bypass is an atomic the audio thread reads.
+//! Moved here from Signal Live's rig (`signal-live`, then `studio-engine`).
 
 use std::{
     collections::BTreeMap,
@@ -29,21 +31,11 @@ use std::{
 
 use audio::{Audio, AudioBuffer};
 use processor::{Direction, Format, Inputs, Kind, Outputs, Port, Processor};
-use signal::Chain;
-use signal_performance::{RigError, RigPatches};
+use signal::{Chain, FADE_MS, HEARD_FRAMES, Patches, PatchesError, TAIL_SECONDS};
 use time::{Block, SampleRate};
 
-/// The block a rig is in a track's chain.
-pub const NAME: &str = signal_performance::RIG_BLOCK;
-/// Old Signal's patch fade.
-pub const FADE_MS: f64 = 8.0;
-/// The longest a patch rings on after it's left.
-pub const TAIL_SECONDS: f64 = 4.0;
 /// Below this a leaving patch is done ringing (about −100 dBFS).
 const QUIET: f32 = 1e-5;
-/// Frames of the input the tuner reads: enough for two periods of a
-/// five-string's low B (31 Hz) at 96 kHz.
-pub const TUNER_WINDOW: usize = signal_performance::TUNER_WINDOW;
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
 
@@ -59,10 +51,10 @@ pub struct MadeBlock {
     pub collect: Box<dyn Fn() + Send + Sync>,
 }
 
-/// How the assembly makes a block for the rig (its registry), or why not.
+/// How the assembly makes a block for a patch (its registry), or why not.
 pub type MakeBlock = Arc<dyn Fn(&signal::Block, Making) -> Result<MadeBlock, String> + Send + Sync>;
 
-/// What the rig's blocks are made for.
+/// What the patches' blocks are made for.
 #[derive(Clone, Copy, Debug)]
 pub struct Making {
     pub rate: SampleRate,
@@ -110,9 +102,9 @@ impl Patch {
 }
 
 /// What the screen and the switches reach while the rig plays: the
-/// controller of [`RigProcessor`].
-pub struct RigControl {
-    /// The patch asked to play, by its place in [`RigControl::patches`].
+/// controller of [`PatchesProcessor`].
+pub struct PatchesControl {
+    /// The patch asked to play, by its place in [`PatchesControl::patches`].
     wanted: Arc<AtomicUsize>,
     /// What the control side knows of each patch, in the rig's order.
     tables: Mutex<Vec<Built>>,
@@ -129,11 +121,11 @@ pub struct RigControl {
     /// The instrument muted into the chain (the tuner's), tails ringing on.
     muted: Arc<AtomicBool>,
     /// What the instrument plays (its first channel, before the mute), and
-    /// the latest [`TUNER_WINDOW`] frames of it read out.
+    /// the latest [`HEARD_FRAMES`] frames of it read out.
     heard: Mutex<(rtrb::Consumer<f32>, Vec<f32>)>,
 }
 
-impl RigControl {
+impl PatchesControl {
     /// The patches, as `stack/patch` ids, in the rig's order.
     pub fn patches(&self) -> Vec<String> {
         self.tables().iter().map(|built| built.id.clone()).collect()
@@ -142,6 +134,16 @@ impl RigControl {
     /// Play patch `id` (`stack/patch`), with the fade. False: no such patch.
     pub fn play(&self, id: &str) -> bool {
         let Some(at) = self.tables().iter().position(|built| built.id == id) else { return false };
+        self.wanted.store(at, Relaxed);
+        true
+    }
+
+    /// Play the patch at place `at` (a [`signal::PATCH`] value's pick),
+    /// with the fade. False: there's no patch there.
+    pub fn play_at(&self, at: usize) -> bool {
+        if at >= self.tables().len() {
+            return false;
+        }
         self.wanted.store(at, Relaxed);
         true
     }
@@ -201,7 +203,7 @@ impl RigControl {
         self.muted.load(Relaxed)
     }
 
-    /// The latest [`TUNER_WINDOW`] frames the instrument played (fewer at
+    /// The latest [`HEARD_FRAMES`] frames the instrument played (fewer at
     /// first), oldest first, for the tuner to read. Control side.
     pub fn heard(&self) -> Vec<f32> {
         let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
@@ -210,7 +212,7 @@ impl RigControl {
         if let Ok(chunk) = ring.read_chunk(fresh) {
             window.extend(chunk);
         }
-        let excess = window.len().saturating_sub(TUNER_WINDOW);
+        let excess = window.len().saturating_sub(HEARD_FRAMES);
         window.drain(..excess);
         window.clone()
     }
@@ -224,17 +226,17 @@ impl RigControl {
     ///
     /// No such patch, a block that can't be built, or the audio thread
     /// hasn't taken the last swaps yet.
-    pub fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
+    pub fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.collect_returns();
         let format = format_of(self.making);
         let (patch, built) = build_patch(id, chain, self.making, &format, &self.make)?;
         let mut tables = self.tables();
-        let at = tables.iter().position(|built| built.id == id).ok_or_else(|| RigError::NoPatch { id: id.to_owned() })?;
+        let at = tables.iter().position(|built| built.id == id).ok_or_else(|| PatchesError::NoPatch { id: id.to_owned() })?;
         self.swaps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((at, Box::new(patch)))
-            .map_err(|_| RigError::Busy)?;
+            .map_err(|_| PatchesError::Busy)?;
         tables[at] = built;
         Ok(())
     }
@@ -277,14 +279,14 @@ fn format_of(making: Making) -> Format {
 
 /// Patch `id`'s blocks built for `making`, ready to run, and what the
 /// control side keeps of it. A block that can't be built fails it, named.
-fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &MakeBlock) -> Result<(Patch, Built), RigError> {
+fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &MakeBlock) -> Result<(Patch, Built), PatchesError> {
     let mut stages = Vec::new();
     let mut values = Vec::new();
     let mut bypass = Vec::new();
     let mut blocks = Vec::new();
     let mut collects = Vec::new();
     for block in chain.lanes.iter().flat_map(|layer| &layer.blocks) {
-        let MadeBlock { processor, parameters, collect } = make(block, making).map_err(|why| RigError::Unbuilt {
+        let MadeBlock { processor, parameters, collect } = make(block, making).map_err(|why| PatchesError::Unbuilt {
             patch: id.to_owned(),
             block: block.id.clone(),
             why,
@@ -297,7 +299,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
                 .position(|port| port.kind == Kind::of::<Audio>())
         };
         let (Some(input), Some(output)) = (first(Direction::Input), first(Direction::Output)) else {
-            return Err(RigError::TakesNoSound {
+            return Err(PatchesError::TakesNoSound {
                 patch: id.to_owned(),
                 block: block.id.clone(),
             });
@@ -334,7 +336,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
 /// # Errors
 ///
 /// No patches, or a block that couldn't be built or takes no sound.
-pub fn build(patches: &RigPatches, making: Making, make: MakeBlock) -> Result<(Arc<RigControl>, RigProcessor), RigError> {
+pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<PatchesControl>, PatchesProcessor), PatchesError> {
     let format = format_of(making);
     let mut built = Vec::new();
     let mut tables = Vec::new();
@@ -344,9 +346,9 @@ pub fn build(patches: &RigPatches, making: Making, make: MakeBlock) -> Result<(A
         tables.push(table);
     }
     if built.is_empty() {
-        return Err(RigError::NoPatches);
+        return Err(PatchesError::NoPatches);
     }
-    let first = tables.iter().position(|table| table.id == patches.playing).unwrap_or(0);
+    let first = patches.playing_place();
     let wanted = Arc::new(AtomicUsize::new(first));
     let peak = Arc::new(AtomicU32::new(0));
     let blocks = Arc::new(AtomicU64::new(0));
@@ -355,7 +357,7 @@ pub fn build(patches: &RigPatches, making: Making, make: MakeBlock) -> Result<(A
     let (taps, ring) = rtrb::RingBuffer::new(making.rate.hz() as usize);
     let (give, swaps) = rtrb::RingBuffer::new(16);
     let (returns, taken_back) = rtrb::RingBuffer::new(64);
-    let control = Arc::new(RigControl {
+    let control = Arc::new(PatchesControl {
         wanted: wanted.clone(),
         tables: Mutex::new(tables),
         swaps: Mutex::new(give),
@@ -365,10 +367,10 @@ pub fn build(patches: &RigPatches, making: Making, make: MakeBlock) -> Result<(A
         peak: peak.clone(),
         blocks: blocks.clone(),
         muted: muted.clone(),
-        heard: Mutex::new((ring, Vec::with_capacity(2 * TUNER_WINDOW))),
+        heard: Mutex::new((ring, Vec::with_capacity(2 * HEARD_FRAMES))),
     });
     let hz = f64::from(making.rate.hz());
-    let processor = RigProcessor {
+    let processor = PatchesProcessor {
         patches: built,
         playing: first,
         leaving: None,
@@ -392,7 +394,7 @@ pub fn build(patches: &RigPatches, making: Making, make: MakeBlock) -> Result<(A
 }
 
 /// The rig on the audio thread.
-pub struct RigProcessor {
+pub struct PatchesProcessor {
     patches: Vec<Box<Patch>>,
     playing: usize,
     /// The patch it switched from, ringing on.
@@ -420,7 +422,7 @@ pub struct RigProcessor {
     taps: rtrb::Producer<f32>,
 }
 
-impl RigProcessor {
+impl PatchesProcessor {
     /// Whether a patch rebuilt while playing is still ringing out.
     #[must_use]
     pub fn retired_ringing(&self) -> bool {
@@ -470,9 +472,9 @@ impl RigProcessor {
     }
 }
 
-impl Processor for RigProcessor {
+impl Processor for PatchesProcessor {
     fn name(&self) -> &'static str {
-        "rig"
+        "signal patches"
     }
 
     fn ports(&self) -> &[Port] {

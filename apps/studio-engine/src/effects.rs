@@ -190,7 +190,7 @@ pub struct Making {
 /// Every built-in the registry makes: the engines, the instruments, a
 /// signal chain and the signal blocks that stand alone in a slot.
 pub fn built_ins() -> impl Iterator<Item = &'static str> {
-    ENGINES.iter().chain(&["synth", "sampler", "signal", crate::rig::NAME]).chain(BLOCKS).copied()
+    ENGINES.iter().chain(&["synth", "sampler", "signal"]).chain(BLOCKS).copied()
 }
 
 /// The built-ins that follow the transport: each has a `timeline` input of
@@ -250,6 +250,7 @@ pub fn parameters_of(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "amp-sim" => amp_sim::parameters(),
         "synth" => synth::parameters(),
         "sampler" => sampler::parameters(),
+        "signal" | crate::rig::NAME if crate::rig::holds_patches(block) => vec![crate::rig::patch_parameter()],
         _ => return None,
     })
 }
@@ -517,14 +518,15 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
         // A chain's parameters are numbered as the Signal plug-in exposes
         // itself (`signal_engine::with_slot`): its gains, bypass and macros,
         // then every block's.
+        // One holding patches (a live rig): every patch made now, one
+        // playing (`crate::rig`; the graph keeps their control: `parts::mix`).
+        "signal" | crate::rig::NAME if crate::rig::holds_patches(block) => crate::rig::make(block, making).map(|(_, made)| made),
         "signal" => {
             let text = block.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
             let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             made!(signal_chain(&preset, making).map_err(failed)?, collect)
         }
-        // A live rig: every patch built now, one playing (`crate::rig`;
-        // the graph keeps its control: `parts::mix`).
-        crate::rig::NAME => crate::rig::make(block, making).map(|(_, made)| made),
+        crate::rig::NAME => Err(failed("its state holds no patches".into())),
         block if BLOCKS.contains(&block) => made!(signal_chain(&one_block(block), making).map_err(failed)?, collect),
         other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
     }

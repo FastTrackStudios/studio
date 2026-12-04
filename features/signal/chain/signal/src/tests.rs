@@ -748,3 +748,45 @@ fn a_preset_owner_reads_as_the_project_s_owner_does() {
     let json = serde_json::to_string(&owners).unwrap();
     assert_eq!(json, r#"[{"track":3},{"input":3},{"item":9},"master","monitoring"]"#);
 }
+
+mod patches {
+    use alloc::{string::String, vec};
+
+    use crate::{Block, Chain, Patches};
+
+    fn three() -> Patches {
+        let patch = |id: &str| (String::from(id), Chain::serial(id, vec![Block::signal("g", "gain")]));
+        Patches { patches: vec![patch("a"), patch("b"), patch("c")], playing: "b".into() }
+    }
+
+    #[test]
+    fn the_patch_named_plays_first_else_the_first() {
+        let mut patches = three();
+        assert_eq!(patches.playing_place(), 1);
+        patches.playing = "gone".into();
+        assert_eq!(patches.playing_place(), 0);
+        assert_eq!(patches.place("c"), Some(2));
+        assert_eq!(patches.place("z"), None);
+    }
+
+    #[test]
+    fn a_patch_value_picks_by_place_rounded_and_held_in_range() {
+        let patches = three();
+        assert_eq!(patches.picked(0.0), Some(0));
+        assert_eq!(patches.picked(1.4), Some(1));
+        assert_eq!(patches.picked(1.6), Some(2));
+        assert_eq!(patches.picked(9.0), Some(2), "held to the last");
+        assert_eq!(patches.picked(-3.0), Some(0));
+        assert_eq!(patches.picked(f64::NAN), Some(0));
+        assert_eq!(Patches::default().picked(1.0), None, "none to pick");
+    }
+
+    /// The block's state is the form Signal Live's sessions saved.
+    #[test]
+    fn its_json_is_the_saved_form() {
+        let text = serde_json::to_string(&three()).expect("serializes");
+        assert!(text.starts_with("{\"patches\":[[\"a\","), "{text}");
+        assert!(text.ends_with(",\"playing\":\"b\"}"), "{text}");
+        assert_eq!(serde_json::from_str::<Patches>(&text).expect("reads"), three());
+    }
+}

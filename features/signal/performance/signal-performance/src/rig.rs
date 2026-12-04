@@ -1,37 +1,24 @@
 //! The rig as the engine plays it, and the services a screen reaches it
-//! through: the patches ([`RigPatches`], the rig block's state), why the
-//! rig refused something ([`RigError`]), the rig itself ([`LiveRig`]), the
+//! through. The rig is a track whose Signal fx holds the profile's patches
+//! (`signal::Patches`, run by `signal-engine`'s patches); this names why
+//! it refused something ([`RigError`]), the rig playing ([`LiveRig`]), the
 //! foot controller ([`FootController`]) and the profile's files
-//! ([`RigFiles`]). Implemented by `signal-rig-engine` and the files store,
-//! wired by an assembly; a screen knows only these.
+//! ([`RigFiles`]). Implemented in the engine's assembly and the files
+//! store; a screen knows only these.
 
 use alloc::{string::String, vec::Vec};
 
-use serde::{Deserialize, Serialize};
-use signal::Chain;
+use signal::{Chain, Patches, PatchesError};
 
 use crate::{Profile, presets::BlockPreset};
 
-/// The block a rig is in a track's chain (`signal::BlockKind::Signal`).
-pub const RIG_BLOCK: &str = "rig";
-
-/// Frames of the input the tuner reads: enough for two periods of a
-/// five-string's low B (31 Hz) at 96 kHz.
-pub const TUNER_WINDOW: usize = 8192;
+/// Frames of the input the tuner reads: what a patches block keeps.
+pub const TUNER_WINDOW: usize = signal::HEARD_FRAMES;
 
 /// The rig's id for a patch: `stack/patch`.
 #[must_use]
 pub fn patch_id(stack: &str, patch: &str) -> String {
     alloc::format!("{stack}/{patch}")
-}
-
-/// The rig's patches as its block's state: each `stack/patch` id with its
-/// chain, and the one to play first. JSON in the block's state; its form
-/// is the one `signal-live` saved in its sessions.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct RigPatches {
-    pub patches: Vec<(String, Chain)>,
-    pub playing: String,
 }
 
 impl Profile {
@@ -41,10 +28,11 @@ impl Profile {
         patch_id(&self.playing.stack.0, &self.playing.patch.0)
     }
 
-    /// Every stack's every patch as the rig plays them, and the one playing.
+    /// Every stack's every patch as the rig's Signal fx holds them, and the
+    /// one playing.
     #[must_use]
-    pub fn rig_patches(&self) -> RigPatches {
-        RigPatches {
+    pub fn rig_patches(&self) -> Patches {
+        Patches {
             patches: self
                 .stacks
                 .iter()
@@ -94,6 +82,18 @@ pub enum RigError {
     /// The engine didn't put the rig in its graph.
     #[error("the rig didn't start: {why}")]
     NotStarted { why: String },
+}
+
+impl From<PatchesError> for RigError {
+    fn from(error: PatchesError) -> Self {
+        match error {
+            PatchesError::NoPatches => RigError::NoPatches,
+            PatchesError::NoPatch { id } => RigError::NoPatch { id },
+            PatchesError::Unbuilt { patch, block, why } => RigError::Unbuilt { patch, block, why },
+            PatchesError::TakesNoSound { patch, block } => RigError::TakesNoSound { patch, block },
+            PatchesError::Busy => RigError::Busy,
+        }
+    }
 }
 
 /// Why a block preset couldn't be read, written, renamed or deleted.

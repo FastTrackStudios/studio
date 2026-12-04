@@ -27,6 +27,8 @@
 //! Host values cross to the audio thread through atomics and a changed
 //! mask; block values as the chain controller's commands.
 
+pub mod patches;
+
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU32, Ordering},

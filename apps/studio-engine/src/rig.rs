@@ -1,36 +1,62 @@
-//! The live rig on this engine (`signal-rig-engine`), wired: its blocks
-//! made by the engine's own registry, its control kept by the engine that
-//! built it (no process-wide rig), and reached by a screen through the
-//! contract's services (`signal_performance::LiveRig`, `FootController`,
-//! `RigFiles`).
+//! Signal Live on this engine: a live rig is a track whose Signal fx
+//! (`fts:signal`) holds the profile's patches (`signal::Patches`), run by
+//! `signal-engine`'s patches, each patch's blocks made by this engine's
+//! own registry (the effects a track's chain plays). Nothing beside the
+//! engine's fx: the same live path a track's input takes, in the same
+//! graph, on the engine's one audio device.
 //!
-//! The rig is one processor on one armed, monitoring track ([`TRACK`], its
-//! chain the block [`NAME`] holding the profile's patches): the same live
-//! path a track's input takes, in the same graph as everything else, on
-//! the engine's one audio device.
+//! The patches' control is kept by the engine that made them (no
+//! process-wide rig), and a screen reaches it through the contract's
+//! services (`signal_performance::LiveRig`, `FootController`, `RigFiles`).
+//! A switch is the block's [`signal::PATCH`] value (automatable, a value
+//! moved live) or the screen's direct call; either is an atomic.
 
 use std::sync::{Arc, PoisonError};
 
-use signal_performance::{DeviceHealth, FootController, LiveRig, RigError, RigFiles, RigPatches};
-use signal_rig_engine::{MadeBlock, MakeBlock, RigControl};
+use signal::Patches;
+use signal_engine::patches::{MadeBlock, MakeBlock, PatchesControl};
+use signal_performance::{DeviceHealth, FootController, LiveRig, RigError, RigFiles};
 
 use crate::effects::{self, Made, Making, Unmade, Values};
 
-/// The block a rig is in a track's chain.
-pub const NAME: &str = signal_rig_engine::NAME;
+/// The block kind `signal-live`'s sessions saved a rig as (its state the
+/// same patches): still made, as a Signal fx with patches.
+pub const NAME: &str = "rig";
 
 /// The rig's track in a session of its own (beside a session's tracks, the
 /// next number after them: [`rig_track`]).
 pub const TRACK: track::TrackId = track::TrackId(1);
 
-/// The track the rig plays on in `state`: the one whose chain holds a rig
-/// already (true), else a new one numbered after every track there.
+/// The highest [`signal::PATCH`] value: a MIDI value's range, so a patch
+/// can be picked by a controller's message.
+const LAST_PATCH: f64 = 127.0;
+
+/// The patches `block` holds, if it's a Signal fx with patches (or a rig
+/// saved by `signal-live`).
+fn patches_of(block: &signal::Block) -> Option<Patches> {
+    let signal = matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == NAME);
+    signal.then_some(())?;
+    serde_json::from_str(block.state.as_deref()?).ok()
+}
+
+/// Whether `block` is a Signal fx holding patches.
+pub(crate) fn holds_patches(block: &signal::Block) -> bool {
+    patches_of(block).is_some()
+}
+
+/// A patches block's one value: which patch plays, by place.
+pub(crate) fn patch_parameter() -> parameters::Parameter {
+    parameters::Parameter { steps: parameters::Steps::Count(LAST_PATCH as u32 + 1), ..parameters::Parameter::new(signal::PATCH, "Patch", parameters::Unit::Number { decimals: 0 }, 0.0, LAST_PATCH, 0.0) }
+}
+
+/// The track the rig plays on in `state`: the one whose chain holds
+/// patches already (true), else a new one numbered after every track there.
 fn rig_track(state: &project::ProjectState) -> (track::TrackId, bool) {
     let holds_rig = |id: track::TrackId| {
         state
             .effects
             .chain(effect_chains::Owner::Track(id))
-            .is_some_and(|chain| chain.lanes.iter().flat_map(|lane| &lane.blocks).any(is_rig))
+            .is_some_and(|chain| chain.lanes.iter().flat_map(|lane| &lane.blocks).any(holds_patches))
     };
     match state.tracks.all().iter().map(|track| track.id).find(|id| holds_rig(*id)) {
         Some(id) => (id, true),
@@ -38,10 +64,10 @@ fn rig_track(state: &project::ProjectState) -> (track::TrackId, bool) {
     }
 }
 
-/// The engine's registry, as the rig makes its blocks: each block made
+/// The engine's registry, as a patch makes its blocks: each block made
 /// alone, as a track's chain makes it.
 fn make_block() -> MakeBlock {
-    Arc::new(|block: &signal::Block, making: signal_rig_engine::Making| {
+    Arc::new(|block: &signal::Block, making: signal_engine::patches::Making| {
         let Made { processor, parameters, collect, .. } =
             effects::make(block, None, Making { rate: making.rate, max_frames: making.max_frames }).map_err(|why| why.to_string())?;
         Ok(MadeBlock {
@@ -55,36 +81,48 @@ fn make_block() -> MakeBlock {
     })
 }
 
-/// The rig block `block` made for `making`: its control, and the effect
-/// for the graph.
-pub(crate) fn make(block: &signal::Block, making: Making) -> Result<(Arc<RigControl>, Made), Unmade> {
-    let failed = |why: String| Unmade::Failed { id: format!("fts:{NAME}"), why };
-    let text = block.state.as_deref().ok_or_else(|| failed("its state holds no patches".into()))?;
-    let patches: RigPatches = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
-    let (control, processor) = signal_rig_engine::build(&patches, signal_rig_engine::Making { rate: making.rate, max_frames: making.max_frames }, make_block())
-        .map_err(|why| failed(why.to_string()))?;
+fn making_of(making: Making) -> signal_engine::patches::Making {
+    signal_engine::patches::Making {
+        rate: making.rate,
+        max_frames: making.max_frames,
+    }
+}
+
+/// The Signal fx with patches `block` made for `making`: its control, and
+/// the effect for the graph, its [`signal::PATCH`] value (plain, or its
+/// number 0 as a position) picking the patch.
+pub(crate) fn make(block: &signal::Block, making: Making) -> Result<(Arc<PatchesControl>, Made), Unmade> {
+    let failed = |why: String| Unmade::Failed { id: "fts:signal".into(), why };
+    let patches = patches_of(block).ok_or_else(|| failed("its state holds no patches".into()))?;
+    let (control, processor) = signal_engine::patches::build(&patches, making_of(making), make_block()).map_err(|why| failed(why.to_string()))?;
+    let picks = control.clone();
+    let parameter = patch_parameter();
     Ok((control, Made {
         processor: Box::new(processor),
-        parameters: Box::new(|_: &Values| None),
+        parameters: Box::new(move |values: &Values| {
+            let plain = values
+                .get(signal::PATCH)
+                .copied()
+                .or_else(|| values.get("0").map(|position| parameter.plain(parameters::Normalized::new(*position))));
+            if let Some(at) = plain.and_then(|value| patches.picked(value)) {
+                picks.play_at(at);
+            }
+            None
+        }),
         most_latency: 0,
         collect: Box::new(|| {}),
         instance: None,
     }))
 }
 
-/// Whether `block` is a rig.
-pub(crate) fn is_rig(block: &signal::Block) -> bool {
-    block.kind == signal::BlockKind::Signal(NAME.into())
-}
-
-/// The rig of `patches` built for `making` as the engine builds it, alone
-/// (for a test that drives it by hand).
+/// The patches of `patches` built for `making` as the engine builds them,
+/// alone (for a test that drives them by hand).
 ///
 /// # Errors
 ///
 /// No patches, or a block that couldn't be built.
-pub fn build(patches: &RigPatches, making: Making) -> Result<(Arc<RigControl>, signal_rig_engine::RigProcessor), RigError> {
-    signal_rig_engine::build(patches, signal_rig_engine::Making { rate: making.rate, max_frames: making.max_frames }, make_block())
+pub fn build(patches: &Patches, making: Making) -> Result<(Arc<PatchesControl>, signal_engine::patches::PatchesProcessor), RigError> {
+    signal_engine::patches::build(patches, making_of(making), make_block()).map_err(RigError::from)
 }
 
 /// The parameters block `block` has (its contract: ids, names, ranges,
@@ -96,7 +134,7 @@ pub fn parameters_of(block: &signal::Block) -> Option<Vec<parameters::Parameter>
 
 /// The rig as a screen reaches it: its control, and the engine's device.
 struct EngineRig {
-    control: Arc<RigControl>,
+    control: Arc<PatchesControl>,
     engine: std::sync::Weak<crate::Engine>,
     rate: u32,
 }
@@ -130,7 +168,7 @@ impl LiveRig for EngineRig {
         self.control.heard()
     }
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
-        self.control.replace_patch(id, chain)
+        self.control.replace_patch(id, chain).map_err(RigError::from)
     }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         parameters_of(block)
@@ -179,27 +217,27 @@ pub fn starter() -> signal_performance::Profile {
 }
 
 impl crate::Engine {
-    /// The rig on this engine's session: one track, "Rig" ([`TRACK`] in a
-    /// session of its own, else after the session's tracks; the one
-    /// holding a rig already, when there is one), hearing input
+    /// The rig on this engine's session: a track called `name` ([`TRACK`] in
+    /// a session of its own, else after the session's tracks; the one whose
+    /// Signal fx holds patches already, when there is one), hearing input
     /// `channel` (the engine's, from 0) always, armed to monitor only (it
-    /// never records), its chain the rig of `patches`. Waits for the graph
-    /// to build it, up to two seconds.
+    /// never records), its fx one Signal block holding `patches`. Waits for
+    /// the graph to make it, up to two seconds.
     ///
     /// # Errors
     ///
     /// The project refused it, or the rig didn't build.
-    pub fn start_rig(self: &Arc<Self>, patches: &RigPatches, channel: u32) -> Result<Arc<dyn LiveRig>, RigError> {
+    pub fn start_rig(self: &Arc<Self>, name: &str, patches: &Patches, channel: u32) -> Result<Arc<dyn LiveRig>, RigError> {
         use project::{Project as _, ProjectAction};
         let not_started = |why: String| RigError::NotStarted { why };
         // A project chain's blocks are numbered.
-        let mut block = signal::Block::signal("1", NAME);
-        block.name = "Rig".into();
+        let mut block = signal::Block::signal("1", "signal");
+        block.name = "Signal".into();
         block.state = Some(serde_json::to_string(patches).map_err(|why| not_started(why.to_string()))?);
         let built_before = self.rig().map(|control| Arc::as_ptr(&control));
         let state = self.project.state();
         let (track, exists) = rig_track(&state);
-        let chain = signal::Chain::serial("Rig", vec![block]);
+        let chain = signal::Chain::serial(name, vec![block]);
         let rate = self.mix.lock().unwrap_or_else(PoisonError::into_inner).rate.hz();
         // The same rig again: nothing to build, the one playing is it.
         if exists
@@ -210,7 +248,7 @@ impl crate::Engine {
         }
         let mut actions: Vec<ProjectAction> = Vec::new();
         if !exists {
-            actions.push(track::TrackAction::AddTrack { track: track::Track::new(track, "Rig") }.into());
+            actions.push(track::TrackAction::AddTrack { track: track::Track::new(track, name) }.into());
         }
         actions.extend([
             ProjectAction::Mixer(mixer::MixerAction::SetInput { id: track, input: Some(mixer::Input::Audio { channel }) }),
@@ -235,8 +273,8 @@ impl crate::Engine {
         }
     }
 
-    /// The rig this engine's graph built last, if it has one.
-    pub fn rig(&self) -> Option<Arc<RigControl>> {
+    /// The patches this engine's graph made last, if it has some.
+    pub fn rig(&self) -> Option<Arc<PatchesControl>> {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).rig.clone()
     }
 

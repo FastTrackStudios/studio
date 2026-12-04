@@ -10,7 +10,7 @@ use std::{
 
 use parameters::{Parameter, Unit};
 use signal::Chain;
-use signal_performance::{DeviceHealth, FootController, LiveRig, PresetError, Profile, RigError, RigFiles, RigPatches, presets::BlockPreset};
+use signal_performance::{DeviceHealth, FootController, LiveRig, PresetError, Profile, RigError, RigFiles, presets::BlockPreset};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -38,7 +38,7 @@ pub struct FakeRig {
 impl FakeRig {
     /// A rig of `patches`, the named one playing (else the first).
     #[must_use]
-    pub fn new(patches: &RigPatches) -> FakeRig {
+    pub fn new(patches: &signal::Patches) -> FakeRig {
         let playing = if patches.patches.iter().any(|(id, _)| *id == patches.playing) {
             patches.playing.clone()
         } else {

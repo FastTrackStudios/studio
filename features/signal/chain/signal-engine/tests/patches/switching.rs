@@ -4,16 +4,17 @@
 
 use audio::Audio;
 use processor::{Format, Rig};
-use signal_performance::{RigError, RigPatches};
-use signal_rig_engine::{RigControl, RigProcessor, TUNER_WINDOW, build};
+use signal::{Patches, PatchesError};
+use signal::HEARD_FRAMES;
+use signal_engine::patches::{PatchesControl, PatchesProcessor, build};
 use time::Block;
 
 use super::blocks::{chain, make, making};
 
 const FORMAT: Format = Format { max_frames: 128, channels: 2, events: 256 };
 
-fn rig(patches: Vec<(&str, signal::Chain)>, playing: &str) -> (std::sync::Arc<RigControl>, RigProcessor) {
-    let patches = RigPatches {
+fn rig(patches: Vec<(&str, signal::Chain)>, playing: &str) -> (std::sync::Arc<PatchesControl>, PatchesProcessor) {
+    let patches = Patches {
         patches: patches.into_iter().map(|(id, chain)| (id.to_owned(), chain)).collect(),
         playing: playing.into(),
     };
@@ -29,7 +30,7 @@ fn at(level: f64) -> signal::Chain {
 
 /// Blocks of a steady 0.5 through `rig`, `before(n)` called before block
 /// `n`: every frame of its first output channel.
-fn play(rig: &mut RigProcessor, blocks: u64, mut before: impl FnMut(u64)) -> Vec<f32> {
+fn play(rig: &mut PatchesProcessor, blocks: u64, mut before: impl FnMut(u64)) -> Vec<f32> {
     let mut buffers = Rig::new(rig, &FORMAT);
     let mut heard = Vec::new();
     for n in 0..blocks {
@@ -81,7 +82,7 @@ fn the_input_mutes_with_a_fade_and_the_tuner_still_hears_it() {
     assert!(heard[heard.len() - 1].abs() < 1e-4, "silent into the chain");
     assert!(control.input_muted());
     let tuned = control.heard();
-    assert_eq!(tuned.len(), TUNER_WINDOW.min(40 * 128));
+    assert_eq!(tuned.len(), HEARD_FRAMES.min(40 * 128));
     assert!(tuned.iter().all(|s| *s == 0.5), "the tuner hears the instrument, muted or not");
 }
 
@@ -103,7 +104,7 @@ fn the_playing_patch_rebuilt_is_swapped_in_with_no_step() {
         }
     });
     assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
-    assert_eq!(control.replace_patch("z/9", &at(1.0)), Err(RigError::NoPatch { id: "z/9".into() }));
+    assert_eq!(control.replace_patch("z/9", &at(1.0)), Err(PatchesError::NoPatch { id: "z/9".into() }));
     assert!(!rig.retired_ringing(), "the old patch rang out and went back");
 }
 
@@ -123,10 +124,10 @@ fn bypass_and_values_reach_the_named_block_only() {
 
 #[test]
 fn a_rig_that_cant_be_built_says_which_block() {
-    let build_one = |chain| build(&RigPatches { patches: vec![("a/1".into(), chain)], playing: "a/1".into() }, making(), make());
-    assert_eq!(build(&RigPatches::default(), making(), make()).err(), Some(RigError::NoPatches));
-    assert!(matches!(build_one(chain(&[("x", "nothing")])).err(), Some(RigError::Unbuilt { block, .. }) if block == "x"));
-    assert!(matches!(build_one(chain(&[("m", "meter")])).err(), Some(RigError::TakesNoSound { block, .. }) if block == "m"));
+    let build_one = |chain| build(&Patches { patches: vec![("a/1".into(), chain)], playing: "a/1".into() }, making(), make());
+    assert_eq!(build(&Patches::default(), making(), make()).err(), Some(PatchesError::NoPatches));
+    assert!(matches!(build_one(chain(&[("x", "nothing")])).err(), Some(PatchesError::Unbuilt { block, .. }) if block == "x"));
+    assert!(matches!(build_one(chain(&[("m", "meter")])).err(), Some(PatchesError::TakesNoSound { block, .. }) if block == "m"));
 }
 
 #[test]
@@ -134,4 +135,14 @@ fn a_patch_playing_unknown_starts_on_the_first() {
     let (control, _rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(1.0))], "nowhere");
     assert_eq!(control.playing(), "a/1");
     assert_eq!(control.patches(), ["a/1", "b/1"]);
+}
+
+/// The block's `patch` value picks by place; past the last is refused.
+#[test]
+fn a_patch_is_picked_by_its_place() {
+    let (control, _rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(1.0))], "a/1");
+    assert!(control.play_at(1));
+    assert_eq!(control.playing(), "b/1");
+    assert!(!control.play_at(2));
+    assert_eq!(control.playing(), "b/1");
 }

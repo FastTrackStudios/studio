@@ -17886,6 +17886,8 @@ dependencies = [
  "plugin-processors",
  "processor",
  "processor-conformance",
+ "rtrb 0.4.1",
+ "signal",
  "signal-dsp",
  "time 0.1.0",
 ]
@@ -17924,23 +17926,6 @@ checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
  "errno",
  "libc",
-]
-
-[[package]]
-name = "signal-live"
-version = "0.1.0"
-dependencies = [
- "app-shell",
- "app-shell-native",
- "dioxus",
- "signal-live-view",
- "signal-performance",
- "sound-card",
- "studio-engine",
- "telemetry",
- "time 0.1.0",
- "tracing",
- "transport",
 ]
 
 [[package]]
@@ -18029,19 +18014,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
-]
-
-[[package]]
-name = "signal-rig-engine"
-version = "0.1.0"
-dependencies = [
- "audio",
- "processor",
- "processor-conformance",
- "rtrb 0.4.1",
- "signal",
- "signal-performance",
- "time 0.1.0",
 ]
 
 [[package]]
@@ -19125,7 +19097,6 @@ dependencies = [
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-store",
- "signal-rig-engine",
  "signal-view-model",
  "song",
  "song-key",

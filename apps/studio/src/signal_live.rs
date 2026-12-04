@@ -7,8 +7,9 @@
 //! the first time the screenset is shown, on the engine's device as it is.
 //! Either way the profile is the one `signal-live` kept
 //! (`~/Library/Application Support/Signal/Studio/profiles/<name>.json`),
-//! saved where it was, and the rig plays on a track of its own: a session's
-//! tracks are left as they are.
+//! saved where it was, and the rig is a track of its own (named after the
+//! profile) whose Signal fx holds the profile's patches: a session's tracks
+//! are left as they are.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -100,7 +101,7 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Live, String> {
     let setup = studio_engine::rig::open_setup();
     let channel = plan.channel.unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
     let (path, profile) = studio_engine::rig::open_profile(&plan.profile);
-    let rig = engine.start_rig(&profile.rig_patches(), channel).map_err(|why| format!("the rig didn't build: {why}"))?;
+    let rig = engine.start_rig(&profile.name, &profile.rig_patches(), channel).map_err(|why| format!("the rig didn't build: {why}"))?;
     let footswitch = setup.controller.clone().and_then(|controller| engine.listen_footswitch(controller));
     let status = engine.device_status();
     let block = status.config.map_or(0, |config| config.block_frames);

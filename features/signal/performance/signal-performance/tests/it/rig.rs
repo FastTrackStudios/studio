@@ -1,6 +1,7 @@
 //! The rig's patches, as the engine plays the profile.
 
-use signal_performance::{PerformAction, RIG_BLOCK, RigPatches, patch_id, worship_bass};
+use signal::Patches;
+use signal_performance::{PerformAction, patch_id, worship_bass};
 
 fn starter() -> signal_performance::Profile {
     worship_bass("/signal/captures")
@@ -15,7 +16,6 @@ fn every_patch_is_in_the_rig_by_stack_and_patch_and_the_playing_one_is_named() {
     assert_eq!(patches.playing, patch_id(&profile.playing.stack.0, &profile.playing.patch.0));
     assert!(patches.patches.iter().any(|(id, _)| *id == patches.playing));
     assert_eq!(patch_id("clean", "one"), "clean/one");
-    assert_eq!(RIG_BLOCK, "rig", "the block's name is what saved sessions hold");
 }
 
 #[test]
@@ -38,12 +38,12 @@ fn the_playing_patchs_blocks_are_found_and_changed_by_id() {
 
 #[test]
 fn the_patches_keep_their_form_as_the_blocks_state() {
-    let patches = RigPatches {
+    let patches = Patches {
         patches: vec![("a/1".into(), signal::Chain::serial("one", vec![signal::Block::signal("g", "eq")]))],
         playing: "a/1".into(),
     };
     // What the rig block's state holds: a JSON object of the two fields.
     let text = serde_json::to_string(&patches).expect("serializes");
     assert!(text.starts_with("{\"patches\":[[\"a/1\","), "{text}");
-    assert_eq!(serde_json::from_str::<RigPatches>(&text).expect("reads back"), patches);
+    assert_eq!(serde_json::from_str::<Patches>(&text).expect("reads back"), patches);
 }
