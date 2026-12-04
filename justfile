@@ -94,11 +94,26 @@ setlist-sync-check song *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio sync-check "$vault/{{song}}/{{song}}.RPP" "$copy/{{song}}" {{args}}
     rm -rf "$copy"
 
-# Studio on the imported setlist (`just setlist-import` first): its first song loaded, every song a switch away
+# JT's Senior Recital made Studio's own (read only from his recital folder; written to
+# studio-data/recital): the show (one REAPER project) a session, each song a part of it; Out of the
+# Black a session of its own from its light show (show-import: its lighting tracks and scenes, the
+# venue's patch) with its recording. `just setlist recital --dmx-to 127.0.0.1` then plays it, lit.
+recital-import *args="":
+    cargo build --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio import-setlist \
+        "${RECITAL:-/run/media/Development/fts-dev/recital}/vault/Setlists/JT's Senior Recital.md" \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/recital}" --id recital \
+        --show "${RECITAL:-/run/media/Development/fts-dev/recital}/show-v2/Sr. Recital Showcase Project/Sr. Recital Showcase.RPP" \
+        --lighting features/lighting/shared/lighting-data/data --venue room138-cbu --lighting-set jt-recital {{args}} \
+        | tee "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/import-report.txt"
+
+# Studio on an imported setlist, its first song loaded, every song a switch away: `just setlist`
+# (Merry and Bright), `just setlist recital --dmx-to 127.0.0.1`. Its songs and setlists are
+# studio-data/<id> (SETLIST_DATA names another); more `--setlist <id>` from there open more.
 setlist id="merry-and-bright" *args="": helpers
     cargo build --profile release-fast -p studio
-    STUDIO_SONGS="${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/Songs" \
-    STUDIO_SETLISTS="${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/Setlists" \
+    STUDIO_SONGS="${SETLIST_DATA:-/run/media/Development/studio-data/{{id}}}/Songs" \
+    STUDIO_SETLISTS="${SETLIST_DATA:-/run/media/Development/studio-data/{{id}}}/Setlists" \
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio --setlist {{id}} {{args}}

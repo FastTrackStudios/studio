@@ -307,7 +307,7 @@
   69 show
   10 show-cook
    0 show-engine
-   2 show-import
+   3 show-import
   11 show-player
    0 showcase
    3 showcase-kit

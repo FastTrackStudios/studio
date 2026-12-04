@@ -224,3 +224,99 @@ fn a_chart_laid_twice_lands_once() {
     };
     assert_eq!(places(&once.project), places(&twice.project));
 }
+
+const ONE_BLOCK: &str = "---
+title: 'A Recital'
+---
+```studio-setlist downloads
+## Act I
+1 | DTLA Cinematic Intro | Lib/DTLA Cinematic Intro/DTLA Cinematic Intro.md | C · 160 bpm · 4/4 | m.ogg | Nights Out | 123.0 | C
+2 | Know Me (Extended) | Lib/Know Me/Know Me.md#Extended | E · 127 bpm · 4/4
+## Act II
+3 | Seven Nation Army | Lib/Seven Nation Army/Seven Nation Army.md |
+```
+";
+
+#[test]
+fn a_note_with_its_sets_inside_one_block_and_arrangements_reads() {
+    let note = vault::read(ONE_BLOCK).unwrap();
+    assert_eq!(note.sets.iter().map(|s| (s.name.as_str(), s.songs.len())).collect::<Vec<_>>(), [("Act I", 2), ("Act II", 1)]);
+    let songs: Vec<_> = note.songs().collect();
+    assert_eq!(songs[1].folder, "Lib/Know Me");
+    assert_eq!(songs[1].arrangement.as_deref(), Some("Extended"));
+    assert_eq!(songs[0].length, Some(123.0));
+}
+
+/// A show with three songs: each named by a marker, ending at the next
+/// `SONG END`; names matched as a person reads them.
+const SHOW: &str = r#"<REAPER_PROJECT 0.1 "7.0/x64" 0
+  TEMPO 120 4 4 0
+  MARKER 1 0 "Cinematic Intro" 0 0 0 B "" 0
+  MARKER 2 119.5 "SONG END" 0 0 0 B "" 0
+  MARKER 3 123 "Know Me" 0 0 0 B "" 0
+  MARKER 4 130 ">" 0 0 0 B "" 0
+  MARKER 5 300 "SONG END" 0 0 0 B "" 0
+  MARKER 6 302 "7 Nation Army" 0 0 0 B "" 0
+  MARKER 7 500 "SONG END" 0 0 0 B "" 0
+  <TRACK
+    NAME Reference
+    <ITEM
+      POSITION 0
+      LENGTH 510
+      <SOURCE WAVE
+        FILE "/Users/someone/Music/Live Sets/Show Project/Samples/Imported/Mix.wav"
+      >
+    >
+  >
+>
+"#;
+
+#[test]
+fn each_song_of_a_show_is_the_stretch_from_its_marker_to_its_song_end() {
+    let show = session::from_rpp(SHOW, Path::new("/here/Show Project")).unwrap().project;
+    let part = |title: &str| crate::show::part_of(&show, title).map(|p| (p.start, p.end));
+    assert_eq!(part("DTLA Cinematic Intro"), Some((0.0, 119.5)), "the title's end");
+    assert_eq!(part("Know Me (Extended)"), Some((123.0, 300.0)), "its arrangement aside; a `>` mark isn't an end");
+    assert_eq!(part("Seven Nation Army"), Some((302.0, 500.0)), "7 is seven");
+    assert_eq!(part("Not In The Show"), None);
+}
+
+#[test]
+fn another_machines_media_is_found_below_the_projects_folder() {
+    let found = |path: &Path| path == Path::new("/here/Show Project/Samples/Imported/Mix.wav");
+    let imported = session::from_rpp_finding(SHOW, Path::new("/here/Show Project"), &found).unwrap();
+    let text = format!("{:?}", imported.project.items.all()[0]);
+    assert!(text.contains("/here/Show Project/Samples/Imported/Mix.wav"), "{text}");
+    // Not there either: left as it was, said by the media store when it's played.
+    let nowhere = session::from_rpp_finding(SHOW, Path::new("/here/Show Project"), &|_| false).unwrap();
+    assert!(format!("{:?}", nowhere.project.items.all()[0]).contains("/Users/someone/"));
+}
+
+#[test]
+fn songs_of_a_show_are_entries_of_the_shows_song_with_their_parts() {
+    let note = vault::read(ONE_BLOCK).unwrap();
+    let mut show = song::Song::titled("The Show");
+    show.id = song::SongId("the-show".into());
+    let show = plan::Planned { song: show, folder: "The Show".into(), has_session: true };
+    let id = SetlistId("recital".into());
+    let (_, library, setlist) = plan::plan_shaped(&note, &id, Some(&show), &|line| {
+        if line.title.starts_with("Seven") { plan::Shape::Own } else { plan::Shape::PartOf(setlist::Part { start: 1.0, end: 2.0 }) }
+    });
+    let put: Vec<String> = library
+        .iter()
+        .filter_map(|action| match action {
+            LibraryAction::PutSong { song, .. } => Some(song.title.clone()),
+            LibraryAction::RemoveSong { .. } => None,
+        })
+        .collect();
+    assert_eq!(put, ["Seven Nation Army", "The Show"], "the show once, the parts not as songs");
+    let parts: Vec<(String, Option<setlist::Part>)> = setlist
+        .iter()
+        .filter_map(|action| match action {
+            SetlistAction::AddEntry { piece: Piece::Song { song, title, part, .. }, .. } => Some((format!("{}:{title}", song.0), *part)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(parts[0], ("the-show:DTLA Cinematic Intro".into(), Some(setlist::Part { start: 1.0, end: 2.0 })));
+    assert_eq!(parts[2].1, None);
+}
