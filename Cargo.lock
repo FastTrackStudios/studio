@@ -11865,6 +11865,7 @@ dependencies = [
  "audio",
  "processor",
  "processor-conformance",
+ "tempo-map",
  "time 0.1.0",
  "transport",
 ]
@@ -14289,6 +14290,53 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "patch-change"
+version = "0.1.0"
+dependencies = [
+ "curve",
+ "item",
+ "parameters",
+ "signal",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
+name = "patch-change-conformance"
+version = "0.1.0"
+dependencies = [
+ "patch-change",
+]
+
+[[package]]
+name = "patch-change-fake"
+version = "0.1.0"
+dependencies = [
+ "curve",
+ "item",
+ "parameters",
+ "patch-change",
+ "patch-change-conformance",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
+name = "patch-change-local"
+version = "0.1.0"
+dependencies = [
+ "effect-chains",
+ "parameters",
+ "patch-change",
+ "patch-change-conformance",
+ "project",
+ "serde_json",
+ "signal",
+ "signal-performance",
+ "track",
 ]
 
 [[package]]
@@ -17625,6 +17673,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-bar"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "kurbo 0.13.1",
+ "marker",
+ "peniko 0.6.1",
+ "project",
+ "setlist",
+ "song",
+ "theme",
+ "theme-widget",
+]
+
+[[package]]
 name = "setlist-conformance"
 version = "0.1.0"
 dependencies = [
@@ -18965,6 +19028,7 @@ dependencies = [
  "session-people",
  "session-text",
  "setlist",
+ "setlist-bar",
  "setlist-import",
  "show",
  "showcase-kit",
@@ -19134,6 +19198,8 @@ dependencies = [
  "old-session",
  "parameters",
  "patch",
+ "patch-change",
+ "patch-change-local",
  "peak-store",
  "performance-meter",
  "pitch",
@@ -20495,12 +20561,15 @@ dependencies = [
  "mixer",
  "mixer-view-model",
  "parameters",
+ "patch-change",
  "project",
  "recording",
  "rustc-hash 2.1.3",
  "score-items",
  "serde_json",
  "show",
+ "signal",
+ "signal-performance",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",

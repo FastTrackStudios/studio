@@ -91,7 +91,6 @@ use editing::{EditOutcome, Editor, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
 use dmx_out::DmxOutRef;
-use metronome::Metronome;
 use midi::Midi;
 use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
@@ -407,7 +406,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     );
     let master = Fader::new(master);
     let meters = Meters::default();
-    let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
+    // The click follows the project's tempo map (`Mix::follow`).
+    let (metronome, metronome_processor) = metronome::metronome(config.rate);
+    let nodes = wire(&mut graph, transport_processor, metronome_processor, master_processor, &meters)
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
     // The recorder: its capture follows the transport's timeline; the
@@ -598,6 +599,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         applied: project_graph::fixed(),
         nodes,
         master,
+        metronome,
         faders: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),

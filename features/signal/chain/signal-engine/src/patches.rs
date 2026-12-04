@@ -389,6 +389,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         muted,
         level: 1.0,
         taps,
+        pending: None,
     };
     Ok((control, processor))
 }
@@ -420,6 +421,8 @@ pub struct PatchesProcessor {
     level: f32,
     /// The instrument's first channel, for the tuner (dropped when full).
     taps: rtrb::Producer<f32>,
+    /// A switch a `patch` value asked for: at which frame, to which place.
+    pending: Option<(u64, usize)>,
 }
 
 impl PatchesProcessor {
@@ -486,10 +489,44 @@ impl Processor for PatchesProcessor {
     }
 
     /// One block. Real-time safe.
+    /// A `patch` value (parameter 0, normalized over [`signal::LAST_PATCH`])
+    /// moved at frame `at`: the switch starts at that frame.
+    fn automate(&mut self, at: u64, index: u32, value: f64) {
+        if index == 0 && !self.patches.is_empty() {
+            let place = ((value.clamp(0.0, 1.0) * signal::LAST_PATCH).round() as usize).min(self.patches.len() - 1);
+            self.pending = Some((at, place));
+        }
+    }
+
+    /// One block. Real-time safe. A switch asked for at a frame inside it
+    /// (a `patch` value) splits it there.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
         self.blocks.fetch_add(1, Relaxed);
         self.take_swaps();
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let split = self.pending.map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
+        let peak = match split {
+            Some((k, place)) if k < frames => {
+                let before = if k > 0 { self.render(&Block::new(block.start, k as u32, block.rate), 0, input, out) } else { 0.0 };
+                self.pending = None;
+                self.wanted.store(place, Relaxed);
+                let after = self.render(&Block::new(block.start + k as u64, (frames - k) as u32, block.rate), k, input, out);
+                before.max(after)
+            }
+            _ => self.render(block, 0, input, out),
+        };
+        // The previous peak is not needed: only the larger one is kept.
+        let _ = self.peak.fetch_max(peak.to_bits(), Relaxed);
+    }
+}
+
+impl PatchesProcessor {
+    /// `block` (a part of the engine's block, from frame `at` of `input`
+    /// and `out`) through the playing patch and the one ringing: the
+    /// switch's fade, the tuner's mute. Its loudest sample. Real-time safe.
+    fn render(&mut self, block: &Block, at: usize, input: &AudioBuffer, out: &mut AudioBuffer) -> f32 {
+        let frames = block.frames as usize;
         let wanted = self.wanted.load(Relaxed).min(self.patches.len() - 1);
         if wanted != self.playing {
             // A switch mid-fade starts again from the patch now playing.
@@ -501,17 +538,16 @@ impl Processor for PatchesProcessor {
             self.faded = 0;
             self.rung = 0;
         }
-        let Some(input) = inputs.get::<Audio>(0) else { return };
         let fading = self.faded < self.fade && (self.leaving.is_some() || self.retired.is_some());
         for work in [&mut self.playing_work, &mut self.leaving_work] {
             for n in 0..work.channels() {
                 let from = input.channel(n.min(input.channels().saturating_sub(1)));
-                work.channel_mut(n)[..frames].copy_from_slice(&from[..frames]);
+                work.channel_mut(n)[..frames].copy_from_slice(&from[at..at + frames]);
             }
         }
         // The instrument for the tuner; then muted into the chain (or
         // back), with the fade.
-        for &sample in &input.channel(0)[..frames] {
+        for &sample in &input.channel(0)[at..at + frames] {
             if self.taps.push(sample).is_err() {
                 break;
             }
@@ -567,10 +603,9 @@ impl Processor for PatchesProcessor {
                 }
             }
         }
-        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         let ringing = ringing || fading;
         for n in 0..out.channels() {
-            let to = &mut out.channel_mut(n)[..frames];
+            let to = &mut out.channel_mut(n)[at..at + frames];
             let n = n.min(1);
             for k in 0..frames {
                 let sample = self.playing_work.channel(n)[k] + if ringing { self.leaving_work.channel(n)[k] } else { 0.0 };
@@ -578,7 +613,6 @@ impl Processor for PatchesProcessor {
                 peak = peak.max(sample.abs());
             }
         }
-        // The previous peak is not needed: only the larger one is kept.
-        let _ = self.peak.fetch_max(peak.to_bits(), Relaxed);
+        peak
     }
 }

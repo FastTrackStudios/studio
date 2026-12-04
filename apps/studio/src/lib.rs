@@ -37,6 +37,7 @@ pub mod meter;
 pub mod presses;
 pub mod screen;
 pub mod setlist_import;
+pub mod sets;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;
