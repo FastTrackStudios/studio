@@ -40,6 +40,7 @@ account-conformance = { path = "features/session/accounts/account-conformance" }
 account-fake = { path = "features/session/accounts/account-fake" }
 account-local = { path = "features/session/accounts/account-local" }
 action-call = { path = "features/control/actions/action-call" }
+action-surface = { path = "features/control/agents/action-surface" }
 actions = { path = "features/control/actions/actions" }
 alignment = { path = "features/dsp/alignment/alignment" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
@@ -370,6 +371,7 @@ strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
+studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
@@ -442,8 +444,13 @@ workspace = { path = "features/ui/workspace/workspace" }
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned (by tag, or a reviewed rev) like
 # a foundation contract: a change here recompiles every crate that uses them.
-architect = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
-layout = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
+architect = { git = "https://github.com/FastTrackStudios/architect", rev = "4e4015e1729dc685baf95c46adba38ebf9652d60" } # lean-0.1.1 + the state-read fix + surface, MCP and Luau (branch lean-mcp-and-scripting, on lean-transport-fix); back to a tag once the owner cuts one
+# What an app can be asked to do as data, and the MCP server and Luau binding
+# made from it (studio#1147): used by the agents' libraries, never a contract.
+architect-surface = { git = "https://github.com/FastTrackStudios/architect", rev = "4e4015e1729dc685baf95c46adba38ebf9652d60" }
+architect-mcp = { git = "https://github.com/FastTrackStudios/architect", rev = "4e4015e1729dc685baf95c46adba38ebf9652d60" }
+architect-luau = { git = "https://github.com/FastTrackStudios/architect", rev = "4e4015e1729dc685baf95c46adba38ebf9652d60" }
+layout = { git = "https://github.com/FastTrackStudios/architect", rev = "4e4015e1729dc685baf95c46adba38ebf9652d60" } # lean-0.1.1 + the state-read fix + surface, MCP and Luau (branch lean-mcp-and-scripting, on lean-transport-fix); back to a tag once the owner cuts one
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 # Old Studio's song store read from its bytes (old-session): zstd in pure

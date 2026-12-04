@@ -16,6 +16,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_engine");
 struct Engine {
     child: Child,
     url: String,
+    /// This test's MCP session, once made.
+    mcp_session: std::sync::Mutex<Option<String>>,
 }
 
 impl Engine {
@@ -29,7 +31,7 @@ impl Engine {
             .spawn()
             .expect("the engine binary starts");
         // Made first, so it's killed even if what follows fails.
-        let mut engine = Engine { child, url: String::new() };
+        let mut engine = Engine { child, url: String::new(), mcp_session: std::sync::Mutex::new(None) };
         let stderr = engine.child.stderr.take().expect("stderr is piped");
         let mut lines = BufReader::new(stderr)
             .lines()
@@ -78,15 +80,34 @@ impl Engine {
         serde_json::from_str(&text).expect("JSON")
     }
 
+    /// One MCP request over streamable HTTP, in this test's session (made by
+    /// an `initialize` first, when there isn't one yet, with every tool set).
     fn mcp(&self, id: u64, method: &str, params: Value) -> Value {
-        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        let client = reqwest::blocking::Client::new();
-        let sent = client
+        let mut session = self.mcp_session.lock().expect("one test thread");
+        if session.is_none() && method != "initialize" {
+            let (_, id) = self.post_mcp(None, json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }));
+            *session = id.clone();
+            self.post_mcp(id, json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": { "name": "tools", "arguments": { "sets": ["all"] } } }));
+        }
+        let (reply, id) = self.post_mcp(session.clone(), json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        if method == "initialize" {
+            self.post_mcp(id.clone(), json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": { "name": "tools", "arguments": { "sets": ["all"] } } }));
+            *session = id;
+        }
+        reply
+    }
+
+    fn post_mcp(&self, session: Option<String>, request: Value) -> (Value, Option<String>) {
+        let mut sending = reqwest::blocking::Client::new()
             .post(format!("{}/mcp", self.url))
             .header("content-type", "application/json")
-            .body(request.to_string())
-            .send();
-        serde_json::from_str(&sent.and_then(|r| r.text()).expect("the engine answers MCP")).expect("JSON")
+            .header("accept", "application/json, text/event-stream");
+        if let Some(session) = &session {
+            sending = sending.header("mcp-session-id", session);
+        }
+        let response = sending.body(request.to_string()).send().expect("the engine answers MCP");
+        let id = response.headers().get("mcp-session-id").and_then(|id| id.to_str().ok()).map(str::to_owned).or(session);
+        (serde_json::from_str(&response.text().expect("a body")).expect("JSON"), id)
     }
 }
 
@@ -182,7 +203,7 @@ fn it_plays_seeks_and_renders_a_click_on_the_beat_and_meters_every_processor() {
 fn its_actions_are_tools_over_mcp() {
     let engine = Engine::start();
     let init = engine.mcp(1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
-    assert_eq!(init["result"]["serverInfo"]["name"], "studio-engine");
+    assert_eq!(init["result"]["serverInfo"]["name"], "Studio");
 
     let tools = engine.mcp(2, "tools/list", json!({}));
     let names: Vec<&str> = tools["result"]["tools"]
@@ -192,28 +213,27 @@ fn its_actions_are_tools_over_mcp() {
         .filter_map(|tool| tool["name"].as_str())
         .collect();
     for name in [
-        "play",
-        "stop",
-        "seek",
-        "set_tempo",
-        "set_loop_range",
-        "set_looping",
-        "set_metronome",
-        "status",
+        "transport_play",
+        "transport_stop",
+        "transport_seek",
+        "transport_set_tempo",
+        "transport_set_loop_range",
+        "transport_set_looping",
+        "transport_set_metronome",
+        "read_get_transport",
+        "actions",
+        "run",
     ] {
         assert!(names.contains(&name), "{name} is missing from {names:?}");
     }
 
-    let called = engine.mcp(3, "tools/call", json!({ "name": "seek", "arguments": { "seconds": 2.0 } }));
+    let called = engine.mcp(3, "tools/call", json!({ "name": "transport_seek", "arguments": { "seconds": 2.0 } }));
     assert_eq!(called["result"]["isError"], false, "{called}");
-    let refused = engine.mcp(4, "tools/call", json!({ "name": "stop", "arguments": {} }));
-    assert_eq!(
-        (
-            refused["result"]["isError"].clone(),
-            refused["result"]["content"][0]["text"].clone()
-        ),
-        (json!(true), json!("not playing"))
-    );
+    let refused = engine.mcp(4, "tools/call", json!({ "name": "transport_stop", "arguments": {} }));
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let refusal = &refused["result"]["structuredContent"];
+    assert_eq!((refusal["class"].clone(), refusal["detail"]["contract"].clone()), (json!("refused"), json!("transport")), "{refused}");
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap_or_default().starts_with("not playing"), "{refused}");
     // Time moves on the offline output only while it renders; run one block so the seek lands.
     engine.ok(&[
         "render",
@@ -225,9 +245,8 @@ fn its_actions_are_tools_over_mcp() {
             .to_str()
             .unwrap_or("mcp.wav"),
     ]);
-    let status = engine.mcp(5, "tools/call", json!({ "name": "status", "arguments": {} }));
-    let text: Value = serde_json::from_str(status["result"]["content"][0]["text"].as_str().unwrap_or("{}")).expect("status as JSON");
-    assert_eq!(text["transport"]["anchor"], 96_000, "sought to 2 s");
+    let status = engine.mcp(5, "tools/call", json!({ "name": "run", "arguments": { "name": "get_transport" } }));
+    assert_eq!(status["result"]["structuredContent"]["anchor"], 96_000, "sought to 2 s: {status}");
     assert_eq!(engine.mcp(6, "nonsense", json!({}))["error"]["code"], -32601);
 }
 
@@ -367,23 +386,23 @@ fn every_kind_of_action_is_a_tool_over_mcp() {
         .filter_map(|tool| tool["name"].as_str())
         .collect();
     for name in [
-        "play",
-        "add_track",
-        "set_solo",
-        "add_item",
-        "split_item",
-        "set_item_data",
-        "undo",
-        "redo",
-        "set_item_gain",
-        "set_channel_mode",
+        "transport_play",
+        "track_add_track",
+        "mixer_set_solo",
+        "item_add_item",
+        "item_split_item",
+        "item_set_item_data",
+        "history_undo",
+        "history_redo",
+        "audio_item_set_item_gain",
+        "audio_item_set_channel_mode",
     ] {
         assert!(names.contains(&name), "{name} is missing from {names:?}");
     }
     let added = engine.mcp(
         2,
         "tools/call",
-        json!({ "name": "add_track", "arguments": { "track": { "id": 4, "name": "Keys" } } }),
+        json!({ "name": "track_add_track", "arguments": { "track": { "id": 4, "name": "Keys" } } }),
     );
     assert_eq!(added["result"]["isError"], false, "{added}");
     assert_eq!(engine.get("/project")["tracks"][0]["name"], "Keys");
@@ -475,7 +494,7 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
     assert!(from_reaper.iter().filter(|sample| **sample != 0.0).count() > 40_000, "it played");
     assert_eq!(from_reaper, from_description, "the same song");
 
-    let answer = engine.mcp(1, "tools/call", json!({ "name": "open", "arguments": { "path": rpp } }));
+    let answer = engine.mcp(1, "tools/call", json!({ "name": "engine_open", "arguments": { "path": rpp } }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
     assert_eq!(answer["result"]["structuredContent"]["not_carried"], json!([]), "the pan mode is carried now");
     // Removing a folder we made: look, then remove only it.
@@ -535,11 +554,11 @@ fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_i
     assert_eq!(rendered_again(&second), doubled);
 
     // MCP saves too, and the text has the new gain.
-    let answer = second.mcp(1, "tools/call", json!({ "name": "save", "arguments": {} }));
+    let answer = second.mcp(1, "tools/call", json!({ "name": "project_file_save_session", "arguments": {} }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
     assert!(std::fs::read_to_string(&file).expect("saved").contains("{id 1, name Ramp}"), "unity is left out");
     let tools = second.mcp(2, "tools/list", json!({}));
-    for name in ["new", "open", "save", "import"] {
+    for name in ["project_file_new_session", "project_file_open_session", "project_file_save_session", "engine_open", "engine_import"] {
         assert!(tools["result"]["tools"].as_array().expect("tools").iter().any(|tool| tool["name"] == name), "{name}");
     }
     drop(second);
@@ -585,17 +604,18 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     let (_, not_here) = post(json!({ "action": "set_docks_hidden", "hidden": true }));
     assert_eq!(not_here, json!({ "contract": "actions", "error": "windows_own", "name": "workspace.set_docks_hidden" }));
 
-    let called = engine.mcp(1, "tools/call", json!({ "name": "fly", "arguments": {} }));
+    let called = engine.mcp(1, "tools/call", json!({ "name": "run", "arguments": { "name": "fly" } }));
     assert_eq!(
-        (called["result"]["isError"].clone(), called["result"]["content"][0]["text"].clone()),
-        (json!(true), json!("there's no action called fly"))
+        (called["result"]["isError"].clone(), called["result"]["structuredContent"]["class"].clone()),
+        (json!(true), json!("not_found"))
     );
+    assert!(called["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("fly"), "{called}");
     let tools = engine.mcp(2, "tools/list", json!({}));
     let remove = tools["result"]["tools"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|tool| tool["name"] == "remove_track")
+        .find(|tool| tool["name"] == "track_remove_track")
         .cloned()
         .expect("remove_track is a tool");
     assert_eq!(remove["title"], "track.remove_track");

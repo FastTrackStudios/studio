@@ -1,0 +1,22 @@
+[package]
+name = "action-surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio's action table as an architect surface: every action an op with its schema, a refusal a typed fault, a group one undo step; what MCP and Luau are made from"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+actions.workspace = true
+action-call.workspace = true
+changes.workspace = true
+session.workspace = true
+architect-surface.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+mixer.workspace = true
+track.workspace = true
