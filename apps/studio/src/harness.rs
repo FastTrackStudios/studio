@@ -231,6 +231,7 @@ impl Harness {
             screenset: self.options.screenset.clone(),
             presents: false,
             themes: None,
+            control: None,
         };
         let slot = platform.screen.clone();
         #[cfg(feature = "window")]

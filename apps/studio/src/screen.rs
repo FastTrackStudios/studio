@@ -87,6 +87,9 @@ pub struct Platform {
     /// The folder theme packs a person adds are kept in (the config's
     /// `themes`), if there is one.
     pub themes: Option<std::path::PathBuf>,
+    /// Where requests from outside (an agent's tools, `crate::control`)
+    /// wait for this window: taken in on each frame.
+    pub control: Option<crate::control::Slot>,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -631,20 +634,7 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
-        if let Some(why) = self.not_shown_here(&action) {
-            let mut refused = self.refused;
-            refused.set(Some(why));
-            return;
-        }
-        // A setlist's: the hub's, which loads the song in the engine and
-        // has every window follow it.
-        if let Action::Perform(perform) = action {
-            return self.perform(perform);
-        }
-        let workspace = matches!(action, Action::Workspace(_));
-        let by = self.platform.studio.borrow().who().author;
-        let now = self.now();
-        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
+        let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
             Ok(_) => {
@@ -657,11 +647,31 @@ impl Screen {
                 refused.set(Some(why.to_string()));
             }
         }
+    }
+
+    /// Run one named action as this window's person and say what it
+    /// answered: what a press does ([`Screen::run_action`]), and what a
+    /// request from outside the process runs (`crate::control`).
+    pub fn run_request(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        if let Some(why) = self.not_shown_here(&action) {
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
+        // A setlist's: the hub's, which loads the song in the engine and
+        // has every window follow it.
+        if let Action::Perform(perform) = action {
+            self.perform(perform);
+            return Ok(None);
+        }
+        let workspace = matches!(action, Action::Workspace(_));
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
         if workspace {
             self.follow_workspace();
             self.follow_theme();
         }
         self.redraw();
+        done
     }
 
     /// Why `action` can't be done in this window: a screenset it has no
@@ -1249,6 +1259,11 @@ impl Screen {
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
             self.follow_theme_files();
+        }
+        // Requests from outside the process for this window (an agent's
+        // tools), taken in as presses are.
+        if let Some(slot) = &self.platform.control {
+            slot.serve(self, &self.platform);
         }
         // One deferred action a frame, after the engine has had this frame's block.
         let next = self.deferred.borrow_mut().pop_front();
