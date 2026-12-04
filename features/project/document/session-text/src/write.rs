@@ -234,7 +234,7 @@ fn strip(line: &mut Line, strip: &Strip) {
 
 fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
-        track: Track { id, name, parent },
+        track: Track { id, name, parent, height },
         strip: track_strip,
         look: Look { color: shade, icon },
         timebase,
@@ -246,7 +246,8 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     line.unless("parent-send", parent_send, true, flag)
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
-        .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()));
+        .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
+        .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()
 }
 

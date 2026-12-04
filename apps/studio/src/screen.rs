@@ -1468,7 +1468,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 12] = [
+pub const LAYOUTS: [(&str, Holds); 13] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1597,6 +1597,18 @@ pub const LAYOUTS: [(&str, Holds); 12] = [
         Holds {
             transport: false,
             centre: "stage",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the arrangement alone under the progress bar, for reading a
+    // score (#1139): no mixer, so a whole orchestra's staves fit.
+    (
+        crate::studio::SCORE,
+        Holds {
+            transport: true,
+            centre: "arrangement",
             under: None,
             track_panel: None,
             beside: None,

@@ -1,0 +1,31 @@
+# The orchestra session as a full score (#1139): run with
+# `just harness apps/studio/harness/orchestra.harness --session features/ui/bench/golden-session/orchestra --size 5120x1440 --screenset Score`
+join Cody
+as Cody
+frames 10
+zoom 40
+frames 30
+shot orchestra-zoomed-out.png
+zoom 170
+scroll-to 0
+frames 60
+shot orchestra-score.png
+rows 0.9
+frames 60
+shot orchestra-whole.png
+# As the players read their parts: clarinet and trumpet a tone up, horns a fifth.
+do {"action": "timeline.set_concert_pitch", "on": false}
+frames 60
+shot orchestra-written.png
+do {"action": "timeline.set_concert_pitch", "on": true}
+frames 30
+# Scrolled into the phrases: each staff's clef, key and time kept at the left.
+scroll-to 5
+frames 60
+shot orchestra-scrolled.png
+scroll-to 0
+frames 30
+play
+frames 150
+shot orchestra-playing.png
+stop

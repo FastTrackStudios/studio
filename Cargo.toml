@@ -308,6 +308,7 @@ saturation = { path = "features/dsp/saturation/saturation" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-engine = { path = "features/dsp/saturation/saturation-engine" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
+score-items = { path = "features/music/engraving/score-items" }
 session = { path = "features/session/session/session" }
 session-conformance = { path = "features/session/session/session-conformance" }
 session-fake = { path = "features/session/session/session-fake" }

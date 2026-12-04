@@ -185,6 +185,8 @@ fn snap_and_follow() {
     assert!(Timeline::default().view.snap, "snap is on by default");
     assert!(!apply(SetSnap { on: false }).unwrap().view.snap);
     assert!(apply(SetFollow { on: true }).unwrap().view.follow);
+    assert!(Timeline::default().view.concert, "concert pitch by default");
+    assert!(!apply(SetConcertPitch { on: false }).unwrap().view.concert);
 }
 
 #[test]
@@ -291,6 +293,7 @@ fn a_presence_action_changes_only_presence_and_a_view_action_only_the_view() {
         ShowLanes { track: t(1), shown: true },
         SetSnap { on: false },
         SetFollow { on: true },
+        SetConcertPitch { on: false },
     ];
     // Something to change: a selection and a razor area to clear.
     let start = Timeline::default()

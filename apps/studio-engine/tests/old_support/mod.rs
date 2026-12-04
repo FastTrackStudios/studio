@@ -481,9 +481,8 @@ impl Song {
     pub fn track(&self, id: u64, name: &str, parent: Option<u64>) {
         self.act(TrackAction::AddTrack {
             track: Track {
-                id: TrackId(id),
-                name: name.into(),
                 parent: parent.map(TrackId),
+                ..Track::new(TrackId(id), name)
             },
         });
     }

@@ -15,10 +15,15 @@ fn main() {
     let source = rebuild::source();
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/golden-build");
     let started = std::time::Instant::now();
-    let built = rebuild::rebuild(&source, &target).unwrap_or_else(|why| {
-        eprintln!("golden: {why}");
-        std::process::exit(1);
-    });
+    let built = match rebuild::rebuild(&source, &target) {
+        Ok(built) => built,
+        Err(why) => {
+            eprintln!("golden: {why}");
+            // The orchestra needs only the committed scores: made even so.
+            write_orchestra();
+            std::process::exit(1);
+        }
+    };
     let folder = golden_session::fixture_folder();
     let session = folder.join(golden_session::SESSION_FILE);
     std::fs::create_dir_all(&folder).expect("the fixture folder");
@@ -58,4 +63,20 @@ fn main() {
     if !stale.is_empty() {
         println!("  peak files no longer made (remove them by hand):\n    {}", stale.join("\n    "));
     }
+    write_orchestra();
+}
+
+/// The orchestra session, from the scores as the fixture now keeps them
+/// (Going Home as this run wrote it).
+fn write_orchestra() {
+    let project = rebuild::orchestra_session::from_fixture(&golden_session::fixture_folder()).unwrap_or_else(|why| {
+        eprintln!("golden: the orchestra: {why}");
+        std::process::exit(1);
+    });
+    let folder = golden_session::orchestra_folder();
+    std::fs::create_dir_all(&folder).expect("the orchestra folder");
+    let path = folder.join(golden_session::ORCHESTRA_FILE);
+    let text = session_text::to_text(&project);
+    std::fs::write(&path, &text).expect("the orchestra session");
+    println!("orchestra: {} tracks, {} items, {} bytes ({})", project.tracks.all().len(), project.items.all().len(), text.len(), path.display());
 }

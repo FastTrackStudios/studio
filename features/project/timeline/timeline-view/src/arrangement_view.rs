@@ -121,7 +121,7 @@ pub enum ArrangeRowKind {
 pub fn plan_rows(
     tracks: &[Track],
     lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
-    row_h: f32,
+    (row_h, rows): (f32, f32),
     takes: &HashMap<String, usize>,
 ) -> Vec<(ArrangeRowKind, f32, f32)> {
     let mut out = Vec::new();
@@ -130,7 +130,9 @@ pub fn plan_rows(
         // A track whose take lanes show grows by them, under its head
         // (old Studio's lane stack: the view model's `lane_stack`).
         let count = takes.get(&track.guid).copied().unwrap_or(0);
-        let row_h = row_h * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
+        // Its own height (saved with the song) times the rows' zoom, or the look's.
+        let own = track.height.map_or(row_h, |height| height as f32 * rows);
+        let row_h = own * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
         out.push((ArrangeRowKind::Track(i), top, row_h));
         top += row_h + 1.0;
         if let Some(track_lanes) = lanes.get(&track.guid) {
@@ -671,9 +673,9 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
     let take_counts = take_lane_counts(&project, &view);
-    let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h, &take_counts);
+    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
-    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, crate::tcp::row_height(&look), &take_counts);
+    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -865,7 +867,7 @@ pub fn ArrangementView(
         // Apart: a build asked for whenever what it's made from changed.
         if let Some(builder) = &builder {
             let envelope_rows: Vec<(&String, usize)> = env_lanes_snapshot.iter().map(|(guid, lanes)| (guid, lanes.len())).collect();
-            let items_from_now = key_of_parts((format!("{base_plan:?}"), format!("{lane_bands:?}"), format!("{envelope_rows:?}"), wave_version));
+            let items_from_now = key_of_parts((format!("{base_plan:?}"), format!("{lane_bands:?}"), format!("{envelope_rows:?}"), wave_version, view.concert));
             let mut asked = asked_for.borrow_mut();
             let changed = asked.as_ref().is_none_or(|(from, key, _)| *from != derived_from || *key != items_from_now);
             if changed {
@@ -896,18 +898,18 @@ pub fn ArrangementView(
             }
         }
         let given = built.borrow().as_ref().map(|made| (made.items.clone(), made.runs.clone()));
-        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), derived: derived.revision, look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone() };
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), derived: derived.revision, look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone(), concert: view.concert };
         let mut held = canvas_lanes.borrow_mut();
         match held.as_ref() {
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
-                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces };
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, concert: view.concert };
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
-                let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize));
+                let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize, view.concert));
                 let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (crate::canvas::Stores { store: &waves.store, media: waves.media.as_ref() }, wave_version)), try_consume_context::<Rc<Renders>>(), (items_from, &kept_items, &shown_memo), given.clone());
                 lanes.panel = f64::from(row_w);
                 (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
@@ -1200,6 +1202,7 @@ pub fn ArrangementView(
 
     let zoom_view = view.clone();
     let zoom_in_view = view.clone();
+    let concert = view.concert;
     let zoom_actions = vec![
         ToolbarAction {
             id: "zoom-out".to_string(),
@@ -1249,6 +1252,16 @@ pub fn ArrangementView(
             active: false,
             color: None,
             on_click: EventHandler::new(move |_| zoom_rows.call((1.0, Some(1.0)))),
+        },
+        // Transposing parts at concert pitch (every staff in the song's
+        // key), or as their players read them.
+        ToolbarAction {
+            id: "concert-pitch".to_string(),
+            label: "Concert pitch".to_string(),
+            glyph: String::new(),
+            active: concert,
+            color: None,
+            on_click: EventHandler::new(move |_| run(Some(timeline::TimelineAction::SetConcertPitch { on: !concert }.into()))),
         },
     ];
 
@@ -2097,7 +2110,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
     let derived = Derived::of(project, &timeline, look, &tracks, shut, 1, &mut timeline_view_model::ItemsMemo::default());
     let env_lanes = timeline_view_model::envelope_lanes(project);
-    let base_plan = plan_rows(&tracks, &env_lanes, crate::tcp::row_height(look), &take_lane_counts(project, &view));
+    let base_plan = plan_rows(&tracks, &env_lanes, (crate::tcp::row_height(look), 1.0), &take_lane_counts(project, &view));
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
         .iter()
         .filter_map(|track| {
@@ -2121,7 +2134,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let bars_to = (derived.end * 2.0).max(600.0);
     let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
-    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces };
+    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, concert: view.concert };
     let kept = std::cell::RefCell::new(None);
     let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::default())), None);
     lanes.panel = f64::from(row_w);
@@ -2310,6 +2323,8 @@ struct CanvasFrom {
     /// The take lanes shown and the envelope lanes: drawn on the rows.
     takes: Vec<LaneBand>,
     envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
+    /// Transposing parts at concert pitch.
+    concert: bool,
 }
 
 /// The strips' meters, copied to the canvas's heads: a leaf of its own,

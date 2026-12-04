@@ -64,7 +64,7 @@ master {mute true}
 mixing {pan-mode stereo-pan, pan-law 0.5}
 tracks (
     {id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}
-    {id 2, name "Kick \"In\"", parent 1}
+    {id 2, name "Kick \"In\"", parent 1, height 24}
     {id 3, name Bass, gain -12.041199826559248dB, monitor auto, input @midi{device 2}, parent-send false}
 )
 items (

@@ -22,6 +22,8 @@
                           text [] @0,0 0x0 "Row +"
                     div [data-toolbar=vzoom-reset] @672,4 75x22
                           text [] @0,0 0x0 "Row reset"
+                    div [data-toolbar=concert-pitch] @751,4 101x22
+                          text [] @0,0 0x0 "Concert pitch"
                   object [data-lanes-canvas= data-drawn=1] @0,30 5120x1389
                   object [data-lanes-panel=] @0,30 343x1389
                   object [data-lanes-moving=] @0,30 5120x1389

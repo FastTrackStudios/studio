@@ -415,7 +415,7 @@ pub fn TrackPanel(
                             key: "{guid}",
                             track: track.clone(),
                             index: track.index,
-                            height,
+                            height: track.height.map_or(height, |own| own as f32),
                             depth: depths.get(i).copied().unwrap_or(0),
                             selected: track.selected,
                             collapsed,

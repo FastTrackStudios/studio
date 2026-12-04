@@ -52,3 +52,12 @@ time.workspace = true
 golden-template.workspace = true
 mixer.workspace = true
 routing.workspace = true
+# The Ode's items engraved (score-items' tests live here, so its own
+# manifest reaches no further than the engraver), and pictures of them.
+score-items.workspace = true
+finale-import = { workspace = true, default-features = false }
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+png.workspace = true

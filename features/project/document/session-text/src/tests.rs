@@ -1761,6 +1761,8 @@ fn parts() -> impl Strategy<Value = Parts> {
                         id,
                         name: name.clone(),
                         parent,
+                        // Some tracks at a height of their own, read back.
+                        height: (n % 3 == 1).then_some(20 + n as u32),
                     },
                     strip: *strip,
                     look: look.clone(),

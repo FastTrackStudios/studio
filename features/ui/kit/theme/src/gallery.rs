@@ -245,6 +245,10 @@ const ITEMS: &[&str] = &[
     "item.selected",
     "item.muted",
     "item.fade",
+    "score.ink",
+    "score.staff",
+    "score.paper",
+    "score.playing",
 ];
 
 /// Automation lanes.
@@ -944,6 +948,7 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
     ),
+    ("item.score", "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)"),
     ("notation.paper", ENGRAVED),
     ("notation.selection", ENGRAVED),
     ("notation.caret", ENGRAVED),

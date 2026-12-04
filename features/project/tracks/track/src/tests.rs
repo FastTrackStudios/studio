@@ -79,6 +79,21 @@ fn rename_changes_the_name_only() {
 }
 
 #[test]
+fn a_height_is_set_and_set_back_and_bounded() {
+    let tall = band().apply(&SetHeight { id: id(4), height: Some(24) }).unwrap();
+    assert_eq!(tall.get(id(4)).unwrap().height, Some(24));
+    let back = tall.apply(&SetHeight { id: id(4), height: None }).unwrap();
+    assert_eq!(back, band(), "none is the look's height again");
+    for height in [0, MAX_HEIGHT + 1] {
+        assert_eq!(band().apply(&SetHeight { id: id(4), height: Some(height) }), Err(TrackError::BadHeight { height }));
+    }
+    assert_eq!(band().apply(&SetHeight { id: id(9), height: Some(24) }), Err(TrackError::NoSuchTrack { id: id(9) }));
+    // Saved only when set: a song with none reads and writes as before.
+    assert!(!serde_json::to_string(&track(1)).unwrap().contains("height"));
+    assert_eq!(serde_json::from_str::<Track>(&serde_json::to_string(&tall.get(id(4)).unwrap()).unwrap()).unwrap().height, Some(24));
+}
+
+#[test]
 fn move_puts_a_track_at_a_position_and_in_a_folder() {
     let moved = band()
         .apply(&MoveTrack {
@@ -239,6 +254,7 @@ fn the_schema_lists_every_action_with_its_description() {
         "add_track",
         "remove_track",
         "rename_track",
+        "set_height",
         "move_track",
     ];
     assert_eq!(names, expected.map(|name| (name.to_string(), true)));

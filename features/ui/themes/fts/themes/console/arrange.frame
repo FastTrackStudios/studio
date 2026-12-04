@@ -76,6 +76,37 @@
       <Frame name="@fade-out" w=8 h=6 bind:x="w - max(item.fade_out - 4, 0) - 8" />
     </Frame>
   </Page>
+  <Page name="item.score">
+    <!-- A MIDI item as notation (#1139): the staff on a dark ground in its
+         %staff slot, the music in the track's colour (white with none), the
+         staff lines in $score.staff; a stripe of the track's colour along
+         the top says whose it is. Zoomed out too far to read, the slot shows
+         the notes as bars. Its name only where the item is too short for a
+         staff: the instrument's name is in the track panel. Not clipped, and
+         its ground nearly clear: ledger lines, slurs and words past its
+         row's edges show over the rows beside it, as on a page. -->
+    <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1">
+      <Rectangle name="Body" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha($score.paper, item.in_lane ? 0.15 : 0.25)" />
+      <Rectangle name="Tint" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha(item.color, 0.07)" />
+      <Rectangle name="Stripe" w=160 h=2 bind:w="w" bind:fill="alpha(item.color, 0.85)" />
+      <Rectangle name="%staff" w=160 h=67 bind:w="w" bind:h="h" arg:ink="item.color" />
+      <Text name="Name" x=4 y=3 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled && h < 40" bind:fill="$text.bright">Item</Text>
+      <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
+      <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.35)" />
+      <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
+      <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
+      <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />
+      <Frame name="@fade-out" w=8 h=6 bind:x="w - max(item.fade_out - 4, 0) - 8" />
+    </Frame>
+  </Page>
+  <Page name="score.playing">
+    <!-- Over a notehead while it sounds: a soft light and a ring. -->
+    <Frame name="Playing" w=12 h=10 bind:w="w" bind:h="h">
+      <Rectangle name="Glow" x=-4 y=-4 w=20 h=18 radius=9 bind:w="w + 8" bind:h="h + 8" bind:radius="(h + 8) / 2" bind:fill="alpha($score.playing, 0.22)" />
+      <Rectangle name="Ring" x=-1.5 y=-1.5 w=15 h=13 radius=6.5 bind:w="w + 3" bind:h="h + 3" bind:radius="(h + 3) / 2" stroke-weight=1.5 bind:stroke="alpha($score.playing, 0.95)" />
+    </Frame>
+  </Page>
   <Page name="item.lighting">
     <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1" clip=true>
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="alpha(item.color, item.folder ? 0.17 : (item.in_lane ? 0.38 : 0.42))" />
