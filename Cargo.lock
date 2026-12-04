@@ -7058,6 +7058,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "hound",
+ "lighting-lens",
  "midir",
  "png 0.17.16",
  "project",
@@ -11178,6 +11179,27 @@ dependencies = [
  "show",
  "time 0.1.0",
  "track",
+]
+
+[[package]]
+name = "lighting-lens"
+version = "0.1.0"
+dependencies = [
+ "action-surface",
+ "actions",
+ "architect-surface",
+ "base64 0.22.1",
+ "item",
+ "lighting-item",
+ "project",
+ "serde_json",
+ "session",
+ "show-cook",
+ "stage-picture",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+ "view-fixtures",
 ]
 
 [[package]]
@@ -19291,6 +19313,7 @@ dependencies = [
  "light-fixture",
  "lighting-item",
  "lighting-item-view",
+ "lighting-lens",
  "marker",
  "media",
  "midi-conventions",

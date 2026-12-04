@@ -191,6 +191,7 @@ lighting-item = { path = "features/items/lighting-cues/lighting-item" }
 lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 lighting-item-view = { path = "features/items/lighting-cues/lighting-item-view" }
+lighting-lens = { path = "features/control/agents/lighting-lens" }
 lighting-pictures = { path = "features/lighting/stage/lighting-pictures" }
 lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }
