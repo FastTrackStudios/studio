@@ -1,4 +1,5 @@
 extern crate std;
+use std::string::String;
 use std::vec::Vec;
 
 use routing::{RoutingAction, Send, SendId};
@@ -400,7 +401,8 @@ fn a_track_has_a_colour_and_an_icon() {
         iconned.look(t(2)),
         Look {
             color: Some(0xFF_00_00),
-            icon: Some("kick.png".into())
+            icon: Some("kick.png".into()),
+            notes: None,
         }
     );
     let cleared = apply(&iconned, SetColor { id: t(2), color: None }).expect("allowed");
@@ -517,4 +519,37 @@ fn a_track_armed_monitor_only_is_heard_and_records_nothing() {
 #[test]
 fn set_record_on_a_track_that_isnt_there_is_refused() {
     assert!(apply(&Mixer::default(), SetRecord { id: t(99), record: Record::MonitorOnly }).is_err());
+}
+
+#[test]
+fn set_trim_sets_a_strips_gain_before_its_chain() {
+    let mixer = after(SetTrim { id: t(2), db: -6.5 });
+    assert_eq!(mixer.strip(t(2)).trim, -6.5);
+    assert_eq!(after(SetTrim { id: t(2), db: MAX_TRIM }).strip(t(2)).trim, MAX_TRIM, "the ends are in range");
+    assert_eq!(after(SetTrim { id: t(2), db: MIN_TRIM }).strip(t(2)).trim, MIN_TRIM);
+}
+
+#[test]
+fn set_trim_refuses_past_its_range_and_a_track_that_isnt_there() {
+    for db in [MIN_TRIM - 0.1, MAX_TRIM + 0.1, f64::NAN] {
+        assert!(matches!(apply(&Mixer::default(), SetTrim { id: t(2), db }), Err(MixerError::TrimOutOfRange { .. })), "{db}");
+    }
+    assert_eq!(apply(&Mixer::default(), SetTrim { id: t(9), db: 0.0 }), Err(MixerError::NoSuchTrack { id: t(9) }));
+}
+
+#[test]
+fn set_notes_keeps_a_tracks_notes_and_empty_is_none() {
+    let noted = after(SetNotes { id: t(2), notes: Some("the 47, a foot off".into()) });
+    assert_eq!(noted.look(t(2)).notes.as_deref(), Some("the 47, a foot off"));
+    let cleared = apply(&noted, SetNotes { id: t(2), notes: Some("  ".into()) }).expect("allowed");
+    assert_eq!(cleared.looks().count(), 0, "blank notes are none, and a default look isn't kept");
+}
+
+#[test]
+fn set_notes_refuses_too_long_and_a_track_that_isnt_there() {
+    let long: String = core::iter::repeat_n('a', MAX_NOTES + 1).collect();
+    assert_eq!(apply(&Mixer::default(), SetNotes { id: t(2), notes: Some(long) }), Err(MixerError::NotesTooLong { length: MAX_NOTES + 1 }));
+    let most: String = core::iter::repeat_n('a', MAX_NOTES).collect();
+    assert!(apply(&Mixer::default(), SetNotes { id: t(2), notes: Some(most) }).is_ok(), "the most is allowed");
+    assert_eq!(apply(&Mixer::default(), SetNotes { id: t(9), notes: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
 }

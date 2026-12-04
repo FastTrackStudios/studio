@@ -4,7 +4,7 @@
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
-use mixer_view_model::hit::{self, Control, Drag, Press};
+use mixer_view_model::hit::{self, Control, Press};
 use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
@@ -78,15 +78,15 @@ pub fn MixerPanel(
     let feel = mixer_view_model::gesture::Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
     let follow = move |y: f32, fine: bool| {
         let mut drafts = drafts;
-        if let Some((guid, grab_y, grab_gain)) = held.0.peek().clone() {
-            drafts.set_volume(&guid, mixer_view_model::gesture::drag_gain(grab_gain, grab_y, y, fine, feel));
+        if let Some((guid, drag, grab_y, grab)) = held.0.peek().clone() {
+            drafts.set(&guid, crate::controls::Held::of(drag), mixer_view_model::gesture::dragged(drag, grab, grab_y, y, fine, feel));
         }
     };
     let release = move |y: f32, fine: bool| {
         follow(y, fine);
         let mut held = held.0;
-        if let Some((guid, ..)) = held.take() {
-            crate::controls::commit(execute, drafts, &guid, crate::controls::Held::Volume);
+        if let Some((guid, drag, ..)) = held.take() {
+            crate::controls::commit(execute, drafts, &guid, crate::controls::Held::of(drag));
         }
     };
 
@@ -103,9 +103,7 @@ pub fn MixerPanel(
             // The project's own row, as this render has it (the track
             // store follows it a render later, through an effect).
             let mut live = track.clone();
-            if let Some(volume) = drafts.volume(&live.guid) {
-                live.volume = volume;
-            }
+            super::strip::held_drafts(&mut live, drafts);
             let stepped = live.is_folder || depths[i] > 0;
             let collapsed = folded.iter().any(|folder| StripId::Track(*folder) == live.id);
             (live, stepped, collapsed)
@@ -279,14 +277,14 @@ pub fn MixerPanel(
                         let Some(control) = name.as_deref().and_then(Control::named) else { return };
                         match hit::press(control, &track) {
                             Press::Edit(edit) => run(execute, control.name(), edit),
-                            Press::Hold(Drag::Volume) => {
+                            Press::Hold(drag) => {
                                 let mut held = held.0;
-                                held.set(Some((track.guid.clone(), evt.client_coordinates().y as f32, track.volume)));
+                                held.set(Some((track.guid.clone(), drag, evt.client_coordinates().y as f32, mixer_view_model::gesture::grabbed(drag, &track))));
                             }
                             Press::Fold => toggle_folder(),
-                            // Pan, width and trim drags, the lists and typed
-                            // entry: their hosts land with #853, #856 and #904.
-                            Press::Hold(_) | Press::Open(_) | Press::Type(_) | Press::Nothing => {}
+                            // The lists and typed entry: their hosts land
+                            // with #856 and #904.
+                            Press::Open(_) | Press::Type(_) | Press::Nothing => {}
                         }
                     }
                 },

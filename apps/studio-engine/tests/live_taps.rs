@@ -164,3 +164,29 @@ fn a_tap_no_one_reads_keeps_its_last_seconds_and_counts_what_it_wrote_over() {
     assert_eq!(run(&engine, "listen.read_live_taps", json!({})).unwrap(), Some(json!([])));
     assert!(run(&engine, "listen.open_live_tap", json!({"point": {"track": 9, "at": "post_fader"}})).is_err());
 }
+
+/// The trim is heard before the chain: a tap at the input hears the sine as
+/// it plays, one before the effects hears it trimmed, one after the fader
+/// hears the trim and the fader both. Set while playing (the trim's node
+/// joins the graph then), by its action's name, as an agent would.
+#[test]
+fn trim_is_applied_before_the_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    run(&engine, "mixer.set_trim", json!({"id": 1, "db": -12.0})).unwrap();
+    let points = [json!({"track": 1, "at": "input"}), json!({"track": 1, "at": "pre_fx"}), post_fader()];
+    for point in &points {
+        run(&engine, "listen.open_live_tap", json!({"point": point, "keep_s": 2.0})).unwrap();
+    }
+    engine.render_wav(u64::from(RATE)).unwrap();
+    let read = run(&engine, "listen.read_live_taps", json!({"seconds": 0.5})).unwrap().unwrap();
+    let rms = |at: &str| {
+        let reading = read.as_array().expect("a list").iter().find(|r| r["state"]["tap"]["point"]["at"] == json!(at)).unwrap_or_else(|| panic!("{at}: {read}"));
+        reading["figures"]["rms_dbfs"].as_f64().expect("measured")
+    };
+    // A full-scale sine's RMS is -3.01 dBFS; then -12 dB, then -6 dB more.
+    let sine = 20.0 * (1.0 / 2_f64.sqrt()).log10();
+    assert!((rms("input") - sine).abs() < 1e-3, "the input is untrimmed: {}", rms("input"));
+    assert!((rms("pre_fx") - (sine - 12.0)).abs() < 1e-3, "trimmed before the chain: {}", rms("pre_fx"));
+    assert!((rms("post_fader") - (sine - 18.0)).abs() < 1e-2, "trim and fader both: {}", rms("post_fader"));
+}

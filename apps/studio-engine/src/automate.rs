@@ -123,6 +123,17 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
     }
 }
 
+/// A track's trim as a fader's settings: its gain, at the centre (the
+/// balance law leaves both sides at that gain), never silent.
+pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
+    Settings {
+        gain: 10f64.powf(project.mixer.strip(track).trim / 20.0),
+        pan: 0.0,
+        inverted: false,
+        silent: false,
+    }
+}
+
 pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
     lanes(
         project,

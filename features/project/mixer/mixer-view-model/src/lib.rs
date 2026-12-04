@@ -31,6 +31,7 @@ use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 
 pub mod fader;
+pub mod entry;
 pub mod gesture;
 pub mod hit;
 pub mod input;
@@ -73,6 +74,10 @@ pub struct Strip {
     pub phase_inverted: bool,
     /// Stereo width: 1 as recorded, 0 mono, −1 swapped.
     pub width: f64,
+    /// Its input trim, dB (0 on the master, which has none).
+    pub trim: f64,
+    /// What someone wrote about it, or none.
+    pub notes: Option<String>,
     /// How its pan places the signal; `None` is the project's default.
     pub pan_mode: Option<mixer::PanMode>,
     /// Each side's place, in dual pan.
@@ -128,6 +133,8 @@ impl Strip {
             pan: defaults.pan,
             phase_inverted: defaults.inverted,
             width: defaults.width,
+            trim: defaults.trim,
+            notes: None,
             pan_mode: defaults.pan_mode,
             dual: defaults.dual,
             solo_safe: defaults.solo_safe,
@@ -213,6 +220,8 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 pan: strip.pan,
                 phase_inverted: strip.inverted,
                 width: strip.width,
+                trim: strip.trim,
+                notes: project.mixer.look(track.id).notes,
                 pan_mode: strip.pan_mode,
                 dual: strip.dual,
                 solo_safe: strip.solo_safe,
@@ -253,6 +262,8 @@ pub fn master(project: &ProjectState) -> Strip {
         pan: strip.pan,
         phase_inverted: strip.inverted,
         width: strip.width,
+        trim: 0.0,
+        notes: None,
         pan_mode: strip.pan_mode,
         dual: strip.dual,
         solo_safe: false,
@@ -397,6 +408,12 @@ fn block_count(project: &ProjectState, chain: effect_chains::Owner) -> usize {
 
 impl From<mixer::MixerAction> for Edit {
     fn from(action: mixer::MixerAction) -> Edit {
+        Edit::Project(action.into())
+    }
+}
+
+impl From<track::TrackAction> for Edit {
+    fn from(action: track::TrackAction) -> Edit {
         Edit::Project(action.into())
     }
 }

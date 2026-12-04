@@ -254,11 +254,13 @@ fn full() -> ProjectState {
         pan_law: Some(0.5),
         solo_safe: true,
         parent_offset: 2,
+        trim: -6.5,
         ..Strip::default()
     };
     parts.tracks[1].look = Look {
         color: Some(0xFF_00_00),
         icon: Some("kick.png".into()),
+        notes: Some("the 47, a foot off the hole".into()),
     };
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,

@@ -43,6 +43,23 @@ struct Draft {
 pub enum Held {
     Volume,
     Pan,
+    Width,
+    /// The input trim, dB.
+    Trim,
+}
+
+impl Held {
+    /// The value a drag of `drag` holds.
+    #[must_use]
+    pub fn of(drag: mixer_view_model::hit::Drag) -> Held {
+        use mixer_view_model::hit::Drag;
+        match drag {
+            Drag::Volume => Held::Volume,
+            Drag::Pan => Held::Pan,
+            Drag::Width => Held::Width,
+            Drag::Trim => Held::Trim,
+        }
+    }
 }
 
 /// Every value the UI is currently holding, by track guid and field.

@@ -282,6 +282,12 @@ fn mixing_actions() -> Vec<ProjectAction> {
             output: Some(mixer::MidiOutput { device: 3, channel: Some(10) }),
         }
         .into(),
+        MixerAction::SetNotes {
+            id: TrackId(2),
+            notes: Some("DI and the 121, blended".into()),
+        }
+        .into(),
+        MixerAction::SetTrim { id: TrackId(2), db: -4.5 }.into(),
     ]
 }
 

@@ -104,6 +104,8 @@ impl ProjectAction {
                 X::SetParentOffset { .. } => "Parent channel",
                 X::SetColor { .. } => "Track colour",
                 X::SetIcon { .. } => "Track icon",
+                X::SetTrim { .. } => "Track trim",
+                X::SetNotes { .. } => "Track notes",
                 X::SetMasterOutputs { .. } => "Master outputs",
             },
             ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),
