@@ -413,3 +413,66 @@ mod drawn {
         assert!(mw > 1800.0 && mh < 500.0, "the width of the window, under the arrangement: {mw} x {mh}");
     }
 }
+
+/// The starter's scenes without their captures (files only his machine
+/// has), under another name.
+fn made_up_profile(name: &str) -> signal_performance::Profile {
+    let mut profile = signal_performance::worship_bass("/made/up/captures");
+    profile.name = name.into();
+    profile.stacks[0].name = "Session Stack".into();
+    for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+        lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
+    }
+    profile
+}
+
+/// A session whose track holds a profile: Signal Live opens on that track
+/// when it's selected (from the mixer or the arrangement), not on a rig
+/// of its own (the plan's library has nothing that would start).
+#[test]
+fn signal_live_opens_on_the_selected_track_whose_fx_holds_a_profile() {
+    let (mut room, cody) = person();
+    let (track, _) = room.engine.load_profile(&made_up_profile("Made Up Bass"), None, 0).expect("loaded on a track");
+    // What the engine was told directly reaches the windows by the next heartbeat.
+    room.heartbeat();
+    common::run(&cody, timeline::TimelineAction::SelectTracks { tracks: vec![track], how: timeline::Pick::Only }).expect("selected");
+    let empty = tempfile::tempdir().expect("a library with nothing in it");
+    room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan { home: Some(empty.path().to_owned()), foot_controller: false, ..studio::signal_live::Plan::default() });
+    let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    let html = window.html();
+    assert!(html.contains(r#"data-signal-live="screen""#), "the track's rig, shown");
+    assert!(html.contains("Session Stack"), "the session's profile, not the library's");
+    assert!(!empty.path().join("profiles").exists(), "the library wasn't touched");
+}
+
+/// An edit on the screen is an action of the person who made it: the
+/// session (and the engine) hold it, and their undo takes it back.
+#[test]
+fn an_edit_on_signal_live_is_the_persons_and_their_undo_takes_it_back() {
+    let (mut room, cody) = person();
+    let profile = made_up_profile("Made Up Bass");
+    let (track, _) = room.engine.load_profile(&profile, None, 0).expect("loaded on a track");
+    room.heartbeat();
+    let started = room.hub.borrow_mut().signal_live_on(track).expect("the track's rig");
+    let live = started.live(cody.clone(), || 0.0);
+    let mut edited = profile.clone();
+    edited.stacks[0].name = "Renamed Here".into();
+    live.document.edit(&edited).expect("edited in the session");
+    room.pump();
+    assert_eq!(room.engine.profile_on(track), Some(edited), "the engine's copy has it");
+    common::run(&cody, project::HistoryAction::Undo).expect("Cody undoes his edit");
+    room.pump();
+    assert_eq!(room.engine.profile_on(track), Some(profile), "taken back");
+}
+
+/// A window's copy of the session keeps the profile's promises: the rig's
+/// track loaded with `profile`, the screen's service for Cody's window.
+fn sessions_profile(profile: signal_performance::Profile) -> std::rc::Rc<dyn signal_performance::ProfileDocument> {
+    let (mut room, cody) = person();
+    let (track, _) = room.engine.load_profile(&profile, None, 0).expect("loaded on a track");
+    room.heartbeat();
+    let started = room.hub.borrow_mut().signal_live_on(track).expect("the track's rig");
+    started.live(cody, || 0.0).document.clone()
+}
+
+signal_performance_conformance::suite!(document, sessions_profile);

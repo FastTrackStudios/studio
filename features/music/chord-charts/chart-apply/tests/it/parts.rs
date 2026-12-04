@@ -74,3 +74,22 @@ fn a_chart_with_nothing_but_chords_makes_no_parts() {
     let chart = chart_midi::write(&keyflow_lang::text::chart::parse_chart("Plain - Nobody\n#C 120bpm 4/4\n\nVS 2\nC\nG\n").expect("reads"), &[]);
     assert!(parts::parts(&chart, &|_| false).is_empty());
 }
+
+#[test]
+fn a_part_is_in_pieces_where_it_plays_each_with_its_key() {
+    use midi_item::{Body, Event, EventId, MidiItem, Note, NoteId, TICKS_PER_QUARTER};
+    let bar = 4 * TICKS_PER_QUARTER;
+    let mut content = MidiItem::new();
+    content.events.insert(EventId(0), Event { at: 0, body: Body::Key { sharps: -1, minor: false } });
+    for (n, at) in [0, bar, 3 * bar].into_iter().enumerate() {
+        content.notes.insert(NoteId(n as u64), Note { start: at, length: TICKS_PER_QUARTER, pitch: 71, velocity: 90, channel: 0, muted: false, release: 64, spelling: None });
+    }
+    let bars: Vec<i64> = (0..5).map(|n| n * bar).collect();
+    let pieces = parts::pieces(&content, &bars);
+    let spans: Vec<(i64, i64, usize)> = pieces.iter().map(|(start, end, piece)| (*start, *end, piece.notes.len())).collect();
+    assert_eq!(spans, [(0, 2 * bar, 2), (3 * bar, 4 * bar, 1)], "bars 1-2, then bar 4 after an empty bar");
+    for (_, _, piece) in &pieces {
+        assert!(piece.events.values().any(|event| event.at == 0 && matches!(event.body, Body::Key { sharps: -1, .. })), "its key where it starts");
+        assert!(piece.notes.values().all(|note| note.start < piece.length), "its notes moved to it");
+    }
+}

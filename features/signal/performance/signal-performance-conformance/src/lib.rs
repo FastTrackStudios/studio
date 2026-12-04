@@ -135,6 +135,25 @@ pub fn a_deleted_preset_is_gone_from_the_list<F: RigFiles>(new: impl Fn() -> F) 
     assert!(files.load_preset("eq", "Warm").is_err());
 }
 
+/// A profile edited is the session's: read back whole, and edited again.
+pub fn an_edited_profile_is_read_back<D: signal_performance::ProfileDocument>(new: impl Fn(signal_performance::Profile) -> D) {
+    // The starter without its captures: blocks every implementation can make.
+    let mut starting = signal_performance::worship_bass("/made/up/captures");
+    for lane in starting.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+        lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
+    }
+    let document = new(starting.clone());
+    assert_eq!(document.profile(), Some(starting.clone()));
+    let mut edited = starting.clone();
+    edited.stacks[0].patches[0].chain.lanes[0].blocks[0].bypass = true;
+    document.edit(&edited).expect("edited");
+    assert_eq!(document.profile(), Some(edited.clone()));
+    let mut again = edited.clone();
+    again.stacks[0].name = "Renamed".into();
+    document.edit(&again).expect("edited again");
+    assert_eq!(document.profile(), Some(again));
+}
+
 /// Every promise as a `#[test]` of its own: `suite!(rig, <make one>)` for a
 /// [`LiveRig`] (`Fn(&signal::Patches) -> impl LiveRig`), in a module called
 /// `rig_conformance`; `suite!(files, <make one>)` for [`RigFiles`]
@@ -170,6 +189,18 @@ macro_rules! suite {
             #[test]
             fn a_blocks_parameters_are_known() {
                 $crate::a_blocks_parameters_are_known($new);
+            }
+        }
+    };
+    (document, $new:expr) => {
+        /// The session's profile's promises (`signal-performance-conformance`), one test each.
+        #[allow(unused_imports)]
+        mod document_conformance {
+            use super::*;
+
+            #[test]
+            fn an_edited_profile_is_read_back() {
+                $crate::an_edited_profile_is_read_back($new);
             }
         }
     };

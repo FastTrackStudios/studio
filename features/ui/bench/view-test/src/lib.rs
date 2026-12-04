@@ -115,26 +115,38 @@ impl Mounted {
         Mounted::hosted_with(view, fixture, size, None, None, Some(pictures))
     }
 
+    /// `view` on `fixture`, the arrangement drawing lighting items'
+    /// pictures from `pictures`.
+    pub fn with_item_pictures(view: View, fixture: Fixture, size: (u32, u32), pictures: timeline_view::ItemPictures) -> Mounted {
+        Mounted::hosted_by(view, fixture, size, |host| host.with_item_pictures(pictures))
+    }
+
     fn hosted(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>) -> Mounted {
         Mounted::hosted_with(view, fixture, size, peaks, media, None)
     }
 
     fn hosted_with(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>, pictures: Option<view_shell::Pictures>) -> Mounted {
+        Mounted::hosted_by(view, fixture, size, |host| {
+            let host = match peaks {
+                Some(peaks) => host.with_peaks(peaks),
+                None => host,
+            };
+            let host = match media {
+                Some(media) => host.with_media(media),
+                None => host,
+            };
+            match pictures {
+                Some(pictures) => host.with_pictures(pictures),
+                None => host,
+            }
+        })
+    }
+
+    /// `view` on `fixture` in a window `size` pixels, its host as `host` makes it.
+    fn hosted_by(view: View, fixture: Fixture, size: (u32, u32), host: impl FnOnce(Host) -> Host) -> Mounted {
         NOW_MS.with(|now| now.set(0.0));
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
-        let host = Host::new(desk.clone(), view, now_ms, view_shell::never);
-        let host = match peaks {
-            Some(peaks) => host.with_peaks(peaks),
-            None => host,
-        };
-        let host = match media {
-            Some(media) => host.with_media(media),
-            None => host,
-        };
-        let host = match pictures {
-            Some(pictures) => host.with_pictures(pictures),
-            None => host,
-        };
+        let host = host(Host::new(desk.clone(), view, now_ms, view_shell::never));
         let slot = host.bench.clone();
         let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size);
         let mut window = Headless::new(vdom, size, now_ms());

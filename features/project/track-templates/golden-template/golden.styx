@@ -1254,10 +1254,10 @@ mix {
             @fx{effect "FTS Comp", on false}
         )
         not-groups ("drum kit" process fx sum rehearsal "vox fx" delay verb pitch)
-        /// What isn't mixed: anything under these. Keyflow (the chart's
-        /// MIDI) wasn't in old Studio's list, which gave its folder a bus
-        /// chain (bypassed); it holds no sound to mix.
-        referenced (references guide "mix bus" keyflow)
+        /// What isn't mixed: anything under these. The chart's folder
+        /// (Chart; Keyflow, as old Studio named it) wasn't in old Studio's
+        /// list, which gave it a bus chain (bypassed); it holds no sound to mix.
+        referenced (references guide "mix bus" chart keyflow)
     }
 
     /// The colour of a drum part: Drums' red, lighter or darker by the part
@@ -1476,7 +1476,7 @@ mix {
     /// first, then the instruments in `instruments` order (unknown last),
     /// then these last.
     order {
-        first (Guide Keyflow)
+        first (Guide Chart Keyflow)
         instruments (Drums Process Percussion Bass Guitars Keys Synths Strings Orchestra Horns Harmonica Vocals Choir SFX)
         last (REFERENCES "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
         /// Folders the arrangement shows shut when a project opens, at any

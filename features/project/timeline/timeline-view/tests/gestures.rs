@@ -544,3 +544,49 @@ fn a_lighting_track_looks_as_its_picture() {
     headless_window::assert_pixels("lighting-track", view.pixels(), 0.01);
 }
 
+
+/// A picture of one colour, every tile made at once.
+struct Magenta;
+
+impl arrangement_canvas::Tiles for Magenta {
+    fn key(&self) -> u64 {
+        1
+    }
+    fn columns(&self) -> usize {
+        256
+    }
+    fn tile(&self, _level: i32, _n: usize) -> Option<(peniko::ImageData, bool)> {
+        let pixels: Vec<u8> = [255, 0, 255, 255].repeat(256 * 4);
+        Some((peniko::ImageData { data: peniko::Blob::new(std::sync::Arc::new(pixels)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 256, height: 4 }, true))
+    }
+}
+
+/// How much of the golden fixture's lighting item is magenta, drawn by
+/// `view`: a share of its pixels.
+fn magenta_in_lighting_item(view: &mut view_test::Mounted) -> f64 {
+    let (x, y, w, h) = view.find_anchor("item", "kind", "lighting").expect("the lighting item");
+    let (width, height, pixels) = view.pixels();
+    let (x0, y0) = (x.max(0.0) as u32, y.max(0.0) as u32);
+    let (x1, y1) = (((x + w) as u32).min(width), ((y + h) as u32).min(height));
+    let (mut magenta, mut all) = (0usize, 0usize);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let at = ((py * width + px) * 4) as usize;
+            all += 1;
+            magenta += usize::from(pixels[at] > 230 && pixels[at + 1] < 40 && pixels[at + 2] > 230);
+        }
+    }
+    magenta as f64 / all.max(1) as f64
+}
+
+/// A lighting item with a picture (#1144) draws it in its swatches' slot,
+/// the host's maker asked for it; without one, its swatches.
+#[test]
+fn a_lighting_items_picture_is_drawn_where_its_swatches_were() {
+    let maker = timeline_view::ItemPictures(std::sync::Arc::new(|_, _, _| Some(std::sync::Arc::new(Magenta) as std::sync::Arc<dyn arrangement_canvas::Tiles>)));
+    let mut pictured = Mounted::with_item_pictures(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440), maker);
+    let share = magenta_in_lighting_item(&mut pictured);
+    assert!(share > 0.5, "the picture fills most of the item: {share}");
+    let mut plain = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440));
+    assert_eq!(magenta_in_lighting_item(&mut plain), 0.0, "its swatches");
+}

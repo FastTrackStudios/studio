@@ -350,3 +350,87 @@ fn a_rig_block_signal_live_saved_still_plays() {
     let control = engine.rig().expect("its patches were made");
     assert_eq!(control.patches(), ["clean/one", "drive/one"]);
 }
+
+/// The starter's scenes without their captures (files only his machine has).
+fn made_up_profile(name: &str) -> signal_performance::Profile {
+    let mut profile = signal_performance::worship_bass("/made/up/captures");
+    profile.name = name.into();
+    for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+        lane.blocks.retain(|block| block.kind != BlockKind::Signal("nam".into()));
+    }
+    profile
+}
+
+fn track_named(engine: &Engine, name: &str) -> track::TrackId {
+    use project::Project as _;
+    engine.project.state().tracks.all().iter().find(|track| track.name == name).map(|track| track.id).expect("the track")
+}
+
+/// A profile loaded from the library is the session's: the track's Signal
+/// fx holds it whole, and it plays.
+#[test]
+fn a_loaded_profile_is_held_whole_by_the_session_and_plays() {
+    let engine = offline();
+    let profile = made_up_profile("Made Up Bass");
+    let (_, rig) = engine.load_profile(&profile, None, 0).expect("loaded");
+    let track = track_named(&engine, "Made Up Bass");
+    assert_eq!(engine.profile_on(track), Some(profile.clone()), "the session holds the whole profile");
+    assert_eq!(rig.patches(), profile.rig_patches().patches.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>());
+    let mut out = Vec::new();
+    engine.render_into(u64::from(RATE) / 4, &mut out).unwrap();
+    assert!(out.iter().any(|s| *s != 0.0), "it plays");
+}
+
+/// Edited in the session: a value and a bypass reach the running patch,
+/// and a patch given a block is built again inside the same fx: nothing
+/// is made again, and the rig is the same track's.
+#[test]
+fn an_edited_profile_is_followed_live_and_nothing_is_remade() {
+    use project::Project as _;
+    let engine = offline();
+    let mut profile = made_up_profile("Made Up Bass");
+    let (_, rig) = engine.load_profile(&profile, None, 0).expect("loaded");
+    let track = track_named(&engine, "Made Up Bass");
+    render(&engine, 0.1);
+    let made = engine.effects_made();
+    let playing = profile.playing_id();
+    let first = profile.blocks()[0].id.clone();
+    profile.block_mut(&first).expect("a block").bypass = true;
+    engine.project.execute(ProjectAction::Effects(engine.profile_edit(track, &profile).expect("the track holds a rig"))).expect("edited");
+    render(&engine, 0.1);
+    assert_eq!(rig.bypassed(&playing, &first), Some(true), "the bypass reached the running patch");
+    let patch = profile.playing_patch_mut().expect("the playing patch");
+    patch.chain.lanes[0].blocks.push(Block::signal("added", "eq"));
+    engine.project.execute(ProjectAction::Effects(engine.profile_edit(track, &profile).expect("the track holds a rig"))).expect("edited");
+    render(&engine, 0.1);
+    assert_eq!(rig.bypassed(&playing, "added"), Some(false), "the patch was built again with its new block");
+    assert_eq!(engine.effects_made(), made, "nothing made again");
+    assert_eq!(engine.profile_on(track), Some(profile));
+}
+
+/// Two tracks, two rigs: each track's patches are its own.
+#[test]
+fn two_tracks_keep_their_own_rigs() {
+    let engine = offline();
+    let (_, bass) = engine.load_profile(&made_up_profile("Bass Rig"), None, 0).expect("loaded");
+    let guitar_track = track::TrackId(77);
+    {
+        use project::Project as _;
+        engine.project.execute(track::TrackAction::AddTrack { track: track::Track::new(guitar_track, "Guitar Rig") }.into()).unwrap();
+    }
+    let mut guitar_profile = made_up_profile("Guitar Rig");
+    guitar_profile.stacks.truncate(2);
+    guitar_profile.playing = signal_performance::Playing { stack: guitar_profile.stacks[0].id.clone(), patch: guitar_profile.stacks[0].patches[0].id.clone() };
+    guitar_profile.switches = signal_performance::worship_bass("/x").switches;
+    for switch in guitar_profile.switches.main.iter_mut().chain(guitar_profile.switches.hold.iter_mut()) {
+        if matches!(switch, signal_performance::Switch::Stack(id) if !guitar_profile.stacks.iter().any(|stack| &stack.id == id)) {
+            *switch = signal_performance::Switch::Empty;
+        }
+    }
+    let (on, guitar) = engine.load_profile(&guitar_profile, Some(guitar_track), 0).expect("loaded on its track");
+    assert_eq!(on, guitar_track);
+    assert_ne!(bass.patches(), guitar.patches(), "each its own");
+    assert!(engine.rig_on(guitar_track).is_some() && engine.rig_on(track_named(&engine, "Bass Rig")).is_some());
+    assert!(guitar.play(&guitar.patches()[1]));
+    assert_ne!(bass.playing(), guitar.playing());
+}

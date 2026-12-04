@@ -315,14 +315,14 @@ fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
     let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
     assert!(matches!(&report.chart, ChartNote::Applied { lyrics: Some(from), .. } if from.ends_with("chart-repeats.lrc")), "{:?}", report.chart);
     let state = engine.project.state();
-    let keyflow = state.tracks.all().iter().find(|t| t.name == "Keyflow").expect("the Keyflow folder").clone();
+    let keyflow = state.tracks.all().iter().find(|t| t.name == "Chart").expect("the chart's folder").clone();
     assert_eq!(keyflow.parent, None, "at the top, not filed");
     let chord = state.tracks.all().iter().find(|t| t.name == "CHORD").expect("its CHORD track").clone();
     assert_eq!(chord.parent, Some(keyflow.id));
     let tops: Vec<&str> = state.tracks.all().iter().filter(|t| t.parent.is_none()).map(|t| t.name.as_str()).collect();
-    assert_eq!(&tops[..2], ["Guide", "Keyflow"], "first after the Guide: {tops:?}");
+    assert_eq!(&tops[..2], ["Guide", "Chart"], "first after the Guide: {tops:?}");
     for id in [keyflow.id, chord.id] {
-        assert!(state.effects.chain(effect_chains::Owner::Track(id)).is_none(), "nothing mixed under Keyflow");
+        assert!(state.effects.chain(effect_chains::Owner::Track(id)).is_none(), "nothing mixed under the chart's folder");
     }
     let chart_items: Vec<item::ItemId> = state.items.on(chord.id).map(|i| i.id).collect();
     assert_eq!(chart_items.len(), 1);

@@ -19,3 +19,8 @@ loopback-carrier.workspace = true
 # and who hosts a session folder.
 socket-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }
+# Lighting items drawn as their colour strips (#1144): the engine's evaluator
+# on workers of its own, handed to the arrangement's canvas in tiles.
+lighting-pictures.workspace = true
+arrangement-canvas.workspace = true
+item.workspace = true

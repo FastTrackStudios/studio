@@ -39,7 +39,7 @@ mod prelude {
     pub(crate) use dioxus::prelude::*;
 }
 
-pub use arrangement_view::{ArrangementView, ProjectProp, Renders, Waves};
+pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
 pub use meter::{ArrangementMeter, ArrangementReport};
 pub use arrangement_view::{Driver, lanes_for};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};

@@ -32,6 +32,7 @@ mod model;
 mod fits;
 mod instanced;
 mod paint;
+mod picture;
 mod record;
 mod wave;
 pub mod ruler;
@@ -44,6 +45,7 @@ pub use self::model::{Band, BandMark, Camera, Hit, Colours, Dot, Drop, Fill, Fol
 pub use self::paint::{Painter, Painted, Recorded};
 pub use self::record::Recorders;
 pub use self::instanced::Instanced;
+pub use self::picture::{PictureDetail, Tiles, level_at};
 pub use self::fits::Fitters;
 pub use self::wave::{Joined, Layered, Wave, WaveLayer, Waves};
 pub use self::cursor::{Edits, Play};

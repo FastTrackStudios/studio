@@ -14,7 +14,7 @@ use std::{
 
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter};
-use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Profile, RigFiles, StackId};
+use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
 
 use crate::logic;
@@ -24,6 +24,10 @@ use crate::logic;
 /// assembly), the device it plays on, and the profile as it opened.
 pub struct Live {
     pub rig: Arc<dyn LiveRig>,
+    /// The profile as the session holds it on the rig's track: where every
+    /// edit goes (switching patches and tapping the tempo are playing, and
+    /// don't), and what another window's edits are read back from.
+    pub document: Rc<dyn ProfileDocument>,
     /// Where the profile is saved (debounced), the captures, the presets.
     pub files: Arc<dyn RigFiles>,
     /// The MIDI foot controller, listened for (none: the setup names none,
@@ -35,6 +39,10 @@ pub struct Live {
     pub profile: Profile,
     /// The starter profile: where each macro rests in its scene.
     pub starter: Profile,
+    /// Every edit is saved to the library too (Signal Live on its own, as
+    /// `signal-live` saved its profile); else saving there is the top bar's
+    /// "Save to library".
+    pub autosaves: bool,
     tuner: Tuner,
 }
 
@@ -44,6 +52,7 @@ impl Live {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         rig: Arc<dyn LiveRig>,
+        document: Rc<dyn ProfileDocument>,
         files: Arc<dyn RigFiles>,
         footswitch: Option<Arc<dyn FootController>>,
         device: String,
@@ -53,7 +62,7 @@ impl Live {
     ) -> Live {
         let rate = rig.rate();
         let tuner = Tuner::start(Arc::downgrade(&rig), rate);
-        Live { rig, files, footswitch, device, block, rate, profile, starter, tuner }
+        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner }
     }
 }
 
@@ -247,10 +256,10 @@ impl Rig {
         match outcome {
             Ok(Outcome::Play(playing)) => {
                 let id = signal_performance::patch_id(&playing.stack.0, &playing.patch.0);
+                // Playing, not editing: the session's profile isn't changed.
                 if !self.live.rig.play(&id) {
                     tracing::warn!(%id, "the rig has no such patch");
                 }
-                self.save();
             }
             Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
             Ok(Outcome::Tap) => {
@@ -258,7 +267,6 @@ impl Rig {
                 let bpm = taps.write().tap(Instant::now());
                 if let Some(bpm) = bpm {
                     profile.write().tempo_bpm = bpm;
-                    self.save();
                 }
             }
             Ok(Outcome::Tuner | Outcome::Nothing) => {}
@@ -276,9 +284,9 @@ impl Rig {
         tracing::info!(shown, "tuner");
     }
 
-    /// Put capture `path` in block `block` of the playing patch: the patch
-    /// rebuilt on the rig and swapped in with the switch's fade, then the
-    /// profile's chain the same, and saved.
+    /// Put capture `path` in block `block` of the playing patch: the
+    /// profile edited (the engine builds the patch again and swaps it in
+    /// with the switch's fade).
     pub fn set_capture(&self, block: &str, path: &std::path::Path) -> Result<(), String> {
         let (id, mut chain) = {
             let profile = self.profile.peek();
@@ -291,32 +299,21 @@ impl Rig {
             .find(|b| b.id == block)
             .ok_or_else(|| format!("no block {block} in the playing patch"))?;
         found.state = Some(path.display().to_string());
-        self.live.rig.replace_patch(&id, &chain).map_err(|why| why.to_string())?;
         let mut signal = self.profile;
         if let Some(patch) = signal.write().playing_patch_mut() {
             patch.chain = chain;
         }
         tracing::info!(%id, %block, capture = %path.display(), "capture swapped");
-        self.save();
-        Ok(())
+        self.edit()
     }
 
     /// Turn macro `name` of the playing patch to `value` (0 to 1): every
-    /// parameter it moves, on the rig and in the profile; saved.
+    /// parameter it moves, in the profile (the engine sets them).
     pub fn set_macro(&self, name: &str, value: f64) {
         let mut signal = self.profile;
-        let (id, moved) = {
-            let mut profile = signal.write();
-            let id = profile.playing_id();
-            (id, profile.set_macro(name, value))
-        };
+        let moved = signal.write().set_macro(name, value);
         match moved {
-            Ok(moved) => {
-                for (block, param, plain) in moved {
-                    self.live.rig.set(&id, &block, &param, plain);
-                }
-                self.save();
-            }
+            Ok(_) => self.say_refused(self.edit()),
             Err(why) => tracing::warn!(%why, %name, "macro not turned"),
         }
     }
@@ -406,33 +403,29 @@ impl Rig {
         toast.set(Some((text.into(), Instant::now())));
     }
 
-    /// Bypass block `block` of the playing patch (`None`: flip it), on the rig and in the profile.
+    /// Bypass block `block` of the playing patch (`None`: flip it), in the
+    /// profile (the engine follows).
     pub fn set_bypass(&self, block: &str, bypass: Option<bool>) {
         let mut signal = self.profile;
         let mut profile = signal.write();
-        let id = profile.playing_id();
         let Some(found) = profile.block_mut(block) else {
             tracing::warn!(%block, "no such block in the playing patch");
             return;
         };
         found.bypass = bypass.unwrap_or(!found.bypass);
-        self.live.rig.bypass(&id, block, found.bypass);
         drop(profile);
-        self.save();
+        self.say_refused(self.edit());
     }
 
-    /// Set parameter `key` of block `block` of the playing patch, on the rig and in the profile.
+    /// Set parameter `key` of block `block` of the playing patch, in the
+    /// profile (the engine follows).
     pub fn set_parameter(&self, block: &str, key: &str, value: f64) {
         let mut signal = self.profile;
         let mut profile = signal.write();
-        let id = profile.playing_id();
         let Some(found) = profile.block_mut(block) else { return };
         found.params.insert(key.to_owned(), value);
-        if !self.live.rig.set(&id, block, key, value) {
-            tracing::warn!(%id, %block, %key, "the rig has no such block");
-        }
         drop(profile);
-        self.save();
+        self.say_refused(self.edit());
     }
 
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
@@ -442,8 +435,40 @@ impl Rig {
         self.set_parameter(block, &key, stepped(parameter, now, delta));
     }
 
-    fn save(&self) {
+    /// The profile as it is now, edited in the session.
+    fn edit(&self) -> Result<(), String> {
+        self.live.document.edit(&self.profile.peek()).map_err(|why| why.to_string())
+    }
+
+    fn say_refused(&self, edited: Result<(), String>) {
+        if let Err(why) = edited {
+            self.say(format!("Not changed: {why}"));
+        }
+    }
+
+    /// Save the profile to the library (over the one it was loaded from).
+    pub fn save_to_library(&self) {
         self.live.files.save_profile(&self.profile.peek());
+        self.say("Saved to the library");
+    }
+
+    /// The session's profile, read back: another window's edits shown. What
+    /// is being played here (the patch playing, each stack's last patch,
+    /// the tapped tempo) stays as it is.
+    fn follow_document(&self) {
+        let Some(mut held) = self.live.document.profile() else { return };
+        let mut signal = self.profile;
+        let here = signal.peek().clone();
+        held.playing = here.playing.clone();
+        held.tempo_bpm = here.tempo_bpm;
+        for stack in &mut held.stacks {
+            if let Some(mine) = here.stacks.iter().find(|mine| mine.id == stack.id) {
+                stack.playing_patch = mine.playing_patch;
+            }
+        }
+        if held != here && held.validate().is_ok() {
+            signal.set(held);
+        }
     }
 
     // ── Reads ──────────────────────────────────────────────────────────────
@@ -458,6 +483,7 @@ impl Rig {
     /// Ten times a second: the meter, the device's health, a hold that's
     /// reached its time, the toast's end.
     pub fn tick(&self) {
+        self.follow_document();
         let peak = self.live.rig.take_peak();
         let status = self.live.rig.health();
         let now = Instant::now();
@@ -521,5 +547,80 @@ fn stepped(parameter: &Parameter, value: f64, delta: f64) -> f64 {
             parameter.plain(Normalized::new(position * step))
         }
         _ => parameter.plain(Normalized::new(at + delta)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    use dioxus::prelude::*;
+    use signal_performance::{PerformAction, Profile, ProfileDocument as _};
+    use signal_performance_fake::{FakeDocument, FakeFiles, FakeRig};
+
+    use super::{Live, Rig};
+
+    fn profile() -> Profile {
+        signal_performance::worship_bass("/made/up/captures")
+    }
+
+    /// The screen's rig on fakes, `gesture` run on it inside a screen; the
+    /// document and the rig after.
+    fn after(gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+        let document = Rc::new(FakeDocument::holding(profile()));
+        let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
+        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
+        let shown = Rc::new(RefCell::new(None));
+        #[derive(Clone)]
+        struct Props(Rc<Live>, Rc<FakeDocument>, fn(&Rig, &FakeDocument), Rc<RefCell<Option<Profile>>>);
+        impl PartialEq for Props {
+            fn eq(&self, _: &Self) -> bool {
+                true
+            }
+        }
+        #[allow(non_snake_case)]
+        fn Screen(props: Props) -> Element {
+            let Props(live, document, gesture, shown) = props;
+            use_hook(|| {
+                let rig = Rig::new(live);
+                gesture(&rig, &document);
+                *shown.borrow_mut() = Some(rig.profile.peek().clone());
+            });
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new_with_props(Screen, Props(live, document.clone(), gesture, shown.clone()));
+        dom.rebuild_in_place();
+        let shown = shown.borrow().clone().expect("the gesture ran");
+        (document, rig, shown)
+    }
+
+    #[test]
+    fn a_bypass_on_the_screen_is_an_edit_of_the_sessions_profile() {
+        let (document, _, shown) = after(|rig, _| rig.set_bypass("comp", Some(true)));
+        let edits = document.edits();
+        assert_eq!(edits.len(), 1, "one edit");
+        assert!(edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass), "the session's profile has it");
+        assert_eq!(document.profile(), Some(shown));
+    }
+
+    #[test]
+    fn a_patch_switched_plays_and_isnt_an_edit() {
+        let (document, rig, shown) = after(|rig, _| rig.perform(PerformAction::Press { switch: 1, hold: false }));
+        assert!(document.edits().is_empty(), "playing, not editing");
+        assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
+        assert_ne!(shown.playing, profile().playing);
+    }
+
+    #[test]
+    fn another_windows_edit_shows_here_and_what_plays_here_stays() {
+        let (_, _, shown) = after(|rig, document| {
+            rig.perform(PerformAction::Press { switch: 1, hold: false });
+            let mut elsewhere = profile();
+            elsewhere.stacks[0].name = "Renamed Elsewhere".into();
+            document.changed_elsewhere(elsewhere);
+            rig.tick();
+        });
+        assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
+        assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
     }
 }

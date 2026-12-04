@@ -5,17 +5,28 @@
 //! engine's fx: the same live path a track's input takes, in the same
 //! graph, on the engine's one audio device.
 //!
-//! The patches' control is kept by the engine that made them (no
-//! process-wide rig), and a screen reaches it through the contract's
-//! services (`signal_performance::LiveRig`, `FootController`, `RigFiles`).
-//! A switch is the block's [`signal::PATCH`] value (automatable, a value
-//! moved live) or the screen's direct call; either is an atomic.
+//! **The session holds the whole profile** on the track's Signal fx (its
+//! state, as JSON): loaded from the library ([`crate::Engine::load_profile`],
+//! a copy), it opens, plays, edits, undoes and syncs with no library there.
+//! An edit of it is the block's state replaced; the engine follows it live
+//! ([`follow_state`]): a value or a bypass goes to the running patch, a
+//! patch whose blocks changed is built again and swapped in with the fade,
+//! and nothing is made again. A state holding patches alone (written
+//! before, or by `signal-live`) still plays.
+//!
+//! Each track's patches are kept on their effect node (no process-wide
+//! rig), and a screen reaches them through the contract's services
+//! (`signal_performance::LiveRig`, `FootController`, `RigFiles`). A switch
+//! is the block's [`signal::PATCH`] value (automatable, a value moved live)
+//! or the screen's direct call; either is an atomic.
 
 use std::sync::{Arc, PoisonError};
 
-use signal::Patches;
+use signal::{Chain, Patches, PatchesError};
 use signal_engine::patches::{MadeBlock, MakeBlock, PatchesControl};
-use signal_performance::{DeviceHealth, FootController, LiveRig, RigError, RigFiles};
+use signal_performance::{DeviceHealth, FootController, LiveRig, Profile, RigError, RigFiles};
+use project::Project as _;
+use track::TrackId;
 
 use crate::effects::{self, Made, Making, Unmade, Values};
 
@@ -31,12 +42,90 @@ pub const TRACK: track::TrackId = track::TrackId(1);
 /// can be picked by a controller's message.
 const LAST_PATCH: f64 = 127.0;
 
-/// The patches `block` holds, if it's a Signal fx with patches (or a rig
-/// saved by `signal-live`).
+/// Whether `block` is a Signal fx (or a rig `signal-live` saved).
+fn is_signal(block: &signal::Block) -> bool {
+    matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == NAME)
+}
+
+/// A Signal fx's state read as a whole profile, if it is one (valid).
+fn profile_in(state: &str) -> Option<Profile> {
+    let profile: Profile = serde_json::from_str(state).ok()?;
+    profile.validate().ok().map(|()| profile)
+}
+
+/// The patches a Signal fx's state holds: a profile's, or patches alone.
+fn patches_in(state: Option<&str>) -> Option<Patches> {
+    let state = state?;
+    profile_in(state).map(|profile| profile.rig_patches()).or_else(|| serde_json::from_str(state).ok())
+}
+
+/// The profile `block` holds, if it's a Signal fx holding a whole one.
+#[must_use]
+pub fn profile_of(block: &signal::Block) -> Option<Profile> {
+    is_signal(block).then(|| profile_in(block.state.as_deref()?)).flatten()
+}
+
+/// The patches `block` holds, if it's a Signal fx with patches (a profile,
+/// patches alone, or a rig saved by `signal-live`).
 fn patches_of(block: &signal::Block) -> Option<Patches> {
-    let signal = matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == NAME);
-    signal.then_some(())?;
-    serde_json::from_str(block.state.as_deref()?).ok()
+    is_signal(block).then(|| patches_in(block.state.as_deref())).flatten()
+}
+
+/// Whether a rig's state `new` keeps `old`'s patches (the same ids, in
+/// order): then it's followed live, not made again.
+pub(crate) fn same_patches(old: Option<&str>, new: Option<&str>) -> bool {
+    let ids = |state| patches_in(state).map(|patches| patches.patches.into_iter().map(|(id, _)| id).collect::<Vec<_>>());
+    matches!((ids(old), ids(new)), (Some(old), Some(new)) if old == new)
+}
+
+/// Two chains the same but for their blocks' values, bypass and the
+/// macros' positions: a change that goes to the running patch as values.
+fn same_but_values(a: &Chain, b: &Chain) -> bool {
+    let bare = |chain: &Chain| {
+        let mut chain = chain.clone();
+        chain.macros.iter_mut().for_each(|knob| knob.value = parameters::Normalized::new(0.0));
+        for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
+            block.params.clear();
+            block.bypass = false;
+        }
+        chain
+    };
+    bare(a) == bare(b)
+}
+
+/// A rig's state edited from `old` to `new`, followed by its running
+/// patches: each value or bypass that changed set on its block, a patch
+/// whose blocks changed built again and swapped in with the fade. False
+/// when a swap waits for the audio side (follow again later). A value
+/// taken off a block keeps its last.
+pub(crate) fn follow_state(control: &PatchesControl, old: Option<&str>, new: Option<&str>) -> bool {
+    let (Some(old), Some(new)) = (patches_in(old), patches_in(new)) else { return true };
+    let mut done = true;
+    for ((id, was), (_, now)) in old.patches.iter().zip(&new.patches) {
+        if was == now {
+            continue;
+        }
+        if same_but_values(was, now) {
+            let blocks = |chain: &Chain| chain.lanes.iter().flat_map(|lane| lane.blocks.clone()).collect::<Vec<_>>();
+            for (before, after) in blocks(was).iter().zip(blocks(now)) {
+                for (key, value) in &after.params {
+                    if before.params.get(key) != Some(value) {
+                        control.set(id, &after.id, key, *value);
+                    }
+                }
+                if before.bypass != after.bypass {
+                    control.bypass(id, &after.id, after.bypass);
+                }
+            }
+            continue;
+        }
+        match control.replace_patch(id, now) {
+            Ok(()) => {}
+            Err(PatchesError::Busy) => done = false,
+            Err(why) => tracing::warn!(%id, %why, "a patch edited couldn't be built: the one playing stays"),
+        }
+    }
+    done
 }
 
 /// Whether `block` is a Signal fx holding patches.
@@ -51,7 +140,7 @@ pub(crate) fn patch_parameter() -> parameters::Parameter {
 
 /// The track the rig plays on in `state`: the one whose chain holds
 /// patches already (true), else a new one numbered after every track there.
-fn rig_track(state: &project::ProjectState) -> (track::TrackId, bool) {
+fn rig_track(state: &project::ProjectState) -> (TrackId, bool) {
     let holds_rig = |id: track::TrackId| {
         state
             .effects
@@ -132,50 +221,59 @@ pub fn parameters_of(block: &signal::Block) -> Option<Vec<parameters::Parameter>
     effects::parameters_of(block)
 }
 
-/// The rig as a screen reaches it: its control, and the engine's device.
+/// The rig on a track as a screen reaches it: that track's patches (as the
+/// graph has them now: an edit that rebuilt them is followed), and the
+/// engine's device.
 struct EngineRig {
-    control: Arc<PatchesControl>,
-    engine: std::sync::Weak<crate::Engine>,
+    track: TrackId,
+    engine: Arc<crate::Engine>,
     rate: u32,
+}
+
+impl EngineRig {
+    fn control(&self) -> Option<Arc<PatchesControl>> {
+        self.engine.rig_on(self.track)
+    }
 }
 
 impl LiveRig for EngineRig {
     fn patches(&self) -> Vec<String> {
-        self.control.patches()
+        self.control().map(|control| control.patches()).unwrap_or_default()
     }
     fn play(&self, id: &str) -> bool {
-        self.control.play(id)
+        self.control().is_some_and(|control| control.play(id))
     }
     fn playing(&self) -> String {
-        self.control.playing()
+        self.control().map(|control| control.playing()).unwrap_or_default()
     }
     fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {
-        self.control.set(patch, block, parameter, value)
+        self.control().is_some_and(|control| control.set(patch, block, parameter, value))
     }
     fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
-        self.control.bypass(patch, block, bypass)
+        self.control().is_some_and(|control| control.bypass(patch, block, bypass))
     }
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
-        self.control.bypassed(patch, block)
+        self.control()?.bypassed(patch, block)
     }
     fn take_peak(&self) -> f32 {
-        self.control.take_peak()
+        self.control().map_or(0.0, |control| control.take_peak())
     }
     fn mute_input(&self, muted: bool) {
-        self.control.mute_input(muted);
+        if let Some(control) = self.control() {
+            control.mute_input(muted);
+        }
     }
     fn heard(&self) -> Vec<f32> {
-        self.control.heard()
+        self.control().map(|control| control.heard()).unwrap_or_default()
     }
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
-        self.control.replace_patch(id, chain).map_err(RigError::from)
+        self.control().ok_or_else(|| RigError::NotStarted { why: "the track holds no patches".into() })?.replace_patch(id, chain).map_err(RigError::from)
     }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         parameters_of(block)
     }
     fn health(&self) -> DeviceHealth {
-        let Some(engine) = self.engine.upgrade() else { return DeviceHealth::default() };
-        let status = engine.device_status();
+        let status = self.engine.device_status();
         DeviceHealth {
             xruns: status.xruns,
             input_dropped: status.input_dropped,
@@ -235,24 +333,55 @@ impl crate::Engine {
     ///
     /// The project refused it, or the rig didn't build.
     pub fn start_rig(self: &Arc<Self>, name: &str, patches: &Patches, channel: u32) -> Result<Arc<dyn LiveRig>, RigError> {
-        use project::{Project as _, ProjectAction};
+        let state = serde_json::to_string(patches).map_err(|why| RigError::NotStarted { why: why.to_string() })?;
+        self.place_rig(name, state, None, channel).map(|(_, rig)| rig)
+    }
+
+    /// `profile` loaded from the library onto `track` (none: the track that
+    /// holds a rig already, else a new one named after the profile): copied
+    /// whole into the track's Signal fx, so the session holds it from now
+    /// on. The track hears input `channel` and monitors it, as
+    /// [`Self::start_rig`] says.
+    ///
+    /// # Errors
+    ///
+    /// The project refused it, or a block of a patch couldn't be made.
+    pub fn load_profile(self: &Arc<Self>, profile: &Profile, track: Option<TrackId>, channel: u32) -> Result<(TrackId, Arc<dyn LiveRig>), RigError> {
+        let state = serde_json::to_string(profile).map_err(|why| RigError::NotStarted { why: why.to_string() })?;
+        self.place_rig(&profile.name, state, track, channel)
+    }
+
+    fn place_rig(self: &Arc<Self>, name: &str, state: String, track: Option<TrackId>, channel: u32) -> Result<(TrackId, Arc<dyn LiveRig>), RigError> {
+        use project::ProjectAction;
         let not_started = |why: String| RigError::NotStarted { why };
-        // A project chain's blocks are numbered.
-        let mut block = signal::Block::signal("1", "signal");
+        let project = self.project.state();
+        let (track, exists) = match track {
+            Some(track) => (track, project.tracks.get(track).is_some()),
+            None => rig_track(&project),
+        };
+        // A project chain's blocks are numbered, uniquely across the
+        // project: the track's own rig keeps its number, a new one takes
+        // the next.
+        let own = project
+            .effects
+            .chain(effect_chains::Owner::Track(track))
+            .and_then(|chain| chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| patches_of(block).is_some()))
+            .map(|block| block.id.clone());
+        let next = || {
+            let last = project.effects.chains().iter().flat_map(|owned| owned.chain.lanes.iter().flat_map(|lane| &lane.blocks)).filter_map(|block| block.id.parse::<u64>().ok()).max();
+            last.map_or(1, |last| last + 1).to_string()
+        };
+        let mut block = signal::Block::signal(own.unwrap_or_else(next), "signal");
         block.name = "Signal".into();
-        block.state = Some(serde_json::to_string(patches).map_err(|why| not_started(why.to_string()))?);
-        let built_before = self.rig().map(|control| Arc::as_ptr(&control));
+        block.state = Some(state);
+        let built_before = self.rig_on(track).map(|control| Arc::as_ptr(&control));
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).rig_unmade = None;
-        let state = self.project.state();
-        let (track, exists) = rig_track(&state);
         let chain = signal::Chain::serial(name, vec![block]);
         let rate = self.mix.lock().unwrap_or_else(PoisonError::into_inner).rate.hz();
+        let rig = |engine: &Arc<Self>| -> (TrackId, Arc<dyn LiveRig>) { (track, Arc::new(EngineRig { track, engine: engine.clone(), rate })) };
         // The same rig again: nothing to build, the one playing is it.
-        if exists
-            && state.effects.chain(effect_chains::Owner::Track(track)) == Some(&chain)
-            && let Some(control) = self.rig()
-        {
-            return Ok(Arc::new(EngineRig { control, engine: Arc::downgrade(self), rate }));
+        if exists && project.effects.chain(effect_chains::Owner::Track(track)) == Some(&chain) && built_before.is_some() {
+            return Ok(rig(self));
         }
         let mut actions: Vec<ProjectAction> = Vec::new();
         if !exists {
@@ -271,8 +400,8 @@ impl crate::Engine {
         self.project.execute_all(actions).map_err(|why| not_started(format!("{why:?}")))?;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
         loop {
-            if let Some(control) = self.rig().filter(|control| Some(Arc::as_ptr(control)) != built_before) {
-                return Ok(Arc::new(EngineRig { control, engine: Arc::downgrade(self), rate }));
+            if self.rig_on(track).is_some_and(|control| Some(Arc::as_ptr(&control)) != built_before) {
+                return Ok(rig(self));
             }
             // A block of a patch that couldn't be made fails the rig, named.
             if let Some(why) = self.mix.lock().unwrap_or_else(PoisonError::into_inner).rig_unmade.clone() {
@@ -285,9 +414,40 @@ impl crate::Engine {
         }
     }
 
-    /// The patches this engine's graph made last, if it has some.
+    /// The patches the graph made for `track`'s Signal fx, if it holds some.
+    pub fn rig_on(&self, track: TrackId) -> Option<Arc<PatchesControl>> {
+        let project = self.project.state();
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.effects.iter().find_map(|(id, node)| {
+            let control = node.patches.as_ref()?;
+            let run = project_graph::effects::find(&project.effects, *id)?;
+            (run.owner == effect_chains::Owner::Track(track)).then(|| control.clone())
+        })
+    }
+
+    /// The patches of the first track whose Signal fx holds some.
     pub fn rig(&self) -> Option<Arc<PatchesControl>> {
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).rig.clone()
+        let tracks: Vec<TrackId> = self.project.state().tracks.all().iter().map(|track| track.id).collect();
+        tracks.into_iter().find_map(|track| self.rig_on(track))
+    }
+
+    /// The profile `track`'s Signal fx holds, as the session has it.
+    pub fn profile_on(&self, track: TrackId) -> Option<Profile> {
+        profile_on(&self.project.state(), track)
+    }
+
+    /// The edit that puts `profile` on `track`'s Signal fx (as a person's
+    /// window runs it); none when the track holds no rig.
+    pub fn profile_edit(&self, track: TrackId, profile: &Profile) -> Option<effect_chains::EffectsAction> {
+        profile_edit(&self.project.state(), track, profile)
+    }
+
+    /// The rig on `track`, as a screen reaches it, when its Signal fx holds
+    /// patches the graph has made.
+    pub fn rig_handle(self: &Arc<Self>, track: TrackId) -> Option<Arc<dyn LiveRig>> {
+        self.rig_on(track)?;
+        let rate = self.mix.lock().unwrap_or_else(PoisonError::into_inner).rate.hz();
+        Some(Arc::new(EngineRig { track, engine: self.clone(), rate }))
     }
 
     /// The foot controller `controller` listened for through this engine's
@@ -303,6 +463,32 @@ impl crate::Engine {
         let ports = self.midi_ports()?;
         crate::parts::footswitch::listen(ports, controller).map(|footswitch| Arc::new(footswitch) as Arc<dyn FootController>)
     }
+}
+
+/// The profile `track`'s Signal fx holds in `project`.
+#[must_use]
+pub fn profile_on(project: &project::ProjectState, track: TrackId) -> Option<Profile> {
+    let chain = project.effects.chain(effect_chains::Owner::Track(track))?;
+    chain.lanes.iter().flat_map(|lane| &lane.blocks).find_map(profile_of)
+}
+
+/// The edit that puts `profile` on `track`'s Signal fx in `project`: its
+/// state replaced, one action. None when the track holds no rig.
+#[must_use]
+pub fn profile_edit(project: &project::ProjectState, track: TrackId, profile: &Profile) -> Option<effect_chains::EffectsAction> {
+    let chain = project.effects.chain(effect_chains::Owner::Track(track))?;
+    let (layer, block) = chain.lanes.iter().find_map(|lane| lane.blocks.iter().find(|block| patches_of(block).is_some()).map(|block| (lane.name.clone(), block.id.clone())))?;
+    let state = serde_json::to_string(profile).ok()?;
+    Some(effect_chains::EffectsAction {
+        owner: effect_chains::Owner::Track(track),
+        action: signal::ChainAction::SetBlockState { layer, block, state: Some(state) },
+    })
+}
+
+/// Where profile `name` is kept in Signal's home `home` (the library).
+#[must_use]
+pub fn profile_path(home: &std::path::Path, name: &str) -> std::path::PathBuf {
+    signal_performance_store::profile_path_in(home, name)
 }
 
 /// Signal's home: where the profiles, the setup, the captures and the

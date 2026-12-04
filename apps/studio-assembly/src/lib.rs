@@ -4,7 +4,8 @@
 //! (`socket-carrier`: [`local_network`], and who hosts a session folder,
 //! [`claim_folder`]); and the loopback relay on 127.0.0.1 the in-process
 //! tests and the showcase use. Each carrier is wrapped in `Traced` once,
-//! here.
+//! here. And what draws lighting items' pictures in the arrangement
+//! ([`item_pictures`]).
 
 use std::{
     io,
@@ -219,4 +220,35 @@ pub fn claim_folder(folder: &Path, socket: &Path) -> io::Result<FolderClaim> {
         }
         socket_carrier::lock::Claim::Join(holder) => FolderClaim::Join(holder.into()),
     })
+}
+
+/// Item `item`'s picture in the arrangement, from the show it's drawn from
+/// and (the show's key, the item's key); none for an item that has none.
+pub type PictureMaker = dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u64)) -> Option<Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+
+/// What draws lighting items in the arrangement as what they do (#1144):
+/// each one's colour strip, worked out by the engine's evaluator on
+/// `lighting-pictures`' workers (threads of their own) and handed to the
+/// canvas in tiles. One for a window.
+#[must_use]
+pub fn item_pictures() -> Arc<PictureMaker> {
+    let pictures = lighting_pictures::Pictures::new();
+    Arc::new(move |show, item, keys| pictures.picture(show, item, keys).map(|picture| Arc::new(Strip(picture)) as Arc<dyn arrangement_canvas::Tiles>))
+}
+
+/// A lighting item's colour strip, as the canvas asks for its tiles.
+struct Strip(lighting_pictures::Picture);
+
+impl arrangement_canvas::Tiles for Strip {
+    fn key(&self) -> u64 {
+        self.0.key() ^ self.0.version().rotate_left(17)
+    }
+
+    fn columns(&self) -> usize {
+        lighting_pictures::TILE
+    }
+
+    fn tile(&self, level: i32, n: usize) -> Option<(lighting_pictures::ImageData, bool)> {
+        self.0.tile(level, n)
+    }
 }
