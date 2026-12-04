@@ -12277,7 +12277,6 @@ dependencies = [
  "effect-chains",
  "kurbo 0.13.1",
  "level-scale",
- "lucide-dioxus",
  "mixer",
  "mixer-canvas",
  "mixer-store",

@@ -490,7 +490,25 @@ const MCP_STRIP: &[&str] = &[
     "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
     "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
     "ui.pressed",
+    // Every control the mixer epic (#839) names, listed once so a pack's
+    // strip is written once; a field the mixer doesn't serve yet is handed
+    // missing, and the page hides what it binds.
+    "track.trim", "track.trim_label", "track.width", "track.pan_mode", "track.pan_left", "track.pan_right", "track.solo_safe",
+    "track.automation", "track.output", "track.notes", "track.has_notes", "track.icon", "track.group", "track.vca", "track.held_by",
+    "track.held_color", "meter.rms_left", "meter.rms_right", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak",
+    "meter.correlation", "meter.gr",
 ];
+
+/// Where a mixer strip is hit: the mixer view model's `hit::Control`
+/// names, every one.
+const MCP_TARGETS: &[&str] = &[
+    "input", "trim", "phase", "fx", "sends", "routing", "output", "pan-mode", "pan", "width", "clip", "fader", "readout", "mute", "solo",
+    "solo-safe", "arm", "monitor", "automation", "group", "icon", "name", "notes", "folder",
+];
+
+/// What the mixer fills in a strip: its inserts, its sends, its channel
+/// EQ's thumbnail, and who is holding one of its controls.
+const MCP_SLOTS: &[&str] = &["inserts", "sends", "eq", "presence"];
 
 /// What a track panel row binds.
 const TCP_ROW: &[&str] = &[
@@ -521,7 +539,7 @@ const ITEM_TARGETS: &[&str] = &["start", "end", "fade-in", "fade-out"];
 /// Every part.
 pub const PARTS: &[Part] = &[
     // ── the mixer ─────────────────────────────────────────────────────
-    drawn("mcp.strip", "one mixer channel strip, the mixer's height", MCP_STRIP, &["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"], &[]),
+    drawn("mcp.strip", "one mixer channel strip, the mixer's height", MCP_STRIP, MCP_TARGETS, MCP_SLOTS),
     page("mcp.rackback", "behind a strip's FX rack"),
     drawn("mcp.step", "one folder step over a nested strip", &["folder.tint", "folder.level"], &[], &[]),
     page("rails", "the mixer's rails"),
@@ -816,6 +834,15 @@ pub const FIELDS: &[Field] = &[
     field("chip.label"),
     field("button.tint"),
     field("button.has_tint"),
+    // A mixer strip's (#839), set rarely.
+    field("track.output"),
+    field("track.notes"),
+    field("track.has_notes"),
+    field("track.icon"),
+    field("track.group"),
+    field("track.vca"),
+    field("track.held_by"),
+    field("track.held_color"),
     layout("mixer.h"),
     layout("ui.mixing"),
     layout("ui.recording"),
@@ -840,6 +867,24 @@ pub const FIELDS: &[Field] = &[
     live("meter.peak"),
     live("track.volume_label"),
     live("track.volume_label_w"),
+    // A mixer strip's (#839): what an edit or a gesture changes is live,
+    // painted over the strip's recording.
+    live("track.trim"),
+    live("track.trim_label"),
+    live("track.width"),
+    live("track.pan_mode"),
+    live("track.pan_left"),
+    live("track.pan_right"),
+    live("track.solo_safe"),
+    live("track.automation"),
+    live("meter.rms_left"),
+    live("meter.rms_right"),
+    live("meter.lufs_m"),
+    live("meter.lufs_s"),
+    live("meter.lufs_i"),
+    live("meter.true_peak"),
+    live("meter.correlation"),
+    live("meter.gr"),
 ];
 
 /// The token named `name`.

@@ -1,24 +1,21 @@
-//! The mixer: a channel strip for every track, drawn in REAPER's shape, its
-//! values read from the view model's rows (`mixer-view-model`, built from
-//! the project and the timeline) and every press and drag handed, as a
-//! contract action, to the one `execute` it's given.
+//! The mixer: a channel strip for every track, drawn 100% by the look's
+//! pack (`mcp.strip`, `mcp.step`: Frame pages), its values read from the
+//! view model's rows (`mixer-view-model`, built from the project and the
+//! timeline) and every press handed, as a contract action, to the one
+//! `execute` it's given.
 //!
-//! Moved from old Studio's `daw-ui` (`6985ad98f`, `kit/daw-ui/src`): the
-//! strip's controls (`controls`) and the mixer panel (`components::mixer`).
-//! What changed is only where the data comes from (the view model, not a
-//! live `daw_control::Daw`) and where the edits go (`controls::Execute`,
-//! not the engine's track handle). The art the controls draw is the kit's
-//! (`strip-art`).
-//!
-//! **Not moved yet**: old `views/mixer/view`, the painted (Blitz widget)
-//! mixer with its Tone racks, FX view and close-ups. It stands on
-//! daw-view-kit's canvas (skin, tcp, palette, text, pointer) and the Signal
-//! engine; see the port's report.
+//! This crate is the host: it hands each strip's page its fields
+//! ([`USES`]), asks the page where its hit areas are, and turns a press on
+//! one into what `mixer_view_model::hit` says it asks for. It names no
+//! colour, size or font of a strip: a theme swap changes the whole strip.
+//! (Old Studio drew the strip from a pack the same way: `skin::fields`,
+//! `6985ad98f` `kit/daw-view-kit/src/skin/mod.rs`. The REAPER-shaped Rust
+//! controls once ported from `daw-ui` are gone, by #852.)
 
 // The kit, under the paths this code was written against (`crate::art`,
 // `crate::theme`, `crate::core`, `crate::prelude`).
 use audio_controls::core;
-use strip_art::{art, theme};
+use strip_art::theme;
 
 pub mod components;
 pub mod controls;
@@ -28,6 +25,27 @@ mod prelude {
 }
 
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
+
+/// What the mixer draws with: the pages it asks a pack for and the fields
+/// it hands them, held to the theme's spec by its test.
+pub const USES: ::theme::view::Uses = ::theme::view::Uses {
+    view: "mixer",
+    tokens: &["mixer.strip", "tcp.selected", "rail.ground", "text"],
+    parts: &["mcp.strip", "mcp.step"],
+    fields: FIELDS,
+};
+
+/// Every field the mixer hands its pages: a strip's ([`components::strip`]
+/// lists it against the spec) and a folder step's.
+const FIELDS: &[&str] = &[
+    "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
+    "track.collapsed", "track.depth", "track.input", "track.ground", "track.has_edge", "track.edge", "track.tint", "track.band",
+    "track.parent_send", "ui.rack", "mixer.h", "ui.mixing", "ui.recording", "track.mute", "track.solo", "track.armed", "track.monitor",
+    "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
+    "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
+    "ui.pressed", "meter.rms_left", "meter.rms_right", "track.width", "track.pan_mode", "track.pan_left", "track.pan_right",
+    "track.solo_safe", "track.icon", "folder.tint", "folder.level",
+];
 
 /// The compiled Tailwind chrome classes the mixer panel uses. Exported so
 /// a host window can embed it with `document::Style`: a linked stylesheet
