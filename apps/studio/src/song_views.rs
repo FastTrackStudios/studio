@@ -9,10 +9,14 @@
 //! (`timeline::View`), and each song's session copy is a new one each time
 //! it's shown, its view the default. So the views last as long as the app.
 //!
+//! A song's view that is still its fit is fitted again when the lanes
+//! change width (a window made fullscreen after it opened: the stage desk's
+//! are) or the song grows; one a hand moved is left as the hand left it.
+//!
 //! The window asks, each frame, [`SongViews::remember`] with the view now
 //! (before it follows a song switch: the copy it swaps in has a new view),
 //! then [`SongViews::follow`] with the song shown, which says where to put
-//! the view until it holds there.
+//! the view.
 
 use std::collections::HashMap;
 
@@ -22,92 +26,92 @@ use crate::keys::zoom::{Framed, Lanes, fit};
 /// on its own).
 pub type Key = Option<setlist::EntryId>;
 
-/// How many frames in a row the view must hold where it was put before
-/// it's left to the hand: a song's copy arriving (its view the default)
-/// can move it after it's put.
+/// How many frames in a row a view put after a switch must hold: a song's
+/// copy arriving (its view the default) can move it after it's put.
 pub const HOLD_FRAMES: u32 = 30;
 
-/// What a song shown is to have.
+/// What a song's view is: its fit (the whole song across the lanes as they
+/// are now: fitted again when they widen, or the song grows), or where a
+/// hand left it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Want {
-    /// Fit the song: its whole span across the lanes.
+enum Kept {
     Fit,
-    /// As it was left.
-    Restore(Framed),
+    Hand(Framed),
 }
 
-/// A view being put: what the song is to have, the view last put, and for
-/// how many frames in a row it's held.
-#[derive(Debug, Clone, Copy)]
-struct Putting {
-    want: Want,
-    put: Option<Framed>,
-    held: u32,
-}
-
-/// The song shown, each song's view as it was left, and a view still to
-/// put.
+/// The song shown, each song's view, the view last put (a view moved from
+/// it, not by a new copy, was moved by a hand), and how many frames in a
+/// row a view put after a switch has held.
 #[derive(Debug, Default)]
 pub struct SongViews {
     shown: Option<Key>,
-    kept: HashMap<Key, Framed>,
-    pending: Option<Putting>,
+    kept: HashMap<Key, Kept>,
+    put: Option<Framed>,
+    /// Frames held since the switch; none once it's held [`HOLD_FRAMES`].
+    settling: Option<u32>,
 }
 
 impl SongViews {
-    /// The view now, of the song shown: kept as it was left (unless a view
-    /// is still being put).
+    /// The view now, of the song shown (before a switch swaps its copy):
+    /// moved from the view put, a hand moved it, and it's the song's.
     pub fn remember(&mut self, now: Framed) {
-        if self.pending.is_none()
+        if self.settling.is_none()
             && let Some(shown) = self.shown
+            && self.put.is_none_or(|put| !put.near(&now))
         {
-            self.kept.insert(shown, now);
+            self.kept.insert(shown, Kept::Hand(now));
+            self.put = None;
         }
     }
 
     /// The song `key` is shown, its span `span` (seconds: the whole song,
     /// or its part of a show; none while its session hasn't arrived), the
     /// view `now`, the lanes as last drawn (none before they are): the view
-    /// to put the window at, if it isn't there yet.
+    /// to put the window at, if it isn't there.
     pub fn follow(&mut self, key: Key, span: Option<(f64, f64)>, now: Framed, lanes: Option<&Lanes>) -> Option<Framed> {
         if self.shown != Some(key) {
             self.shown = Some(key);
-            let want = self.kept.get(&key).map_or(Want::Fit, |kept| Want::Restore(*kept));
-            self.pending = Some(Putting { want, put: None, held: 0 });
+            self.put = None;
+            self.settling = Some(0);
         }
-        let putting = self.pending?;
-        // Moved since it was put, and not back to a new copy's view: a hand
-        // zoomed or scrolled it. The hand's view is the song's.
+        // While a switch settles: moved from what was put, and not back to a
+        // new copy's view, a hand moved it.
         let default = Framed::of(&timeline::View::default());
-        if putting.put.is_some_and(|put| !put.near(&now)) && !default.near(&now) {
-            self.pending = None;
-            self.kept.insert(key, now);
+        if self.settling.is_some() && self.put.is_some_and(|put| !put.near(&now)) && !default.near(&now) {
+            self.kept.insert(key, Kept::Hand(now));
+            (self.put, self.settling) = (None, None);
             return None;
         }
-        let to = match putting.want {
-            Want::Restore(kept) => kept,
-            // The whole span across: worked out again each frame until it
-            // holds (the song's session arrives over a few).
-            Want::Fit => fit(now, lanes?, Some(span?), None),
+        let to = match self.kept.get(&key).copied().unwrap_or(Kept::Fit) {
+            Kept::Hand(left) if self.settling.is_some() => left,
+            // Left by a hand, and there: nothing to put.
+            Kept::Hand(_) => return None,
+            // The whole span across, worked out again each frame: the
+            // song's session arrives over a few, the window is resized.
+            Kept::Fit => fit(now, lanes?, Some(span?), None),
         };
         if to.near(&now) {
-            if putting.held + 1 >= HOLD_FRAMES {
-                self.pending = None;
-                self.kept.insert(key, now);
-            } else {
-                self.pending = Some(Putting { put: Some(to), held: putting.held + 1, ..putting });
+            self.put = Some(to);
+            if let Some(held) = self.settling {
+                self.settling = (held + 1 < HOLD_FRAMES).then_some(held + 1);
+                if self.settling.is_none() && !matches!(self.kept.get(&key), Some(Kept::Hand(_))) {
+                    self.kept.insert(key, Kept::Fit);
+                }
             }
             None
         } else {
-            self.pending = Some(Putting { put: Some(to), held: 0, ..putting });
+            if let Some(held) = self.settling.as_mut() {
+                *held = 0;
+            }
+            self.put = Some(to);
             Some(to)
         }
     }
 
-    /// Whether a view is still being put.
+    /// Whether a view is still being put after a switch.
     #[must_use]
     pub fn settling(&self) -> bool {
-        self.pending.is_some()
+        self.settling.is_some()
     }
 }
 
@@ -211,6 +215,42 @@ mod tests {
         let fitted = views.follow(ONE, Some((0.0, 200.0)), fresh(), Some(&lanes())).expect("fit");
         assert!(views.follow(ONE, Some((0.0, 200.0)), fitted, Some(&lanes())).is_none());
         assert_eq!(views.follow(ONE, Some((0.0, 200.0)), fresh(), Some(&lanes())), Some(fitted), "moved: put again");
+    }
+}
+
+#[cfg(test)]
+mod widened {
+    use super::*;
+
+    fn lanes(width: f64) -> Lanes {
+        Lanes { width, height: 400.0, rows: Vec::new() }
+    }
+
+    /// Frames of the window doing as it's told, the lanes `width` wide: the view.
+    fn run(views: &mut SongViews, key: Key, width: f64, mut now: Framed, frames: u32) -> Framed {
+        for _ in 0..frames {
+            views.remember(now);
+            if let Some(to) = views.follow(key, Some((0.0, 200.0)), now, Some(&lanes(width))) {
+                now = to;
+            }
+        }
+        now
+    }
+
+    #[test]
+    fn a_fitted_song_fits_again_when_its_lanes_widen_and_a_hands_view_doesnt() {
+        let key = Some(setlist::EntryId(1));
+        let mut views = SongViews::default();
+        let fresh = Framed::of(&timeline::View::default());
+        let narrow = run(&mut views, key, 1000.0, fresh, HOLD_FRAMES * 2);
+        assert!((narrow.zoom * 200.0 - 1000.0).abs() < 1.0);
+        // Made fullscreen: twice as wide.
+        let wide = run(&mut views, key, 2000.0, narrow, 3);
+        assert!((wide.zoom * 200.0 - 2000.0).abs() < 1.0, "fitted again: {wide:?}");
+        // Zoomed by hand, then narrower again: the hand's.
+        let hand = Framed { zoom: 33.0, ..wide };
+        let after = run(&mut views, key, 1000.0, hand, 3);
+        assert_eq!(after, hand);
     }
 }
 
