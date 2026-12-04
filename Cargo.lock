@@ -18896,6 +18896,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "mixer",
  "processor",
  "processor-conformance",
