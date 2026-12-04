@@ -14,7 +14,9 @@ kind = "library"
 rustc-hash.workspace = true
 # The tool interface its gestures are written against (#1138).
 tool.workspace = true
-# A lighting item's clips drawn in its box, named by the show's cues.
+# A lighting item's clips drawn in its box, named by the show's cues and
+# scenes, in their colours (the show library's colour pool, read as JSON:
+# no dependency on the colour engine, so editing it rebuilds no view).
 lighting-item.workspace = true
 show.workspace = true
 # The chord band: the chart's page (the chart view's), and its edits.

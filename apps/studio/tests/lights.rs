@@ -128,3 +128,24 @@ fn a_cue_taken_by_hand_plays_over_the_lighting_items_until_released() {
     assert!(back[0] > 200 && back[2] < 60, "released: the red again: {back:?}");
     assert!(hand(show::HandAction::Back).is_err(), "nothing taken, nothing before it");
 }
+
+/// The lighting item moved in the arrangement (the `MoveItem` its drag
+/// sends) plays from where it went: 8 s later (16 beats at golden's 120),
+/// what played at 3 s plays at 11 s, and at 3 s it isn't playing yet.
+#[test]
+fn a_lighting_item_moved_in_the_arrangement_plays_from_where_it_went() {
+    let moved_later = |project: &project::ProjectState| {
+        let id = view_fixtures::lighting::lights_item(project).expect("golden's lights");
+        let item = project.items.get(id).unwrap();
+        vec![item::ItemAction::MoveItem { id, track: item.track, position: item.position + 8.0 }.into()]
+    };
+    let spot = |picture: &stage_picture::StagePicture| {
+        let head = picture.fixtures.iter().find(|f| f.name == "Spot 1").expect("a head");
+        (head.colour, head.intensity)
+    };
+    let (before, after) = (spot(&at(3.0)), spot(&at_after(11.0, moved_later)));
+    assert_eq!(before.0, after.0, "the same colour 8 s later");
+    assert!((before.1 - after.1).abs() < 0.02, "the same level 8 s later: {before:?} {after:?}");
+    let not_yet = spot(&at_after(3.0, moved_later));
+    assert!(not_yet.1 < before.1 || not_yet.0 != before.0, "at 3 s the moved item isn't playing: {not_yet:?} against {before:?}");
+}
