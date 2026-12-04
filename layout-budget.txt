@@ -35,11 +35,11 @@
    2 changes-conformance
    0 changes-fake
   20 chart
-  20 chart-apply
+  21 chart-apply
    0 chart-bench
   18 chart-editing
    3 chart-heard
-  23 chart-midi
+  24 chart-midi
   21 chart-reader
   40 chord-chart
    0 chord-chart-view
@@ -162,7 +162,7 @@
    3 loopback-carrier
   10 loro-project
    1 lyric-alignment
-  22 lyrics
+  23 lyrics
    0 lyrics-view
    4 mackie-control
   10 macro-modulation
@@ -313,8 +313,8 @@
    1 signal-live-view
    9 signal-model
    7 signal-performance
-   3 signal-performance-conformance
-   0 signal-performance-fake
+   4 signal-performance-conformance
+   1 signal-performance-fake
    3 signal-performance-store
    8 signal-support
    9 signal-view
