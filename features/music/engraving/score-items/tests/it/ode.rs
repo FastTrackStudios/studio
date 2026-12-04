@@ -37,7 +37,7 @@ fn picture(name: &str, engraved: &score_items::Engraved) {
     let mut pixels = Vec::new();
     renderer.render_to_vec(
         |painter| {
-            painter.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::from_rgb8(236, 240, 246), None, &kurbo::Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+            painter.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::from_rgb8(24, 34, 44), None, &kurbo::Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
             painter.append_scene(engraved.scene.clone(), kurbo::Affine::IDENTITY);
         },
         &mut pixels,
@@ -57,7 +57,9 @@ fn every_instruments_first_phrase_engraves_with_its_bars_on_the_grid() {
         let staff = staves_of(name).into_iter().next().expect("a phrase");
         assert_eq!(staff.bars.len(), 8, "{name}: eight bars");
         let score = written::score(&staff);
-        let engraved = engrave(&score, &geometry(&staff, 160.0, 110.0), None).expect("engraved");
+        // On a dark item: the notes in a track colour, the staff the theme's grey.
+        let inks = score_items::Inks { notes: peniko::Color::from_rgb8(125, 211, 252), staff: peniko::Color::from_rgba8(212, 212, 216, 110) };
+        let engraved = engrave(&score, &geometry(&staff, 160.0, 110.0), Some(inks)).expect("engraved");
         picture(&name.to_lowercase().replace(' ', "-"), &engraved);
         assert!(engraved.off < 1.0, "{name}: barlines off the grid by {:.2} px ({:?})", engraved.off, engraved.barlines);
     }

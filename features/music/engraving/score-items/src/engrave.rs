@@ -4,6 +4,7 @@
 //! it), the staff at a staff space the slot's height allows; recorded once
 //! by the engraver's paint tier, painted onto any Frame canvas after.
 
+use engraver::renderer::RenderConfig;
 use engraver::renderer::theme::InkMap;
 use engraver::scene::{PaintCommand, SceneNode};
 use finale_import::score::layout::{ExplicitLayout, ExplicitSystem, LayoutOptions, Margins, MeasureNumberMode, MeasureNumbers, layout_part};
@@ -34,6 +35,49 @@ impl Geometry {
     /// The whole width.
     pub fn width(&self) -> f64 {
         self.widths.iter().sum()
+    }
+}
+
+/// The colours a staff is drawn in: no paper (the item's own body shows
+/// through), the music in `notes` (the track's colour, or white), the staff
+/// lines in `staff` (the theme's).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Inks {
+    pub notes: peniko::Color,
+    pub staff: peniko::Color,
+}
+
+impl Inks {
+    /// The engraver's ink map for these: neutrals to `notes` on clear paper,
+    /// the staff lines (marked [`STAFF_MARK`]) to `staff`.
+    fn map(self) -> Option<InkMap> {
+        InkMap::from_render_config(&RenderConfig {
+            background_color: peniko::Color::TRANSPARENT,
+            staff_color: self.notes,
+            foreground_color: self.notes,
+            accents: vec![(STAFF_MARK, self.staff)],
+            ..RenderConfig::default()
+        })
+    }
+}
+
+/// The colour staff lines are marked in before the ink map recolours them:
+/// a chromatic colour the layout never draws in.
+const STAFF_MARK: peniko::Color = peniko::Color::from_rgb8(1, 254, 3);
+
+/// The staff lines in `root` (horizontal lines as wide as the system)
+/// marked [`STAFF_MARK`].
+fn mark_staff_lines(root: &mut SceneNode, width: f64) {
+    for command in &mut root.commands {
+        if let PaintCommand::Line { start, end, color, .. } = command
+            && (start.y - end.y).abs() < 1e-6
+            && (end.x - start.x).abs() > width * 0.98
+        {
+            *color = STAFF_MARK;
+        }
+    }
+    for child in &mut root.children {
+        mark_staff_lines(child, width);
     }
 }
 
@@ -104,8 +148,7 @@ fn lay(score: &Score, geometry: &Geometry, widths: &[f64]) -> (SceneNode, Vec<f6
     (laid.scene, found)
 }
 
-/// `score` engraved at `geometry`, its inks by `ink` (none: black on
-/// paper; the paper is left clear).
+/// `score` engraved at `geometry` in `inks` (none: black on white).
 ///
 /// The first bar starts with the clef, key and time: laid out once to
 /// learn how wide those are, then again with the first bar that much
@@ -113,7 +156,7 @@ fn lay(score: &Score, geometry: &Geometry, widths: &[f64]) -> (SceneNode, Vec<f6
 ///
 /// # Errors
 /// The engraver's fonts didn't load.
-pub fn engrave(score: &Score, geometry: &Geometry, ink: Option<InkMap>) -> Result<Engraved, String> {
+pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result<Engraved, String> {
     let bars = geometry.widths.len();
     let width = geometry.width();
     let (mut root, mut found) = lay(score, geometry, &geometry.widths);
@@ -136,7 +179,10 @@ pub fn engrave(score: &Score, geometry: &Geometry, ink: Option<InkMap>) -> Resul
         ends.push(x);
     }
     let off = ends.iter().map(|end| found.iter().map(|b| (b - end).abs()).fold(f64::INFINITY, f64::min)).filter(|d| d.is_finite()).fold(0.0, f64::max);
-    let scene = engraving_canvas::record(&root, ink)?;
+    if inks.is_some() {
+        mark_staff_lines(&mut root, width);
+    }
+    let scene = engraving_canvas::record(&root, inks.and_then(Inks::map))?;
     Ok(Engraved { scene, width, height: geometry.height, barlines: found, off })
 }
 
