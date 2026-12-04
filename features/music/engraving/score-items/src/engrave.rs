@@ -6,7 +6,8 @@
 
 use engraver::renderer::RenderConfig;
 use engraver::renderer::theme::InkMap;
-use engraver::scene::{PaintCommand, SceneNode};
+use engraver::scene::{ElementType, PaintCommand, SceneNode};
+use finale_import::score::model::Event;
 use finale_import::score::layout::{ExplicitLayout, ExplicitSystem, LayoutOptions, Margins, MeasureNumberMode, MeasureNumbers, layout_part};
 use finale_import::score::model::Score;
 use finale_import::score::section_marks::MarkStyle;
@@ -92,6 +93,117 @@ pub struct Engraved {
     /// How far the barlines are from where the bars end, at most, pixels:
     /// a bar too full for its width is laid wider, and the bars after move.
     pub off: f64,
+    /// Each chord's noteheads, where they are and when they sound: what a
+    /// playing note is lit by, and what a tool aims at.
+    pub heads: Vec<Head>,
+}
+
+/// One chord's noteheads on the engraving.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Head {
+    /// Each notehead's box, pixels from the slot's top left.
+    pub boxes: Vec<Rect>,
+    /// The bar (by index among the item's) and the ticks into it where the
+    /// chord starts and how long it sounds.
+    pub bar: usize,
+    pub tick: u32,
+    pub duration: u32,
+    /// The staff (1, or 2 on a grand staff's lower).
+    pub staff: u8,
+}
+
+/// SMuFL's noteheads (U+E0A0 to U+E0FF).
+fn is_notehead(codepoint: char) -> bool {
+    ('\u{E0A0}'..='\u{E0FF}').contains(&codepoint)
+}
+
+/// Each measure's notehead boxes, measure by measure in drawing order,
+/// clustered into chords by x (left to right).
+fn measure_heads(root: &SceneNode, spatium: f64) -> Vec<Vec<Vec<Rect>>> {
+    fn heads_in(node: &SceneNode, at: Affine, spatium: f64, out: &mut Vec<Rect>) {
+        let at = at * node.transform;
+        for command in &node.commands {
+            if let PaintCommand::Glyph { codepoint, position, .. } = command
+                && is_notehead(*codepoint)
+            {
+                let p = at * *position;
+                out.push(Rect::new(p.x, p.y - 0.5 * spatium, p.x + 1.18 * spatium, p.y + 0.5 * spatium));
+            }
+        }
+        for child in &node.children {
+            heads_in(child, at, spatium, out);
+        }
+    }
+    fn walk(node: &SceneNode, at: Affine, spatium: f64, out: &mut Vec<Vec<Vec<Rect>>>) {
+        let at = at * node.transform;
+        if node.id.as_ref().is_some_and(|id| id.element_type == ElementType::Measure) {
+            let mut boxes = Vec::new();
+            heads_in(node, at * node.transform.inverse(), spatium, &mut boxes);
+            boxes.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            let mut chords: Vec<Vec<Rect>> = Vec::new();
+            for b in boxes {
+                match chords.last_mut() {
+                    Some(chord) if (chord[0].x0 - b.x0).abs() < 0.6 * spatium => chord.push(b),
+                    _ => chords.push(vec![b]),
+                }
+            }
+            out.push(chords);
+            return;
+        }
+        for child in &node.children {
+            walk(child, at, spatium, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, Affine::IDENTITY, spatium, &mut out);
+    out
+}
+
+/// Each bar's and staff's chords as the layout writes them: the primary
+/// voice's (the one with most chords, as the layout picks it), by tick.
+fn chords_of(score: &Score, bar: usize, staff: u8) -> Vec<(u32, u32)> {
+    let Some(measure) = score.parts.first().and_then(|part| part.measures.get(bar)) else { return Vec::new() };
+    let mut counts: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+    for event in &measure.events {
+        if let Event::Chord(c) = event
+            && c.staff == staff
+            && !c.grace
+        {
+            *counts.entry(c.voice).or_default() += 1;
+        }
+    }
+    let Some(voice) = counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(v, _)| v) else { return Vec::new() };
+    let mut out: Vec<(u32, u32)> = measure
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Chord(c) if c.staff == staff && c.voice == voice && !c.grace => Some((c.tick, c.duration)),
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup_by_key(|(tick, _)| *tick);
+    out
+}
+
+/// The noteheads `root` drew, matched to `score`'s chords measure by
+/// measure (a measure whose chords don't match its noteheads is left out).
+fn heads(root: &SceneNode, score: &Score, geometry: &Geometry) -> Vec<Head> {
+    let bars = geometry.widths.len();
+    let measures = measure_heads(root, geometry.spatium);
+    if bars == 0 || measures.len() != bars * usize::from(geometry.staves) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (k, chords) in measures.into_iter().enumerate() {
+        let (staff, bar) = ((k / bars) as u8 + 1, k % bars);
+        let written = chords_of(score, bar, staff);
+        if written.len() != chords.len() {
+            continue;
+        }
+        out.extend(written.into_iter().zip(chords).map(|((tick, duration), boxes)| Head { boxes, bar, tick, duration, staff }));
+    }
+    out
 }
 
 /// The layout's options for one system of `geometry` with `widths` its
@@ -182,8 +294,9 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     if inks.is_some() {
         mark_staff_lines(&mut root, width);
     }
+    let heads = heads(&root, score, geometry);
     let scene = engraving_canvas::record(&root, inks.and_then(Inks::map))?;
-    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off })
+    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads })
 }
 
 impl Engraved {

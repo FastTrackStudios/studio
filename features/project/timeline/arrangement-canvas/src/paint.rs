@@ -856,7 +856,7 @@ impl Painter {
                         if !keep_heads {
                             let font = lanes.pages.theme_of(head.page).map(|theme| theme.font().clone()).unwrap_or_default();
                             let clip = window.transform_rect_bbox(Rect::new(0.0, lanes.top, lanes.panel, camera.height));
-                            instanced.borrow_mut().place(&crate::instanced::Placed { page: fitted.clone(), at, inputs, wave: None, rename: None, font, zoom: camera.zoom, clip, fill: None, cut: 0.0 });
+                            instanced.borrow_mut().place(&crate::instanced::Placed { page: fitted.clone(), at, inputs, wave: None, rename: None, font, zoom: camera.zoom, clip, fill: None, cut: 0.0, detail: None });
                         }
                         painted.placed += 1;
                         painted.instanced.1 += 1;
@@ -1140,13 +1140,15 @@ impl Painter {
         let key = if (from, to) == (x0, x1) { item.key } else { item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64) };
         // What its waveform is drawn from: recorded again when its peaks arrive.
         let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
+        // What its detail draws now: recorded again once it's ready.
+        let key = item.detail.as_ref().map_or(key, |detail| key ^ detail.key().rotate_left(29));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));
         // A whole item whose slots the canvas fills (its waveform): drawn
         // from its page fitted to its size. Narrower than a few pixels it's
         // recorded at its size (few sizes, laid out once for every item).
         // Instanced, every item is drawn from a fitted page, a piece cut to
         // the view or one with a fill of its own too: no size is recorded.
-        let whole = (from, to) == (x0, x1) && item.fill.is_none();
+        let whole = (from, to) == (x0, x1) && item.fill.is_none() && item.detail.is_none();
         let fits = (whole && width >= FIT_MIN_PX) || self.instanced.is_some();
         let fitted = if fits { self.fitted_item(lanes, item, (width, height), camera.zoom, painted) } else { Fitting::No };
         if fitted == Fitting::Later {
@@ -1165,7 +1167,7 @@ impl Painter {
             let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
             let rename = (item.look.is_some() && !item.name.is_empty()).then(|| (STAND_IN, item.name.clone()));
             let cut = (from - x0) / camera.zoom.max(f64::EPSILON);
-            let placed = crate::instanced::Placed { page: fitted.clone(), at, inputs: inputs_of(item, (width, height), camera.zoom), wave: item.wave.clone(), rename, font, zoom: camera.zoom, clip, fill: item.fill.clone(), cut };
+            let placed = crate::instanced::Placed { page: fitted.clone(), at, inputs: inputs_of(item, (width, height), camera.zoom), wave: item.wave.clone(), rename, font, zoom: camera.zoom, clip, fill: item.fill.clone(), cut, detail: item.detail.clone().map(|detail| (detail, item.length)) };
             instanced.borrow_mut().place(&placed);
             painted.placed += 1;
             painted.instanced.0 += 1;
@@ -1209,7 +1211,26 @@ impl Painter {
             let values = item.values.clone().num("item.fade_in", item.fades.0 * camera.zoom).num("item.fade_out", item.fades.1 * camera.zoom);
             // Its waveform from what's kept of it, the part this recording
             // shows (from where it's cut) at this zoom; its other slots its own.
-            let fill: Option<Rc<crate::model::Paints>> = match &item.wave {
+            // Its detail in its slot, the item's whole span at this zoom
+            // (from where it's cut); a stand-in drawn until it's ready.
+            let stand_in = Rc::new(std::cell::Cell::new(false));
+            let fill: Option<Rc<crate::model::Paints>> = match &item.detail {
+                Some(detail) => {
+                    let (detail, own, length, waiting) = (detail.clone(), item.fill.clone(), item.length, stand_in.clone());
+                    let (cut, zoom) = ((from - x0) / camera.zoom.max(f64::EPSILON), camera.zoom);
+                    Some(Rc::new(move |canvas: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
+                        if slot.name == detail.slot() {
+                            let x0 = slot.rect.x0 - cut * zoom;
+                            let whole = Rect::new(x0, slot.rect.y0, x0 + length * zoom - 2.0 * slot.rect.x0.max(0.0), slot.rect.y1);
+                            if !detail.paint(canvas, slot, whole, zoom) {
+                                waiting.set(true);
+                            }
+                        } else if let Some(own) = &own {
+                            own(canvas, slot);
+                        }
+                    }))
+                }
+                None => match &item.wave {
                 Some(wave) => {
                     let (wave, waves, own) = (wave.clone(), self.waves.clone(), item.fill.clone());
                     let (cut, zoom) = ((from - x0) / camera.zoom.max(f64::EPSILON), camera.zoom);
@@ -1222,8 +1243,14 @@ impl Painter {
                     }))
                 }
                 None => item.fill.clone().map(|fill| Rc::new(move |canvas: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| fill(canvas, slot)) as Rc<crate::model::Paints>),
+                },
             };
-            self.recorded(lanes, key, item.page, (width, height), &values, fill.as_deref(), painted)
+            let recorded = self.recorded(lanes, key, item.page, (width, height), &values, fill.as_deref(), painted);
+            if stand_in.get() {
+                // Drawn again when what it's waiting for arrives (its key changes).
+                painted.pending += 1;
+            }
+            recorded
         };
         scene.append_shared(&recorded, at);
         painted.placed += 1;

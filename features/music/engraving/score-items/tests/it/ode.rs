@@ -61,6 +61,9 @@ fn every_instruments_first_phrase_engraves_with_its_bars_on_the_grid() {
         let inks = score_items::Inks { notes: peniko::Color::from_rgb8(125, 211, 252), staff: peniko::Color::from_rgba8(212, 212, 216, 110) };
         let engraved = engrave(&score, &geometry(&staff, 160.0, 110.0), Some(inks)).expect("engraved");
         picture(&name.to_lowercase().replace(' ', "-"), &engraved);
+        let chords: usize = score.parts[0].measures.iter().map(|m| m.events.iter().filter(|e| matches!(e, finale_import::score::model::Event::Chord(_))).count()).sum();
+        eprintln!("{name}: {} chords lit of {chords} written", engraved.heads.len());
+        assert!(!engraved.heads.is_empty(), "{name}: its noteheads are found");
         assert!(engraved.off < 1.0, "{name}: barlines off the grid by {:.2} px ({:?})", engraved.off, engraved.barlines);
     }
 }

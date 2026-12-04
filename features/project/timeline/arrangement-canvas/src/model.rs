@@ -20,6 +20,26 @@ pub type Paints = dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>);
 /// is recorded again each time the view moves.
 pub type Follow = Arc<dyn Fn(&mut dyn PageCanvas, &SlotAt<'_>, &Camera) + Send + Sync>;
 
+/// What fills an item's slot when it depends on the zoom and is made off
+/// the window thread (a MIDI item engraved as a staff, #1139): asked each
+/// time the item is placed, with the whole item's span at the zoom drawn,
+/// so it draws the part on screen at the size it's drawn. While what it
+/// draws at this size isn't ready it draws a stand-in and says so: the
+/// frame is drawn again until it is.
+pub trait Detail: Send + Sync {
+    /// The slot it fills (`staff`).
+    fn slot(&self) -> &str;
+
+    /// What it draws now, as a number: another once what it was making
+    /// arrives, so a recording of the stand-in isn't kept.
+    fn key(&self) -> u64;
+
+    /// Slot `slot` painted: `whole` is the item's whole span in the slot's
+    /// units (its left at the item's start), `pixels_per_second` the zoom it's
+    /// drawn at; `slot.rect` the part drawn. False: a stand-in, drawn again later.
+    fn paint(&self, canvas: &mut dyn PageCanvas, slot: &SlotAt<'_>, whole: kurbo::Rect, pixels_per_second: f64) -> bool;
+}
+
 /// A row of the lanes: a track's lane, or an envelope lane.
 #[derive(Clone)]
 pub struct Row {
@@ -117,6 +137,8 @@ pub struct Shown {
     /// keeps of it ([`crate::Waves`]): none for an item with no audio, or
     /// whose slot its own fill draws.
     pub wave: Option<Arc<dyn crate::Wave>>,
+    /// What fills its slot by the zoom ([`Detail`]): a MIDI item's staff.
+    pub detail: Option<Arc<dyn Detail>>,
     /// What it must share with its neighbours on its row to be drawn with
     /// them as one run when they're narrow ([`Lanes::join_runs`]): items
     /// drawn alike (page, name, colour, selection) share it; none never
