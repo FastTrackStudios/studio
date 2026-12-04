@@ -108,7 +108,8 @@ recital-import *args="":
         | tee "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/import-report.txt"
 
 # Studio on an imported setlist, its first song loaded, every song a switch away: `just setlist`
-# (Merry and Bright), `just setlist recital --dmx-to 127.0.0.1`. Its songs and setlists are
+# (Merry and Bright), `just setlist recital --dmx-to 127.0.0.1` (a viewer), `just setlist recital --dmx-usb
+# /dev/ttyUSB0` (a USB DMX converter; `serial:<number>` finds it by serial number). Its songs and setlists are
 # studio-data/<id> (SETLIST_DATA names another); more `--setlist <id>` from there open more.
 setlist id="merry-and-bright" *args="": helpers
     cargo build --profile release-fast -p studio

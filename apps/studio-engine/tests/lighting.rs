@@ -196,6 +196,10 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     nodes.insert(Role::Player { track: TrackId(1), kind: lighting_item::KIND }, graph.add_boxed(processor).unwrap());
     nodes.insert(Role::LightingOutlet, graph.add_outlet::<Dmx>().unwrap());
     for connection in described.connections() {
+        // The plain outlet here has no on-stop, so no timeline input.
+        if connection.to == Role::LightingOutlet && connection.input == "timeline" {
+            continue;
+        }
         if let (Some(from), Some(to)) = (nodes.get(&connection.from), nodes.get(&connection.to)) {
             graph.connect(*from, connection.output, *to, connection.input).unwrap();
         }
@@ -431,4 +435,211 @@ fn a_scheme_in_use_colours_what_names_its_slot() {
     engine.project.execute(action(serde_json::json!({ "action": "set_scheme", "scheme": "Ice" }))).unwrap();
     let ice = par_one(&engine, 0.1);
     assert!(ice[3] > 200 && ice[1] < 30, "Ice's Primary, blue: {ice:?}");
+}
+
+/// A pseudo-terminal's two ends: the master to read, the slave's path to
+/// give the engine as its USB port (never a device already on the machine).
+#[cfg(target_os = "linux")]
+fn pty() -> (std::fs::File, String) {
+    use std::os::fd::FromRawFd as _;
+    // SAFETY: posix_openpt returns a new descriptor or -1; grantpt,
+    // unlockpt and ptsname_r are given it and a buffer of the length passed.
+    unsafe {
+        let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        assert!(master >= 0, "a pseudo-terminal");
+        assert_eq!(libc::grantpt(master), 0);
+        assert_eq!(libc::unlockpt(master), 0);
+        let mut name = [0 as libc::c_char; 128];
+        assert_eq!(libc::ptsname_r(master, name.as_mut_ptr(), name.len()), 0);
+        let path = std::ffi::CStr::from_ptr(name.as_ptr()).to_str().unwrap().to_string();
+        (std::fs::File::from_raw_fd(master), path)
+    }
+}
+
+/// The launch's `--dmx-usb`, end to end: the engine started with the
+/// outputs' sender (`DmxOutput::Sender`, as `studio --dmx-usb` starts it),
+/// universe 1 patched to a USB port by the same action the app runs, and a
+/// lighting item playing: the bytes the port carries are the start code and
+/// the universe the outlet holds under the playhead. The port is a
+/// pseudo-terminal opened by the real serial code (250 kbaud 8N2).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lighting_item_playing_reaches_a_usb_ports_bytes() {
+    use dmx_out::DmxOut as _;
+    use std::io::Read as _;
+    use studio_engine::{Config, DmxOutput, Output as Sound};
+    use transport::Transport as _;
+
+    let (mut master, port) = pty();
+    let engine = studio_engine::start(Config {
+        output: Sound::Offline,
+        dmx: DmxOutput::Sender,
+        ..Config::default()
+    })
+    .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lights.json");
+    std::fs::write(&path, serde_json::to_string(&project_of(&lights())).unwrap()).unwrap();
+    engine.open(&path).unwrap();
+
+    let output = dmx_out::Output::new(1, dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Path(port.clone()))));
+    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).unwrap();
+    engine
+        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .expect("universe 1 patched to the USB port");
+
+    // Every 513 bytes the port carries, as they come.
+    let (tx, frames) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        loop {
+            let mut frame = vec![0_u8; 513];
+            if master.read_exact(&mut frame).is_err() || tx.send(frame).is_err() {
+                return;
+            }
+        }
+    });
+
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut samples = Vec::with_capacity(2 * 240_000);
+    engine.render_into(240_000, &mut samples).unwrap();
+    let want = *engine.lights().expect("lighting").universe(1).expect("universe 1 is patched");
+    assert!(want.iter().any(|level| *level > 0), "something is lit at 5 s");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut at = 10.0;
+    let mut heard = None;
+    while std::time::Instant::now() < deadline {
+        engine.send_lights(at);
+        at += 1.0;
+        if let Ok(frame) = frames.recv_timeout(std::time::Duration::from_millis(100))
+            && frame[1..] == want[..]
+        {
+            heard = Some(frame);
+            break;
+        }
+    }
+    let frame = heard.expect("the lit universe on the port within 5 s");
+    assert_eq!(frame[0], 0, "the start code first");
+
+    let status = engine.dmx_out().unwrap().status();
+    let usb = status.universes[0].usb.clone().expect("universe 1 has a port");
+    assert!(usb.connected, "{status:?}");
+    assert_eq!(usb.path.as_deref(), Some(port.as_str()));
+    assert_eq!(status.universes[0].protocols, [dmx_out::Protocol::Usb]);
+}
+
+/// The engine rendering `seconds` offline, a tenth at a time.
+fn render_for(engine: &studio_engine::Engine, seconds: f64) {
+    let mut rendered = Vec::new();
+    for _ in 0..(seconds * 10.0).round() as u32 {
+        engine.render_into(4_800, &mut rendered).unwrap();
+    }
+}
+
+/// An engine playing the lit item, its on-stop set by the action
+/// (`light_safety.set_on_stop`), played two seconds: its outlet's universe 1.
+fn playing_with(on_stop: serde_json::Value) -> (studio_engine::Engine, [u8; 512]) {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    set_on_stop(&engine, on_stop);
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 2.0);
+    let show = universe_one(&engine);
+    assert!(show.iter().any(|level| *level > 200), "lit while it plays");
+    (engine, show)
+}
+
+/// Stop where it is: the transport's own stop (the engine's, by its
+/// device's default, then returns the playhead to where play started).
+fn stop_in_place(engine: &studio_engine::Engine) {
+    use transport::Transport as _;
+    engine.transport.execute(TransportAction::Stop).unwrap();
+}
+
+/// Stop as Stop does in the app: back to where play started.
+fn stop(engine: &studio_engine::Engine) {
+    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Stop)).unwrap();
+}
+
+fn universe_one(engine: &studio_engine::Engine) -> [u8; 512] {
+    *engine.lights().unwrap().universe(1).unwrap()
+}
+
+/// On-stop (#1159), in the engine: `Hold` keeps the last frame on the wire
+/// (stopped where it was), and changes nothing the show sends.
+#[test]
+fn on_stop_hold_keeps_the_last_frame() {
+    let (engine, show) = playing_with(serde_json::json!("Hold"));
+    stop_in_place(&engine);
+    render_for(&engine, 1.0);
+    assert_eq!(universe_one(&engine), show);
+}
+
+/// With the app's Stop (back to where play started, where this show is
+/// dark), `Hold` leaves the wire as the show gives it: the same frame as
+/// with a rule that's set back to hold while stopped.
+#[test]
+fn on_stop_hold_changes_nothing() {
+    let (held, _) = playing_with(serde_json::json!("Hold"));
+    stop(&held);
+    render_for(&held, 1.0);
+    let (black, _) = playing_with(serde_json::json!("Black"));
+    stop(&black);
+    render_for(&black, 1.0);
+    set_on_stop(&black, serde_json::json!("Hold"));
+    render_for(&black, 0.1);
+    assert_eq!(universe_one(&held), universe_one(&black), "the show where the playhead is, either way");
+}
+
+/// The project's on-stop, by its action (`light_safety.set_on_stop`).
+fn set_on_stop(engine: &studio_engine::Engine, on_stop: serde_json::Value) {
+    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "light_safety.set_on_stop", "on_stop": on_stop})).unwrap();
+    engine
+        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .expect("the rule is set");
+}
+
+/// `Black`: every channel zero on the next frame after the stop; play again
+/// and the show's frame is back on the next frame. Through an output too
+/// (the in-memory one, patched to a USB port), so it holds for every kind.
+#[test]
+fn on_stop_black_is_zero_after_the_stop_and_play_brings_the_show_back() {
+    use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Usb, UsbDevice};
+    let (engine, show) = playing_with(serde_json::json!("Black"));
+    let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+    out.execute(OutputAction::AddOutput { output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))) })
+        .unwrap();
+    engine.set_dmx_out(Some(out.clone()));
+    engine.send_lights(10.0);
+    assert_eq!(out.last_sent(1), Some(show), "the show on the output while it plays");
+
+    stop_in_place(&engine);
+    render_for(&engine, 0.1);
+    assert_eq!(universe_one(&engine), [0; 512], "black on the next frame, where the show is lit");
+    engine.send_lights(11.0);
+    assert_eq!(out.last_sent(1), Some([0; 512]), "and on the output");
+
+    // Played again from where it stopped, the show's frame is back at once.
+    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 0.1);
+    let back = universe_one(&engine);
+    assert!(back.iter().zip(&show).all(|(now, was)| now.abs_diff(*was) <= 8), "the show's frame back at once");
+    engine.send_lights(12.0);
+    assert_eq!(out.last_sent(1), Some(back));
+}
+
+/// `FadeToBlack { seconds: 1.0 }`: about half after half a second, zero after one.
+#[test]
+fn on_stop_fades_to_black_over_its_seconds() {
+    let (engine, show) = playing_with(serde_json::json!({"FadeToBlack": {"seconds": 1.0}}));
+    let lit = show.iter().copied().max().unwrap();
+    stop_in_place(&engine);
+    render_for(&engine, 0.5);
+    let half = universe_one(&engine).iter().copied().max().unwrap();
+    let ratio = f32::from(half) / f32::from(lit);
+    assert!((0.4..=0.6).contains(&ratio), "about half after half a second: {half} of {lit}");
+    render_for(&engine, 0.6);
+    assert_eq!(universe_one(&engine), [0; 512], "black after a second");
 }

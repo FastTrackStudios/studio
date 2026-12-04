@@ -6485,9 +6485,11 @@ dependencies = [
  "dmx",
  "dmx-out",
  "dmx-out-fake",
+ "light-safety",
  "processor",
  "processor-conformance",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -19188,6 +19190,7 @@ dependencies = [
  "dioxus-native",
  "dioxus-ssr",
  "dirs",
+ "dmx-out",
  "dock",
  "dock-model",
  "effect-chains",

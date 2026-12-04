@@ -1,0 +1,164 @@
+//! What the rig does when the transport stops (the safety rules' on-stop,
+//! #1159), by hand: the outlet given the transport's timeline and a level,
+//! a block at a time. Hold changes nothing; Black is zero from the block
+//! that stops; FadeToBlack brings the frame on the wire at the stop down
+//! over its seconds of blocks; play again and the show's frame is back on
+//! that block. What it publishes is what every output sends, whatever its
+//! kind.
+
+use dmx::{Dmx, DmxEvent};
+use dmx_outlet::{DmxOutlet, DmxOutletProcessor};
+use light_safety::OnStop;
+use processor::{Format, Rig};
+use time::{Block, SampleRate, Samples};
+use transport::{Timeline, TimelineEvent};
+
+const FORMAT: Format = Format {
+    max_frames: 480,
+    channels: 1,
+    events: 64,
+};
+/// 480 frames at 48 kHz: a block is 10 ms.
+const FRAMES: u32 = 480;
+
+struct Outlet {
+    controller: dmx_outlet::DmxOutletController,
+    processor: DmxOutletProcessor,
+    rig: Rig,
+    block: Block,
+}
+
+impl Outlet {
+    fn new(on_stop: OnStop) -> Outlet {
+        let (controller, processor) = DmxOutlet::pair();
+        controller.set_on_stop(on_stop);
+        let rig = Rig::new(&processor, &FORMAT);
+        Outlet {
+            controller,
+            processor,
+            rig,
+            block: Block::new(0, FRAMES, SampleRate::constant(48_000)),
+        }
+    }
+
+    /// One block, the transport `playing` or not, with `level` on universe
+    /// 1's first channel if given. Universe 1's first channel as published.
+    fn block(&mut self, playing: bool, level: Option<u8>) -> u8 {
+        self.rig.clear_inputs(FRAMES);
+        let timeline = self.rig.input::<Timeline>(1).expect("the outlet follows the timeline");
+        assert!(timeline.push(TimelineEvent {
+            offset: 0,
+            position: Samples(i64::try_from(self.block.start).unwrap()),
+            playing,
+            bpm: 120.0,
+            metronome: false,
+        }));
+        if let Some(level) = level {
+            let dmx = self.rig.input::<Dmx>(0).unwrap();
+            assert!(dmx.push(DmxEvent {
+                offset: 0,
+                universe: 1,
+                channel: 0,
+                level
+            }));
+        }
+        self.rig.run(&mut self.processor, &self.block);
+        self.block = self.block.next();
+        self.processor.lights().universe(1).map_or(0, |u| u[0])
+    }
+
+    /// `blocks` blocks stopped, the last one's level.
+    fn stopped_for(&mut self, blocks: u32) -> u8 {
+        (0..blocks).map(|_| self.block(false, None)).last().unwrap_or(0)
+    }
+}
+
+#[test]
+fn hold_keeps_the_last_frame_on_the_wire_and_changes_nothing() {
+    let mut outlet = Outlet::new(OnStop::Hold);
+    assert_eq!(outlet.block(true, Some(200)), 200);
+    assert_eq!(outlet.block(false, None), 200);
+    assert_eq!(outlet.stopped_for(300), 200, "three seconds stopped, still held");
+    assert_eq!(outlet.block(false, Some(90)), 90, "what the show sends while stopped goes out");
+}
+
+#[test]
+fn a_fade_brings_down_the_frame_the_wire_had_at_the_stop() {
+    // A stop that returns the playhead to a dark start: the player sends
+    // its dark frame on the stop's block; the fade is of what was lit.
+    let mut outlet = Outlet::new(OnStop::FadeToBlack { seconds: 1.0 });
+    assert_eq!(outlet.block(true, Some(200)), 200);
+    let first = outlet.block(false, Some(0));
+    assert!(first >= 198, "the lit frame, starting down: {first}");
+    let half = outlet.stopped_for(49);
+    assert!((95..=105).contains(&half), "{half}");
+    assert_eq!(outlet.block(true, None), 0, "play again: the show's own frame, dark at the start");
+}
+
+#[test]
+fn black_is_zero_from_the_block_that_stops_and_play_brings_the_show_back() {
+    let mut outlet = Outlet::new(OnStop::Black);
+    assert_eq!(outlet.block(true, Some(200)), 200);
+    assert_eq!(outlet.block(false, None), 0, "black on the stop's block");
+    assert_eq!(outlet.stopped_for(100), 0);
+    assert_eq!(outlet.block(true, None), 200, "play again: the show's frame on that block");
+    assert!(
+        outlet
+            .controller
+            .wait_for_lights(outlet.processor.lights(), std::time::Duration::from_secs(5)),
+        "the control side reads it"
+    );
+}
+
+#[test]
+fn fade_to_black_comes_down_over_its_seconds() {
+    let mut outlet = Outlet::new(OnStop::FadeToBlack { seconds: 1.0 });
+    assert_eq!(outlet.block(true, Some(200)), 200);
+    let first = outlet.block(false, None);
+    assert!(first >= 198, "it starts from the show's level: {first}");
+    let half = outlet.stopped_for(49); // 0.5 s after the stop
+    assert!((95..=105).contains(&half), "about half after half a second: {half}");
+    let end = outlet.stopped_for(51); // 1.0 s
+    assert_eq!(end, 0, "black after its second");
+    assert_eq!(outlet.stopped_for(10), 0);
+    assert_eq!(outlet.block(true, None), 200);
+}
+
+#[test]
+fn an_engine_that_never_played_shows_its_lights_as_they_are() {
+    // A cue taken by hand before anything played: there was no stop.
+    let mut outlet = Outlet::new(OnStop::Black);
+    assert_eq!(outlet.block(false, Some(150)), 150);
+    assert_eq!(outlet.stopped_for(10), 150);
+}
+
+#[test]
+fn the_rule_changed_while_stopped_takes_effect_on_the_next_block() {
+    let mut outlet = Outlet::new(OnStop::Hold);
+    outlet.block(true, Some(200));
+    assert_eq!(outlet.block(false, None), 200);
+    outlet.controller.set_on_stop(OnStop::Black);
+    assert_eq!(outlet.block(false, None), 0, "black from the next block");
+    outlet.controller.set_on_stop(OnStop::Hold);
+    assert_eq!(outlet.block(false, None), 200, "held again: the show as it is");
+}
+
+#[test]
+fn an_outlet_with_no_timeline_holds() {
+    // Not connected to a transport (a graph with no lighting player has
+    // none): nothing stops, so the frame is as it is.
+    let (_controller, mut processor) = DmxOutlet::pair();
+    processor_runs_without_a_timeline(&mut processor);
+}
+
+fn processor_runs_without_a_timeline(processor: &mut DmxOutletProcessor) {
+    let mut rig = Rig::new(processor, &FORMAT);
+    assert!(rig.input::<Dmx>(0).unwrap().push(DmxEvent {
+        offset: 0,
+        universe: 1,
+        channel: 0,
+        level: 9
+    }));
+    rig.run(processor, &Block::new(0, FRAMES, SampleRate::constant(48_000)));
+    assert_eq!(processor.lights().universe(1).unwrap()[0], 9);
+}

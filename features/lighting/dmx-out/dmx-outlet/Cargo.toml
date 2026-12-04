@@ -12,6 +12,9 @@ kind = "impl"
 [dependencies]
 dmx.workspace = true
 dmx-out.workspace = true
+# The safety rules' on-stop, and the transport it follows to know a stop.
+light-safety.workspace = true
+transport.workspace = true
 processor.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
