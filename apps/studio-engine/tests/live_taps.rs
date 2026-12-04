@@ -190,3 +190,22 @@ fn trim_is_applied_before_the_chain() {
     assert!((rms("pre_fx") - (sine - 12.0)).abs() < 1e-3, "trimmed before the chain: {}", rms("pre_fx"));
     assert!((rms("post_fader") - (sine - 18.0)).abs() < 1e-2, "trim and fader both: {}", rms("post_fader"));
 }
+
+/// The master's live meter and `listen.measure_mix` read the same
+/// integrated loudness of the same three seconds, within 0.1 LU: one LUFS
+/// in the tree (`dsp_core`'s `LoudnessMeter`), live and offline.
+#[test]
+fn the_live_meter_agrees_with_measure_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    let measured = run(&engine, "listen.measure_mix", json!({"tracks": [1], "span": {"from": 0.0, "to": 3.0}})).unwrap().unwrap();
+    let master = measured["rows"].as_array().expect("rows").iter().find(|row| row["track"].is_null()).unwrap_or_else(|| panic!("the master's row: {measured}"));
+    let offline = master["figures"]["loudness"]["integrated_lufs"].as_f64().expect("measured");
+    engine.render_wav(3 * u64::from(RATE)).unwrap();
+    let live = engine.levels().master().loudness.expect("the master measures loudness");
+    assert!((f64::from(live.integrated) - offline).abs() < 0.1, "live {} against offline {offline}", live.integrated);
+    // By hand: a 1 kHz sine at -X dBFS on both sides reads -X LUFS (EBU
+    // Tech 3341 case 1: K-weighting's gain at 1 kHz meets the -0.691
+    // offset); the fader puts it at -6.02 dBFS a side.
+    assert!((f64::from(live.integrated) + 6.0).abs() < 0.1, "{}", live.integrated);
+}

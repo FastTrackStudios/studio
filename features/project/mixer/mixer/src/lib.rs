@@ -1035,11 +1035,30 @@ pub struct Levels {
     /// Blocks that went over full scale on either side, so far.
     #[serde(default)]
     pub clips: u64,
+    /// How alike the two sides were over the last block: 1 the same, 0
+    /// unrelated (or silent), −1 one the other turned over.
+    #[serde(default)]
+    pub correlation: f32,
+    /// Its loudness, where the strip measures it (the master always).
+    #[serde(default)]
+    pub loudness: Option<Loudness>,
 }
 
 /// How much a hold falls each block: about half a second after a transient
 /// at a hundred blocks a second (the old `metering::HOLD_DECAY`).
 pub const HOLD_DECAY: f32 = 0.96;
+
+/// A strip's loudness (EBU R128, ITU-R BS.1770): momentary (400 ms),
+/// short-term (3 s) and integrated (gated, since it was last reset) in
+/// LUFS, and the true peak (oversampled, the louder side) in dBTP.
+/// −200 is silence or nothing measured yet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Loudness {
+    pub momentary: f32,
+    pub short_term: f32,
+    pub integrated: f32,
+    pub true_peak: f32,
+}
 
 impl Levels {
     /// The reading after a block whose peaks were `left` and `right`: the

@@ -1,7 +1,9 @@
 //! A strip's meter, called by hand: a known sine reads the level worked out
 //! by hand (peak the amplitude, RMS the amplitude over √2); the hold falls
 //! by `mixer::HOLD_DECAY` a block; clipped blocks are counted; nothing is
-//! allocated.
+//! allocated. Correlation every block; loudness (EBU Tech 3341 signals,
+//! made here) and true peak where the meter measures them, still allocating
+//! nothing for as long as it runs.
 
 use audio::Audio;
 use processor::{Format, Rig};
@@ -25,7 +27,19 @@ fn sine(n: usize, amplitude: f32) -> f32 {
 
 /// Run `blocks` blocks of `fill(frame, channel)` through a meter: its readings, block by block.
 fn run(blocks: usize, fill: impl Fn(usize, usize) -> f32) -> Vec<mixer::Levels> {
-    let (controller, mut meter) = StripMeter::new();
+    run_on(StripMeter::new(), blocks, fill)
+}
+
+/// [`run`] on a meter that measures loudness too.
+fn run_loud(blocks: usize, fill: impl Fn(usize, usize) -> f32) -> Vec<mixer::Levels> {
+    run_on(StripMeter::with_loudness(48_000.0), blocks, fill)
+}
+
+fn run_on(
+    (controller, mut meter): (strip_meter::StripMeterController, strip_meter::StripMeterProcessor),
+    blocks: usize,
+    fill: impl Fn(usize, usize) -> f32,
+) -> Vec<mixer::Levels> {
     let mut rig = Rig::new(&meter, &FORMAT);
     let mut block = Block::new(0, FRAMES, RATE);
     let mut readings = Vec::new();
@@ -94,4 +108,64 @@ fn every_block_over_full_scale_is_counted_and_a_reader_holds_the_clip() {
     assert!(readings[4].clipped_since(1));
     assert!(!readings[4].clipped_since(2), "cleared once acknowledged");
     assert!(!readings[4].clipped(), "the last block itself didn't clip");
+}
+
+/// Ten seconds: the gates and the 3 s window filled many times over.
+const TEN_SECONDS: usize = 1000;
+
+#[test]
+fn integrated_reads_minus_23_for_the_reference_tone() {
+    // EBU Tech 3341 case 1: a 1 kHz sine at -23 dBFS on both sides reads
+    // -23 LUFS momentary, short-term and integrated, within 0.1.
+    let amplitude = 10_f32.powf(-23.0 / 20.0);
+    let last = *run_loud(TEN_SECONDS, |n, _| sine(n, amplitude)).last().expect("read");
+    let loudness = last.loudness.expect("it measures loudness");
+    for (what, lufs) in [("momentary", loudness.momentary), ("short-term", loudness.short_term), ("integrated", loudness.integrated)] {
+        assert!((lufs + 23.0).abs() < 0.1, "{what}: {lufs}");
+    }
+}
+
+#[test]
+fn the_gates_leave_out_silence_and_what_is_far_quieter() {
+    // Tech 3341 case 3 in short: -36 dBFS for 10 s, -23 for 10 s, then
+    // silence for 10 s: the relative gate drops the -36 part, the absolute
+    // gate the silence, so integrated is the loud part's -23.
+    let quiet = 10_f32.powf(-36.0 / 20.0);
+    let loud = 10_f32.powf(-23.0 / 20.0);
+    let block = FRAMES as usize;
+    let last = *run_loud(3 * TEN_SECONDS, |n, _| match n / (TEN_SECONDS * block) {
+        0 => sine(n, quiet),
+        1 => sine(n, loud),
+        _ => 0.0,
+    })
+    .last()
+    .expect("read");
+    let integrated = last.loudness.expect("measured").integrated;
+    assert!((integrated + 23.0).abs() < 0.1, "{integrated}");
+}
+
+#[test]
+fn true_peak_catches_an_intersample_over() {
+    // A quarter-rate sine a quarter cycle off its crest: every sample at
+    // ±1 (0 dBFS), the wave between them at √2 (+3 dBTP).
+    let wave = |n: usize, _| ((n as f64 * std::f64::consts::FRAC_PI_2 + std::f64::consts::FRAC_PI_4).sin() * std::f64::consts::SQRT_2) as f32;
+    let last = *run_loud(100, wave).last().expect("read");
+    assert!((last.peak_left - 1.0).abs() < 1e-5, "the samples' peak is 0 dBFS: {}", last.peak_left);
+    let true_peak = last.loudness.expect("measured").true_peak;
+    assert!(true_peak > 2.5 && true_peak < 3.5, "the true peak is about +3 dBTP: {true_peak}");
+}
+
+#[test]
+fn correlation_is_one_for_a_mono_pair_minus_one_inverted_and_zero_silent() {
+    let same = run(2, |n, _| sine(n, 0.5));
+    let inverted = run(2, |n, channel| if channel == 0 { sine(n, 0.5) } else { -sine(n, 0.5) });
+    let silent = run(2, |_, _| 0.0);
+    assert!((same[1].correlation - 1.0).abs() < 1e-6, "{}", same[1].correlation);
+    assert!((inverted[1].correlation + 1.0).abs() < 1e-6, "{}", inverted[1].correlation);
+    assert_eq!(silent[1].correlation, 0.0);
+}
+
+#[test]
+fn a_meter_without_loudness_reads_none() {
+    assert_eq!(run(2, |n, _| sine(n, 0.5))[1].loudness, None);
 }

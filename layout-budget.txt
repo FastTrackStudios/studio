@@ -78,7 +78,7 @@
    7 drum-trigger-dsp
    3 drum-trigger-engine
    0 drum-trigger-view
-  76 dsp-core
+  77 dsp-core
   23 dynamics-dsp
   10 dynamics-view
   19 edit-classes-dsp

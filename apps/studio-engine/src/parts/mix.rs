@@ -233,8 +233,10 @@ pub(crate) fn wire(
     metronome: metronome::MetronomeProcessor,
     master: strip_fader::StripFaderProcessor,
     meters: &Meters,
+    rate: f64,
 ) -> Result<BTreeMap<Role, NodeId>, GraphError> {
-    let (master_meter, master_meter_processor) = strip_meter::StripMeter::new();
+    // The master's meter measures loudness always (LUFS, true peak).
+    let (master_meter, master_meter_processor) = strip_meter::StripMeter::with_loudness(rate);
     meters.set_master(master_meter);
     let nodes = BTreeMap::from([
         (Role::Transport, graph.add(transport)?),
