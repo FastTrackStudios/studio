@@ -87,6 +87,30 @@ pub struct Curves {
     pub take: Vec<curve::Point>,
     pub mute: Vec<curve::Point>,
     pub pan: Vec<curve::Point>,
+    /// Where each envelope was last read (volume, take, mute, pan): read
+    /// frame after frame, a cursor steps instead of searching.
+    pub walk: Walk,
+}
+
+/// Cursors over a clip's envelopes, kept beside them. Where they are is
+/// not what the curves are: two `Curves` with the same points are equal
+/// wherever their cursors stand.
+#[derive(Debug, Clone, Default)]
+pub struct Walk([core::cell::Cell<curve::Cursor>; 4]);
+
+impl PartialEq for Walk {
+    fn eq(&self, _: &Walk) -> bool {
+        true
+    }
+}
+
+impl Walk {
+    fn value(&self, n: usize, points: &[curve::Point], at: f64) -> Option<f64> {
+        let mut cursor = self.0[n].get();
+        let value = cursor.value(points, at);
+        self.0[n].set(cursor);
+        value
+    }
 }
 
 impl Curves {
@@ -101,20 +125,22 @@ impl Curves {
             take,
             mute: curves.mute.clone(),
             pan: curves.pan.clone(),
+            walk: Walk::default(),
         };
         (!(made.volume.is_empty() && made.take.is_empty() && made.mute.is_empty() && made.pan.is_empty())).then_some(made)
     }
 
     /// The gain on each side at clip frame `k`: volume × take volume,
-    /// nothing while muted, through the pan's balance.
+    /// nothing while muted, through the pan's balance. Each envelope read
+    /// through its cursor: exactly what `curve::value_at` gives.
     pub fn gains(&self, k: i64) -> (f64, f64) {
         let at = self.shift + k as f64 * self.per_frame;
-        let value = |points: &[curve::Point], rest: f64| curve::value_at(points, at).unwrap_or(rest);
-        if value(&self.mute, 0.0) > 0.5 {
+        let value = |n: usize, points: &[curve::Point], rest: f64| self.walk.value(n, points, at).unwrap_or(rest);
+        if value(2, &self.mute, 0.0) > 0.5 {
             return (0.0, 0.0);
         }
-        let gain = value(&self.volume, 1.0) * value(&self.take, 1.0);
-        let (left, right) = mixer::balance(value(&self.pan, 0.0));
+        let gain = value(0, &self.volume, 1.0) * value(1, &self.take, 1.0);
+        let (left, right) = mixer::balance(value(3, &self.pan, 0.0));
         (gain * left, gain * right)
     }
 }

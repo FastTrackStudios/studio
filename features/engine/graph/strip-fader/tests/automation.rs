@@ -298,3 +298,46 @@ fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor() {
         assert_eq!(heard.to_bits(), (LEVEL * left).to_bits(), "frame {k}");
     }
 }
+
+/// What a block costs with every lane moving (volume, pre-FX volume, pan,
+/// pre-FX pan, mute), each of `points` points spread over ten seconds:
+/// through the processor (cursors) and frame by frame through the
+/// definition (`Lanes::gains`, a search per frame, what the fader did
+/// before). A baseline for PERF.md, not a check; run it on purpose:
+/// `cargo test --release -p strip-fader --test automation -- --ignored --nocapture cost_per_block`
+#[test]
+#[ignore = "a baseline, not a check"]
+fn cost_per_block() {
+    let size: u32 = 256;
+    for points in [2_usize, 8, 64, 4_096] {
+        let line: Vec<(f64, f64, Shape)> =
+            (0..points).map(|k| (k as f64 * 10.0 / points as f64, if k % 2 == 0 { 0.2 } else { 0.8 }, Shape::SlowStartEnd)).collect();
+        let lanes = Lanes {
+            volume: lane(&line),
+            volume_pre_fx: lane(&line),
+            pan: lane(&line),
+            pan_pre_fx: lane(&line),
+            mute: lane(&line.iter().map(|&(at, _, shape)| (at, 0.0, shape)).collect::<Vec<_>>()),
+            volume_replaces: true,
+            pan_replaces: false,
+        };
+        let blocks = 48_000 * 10 / size as usize;
+        let (_controller, mut fader, mut rig) = rig(size, 8, lanes.clone());
+        let mut out = Vec::with_capacity(size as usize * blocks);
+        let mut at = Block::new(0, size, RATE);
+        let started = std::time::Instant::now();
+        for _ in 0..blocks {
+            block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out);
+            at = at.next();
+        }
+        let cursor = started.elapsed().as_secs_f64() / blocks as f64;
+        let started = std::time::Instant::now();
+        let mut sum = 0.0_f32;
+        for frame in 0..blocks * size as usize {
+            sum += lanes.gains(&unity(), frame as f64 / 48_000.0).0;
+        }
+        let search = started.elapsed().as_secs_f64() / blocks as f64;
+        std::hint::black_box(sum);
+        println!("{points:>5} points a lane: {:>6.2} µs a block through the processor, {:>6.2} µs searching every frame", cursor * 1e6, search * 1e6);
+    }
+}
