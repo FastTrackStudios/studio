@@ -122,7 +122,7 @@ fn sunday() -> (Performer<FakeEngine>, FakeEngine) {
             title: String::new(),
             arrangement: None,
             key: Some(Key::major(2)),
-            tempo: None,
+            tempo: None, part: None,
         },
         Piece::song(SongId("missing".into()), ""),
         Piece::song(SongId("three".into()), ""),
