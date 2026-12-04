@@ -253,6 +253,17 @@ pub struct Screen {
     /// the window in them ([`THEME_EVERY_MS`]).
     theme_files: Rc<RefCell<Option<(String, theme::Watch)>>>,
     theme_looked: Rc<Cell<f64>>,
+    /// The library's setlists (which open here, which shown): the setlist
+    /// bar's switcher. Empty: no setlist open, and the bar takes no room.
+    pub setlists: Signal<Vec<setlist_bar::model::Listed>>,
+    /// The setlist shown: its songs, the one loaded.
+    pub set: Signal<setlist_bar::model::Set>,
+    /// Each of its songs' outlines, as their sessions were read.
+    pub outlines: Signal<std::collections::BTreeMap<setlist::EntryId, setlist_bar::model::Outline>>,
+    /// Where each of its songs was left.
+    pub left_at: Signal<std::collections::BTreeMap<setlist::EntryId, f64>>,
+    /// The hub's setlist revision when they were last read.
+    sets_seen: Rc<Cell<Option<u64>>>,
 }
 
 /// How often the window looks at its theme's files, by its clock: four
@@ -347,6 +358,11 @@ impl Screen {
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             theme_files: Rc::default(),
             theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
+            setlists: Signal::new(Vec::new()),
+            set: Signal::new(setlist_bar::model::Set::default()),
+            outlines: Signal::new(std::collections::BTreeMap::new()),
+            left_at: Signal::new(std::collections::BTreeMap::new()),
+            sets_seen: Rc::new(Cell::new(None)),
             platform,
         }
     }
@@ -608,6 +624,11 @@ impl Screen {
             let mut refused = self.refused;
             refused.set(Some(why));
             return;
+        }
+        // A setlist's: the hub's, which loads the song in the engine and
+        // has every window follow it.
+        if let Action::Perform(perform) = action {
+            return self.perform(perform);
         }
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
@@ -1055,11 +1076,76 @@ impl Screen {
 
     /// One screen refresh: take in what arrived, send our presence at its
     /// rate, say who we are now and then, move the playhead, measure.
+    /// Do a setlist's action (`perform.*`: a song or setlist switched to,
+    /// one opened or closed) through the hub; refused, the bottom line says why.
+    pub fn perform(&self, action: setlist::PerformAction) {
+        let Some(hub) = &self.platform.hub else {
+            let mut refused = self.refused;
+            refused.set(Some("setlists are played by the studio hosting the session".into()));
+            return;
+        };
+        let now = self.now();
+        let done = hub.borrow_mut().perform(action, now);
+        let mut refused = self.refused;
+        match done {
+            Ok(()) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+            }
+            Err(why) => refused.set(Some(why)),
+        }
+        self.follow_sets(now);
+        self.redraw();
+    }
+
+    /// The windows follow the engine's song, and the setlist bar what the
+    /// hub has open, when either changed.
+    fn follow_sets(&self, now: f64) {
+        let Some(hub) = &self.platform.hub else { return };
+        let followed = hub.borrow_mut().follow(now);
+        let revision = hub.borrow().sets_revision();
+        if !followed && self.sets_seen.get() == Some(revision) {
+            return;
+        }
+        self.sets_seen.set(Some(revision));
+        let (listed, bar, left_at) = {
+            let mut hub = hub.borrow_mut();
+            let left_at = hub.sets().shown().map(|open| open.left_at.clone()).unwrap_or_default();
+            (hub.listed(), hub.bar(), left_at)
+        };
+        let (set, outlines) = bar.unwrap_or_default();
+        let (mut a, mut b, mut c, mut d) = (self.setlists, self.set, self.outlines, self.left_at);
+        if *a.peek() != listed {
+            a.set(listed);
+        }
+        if *b.peek() != set {
+            b.set(set);
+        }
+        if *c.peek() != outlines {
+            c.set(outlines);
+        }
+        if *d.peek() != left_at {
+            d.set(left_at);
+        }
+        if followed {
+            self.redraw();
+        }
+    }
+
+    /// How tall the setlist bar is (0: no setlist open).
+    pub fn setlist_bar_height(&self) -> f32 {
+        if self.setlists.read().iter().any(|listed| listed.shown) { setlist_bar::HEIGHT as f32 } else { 0.0 }
+    }
+
     pub fn tick(&self) {
         let _span = tracing::info_span!("ui.tick").entered();
         let frame = self.frames.get() + 1;
         self.frames.set(frame);
         let now = self.now();
+        // First: the engine moved to another song (or session), every
+        // window follows before any takes in what arrived.
+        self.follow_sets(now);
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
             {
@@ -1381,10 +1467,39 @@ pub fn App() -> Element {
                     }
                 }
             },
+            SetlistBarHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
             RefusedLine {}
             KeyLine {}
             PerfLine {}
+        }
+    }
+}
+
+/// The setlist bar across the top, over every screenset (old Studio's top
+/// bar): nothing when no setlist is open.
+#[component]
+fn SetlistBarHere() -> Element {
+    let screen: Screen = use_context();
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let width = match (viewport, given) {
+        (Some(Viewport(size)), _) => size().0,
+        (None, Some(WindowSize(w, _))) => f64::from(w),
+        (None, None) => f64::from(WindowSize::default().0),
+    };
+    let performing = screen.clone();
+    let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
+    rsx! {
+        setlist_bar::SetlistBar {
+            setlists: screen.setlists,
+            set: screen.set,
+            outlines: screen.outlines,
+            project: screen.project,
+            playhead: screen.playhead,
+            left_at: screen.left_at,
+            width,
+            on_perform,
         }
     }
 }
@@ -2259,7 +2374,7 @@ fn ChartPanel() -> Element {
     let WindowSize(w, h) = try_use_context().unwrap_or_default();
     let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "chart");
     let share = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
-    let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 };
+    let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 } + screen.setlist_bar_height();
     let (width, height) = (w as f32, ((h as f32 - top) * share).max(120.0));
     let reading = screen.clone();
     // Read again only when the song changes, not each frame it plays.
@@ -2295,7 +2410,7 @@ fn StagePanel() -> Element {
     let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage");
     let tall = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
     let wide = holds.and_then(|holds| holds.beside).map_or(1.0, |(_, share)| 1.0 - share);
-    let (width, height) = ((w as f32 * wide).max(120.0), (h as f32 * tall).max(120.0));
+    let (width, height) = ((w as f32 * wide).max(120.0), ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0));
     let look = ::theme::current::use_look();
     let look = stage_view::StageLook {
         ground: look.chrome.surface_deep.css(),

@@ -219,6 +219,8 @@ pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
         "midi" => "item.midi",
         "cue" | "lighting" | "light" => "item.lighting",
         "video" => "item.video",
+        // A patch change: its patch's name in its patch's colour.
+        "patch" => "item.empty",
         _ => "item.empty",
     }
 }

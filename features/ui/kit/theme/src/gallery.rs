@@ -955,7 +955,15 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("notation.typing", ENGRAVED),
     ("notation.playing", ENGRAVED),
     ("notation.status", ENGRAVED),
+    ("setlist.bar", SETLIST),
+    ("setlist.song", SETLIST),
+    ("setlist.step", SETLIST),
+    ("setlist.switcher", SETLIST),
+    ("setlist.menu.row", SETLIST),
 ];
+
+/// Why the setlist bar's pages aren't in a gallery shot.
+const SETLIST: &str = "the setlist bar shows only with a setlist open: the gallery's shots are of the golden session alone; `setlist-bar`'s own tests draw it";
 
 /// Why the engraved page's parts are not in this gallery.
 const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot Chart`)";

@@ -1,0 +1,24 @@
+[package]
+name = "patch-change-local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Patch changes mapped to the track's own Signal fx: its loaded profile's patches"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+patch-change.workspace = true
+project.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+signal-performance.workspace = true
+parameters.workspace = true
+track.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# The mapping's promises (tests/it).
+patch-change-conformance.workspace = true

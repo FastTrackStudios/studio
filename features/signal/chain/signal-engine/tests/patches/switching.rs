@@ -146,3 +146,31 @@ fn a_patch_is_picked_by_its_place() {
     assert!(!control.play_at(2));
     assert_eq!(control.playing(), "b/1");
 }
+
+/// A `patch` value moved at a frame inside a block (as automation lands
+/// it): the switch starts at exactly that frame, with the fade.
+#[test]
+fn a_patch_value_switches_at_the_frame_it_lands_on() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(0.0))], "a/1");
+    let mut buffers = Rig::new(&rig, &FORMAT);
+    let mut heard = Vec::new();
+    for n in 0..10u64 {
+        if n == 4 {
+            // Block 4 is frames 512 to 639: the value lands on frame 549.
+            processor::Processor::automate(&mut rig, 512 + 37, 0, 1.0 / signal::LAST_PATCH);
+        }
+        if let Some(input) = buffers.input::<Audio>(0) {
+            for channel in input.channels_mut() {
+                channel[..128].fill(0.5);
+            }
+        }
+        buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+        heard.extend_from_slice(&buffers.output::<Audio>(0).expect("an output").channel(0)[..128]);
+    }
+    assert_eq!(control.playing(), "b/1", "the value picked the second patch");
+    assert!(heard[..549].iter().all(|s| (*s - 0.5).abs() < 1e-6), "the first patch to the frame before");
+    assert!((heard[549] - 0.5).abs() < 1e-6, "the fade starts at the frame: all of the old one");
+    assert!(heard[550] < 0.5, "and moves from the next: {}", heard[550]);
+    assert!(heard[heard.len() - 1].abs() < 1e-6, "the second patch (silent) after the fade");
+    assert!(largest_step(&heard) < 0.01, "no step: {}", largest_step(&heard));
+}

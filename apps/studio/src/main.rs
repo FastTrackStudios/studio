@@ -96,8 +96,10 @@ struct Options {
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
     dmx_to: Option<std::net::Ipv4Addr>,
-    /// The setlist opened at the start (`--setlist <id>`): its first song's session loaded.
-    setlist: Option<String>,
+    /// The setlists opened at the start (`--setlist <id>`, as many as
+    /// given): the last one shown, its first song's session loaded; the
+    /// others open in the setlist bar's switcher.
+    setlists: Vec<String>,
 }
 
 impl Options {
@@ -112,7 +114,7 @@ impl Options {
             drive: false,
             import_to: None,
             dmx_to: None,
-            setlist: None,
+            setlists: Vec::new(),
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -136,7 +138,7 @@ impl Options {
                 }
                 "--headless" => options.headless = true,
                 "--setlist" => {
-                    options.setlist = Some(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
+                    options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
                 "--dmx-to" => {
                     let ip = args.next().and_then(|ip| ip.parse().ok());
@@ -252,9 +254,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             if let Some(path) = &options.path {
                 open(&engine, path, options.import_to.as_deref())?;
             }
-            if let Some(setlist) = &options.setlist {
-                open_setlist(&engine, setlist)?;
-            }
             ConnectionAction::Share
         }
     };
@@ -276,6 +275,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let network_ref = network.network();
     let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
+    // The setlists asked for, through the hub (what the setlist bar shows):
+    // the last one shown, its first song loaded.
+    if joining.is_none() {
+        for setlist in &options.setlists {
+            open_setlist(&mut hub.borrow_mut(), setlist)?;
+        }
+    }
     // Signal Live, asked for: the rig started now, before the window, so it
     // plays from the moment the engine does. On its interface the
     // instrument is the engine's first input.
@@ -355,6 +361,18 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
+    // Every window follows the engine to the next song it opens: a copy of
+    // its own (as its first was made) and a carrier back into the session.
+    {
+        let mut hub = hub.borrow_mut();
+        for platform in &platforms {
+            hub.add_window(platform.studio.clone(), if options.headless { studio_assembly::copy } else { studio_assembly::copy_reading_apart });
+        }
+        let (network, invite) = (network.network(), invite.clone());
+        hub.rejoin_with(Box::new(move |peer| {
+            network.connect(&invite, PeerId(peer)).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the session: {why}"))
+        }));
+    }
     // A crowd of made-up collaborators, when asked for (`STUDIO_CROWD=3`):
     // real copies of the session on a thread of their own, for as long as
     // the app runs.
@@ -484,22 +502,17 @@ fn start(output: Output, network_dmx: bool, interface: Option<&signal_performanc
     }
 }
 
-/// The setlist `id` opened: its first song that's here loaded as the
-/// session, the set's songs a switch away (`perform.*`, the setlist bar).
-fn open_setlist(engine: &Engine, id: &str) -> Result<(), String> {
-    use setlist::{SetPerformer as _, SetlistStore as _};
+/// The setlist `id` opened through the hub: shown in the setlist bar,
+/// its first song that's here loaded as the session (or, open already,
+/// switched to).
+fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
+    use setlist::SetPerformer as _;
     let started = Instant::now();
-    let setlist = setlist::SetlistId(id.to_owned());
-    let store = engine.setlist_store().ok_or("no setlists' folder")?;
-    let resolved = store.resolve(setlist.clone()).map_err(|why| format!("setlist {id}: {why}"))?;
-    let performer = engine.performer().ok_or("no set player")?;
-    performer
-        .perform(setlist::PerformAction::OpenSetlist { setlist, from: None })
+    hub.perform(setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None }, now_ms())
         .map_err(|why| format!("setlist {id}: {why}"))?;
-    let followed = performer.followed();
+    let followed = hub.engine().performer().and_then(|performer| performer.followed());
     eprintln!(
-        "studio: setlist {id}: {} entries; playing {} ({}) in {:.0?}",
-        resolved.setlist.entries.len(),
+        "studio: setlist {id}: playing {} ({}) in {:.0?}",
         followed.as_ref().map_or("nothing", |f| f.title.as_str()),
         followed.as_ref().map_or("", |f| f.folder.as_str()),
         started.elapsed()
