@@ -58,6 +58,10 @@ pub struct Staff {
     pub chart_text: Option<std::sync::Arc<str>>,
 }
 
+/// The shortest bar a staff has, ticks: a 64th note. Shorter is a sliver
+/// a tempo point leaves at a barline, left out.
+pub const SLIVER: i64 = TICKS_PER_QUARTER / 16;
+
 /// The bars from `begin` to `end` quarter notes on `tempo`, ticks and
 /// seconds from `position` seconds.
 fn bars_of(tempo: &TempoMap, (position, length): (f64, f64)) -> Vec<Bar> {
@@ -74,6 +78,13 @@ fn bars_of(tempo: &TempoMap, (position, length): (f64, f64)) -> Vec<Bar> {
             break;
         }
         let next = tempo.beats_at_bar(BarPosition { bar: number + 1, beat: 1, fraction: 0.0 }).0;
+        // A sliver, not a bar: a tempo point that sets the meter again a
+        // hair past a barline (a song's start a few microseconds after its
+        // count-in's end) leaves one no one reads.
+        if tick_of(next) - tick_of(start) < SLIVER {
+            number += 1;
+            continue;
+        }
         let signature = tempo.signature_at(Seconds(tempo.seconds_at(Beats(start)).0 + 1e-6));
         bars.push(Bar {
             number,

@@ -1,6 +1,8 @@
 presence: Presence { edit_cursor: 0.0, time_selection: None, loop_range: None, tracks: [], items: [], marks: [], razor: [] }
 playhead: 2.400
 item 110 on track 109: 0.000 s, 21.600 s long
+item 118 on track 108: 0.000 s, 21.600 s long
+item 119 on track 112: 2.400 s, 19.200 s long
 section Verse
   bar 1: C@1 "Fold the pa-per"
   bar 2: F@1 "small and white"

@@ -236,6 +236,8 @@ impl ScoreDetail {
             .staff()
             .bars
             .iter()
+            // (A sliver of a bar says nothing of how wide a quarter is.)
+            .filter(|bar| bar.length >= score_items::staff::SLIVER)
             .map(|bar| (bar.seconds.1 - bar.seconds.0) * pixels_per_second * midi_item::TICKS_PER_QUARTER as f64 / bar.length.max(1) as f64)
             .fold(f64::INFINITY, f64::min);
         ramp(spatium, 3.0, 4.0).min(ramp(quarter / spatium.max(1e-9), 2.0, 3.0))

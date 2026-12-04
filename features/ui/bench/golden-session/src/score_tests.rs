@@ -126,3 +126,27 @@ fn a_chord_charts_bars_engrave_along_the_timeline_as_its_pages_draw_them() {
     assert!(engraved.staff_top.is_some_and(|top| (top - geometry.staff_top()).abs() < 1.0), "the staff where the row puts it: {:?}", engraved.staff_top);
     assert!(engraved.prefix > 0.0, "a clef, key and time at its start");
 }
+
+/// A setlist song's chart (#1139, the owner's Merry and Bright): its count-in
+/// then a tempo point that sets the meter again a hair past the count-in's
+/// last barline (where the recording's downbeat fell) left a bar 0 ticks
+/// long, and the arrangement, judging the item by its narrowest quarter
+/// note, never drew its chart. Made up here: the shape, not the song.
+#[test]
+fn a_tempo_point_a_hair_past_a_barline_leaves_no_bar_and_the_chart_engraves() {
+    let text = "Hair Test - Nobody\n#B 85bpm 4/4\n\nCount 2\n\nVS 4\nBmaj7 / G#m7 / C#m9 / F#7 /\nBmaj7\n>F#7_4 r2.\nB\n";
+    let layout = chart_apply::layout(text).expect("the chart lays out");
+    let played: Vec<(f64, usize, usize)> = layout.bars.iter().map(|bar| (bar.at, bar.section, bar.index)).collect();
+    let bar = 4.0 * 60.0 / 85.001;
+    let four = tempo_map::TimeSignature::default();
+    let point = |at: f64| tempo_map::TempoPoint { signature: Some(four), ..tempo_map::TempoPoint::new(at, 85.001) };
+    // The count-in's two bars end at 2 bars; the song's own start 15 µs later.
+    let tempo = tempo_map::TempoMap::from_points(85.001, four, [point(0.0), point(2.0 * bar + 15e-6)]);
+    let staff = Staff::of_chart(std::sync::Arc::from(text), &played, (7.6e-6, 6.0 * bar), &tempo, "Chart");
+    assert!(staff.bars.iter().all(|b| b.length >= score_items::staff::SLIVER), "no sliver of a bar: {:?}", staff.bars.iter().map(|b| (b.length, b.seconds)).collect::<Vec<_>>());
+    assert_eq!(staff.bars.len(), 6, "the count-in's two and the song's four");
+    assert_eq!(staff.chart.iter().filter(|b| b.is_some()).count(), 6, "every bar the chart's (the count-in its own two)");
+    let geometry = Geometry { widths: staff.bars.iter().map(|b| (b.seconds.1 - b.seconds.0) * 30.0).collect(), height: 138.0, spatium: 138.0 / 21.0, staves: 1, chart: true };
+    let engraved = score_items::engrave_chart(text, &staff.chart, &geometry, None).expect("engraved");
+    assert!(engraved.staff_top.is_some(), "its staff drawn");
+}
