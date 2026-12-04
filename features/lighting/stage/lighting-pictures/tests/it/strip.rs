@@ -156,3 +156,50 @@ fn picture_cost() {
     }
     println!("every lighting item ({}) at 1 s a column: {tiles} tiles in {:?}", lighting.len(), started.elapsed());
 }
+
+/// A stage frame is the stage from above at that moment: the item's
+/// fixtures as dots in the colours the show plays then, the others faint.
+#[test]
+fn a_stage_frame_shows_the_items_fixtures_in_their_colours_then() {
+    let project = ootb();
+    let item = project.items.get(item_at(&project, "Key + Fill", 53.0)).unwrap().clone();
+    let mut show = Show::of(project.clone());
+    let rows = rows(&show, &item);
+    let frame = 15 * 2; // two seconds in
+    let made = lighting_pictures::stage_frame(&mut show, &item, &rows, frame);
+    assert_eq!((made.width, made.height), lighting_pictures::STAGE_SIZE);
+    let mut column = Vec::new();
+    show.column(item.position + 2.0, &mut column);
+    let pixels: std::collections::HashSet<[u8; 3]> = made.rgba.chunks(4).map(|p| [p[0], p[1], p[2]]).collect();
+    for row in &rows {
+        let colour = column[*row];
+        if colour.iter().any(|v| *v >= 24) {
+            assert!(pixels.contains(&colour), "tree par {row}'s colour {colour:?} is drawn");
+        }
+    }
+}
+
+/// Asked for while it plays, an item's stage frame is made off the caller's
+/// thread with the one after it; the next ask shows the last made until
+/// its own is.
+#[test]
+fn an_items_stage_frames_are_made_ahead_and_the_last_shown_meanwhile() {
+    let project = ootb();
+    let id = item_at(&project, "Key + Fill", 53.0);
+    let pictures = Pictures::new();
+    let picture = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
+    assert!(picture.frame(30).is_none(), "asked for, nothing made yet");
+    pictures.settle();
+    let (first, current) = picture.frame(30).expect("made");
+    assert!(current);
+    let (next, current) = picture.frame(31).expect("made ahead");
+    assert!(current, "the frame after was made with it");
+    let item = project.items.get(id).unwrap().clone();
+    let mut show = Show::of(project);
+    let rows = rows(&show, &item);
+    assert_eq!(first.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 30).rgba.as_slice());
+    assert_eq!(next.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 31).rgba.as_slice());
+    let (shown, current) = picture.frame(90).expect("the last made, meanwhile");
+    assert!(!current);
+    assert!(shown.data.id() == next.data.id() || shown.data.id() == first.data.id());
+}

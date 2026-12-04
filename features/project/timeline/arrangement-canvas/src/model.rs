@@ -50,7 +50,24 @@ pub trait Detail: Send + Sync {
     /// span there (its slot's height). A staff's clef, key and time. Nothing
     /// by default.
     fn start(&self, _canvas: &mut dyn PageCanvas, _at: (kurbo::Affine, f64), _whole: kurbo::Rect, _pixels_per_second: f64) {}
+
+    /// How many frames a second it's drawn moving at ([`Detail::moving`]),
+    /// or none (0, the default): it doesn't move.
+    fn moving_fps(&self) -> f64 {
+        0.0
+    }
+
+    /// It moving, `seconds` into the item, in `rect` (under `at`): a
+    /// lighting item's effect on its stage (#1144). Drawn by the canvas's
+    /// rule only: on screen, and playing or selected, a few at a time.
+    /// False: a stand-in (or nothing) while its frame is made.
+    fn moving(&self, _canvas: &mut dyn PageCanvas, _at: kurbo::Affine, _rect: kurbo::Rect, _seconds: f64) -> bool {
+        true
+    }
 }
+
+/// The most items drawn moving at once ([`Detail::moving`], #1144's rule).
+pub const MOST_MOVING: usize = 8;
 
 /// The page that lights a note while it sounds (#1139).
 pub const PLAYING_PAGE: &str = "score.playing";

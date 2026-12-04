@@ -129,6 +129,11 @@ pub struct Painter {
     /// How many looks' pages it has drawn: a fit asked under an earlier
     /// one is dropped when it comes back.
     looks: u64,
+    /// When it first drew something moving: the clock a selected item
+    /// loops its own length on.
+    clock: Option<web_time::Instant>,
+    /// The frames a second of what it drew moving last time (0: nothing).
+    animating: f64,
 }
 
 /// Each row's items over spans of time, recorded at one zoom: by row,
@@ -366,6 +371,28 @@ impl Painter {
     #[must_use]
     pub fn new() -> Painter {
         Painter::default()
+    }
+
+    /// Seconds on the clock selected items loop on (from the first ask).
+    fn clock_seconds(&mut self) -> f64 {
+        self.clock.get_or_insert_with(web_time::Instant::now).elapsed().as_secs_f64()
+    }
+
+    /// Whether something was drawn moving last frame: frames go on at
+    /// its rate.
+    #[must_use]
+    pub fn animating(&self) -> bool {
+        self.animating > 0.0
+    }
+
+    /// Which frame of what moves is due now (0 while nothing moves): a
+    /// frame is drawn again when it changes.
+    #[must_use]
+    pub fn motion_frame(&self) -> u64 {
+        match self.clock {
+            Some(clock) if self.animating > 0.0 => (clock.elapsed().as_secs_f64() * self.animating).floor() as u64,
+            _ => 0,
+        }
     }
 
     /// Paint the heads' meters from `levels` from now on.
@@ -824,6 +851,22 @@ impl Painter {
         // The play cursor: here only when no moving layer draws it (and
         // over instanced items, with them).
         if let Some((at, trail)) = play {
+            // Lighting items' effects moving (#1144's rule), as the moving
+            // layer draws them where there's one.
+            let clock = self.clock_seconds();
+            let moving = moving_items(lanes, camera, Some((at, trail)), clock, (&plan, y0));
+            self.animating = moving.iter().map(|(detail, ..)| detail.moving_fps()).fold(0.0, f64::max);
+            for (detail, rect, seconds) in moving {
+                match &self.instanced {
+                    Some(instanced) => {
+                        let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+                        instanced.borrow_mut().moving(detail, device, rect, seconds, clip);
+                    }
+                    None => {
+                        let _ = detail.moving(&mut crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene)), device, rect, seconds);
+                    }
+                }
+            }
             // The notes playing, lit, under the cursor (only while it plays).
             let lit = if trail > 0.0 { playing_boxes(lanes, camera, at, (&plan, y0)) } else { Vec::new() };
             for (rect, values, key) in lit {
@@ -1121,6 +1164,15 @@ impl Painter {
                 scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
                 painted.placed += 1;
             }
+        }
+
+        // Lighting items' effects moving (#1144's rule).
+        let clock = self.clock_seconds();
+        let moving = moving_items(lanes, camera, play, clock, (&plan, y0));
+        self.animating = moving.iter().map(|(detail, ..)| detail.moving_fps()).fold(0.0, f64::max);
+        for (detail, rect, seconds) in moving {
+            let _ = detail.moving(&mut crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene)), device, rect, seconds);
+            painted.placed += 1;
         }
 
         // The notes playing, lit (only while it plays: its trail is its motion).
@@ -1830,6 +1882,50 @@ fn starts<'l>(lanes: &'l Lanes, camera: &Camera, (plan, y0): (&crate::model::Pla
         }
     }
     out
+}
+
+/// The items on screen drawn moving (#1144's rule): those whose detail
+/// moves, under the play cursor while it plays (at its time), then the
+/// selected ones (looping their own length on `clock` seconds); at most
+/// [`crate::model::MOST_MOVING`]. Each: its detail, where it's drawn (a
+/// box at the left of the item's part on screen, under its name; pixels
+/// from the lanes' left, `y0` the rows' top on screen), seconds into it.
+fn moving_items<'l>(lanes: &'l Lanes, camera: &Camera, play: Option<(f64, f64)>, clock: f64, (plan, y0): (&crate::model::Plan<'_>, f64)) -> Vec<(&'l Arc<dyn crate::Detail>, Rect, f64)> {
+    let (mut playing, mut selected) = (Vec::new(), Vec::new());
+    let (left_s, right_s) = camera.seconds();
+    for index in plan.between(camera.top, camera.top + (camera.height - lanes.top).max(0.0)) {
+        let (row_top, row_height) = plan.span(index);
+        for shown in &lanes.items[lanes.items_on(index)] {
+            let Some(detail) = &shown.detail else { continue };
+            if detail.moving_fps() <= 0.0 || shown.start > right_s || shown.start + shown.length < left_s {
+                continue;
+            }
+            let Some(rect) = stage_box(camera, shown, (y0 + row_top, row_height)) else { continue };
+            match play.filter(|(at, trail)| *trail > 0.0 && *at >= shown.start && *at < shown.start + shown.length) {
+                Some((at, _)) => playing.push((detail, rect, at - shown.start)),
+                None if shown.values.flag_of("item.selected") => selected.push((detail, rect, clock % shown.length.max(1e-3))),
+                None => {}
+            }
+        }
+    }
+    playing.extend(selected);
+    playing.truncate(crate::model::MOST_MOVING);
+    playing
+}
+
+/// Where an item's motion is drawn: a 16:9 box at the left of its part on
+/// screen, under its name (a row taller than 40 px names it), at most 54
+/// px tall; none where the item or its row is too small for one.
+fn stage_box(camera: &Camera, shown: &crate::Shown, (top, height): (f64, f64)) -> Option<Rect> {
+    let (x0, x1) = (camera.x_of(shown.start).max(0.0), camera.x_of(shown.start + shown.length).min(camera.width));
+    let label = if height > 40.0 { 13.0 } else { 2.0 };
+    let tall = (height - label - 5.0).min(54.0);
+    let wide = tall * 16.0 / 9.0;
+    if tall < 12.0 || x1 - x0 < wide + 8.0 {
+        return None;
+    }
+    let (left, top) = (x0 + 3.0, top + 1.0 + label);
+    Some(Rect::new(left, top, left + wide, top + tall))
 }
 
 /// The notes sounding at `at` on the score items on screen: each
