@@ -4,7 +4,9 @@
 //! Supports both paginated (MuseScore-style) and continuous scroll modes.
 
 pub mod adapters;
+mod along;
 mod annotations;
+mod bar_body;
 mod bar_chords;
 pub mod chord_layout;
 pub mod chord_renderer;
@@ -74,6 +76,7 @@ pub use collision::{ChordCollisionContext, resolve_chord_positions};
 
 pub(crate) use system_breaking::is_dense_rhythm;
 
+pub use along::{BarAlong, ChartAlong};
 use annotations::volta_at;
 use section_plan::{key_signature_fifths, prevailing_fifths_at};
 

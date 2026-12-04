@@ -1,0 +1,183 @@
+//! A chart laid along a timeline (#1139): the arrangement's Master Rhythm
+//! row, the chart's played bars one after another on one staff, each where
+//! the song's tempo map puts it and as wide. Every bar is drawn by the same
+//! code the continuous and page layouts draw it with ([`ChartLayoutEngine::lay_bar`]),
+//! so the row reads exactly as the chart does on paper: its slashes and
+//! hits, its chords' symbols in the chart's fonts, its cues, dynamics and
+//! sections' labels.
+
+use std::collections::HashMap;
+
+use super::bar_body::{BarFrame, BarRun};
+use super::section_plan::{MeterRun, SectionBreaking, SectionPlan, system_prefix};
+use super::{ChartLayoutEngine, chord_renderer, notation_renderer, prefix_renderer};
+use crate::Chart;
+use crate::engraver::layout::context::LayoutContextOwned;
+use crate::engraver::layout::tlayout::BarlineType;
+use crate::engraver::scene::id::{ElementType, SemanticId};
+use crate::engraver::scene::node::SceneNode;
+use crate::sections::SectionType;
+
+/// One played bar on the timeline: where it starts and how wide it is
+/// (the layout's units), and which written bar it plays (its section's
+/// index in the chart and its own in the section); none for a bar the
+/// chart doesn't write (a count-in).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarAlong {
+    pub x: f64,
+    pub width: f64,
+    pub bar: Option<(usize, usize)>,
+}
+
+/// A chart laid along a timeline.
+pub struct ChartAlong {
+    pub scene: SceneNode,
+    /// How wide the clef, key and time at its start are: drawn into the
+    /// first bar's own width, so every barline stays where it's given.
+    pub prefix_width: f64,
+}
+
+impl ChartLayoutEngine {
+    /// [`Self::layout_chart_along`] under `config` (a preset's, as
+    /// [`Self::layout_chart_with_config`] lays a page out under it): the row
+    /// in the sizes and fonts the chart's own pages have.
+    #[must_use]
+    pub fn layout_chart_along_with_config(&self, chart: &Chart, bars: &[BarAlong], staff_y: f64, config: &super::ChartLayoutConfig) -> ChartAlong {
+        let engine = ChartLayoutEngine {
+            config: config.clone(),
+            style: std::sync::Arc::clone(&self.style),
+            text_font_data: self.text_font_data.clone(),
+            symbol_font_data: self.symbol_font_data.clone(),
+        };
+        engine.layout_chart_along(chart, bars, staff_y)
+    }
+
+    /// `chart`'s `bars` (played, in order) on one staff whose top line is
+    /// at `staff_y`, each where and as wide as given, the clef, key and time
+    /// at the first.
+    #[must_use]
+    pub fn layout_chart_along(&self, chart: &Chart, bars: &[BarAlong], staff_y: f64) -> ChartAlong {
+        let ctx_owned = LayoutContextOwned::new_minimal(self.styled_for_config());
+        let ctx = ctx_owned.as_context();
+        let (text_metrics, harmony_style) = self.measured_fonts();
+        let spatium = self.config.spatium;
+        let staff_height = spatium * 4.0;
+        let time_signature = chart.time_signature.map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8));
+        let mut root = SceneNode::group(SemanticId::new(ElementType::Page, 0));
+        let (Some(first), Some(last)) = (bars.first(), bars.last()) else {
+            return ChartAlong { scene: root, prefix_width: 0.0 };
+        };
+
+        // Each drawn section's first bar among the measured ones, and its plan.
+        let (chart_measurements, _) = self.premeasure_chart(chart, &harmony_style);
+        let mut offsets = HashMap::new();
+        let mut offset = 0;
+        for (index, section) in chart.sections.iter().enumerate() {
+            if section.section.section_type.is_compact() || matches!(section.section.section_type, SectionType::End) {
+                continue;
+            }
+            offsets.insert(index, offset);
+            offset += section.measures().len();
+        }
+        let mut plans: HashMap<usize, SectionPlan<'_>> = HashMap::new();
+        for section in bars.iter().filter_map(|bar| bar.bar.map(|(section, _)| section)) {
+            if !plans.contains_key(&section) && section < chart.sections.len() {
+                let breaking = SectionBreaking { chart_measurements: &chart_measurements, measure_offset: offsets.get(&section).copied().unwrap_or(0), content_width: f64::MAX / 4.0 };
+                plans.insert(section, self.plan_section(chart, section, &breaking));
+            }
+        }
+        let section_letters = self.compute_section_letters(&chart.sections);
+
+        root.add_child(SceneNode::anonymous_leaf(self.draw_staff_lines(first.x, staff_y, last.x + last.width - first.x)));
+        let mut id_counter = 100u64;
+
+        // The clef, key and time at the start, as the bar there has them.
+        let mut prefix_width = 0.0;
+        if let Some((section, measure)) = bars.iter().find_map(|bar| bar.bar)
+            && let (Some(chart_section), Some(plan)) = (chart.sections.get(section), plans.get(&section))
+        {
+            let prefix = system_prefix(chart, section, &[measure], &plan.key_changes_in_section, true, spatium);
+            let context = prefix.render_context(first.x, staff_y, spatium, self.section_clef_for(chart, chart_section), None, time_signature);
+            let drawn = prefix_renderer::render_system_prefix(&context, id_counter, &ctx);
+            for node in drawn.nodes {
+                root.add_child(node);
+            }
+            id_counter = drawn.next_id;
+            prefix_width = prefix.prefix_width;
+        }
+
+        let widths: Vec<f64> = bars.iter().map(|bar| bar.width).collect();
+        let mut meter_run = MeterRun::new(time_signature);
+        let mut previous_chord_symbol = None;
+        let mut before: Option<(usize, usize)> = None;
+        for (k, along) in bars.iter().enumerate() {
+            let (x, width) = if k == 0 { (along.x + prefix_width, (along.width - prefix_width).max(spatium)) } else { (along.x, along.width) };
+            let found = along.bar.and_then(|(section, measure)| {
+                let chart_section = chart.sections.get(section)?;
+                Some((section, measure, chart_section, chart_section.measures().get(measure)?, plans.get(&section)?))
+            });
+            let Some((section, measure_idx, chart_section, measure, plan)) = found else {
+                // A bar the chart doesn't write: its staff, and its barline.
+                root.add_child(self.draw_barline(along.x + along.width, staff_y, staff_height, BarlineType::Single));
+                before = None;
+                continue;
+            };
+            // A bar after the one written before it carries on its line (a
+            // chord still sounding isn't named again); any other starts one.
+            let follows = measure_idx > 0 && before == Some((section, measure_idx - 1));
+            if !follows {
+                previous_chord_symbol = None;
+            }
+            // A section's label at its first bar, as wide as the chart's
+            // margin and above its staff (on a page it's in the margin, left
+            // of the line; along a timeline there's a bar there).
+            if measure_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header() {
+                let mut label =
+                    self.create_section_label(&chart_section.section, along.x, self.config.margins.left, staff_y, staff_height, section_letters.get(&section).copied(), &ctx, id_counter);
+                label.transform = kurbo::Affine::translate((0.0, -(staff_height + 6.0 * spatium))) * label.transform;
+                id_counter += 1;
+                root.add_child(label);
+            }
+            let local_measure_idx = usize::from(follows);
+            let mut system_skyline = notation_renderer::MeasureSkyline::new();
+            self.lay_bar(
+                BarFrame {
+                    chart,
+                    chart_section,
+                    plan,
+                    measure,
+                    measure_idx,
+                    local_measure_idx,
+                    // Never a section's first line: its dynamics stack under the label drawn above.
+                    sys_idx: 1,
+                    global_system_index: 1,
+                    global_measure_index: k,
+                    measure_x: x,
+                    this_measure_width: width,
+                    distributed_widths: &widths[k - local_measure_idx..],
+                    staff_y,
+                    content_x: x,
+                    content_width: width,
+                    clef_width: 0.0,
+                    system_artic_lift: chord_renderer::system_articulation_lift(std::iter::once(measure), spatium),
+                    section_start_dynamic_stack: None,
+                    chart_measurements: &chart_measurements,
+                    global_section_measure_offset: offsets.get(&section).copied().unwrap_or(0),
+                    time_signature,
+                    harmony_style: &harmony_style,
+                    text_metrics: &text_metrics,
+                    ctx: &ctx,
+                },
+                BarRun {
+                    meter_run: &mut meter_run,
+                    previous_chord_symbol: &mut previous_chord_symbol,
+                    id_counter: &mut id_counter,
+                    system_skyline: &mut system_skyline,
+                },
+                &mut root,
+            );
+            before = Some((section, measure_idx));
+        }
+        ChartAlong { scene: root, prefix_width }
+    }
+}
