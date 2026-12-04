@@ -654,3 +654,92 @@ fn a_track_recording_nothing_in_reaper_is_monitor_only_here() {
     assert!(!state.mixer.strip(TrackId(1)).records());
     assert_eq!(state.mixer.strip(TrackId(2)).record, mixer::Record::Input);
 }
+
+// ── old data: envelopes REAPER keeps (automation 15, #1127) ──────────────
+
+/// Written by hand from REAPER's file format, `POOLEDENVINST`'s fields in
+/// the order `rpp` reads them (pool first); not yet checked against a file
+/// REAPER saved: a pool; track 1 in latch with a trim envelope and a pooled
+/// item on its volume; track 2 receiving track 1 with the send's volume
+/// enveloped.
+const KEPT: &str = "<REAPER_PROJECT 0.1 \"7.0\" 0
+  <POOLEDENV
+    ID 3
+    NAME \"Swell\"
+    SRCLEN 2
+    PT 0 0.25 0
+    PT 2 0.75 0
+  >
+  <TRACK
+    NAME \"Vox\"
+    AUTOMODE 4
+    <VOLENV2
+      EGUID {11111111-1111-1111-1111-111111111111}
+      ACT 1 -1
+      VIS 1 1 1
+      LANEHEIGHT 0 0
+      ARM 1
+      DEFSHAPE 0 -1 -1
+      PT 0 1 0
+      PT 10 1 0
+      POOLEDENVINST 3 4 4 0 1 0 0.5 1 1 0 0 1 0 0 0 0
+    >
+    <TRIMVOLENV
+      EGUID {22222222-2222-2222-2222-222222222222}
+      ACT 1 -1
+      VIS 1 1 1
+      LANEHEIGHT 0 0
+      ARM 0
+      DEFSHAPE 0 -1 -1
+      PT 0 0.5 0
+    >
+  >
+  <TRACK
+    NAME \"Bus\"
+    AUXRECV 0 0 1 0 0 0 0 0 0 -1:U 0 -1 ''
+    <AUXVOLENV
+      EGUID {33333333-3333-3333-3333-333333333333}
+      ACT 1 -1
+      VIS 1 1 1
+      LANEHEIGHT 0 0
+      ARM 0
+      DEFSHAPE 0 -1 -1
+      PT 0 0.5 0
+      PT 4 1 0
+    >
+  >
+>
+";
+
+#[test]
+fn a_send_envelope_lands_on_the_send_and_a_trim_on_the_trim() {
+    let (state, _) = opened(KEPT);
+    let send = state.routing.sends().first().expect("track 2's receive is a send").id;
+    let on_send = state.automation.on(&Target::SendVolume(send).address()).expect("the send's volume envelope");
+    assert_eq!(on_send.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>(), [(0.0, 0.5), (4.0, 1.0)]);
+    let trim = parameters::Address::new(parameters::Holder::Track(1), parameters::strip::TRIM_VOLUME);
+    assert_eq!(state.automation.on(&trim).map(|e| e.points.len()), Some(1), "TRIMVOLENV is the trim envelope");
+    let by_name = |e: &&automation::Envelope| matches!(&e.target.parameter, parameters::ParameterId::Name(name) if name.starts_with("other/"));
+    assert!(!state.automation.envelopes().iter().any(|e| by_name(&e)), "nothing left by name");
+}
+
+#[test]
+fn a_tracks_automode_is_its_mode() {
+    let (state, _) = opened(KEPT);
+    assert_eq!(state.automation.mode_of(automation::ModeOwner::Track(TrackId(1))), automation::Mode::Latch);
+    assert_eq!(state.automation.mode_of(automation::ModeOwner::Track(TrackId(2))), automation::Mode::TrimRead);
+}
+
+#[test]
+fn pooled_items_are_carried_on_their_pool() {
+    let (state, notes) = opened(KEPT);
+    let pool = state.automation_items.pool(automation::PoolId(3)).expect("the pool");
+    assert_eq!((pool.length, pool.points.len()), (2.0, 2));
+    let item = state.automation_items.items().first().expect("the instance");
+    let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume");
+    assert_eq!((item.envelope, item.pool, item.at, item.length, item.loops), (volume.id, automation::PoolId(3), 4.0, 4.0, true));
+    // REAPER's baseline 0.5 with amplitude 1 leaves the curve as it is.
+    assert_eq!((item.baseline, item.amplitude), (0.0, 1.0));
+    assert_eq!(state.automation_items.value_at(volume, 5.0), Some(0.5), "half way up the pool's ramp, a second in");
+    assert!(!whats(&notes).iter().any(|what| matches!(what, What::AutomationItems { .. })), "no items left out: {notes:?}");
+}

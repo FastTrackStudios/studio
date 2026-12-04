@@ -22,13 +22,17 @@ use crate::{RppParseError, RppResult, parse_rpp_file};
 // r[impl rpp.parse.project]
 pub fn parse_project_text(content: &str) -> RppResult<ReaperProject> {
     let parsed = parse_rpp_file(content)?;
-    ReaperProject::from_rpp_project(&parsed).map_err(RppParseError::ParseError)
+    let mut project = ReaperProject::from_rpp_project(&parsed).map_err(RppParseError::ParseError)?;
+    project.pooled_envelopes = crate::types::envelope::PooledEnvelope::all_in(content);
+    Ok(project)
 }
 
 /// Parse project text with selective typed decode options.
 pub fn parse_project_text_with_options(content: &str, options: DecodeOptions) -> RppResult<ReaperProject> {
     let parsed = parse_rpp_file(content)?;
-    ReaperProject::from_rpp_project_with_options(&parsed, options).map_err(RppParseError::ParseError)
+    let mut project = ReaperProject::from_rpp_project_with_options(&parsed, options).map_err(RppParseError::ParseError)?;
+    project.pooled_envelopes = crate::types::envelope::PooledEnvelope::all_in(content);
+    Ok(project)
 }
 
 /// Read and parse a full `.RPP` project file into typed [`ReaperProject`].

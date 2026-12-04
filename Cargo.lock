@@ -16717,6 +16717,7 @@ dependencies = [
  "media",
  "midi-item",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",

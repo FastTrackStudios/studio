@@ -1362,7 +1362,11 @@ impl Track {
                     }
 
                     if options.parse_envelopes && nested_block.block_type == BlockType::Envelope {
-                        if let Ok(envelope) = Envelope::from_block(nested_block) {
+                        if let Ok(mut envelope) = Envelope::from_block(nested_block) {
+                            // A send's envelope follows its receive's line.
+                            if envelope.envelope_type.starts_with("AUX") {
+                                envelope.receive = track.receives.len().checked_sub(1);
+                            }
                             track.envelopes.push(envelope);
                         }
                         continue;

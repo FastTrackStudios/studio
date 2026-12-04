@@ -595,6 +595,7 @@ mod tests {
             }],
             automation_items: vec![],
             extension_data: vec![],
+            receive: None,
         });
         target.tracks.push(track);
 
