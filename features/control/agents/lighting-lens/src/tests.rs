@@ -164,3 +164,42 @@ fn a_placement_is_one_undo_step() {
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 0, "the placement is taken back, the show stays");
 }
+
+/// The song the agent's proof lights (`WRITE_SONG=<file.json>`): made up
+/// here, never the owner's. "Paper Lanterns", 120 bpm in 4/4 (2 s a bar):
+/// Intro 4 bars, Verse 8, Chorus 8, Verse 8, Chorus 8, Bridge 4, Chorus 8,
+/// Outro 4; markers on each chorus's first beat ("Hit") and the bridge's
+/// last bar ("Drop"); the made-up rig (8 pars, 2 heads), five colour
+/// palettes, two schemes, two focus points. A project description: Studio
+/// opens it (`studio paper-lanterns.json`).
+#[test]
+fn writes_the_made_up_song() {
+    let Some(path) = std::env::var_os("WRITE_SONG") else { return };
+    let (surface, _) = song();
+    for id in 1..=3 {
+        surface.call("marker.remove_region", json!({ "id": id })).expect("the small song's regions go");
+    }
+    surface.call("marker.remove_marker", json!({ "id": 10 })).expect("its marker goes");
+    let form = [("Intro", 4), ("Verse", 8), ("Chorus", 8), ("Verse", 8), ("Chorus", 8), ("Bridge", 4), ("Chorus", 8), ("Outro", 4)];
+    let mut bar = 0.0;
+    for (n, (name, bars)) in form.iter().enumerate() {
+        let (start, end) = (bar * 2.0, (bar + f64::from(*bars)) * 2.0);
+        surface.call("marker.add_region", json!({ "region": { "id": 100 + n, "start": start, "end": end, "name": name } })).unwrap();
+        if *name == "Chorus" {
+            surface.call("marker.add_marker", json!({ "marker": { "id": 200 + n, "at": start, "name": "Hit" } })).unwrap();
+        }
+        if *name == "Bridge" {
+            surface.call("marker.add_marker", json!({ "marker": { "id": 300, "at": end - 2.0, "name": "Drop" } })).unwrap();
+        }
+        bar += f64::from(*bars);
+    }
+    for (name, [red, green, blue]) in [("Amber", [1.0, 0.6, 0.0]), ("Teal", [0.0, 0.6, 0.6]), ("White", [1.0, 1.0, 1.0])] {
+        surface.call("palette.add_palette", json!({ "palette": { "name": name, "body": { "kind": "colour", "red": red, "green": green, "blue": blue } } })).unwrap();
+    }
+    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Ice", "slots": { "Primary": "Blue", "Accent": "Teal" } } })).unwrap();
+    for (name, at) in [("Centre", [0.0, 2.0, 0.0]), ("Audience", [0.0, 8.0, 1.5])] {
+        surface.call("patch.set_focus_point", json!({ "point": { "name": name, "at": { "x": at[0], "y": at[1], "z": at[2] } } })).unwrap();
+    }
+    let project = surface.call("read.get_project", json!({})).unwrap();
+    std::fs::write(path, serde_json::to_string_pretty(&project).unwrap()).expect("the song writes");
+}
