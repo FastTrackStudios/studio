@@ -302,6 +302,17 @@ fn saved_target<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Add
 #[serde(transparent)]
 pub struct PointId(pub u64);
 
+impl PointId {
+    /// Point `n` of person `person`'s own range (the person in the high 24
+    /// bits): what a client places points under (`place_point`) so that two
+    /// people adding points to one envelope at once never pick the same id
+    /// and both points stay. `add_point`'s next free id is for one person.
+    #[must_use]
+    pub const fn of_person(person: u32, n: u64) -> PointId {
+        PointId(((person as u64 & 0xff_ffff) << 40) | (n & 0xff_ffff_ffff))
+    }
+}
+
 /// Where an envelope's lane is drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -33,10 +33,9 @@ marker.workspace = true
 mixer.workspace = true
 routing.workspace = true
 automation.workspace = true
+# An envelope point, stored as a record of its own.
+curve.workspace = true
 # Each record's fields, through its JSON form.
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 
-[dev-dependencies]
-# A point, for the automation storage test.
-curve.workspace = true
