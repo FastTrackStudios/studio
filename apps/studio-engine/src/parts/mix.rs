@@ -72,6 +72,8 @@ pub(crate) struct Mix {
     pub(crate) ahead: std::collections::BTreeSet<Role>,
     /// Why the graph couldn't be built whole, the last time it couldn't.
     pub(crate) fault: Option<String>,
+    /// The live rig's control, when the graph has made one (`crate::rig`).
+    pub(crate) rig: Option<Arc<signal_rig_engine::RigControl>>,
 }
 
 /// One effect node in the graph.
@@ -674,7 +676,15 @@ impl Mix {
                     max_frames: self.max_frames,
                 };
                 self.made_effects += 1;
-                let (processor, node) = match effects::make_caught(&block, hosting, making) {
+                let made = if crate::rig::is_rig(&block) {
+                    crate::rig::make(&block, making).map(|(control, made)| {
+                        self.rig = Some(control);
+                        made
+                    })
+                } else {
+                    effects::make_caught(&block, hosting, making)
+                };
+                let (processor, node) = match made {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
                         let (controller, processor) =

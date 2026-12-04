@@ -17930,14 +17930,30 @@ dependencies = [
 name = "signal-live"
 version = "0.1.0"
 dependencies = [
- "anyrender",
  "app-shell",
  "app-shell-native",
+ "dioxus",
+ "signal-live-view",
+ "signal-performance",
+ "sound-card",
+ "studio-engine",
+ "telemetry",
+ "time 0.1.0",
+ "tracing",
+ "transport",
+]
+
+[[package]]
+name = "signal-live-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
  "blitz-dom",
  "blitz-traits",
  "bytemuck",
  "dioxus",
  "dioxus-native-dom",
+ "fontique 0.12.0",
  "frame",
  "futures-timer",
  "kurbo 0.13.1",
@@ -17947,12 +17963,8 @@ dependencies = [
  "signal",
  "signal-performance",
  "signal-widgets",
- "sound-card",
- "studio-engine",
- "telemetry",
- "time 0.1.0",
  "tracing",
- "transport",
+ "tuner-dsp",
  "vello",
 ]
 
@@ -17981,15 +17993,55 @@ dependencies = [
 name = "signal-performance"
 version = "0.1.0"
 dependencies = [
- "midi-device",
- "midi-ports",
  "parameters",
  "serde",
  "serde_json",
  "signal",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "signal-performance-conformance"
+version = "0.1.0"
+dependencies = [
+ "signal",
+ "signal-performance",
+]
+
+[[package]]
+name = "signal-performance-fake"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "signal",
+ "signal-performance",
+ "signal-performance-conformance",
+]
+
+[[package]]
+name = "signal-performance-store"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "signal-performance",
+ "signal-performance-conformance",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "signal-rig-engine"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "processor",
+ "processor-conformance",
+ "rtrb 0.4.1",
+ "signal",
+ "signal-performance",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -18857,6 +18909,8 @@ dependencies = [
  "show",
  "showcase-kit",
  "signal",
+ "signal-live-view",
+ "signal-performance",
  "signal-view",
  "signal-view-model",
  "stage-picture",
@@ -19069,6 +19123,9 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "signal-performance",
+ "signal-performance-conformance",
+ "signal-performance-store",
+ "signal-rig-engine",
  "signal-view-model",
  "song",
  "song-key",
@@ -21222,6 +21279,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 dependencies = [
  "core_maths",
+]
+
+[[package]]
+name = "tuner-dsp"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

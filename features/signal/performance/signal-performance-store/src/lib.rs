@@ -1,0 +1,322 @@
+//! The live rig's files (`signal-performance`'s [`RigFiles`]): the profile
+//! as JSON, the machine's setup, the block presets and the captures, all
+//! under Signal's home (`~/Library/Application Support/Signal/Studio`, the
+//! same place on every system, as `signal-live` kept it). Only an assembly
+//! depends on it.
+//!
+//! A profile is opened with [`open_profile`]: a file that doesn't read is
+//! kept beside it (`.bad-<seconds>`) and the starter saved in its place; a
+//! profile from an earlier build has what it lacks filled in (the file as
+//! it was kept beside it first); nothing he tuned is ever overwritten
+//! without a copy.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use serde::Serialize;
+use signal_performance::{PresetError, Profile, RigFiles, presets::BlockPreset, setup::Setup};
+
+pub mod presets;
+
+/// Why a file couldn't be read or written.
+#[derive(Debug, thiserror::Error)]
+pub enum FileError {
+    #[error("{0}")]
+    Io(#[from] io::Error),
+    #[error("not a profile: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Invalid(#[from] signal_performance::PerformError),
+}
+
+/// Signal's home: `~/Library/Application Support/Signal/Studio`.
+#[must_use]
+pub fn home() -> PathBuf {
+    let user = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
+    user.join("Library/Application Support/Signal/Studio")
+}
+
+/// Where profile `name` is saved: `home()/profiles/<name>.json`.
+#[must_use]
+pub fn profile_path(name: &str) -> PathBuf {
+    home().join("profiles").join(format!("{name}.json"))
+}
+
+/// Where the setup is saved: `home()/setup.json`.
+#[must_use]
+pub fn setup_path() -> PathBuf {
+    home().join("setup.json")
+}
+
+/// Where the captures are: `home()/captures`, one folder per pedal or amp.
+#[must_use]
+pub fn captures_folder() -> PathBuf {
+    home().join("captures")
+}
+
+/// The starter profile, its captures in [`captures_folder`].
+#[must_use]
+pub fn starter() -> Profile {
+    signal_performance::worship_bass(&captures_folder().display().to_string())
+}
+
+/// Reads and validates the profile at `path`.
+///
+/// # Errors
+///
+/// It couldn't be read, isn't a profile, or isn't a valid one.
+pub fn load_profile(path: impl AsRef<Path>) -> Result<Profile, FileError> {
+    let profile: Profile = serde_json::from_slice(&fs::read(path)?)?;
+    profile.validate()?;
+    Ok(profile)
+}
+
+/// Writes `profile` as pretty JSON to `path` atomically.
+///
+/// # Errors
+///
+/// It couldn't be written.
+pub fn save_profile(path: impl AsRef<Path>, profile: &Profile) -> Result<(), FileError> {
+    write_json(path.as_ref(), profile)
+}
+
+/// Reads the setup at `path`.
+///
+/// # Errors
+///
+/// It couldn't be read, or isn't a setup.
+pub fn load_setup(path: impl AsRef<Path>) -> Result<Setup, FileError> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+/// Writes `setup` as pretty JSON to `path` atomically.
+///
+/// # Errors
+///
+/// It couldn't be written.
+pub fn save_setup(path: impl AsRef<Path>, setup: &Setup) -> Result<(), FileError> {
+    write_json(path.as_ref(), setup)
+}
+
+/// `value` as pretty JSON at `path`, atomically: `<path>.tmp`, then renamed.
+pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), FileError> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// The machine's setup at `path`, saved once when there was none. A setup
+/// that can't be read is left alone and the owner's default used.
+#[tracing::instrument]
+pub fn open_setup(path: &Path) -> Setup {
+    match load_setup(path) {
+        Ok(setup) => setup,
+        Err(why) => {
+            let setup = signal_performance::setup::owners_default();
+            if path.exists() {
+                tracing::warn!(%why, path = %path.display(), "the setup didn't read; using the owner's default");
+            } else if let Err(why) = save_setup(path, &setup) {
+                tracing::warn!(%why, "the default setup wasn't saved");
+            }
+            setup
+        }
+    }
+}
+
+/// Profile `path`, or `starter` saved there. A file that doesn't read is
+/// kept beside it (`.bad-<seconds>`), never overwritten; a saved starter
+/// older than `starter` is kept aside (`.bak-<seconds>`) and replaced; a
+/// profile from an earlier build is filled in, the file as it was kept
+/// beside it first.
+#[tracing::instrument(skip(starter))]
+pub fn open_profile(path: &Path, starter: Profile) -> Profile {
+    match load_profile(path) {
+        Ok(profile) if is_stale_starter(&profile, &starter) => {
+            let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
+            tracing::warn!(kept = %kept.display(), "the saved starter profile is an older one; kept aside, the new starter saved");
+            if let Err(why) = fs::rename(path, &kept) {
+                tracing::error!(%why, "the old starter profile wasn't moved aside; playing it");
+                return profile;
+            }
+        }
+        Ok(mut profile) => {
+            if profile.fill_in() {
+                let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
+                match fs::copy(path, &kept).map_err(FileError::from).and_then(|_| save_profile(path, &profile)) {
+                    Ok(()) => tracing::info!(kept = %kept.display(), "the profile filled in: the gate's threshold, the macros"),
+                    Err(why) => tracing::warn!(%why, "the filled-in profile wasn't saved; playing it"),
+                }
+            }
+            return profile;
+        }
+        Err(why) if path.exists() => {
+            let kept = path.with_extension(format!("json.bad-{}", now_seconds()));
+            tracing::error!(%why, kept = %kept.display(), "the profile didn't read; starting from the starter profile");
+            if let Err(why) = fs::rename(path, &kept) {
+                tracing::error!(%why, "the unreadable profile wasn't moved aside");
+            }
+        }
+        Err(_) => {}
+    }
+    if let Err(why) = save_profile(path, &starter) {
+        tracing::warn!(%why, "the starter profile wasn't saved");
+    }
+    starter
+}
+
+/// A saved starter profile (its name) whose stacks aren't today's
+/// starter's: written by an older build, so stale.
+#[must_use]
+pub fn is_stale_starter(saved: &Profile, starter: &Profile) -> bool {
+    let ids = |profile: &Profile| profile.stacks.iter().map(|stack| stack.id.clone()).collect::<Vec<_>>();
+    saved.name == starter.name && ids(saved) != ids(starter)
+}
+
+/// The rig's files under a home folder: the profile saved (debounced, on
+/// a thread of its own), the captures, the other profiles, the presets.
+pub struct Files {
+    home: PathBuf,
+    saves: mpsc::Sender<Profile>,
+}
+
+impl Files {
+    /// The files under [`home`], the profile saved to `profile`.
+    #[must_use]
+    pub fn new(profile: PathBuf) -> Files {
+        Files::under(home(), profile)
+    }
+
+    /// The files under `home`, the profile saved to `profile`.
+    #[must_use]
+    pub fn under(home: PathBuf, profile: PathBuf) -> Files {
+        Files { home, saves: saver(profile) }
+    }
+
+    fn presets_root(&self) -> PathBuf {
+        self.home.join("presets").join("blocks")
+    }
+}
+
+impl RigFiles for Files {
+    fn save_profile(&self, profile: &Profile) {
+        if self.saves.send(profile.clone()).is_err() {
+            tracing::error!("the profile saver stopped");
+        }
+    }
+
+    fn profiles(&self) -> Vec<String> {
+        let mut profiles: Vec<String> = fs::read_dir(self.home.join("profiles"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| f.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect();
+        profiles.sort();
+        profiles
+    }
+
+    fn captures(&self) -> Vec<(String, String)> {
+        let mut captures = Vec::new();
+        if let Ok(folders) = fs::read_dir(self.home.join("captures")) {
+            for folder in folders.flatten() {
+                let name = folder.file_name().to_string_lossy().into_owned();
+                if let Ok(files) = fs::read_dir(folder.path()) {
+                    for file in files.flatten() {
+                        let path = file.path();
+                        if is_capture(&path) {
+                            captures.push((name.clone(), path.display().to_string()));
+                        }
+                    }
+                }
+            }
+        }
+        captures.sort();
+        captures
+    }
+
+    fn captures_beside(&self, capture: &str) -> Vec<String> {
+        let mut all: Vec<String> = Path::new(capture)
+            .parent()
+            .and_then(|dir| fs::read_dir(dir).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| is_capture(p))
+            .map(|p| p.display().to_string())
+            .collect();
+        all.sort();
+        all
+    }
+
+    fn presets(&self, kind: &str) -> Vec<String> {
+        presets::list(&self.presets_root(), kind)
+    }
+
+    fn load_preset(&self, kind: &str, name: &str) -> Result<BlockPreset, PresetError> {
+        presets::load(&self.presets_root(), kind, name)
+    }
+
+    fn save_preset(&self, kind: &str, name: &str, preset: &BlockPreset) -> Result<(), PresetError> {
+        presets::save(&self.presets_root(), kind, name, preset)
+    }
+
+    fn rename_preset(&self, kind: &str, from: &str, to: &str) -> Result<(), PresetError> {
+        presets::rename(&self.presets_root(), kind, from, to)
+    }
+
+    fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError> {
+        presets::delete(&self.presets_root(), kind, name).map(|_| ())
+    }
+}
+
+fn is_capture(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("nam"))
+}
+
+/// Saves each profile sent to `path`, once a second has passed with no
+/// newer one (and the last one when the sender goes).
+fn saver(path: PathBuf) -> mpsc::Sender<Profile> {
+    let (send, receive) = mpsc::channel::<Profile>();
+    std::thread::Builder::new()
+        .name("profile-saver".into())
+        .spawn(move || {
+            while let Ok(mut latest) = receive.recv() {
+                loop {
+                    match receive.recv_timeout(Duration::from_secs(1)) {
+                        Ok(newer) => latest = newer,
+                        Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            save(&path, &latest);
+                            return;
+                        }
+                    }
+                }
+                save(&path, &latest);
+            }
+        })
+        .expect("a thread to save the profile on");
+    send
+}
+
+fn save(path: &Path, profile: &Profile) {
+    match save_profile(path, profile) {
+        Ok(()) => tracing::debug!(path = %path.display(), "profile saved"),
+        Err(why) => tracing::error!(%why, path = %path.display(), "the profile wasn't saved"),
+    }
+}

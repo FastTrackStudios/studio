@@ -36,7 +36,7 @@ pub fn FxRow() -> Element {
     let on = !block.bypass;
     let name = rig::block_name(&block);
     let kind = rig::block_kind(&block);
-    let parameters = studio_engine::rig::parameters_of(&block).unwrap_or_default();
+    let parameters = rig.live.rig.parameters_of(&block).unwrap_or_default();
     let flip = rig.clone();
     let id = block.id.clone();
     rsx! {

@@ -161,6 +161,11 @@ amp-sim-engine.workspace = true
 amp-sim.workspace = true
 signal-engine.workspace = true
 signal.workspace = true
+# The live rig: its contract (the profile, its patches, the services a
+# screen reaches it through), the rig on the audio thread, and its files.
+signal-performance.workspace = true
+signal-rig-engine.workspace = true
+signal-performance-store.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
 # Each media file's peaks, for the arrangement's waveforms.
@@ -245,8 +250,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
-# Tonight's rig: the worship bass profile's patches (tests/signal_live.rs).
-signal-performance.workspace = true
+# The live rig's promises, kept by the rig started on the engine (tests/signal_live.rs).
+signal-performance-conformance.workspace = true
 # The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.
 golden-session.workspace = true
 # A track kept live by the song (tests/old_ahead.rs).

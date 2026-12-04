@@ -143,6 +143,10 @@ pub const STAGE: &str = "Stage";
 /// over the lighting timeline.
 pub const IGNITION: &str = "Ignition";
 
+/// The window's own screenset for playing live: Signal Live, the bass rig
+/// on this engine (the profile, the block view, the switches, the tuner).
+pub const SIGNAL_LIVE: &str = "Signal Live";
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";
@@ -184,7 +188,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 6),
             name: Some(IGNITION.into()),
         })
-        .expect("Ignition is a new name and a new id");
+        .expect("Ignition is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 7),
+            name: Some(SIGNAL_LIVE.into()),
+        })
+        .expect("Signal Live is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours

@@ -2,19 +2,9 @@
 //! the playing patch's blocks and the selected block's face, and the
 //! footswitches; the engine plays the rig from the interface's input.
 
-mod adapter;
-mod logic;
-mod rig;
-mod tablet;
+use std::{cell::RefCell, process::ExitCode, rc::Rc, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-    sync::mpsc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
-
-use signal_performance::{Profile, setup::Setup};
+use dioxus::prelude::*;
 use transport::Transport as _;
 
 /// What the command line asked for.
@@ -67,7 +57,7 @@ fn main() -> ExitCode {
 
 fn run(args: &[String]) -> Result<(), String> {
     let options = Options::parse(args)?;
-    let setup = load_setup();
+    let setup = studio_engine::rig::open_setup();
     // The saved rig when its interface is plugged in, else the first saved
     // rig whose interface is (a missing device would refuse to open).
     let (outputs, _) = sound_card::device_names();
@@ -94,8 +84,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let rate = if chosen.rate == 0 { 48_000 } else { chosen.rate };
 
     let name = options.profile.clone().unwrap_or_else(|| "Worship Bass".into());
-    let profile_path = signal_performance::profile_path(&name);
-    let profile = load_profile(&profile_path);
+    let (profile_path, profile) = studio_engine::rig::open_profile(&name);
 
     let choice: &'static sound_card::Choice = Box::leak(Box::new(sound_card::Choice {
         output: chosen.device.clone(),
@@ -112,12 +101,12 @@ fn run(args: &[String]) -> Result<(), String> {
         ..studio_engine::Config::default()
     })
     .map_err(|why| format!("the engine didn't start on {:?}: {why}", chosen.device))?;
-    let engine: &'static studio_engine::Engine = Box::leak(Box::new(engine));
-    open_session(engine)?;
+    let engine = Arc::new(engine);
+    open_session(&engine)?;
     if let Err(why) = engine.transport.execute(transport::TransportAction::SetMetronome { on: false }) {
         tracing::warn!(?why, "the metronome stayed on");
     }
-    let control = engine.start_rig(&rig::patches(&profile), 0).map_err(|why| format!("the rig didn't build: {why}"))?;
+    let control = engine.start_rig(&profile.rig_patches(), 0).map_err(|why| format!("the rig didn't build: {why}"))?;
     tracing::info!(
         device = %engine.device_name(),
         block,
@@ -128,94 +117,24 @@ fn run(args: &[String]) -> Result<(), String> {
         "signal-live is playing"
     );
 
-    let footswitch = setup.controller.clone().and_then(signal_performance::footswitch::listen);
-    let saves = saver(profile_path);
-    let tuner = adapter::Tuner::start(control.clone(), rate);
-    tablet::run(adapter::Live {
-        engine,
+    let footswitch = setup.controller.clone().and_then(|controller| engine.listen_footswitch(controller));
+    let live = signal_live_view::Live::new(
         control,
-        saves,
-        device: if options.null { "null".into() } else { engine.device_name() },
-        block,
-        rate,
-        profile,
-        tuner,
+        studio_engine::rig::files(profile_path),
         footswitch,
-    });
+        if options.null { "null".into() } else { engine.device_name() },
+        block,
+        profile,
+        studio_engine::rig::starter(),
+    );
+    run_window(live);
     Ok(())
-}
-
-/// The machine's setup, saved once when there was none. A setup that
-/// can't be read is left alone and the owner's default used.
-fn load_setup() -> Setup {
-    let path = signal_performance::setup::setup_path();
-    match Setup::load(&path) {
-        Ok(setup) => setup,
-        Err(why) => {
-            let setup = signal_performance::setup::owners_default();
-            if path.exists() {
-                tracing::warn!(%why, path = %path.display(), "the setup didn't read; using the owner's default");
-            } else if let Err(why) = make_parent(&path).and_then(|()| setup.save(&path).map_err(|why| why.to_string())) {
-                tracing::warn!(%why, "the default setup wasn't saved");
-            }
-            setup
-        }
-    }
-}
-
-/// Profile `path`, or the starter one saved there. A file that doesn't
-/// read is kept beside it (`.bad-<seconds>`), never overwritten.
-fn load_profile(path: &Path) -> Profile {
-    let starter = signal_performance::worship_bass();
-    match Profile::load(path).and_then(|profile| profile.validate().map(|()| profile).map_err(Into::into)) {
-        Ok(profile) if is_stale_starter(&profile, &starter) => {
-            let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
-            tracing::warn!(kept = %kept.display(), "the saved starter profile is an older one; kept aside, the new starter saved");
-            if let Err(why) = std::fs::rename(path, &kept) {
-                tracing::error!(%why, "the old starter profile wasn't moved aside; playing it");
-                return profile;
-            }
-        }
-        Ok(mut profile) => {
-            // A profile from an earlier build: what it lacks filled in
-            // (the bass's gate, the macros), nothing it has changed; the
-            // file as it was kept beside it first.
-            if profile.fill_in() {
-                let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
-                match std::fs::copy(path, &kept).map_err(|why| why.to_string()).and_then(|_| profile.save(path).map_err(|why| why.to_string())) {
-                    Ok(()) => tracing::info!(kept = %kept.display(), "the profile filled in: the gate's threshold, the macros"),
-                    Err(why) => tracing::warn!(%why, "the filled-in profile wasn't saved; playing it"),
-                }
-            }
-            return profile;
-        }
-        Err(why) if path.exists() => {
-            let kept = path.with_extension(format!("json.bad-{}", now_seconds()));
-            tracing::error!(%why, kept = %kept.display(), "the profile didn't read; starting from the starter profile");
-            if let Err(why) = std::fs::rename(path, &kept) {
-                tracing::error!(%why, "the unreadable profile wasn't moved aside");
-            }
-        }
-        Err(_) => {}
-    }
-    let profile = starter;
-    if let Err(why) = make_parent(path).and_then(|()| profile.save(path).map_err(|why| why.to_string())) {
-        tracing::warn!(%why, "the starter profile wasn't saved");
-    }
-    profile
-}
-
-/// A saved starter profile (its name) whose stacks aren't today's
-/// starter's: written by an older build, so stale.
-fn is_stale_starter(saved: &Profile, starter: &Profile) -> bool {
-    let ids = |profile: &Profile| profile.stacks.iter().map(|stack| stack.id.clone()).collect::<Vec<_>>();
-    saved.name == starter.name && ids(saved) != ids(starter)
 }
 
 /// A new session in `home/session`, or, when one is there already, in a
 /// fresh folder under it named by the time.
 fn open_session(engine: &studio_engine::Engine) -> Result<(), String> {
-    let folder = signal_performance::home().join("session");
+    let folder = studio_engine::rig::home().join("session");
     std::fs::create_dir_all(&folder).map_err(|why| why.to_string())?;
     if engine.new_session(&folder).is_ok() {
         return Ok(());
@@ -225,42 +144,43 @@ fn open_session(engine: &studio_engine::Engine) -> Result<(), String> {
     engine.new_session(&fresh).map(|_| ()).map_err(|why| format!("no session in {}: {why:?}", fresh.display()))
 }
 
-fn make_parent(path: &Path) -> Result<(), String> {
-    path.parent().map_or(Ok(()), |parent| std::fs::create_dir_all(parent).map_err(|why| why.to_string()))
-}
-
 fn now_seconds() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
-/// Saves each profile sent, once a second has passed with no newer one.
-fn saver(path: PathBuf) -> mpsc::Sender<Profile> {
-    let (send, receive) = mpsc::channel::<Profile>();
-    std::thread::Builder::new()
-        .name("profile-saver".into())
-        .spawn(move || {
-            while let Ok(mut latest) = receive.recv() {
-                loop {
-                    match receive.recv_timeout(Duration::from_secs(1)) {
-                        Ok(newer) => latest = newer,
-                        Err(mpsc::RecvTimeoutError::Timeout) => break,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            save(&path, &latest);
-                            return;
-                        }
-                    }
-                }
-                save(&path, &latest);
-            }
-        })
-        .expect("a thread to save the profile on");
-    send
+thread_local! {
+    // layout:allow(static) the rig, handed from `main` to the root app-shell builds (fn pointers take no arguments)
+    static LIVE: RefCell<Option<Rc<signal_live_view::Live>>> = const { RefCell::new(None) };
 }
 
-fn save(path: &Path, profile: &Profile) {
-    match profile.save(path) {
-        Ok(()) => tracing::debug!(path = %path.display(), "profile saved"),
-        Err(why) => tracing::error!(%why, path = %path.display(), "the profile wasn't saved"),
+/// Open the window, and run until it's closed.
+fn run_window(live: signal_live_view::Live) {
+    LIVE.with(|slot| *slot.borrow_mut() = Some(Rc::new(live)));
+    let config = app_shell_native::Config {
+        title: "Signal Live".into(),
+        size: (1440.0, 900.0),
+        app_id: Some("signal-live".into()),
+        // SIGNAL_LIVE_CONTROL=<name>: answer `shot <path.png>` on a local socket.
+        control: std::env::var("SIGNAL_LIVE_CONTROL").ok(),
+        ..app_shell_native::Config::default()
+    };
+    app_shell_native::launch(main_window, popout, config);
+}
+
+fn popout(_: app_shell::WindowId) -> Element {
+    rsx! {}
+}
+
+fn main_window() -> Element {
+    let Some(live) = LIVE.with(|slot| slot.borrow().clone()) else {
+        return rsx! { "No rig." };
+    };
+    rsx! {
+        div { style: "position:absolute; inset:0; display:flex;",
+            app_shell::ui::AppShell { title: "Signal Live".to_string(), window: app_shell::WindowId::main(),
+                signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) }
+            }
+        }
     }
 }
 
@@ -279,14 +199,4 @@ mod tests {
         assert!(Options::parse(&["--bogus".to_string()]).is_err());
     }
 
-    #[test]
-    fn an_older_starter_is_stale_and_todays_is_not() {
-        let starter = signal_performance::worship_bass();
-        assert!(!super::is_stale_starter(&starter, &starter));
-        let mut older = starter.clone();
-        older.stacks.pop();
-        assert!(super::is_stale_starter(&older, &starter));
-        older.name = "Another".into();
-        assert!(!super::is_stale_starter(&older, &starter));
-    }
 }

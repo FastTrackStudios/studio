@@ -1,0 +1,13 @@
+[package]
+name = "tuner-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The tuner: an instrument's pitch read from its latest frames (old Signal's detection)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+serde.workspace = true

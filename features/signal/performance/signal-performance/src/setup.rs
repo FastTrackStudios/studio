@@ -1,11 +1,11 @@
 //! The rig's setup: which interface and channels it plays through, and the
 //! MIDI controller whose switches press the profile's footswitches.
 
-use std::path::{Path, PathBuf};
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{FileError, SWITCHES, write_json};
+use crate::SWITCHES;
 
 /// What an interface offers: the choices a rig's settings are made from.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
@@ -191,24 +191,6 @@ pub struct Setup {
     pub rig_index: usize,
     #[serde(default)]
     pub controller: Option<Controller>,
-}
-
-impl Setup {
-    /// Reads the setup at `path`.
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, FileError> {
-        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
-    }
-
-    /// Writes pretty JSON to `path` atomically.
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), FileError> {
-        write_json(path.as_ref(), self)
-    }
-}
-
-/// Where the setup is saved: `home()/setup.json`.
-#[must_use]
-pub fn setup_path() -> PathBuf {
-    crate::home().join("setup.json")
 }
 
 /// The owner's rigs and his Graviton M1. CC 101–105 come from his old

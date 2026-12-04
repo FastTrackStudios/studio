@@ -1,0 +1,14 @@
+[package]
+name = "signal-performance-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The live rig's promises, as tests every LiveRig and RigFiles runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+signal.workspace = true
+signal-performance.workspace = true

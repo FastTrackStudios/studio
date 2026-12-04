@@ -522,19 +522,9 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
             let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             made!(signal_chain(&preset, making).map_err(failed)?, collect)
         }
-        // A live rig: every patch built now, one playing (`crate::rig`).
-        crate::rig::NAME => {
-            let text = block.state.as_deref().ok_or_else(|| failed("its state holds no patches".into()))?;
-            let patches: crate::rig::Patches = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
-            let (_, processor) = crate::rig::build(&patches, making).map_err(failed)?;
-            Ok(Made {
-                processor: Box::new(processor),
-                parameters: Box::new(|_: &Values| None),
-                most_latency: 0,
-                collect: Box::new(|| {}),
-                instance: None,
-            })
-        }
+        // A live rig: every patch built now, one playing (`crate::rig`;
+        // the graph keeps its control: `parts::mix`).
+        crate::rig::NAME => crate::rig::make(block, making).map(|(_, made)| made),
         block if BLOCKS.contains(&block) => made!(signal_chain(&one_block(block), making).map_err(failed)?, collect),
         other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
     }

@@ -1,18 +1,25 @@
 //! A live rig's profile: stacks of patches, five footswitches with a hold
-//! row, the patch playing, and what each press does. JSON is the file.
+//! row, the patch playing, and what each press does. The contract: the
+//! values, [`Profile::apply`] (what each [`PerformAction`] does and when it
+//! is refused), the rig's patches as the engine plays them
+//! ([`RigPatches`]), and the services a screen reaches the rig through
+//! ([`LiveRig`], [`FootController`], [`RigFiles`]). The profile file (JSON)
+//! is `signal-performance-store`'s; the rig on the audio thread is
+//! `signal-rig-engine`'s.
+#![no_std]
+#![forbid(unsafe_code)]
 
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+extern crate alloc;
+
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
-pub mod footswitch;
 pub mod presets;
+mod rig;
 pub mod setup;
-pub mod tuner;
 mod starter;
+pub use rig::{DeviceHealth, FootController, LiveRig, RIG_BLOCK, PresetError, RigError, RigFiles, RigPatches, TUNER_WINDOW, patch_id};
 pub use starter::worship_bass;
 
 /// How many footswitches a row has.
@@ -142,17 +149,6 @@ pub enum PerformError {
     NoMacro(String),
 }
 
-/// Why a profile file couldn't be read or written.
-#[derive(Debug, thiserror::Error)]
-pub enum FileError {
-    #[error("{0}")]
-    Io(#[from] io::Error),
-    #[error("not a profile: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("{0}")]
-    Invalid(#[from] PerformError),
-}
-
 impl Profile {
     /// Does `action`, and says what the rig should do.
     pub fn apply(&mut self, action: PerformAction) -> Result<Outcome, PerformError> {
@@ -247,18 +243,6 @@ impl Profile {
         self.find(&self.playing.stack, &self.playing.patch).map(|_| ())
     }
 
-    /// Reads and validates the profile at `path`.
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, FileError> {
-        let profile: Self = serde_json::from_slice(&fs::read(path)?)?;
-        profile.validate()?;
-        Ok(profile)
-    }
-
-    /// Writes pretty JSON to `path` atomically: `<path>.tmp`, then renamed.
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), FileError> {
-        write_json(path.as_ref(), self)
-    }
-
     fn stack(&self, id: &StackId) -> Result<usize, PerformError> {
         self.stacks
             .iter()
@@ -320,29 +304,4 @@ impl Profile {
         let patch = s.patches[(current + 1) % s.patches.len()].id.clone();
         self.play_patch(stack, patch)
     }
-}
-
-/// `value` as pretty JSON at `path`, atomically: `<path>.tmp`, then renamed.
-pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), FileError> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-/// Signal's home: `~/Library/Application Support/Signal/Studio`.
-#[must_use]
-pub fn home() -> PathBuf {
-    let user = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
-    user.join("Library/Application Support/Signal/Studio")
-}
-
-/// Where profile `name` is saved: `home()/profiles/<name>.json`.
-#[must_use]
-pub fn profile_path(name: &str) -> PathBuf {
-    home().join("profiles").join(format!("{name}.json"))
 }
