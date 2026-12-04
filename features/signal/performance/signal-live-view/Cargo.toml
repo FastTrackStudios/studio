@@ -38,3 +38,7 @@ signal-widgets.workspace = true
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
+
+[dev-dependencies]
+# The rig's services in memory: the screen's edits checked against them.
+signal-performance-fake.workspace = true

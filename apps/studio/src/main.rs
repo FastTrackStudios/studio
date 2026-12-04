@@ -271,6 +271,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
             profile: signal.profile.clone().unwrap_or_else(|| studio::signal_live::PROFILE.into()),
             channel: Some(0),
+            // No session: his profile file kept current, as signal-live kept it.
+            autosaves: options.path.is_none(),
             ..studio::signal_live::Plan::default()
         });
         hub.borrow_mut().signal_live()?;

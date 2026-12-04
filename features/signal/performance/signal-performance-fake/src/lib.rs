@@ -10,7 +10,7 @@ use std::{
 
 use parameters::{Parameter, Unit};
 use signal::Chain;
-use signal_performance::{DeviceHealth, FootController, LiveRig, PresetError, Profile, RigError, RigFiles, presets::BlockPreset};
+use signal_performance::{DeviceHealth, FootController, LiveRig, PresetError, Profile, ProfileDocument, RigError, RigFiles, presets::BlockPreset};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -227,6 +227,48 @@ impl RigFiles for FakeFiles {
 
     fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError> {
         lock(&self.presets).remove(&(kind.to_owned(), name.to_owned())).map(|_| ()).ok_or_else(|| PresetError::Files { why: format!("no preset {name}") })
+    }
+}
+
+/// The session's copy of a profile, in memory: every edit kept.
+#[derive(Default)]
+pub struct FakeDocument {
+    profile: Mutex<Option<Profile>>,
+    edits: Mutex<Vec<Profile>>,
+}
+
+impl FakeDocument {
+    /// A session holding `profile` on its rig's track.
+    #[must_use]
+    pub fn holding(profile: Profile) -> FakeDocument {
+        FakeDocument { profile: Mutex::new(Some(profile)), edits: Mutex::default() }
+    }
+
+    /// Every edit, in order.
+    #[must_use]
+    pub fn edits(&self) -> Vec<Profile> {
+        lock(&self.edits).clone()
+    }
+
+    /// Someone else in the session changes the profile.
+    pub fn changed_elsewhere(&self, profile: Profile) {
+        *lock(&self.profile) = Some(profile);
+    }
+}
+
+impl ProfileDocument for FakeDocument {
+    fn profile(&self) -> Option<Profile> {
+        lock(&self.profile).clone()
+    }
+
+    fn edit(&self, profile: &Profile) -> Result<(), RigError> {
+        let mut held = lock(&self.profile);
+        if held.is_none() {
+            return Err(RigError::Refused { why: "no profile on the track".into() });
+        }
+        *held = Some(profile.clone());
+        lock(&self.edits).push(profile.clone());
+        Ok(())
     }
 }
 

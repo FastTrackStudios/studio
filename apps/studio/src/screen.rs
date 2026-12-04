@@ -1423,16 +1423,33 @@ fn catalog() -> Catalog {
     ])
 }
 
-/// Signal Live: the rig on this window's engine (started the first time
-/// it's shown, unless `studio signal` started it), its whole screen; with
-/// no engine here (a window joined to another's), or a rig that didn't
-/// start, why not.
+/// Signal Live: on the selected track when its Signal fx holds a profile
+/// (a session's rig, opened from the mixer or the arrangement), else the
+/// rig on this window's engine (started the first time it's shown, unless
+/// `studio signal` started it). Its whole screen, editing through this
+/// window; with no engine here (a window joined to another's), or a rig
+/// that didn't start, why not.
 #[component]
 fn SignalLivePanel() -> Element {
     let screen: Screen = use_context();
-    let started = use_hook(|| match &screen.platform.hub {
-        Some(hub) => hub.borrow_mut().signal_live(),
-        None => Err("Signal Live plays on this computer's engine: this window has none".to_owned()),
+    let selected = screen.timeline.read().presence.tracks.first().copied();
+    let track = selected.filter(|track| studio_engine::rig::profile_on(&screen.project.read(), *track).is_some());
+    let key = format!("{track:?}");
+    rsx! { SignalLiveOn { key: "{key}", track } }
+}
+
+#[component]
+fn SignalLiveOn(track: Option<track::TrackId>) -> Element {
+    let screen: Screen = use_context();
+    let started = use_hook(|| {
+        let Some(hub) = &screen.platform.hub else {
+            return Err("Signal Live plays on this computer's engine: this window has none".to_owned());
+        };
+        let started = match track {
+            Some(track) => hub.borrow_mut().signal_live_on(track).ok_or_else(|| "that track's rig isn't playing".to_owned()),
+            None => hub.borrow_mut().signal_live(),
+        };
+        started.map(|started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms)))
     });
     match started {
         Ok(live) => rsx! { signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) } },

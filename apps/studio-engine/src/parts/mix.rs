@@ -72,8 +72,6 @@ pub(crate) struct Mix {
     pub(crate) ahead: std::collections::BTreeSet<Role>,
     /// Why the graph couldn't be built whole, the last time it couldn't.
     pub(crate) fault: Option<String>,
-    /// The control of the Signal fx with patches the graph made last (a live rig: `crate::rig`).
-    pub(crate) rig: Option<Arc<signal_engine::patches::PatchesControl>>,
     /// Why the last Signal fx with patches the graph tried to make wasn't.
     pub(crate) rig_unmade: Option<String>,
 }
@@ -99,6 +97,9 @@ pub(crate) struct EffectNode {
     /// Its hosted instance, released when the slot goes.
     pub(crate) instance: Option<InstanceId>,
     pub(crate) status: EffectStatus,
+    /// A Signal fx holding patches (a live rig): their control, followed
+    /// live as its profile is edited (`crate::rig::follow_state`).
+    pub(crate) patches: Option<Arc<signal_engine::patches::PatchesControl>>,
 }
 
 /// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
@@ -344,8 +345,10 @@ impl Mix {
             .filter(|(id, node)| {
                 project_graph::effects::find(&project.effects, **id).is_some_and(|run| {
                     let alone = |block: &signal::Block| (!effects::by_its_processor(block)).then(|| effects::chain_of_one(block));
+                    // A rig's profile edited keeps its patches: followed live below.
+                    let live = node.patches.is_some() && crate::rig::same_patches(node.made.state.as_deref(), run.block.state.as_deref());
                     run.block.kind.processor() != node.made.kind.processor()
-                        || run.block.state != node.made.state
+                        || (run.block.state != node.made.state && !live)
                         || alone(&run.block) != alone(&node.made)
                 })
             })
@@ -414,6 +417,14 @@ impl Mix {
                     controller.touch();
                 }
                 node.made.params.clone_from(&run.block.params);
+            }
+            // A rig's profile edited: its patches follow, nothing made again
+            // (a patch the audio side hasn't taken yet: the next follow).
+            if let Some(control) = &node.patches
+                && run.block.state != node.made.state
+                && crate::rig::follow_state(control, node.made.state.as_deref(), run.block.state.as_deref())
+            {
+                node.made.state.clone_from(&run.block.state);
             }
             // A hosted plug-in's latency is its own: one that restarted
             // for a new latency reports it here (and on the report timer).
@@ -678,9 +689,10 @@ impl Mix {
                     max_frames: self.max_frames,
                 };
                 self.made_effects += 1;
+                let mut patches = None;
                 let made = if crate::rig::holds_patches(&block) {
                     let made = crate::rig::make(&block, making).map(|(control, made)| {
-                        self.rig = Some(control);
+                        patches = Some(control);
                         made
                     });
                     self.rig_unmade = made.as_ref().err().map(ToString::to_string);
@@ -711,6 +723,7 @@ impl Mix {
                             lanes: Vec::new(),
                             instance: made.instance,
                             status,
+                            patches,
                         })
                     }
                     Err(why) => {
@@ -725,6 +738,7 @@ impl Mix {
                             lanes: Vec::new(),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
+                            patches: None,
                         })
                     }
                 };

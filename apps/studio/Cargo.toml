@@ -179,6 +179,8 @@ dioxus-native = { workspace = true, optional = true }
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The session's profile's promises, kept by a window's (tests/layout.rs).
+signal-performance-conformance.workspace = true
 # A transport state to check each press against (src/presses.rs).
 time.workspace = true
 # What the library test reads back (tests/library.rs).
