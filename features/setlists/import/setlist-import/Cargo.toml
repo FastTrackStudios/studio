@@ -16,6 +16,10 @@ rpp-to-project.workspace = true
 project.workspace = true
 # Its chart laid into the session as the chart lane and Music Stand read it.
 chart-apply.workspace = true
+# What a chart lays, moved so its bar 1 is the session's song start.
+item.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
 # What the import comes to: the library's songs and the setlist.
 song.workspace = true
 setlist.workspace = true

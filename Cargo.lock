@@ -17623,12 +17623,15 @@ name = "setlist-import"
 version = "0.1.0"
 dependencies = [
  "chart-apply",
+ "item",
+ "marker",
  "project",
  "rpp",
  "rpp-to-project",
  "setlist",
  "song",
  "song-key",
+ "tempo-map",
  "thiserror 2.0.21",
 ]
 

@@ -75,6 +75,11 @@ setlist-import *args="":
         "${MERRY_AND_BRIGHT:-/run/media/Development/setlists/merry-and-bright/vault/Setlists/Merry & Bright - CBU Christmas 2026.md}" \
         "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}" --id merry-and-bright {{args}}
 
+# Step 3: the same, each song's .kf (and .lrc) laid into its session, its bar 1 on the session's SONGSTART;
+# the report (how each chart's sections line up with the session's regions) in <data>/import-report.txt
+setlist-charts:
+    just setlist-import --charts | tee "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/import-report.txt"
+
 # Studio on the imported setlist (`just setlist-import` first): its first song loaded, every song a switch away
 setlist id="merry-and-bright" *args="": helpers
     cargo build --profile release-fast -p studio

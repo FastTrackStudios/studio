@@ -5,6 +5,7 @@ use song::LibraryAction;
 
 use crate::{chart, plan, session, vault};
 
+
 const NOTE: &str = "---
 sets:
 - name: First
@@ -135,8 +136,46 @@ fn a_chart_lays_into_the_session_and_says_how_its_sections_line_up() {
     assert_eq!(charted.sections.len(), 2, "{:?}", charted.sections);
     assert_eq!(charted.sections[0].session.as_ref().map(|s| s.0.as_str()), Some("Intro"));
     assert_eq!(charted.sections[1].session.as_ref().map(|s| s.0.as_str()), Some("Verse"));
-    assert!(charted.worst().is_some());
     assert_eq!(charted.tempo.1, 120.0);
+}
+
+/// The session's song starts 2 s in (SONGSTART at 2): the chart, which
+/// `chart_apply` lays from 0, is moved so its bar 1 is there, and its
+/// sections then land on the session's own regions.
+#[test]
+fn a_chart_is_laid_with_its_bar_one_on_the_sessions_song_start() {
+    let imported = session::from_rpp(RPP, Path::new("/songs/Song")).unwrap();
+    let charted = chart::lay(&imported.project, KF, None, "Song").unwrap();
+    assert!((charted.moved - 2.0).abs() < 1e-9, "{}", charted.moved);
+    assert!(charted.worst().unwrap() < 1e-9, "{:?}", charted.sections);
+    let project = &charted.project;
+    let song_start = project.marks.markers().iter().find(|m| m.name == chart_apply::SONG_START).unwrap();
+    assert!((song_start.at - 2.0).abs() < 1e-9);
+    // A bar starts on bar 1: the tempo map has a meter there.
+    assert!(project.tempo.points().iter().any(|p| (p.at - 2.0).abs() < 1e-9 && p.signature.is_some()), "{:?}", project.tempo.points());
+    // The song's own region still from 0, the sections where the session's were.
+    let song = project.marks.regions().iter().find(|r| r.lane == Some(chart_apply::SONG_LANE)).unwrap();
+    assert_eq!(song.start, 0.0);
+    let verse = project.marks.regions().iter().find(|r| r.lane == Some(chart_apply::SECTIONS_LANE) && r.start > 5.0).unwrap();
+    assert!((verse.start - 10.0).abs() < 1e-9, "{verse:?}");
+    // The chart's items start with it, never before 0.
+    assert!(project.items.all().iter().all(|item| item.position >= 0.0));
+}
+
+/// Laid again over the song it was laid over (the import run again on its
+/// own output), it lands in the same place.
+#[test]
+fn a_chart_laid_twice_lands_once() {
+    let imported = session::from_rpp(RPP, Path::new("/songs/Song")).unwrap();
+    let once = chart::lay(&imported.project, KF, None, "Song").unwrap();
+    let twice = chart::lay(&once.project, KF, None, "Song").unwrap();
+    let places = |project: &project::ProjectState| {
+        let mut regions: Vec<(String, u64, u64)> =
+            project.marks.regions().iter().map(|r| (r.name.clone(), (r.start * 1e6).round() as u64, (r.end * 1e6).round() as u64)).collect();
+        regions.sort();
+        (regions, project.tempo.clone(), project.items.all().iter().map(|i| (i.track, (i.position * 1e6).round() as u64)).collect::<Vec<_>>())
+    };
+    assert_eq!(places(&once.project), places(&twice.project));
 }
 
 #[test]
