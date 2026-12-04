@@ -16,9 +16,9 @@
   10 amp-sim-view
    5 analysis
    0 analysis-dsp
-  11 arrangement-canvas
+  12 arrangement-canvas
    0 arrangement-raw
-  53 audio
+  55 audio
   11 audio-controls
   12 audio-device
    3 audio-device-conformance
@@ -65,9 +65,9 @@
    2 device-settings-conformance
    0 device-settings-fake
    3 device-settings-file
-  13 dmx
+  15 dmx
    3 dmx-artnet
-  12 dmx-encode
+  14 dmx-encode
    8 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
@@ -78,7 +78,7 @@
    7 drum-trigger-dsp
    3 drum-trigger-engine
    0 drum-trigger-view
-  75 dsp-core
+  76 dsp-core
   23 dynamics-dsp
   10 dynamics-view
   19 edit-classes-dsp
@@ -103,8 +103,8 @@
   22 face-form
   18 finale-import
   76 fixture
-  28 fts-audio-ui
-  40 fts-theme
+  29 fts-audio-ui
+  41 fts-theme
   32 gate
    3 gate-engine
    1 gdtf
@@ -138,24 +138,24 @@
    0 keyflow-lsp
    0 kf
   13 level-scale
-  18 light-arena
+  20 light-arena
    1 light-beams
-  17 light-colour
-  11 light-effects
-  13 light-fixture
+  19 light-colour
+  13 light-effects
+  15 light-fixture
    3 light-frames
-  14 light-patch
-  10 light-playback
+  16 light-patch
+  12 light-playback
   57 light-safety
-   9 light-safety-engine
-  13 light-show
+  11 light-safety-engine
+  15 light-show
    0 light-show-authoring
   27 lighting-data
-  30 lighting-item
+  31 lighting-item
    3 lighting-item-document
    3 lighting-item-player
   10 lighting-item-view
-   0 lighting-pictures
+   3 lighting-pictures
   14 limiter
    3 limiter-engine
    3 live-tap
@@ -252,7 +252,7 @@
    3 project-graph
    3 project-to-rpp
    4 quantize-dsp
-   4 realtime-thread
+   7 realtime-thread
    3 recorder
   54 recording
   56 render
@@ -299,10 +299,10 @@
    1 setlist-fake
    3 setlist-files
   66 show
-   8 show-cook
+  10 show-cook
    0 show-engine
    2 show-import
-   9 show-player
+  11 show-player
    0 showcase
    3 showcase-kit
   75 signal
@@ -327,12 +327,12 @@
    9 song
   54 song-chart
   59 song-key
-  14 song-map
+  16 song-map
    3 sound-card
    1 sound-space
   14 sound-tags
   86 spelling
-   4 stage-picture
+   6 stage-picture
    2 stage-view
    0 stage-viz
    3 streaming-store
@@ -359,14 +359,14 @@
    0 tempo-detect
  124 tempo-map
    3 test-plugins
-  38 theme
+  39 theme
   11 theme-widget
  188 time
    2 time-conformance
  120 timebase
    5 timecode
   33 timeline
-  13 timeline-editing
+  14 timeline-editing
    0 timeline-state
   10 timeline-view
   14 timeline-view-model
@@ -381,7 +381,7 @@
   17 transient
    7 transient-dsp
    3 transient-engine
-  46 transport
+  47 transport
   10 transport-bar
    2 transport-conformance
    3 transport-engine

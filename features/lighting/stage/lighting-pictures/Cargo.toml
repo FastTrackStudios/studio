@@ -15,11 +15,18 @@ item.workspace = true
 project.workspace = true
 lighting-item.workspace = true
 light-patch.workspace = true
+# A tile as an image the arrangement draws.
+peniko.workspace = true
+# Its workers run as background threads (off the window's and the GPU driver's cores).
+realtime-thread.workspace = true
+# Each worker remembers its colour solves (most of an evaluation's time).
+light-colour.workspace = true
 show-cook.workspace = true
 stage-picture.workspace = true
 time.workspace = true
 
 [dev-dependencies]
+light-colour.workspace = true
 show-import.workspace = true
 lighting-data.workspace = true
 light-fixture.workspace = true

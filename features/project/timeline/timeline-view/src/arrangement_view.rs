@@ -49,6 +49,19 @@ pub struct Waves {
     pub media: Option<media::MediaStoreRef>,
 }
 
+/// Where lighting items' pictures come from (#1144): the host's maker
+/// (Studio's `lighting-pictures`, the engine's evaluator off the window
+/// thread), asked for an item's picture with the show it's drawn from (the
+/// project's lighting parts) and two keys, the show's and the item's.
+/// Provided as context by the host; without it, a lighting item draws its
+/// swatches.
+#[derive(Clone)]
+pub struct ItemPictures(pub std::sync::Arc<PictureMaker>);
+
+/// An item's picture, made by the host: the show, the item, (the show's key,
+/// the item's key); none for an item that has none.
+pub type PictureMaker = dyn Fn(std::sync::Arc<ProjectState>, item::ItemId, (u64, u64)) -> Option<std::sync::Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+
 /// How often the arrangement's parts rendered, counted by the parts
 /// (provided as context by a host that watches). Not reactive state:
 /// counting a render must not cause one.
@@ -823,6 +836,7 @@ pub fn ArrangementView(
     // a zoom), and where the view is, which a scroll moves between renders.
     let previews = derived.previews.clone();
     let waves: Option<Waves> = try_use_context();
+    let pictures: Option<ItemPictures> = try_use_context();
     let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
     // The bars as far as the song and as long again (ten minutes at least):
     // never read from the zoom, so a zoom never lays the lanes out again.
@@ -883,6 +897,7 @@ pub fn ArrangementView(
                     takes: lane_bands.clone(),
                     envelopes: env_lanes_snapshot.clone(),
                     waves: waves.as_ref().map(|waves| (waves.store.clone(), waves.media.clone(), wave_version)),
+                    pictures: pictures.clone(),
                 });
                 *asked = Some((derived_from.clone(), items_from_now, number));
                 if ghost.get() == Ghost::Asked {
@@ -905,7 +920,7 @@ pub fn ArrangementView(
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
-                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, concert: view.concert };
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: pictures.as_ref().zip(derived.show.as_ref()), concert: view.concert };
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
@@ -2134,7 +2149,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let bars_to = (derived.end * 2.0).max(600.0);
     let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
     let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
-    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, concert: view.concert };
+    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: None, concert: view.concert };
     let kept = std::cell::RefCell::new(None);
     let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::default())), None);
     lanes.panel = f64::from(row_w);
@@ -2231,6 +2246,9 @@ pub(crate) struct Derived {
     pub(crate) tempo: u64,
     /// Each lighting item's face's key, by its guid ([`crate::canvas::Below::faces`]).
     pub(crate) faces: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
+    /// The show lighting items' pictures are drawn from, and its key: the
+    /// project's lighting parts. None without lighting items.
+    pub(crate) show: Option<(std::sync::Arc<ProjectState>, u64)>,
     /// The song's chart's item (the MIDI item whose role is the chart).
     pub(crate) chart: Option<item::Item>,
 }
@@ -2280,6 +2298,7 @@ impl Derived {
         let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
         let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));
         let chart = memo.chart_item(project).cloned();
+        let show = lighting_show(project, &items, (&fields, tempo), memo.lighting_parts(project));
         Derived {
             revision,
             items: std::sync::Arc::new(items),
@@ -2293,9 +2312,42 @@ impl Derived {
             fields,
             tempo,
             faces: std::sync::Arc::new(faces),
+            show,
             chart,
         }
     }
+}
+
+/// The parts of `project` a lighting item's picture is drawn from (every
+/// lighting item, as they stack; the tracks they're on; the tempo map; the
+/// fixtures, the patch, the show), the rest left out, and their key: each
+/// lighting item's place and fields' serial (`rows`, `fields`), the tempo
+/// map's key, the tracks, and `parts` (the fixtures', patch's and show's
+/// key, [`timeline_view_model::ItemsMemo::lighting_parts`]). None without
+/// lighting items. Tens of microseconds an edit on Out of the Black (its
+/// items printed whole took 2 ms).
+fn lighting_show(project: &ProjectState, rows: &[Item], (fields, tempo): (&HashMap<std::sync::Arc<str>, u64>, u64), parts: u64) -> Option<(std::sync::Arc<ProjectState>, u64)> {
+    let lighting: Vec<_> = rows
+        .iter()
+        .filter(|row| &*row.kind == "lighting")
+        .map(|row| (&row.guid, &row.track_guid, row.position.as_seconds().to_bits(), row.length.as_seconds().to_bits(), row.offset.as_seconds().to_bits(), row.muted, fields.get(&*row.guid)))
+        .collect();
+    if lighting.is_empty() {
+        return None;
+    }
+    let order: Vec<_> = project.tracks.all().iter().map(|track| track.id).collect();
+    let key = key_of_parts((lighting, format!("{order:?}"), tempo, parts));
+    let show = ProjectState {
+        tracks: project.tracks.clone(),
+        items: project.items.clone(),
+        tempo: project.tempo.clone(),
+        fixtures: project.fixtures.clone(),
+        patch: project.patch.clone(),
+        show: project.show.clone(),
+        safety: project.safety.clone(),
+        ..ProjectState::default()
+    };
+    Some((std::sync::Arc::new(show), key))
 }
 
 /// What the lanes' canvas was built from: built again when any of it changes.

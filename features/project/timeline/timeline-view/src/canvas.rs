@@ -261,7 +261,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
                 (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
                 (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
-                (below.fields.get(&*item.guid), below.tempo, below.faces.get(&*item.guid), version, look_key, below.concert),
+                (below.fields.get(&*item.guid), below.tempo, below.faces.get(&*item.guid), version, look_key, below.concert, below.pictures.map(|(_, (_, show))| *show)),
             ))
         });
         if let Some(key) = drawn_from
@@ -278,7 +278,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         let mut wave: Option<Arc<dyn arrangement_canvas::Wave>> = None;
         // A MIDI item that can be engraved: its staff, by the zoom (#1139),
         // the music in its track's colour (the look's ink with none).
-        let detail: Option<Arc<dyn arrangement_canvas::Detail>> = match &preview {
+        let mut detail: Option<Arc<dyn arrangement_canvas::Detail>> = match &preview {
             Some(ItemPreview::Score(score)) => {
                 // A dark track colour lifted toward white until it reads on the staff's ground.
                 let notes = colour.map_or(look.items.score_ink, |c| {
@@ -324,7 +324,16 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             }
             (None, None) => (None, 0),
         };
-        let page = if detail.is_some() { "item.score" } else { item_page(&item.kind, item.media.is_some()) };
+        // A lighting item's colour strip (#1144), from the host's maker:
+        // in its swatches' slot, the swatches drawn until its tiles are made.
+        if let (Some(ItemPreview::Lights(_)), Some((pictures, (show, show_key)))) = (previews.get(&*item.guid), below.pictures) {
+            let item_key = key_of((&item.guid, below.fields.get(&*item.guid), below.faces.get(&*item.guid)));
+            if let Some(tiles) = (pictures.0)(show.clone(), item.id, (*show_key, item_key)) {
+                detail = Some(Arc::new(arrangement_canvas::PictureDetail::new("swatches", tiles, item.length.as_seconds(), fill.clone())));
+            }
+        }
+        let scored = matches!(previews.get(&*item.guid), Some(ItemPreview::Score(_)));
+        let page = if scored { "item.score" } else { item_page(&item.kind, item.media.is_some()) };
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
         // (A folder's item never: its drums are drawn apart.)
@@ -470,6 +479,9 @@ pub(crate) struct Below<'a> {
     /// Each lighting item's face's key, by its guid: what it draws from the
     /// show (its scenes' names and colours) besides its own fields.
     pub faces: &'a HashMap<std::sync::Arc<str>, u64>,
+    /// Where lighting items' pictures come from, and the show they're
+    /// drawn from with its key: none without the host's maker or lighting.
+    pub pictures: Option<(&'a crate::arrangement_view::ItemPictures, &'a (Arc<project::ProjectState>, u64))>,
     /// Transposing parts at concert pitch (the window's view).
     pub concert: bool,
 }

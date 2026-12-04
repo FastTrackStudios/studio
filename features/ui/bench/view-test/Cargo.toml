@@ -19,6 +19,8 @@ theme.workspace = true
 project.workspace = true
 timeline.workspace = true
 timeline-view-model.workspace = true
+# Lighting items' pictures handed to the arrangement (`with_item_pictures`).
+timeline-view.workspace = true
 track.workspace = true
 item.workspace = true
 dioxus.workspace = true

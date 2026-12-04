@@ -30,6 +30,9 @@ use show_cook::Stage;
 use show_cook::live_items::{ItemLights, PlayingItems};
 use time::{SampleRate, Seconds};
 
+/// A tile as the canvas draws it.
+pub use peniko::ImageData;
+
 /// Columns a tile, and a chunk of the show's grid, holds.
 pub const TILE: usize = 256;
 
@@ -37,7 +40,7 @@ pub const TILE: usize = 256;
 pub const MOST_ROWS: usize = 64;
 
 /// How many workers make tiles.
-const WORKERS: usize = 2;
+const WORKERS: usize = 3;
 
 /// The DMX frame rate the evaluator is built at.
 const HZ: u32 = 40;
@@ -125,37 +128,51 @@ pub fn rows(show: &Show, item: &item::Item) -> Vec<usize> {
     rows.into_iter().filter_map(|(_, _, chan)| show.index(chan)).collect()
 }
 
+/// A column of the show: every fixture's colour, in [`Show`]'s order.
+pub type Column = Vec<[u8; 3]>;
+
+/// [`TILE`] columns of the show, one after another.
+pub type Chunk = Arc<Vec<Column>>;
+
 /// The show's columns at one level, a chunk at a time: column `c` is the
 /// show at `(c + ½) · 2^level` seconds.
 #[derive(Default)]
 pub struct Grid {
-    chunks: HashMap<(i32, usize), Arc<Vec<Vec<[u8; 3]>>>>,
+    chunks: HashMap<(i32, usize), Chunk>,
 }
 
 impl Grid {
     /// Chunk `g` at `level`: kept, or worked out now.
-    pub fn chunk(&mut self, show: &mut Show, level: i32, g: usize) -> Arc<Vec<Vec<[u8; 3]>>> {
-        self.chunks
-            .entry((level, g))
-            .or_insert_with(|| {
-                let step = 2f64.powi(level);
-                let mut columns = Vec::with_capacity(TILE);
-                let mut column = Vec::new();
-                for c in 0..TILE {
-                    show.column(((g * TILE + c) as f64 + 0.5) * step, &mut column);
-                    columns.push(column.clone());
-                }
-                Arc::new(columns)
-            })
-            .clone()
+    pub fn chunk(&mut self, show: &mut Show, level: i32, g: usize) -> Chunk {
+        self.chunks.entry((level, g)).or_insert_with(|| columns(show, level, g)).clone()
     }
 }
 
+/// Chunk `g` of the show's columns at `level`, worked out.
+fn columns(show: &mut Show, level: i32, g: usize) -> Chunk {
+    let step = 2f64.powi(level);
+    let mut columns = Vec::with_capacity(TILE);
+    let mut column = Vec::new();
+    for c in 0..TILE {
+        show.column(((g * TILE + c) as f64 + 0.5) * step, &mut column);
+        columns.push(column.clone());
+    }
+    Arc::new(columns)
+}
+
+/// How many pixel rows an item's tiles have: a row per fixture it lights
+/// (merged past [`MOST_ROWS`]), drawn stretched to the row's height.
+#[must_use]
+pub fn height_of(rows: &[usize]) -> u32 {
+    rows.len().clamp(1, MOST_ROWS) as u32
+}
+
 /// Tile `n` of `item` at `level`, `height` pixels: its column `c` is the
-/// show's column nearest `position + (n · TILE + c + ½) · 2^level` seconds,
+/// show's column nearest `position + (n · TILE + c + ½) · 2^level` seconds
+/// (from `chunk`, which hands chunk `g` of the show's grid at a level),
 /// its pixel rows the item's [`rows`] (merged past [`MOST_ROWS`]). Columns
 /// past the item's end are clear.
-pub fn tile(show: &mut Show, grid: &mut Grid, item: &item::Item, rows: &[usize], (level, n, height): (i32, usize, u32)) -> Tile {
+pub fn tile(chunk: &mut dyn FnMut(i32, usize) -> Chunk, item: &item::Item, rows: &[usize], (level, n, height): (i32, usize, u32)) -> Tile {
     let height = height.max(1);
     let mut rgba = vec![0u8; TILE * height as usize * 4];
     if rows.is_empty() {
@@ -170,8 +187,8 @@ pub fn tile(show: &mut Show, grid: &mut Grid, item: &item::Item, rows: &[usize],
         }
         let at = item.position + into;
         let global = (at / step - 0.5).round().max(0.0) as usize;
-        let chunk = grid.chunk(show, level, global / TILE);
-        let Some(column) = chunk.get(global % TILE) else { continue };
+        let columns = chunk(level, global / TILE);
+        let Some(column) = columns.get(global % TILE) else { continue };
         for y in 0..height as usize {
             // The row this pixel row shows; the fixtures merged into it averaged.
             let row = y * shown / height as usize;
@@ -196,22 +213,52 @@ pub fn tile(show: &mut Show, grid: &mut Grid, item: &item::Item, rows: &[usize],
     Tile { width: TILE as u32, height, rgba }
 }
 
+impl Tile {
+    /// As an image a canvas draws (RGBA, straight alpha).
+    #[must_use]
+    pub fn image(self) -> peniko::ImageData {
+        peniko::ImageData {
+            data: peniko::Blob::new(Arc::new(self.rgba)),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: self.width,
+            height: self.height,
+        }
+    }
+}
+
 /// What a tile is kept by: the show's key, the item's key, its level, its
-/// index, its height.
-type TileKey = (u64, u64, i32, usize, u32);
+/// index.
+type TileKey = (u64, u64, i32, usize);
 
 /// A tile asked for: its key, and the project and item it's of.
 type Asked = (TileKey, Arc<ProjectState>, ItemId);
 
+/// How many shows' grids are kept: the one drawn now, and the one before
+/// it (tiles of it still asked for while an edit's are made).
+const KEPT_GRIDS: usize = 2;
+
 #[derive(Default)]
 struct Shared {
     /// Tiles made, by key, each with when it was last asked for.
-    made: HashMap<TileKey, (Arc<Tile>, u64)>,
-    /// Tiles asked for and not made yet, oldest first.
+    made: HashMap<TileKey, (peniko::ImageData, u64)>,
+    /// The newest tile made of each item's place (its id, level, index):
+    /// what's drawn while an edited item's tile is made again.
+    latest: HashMap<(ItemId, i32, usize), TileKey>,
+    /// Tiles asked for and not made yet; the newest asked is made first.
     asked: Vec<Asked>,
     waiting: HashSet<TileKey>,
+    /// The shows' grids the workers share, by show key, newest last.
+    grids: Vec<(u64, HashMap<(i32, usize), Chunk>)>,
+    /// Chunks a worker is working out now: the others wait for them.
+    making: HashSet<(u64, i32, usize)>,
     /// Counts up as tiles are made: what a view watches to draw again.
     version: u64,
+    /// Tiles made of each picture (its show key and item key).
+    made_of: HashMap<(u64, u64), u64>,
+    /// The level each picture was last asked for at: a tile asked for at
+    /// another level (the view zoomed on) is let go, not made.
+    level_now: HashMap<(u64, u64, ItemId), i32>,
     /// Counts up as tiles are asked for: their age.
     asks: u64,
     stopping: bool,
@@ -229,9 +276,15 @@ struct Inner {
     wake: Condvar,
 }
 
+impl Inner {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl Drop for Inner {
     fn drop(&mut self) {
-        self.shared.lock().unwrap_or_else(PoisonError::into_inner).stopping = true;
+        self.lock().stopping = true;
         self.wake.notify_all();
     }
 }
@@ -267,68 +320,119 @@ impl Pictures {
     /// Counts up each time a tile is made.
     #[must_use]
     pub fn version(&self) -> u64 {
-        self.inner.shared.lock().unwrap_or_else(PoisonError::into_inner).version
+        self.inner.lock().version
     }
 
     /// Every tile asked for made: for tests and headless pictures, which
     /// want the picture, not a stand-in.
     pub fn settle(&self) {
-        let mut shared = self.inner.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shared = self.inner.lock();
         while !shared.waiting.is_empty() {
             shared = self.inner.wake.wait(shared).unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
 
-/// A worker: the oldest tile asked for made and kept, until told to stop.
-/// Each worker keeps its own evaluator and grid of the show it last made
-/// tiles of (an evaluator plays on one thread).
+/// What a worker keeps of the show it last made tiles of: its key, its
+/// evaluator (an evaluator plays on one thread), each item's rows.
+type Kept = (u64, Show, HashMap<(u64, ItemId), Vec<usize>>);
+
+/// A worker: the newest tile asked for made and kept, until told to stop.
 fn work(inner: &Weak<Inner>) {
-    let mut kept: Option<(u64, Show, Grid, HashMap<(u64, ItemId), Vec<usize>>)> = None;
+    // Pictures can wait; the window's frames and the audio can't (three
+    // workers at the window's priority cost Out of the Black's frames 1.5 ms
+    // a frame while they ran).
+    let _ = realtime_thread::lower_current();
+    // A colour a fixture holds is solved once, not once a column (the solve
+    // was 85% of an evaluation).
+    light_colour::color::memoize_on_this_thread();
+    let mut kept: Option<Kept> = None;
     loop {
         let Some(strong) = inner.upgrade() else { return };
         let job = {
-            let mut shared = strong.shared.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut shared = strong.lock();
             loop {
                 if shared.stopping {
                     return;
                 }
-                if !shared.asked.is_empty() {
-                    break shared.asked.remove(0);
+                if let Some(job) = shared.asked.pop() {
+                    let ((show_key, item_key, level, _), _, item) = &job;
+                    if shared.level_now.get(&(*show_key, *item_key, *item)).is_some_and(|now| now != level) {
+                        shared.waiting.remove(&job.0);
+                        continue;
+                    }
+                    break job;
                 }
                 shared = strong.wake.wait(shared).unwrap_or_else(PoisonError::into_inner);
             }
         };
-        drop(strong);
         let (key, project, item) = job;
-        let (show_key, item_key, level, n, height) = key;
+        let (show_key, item_key, level, n) = key;
         if kept.as_ref().is_none_or(|(k, ..)| *k != show_key) {
-            kept = Some((show_key, Show::of(project.clone()), Grid::default(), HashMap::new()));
+            kept = Some((show_key, Show::of(project.clone()), HashMap::new()));
         }
-        let Some((_, show, grid, all_rows)) = kept.as_mut() else { continue };
+        let Some((_, show, all_rows)) = kept.as_mut() else { continue };
         let made = match project.items.get(item) {
             Some(found) => {
                 let rows = all_rows.entry((item_key, item)).or_insert_with(|| rows(show, found)).clone();
-                tile(show, grid, found, &rows, (level, n, height))
+                tile(&mut |level, g| shared_chunk(&strong, show, show_key, (level, g)), found, &rows, (level, n, height_of(&rows)))
             }
-            None => Tile { width: TILE as u32, height: height.max(1), rgba: vec![0; TILE * height.max(1) as usize * 4] },
+            None => Tile { width: TILE as u32, height: 1, rgba: vec![0; TILE * 4] },
         };
-        let Some(strong) = inner.upgrade() else { return };
-        let mut shared = strong.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shared = strong.lock();
         let age = shared.asks;
-        shared.made.insert(key, (Arc::new(made), age));
+        shared.made.insert(key, (made.image(), age));
+        shared.latest.insert((item, level, n), key);
         shared.waiting.remove(&key);
         shared.version += 1;
+        *shared.made_of.entry((show_key, item_key)).or_default() += 1;
         if shared.made.len() > KEPT_TILES {
             // The least recently asked for let go, a quarter at a time.
             let mut ages: Vec<u64> = shared.made.values().map(|(_, age)| *age).collect();
             ages.sort_unstable();
             let cut = ages[ages.len() / 4];
             shared.made.retain(|_, (_, age)| *age > cut);
+            let Shared { made, latest, .. } = &mut *shared;
+            latest.retain(|_, key| made.contains_key(key));
         }
         drop(shared);
         strong.wake.notify_all();
     }
+}
+
+/// Chunk `g` at `level` of show `show_key`'s grid, shared by the workers:
+/// kept, being worked out by another worker (waited for), or worked out
+/// now with `show`.
+fn shared_chunk(inner: &Inner, show: &mut Show, show_key: u64, (level, g): (i32, usize)) -> Chunk {
+    let mut shared = inner.lock();
+    loop {
+        if let Some((_, chunks)) = shared.grids.iter().find(|(k, _)| *k == show_key)
+            && let Some(chunk) = chunks.get(&(level, g))
+        {
+            return chunk.clone();
+        }
+        if !shared.making.contains(&(show_key, level, g)) {
+            break;
+        }
+        shared = inner.wake.wait(shared).unwrap_or_else(PoisonError::into_inner);
+    }
+    shared.making.insert((show_key, level, g));
+    drop(shared);
+    let made = columns(show, level, g);
+    let mut shared = inner.lock();
+    shared.making.remove(&(show_key, level, g));
+    if !shared.grids.iter().any(|(k, _)| *k == show_key) {
+        shared.grids.push((show_key, HashMap::new()));
+        if shared.grids.len() > KEPT_GRIDS {
+            shared.grids.remove(0);
+        }
+    }
+    if let Some((_, chunks)) = shared.grids.iter_mut().find(|(k, _)| *k == show_key) {
+        chunks.insert((level, g), made.clone());
+    }
+    drop(shared);
+    inner.wake.notify_all();
+    made
 }
 
 /// One lighting item's colour strip, as the arrangement asks for it.
@@ -355,23 +459,32 @@ impl Picture {
         self.length
     }
 
-    /// Tile `n` at `level`, `height` pixels: made, or asked for and `None`.
-    /// Quick: the window asks as it draws.
+    /// Counts up each time one of its tiles is made.
     #[must_use]
-    pub fn tile(&self, level: i32, n: usize, height: u32) -> Option<Arc<Tile>> {
-        let key = (self.show_key, self.item_key, level, n, height);
-        let mut shared = self.pictures.inner.shared.lock().unwrap_or_else(PoisonError::into_inner);
+    pub fn version(&self) -> u64 {
+        self.pictures.inner.lock().made_of.get(&(self.show_key, self.item_key)).copied().unwrap_or(0)
+    }
+
+    /// Tile `n` at `level` ([`TILE`] columns, a pixel row per fixture):
+    /// made (true), or asked for and the newest made of this place before
+    /// the item or the show changed (false), or nothing yet. Quick: the
+    /// window asks as it draws.
+    #[must_use]
+    pub fn tile(&self, level: i32, n: usize) -> Option<(peniko::ImageData, bool)> {
+        let key = (self.show_key, self.item_key, level, n);
+        let mut shared = self.pictures.inner.lock();
         shared.asks += 1;
+        shared.level_now.insert((self.show_key, self.item_key, self.item), level);
         let age = shared.asks;
         if let Some((tile, asked)) = shared.made.get_mut(&key) {
             *asked = age;
-            return Some(tile.clone());
+            return Some((tile.clone(), true));
         }
         if shared.waiting.insert(key) {
             shared.asked.push((key, self.project.clone(), self.item));
-            drop(shared);
-            self.pictures.inner.wake.notify_one();
+            self.pictures.inner.wake.notify_all();
         }
-        None
+        let before = shared.latest.get(&(self.item, level, n)).copied()?;
+        shared.made.get(&before).map(|(tile, _)| (tile.clone(), false))
     }
 }

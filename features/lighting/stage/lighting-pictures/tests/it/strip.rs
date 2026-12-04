@@ -4,7 +4,7 @@
 use std::io::Read as _;
 use std::sync::Arc;
 
-use lighting_pictures::{Grid, Pictures, Show, TILE, rows, tile};
+use lighting_pictures::{Grid, Pictures, Show, TILE, height_of, rows, tile};
 use project::ProjectState;
 
 fn data() -> std::path::PathBuf {
@@ -67,7 +67,7 @@ fn a_tile_is_its_columns_row_by_row() {
     let rows = rows(&show, &item);
     let mut grid = Grid::default();
     let level = -2; // a quarter second a column
-    let made = tile(&mut show, &mut grid, &item, &rows, (level, 0, 16));
+    let made = tile(&mut |level, g| grid.chunk(&mut show, level, g), &item, &rows, (level, 0, 16));
     assert_eq!((made.width as usize, made.height, made.rgba.len()), (TILE, 16, TILE * 16 * 4));
     // Column 0 is the grid's column nearest the item's start + 1/8 s.
     let global = ((item.position + 0.125) / 0.25 - 0.5).round() as usize;
@@ -84,21 +84,44 @@ fn a_tile_is_its_columns_row_by_row() {
 }
 
 /// Asked for, a tile is made off the caller's thread: nothing at first,
-/// then the same pixels `tile` makes.
+/// then the same pixels `tile` makes, a pixel row per fixture.
 #[test]
 fn a_picture_makes_its_tiles_off_the_callers_thread() {
     let project = ootb();
     let id = item_at(&project, "Key + Fill", 53.0);
     let pictures = Pictures::new();
     let picture = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
-    assert!(picture.tile(-2, 0, 16).is_none(), "asked for, not made yet");
+    assert!(picture.tile(-2, 0).is_none(), "asked for, not made yet");
     pictures.settle();
-    let made = picture.tile(-2, 0, 16).expect("made");
+    let (made, current) = picture.tile(-2, 0).expect("made");
+    assert!(current);
     let item = project.items.get(id).unwrap().clone();
     let mut show = Show::of(project);
     let rows = rows(&show, &item);
-    assert_eq!(*made, tile(&mut show, &mut Grid::default(), &item, &rows, (-2, 0, 16)));
+    let mut grid = Grid::default();
+    let want = tile(&mut |level, g| grid.chunk(&mut show, level, g), &item, &rows, (-2, 0, height_of(&rows)));
+    assert_eq!((made.width, made.height), (want.width, 8), "a row per tree par");
+    assert_eq!(made.data.data(), want.rgba.as_slice());
     assert!(pictures.version() > 0);
+}
+
+/// An edited item (another item key) draws its last tile while its new one
+/// is made, and says it's a stand-in.
+#[test]
+fn an_edited_item_keeps_its_last_tile_until_the_new_one_is_made() {
+    let project = ootb();
+    let id = item_at(&project, "Key + Fill", 53.0);
+    let pictures = Pictures::new();
+    let before = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
+    let _ = before.tile(-2, 0);
+    pictures.settle();
+    let (was, _) = before.tile(-2, 0).expect("made");
+    let after = pictures.picture(project, id, (1, 8)).expect("a lighting item");
+    let (shown, current) = after.tile(-2, 0).expect("the last tile, while the new one is made");
+    assert!(!current, "a stand-in");
+    assert_eq!(shown.data.id(), was.data.id());
+    pictures.settle();
+    assert!(after.tile(-2, 0).expect("made").1);
 }
 
 /// What the pictures cost to make, off the window thread: `cargo nextest
@@ -107,6 +130,10 @@ fn a_picture_makes_its_tiles_off_the_callers_thread() {
 #[ignore = "a measurement: prints, asserts nothing"]
 fn picture_cost() {
     let project = ootb();
+    // As a worker does: each colour solve remembered.
+    if std::env::var_os("SOLVE_EVERY_COLUMN").is_none() {
+        light_colour::color::memoize_on_this_thread();
+    }
     let started = std::time::Instant::now();
     let mut show = Show::of(project.clone());
     println!("the show's evaluator built in {:?}", started.elapsed());
@@ -123,9 +150,9 @@ fn picture_cost() {
         let rows = rows(&show, item);
         let count = (item.length / 1.0 / TILE as f64).ceil().max(1.0) as usize;
         for n in 0..count {
-            let _ = tile(&mut show, &mut grid, item, &rows, (0, n, 48));
+            let _ = tile(&mut |level, g| grid.chunk(&mut show, level, g), item, &rows, (0, n, height_of(&rows)));
             tiles += 1;
         }
     }
-    println!("every lighting item ({}) at 1 s a column, 48 px: {tiles} tiles in {:?}", lighting.len(), started.elapsed());
+    println!("every lighting item ({}) at 1 s a column: {tiles} tiles in {:?}", lighting.len(), started.elapsed());
 }

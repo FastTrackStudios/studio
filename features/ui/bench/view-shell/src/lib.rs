@@ -189,6 +189,8 @@ pub struct Host {
     pub media: Option<media::MediaStoreRef>,
     /// The picture showing at a playhead (seconds), for the video panel.
     pub pictures: Option<Pictures>,
+    /// Where lighting items' pictures come from in the arrangement, if anywhere.
+    pub item_pictures: Option<timeline_view::ItemPictures>,
     /// The look the views start in (else the default, FTS's).
     pub look: Option<std::sync::Arc<theme::Look>>,
 }
@@ -209,6 +211,7 @@ impl Host {
             peaks: None,
             media: None,
             pictures: None,
+            item_pictures: None,
             look: None,
         }
     }
@@ -227,6 +230,12 @@ impl Host {
     /// says is offline as offline.
     pub fn with_media(self, media: media::MediaStoreRef) -> Host {
         Host { media: Some(media), ..self }
+    }
+
+    /// The same host, the arrangement drawing lighting items' pictures
+    /// from `pictures`.
+    pub fn with_item_pictures(self, pictures: timeline_view::ItemPictures) -> Host {
+        Host { item_pictures: Some(pictures), ..self }
     }
 
     /// The same host, the arrangement drawing waveforms from `peaks`.
@@ -616,6 +625,9 @@ pub fn Shell() -> Element {
             version: bench.peaks.into(),
             media: host.media.clone(),
         });
+    }
+    if let Some(pictures) = host.item_pictures.clone() {
+        use_context_provider(|| pictures);
     }
     Renders::count(&bench.renders.root);
     // The shell's ground and ink are the look's: a switch redraws it.

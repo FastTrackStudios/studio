@@ -33,6 +33,7 @@ const GLYPH: u32 = 3;
 const WAVE: u32 = 4;
 const RAMP: u32 = 5;
 const LINE: u32 = 6;
+const PICTURE: u32 = 7;
 
 /// Paints (`instanced.wgsl`).
 const SOLID: u32 = 0;
@@ -359,22 +360,72 @@ impl Atlas {
         Atlas { pixels: vec![0; (SIDE * SIDE) as usize], shelf: (0, 0, 0), dirty: None, full: false }
     }
 
-    fn place(&mut self, (w, h): (u32, u32)) -> Option<(u32, u32)> {
-        let (mut top, mut height, mut along) = self.shelf;
-        if along + w + 1 > SIDE {
-            (top, height, along) = (top + height + 1, 0, 0);
-        }
-        if top + h + 1 > SIDE || w + 1 > SIDE {
-            self.full = true;
-            return None;
-        }
-        let at = (along, top);
-        self.shelf = (top, height.max(h), along + w + 1);
-        Some(at)
+    fn place(&mut self, size: (u32, u32)) -> Option<(u32, u32)> {
+        let at = shelve(&mut self.shelf, size);
+        self.full |= at.is_none();
+        at
     }
 
     fn mark(&mut self, from: u32, to: u32) {
         self.dirty = Some(self.dirty.map_or((from, to), |(a, b)| (a.min(from), b.max(to))));
+    }
+}
+
+/// A `w` by `h` box's place on `shelf` (the current shelf's top, its
+/// height, how far along it is), a texel apart from the next; none when
+/// the texture is full.
+fn shelve(shelf: &mut (u32, u32, u32), (w, h): (u32, u32)) -> Option<(u32, u32)> {
+    let (mut top, mut height, mut along) = *shelf;
+    if along + w + 1 > SIDE {
+        (top, height, along) = (top + height + 1, 0, 0);
+    }
+    if top + h + 1 > SIDE || w + 1 > SIDE {
+        return None;
+    }
+    *shelf = (top, height.max(h), along + w + 1);
+    Some((along, top))
+}
+
+/// Pictures (#1144: a lighting item's colour strip) packed into one RGBA
+/// texture, each by its image's id. Full, it's emptied when the frame is
+/// next placed again, and what's drawn is placed again as it's drawn.
+struct Pictures {
+    texels: Vec<u8>,
+    shelf: (u32, u32, u32),
+    dirty: Option<(u32, u32)>,
+    kept: HashMap<u64, (u32, u32)>,
+    full: bool,
+}
+
+impl Pictures {
+    fn new() -> Pictures {
+        Pictures { texels: vec![0; (SIDE * SIDE * 4) as usize], shelf: (0, 0, 0), dirty: None, kept: HashMap::new(), full: false }
+    }
+
+    /// `image`'s top left texel: kept, or placed and copied now; none for
+    /// an image it can't hold (not RGBA, too big) or while it's full.
+    fn texel(&mut self, image: &peniko::ImageData) -> Option<(u32, u32)> {
+        let id = image.data.id();
+        if let Some(at) = self.kept.get(&id) {
+            return Some(*at);
+        }
+        let (w, h) = (image.width, image.height);
+        let bytes = image.data.data();
+        if image.format != peniko::ImageFormat::Rgba8 || w == 0 || h == 0 || bytes.len() < (w * h * 4) as usize || self.full {
+            return None;
+        }
+        let Some(at) = shelve(&mut self.shelf, (w, h)) else {
+            self.full = true;
+            return None;
+        };
+        for row in 0..h {
+            let to = (((at.1 + row) * SIDE + at.0) * 4) as usize;
+            let from = (row * w * 4) as usize;
+            self.texels[to..to + (w * 4) as usize].copy_from_slice(&bytes[from..from + (w * 4) as usize]);
+        }
+        self.dirty = Some(self.dirty.map_or((at.1, at.1 + h), |(a, b)| (a.min(at.1), b.max(at.1 + h))));
+        self.kept.insert(id, at);
+        Some(at)
     }
 }
 
@@ -507,6 +558,38 @@ impl<'a> Instancing<'a> {
 }
 
 /// `shape`'s subpaths, flattened, in `t`'s space.
+impl Instancing<'_> {
+    /// `rect` (under `transform`) filled with `brush`'s image, placed by
+    /// `brush_transform` (its pixels to `rect`'s units), each texel its
+    /// nearest: one instance, the image from the picture atlas. Turned or
+    /// sheared, nothing (no item draws one so).
+    fn picture(&mut self, transform: Affine, brush: &peniko::ImageBrush, brush_transform: Option<Affine>, rect: Rect) {
+        let to_target = transform * brush_transform.unwrap_or(Affine::IDENTITY);
+        let [sx, ky, kx, sy, ox, oy] = to_target.as_coeffs();
+        let [_, ty, tx, ..] = transform.as_coeffs();
+        if ky != 0.0 || kx != 0.0 || ty != 0.0 || tx != 0.0 || sx == 0.0 || sy == 0.0 {
+            return;
+        }
+        let (clip, alpha) = self.now();
+        let Some(texel) = self.to.pictures.texel(&brush.image) else {
+            // Placed again next frame, once the atlas is emptied.
+            self.to.pending += 1;
+            return;
+        };
+        let drawn = transform.transform_rect_bbox(rect);
+        let (w, h) = (brush.image.width as f32, brush.image.height as f32);
+        self.to.push(Instance {
+            kind: PICTURE,
+            a: f4(drawn),
+            b: [ox as f32, oy as f32, (1.0 / sx) as f32, (1.0 / sy) as f32],
+            c: [texel.0 as f32, texel.1 as f32, w, h],
+            color: [1.0, 1.0, 1.0, alpha * brush.sampler.alpha],
+            clip: f4(clip),
+            ..Instance::default()
+        });
+    }
+}
+
 fn outlines(shape: &BezPath, t: Affine) -> Vec<Vec<Point>> {
     let mut runs: Vec<Vec<Point>> = Vec::new();
     kurbo::flatten(shape.iter(), 0.25, |el| match el {
@@ -611,6 +694,12 @@ fn is_convex(shape: &BezPath) -> bool {
 
 impl frame::render::canvas::Canvas for Instancing<'_> {
     fn fill(&mut self, transform: Affine, _rule: peniko::Fill, brush: &peniko::Brush, brush_transform: Option<Affine>, shape: &BezPath) {
+        if let peniko::Brush::Image(image) = brush {
+            if let Some(rect) = as_rect(shape) {
+                self.picture(transform, image, brush_transform, rect);
+            }
+            return;
+        }
         let Some(paint) = Paint::of(brush) else { return };
         if let Some(rect) = as_rect(shape)
             && transform.as_coeffs()[1] == 0.0
@@ -654,6 +743,10 @@ impl frame::render::canvas::Canvas for Instancing<'_> {
     }
 
     fn fill_rounded(&mut self, transform: Affine, brush: &peniko::Brush, brush_transform: Option<Affine>, rect: &kurbo::RoundedRect) {
+        if let peniko::Brush::Image(image) = brush {
+            self.picture(transform, image, brush_transform, rect.rect());
+            return;
+        }
         let Some(paint) = Paint::of(brush) else { return };
         self.rect(brush_transform.map_or(transform, |b| transform * b), paint, rect, None);
     }
@@ -759,6 +852,7 @@ struct Gpu {
     uniform: wgpu::Buffer,
     glyphs: wgpu::Texture,
     columns: wgpu::Texture,
+    pictures: wgpu::Texture,
     instances: wgpu::Buffer,
     capacity: u64,
     overlay: wgpu::Buffer,
@@ -790,6 +884,7 @@ pub struct Instanced {
     glyphs: HashMap<(u64, u64), Option<Glyph>>,
     atlas: Atlas,
     columns: Columns,
+    pictures: Pictures,
     /// Waveform chunks left for a later frame (out of time to read them).
     pub(crate) pending: usize,
     /// Seconds this frame has spent reading waveform columns.
@@ -806,7 +901,7 @@ impl Default for Instanced {
 impl Instanced {
     #[must_use]
     pub fn new() -> Instanced {
-        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, to_overlay: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
+        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, to_overlay: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pictures: Pictures::new(), pending: 0, reading: 0.0, gpu: None }
     }
 
     /// A page's primitives, compiled the first time it's asked for (kept
@@ -827,6 +922,11 @@ impl Instanced {
             self.instances.clear();
             self.changed = true;
             self.pending = 0;
+            if self.pictures.full {
+                // Full: emptied, and what's on screen placed again as it's drawn.
+                self.pictures = Pictures::new();
+                self.pictures.dirty = Some((0, SIDE));
+            }
         }
         self.overlay.clear();
         self.reading = 0.0;
@@ -1227,6 +1327,7 @@ impl Instanced {
             self.gpu = Some(Gpu::new(device, format));
             self.atlas.mark(0, SIDE);
             self.columns.dirty = Some((0, SIDE));
+            self.pictures.dirty = Some((0, SIDE));
             self.changed = true;
         }
         let gpu = self.gpu.as_mut().expect("made above");
@@ -1247,6 +1348,17 @@ impl Instanced {
         }
         if let Some(rows) = self.columns.dirty.take() {
             upload(&gpu.columns, &self.columns.texels, rows);
+        }
+        if let Some((from, to)) = self.pictures.dirty.take() {
+            let (from, to) = (from.min(SIDE), to.min(SIDE));
+            if to > from {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &gpu.pictures, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from, z: 0 }, aspect: wgpu::TextureAspect::All },
+                    &self.pictures.texels[(from * SIDE * 4) as usize..(to * SIDE * 4) as usize],
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIDE * 4), rows_per_image: Some(to - from) },
+                    wgpu::Extent3d { width: SIDE, height: to - from, depth_or_array_layers: 1 },
+                );
+            }
         }
         queue.write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&[size.0 as f32, size.1 as f32, 0.0, 0.0]));
         let bytes = std::mem::size_of_val(self.instances.as_slice()) as u64;
@@ -1309,19 +1421,20 @@ impl Instanced {
 impl Gpu {
     fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Gpu {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("arrangement items"), source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()) });
-        let texture = |label| {
+        let texture = |label, format| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R8Unorm,
+                format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             })
         };
-        let (glyphs, columns) = (texture("arrangement glyphs"), texture("arrangement columns"));
+        let (glyphs, columns) = (texture("arrangement glyphs", wgpu::TextureFormat::R8Unorm), texture("arrangement columns", wgpu::TextureFormat::R8Unorm));
+        let pictures = texture("arrangement pictures", wgpu::TextureFormat::Rgba8Unorm);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement frame"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -1335,6 +1448,7 @@ impl Gpu {
                 wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
                 texture_entry(1),
                 texture_entry(2),
+                texture_entry(3),
             ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1344,6 +1458,7 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&glyphs.create_view(&wgpu::TextureViewDescriptor::default())) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&columns.create_view(&wgpu::TextureViewDescriptor::default())) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&pictures.create_view(&wgpu::TextureViewDescriptor::default())) },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("arrangement items"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
@@ -1373,7 +1488,7 @@ impl Gpu {
         let instances = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement instances"), size: 1 << 16, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let overlay = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement overlay"), size: 1 << 12, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let panel = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement panel"), size: 1 << 16, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Gpu { format, pipeline, bind_group, uniform, glyphs, columns, instances, capacity: 1 << 16, overlay, overlay_capacity: 1 << 12, panel, panel_capacity: 1 << 16 }
+        Gpu { format, pipeline, bind_group, uniform, glyphs, columns, pictures, instances, capacity: 1 << 16, overlay, overlay_capacity: 1 << 12, panel, panel_capacity: 1 << 16 }
     }
 }
 
@@ -1402,6 +1517,32 @@ mod tests {
     fn the_shader_parses_and_validates() {
         let module = naga::front::wgsl::parse_str(include_str!("instanced.wgsl")).unwrap_or_else(|why| panic!("{}", why.emit_to_string(include_str!("instanced.wgsl"))));
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).expect("a valid module");
+    }
+
+    /// An image filling a rect is one instance: where it's drawn, where its
+    /// pixels land and their scale, and its texels copied into the atlas,
+    /// once however often it's drawn.
+    #[test]
+    fn an_image_is_one_picture_instance_from_the_atlas() {
+        use frame::render::canvas::Canvas as _;
+        let pixels: Vec<u8> = (0..4 * 2 * 4).map(|n| n as u8).collect();
+        let image = peniko::ImageData { data: peniko::Blob::new(Arc::new(pixels.clone())), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 4, height: 2 };
+        let brush = peniko::Brush::Image(peniko::ImageBrush::new(image));
+        let mut instanced = Instanced::new();
+        let rect = kurbo::Shape::to_path(&Rect::new(0.0, 0.0, 8.0, 4.0), 0.1);
+        for _ in 0..2 {
+            Instancing::new(&mut instanced, Rect::new(0.0, 0.0, 100.0, 100.0), 0.5).fill(Affine::translate((10.0, 20.0)), peniko::Fill::NonZero, &brush, Some(Affine::scale(2.0)), &rect);
+        }
+        assert_eq!(instanced.instances.len(), 2);
+        let i = instanced.instances[0];
+        assert_eq!(i.kind, PICTURE);
+        assert_eq!(i.a, [10.0, 20.0, 18.0, 24.0]);
+        assert_eq!(i.b, [10.0, 20.0, 0.5, 0.5], "a texel every two pixels");
+        assert_eq!((i.c, i.color[3]), ([0.0, 0.0, 4.0, 2.0], 0.5));
+        assert_eq!(instanced.instances[1].c, i.c, "placed once");
+        assert_eq!(&instanced.pictures.texels[..16], &pixels[..16]);
+        assert_eq!(&instanced.pictures.texels[(SIDE * 4) as usize..(SIDE * 4) as usize + 16], &pixels[16..]);
+        assert_eq!(instanced.pictures.dirty, Some((0, 2)));
     }
 
     #[test]
