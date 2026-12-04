@@ -26,3 +26,21 @@ items and their pools (`AutomationItems`, `AutomationItemAction`, in
   `automation.write_points`) or `pooled` (pools and items as the actions
   above), one step. The section levels (`SectionFacts`) are measured by an
   implementation from the recordings' peaks.
+
+## Where automation is heard (#1125)
+
+The engine's timeline is an event medium delayed like audio: every fader
+and slot evaluates its envelopes at the place of the audio arriving at it.
+So automation follows latency compensation with no offset of its own.
+
+| Rule | Status | Test |
+|---|---|---|
+| 1. A point at T acts on the audio drawn at T, through any latency up or downstream (it comes out as late as that audio does) | holds | `studio-engine` `plugins::a_ramp_after_a_latent_plug_in_is_heard_on_its_frames` (64 frames late); `automation::every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size` |
+| 1b. A latent plug-in's own parameter gets the value for the audio it consumes (its input time); its inner delay is its own | holds | `plugins::automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db` |
+| 2. A live (unpadded) path evaluates at the playhead | by construction (no lookahead exists) | not yet |
+| 3. Tracking constraint changes latencies, not lanes | by construction | not yet (needs #991's toggle in the engine) |
+| 4. Render-ahead: an ahead chain reads lanes at its own early place; an envelope edit is an edition from its first changed time; a touch is a hold edition | not built | waits on #941 wiring render-ahead into the engine |
+| 5. Written points are stamped where they were heard | partly: the writer takes the time it's given (the playhead, or `at`) | audio-side capture not yet |
+| 6. Offline equals live equals ahead | not tested | the engine has no stepped-clock real-time driver; the null device runs on the wall clock |
+| 7. Values shown at heard time | not built | the lane (#1105) and rings (#878) |
+| 8. A loop wrap jumps on its frame; a locate plays the new place's value at once | holds | `automation::a_loop_wrap_jumps_on_the_frame` (blocks of 64 and 333) |

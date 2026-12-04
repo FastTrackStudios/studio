@@ -369,3 +369,41 @@ fn a_touch_through_the_engine_is_heard_while_held_and_written_as_one_undo_step()
 fn super_run(engine: &Engine, action: ProjectAction) {
     run(engine, action);
 }
+
+/// Heard where drawn (automation 13, rule 8): looping 0.5 to 1.0 s with a
+/// step on the volume at 0.75 s (0.25 before, 1 after), the value jumps
+/// back to the loop start's on the wrap frame itself, with no glide.
+#[test]
+fn a_loop_wrap_jumps_on_the_frame() {
+    let dir = tempfile::tempdir().expect("a folder");
+    for block in [64, 333] {
+        let engine = studio_engine::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+        let path = dir.path().join("steady.wav");
+        if !path.exists() {
+            let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+            let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+            for _ in 0..2 * RATE {
+                writer.write_sample(LEVEL).expect("write");
+            }
+            writer.finalize().expect("finish the wav");
+        }
+        super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+        super_run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }));
+        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.25) }, Point::new(0.75, 1.0)];
+        super_run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope: Envelope { points: step, ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) } }));
+        super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Read }));
+        engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+        engine.transport.execute(TransportAction::SetLoopRange { start: 0.5, end: 1.0 }).unwrap();
+        engine.transport.execute(TransportAction::SetLooping { on: true }).unwrap();
+        engine.transport.execute(TransportAction::Play).unwrap();
+        let wav = engine.render_wav(u64::from(RATE) * 3 / 2).unwrap();
+        let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+        let heard: Vec<f32> = reader.samples::<f32>().step_by(2).map(|s| s.expect("a sample")).collect();
+        let (low, high) = (LEVEL * 0.25, LEVEL);
+        // 0.75 s is frame 36,000; the wrap from 1.0 back to 0.5 is frame 48,000.
+        assert_eq!((heard[35_999], heard[36_000]), (low, high), "at {block}: the step on its frame");
+        assert_eq!((heard[47_999], heard[48_000]), (high, low), "at {block}: the wrap jumps on its frame");
+        assert_eq!(heard[48_000 + 11_999], low, "at {block}: 0.5 to 0.75 again");
+        assert_eq!(heard[48_000 + 12_000], high, "at {block}: and the step again");
+    }
+}

@@ -323,3 +323,41 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     let filtered = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "pre-delay"})).unwrap().unwrap();
     assert!(filtered.as_array().unwrap().iter().all(|p| p["name"].as_str().unwrap().to_lowercase().contains("pre-delay")));
 }
+
+/// Heard where drawn (automation 13, rule 1): a volume ramp on a track
+/// whose effect is 64 frames late (the gain-and-delay at 0 dB) lands on the
+/// audio it was drawn over: the item's sample at T comes out 64 frames
+/// later, scaled by the envelope's value at T (the fader evaluates at the
+/// place of the audio arriving at it, the timeline delayed as the audio is).
+#[test]
+fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner, Target};
+    use curve::Point;
+    const LEVEL: f32 = 0.5;
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("steady.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..2 * RATE as u32 {
+        writer.write_sample(LEVEL).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    let engine = engine();
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
+            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+        ])
+        .unwrap();
+    add(&engine, 1, gain_slot(10, 0.0));
+    let ramp = Envelope { points: vec![Point::new(0.0, 0.25), Point::new(1.0, 1.0)], ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
+    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope: ramp.clone() })).unwrap();
+    engine.project.execute(ProjectAction::Automation(AutomationAction::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Read })).unwrap();
+    let heard = from_the_start(&engine, 48_000);
+    for n in sound::DELAY as usize..48_000 {
+        let drawn_at = (n - sound::DELAY as usize) as f64 / RATE;
+        let expected = LEVEL * ramp.value_at(drawn_at).unwrap() as f32;
+        assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
+    }
+}
