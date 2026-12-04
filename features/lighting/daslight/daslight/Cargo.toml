@@ -10,6 +10,8 @@ description = "Daslight 5 and myDMX 5 showfiles (.dvc, .ev2): read the patch and
 kind = "library"
 
 [dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 lighting-item.workspace = true
 roxmltree = "0.21"
 flate2 = "1"

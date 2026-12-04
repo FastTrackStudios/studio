@@ -532,7 +532,30 @@ fn lighting_actions() -> Vec<ProjectAction> {
     actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
     actions.extend(safety_actions());
     actions.extend(palette_actions());
+    actions.extend(desk_actions());
     actions
+}
+
+/// The show's desk: a wash colour column and a looks column, an entry
+/// added, changed and moved, a column changed, moved and one removed.
+fn desk_actions() -> Vec<ProjectAction> {
+    use palette::{PaletteKind, PaletteRef, Target};
+    use playback::{Column, ColumnFields, ColumnId, Content, DeskAction as D, Entry, EntryId, Exclusive, Family, Mode, Tier};
+    let entry = |id: u32, name: &str, content: Content| Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false };
+    let colour = |name: &str| Content::Palette { palette: PaletteRef { kind: PaletteKind::Colour, name: name.into() } };
+    let wash = Column { entries: vec![entry(1, "Primary", colour("Primary")), entry(2, "OFF", Content::Off)], ..Column::new(ColumnId(1), "Wash colour", Some(Target::Role("Wash".into())), Family::Colour) };
+    let looks = Column { entries: vec![Entry { releases_all: true, ..entry(1, "Blackout", Content::Off) }], ..Column::new(ColumnId(2), "Looks", None, Family::Look) };
+    vec![
+        D::AddColumn { column: wash, index: 0 }.into(),
+        D::AddColumn { column: looks, index: 1 }.into(),
+        D::AddDeskEntry { column: ColumnId(1), entry: entry(3, "Accent", colour("Accent")), index: 1 }.into(),
+        D::SetDeskEntry { column: ColumnId(1), entry: entry(3, "Accent 2", colour("Crimson")) }.into(),
+        D::MoveDeskEntry { column: ColumnId(1), entry: EntryId(2), index: 0 }.into(),
+        D::SetColumn { id: ColumnId(1), fields: ColumnFields { name: "Front colour".into(), target: Some(Target::Group("Front".into())), family: Family::Colour, exclusive: Exclusive::One, tier: Tier::Look, protected: false } }.into(),
+        D::MoveColumn { id: ColumnId(2), index: 0 }.into(),
+        D::AddColumn { column: Column::new(ColumnId(3), "Spare", None, Family::Special), index: 9 }.into(),
+        D::RemoveColumn { id: ColumnId(3) }.into(),
+    ]
 }
 
 /// The show's typed palettes: a colour of each kind's body, a split of two
@@ -541,7 +564,7 @@ fn lighting_actions() -> Vec<ProjectAction> {
 /// cleared, a palette removed.
 fn palette_actions() -> Vec<ProjectAction> {
     use palette::{Beam, Body, Colour, Distribute, Fx, Intensity, Meta, Palette, PaletteAction as A, PaletteKind, Position, Scheme, Split};
-    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette { palette: Palette::new(name, Body::Colour(Colour { red, green, blue })) };
+    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette { palette: Palette::new(name, Body::Colour(Colour::rgb(red, green, blue))) };
     vec![
         colour("Red", 1.0, 0.0, 0.0).into(),
         colour("Amber", 1.0, 0.5, 0.0).into(),

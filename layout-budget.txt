@@ -57,17 +57,18 @@
   43 color-palette
   43 comp
    3 comp-engine
- 136 comping
+ 137 comping
    4 comping-dsp
   14 components
    8 control-surface
    0 cradle-mix
- 135 curve
+ 136 curve
    0 daslight
   37 delay
   28 delay-dsp
    3 delay-engine
   10 delay-view
+   4 desk-items
    3 device-input
    6 device-settings
    2 device-settings-conformance
@@ -110,7 +111,7 @@
   19 face
   22 face-form
   18 finale-import
-  85 fixture
+  87 fixture
   29 fts-audio-ui
   42 fts-theme
   32 gate
@@ -132,7 +133,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
- 134 item
+ 135 item
    3 job-board
   13 jobs
    2 jobs-conformance
@@ -159,7 +160,7 @@
   15 light-show
    0 light-show-authoring
   27 lighting-data
-  34 lighting-item
+  35 lighting-item
    3 lighting-item-document
    3 lighting-item-player
   10 lighting-item-view
@@ -227,11 +228,11 @@
    3 null-device
    3 offline-device
    4 old-session
-  74 palette
+  76 palette
  164 parameters
    1 parameters-conformance
    0 parameters-fake
-  82 patch
+  85 patch
   19 patch-change
    2 patch-change-conformance
    0 patch-change-fake
@@ -243,6 +244,7 @@
   33 pitch-dsp
    3 pitch-engine
    4 placement-dsp
+  75 playback
   21 plugin-core
   16 plugin-editor
   12 plugin-faces
@@ -254,7 +256,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 191 processor
+ 192 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -317,7 +319,7 @@
    1 setlist-fake
    3 setlist-files
    1 setlist-import
-  73 show
+  74 show
   10 show-cook
    0 show-engine
    3 show-import
@@ -377,13 +379,13 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
- 140 tempo-map
+ 141 tempo-map
    3 test-plugins
   40 theme
   12 theme-widget
- 203 time
+ 204 time
    2 time-conformance
- 135 timebase
+ 136 timebase
    5 timecode
   36 timeline
   14 timeline-editing
@@ -393,7 +395,7 @@
   22 tool
    3 tool-conformance
   13 tool-host
- 152 track
+ 153 track
    3 track-colours
    2 track-conformance
    3 track-fader

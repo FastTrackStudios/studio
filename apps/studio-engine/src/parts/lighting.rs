@@ -16,7 +16,7 @@ use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s lighting actions (its arms, as they were).
-    pub(crate) fn run_lighting(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    pub(crate) fn run_lighting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, Refusal};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
@@ -53,6 +53,22 @@ impl Engine {
             Action::LightsRead(read) => {
                 lights::check(read).map_err(Refusal::from)?;
                 Ok(answer(serde_json::to_value(self.lights_read(*read))))
+            }
+            // A press on the show's desk (#1149): the contract's rule over what's
+            // pressed now, by whoever pressed it; the lights have it from
+            // the next frame (the desk is played as one more item).
+            Action::Playback(press) => {
+                let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+                let desk = self.project.state().show.desk.clone();
+                let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
+                let next = lighting.live().apply(&desk, press, &by).map_err(Refusal::Playback)?;
+                lighting.set_live(next.clone());
+                Ok(answer(serde_json::to_value(next)))
+            }
+            // What's pressed on the desk now.
+            Action::PlaybackRead(playback::PlaybackRead::DeskState) => {
+                let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+                Ok(answer(serde_json::to_value(lighting.live())))
             }
             _ => unreachable!("routed here by `run`"),
         }

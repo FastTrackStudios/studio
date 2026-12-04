@@ -14,7 +14,7 @@
 //!   re-colours with the scheme and with nothing else: a song is coloured
 //!   by choosing its scheme ([`PaletteAction::SetScheme`]).
 //! - [`PaletteRef`]: a palette by kind and name, what everything that uses
-//!   one stores.
+//!   one stores; [`Target`]: who it's put on.
 //!
 //! The rule ([`Palettes::apply`]): names are unique within a kind; a body
 //! is checked (colours and levels 0 to 1, finite); a palette something
@@ -40,6 +40,49 @@ use alloc::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Who a palette is put on (a lighting item's lane or clip, a desk's
+/// column): the forms of `patch::Selection` a show names directly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// A patch group by name.
+    Group(String),
+    /// A profile role ("Wash", "Movers"), bound per venue.
+    Role(String),
+    /// These fixtures, in this order.
+    Fixtures(Vec<fixture::ChanId>),
+    /// Every fixture carrying this tag.
+    Tag(String),
+    /// Everyone any of these names, in order, each once.
+    Union(Vec<Target>),
+    /// Those of `of` on one side of a plane through the stage: `axis`
+    /// compared with `at` metres (`x < 0` is stage left of centre).
+    Half {
+        of: alloc::boxed::Box<Target>,
+        axis: patch::Axis,
+        cmp: patch::Cmp,
+        at: f64,
+    },
+}
+
+impl Target {
+    /// The same target as a selection.
+    #[must_use]
+    pub fn selection(&self) -> patch::Selection {
+        match self {
+            Target::Group(name) => patch::Selection::Group(name.clone()),
+            Target::Role(name) => patch::Selection::Role(name.clone()),
+            Target::Fixtures(chans) => patch::Selection::Chans(chans.clone()),
+            Target::Tag(name) => patch::Selection::Tag(name.clone()),
+            Target::Union(all) => patch::Selection::Union(all.iter().map(Target::selection).collect()),
+            Target::Half { of, axis, cmp, at } => patch::Selection::Where {
+                of: alloc::boxed::Box::new(of.selection()),
+                filter: patch::Where::Half { axis: *axis, cmp: *cmp, at: *at },
+            },
+        }
+    }
+}
+
 /// The kinds of palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -64,12 +107,89 @@ pub struct Meta {
 }
 
 /// A colour: red, green and blue, 0 to 1 (what the fixture's own emitters
-/// are solved to make).
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+/// are solved to make), and optionally what it means beyond them, how its
+/// mix is chosen and per-fixture values: the same fields, written the same
+/// way, as `light_colour::ColorPreset` (its name aside), so one converts to
+/// the other exactly.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Colour {
     pub red: f32,
     pub green: f32,
     pub blue: f32,
+    /// What the colour means beyond its triple (a colour temperature, a
+    /// chromaticity, a gel); none: the triple is the meaning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<Intent>,
+    /// 0 to 1: 1 favours the fewest, narrowest emitters, 0 the broadest
+    /// mix; none lets the fixture choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<f32>,
+    /// Values for some fixture types or fixtures; the triple for the rest.
+    #[serde(default, skip_serializing_if = "Scope::is_universal")]
+    pub scope: Scope,
+}
+
+impl Colour {
+    /// Just a triple.
+    #[must_use]
+    pub fn rgb(red: f32, green: f32, blue: f32) -> Colour {
+        Colour { red, green, blue, ..Colour::default() }
+    }
+}
+
+/// A red, green and blue triple, 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Rgb {
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+}
+
+/// What a colour means beyond its triple.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Intent {
+    Rgb(Rgb),
+    /// A chromaticity and its luminance.
+    Xy {
+        x: f32,
+        y: f32,
+        #[serde(rename = "Y", default = "one")]
+        luminance: f32,
+    },
+    /// A colour temperature, kelvin, and its green/magenta tint.
+    Cct {
+        kelvin: f32,
+        #[serde(default)]
+        tint: f32,
+    },
+    /// A manufacturer's swatch (`Lee`, `201`).
+    Gel { manufacturer: String, number: String },
+}
+
+const fn one() -> f32 {
+    1.0
+}
+
+/// Which fixtures a colour's values are for.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// The triple, for every fixture.
+    #[default]
+    Universal,
+    /// A triple per fixture type (`manufacturer model`), the colour's own
+    /// for other types.
+    Global(BTreeMap<String, Rgb>),
+    /// A triple per fixture, by its number.
+    Selective(BTreeMap<u32, Rgb>),
+}
+
+impl Scope {
+    #[must_use]
+    pub fn is_universal(&self) -> bool {
+        *self == Scope::Universal
+    }
 }
 
 /// How a split's colours meet a selection.
@@ -186,7 +306,7 @@ impl Palette {
     #[must_use]
     pub fn swatch(&self, palettes: &Palettes) -> Swatch {
         match &self.body {
-            Body::Colour(colour) => Swatch::Colours(alloc::vec![*colour]),
+            Body::Colour(colour) => Swatch::Colours(alloc::vec![colour.clone()]),
             Body::Split(split) => Swatch::Colours(split.colours.iter().filter_map(|name| palettes.colour(name)).collect()),
             Body::Position(_) => Swatch::Position,
             Body::Beam(_) => Swatch::Beam,
@@ -317,7 +437,7 @@ impl Palettes {
     #[must_use]
     pub fn colour(&self, name: &str) -> Option<Colour> {
         let direct = |name: &str| match self.get(PaletteKind::Colour, name).map(|p| &p.body) {
-            Some(Body::Colour(colour)) => Some(*colour),
+            Some(Body::Colour(colour)) => Some(colour.clone()),
             _ => None,
         };
         direct(name).or_else(|| {
@@ -349,6 +469,7 @@ impl Palettes {
         let bad = |why: &str| Err(PaletteError::BadBody { name: palette.name.clone(), why: why.to_string() });
         match &palette.body {
             Body::Colour(c) if ![c.red, c.green, c.blue].into_iter().all(unit) => bad("a colour's red, green and blue are 0 to 1"),
+            Body::Colour(c) if c.quality.is_some_and(|q| !unit(q)) => bad("a colour's quality is 0 to 1"),
             Body::Split(split) if split.colours.is_empty() => bad("a split holds at least one colour"),
             Body::Split(split) if split.colours.iter().any(|c| *c == palette.name) => bad("a split can't name itself"),
             Body::Position(Position::FocusPoint { x, y, z } | Position::Direction { x, y, z }) if ![x, y, z].iter().all(|v| v.is_finite()) => bad("a position's coordinates are finite"),

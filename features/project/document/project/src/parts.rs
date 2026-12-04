@@ -171,6 +171,7 @@ impl ProjectState {
                 let mut show = show.set_library(&parts.show.library).unwrap_or(show);
                 // Its palettes as their own steps keep them (one refused is left out).
                 show.palettes = parts.show.palettes.actions().iter().fold(palette::Palettes::default(), |palettes, action| palettes.apply(action).unwrap_or(palettes));
+                show.desk = parts.show.desk.actions().iter().fold(playback::Desk::default(), |desk, action| desk.apply(action).unwrap_or(desk));
                 show
             },
             track_marks: TrackMarks::from_parts(parts.track_marks.tracks().map(|(track, marks)| (track, marks.clone()))),

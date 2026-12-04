@@ -1608,6 +1608,7 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
     // the rest of the lighting, `lib.rs`).
     let mut kept = kept.set_library(&show.library).unwrap_or(kept);
     kept.palettes = show.palettes;
+    kept.desk = show.desk;
     out.parts.show = kept;
     Ok(())
 }

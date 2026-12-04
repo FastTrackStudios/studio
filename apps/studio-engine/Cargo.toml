@@ -125,6 +125,8 @@ dmx-outlet.workspace = true
 # The lights read back (`lights_read`, #1151): its contract, the stage read
 # from the bytes and drawn, the picture as text.
 lights.workspace = true
+# The desk's presses (`playback.*`, #1149 step 3).
+playback.workspace = true
 stage-picture.workspace = true
 base64.workspace = true
 dmx-out.workspace = true
@@ -263,6 +265,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 # Every action called as an MCP tool against the engine (tests/served.rs, #1017).
 action-surface.workspace = true
 studio-mcp.workspace = true

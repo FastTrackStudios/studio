@@ -109,6 +109,8 @@ const CHART: &str = "chart";
 const SAFETY: &str = "light-safety";
 /// The show's typed palettes and schemes (`palette.*`), one value.
 const PALETTES: &str = "palettes";
+/// The show's desk (`desk.*`), one value.
+const DESK: &str = "desk";
 const LEVELERS: &str = "levelers";
 const POOLS: &str = "automation-pools";
 /// Each track's automation mode that isn't trim-read, by track id (`master`
@@ -798,7 +800,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
         patch: read_patch(doc),
-        show: show::ShowDocument { palettes: song_value(doc, PALETTES).unwrap_or_default(), ..read_show(doc) },
+        show: show::ShowDocument { palettes: song_value(doc, PALETTES).unwrap_or_default(), desk: song_value(doc, DESK).unwrap_or_default(), ..read_show(doc) },
         track_marks: read_track_marks(doc),
         points_of_interest: marker::PointsOfInterest::from_parts(read_records::<marker::PointOfInterest>(doc, POINTS).into_iter().map(|(_, p)| p)),
         mix_variants: read_mix_variants(doc),
@@ -903,6 +905,7 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_song_value(doc, CHART, &before.chart, &after.chart)?;
     write_song_value(doc, SAFETY, &before.safety, &after.safety)?;
     write_song_value(doc, PALETTES, &before.show.palettes, &after.show.palettes)?;
+    write_song_value(doc, DESK, &before.show.desk, &after.show.desk)?;
     let levelers = |project: &ProjectState| keyed(project.levelers.tracks().map(|(track, leveler)| (track.0, leveler)));
     write_records(&doc.get_map(LEVELERS), &levelers(before), &levelers(after))?;
     let pools = |project: &ProjectState| keyed(project.automation_items.pools().iter().map(|pool| (pool.id.0, pool)));

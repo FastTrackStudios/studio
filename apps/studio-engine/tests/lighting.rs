@@ -9,7 +9,8 @@ use dmx::{Dmx, Universe};
 use dmx_encode::{PatchTable, encode_values};
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Fixture, FixtureLibrary, FixtureType};
 use item::{ItemId, KindPlayer};
-use lighting_item::{Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem, Target};
+use lighting_item::{Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem};
+use palette::Target;
 use lighting_item_player::{LightingItems, LightingSource};
 use patch::{DmxAddress, Group, Patched};
 use processor::Format;
@@ -647,4 +648,91 @@ fn on_stop_fades_to_black_over_its_seconds() {
     assert!((0.4..=0.6).contains(&ratio), "about half after half a second: {half} of {lit}");
     render_for(&engine, 0.6);
     assert_eq!(universe_one(&engine), [0; 512], "black after a second");
+}
+
+/// An engine playing `lights()` (the Left pars red from 1 s) with a desk
+/// (#1149): typed palettes Blue, White and Half, and three columns on the
+/// Left group: a colour (Blue), a level (Half), a hit (a White flash).
+/// Played for `seconds`.
+fn desk_engine() -> studio_engine::Engine {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a project action") };
+    let palette = |name: &str, body: serde_json::Value| serde_json::json!({ "action": "add_palette", "palette": { "name": name, "body": body } });
+    let entry = |id: u32, name: &str, kind: &str, mode: &str| serde_json::json!({ "id": id, "name": name, "mode": mode, "content": { "content": "palette", "palette": { "kind": kind, "name": name } } });
+    let column = |id: u32, name: &str, family: &str, tier: &str, entries: Vec<serde_json::Value>| {
+        serde_json::json!({ "action": "add_column", "index": id, "column": { "id": id, "name": name, "target": { "group": "Left" }, "family": family, "tier": tier, "exclusive": "one", "entries": entries } })
+    };
+    for json in [
+        palette("Blue", serde_json::json!({ "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 })),
+        palette("White", serde_json::json!({ "kind": "colour", "red": 1.0, "green": 1.0, "blue": 1.0 })),
+        palette("Half", serde_json::json!({ "kind": "intensity", "level": 0.5 })),
+        column(1, "Left colour", "colour", "look", vec![entry(1, "Blue", "colour", "latch")]),
+        column(2, "Left level", "intensity", "look", vec![entry(1, "Half", "intensity", "latch")]),
+        column(3, "Hits", "hit", "hit", vec![entry(1, "White", "colour", "flash")]),
+    ] {
+        engine.project.execute(action(json)).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine
+}
+
+/// A press on `engine`'s desk, as an agent sends one (`playback.*`).
+fn press(engine: &studio_engine::Engine, json: serde_json::Value) -> serde_json::Value {
+    let body: action_call::Value = serde_json::from_value(json).unwrap();
+    engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect("the press is taken").unwrap_or_default()
+}
+
+/// A desk column takes its target from the next frame over the timeline,
+/// and released, the timeline shows again (#1149 step 3).
+#[test]
+fn a_desk_column_colours_its_target_from_the_next_frame_and_lets_go() {
+    let engine = desk_engine();
+    let red = par_one(&engine, 2.5);
+    assert!(red[1] > 200 && red[3] < 30, "the timeline's red cue on Left: {red:?}");
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    let blue = par_one(&engine, 0.05);
+    assert!(blue[3] > 200 && blue[1] < 30, "the desk's Blue over it, the next frame: {blue:?}");
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
+    assert_eq!(state["columns"]["1"]["live"], serde_json::json!([1]), "{state}");
+    press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
+    let again = par_one(&engine, 0.05);
+    assert!(again[1] > 200 && again[3] < 30, "released: the timeline's red again: {again:?}");
+}
+
+/// Two columns on one group compose: a colour's and a level's, each its
+/// own attribute (#1149 step 3).
+#[test]
+fn two_desk_columns_on_one_group_compose() {
+    let engine = desk_engine();
+    par_one(&engine, 2.5);
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 2, "entry": 1 }));
+    let both = par_one(&engine, 0.05);
+    assert!(both[3] > 200, "Blue: {both:?}");
+    assert!((i32::from(both[0]) - 128).abs() <= 3, "at Half: {both:?}");
+}
+
+/// A hit held is over everything: over the desk's Blue look it makes the
+/// same bytes as over no desk look at all (the par's White, as its own
+/// emitters solve it: not equal levels), and let go, the look returns
+/// (#1149 step 3).
+#[test]
+fn a_hit_is_over_the_look_and_lets_go_of_it() {
+    let alone = desk_engine();
+    par_one(&alone, 2.5);
+    press(&alone, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    let white = par_one(&alone, 0.05);
+    let over = desk_engine();
+    par_one(&over, 2.5);
+    press(&over, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    let held = par_one(&over, 0.05);
+    assert_eq!(held, white, "the hit replaces the Blue look whole: {held:?} against the hit alone {white:?}");
+    assert!(white[1] > 200 && white[2] > 200, "White, not the timeline's red or the desk's Blue: {white:?}");
+    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
+    let look = par_one(&over, 0.05);
+    assert!(look[3] > 200 && look[1] < 30, "let go: the desk's Blue look: {look:?}");
 }

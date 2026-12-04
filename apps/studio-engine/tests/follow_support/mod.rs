@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use fixture::{Attribute, ChannelMap, ColorChannel, Fixture, FixtureLibrary, FixtureType};
 use item::ItemId;
-use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, Target};
+use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem};
+use palette::Target;
 use patch::{DmxAddress, Group, Patched};
 use project::{Parts, ProjectState};
 use show::{CueId, CueListId, ShowDocument};
