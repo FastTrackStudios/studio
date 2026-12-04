@@ -16,6 +16,13 @@
 //! block is processed is a failure, reported with the call site (its
 //! backtrace, our frames).
 //!
+//! A Signal fx holding patches (a live rig) is swept on its own
+//! ([`sweep_rig`]): built from a made-up profile of the engine's effects, while the control thread
+//! switches patches (each switch a fade, the patch left ringing), moves
+//! every parameter of every block of every patch, bypasses blocks, mutes
+//! the input (the tuner's) and rebuilds patches, the playing one too (the
+//! old one swapped out and handed back on the audio thread).
+//!
 //! `NO_ALLOCATION_ROUNDS` repeats the whole sweep (1 by default; the
 //! report gives the count run clean). The mic modeller is swept only with
 //! `NO_ALLOCATION_SLOW=1`, and only where its models are installed: each
@@ -101,7 +108,7 @@ fn ours(trace: &str) -> String {
         .lines()
         .map(str::trim)
         .filter(|line| line.contains("::") && !line.starts_with("at "))
-        .filter(|line| ["_engine", "_dsp", "dsp_core", "signal", "processor::", "architect::", "sampler", "synth", "nam"].iter().any(|ours| line.contains(ours)))
+        .filter(|line| ["_engine", "_dsp", "dsp_core", "signal", "processor::", "architect::", "sampler", "synth", "nam", "rig"].iter().any(|ours| line.contains(ours)))
         .filter(|line| !line.contains("no_allocation::"))
         .take(10)
         .collect();
@@ -289,6 +296,127 @@ fn feed(rig: &mut Rig, start: u64) {
     }
 }
 
+/// A made-up profile's patches: three scenes of the engine's own effects
+/// and the signal blocks, as a rig's are.
+fn made_up_rig() -> signal::Patches {
+    let patch = |blocks: &[(&str, &str)]| signal::Chain::serial("scene", blocks.iter().map(|(id, kind)| Effect::signal(*id, *kind)).collect());
+    signal::Patches {
+        patches: vec![
+            ("clean/one".into(), patch(&[("gate", "gate"), ("comp", "comp"), ("eq", "eq"), ("limit", "limiter")])),
+            ("dirty/one".into(), patch(&[("drive", "drive"), ("sat", "saturation"), ("echo", "delay")])),
+            ("wide/one".into(), patch(&[("gain", "gain"), ("mod", "modulation"), ("room", "reverb")])),
+        ],
+        playing: "clean/one".into(),
+    }
+}
+
+/// What the control thread does to the rig, in order.
+enum RigMove {
+    Play(String),
+    Set { patch: String, block: String, key: String, value: f64 },
+    Bypass { patch: String, block: String, bypass: bool },
+    Mute(bool),
+    Rebuild { patch: String, chain: signal::Chain },
+}
+
+/// Sweep the live rig: `None` when nothing allocated on this thread, else the call site.
+fn sweep_rig() -> Result<Option<String>, String> {
+    let patches = made_up_rig();
+    let making = Making { rate: RATE, max_frames: FRAMES };
+    let (control, mut processor) = studio_engine::rig::build(&patches, making).map_err(|why| format!("signal patches: not built: {why}"))?;
+    let mut moves = Vec::new();
+    for (id, chain) in &patches.patches {
+        moves.push(RigMove::Play(id.clone()));
+        for block in chain.lanes.iter().flat_map(|lane| &lane.blocks) {
+            let parameters = studio_engine::rig::parameters_of(block).unwrap_or_default();
+            for parameter in &parameters {
+                for v in values_of(parameter) {
+                    let value = parameter.plain(parameters::Normalized::new(v));
+                    moves.push(RigMove::Set { patch: id.clone(), block: block.id.clone(), key: signal::parameter_key(&parameter.id), value });
+                }
+            }
+            moves.push(RigMove::Bypass { patch: id.clone(), block: block.id.clone(), bypass: true });
+            moves.push(RigMove::Bypass { patch: id.clone(), block: block.id.clone(), bypass: false });
+        }
+        moves.push(RigMove::Mute(true));
+        moves.push(RigMove::Mute(false));
+    }
+    // Rebuilt: one not playing, then the playing one (its old one rings out).
+    let (first, second) = (&patches.patches[0], &patches.patches[1]);
+    moves.push(RigMove::Rebuild { patch: second.0.clone(), chain: second.1.clone() });
+    moves.push(RigMove::Play(first.0.clone()));
+    moves.push(RigMove::Rebuild { patch: first.0.clone(), chain: first.1.clone() });
+    let count = moves.len();
+    let started = std::time::Instant::now();
+    let blocks = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let thread = {
+        let (blocks, done, control) = (blocks.clone(), done.clone(), control.clone());
+        thread::spawn(move || -> Result<(), String> {
+            let apply = |change: &RigMove| -> Result<(), String> {
+                match change {
+                    RigMove::Play(id) => control.play(id).then_some(()).ok_or(format!("signal patches: no patch {id}")),
+                    RigMove::Set { patch, block, key, value } => control.set(patch, block, key, *value).then_some(()).ok_or(format!("signal patches: no block {block}")),
+                    RigMove::Bypass { patch, block, bypass } => control.bypass(patch, block, *bypass).then_some(()).ok_or(format!("signal patches: no block {block}")),
+                    RigMove::Mute(muted) => {
+                        control.mute_input(*muted);
+                        Ok(())
+                    }
+                    RigMove::Rebuild { patch, chain } => loop {
+                        match control.replace_patch(patch, chain) {
+                            // The audio thread hasn't taken the last swaps yet.
+                            Err(signal::PatchesError::Busy) => thread::yield_now(),
+                            other => break other.map_err(|why| format!("signal patches: {why}")),
+                        }
+                    },
+                }
+            };
+            // Paced: each move heard for a block at least.
+            for change in &moves {
+                apply(change)?;
+                let seen = blocks.load(Ordering::Acquire);
+                while blocks.load(Ordering::Acquire) < seen + 2 && !done.load(Ordering::Relaxed) {
+                    thread::yield_now();
+                }
+            }
+            // As fast as it can.
+            for change in moves.iter().rev() {
+                apply(change)?;
+            }
+            // The tuner's reading, as the screen takes it: control side.
+            let _heard = control.heard();
+            done.store(true, Ordering::Release);
+            Ok(())
+        })
+    };
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut found = None;
+    while !done.load(Ordering::Acquire) {
+        feed(&mut rig, block.start);
+        if let Some(trace) = watched(|| rig.run(&mut processor, &block)) {
+            found = Some(ours(trace));
+            done.store(true, Ordering::Release);
+        }
+        block = block.next();
+        blocks.fetch_add(1, Ordering::Release);
+    }
+    // Ringing out what was rebuilt: the old patches go back to be freed here.
+    for _ in 0..(RATE.hz() * 5 / FRAMES) {
+        feed(&mut rig, block.start);
+        if let Some(trace) = watched(|| rig.run(&mut processor, &block)) {
+            found.get_or_insert_with(|| ours(trace));
+        }
+        block = block.next();
+    }
+    thread.join().map_err(|_| "signal patches: the control thread panicked".to_owned())??;
+    if control.blocks() == 0 {
+        return Err("signal patches: it never ran".into());
+    }
+    eprintln!("signal patches: {count} moves, {} blocks, {:.1} s", block.start / u64::from(FRAMES), started.elapsed().as_secs_f64());
+    Ok(found)
+}
+
 /// Sweep `name`: `None` when nothing allocated on this thread, else the call site.
 fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
     let parameters = parameters_of(name)?;
@@ -378,6 +506,14 @@ fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_move
                 Err(why) if why.contains("not made") && name == "mic-modeling" => {}
                 Err(why) => failures.push((name.to_string(), why)),
             }
+        }
+    }
+    // A Signal fx holding patches: its own sweep, every round.
+    for round in 0..rounds {
+        match sweep_rig() {
+            Ok(None) => {}
+            Ok(Some(site)) => failures.push(("signal patches".into(), format!("round {round}:\n      {site}"))),
+            Err(why) => failures.push(("signal patches".into(), why)),
         }
     }
     stop.store(true, Ordering::Relaxed);

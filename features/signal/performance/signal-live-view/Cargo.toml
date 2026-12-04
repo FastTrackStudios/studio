@@ -1,34 +1,24 @@
 [package]
-name = "signal-live"
+name = "signal-live-view"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Signal Live: the bass rig on stage, one screen — stacks, the playing patch's blocks and faces, and the footswitches"
+description = "Signal Live's screen: the profile's stacks, the playing patch's blocks and faces, the footswitches, tuner, macros and browser"
 
 [package.metadata.style]
-kind = "app"
-
-[[bin]]
-name = "signal-live"
-path = "src/main.rs"
+kind = "ui"
 
 [dependencies]
-# The engine, with the rig on it.
-studio-engine.workspace = true
-# The profile (stacks, patches, switches) and the machine's setup.
+# The rig's contract: the profile and the services the screen reaches the rig through.
 signal-performance.workspace = true
 signal.workspace = true
 parameters.workspace = true
-sound-card.workspace = true
-time.workspace = true
-transport.workspace = true
-telemetry = { workspace = true, features = ["setup"] }
+# The tuner's pitch reading.
+tuner-dsp.workspace = true
 tracing.workspace = true
 futures-timer.workspace = true
 dioxus.workspace = true
-app-shell.workspace = true
-app-shell-native.workspace = true
 # The routing grid's canvas (old Signal's `routing_canvas.rs`): a Blitz
 # custom widget painting one vector scene, its block faces frame's.
 dioxus-native-dom.workspace = true
@@ -37,9 +27,14 @@ blitz-traits.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 vello.workspace = true
-parley = { version = "0.12", default-features = false, features = ["std"] }
+# Its glyph coordinates go to the GPU as bytes (the window shell turns this on too).
+parley = { version = "0.12", default-features = false, features = ["std", "bytemuck"] }
 frame = { workspace = true, features = ["live"] }
 serde_json.workspace = true
 bytemuck.workspace = true
 # The macro bar's drags (old Signal's): the root forwards each move.
 signal-widgets.workspace = true
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true

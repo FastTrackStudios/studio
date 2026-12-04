@@ -43,19 +43,10 @@ fn kind_of(b: &Block) -> String {
 }
 
 /// The captures beside block `b`'s, in order, and where its own sits.
-fn captures_beside(b: &Block) -> (Vec<PathBuf>, Option<usize>) {
-    let Some(now) = b.state.as_deref().map(PathBuf::from) else { return (Vec::new(), None) };
-    let mut all: Vec<PathBuf> = now
-        .parent()
-        .and_then(|dir| std::fs::read_dir(dir).ok())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("nam")))
-        .collect();
-    all.sort();
-    let at = all.iter().position(|p| *p == now);
+fn captures_beside(files: &dyn signal_performance::RigFiles, b: &Block) -> (Vec<PathBuf>, Option<usize>) {
+    let Some(now) = b.state.as_deref() else { return (Vec::new(), None) };
+    let all: Vec<PathBuf> = files.captures_beside(now).into_iter().map(PathBuf::from).collect();
+    let at = all.iter().position(|p| *p == Path::new(now));
     (all, at)
 }
 
@@ -88,7 +79,7 @@ pub fn FxPresetBar() -> Element {
 
     // A capture block: the captures in its folder.
     if kind_of(&b) == "nam" {
-        let (all, at) = captures_beside(&b);
+        let (all, at) = captures_beside(&*rig.live.files, &b);
         let shown = at.map_or_else(|| b.state.as_deref().map(|p| capture_name(Path::new(p))).unwrap_or_default(), |i| capture_name(&all[i]));
         let go = move |by: i32| {
             let (rig, all, block) = (rig.clone(), all.clone(), b.id.clone());
@@ -112,7 +103,7 @@ pub fn FxPresetBar() -> Element {
 
     // Any other block: its kind's block presets.
     let kind = kind_of(&b);
-    let mine = signal_performance::presets::list(&signal_performance::presets::root(), &kind);
+    let mine = rig.live.files.presets(&kind);
     let applied = rig.applied.read().get(&b.id).cloned();
     let playing = applied.as_ref().map(|(name, _)| name.clone()).filter(|name| mine.contains(name)).unwrap_or_default();
     let edited = applied.as_ref().is_some_and(|(_, p)| p.params != b.params || p.bypass != b.bypass) && !playing.is_empty();

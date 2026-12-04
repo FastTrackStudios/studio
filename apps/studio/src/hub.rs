@@ -42,6 +42,9 @@ pub struct Hub {
     speed: f64,
     /// Every track's name when last looked: a rename since recolours it.
     names: Vec<(track::TrackId, String)>,
+    /// Signal Live on this engine: started at launch (`studio signal`) or
+    /// when its screenset is first shown, the same for every window.
+    signal_live: crate::signal_live::Rig,
 }
 
 impl Hub {
@@ -76,7 +79,23 @@ impl Hub {
             owed: 0.0,
             rendered: Vec::new(),
             apart: None,
+            signal_live: crate::signal_live::Rig::default(),
         }
+    }
+
+    /// Start Signal Live as `plan` says when it's first asked for (instead
+    /// of the defaults: the starter profile's name, the setup's input).
+    pub fn plan_signal_live(&mut self, plan: crate::signal_live::Plan) {
+        self.signal_live = crate::signal_live::Rig::planned(plan);
+    }
+
+    /// Signal Live on this engine, started now if it wasn't.
+    ///
+    /// # Errors
+    ///
+    /// Why it didn't start (said once, not tried again).
+    pub fn signal_live(&mut self) -> Result<std::rc::Rc<signal_live_view::Live>, String> {
+        self.signal_live.live(&self.engine)
     }
 
     /// Take in what arrives for the engine on a thread of its own from now

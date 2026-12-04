@@ -20,3 +20,4 @@ pub(crate) mod import_export;
 pub(crate) mod template;
 pub(crate) mod recolour;
 pub(crate) mod mix;
+pub(crate) mod footswitch;

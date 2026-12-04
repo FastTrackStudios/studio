@@ -1,8 +1,10 @@
-//! The MIDI foot controller, heard: its port found by name (the setup's
-//! [`Controller::port`]), listened to on the control side, each message
-//! its bindings answer handed on as a press of a footswitch. Looked for
-//! again every couple of seconds, so a controller plugged in late (or
-//! again, after a cable is knocked) is heard without a restart.
+//! The MIDI foot controller, heard through the engine's own MIDI ports:
+//! its port found by name (the setup's [`Controller::port`]), listened to
+//! on the control side, each message its bindings answer
+//! ([`Controller::pressed`], the contract's rule) handed on as a press of
+//! a footswitch. Looked for again every couple of seconds, so a
+//! controller plugged in late (or again, after a cable is knocked) is
+//! heard without a restart. Moved here from `signal-performance`.
 
 use std::sync::{
     Arc, Mutex, PoisonError,
@@ -11,8 +13,7 @@ use std::sync::{
 use std::time::Duration;
 
 use midi_device::PortId;
-
-use crate::setup::Controller;
+use signal_performance::setup::Controller;
 
 /// How often the ports are looked through for the controller.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -21,24 +22,27 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 pub type Press = (usize, bool);
 
 /// The controller being listened for.
-pub struct Footswitch {
+pub(crate) struct Footswitch {
     /// The presses, in the order they came.
-    pub presses: Receiver<Press>,
+    presses: Mutex<Receiver<Press>>,
     /// The port it's heard on, while it is.
-    pub connected: Arc<Mutex<Option<String>>>,
+    connected: Arc<Mutex<Option<String>>>,
 }
 
-impl Footswitch {
-    /// The port it's heard on now, if any.
-    pub fn connected(&self) -> Option<String> {
+impl signal_performance::FootController for Footswitch {
+    fn take_presses(&self) -> Vec<(usize, bool)> {
+        self.presses.lock().unwrap_or_else(PoisonError::into_inner).try_iter().collect()
+    }
+
+    fn connected(&self) -> Option<String> {
         self.connected.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
-/// Listen for `controller` from now on, on threads of its own (they live
-/// as long as the process). `None`: the computer's MIDI wouldn't open.
-pub fn listen(controller: Controller) -> Option<Footswitch> {
-    let ports = midi_ports::MidiPorts::new("Signal Live", midi_ports::Clock::monotonic()).ok()?;
+/// Listen for `controller` from now on through `ports`, on a thread of its
+/// own (it stops when the presses are no longer taken). `None`: the
+/// thread wouldn't start.
+pub(crate) fn listen(ports: Arc<midi_ports::MidiPorts>, controller: Controller) -> Option<Footswitch> {
     let (pressed, presses) = mpsc::channel();
     let connected = Arc::new(Mutex::new(None));
     let shown = connected.clone();
@@ -46,7 +50,7 @@ pub fn listen(controller: Controller) -> Option<Footswitch> {
         .name("footswitch".into())
         .spawn(move || look(&ports, &controller, &pressed, &shown))
         .ok()?;
-    Some(Footswitch { presses, connected })
+    Some(Footswitch { presses: Mutex::new(presses), connected })
 }
 
 /// Look for the controller's port every [`LOOK_EVERY`]; listen while it's
@@ -55,6 +59,7 @@ fn look(ports: &midi_ports::MidiPorts, controller: &Controller, pressed: &Sender
     let wanted = controller.port.to_lowercase();
     let mut heard: Option<(PortId, Receiver<(u64, Vec<u8>)>)> = None;
     loop {
+        // A port list that didn't refresh is looked through as it was.
         let _ = ports.rescan();
         let found = ports
             .listed()

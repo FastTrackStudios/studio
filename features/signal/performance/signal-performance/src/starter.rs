@@ -1,5 +1,7 @@
 //! The starter profile.
 
+use alloc::{borrow::ToOwned, format, vec, vec::Vec};
+
 use signal::{Block, Chain, Layer};
 
 use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch, SwitchBank};
@@ -14,8 +16,12 @@ use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch, SwitchBank
 /// MicroSynth (a tracking sub, the nearest block) in combinations. Each
 /// scene is gate, comp, its pedals, EQ, a +4 dB boost and a limiter;
 /// values are starting points, dialled in the block view.
+///
+/// `captures` is the folder its captures are in (the Signal home's
+/// `captures`, as the files store says): each capture block names
+/// `<captures>/<pedal>/<file>`.
 #[must_use]
-pub fn worship_bass() -> Profile {
+pub fn worship_bass(captures: &str) -> Profile {
     let stack = |id: &str, name: &str, colour: &str, blocks: Vec<Block>| Stack {
         id: StackId(id.into()),
         name: name.into(),
@@ -55,7 +61,7 @@ pub fn worship_bass() -> Profile {
     // `output_db` levels each scene with the others (rig_levels).
     let capture = |folder: &str, file: &str, id: &str, name: &str, output_db: f64| Block {
         name: name.into(),
-        state: Some(crate::home().join("captures").join(folder).join(file).display().to_string()),
+        state: Some(format!("{captures}/{folder}/{file}")),
         ..with(id, "nam", &[("output_db", output_db)])
     };
     let hammer = |file: &str, name: &str, output_db: f64| capture("Aguilar Tone Hammer", file, "hammer", name, output_db);

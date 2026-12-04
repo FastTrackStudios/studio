@@ -4,6 +4,7 @@
 //! studio [<session folder | song.rpp>] [--people 2] [--offline | --null] [--headless | --drive]
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
+//! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
@@ -40,6 +41,16 @@
 //! `--dmx network`.
 //! `--headless` (and any build without the `window` feature) draws the
 //! window off screen for two seconds and prints what it showed.
+//!
+//! **`studio signal`** is Signal Live (what `signal-live` was): the engine
+//! opens on the rig's interface (the machine's setup in Signal's home, as
+//! `signal-live` chose it; `--device`, `--input` and `--block` over it),
+//! the rig starts at once on a track of its own playing the profile
+//! (`--profile`, else "Worship Bass", from where `signal-live` kept it),
+//! the foot controller is listened for, and the window opens on the
+//! "Signal Live" screenset. With a session folder, beside that session.
+//! Any Studio shows Signal Live from that screenset too, starting the rig
+//! on the engine's device as it is.
 
 mod drive;
 #[cfg(feature = "window")]
@@ -163,7 +174,17 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
-    let options = Options::parse(args)?;
+    // `studio signal …`: Signal Live's own flags, then Studio's.
+    let (signal, args) = match args.split_first() {
+        Some((first, rest)) if first == "signal" => {
+            let (signal, rest) = studio::signal_live::Options::parse(rest)?;
+            (Some(signal), rest)
+        }
+        _ => (None, args.to_vec()),
+    };
+    let options = Options::parse(&args)?;
+    // Signal Live plays through the rig's interface, as the setup says.
+    let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
     // Sessions between this user's processes: a Unix socket behind a pass.
     let network = studio_assembly::local_network()?;
     // The launcher: a session folder hosted on this machine already is
@@ -187,7 +208,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
-    let engine = Arc::new(start(if joining.is_some() { Output::Offline } else { options.output }, options.dmx_to.is_some())?);
+    let engine = Arc::new(start(
+        if joining.is_some() { Output::Offline } else { options.output },
+        options.dmx_to.is_some(),
+        interface.as_ref().filter(|_| joining.is_none()),
+    )?);
     if let Some(ip) = options.dmx_to {
         send_dmx_to(&engine, ip)?;
     }
@@ -234,6 +259,22 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let network_ref = network.network();
     let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
+    // Signal Live, asked for: the rig started now, before the window, so it
+    // plays from the moment the engine does. On its interface the
+    // instrument is the engine's first input.
+    if let (Some(signal), None) = (&signal, &joining) {
+        if options.path.is_none()
+            && let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::SetMetronome { on: false })
+        {
+            tracing::warn!(?why, "the metronome stayed on");
+        }
+        hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+            profile: signal.profile.clone().unwrap_or_else(|| studio::signal_live::PROFILE.into()),
+            channel: Some(0),
+            ..studio::signal_live::Plan::default()
+        });
+        hub.borrow_mut().signal_live()?;
+    }
     // On a real clock, the engine takes in what the windows send on a
     // thread of its own: the frames don't wait while it reads a change.
     if !options.headless {
@@ -283,7 +324,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: options.screenset.clone().unwrap_or_else(|| {
-                    (if options.people > 1 || joining.is_some() { studio::studio::COLLABORATE } else { "Session" }).to_owned()
+                    (if signal.is_some() {
+                        studio::studio::SIGNAL_LIVE
+                    } else if options.people > 1 || joining.is_some() {
+                        studio::studio::COLLABORATE
+                    } else {
+                        "Session"
+                    })
+                    .to_owned()
                 }),
             })
         })
@@ -384,10 +432,11 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
     }
 }
 
-/// The engine, on the sound card or offline. Without a sound card it runs
-/// offline, and says so.
-fn start(output: Output, network_dmx: bool) -> Result<Engine, String> {
-    let started = studio_engine::start(Config {
+/// The engine, on the sound card or offline (on the rig's `interface`,
+/// when Signal Live asked for one). Without a sound card it runs offline,
+/// and says so.
+fn start(output: Output, network_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
+    let config = Config {
         output,
         dmx: if network_dmx { studio_engine::DmxOutput::Network } else { studio_engine::DmxOutput::Off },
         // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
@@ -397,12 +446,20 @@ fn start(output: Output, network_dmx: bool) -> Result<Engine, String> {
         // session, so the default room is enough to start with.
         buffer_guard: Some(studio_engine::BufferGuard::default()),
         ..Config::default()
-    });
+    };
+    let config = match interface {
+        Some(rig) if output == Output::SoundCard => {
+            tracing::info!(rig = %rig.name, device = %rig.device, input = rig.input_channel + 1, "signal live: the rig's interface");
+            studio_engine::rig::on_interface(config, rig)
+        }
+        _ => config,
+    };
+    let started = studio_engine::start(config);
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
-            start(Output::Offline, network_dmx)
+            start(Output::Offline, network_dmx, None)
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }

@@ -2,6 +2,9 @@
 
 use signal_performance::{Outcome, PatchId, PerformAction, PerformError, Playing, Profile, StackId, Switch, worship_bass};
 
+/// Where the starter's captures are, made up.
+const CAPTURES: &str = "/signal/captures";
+
 fn id(s: &str) -> StackId {
     StackId(s.into())
 }
@@ -15,7 +18,7 @@ fn playing(stack: &str, patch: &str) -> Playing {
 
 /// The starter, with Clean holding three patches.
 fn three_cleans() -> Profile {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     let clean = &mut profile.stacks[0];
     for n in ["clean-2", "clean-3"] {
         let mut patch = clean.patches[0].clone();
@@ -31,7 +34,7 @@ fn tap(switch: usize) -> PerformAction {
 
 #[test]
 fn a_stack_press_plays_its_patch() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     assert_eq!(profile.apply(tap(1)), Ok(Outcome::Play(playing("moog", "moog"))));
     assert_eq!(profile.playing_patch().name, "Moog");
     assert_eq!(profile.apply(tap(4)), Ok(Outcome::Play(playing("flame", "flame"))));
@@ -70,7 +73,7 @@ fn play_patch_becomes_the_stacks_playing_patch() {
 
 #[test]
 fn an_empty_switch_does_nothing() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     let before = profile.clone();
     assert_eq!(profile.apply(PerformAction::Hold { switch: 3 }), Ok(Outcome::Nothing));
     assert_eq!(profile, before);
@@ -78,14 +81,14 @@ fn an_empty_switch_does_nothing() {
 
 #[test]
 fn tap_tempo_and_tuner() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     assert_eq!(profile.apply(PerformAction::Hold { switch: 4 }), Ok(Outcome::Tap));
     assert_eq!(profile.apply(PerformAction::Hold { switch: 1 }), Ok(Outcome::Tuner));
 }
 
 #[test]
 fn unknown_stack_patch_or_switch_is_refused() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     assert_eq!(
         profile.apply(PerformAction::PlayStack { stack: id("bass-synth") }),
         Err(PerformError::NoStack(id("bass-synth")))
@@ -107,7 +110,7 @@ fn unknown_stack_patch_or_switch_is_refused() {
 
 #[test]
 fn the_hold_row_toggles_the_block() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     let held = Ok(Outcome::Toggle { block: "boost".into() });
     assert_eq!(profile.apply(PerformAction::Hold { switch: 0 }), held);
     assert_eq!(profile.apply(PerformAction::Press { switch: 0, hold: true }), held);
@@ -115,35 +118,24 @@ fn the_hold_row_toggles_the_block() {
 
 #[test]
 fn validate_catches_a_switch_naming_a_missing_stack() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     profile.switches.main[2] = Switch::Stack(id("octaver"));
     assert_eq!(profile.validate(), Err(PerformError::NoStack(id("octaver"))));
 }
 
 #[test]
 fn validate_catches_duplicates_and_a_missing_playing_patch() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     profile.stacks[1].id = id("clean");
     assert_eq!(profile.validate(), Err(PerformError::DuplicateStack(id("clean"))));
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     profile.playing = playing("clean", "gone");
     assert!(profile.validate().is_err());
 }
 
 #[test]
-fn save_then_load_round_trips() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("profiles/Worship Bass.json");
-    let mut profile = three_cleans();
-    profile.apply(tap(0)).unwrap();
-    profile.save(&path).unwrap();
-    assert!(!path.with_extension("json.tmp").exists());
-    assert_eq!(Profile::load(&path).unwrap(), profile);
-}
-
-#[test]
 fn worship_bass_validates() {
-    let profile = worship_bass();
+    let profile = worship_bass(CAPTURES);
     assert_eq!(profile.validate(), Ok(()));
     let names: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Clean", "Moog", "Crunch", "Drive", "FLAME"]);
@@ -156,15 +148,8 @@ fn worship_bass_validates() {
 }
 
 #[test]
-fn profile_path_is_under_home() {
-    let path = signal_performance::profile_path("Worship Bass");
-    assert!(path.starts_with(signal_performance::home().join("profiles")));
-    assert!(path.ends_with("Worship Bass.json"));
-}
-
-#[test]
 fn a_macro_moves_its_blocks_and_starts_where_they_are() {
-    let mut profile = worship_bass();
+    let mut profile = worship_bass(CAPTURES);
     profile.apply(PerformAction::PlayStack { stack: id("flame") }).unwrap();
     let chain = &profile.playing_patch().chain;
     let names: Vec<&str> = chain.macros.iter().map(|knob| knob.name.as_str()).collect();
@@ -177,13 +162,13 @@ fn a_macro_moves_its_blocks_and_starts_where_they_are() {
     let kilt = profile.playing_patch().chain.lanes[0].blocks.iter().find(|b| b.id == "kilt").unwrap();
     assert_eq!(kilt.params.get("input_db"), Some(&6.0), "kept in the profile");
     assert!(profile.set_macro("Nope", 0.5).is_err());
-    let clean = &worship_bass().stacks[0].patches[0].chain;
+    let clean = &worship_bass(CAPTURES).stacks[0].patches[0].chain;
     assert!(clean.macros.iter().all(|knob| knob.name != "Drive" && knob.name != "Pitch"), "Clean has no Kilt or synth");
 }
 
 #[test]
 fn an_old_profile_is_filled_in_and_nothing_it_has_changes() {
-    let mut old = worship_bass();
+    let mut old = worship_bass(CAPTURES);
     for patch in old.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()) {
         patch.chain.macros.clear();
         for block in patch.chain.lanes[0].blocks.iter_mut() {

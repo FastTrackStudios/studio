@@ -1,0 +1,255 @@
+//! The live rig's services in memory, for tests: a rig that keeps what it
+//! was told ([`FakeRig`]), files that keep presets and saved profiles
+//! ([`FakeFiles`]) and a foot controller pressed by hand ([`FakeFootswitch`]).
+//! Each runs the contract's conformance suites.
+
+use std::{
+    collections::BTreeMap,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
+use parameters::{Parameter, Unit};
+use signal::Chain;
+use signal_performance::{DeviceHealth, FootController, LiveRig, PresetError, Profile, RigError, RigFiles, presets::BlockPreset};
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the fake rig has been told.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Told {
+    pub patches: Vec<(String, Chain)>,
+    pub playing: String,
+    /// Each block's values by `(patch, block)`.
+    pub values: BTreeMap<(String, String), BTreeMap<String, f64>>,
+    pub bypassed: BTreeMap<(String, String), bool>,
+    pub muted: bool,
+    /// What the instrument "played", for the tuner.
+    pub heard: Vec<f32>,
+    pub peak: f32,
+}
+
+/// A rig in memory.
+pub struct FakeRig {
+    told: Mutex<Told>,
+}
+
+impl FakeRig {
+    /// A rig of `patches`, the named one playing (else the first).
+    #[must_use]
+    pub fn new(patches: &signal::Patches) -> FakeRig {
+        let playing = if patches.patches.iter().any(|(id, _)| *id == patches.playing) {
+            patches.playing.clone()
+        } else {
+            patches.patches.first().map(|(id, _)| id.clone()).unwrap_or_default()
+        };
+        let mut bypassed = BTreeMap::new();
+        for (id, chain) in &patches.patches {
+            for block in chain.lanes.iter().flat_map(|lane| &lane.blocks) {
+                bypassed.insert((id.clone(), block.id.clone()), block.bypass);
+            }
+        }
+        FakeRig {
+            told: Mutex::new(Told {
+                patches: patches.patches.clone(),
+                playing,
+                bypassed,
+                ..Told::default()
+            }),
+        }
+    }
+
+    /// What it has been told so far.
+    #[must_use]
+    pub fn told(&self) -> Told {
+        lock(&self.told).clone()
+    }
+
+    /// The instrument plays `samples` (for the tuner) at a peak of `peak`.
+    pub fn hear(&self, samples: &[f32], peak: f32) {
+        let mut told = lock(&self.told);
+        told.heard.extend_from_slice(samples);
+        told.peak = peak;
+    }
+}
+
+impl LiveRig for FakeRig {
+    fn patches(&self) -> Vec<String> {
+        lock(&self.told).patches.iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    fn play(&self, id: &str) -> bool {
+        let mut told = lock(&self.told);
+        let known = told.patches.iter().any(|(each, _)| each == id);
+        if known {
+            told.playing = id.to_owned();
+        }
+        known
+    }
+
+    fn playing(&self) -> String {
+        lock(&self.told).playing.clone()
+    }
+
+    fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {
+        let mut told = lock(&self.told);
+        let key = (patch.to_owned(), block.to_owned());
+        if !told.bypassed.contains_key(&key) {
+            return false;
+        }
+        told.values.entry(key).or_default().insert(parameter.to_owned(), value);
+        true
+    }
+
+    fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
+        match lock(&self.told).bypassed.get_mut(&(patch.to_owned(), block.to_owned())) {
+            Some(off) => {
+                *off = bypass;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
+        lock(&self.told).bypassed.get(&(patch.to_owned(), block.to_owned())).copied()
+    }
+
+    fn take_peak(&self) -> f32 {
+        std::mem::take(&mut lock(&self.told).peak)
+    }
+
+    fn mute_input(&self, muted: bool) {
+        lock(&self.told).muted = muted;
+    }
+
+    fn heard(&self) -> Vec<f32> {
+        let told = lock(&self.told);
+        let from = told.heard.len().saturating_sub(signal_performance::TUNER_WINDOW);
+        told.heard[from..].to_vec()
+    }
+
+    fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
+        let mut told = lock(&self.told);
+        let at = told.patches.iter().position(|(each, _)| each == id).ok_or_else(|| RigError::NoPatch { id: id.to_owned() })?;
+        told.patches[at].1 = chain.clone();
+        told.bypassed.retain(|(patch, _), _| patch != id);
+        for block in chain.lanes.iter().flat_map(|lane| &lane.blocks) {
+            told.bypassed.insert((id.to_owned(), block.id.clone()), block.bypass);
+        }
+        Ok(())
+    }
+
+    /// Every block has a made-up `level` (−24 to 24 dB) and an `on` switch.
+    fn parameters_of(&self, _block: &signal::Block) -> Option<Vec<Parameter>> {
+        Some(vec![Parameter::new("level", "Level", Unit::Decibels, -24.0, 24.0, 0.0), Parameter::toggle("on", "On", true)])
+    }
+
+    fn health(&self) -> DeviceHealth {
+        DeviceHealth::default()
+    }
+
+    fn rate(&self) -> u32 {
+        48_000
+    }
+}
+
+/// Files in memory: presets by kind and name, and every profile saved.
+#[derive(Default)]
+pub struct FakeFiles {
+    presets: Mutex<BTreeMap<(String, String), BlockPreset>>,
+    saved: Mutex<Vec<Profile>>,
+    /// What `profiles`, `captures` and `captures_beside` list.
+    pub profiles: Vec<String>,
+    pub captures: Vec<(String, String)>,
+}
+
+impl FakeFiles {
+    /// Every profile saved, in order.
+    #[must_use]
+    pub fn saved(&self) -> Vec<Profile> {
+        lock(&self.saved).clone()
+    }
+}
+
+fn check_name(name: &str) -> Result<(), PresetError> {
+    if name.trim().is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        return Err(PresetError::BadName { name: name.to_owned() });
+    }
+    Ok(())
+}
+
+impl RigFiles for FakeFiles {
+    fn save_profile(&self, profile: &Profile) {
+        lock(&self.saved).push(profile.clone());
+    }
+
+    fn profiles(&self) -> Vec<String> {
+        self.profiles.clone()
+    }
+
+    fn captures(&self) -> Vec<(String, String)> {
+        self.captures.clone()
+    }
+
+    fn captures_beside(&self, capture: &str) -> Vec<String> {
+        let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_owned());
+        self.captures.iter().filter(|(_, path)| folder(path) == folder(capture)).map(|(_, path)| path.clone()).collect()
+    }
+
+    fn presets(&self, kind: &str) -> Vec<String> {
+        let mut names: Vec<String> = lock(&self.presets).keys().filter(|(k, _)| k == kind).map(|(_, name)| name.clone()).collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names
+    }
+
+    fn load_preset(&self, kind: &str, name: &str) -> Result<BlockPreset, PresetError> {
+        lock(&self.presets).get(&(kind.to_owned(), name.to_owned())).cloned().ok_or_else(|| PresetError::Files { why: format!("no preset {name}") })
+    }
+
+    fn save_preset(&self, kind: &str, name: &str, preset: &BlockPreset) -> Result<(), PresetError> {
+        check_name(name)?;
+        lock(&self.presets).insert((kind.to_owned(), name.to_owned()), preset.clone());
+        Ok(())
+    }
+
+    fn rename_preset(&self, kind: &str, from: &str, to: &str) -> Result<(), PresetError> {
+        check_name(to)?;
+        let mut presets = lock(&self.presets);
+        if presets.contains_key(&(kind.to_owned(), to.to_owned())) {
+            return Err(PresetError::Taken { name: to.to_owned() });
+        }
+        let preset = presets.remove(&(kind.to_owned(), from.to_owned())).ok_or_else(|| PresetError::Files { why: format!("no preset {from}") })?;
+        presets.insert((kind.to_owned(), to.to_owned()), preset);
+        Ok(())
+    }
+
+    fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError> {
+        lock(&self.presets).remove(&(kind.to_owned(), name.to_owned())).map(|_| ()).ok_or_else(|| PresetError::Files { why: format!("no preset {name}") })
+    }
+}
+
+/// A foot controller pressed by hand.
+#[derive(Default)]
+pub struct FakeFootswitch {
+    presses: Mutex<Vec<(usize, bool)>>,
+    pub port: Option<String>,
+}
+
+impl FakeFootswitch {
+    /// Switch `switch` pressed (on the hold row when `hold`).
+    pub fn press(&self, switch: usize, hold: bool) {
+        lock(&self.presses).push((switch, hold));
+    }
+}
+
+impl FootController for FakeFootswitch {
+    fn take_presses(&self) -> Vec<(usize, bool)> {
+        std::mem::take(&mut *lock(&self.presses))
+    }
+
+    fn connected(&self) -> Option<String> {
+        self.port.clone()
+    }
+}
