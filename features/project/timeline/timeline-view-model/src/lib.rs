@@ -831,6 +831,9 @@ pub struct ItemsMemo {
     /// Each item's serial by its key, kept up to date as memos are made:
     /// shared with whoever has the last, copied only when one changes.
     serials: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
+    /// The fixtures, the patch and the show last seen (the rest of the
+    /// project left out), and their key.
+    lighting: Option<(ProjectState, u64)>,
 }
 
 /// What one item's fields made.
@@ -957,6 +960,27 @@ impl ItemsMemo {
     #[must_use]
     pub fn chart_item<'a>(&self, project: &'a ProjectState) -> Option<&'a item::Item> {
         project.items.all().iter().find(|item| self.kept.get(&item.id).is_some_and(|memo| memo.chart))
+    }
+
+    /// A key of the project's fixtures, patch and show (what lighting items'
+    /// pictures are drawn from besides the items): compared with the last
+    /// seen (about 11 µs on Out of the Black), worked out again only when
+    /// one changed (about 0.4 ms).
+    pub fn lighting_parts(&mut self, project: &ProjectState) -> u64 {
+        if let Some((seen, key)) = &self.lighting
+            && seen.fixtures == project.fixtures
+            && seen.patch == project.patch
+            && seen.show == project.show
+        {
+            return *key;
+        }
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{:?}{:?}{:?}", project.fixtures, project.patch, project.show).hash(&mut hasher);
+        let key = hasher.finish();
+        let seen = ProjectState { fixtures: project.fixtures.clone(), patch: project.patch.clone(), show: project.show.clone(), ..ProjectState::default() };
+        self.lighting = Some((seen, key));
+        key
     }
 
     /// Each item's serial, by its key: the same while its fields are (what

@@ -626,7 +626,7 @@ impl Painter {
                 let values = || crate::fits::ValuesOf::Fixed(row.values.clone());
                 if let Fitting::Yes(fitted) = self.fitted_page(lanes, ((row.key, row.page), row.page), (inputs, spans), &values, &mut painted) {
                     let font = lanes.pages.theme_of(row.page).map(|theme| theme.font().clone()).unwrap_or_default();
-                    let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
+                    let mut canvas = crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene));
                     fitted.page.replay_inputs(&mut canvas, device * Affine::translate((0.0, y0 + top)), &inputs, &font, None, &mut |_, _| {});
                     painted.placed += 1;
                     continue;
@@ -676,7 +676,7 @@ impl Painter {
             painted.placed += 1;
             if let Some((name, rect, ink)) = self.moving.get(&sized) {
                 scene.push_clip_layer(peniko::Fill::NonZero, at, rect);
-                follow(&mut frame::theme::runtime::AnyRender(scene), &theme::pages::SlotAt { name, rect: *rect, at, ink: *ink }, camera);
+                follow(&mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)), &theme::pages::SlotAt { name, rect: *rect, at, ink: *ink }, camera);
                 scene.pop_layer();
             }
         }
@@ -762,7 +762,7 @@ impl Painter {
                     }
                     None => {
                         scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
-                        detail.start(&mut frame::theme::runtime::AnyRender(scene), (device, 0.0), whole, camera.zoom);
+                        detail.start(&mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)), (device, 0.0), whole, camera.zoom);
                         scene.pop_layer();
                     }
                 }
@@ -1227,7 +1227,7 @@ impl Painter {
             && whole
         {
             let font = lanes.pages.theme_of(item.page).map(|theme| theme.font().clone()).unwrap_or_default();
-            let mut canvas = frame::theme::runtime::AnyRender(&mut *scene);
+            let mut canvas = crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene));
             let inputs = inputs_of(item, (width, height), camera.zoom);
             let waves = &self.waves;
             // Drawn with its own name where the page is shared by items alike.
@@ -1661,7 +1661,7 @@ impl Painter {
             return recorded.clone();
         }
         let mut recording = anyrender::Scene::new();
-        lanes.pages.paint(page, size, values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
+        lanes.pages.paint(page, size, values, &mut crate::picture::Painting(frame::theme::runtime::AnyRender(&mut recording)), Affine::IDENTITY, lanes.ink, &mut |canvas, slot| {
             if let Some(fill) = fill {
                 fill(canvas, slot);
             }

@@ -1961,6 +1961,12 @@ fn ArrangementPanel() -> Element {
     if let Some(waves) = waves {
         use_context_provider(|| waves);
     }
+    // Lighting items' colour strips, when the engine's in this process
+    // (their workers are threads of its own).
+    let pictures = use_hook(|| screen.peak_store().map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures())));
+    if let Some(pictures) = pictures {
+        use_context_provider(|| pictures);
+    }
     // This panel's own track panel width, from its state in the dock.
     let (dock, me) = (use_dock(), use_panel());
     let tcp = track_panel_width(&dock.state(me));

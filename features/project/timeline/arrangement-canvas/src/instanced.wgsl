@@ -1,6 +1,6 @@
 // The arrangement's items, one instance a primitive (instanced.rs): rounded
 // rects filled or stroked, ramps (a play cursor's trail), triangles, glyphs from an atlas, a waveform's
-// chunk of columns. Every edge is smoothed here (no MSAA), every primitive
+// chunk of columns, pictures (RGBA tiles from their atlas, each texel its nearest). Every edge is smoothed here (no MSAA), every primitive
 // cut to its clip. Runs on WebGL2: instance-rate vertex attributes and
 // textures read with textureLoad, nothing else.
 
@@ -13,6 +13,7 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var glyphs: texture_2d<f32>;
 @group(0) @binding(2) var columns: texture_2d<f32>;
+@group(0) @binding(3) var pictures: texture_2d<f32>;
 
 struct Instance {
     // Its kind, its paint, a triangle's own edges.
@@ -45,6 +46,7 @@ const GLYPH: u32 = 3u;
 const WAVE: u32 = 4u;
 const RAMP: u32 = 5u;
 const LINE: u32 = 6u;
+const PICTURE: u32 = 7u;
 
 const LINEAR: u32 = 1u;
 const RADIAL: u32 = 2u;
@@ -63,7 +65,7 @@ fn bounds(i: Instance) -> vec4<f32> {
         bb = vec4<f32>(lo - 1.0, hi + 1.0);
     } else if kind == RECT_STROKE {
         bb = vec4<f32>(i.a.xy - i.c.x - 1.0, i.a.zw + i.c.x + 1.0);
-    } else if kind == RECT_FILL {
+    } else if kind == RECT_FILL || kind == PICTURE {
         bb = vec4<f32>(i.a.xy - 1.0, i.a.zw + 1.0);
     } else {
         bb = i.a;
@@ -132,6 +134,9 @@ fn fragment(v: Varying) -> @location(0) vec4<f32> {
     } else if kind == RECT_FILL {
         let d = rounded(p, (v.a.xy + v.a.zw) * 0.5, (v.a.zw - v.a.xy) * 0.5, v.b);
         cover = clamp(0.5 - d, 0.0, 1.0);
+    } else if kind == PICTURE {
+        let d = rounded(p, (v.a.xy + v.a.zw) * 0.5, (v.a.zw - v.a.xy) * 0.5, vec4<f32>(0.0));
+        cover = clamp(0.5 - d, 0.0, 1.0);
     } else if kind == RECT_STROKE {
         let d = rounded(p, (v.a.xy + v.a.zw) * 0.5, (v.a.zw - v.a.xy) * 0.5, v.b);
         cover = clamp(0.5 - (abs(d) - v.c.x * 0.5), 0.0, 1.0);
@@ -174,6 +179,13 @@ fn fragment(v: Varying) -> @location(0) vec4<f32> {
         discard;
     }
     var color = v.color;
+    if kind == PICTURE {
+        // a: where it's drawn; b: where the image's top left lands and its
+        // texels a pixel; c: its top left texel in the atlas and its size.
+        let at = clamp(floor((p - v.b.xy) * v.b.zw), vec2<f32>(0.0), v.c.zw - 1.0);
+        let texel = textureLoad(pictures, vec2<i32>(v.c.xy + at), 0);
+        color = vec4<f32>(texel.rgb, texel.a * v.color.a);
+    }
     if v.head.y == LINEAR {
         let run = v.g.zw - v.g.xy;
         let t = clamp(dot(p - v.g.xy, run) / max(dot(run, run), 1e-6), 0.0, 1.0);

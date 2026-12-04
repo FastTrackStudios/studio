@@ -820,7 +820,11 @@ pub fn solve_into(intent: &Intent, emitters: &[Emitter], quality: f32, out: &mut
         out[..count].fill(0.0);
         return count;
     }
-    solve_chromaticity(target, emitters, quality.clamp(0.0, 1.0), out);
+    let quality = quality.clamp(0.0, 1.0);
+    if !memo::recall(target, emitters, quality, out) {
+        solve_chromaticity(target, emitters, quality, out);
+        memo::keep(target, emitters, quality, out);
+    }
     let w = &mut out[..count];
     let peak = w.iter().copied().fold(0.0f32, f32::max);
     if peak > 0.0 {
@@ -829,6 +833,95 @@ pub fn solve_into(intent: &Intent, emitters: &[Emitter], quality: f32, out: &mut
         }
     }
     count
+}
+
+/// Solves remembered on a thread that asks for it
+/// ([`memoize_on_this_thread`]): a worker evaluating a show over and over
+/// (a lighting item's picture, #1144) solves each colour a fixture holds
+/// once, not once a column. The real-time threads never ask, and on them
+/// this is one thread-local read: nothing allocated, nothing locked.
+mod memo {
+    use std::cell::RefCell;
+    use std::hash::{Hash as _, Hasher as _};
+
+    use super::{Emitter, MAX_EMITTERS, Xyy};
+
+    /// Slots in a thread's memo, each solve in the one its key picks.
+    const SLOTS: usize = 4096;
+
+    /// What a solve is of: the target, the emitters (their every field the
+    /// solve reads, hashed, and their count), the quality, all as bits.
+    type Key = ([u32; 4], u64, usize);
+
+    struct Memo {
+        slots: Vec<Option<(Key, [f32; MAX_EMITTERS])>>,
+    }
+
+    thread_local! {
+        // layout:allow(static) a worker's own memo of colour solves, made only on a thread that asks for one (`memoize_on_this_thread`); the real-time threads never do
+        static MEMO: RefCell<Option<Box<Memo>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn start() {
+        MEMO.with(|memo| {
+            let mut memo = memo.borrow_mut();
+            if memo.is_none() {
+                *memo = Some(Box::new(Memo { slots: vec![None; SLOTS] }));
+            }
+        });
+    }
+
+    fn key(target: Xyy, emitters: &[Emitter], quality: f32) -> Key {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for emitter in emitters {
+            (emitter.x.to_bits(), emitter.y.to_bits(), emitter.max_lumens.to_bits()).hash(&mut hasher);
+        }
+        ([target.x.to_bits(), target.y.to_bits(), target.luminance.to_bits(), quality.to_bits()], hasher.finish(), emitters.len())
+    }
+
+    fn slot(key: &Key) -> usize {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hasher);
+        usize::try_from(hasher.finish() % SLOTS as u64).unwrap_or(0)
+    }
+
+    /// The solve kept for these, into `out`: false when there's none (or
+    /// this thread keeps none).
+    pub(super) fn recall(target: Xyy, emitters: &[Emitter], quality: f32, out: &mut [f32; MAX_EMITTERS]) -> bool {
+        MEMO.with(|memo| {
+            let memo = memo.borrow();
+            let Some(memo) = memo.as_ref() else { return false };
+            let key = key(target, emitters, quality);
+            match memo.slots.get(slot(&key)) {
+                Some(Some((kept, solved))) if *kept == key => {
+                    *out = *solved;
+                    true
+                }
+                _ => false,
+            }
+        })
+    }
+
+    /// The solve `out` kept for these, on a thread that keeps them.
+    pub(super) fn keep(target: Xyy, emitters: &[Emitter], quality: f32, out: &[f32; MAX_EMITTERS]) {
+        MEMO.with(|memo| {
+            let mut memo = memo.borrow_mut();
+            let Some(memo) = memo.as_mut() else { return };
+            let key = key(target, emitters, quality);
+            let at = slot(&key);
+            if let Some(place) = memo.slots.get_mut(at) {
+                *place = Some((key, *out));
+            }
+        });
+    }
+}
+
+/// This thread remembers its colour solves from now on ([`solve_into`]
+/// answers a solve it has made before from memory, the same levels): for a
+/// worker evaluating a show many times over, never the real-time threads.
+/// About 1 MB a thread.
+pub fn memoize_on_this_thread() {
+    memo::start();
 }
 
 /// Solve luminance: a small fraction of the dimmest emitter's full
@@ -952,6 +1045,26 @@ mod tests {
     /// A tower blinder's 27 emitters (six warm whites, then red, green and
     /// blue for its main RGB and each of six zones) solve as old Studio's uncapped solve
     /// did: a saturated red lights the reds, not nothing.
+    /// A thread that remembers its solves answers each with the levels a
+    /// fresh solve gives, bit for bit, and one that doesn't remembers none.
+    #[test]
+    fn a_remembered_solve_is_the_solve() {
+        let intents = [Intent::Rgb(Rgb::new(1.0, 0.05, 0.03)), Intent::Rgb(Rgb::new(0.2, 0.4, 1.0)), Intent::Rgb(Rgb::new(1.0, 0.05, 0.03))];
+        let fresh: Vec<Vec<f32>> = intents.iter().map(|intent| solve(intent, &rgbw(), DEFAULT_QUALITY)).collect();
+        assert!(!memo::recall(intents[0].xyy().unwrap(), &rgbw(), DEFAULT_QUALITY, &mut [0.0; MAX_EMITTERS]), "this thread keeps none");
+        std::thread::spawn(move || {
+            memoize_on_this_thread();
+            let remembered: Vec<Vec<f32>> = intents.iter().map(|intent| solve(intent, &rgbw(), DEFAULT_QUALITY)).collect();
+            let again: Vec<Vec<f32>> = intents.iter().map(|intent| solve(intent, &rgbw(), DEFAULT_QUALITY)).collect();
+            assert!(memo::recall(intents[0].xyy().unwrap(), &rgbw(), DEFAULT_QUALITY.clamp(0.0, 1.0), &mut [0.0; MAX_EMITTERS]), "kept");
+            let bits = |all: &Vec<Vec<f32>>| all.iter().map(|v| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>()).collect::<Vec<_>>();
+            assert_eq!(bits(&remembered), bits(&fresh));
+            assert_eq!(bits(&again), bits(&fresh));
+        })
+        .join()
+        .unwrap();
+    }
+
     #[test]
     fn a_fixture_of_many_emitters_is_solved() {
         let mut emitters = vec![emitter("White", 0.33, 0.34, 1.0); 6];

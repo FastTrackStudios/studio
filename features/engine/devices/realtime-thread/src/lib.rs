@@ -192,6 +192,34 @@ pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Work
     }
 }
 
+/// The other way: the calling thread made a background worker's, so work
+/// that can wait (pictures made for a view) never takes the cores the
+/// window, the GPU's driver and the audio run on. macOS: the background
+/// QoS class (the efficiency cores, slowly: at the utility class, three
+/// picture workers still cost Out of the Black's frames 1.4 ms on an M4
+/// while they ran); Linux: nice 10. True when the system took it. Call it
+/// from the thread itself.
+#[must_use]
+pub fn lower_current() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: the calling thread's own class.
+        unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_BACKGROUND, 0) == 0 }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: the calling thread's own id and priority.
+        unsafe {
+            let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+            libc::setpriority(libc::PRIO_PROCESS, tid, 10) == 0
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        false
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::Granted;

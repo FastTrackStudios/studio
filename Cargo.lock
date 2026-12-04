@@ -11000,6 +11000,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-pictures"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "flate2",
+ "item",
+ "light-colour",
+ "light-fixture",
+ "light-patch",
+ "lighting-data",
+ "lighting-item",
+ "peniko 0.6.1",
+ "project",
+ "realtime-thread",
+ "serde_json",
+ "show-cook",
+ "show-import",
+ "stage-picture",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "limiter"
 version = "0.1.0"
 dependencies = [
@@ -18949,7 +18971,10 @@ name = "studio-assembly"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "arrangement-canvas",
  "carrier",
+ "item",
+ "lighting-pictures",
  "loopback-carrier",
  "project",
  "project-document",
@@ -22402,6 +22427,7 @@ dependencies = [
  "project",
  "theme",
  "timeline",
+ "timeline-view",
  "timeline-view-model",
  "tool",
  "track",
