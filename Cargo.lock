@@ -11865,6 +11865,7 @@ dependencies = [
  "audio",
  "processor",
  "processor-conformance",
+ "tempo-map",
  "time 0.1.0",
  "transport",
 ]
