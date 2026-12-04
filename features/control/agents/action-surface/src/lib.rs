@@ -156,6 +156,22 @@ pub fn input_of(schema: &serde_json::Value, action: &str) -> (serde_json::Value,
         // A contract whose actions aren't tagged objects: take anything.
         return (json!({ "type": "object" }), String::new());
     };
+    // Fields beside the choice (a contract whose actions are flattened into
+    // a struct with fields of its own: comping's `owner`): the root's.
+    if schema["properties"]["action"].is_null() {
+        if let (Some(root), Some(own)) = (schema.get("properties").and_then(serde_json::Value::as_object), input.get_mut("properties").and_then(serde_json::Value::as_object_mut)) {
+            for (name, field) in root {
+                own.entry(name.clone()).or_insert_with(|| field.clone());
+            }
+        }
+        if let Some(root) = schema.get("required").and_then(serde_json::Value::as_array).cloned() {
+            let required = input["required"].as_array_mut();
+            match required {
+                Some(required) => required.extend(root.into_iter().filter(|name| name != "action")),
+                None => input["required"] = serde_json::Value::Array(root),
+            }
+        }
+    }
     if let Some(properties) = input["properties"].as_object_mut() {
         properties.remove("action");
     }
@@ -277,8 +293,11 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         }
         call.insert("action".into(), json!(name));
         let value: action_call::Value = serde_json::from_value(Value::Object(call)).map_err(|why| Fault::bad_arguments(&name, why))?;
-        let mut request = Request::from_value(value).map_err(|why| fault_of(&Refusal::Action(why)))?;
-        request.by = self.by;
+        // The action alone, its author beside it: an action may have a field
+        // called `by` of its own (`item.slip_item`), which a request read
+        // whole would take for its author.
+        let action = actions::Action::from_value(value).map_err(|why| fault_of(&Refusal::Action(why)))?;
+        let request = Request { by: self.by, action };
         match self.runner.run(request) {
             Ok(answer) => Ok(answer.unwrap_or(Value::Null)),
             Err(refusal) => Err(fault_of(&refusal)),

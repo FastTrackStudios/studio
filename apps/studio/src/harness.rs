@@ -208,6 +208,7 @@ impl Harness {
             screenset: self.options.screenset.clone(),
             presents: false,
             themes: None,
+            control: None,
         };
         let slot = platform.screen.clone();
         let mut vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(self.options.size.0, self.options.size.1));

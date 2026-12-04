@@ -32,6 +32,8 @@ pub const SETS: &[Set] = &[
         about: "Reading the project, the transport, undo, and the session's files: what every task starts with",
         ops: &[
             "engine",
+            "studio.windows",
+            "studio.look",
             "read.get_project",
             "read.get_transport",
             "read.get_session",
@@ -68,13 +70,14 @@ pub const SETS: &[Set] = &[
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "perform", "set_playback", "read.get_setlists", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
     Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
-    Set { name: "window", about: "The window's own: its workspace, docks, windows and arrangement view (only with a window attached)", ops: &["workspace", "dock", "windows", "arrangement"] },
+    Set { name: "window", about: "The window's own: its workspace, docks, windows and arrangement view (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement"] },
     Set { name: "devices", about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture", ops: &["audio_output", "key_bindings", "control_surface", "plugin_host", "streaming", "video_item", "video_capture"] },
 ];
 
-/// Modules an app adds beside the action table (the engine binary's
-/// `engine.open`, `engine.import`, `engine.status`), which sets may name.
-pub const APP_MODULES: &[&str] = &["engine"];
+/// Modules an app adds beside the action table, which sets may name: the
+/// engine binary's `engine.open`, `engine.import`, `engine.status`; the
+/// running app's `studio.windows`, `studio.use_window`, `studio.look`.
+pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look"];
 
 /// The sets a session starts with.
 pub const DEFAULT_SETS: &[&str] = &["core"];
