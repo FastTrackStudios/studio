@@ -81,7 +81,11 @@ fn hold_keeps_the_last_frame_on_the_wire_whatever_the_show_sends_after() {
     // the stop's block, and later.
     assert_eq!(outlet.block(false, Some(0)), 200, "the frame sent before the stop stays");
     assert_eq!(outlet.stopped_for(300), 200, "three seconds stopped, still held");
-    assert_eq!(outlet.block(false, Some(90)), 200, "what the show sends while stopped waits for play");
+    assert_eq!(
+        outlet.block(false, Some(90)),
+        200,
+        "what the show sends while stopped waits for play"
+    );
     assert_eq!(outlet.block(true, None), 90, "play: the show from the playhead");
 }
 
