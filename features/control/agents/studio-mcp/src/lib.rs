@@ -63,7 +63,7 @@ pub const SETS: &[Set] = &[
     Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
     Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
     Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
-    Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_device"] },
+    Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
     Set { name: "lighting", about: "Fixtures, the patch, the show and its cues, lighting items, safety and DMX output", ops: &["fixture", "patch", "show", "lighting_item", "light_safety", "hand", "dmx_output", "dmx_output_read"] },

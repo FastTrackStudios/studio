@@ -634,11 +634,21 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        // What this window can't show is said in its own words, not as a
+        // call's bad arguments (that wording is for a caller outside).
+        if let Some(why) = self.not_shown_here(&action) {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+            return;
+        }
+        let said = self.refused.peek().clone();
         let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
             Ok(_) => {
-                if refused.peek().is_some() {
+                // Cleared, unless the action itself said something on the
+                // way (a theme that couldn't be found, drawn as it was).
+                if refused.peek().is_some() && *refused.peek() == said {
                     refused.set(None);
                 }
             }
