@@ -3,6 +3,7 @@
 //! ```text
 //! stage-viz --venue <dir>                                  # a window, lit by sACN/Art-Net
 //! stage-viz --venue <dir> --snapshot out.png [--view house] [--wait <s>]
+//! stage-viz ... --sacn-port 15568 --artnet-port 16454      # beside another viewer
 //! ```
 //!
 //! The wire is its only input, so it can't show anything but what was
@@ -33,6 +34,9 @@ struct Args {
     // A little fill so the stage reads with nothing lit.
     ambient: f32,
     max_universe: u16,
+    // Where the listeners bind: 5568 and 6454 unless another viewer has them.
+    sacn_port: u16,
+    artnet_port: u16,
     snapshot: Option<PathBuf>,
     settle_frames: u32,
     show_props: bool,
@@ -60,10 +64,13 @@ impl Args {
             height: 1000,
             haze: 0.6,
             exposure: 0.0,
-            auto_exposure: true,
+            // Off: Bevy's auto exposure faults Apple's GPU (`VizSettings::auto_exposure`).
+            auto_exposure: false,
             grade: Grade::Neutral,
             ambient: 0.15,
             max_universe: 4,
+            sacn_port: stage_viz::dmx::SACN_PORT,
+            artnet_port: stage_viz::dmx::ARTNET_PORT,
             snapshot: None,
             settle_frames: 20,
             show_props: true,
@@ -104,6 +111,8 @@ impl Args {
                 }
                 "--ambient" => cfg.ambient = next("a number 0..1")?.parse()?,
                 "--max-universe" => cfg.max_universe = next("a number")?.parse()?,
+                "--sacn-port" => cfg.sacn_port = next("a UDP port")?.parse()?,
+                "--artnet-port" => cfg.artnet_port = next("a UDP port")?.parse()?,
                 "--show-props" => cfg.show_props = true,
                 "--hide-props" => cfg.show_props = false,
                 "--settle-frames" => cfg.settle_frames = next("a number")?.parse()?,
@@ -252,7 +261,11 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
 /// The listeners: sACN on universes `1..=max_universe`, Art-Net by the
 /// venue's port addresses.
 fn input(args: &Args, _venue: &Venue) -> anyhow::Result<Input> {
-    Ok(Input { max_universe: args.max_universe })
+    Ok(Input {
+        max_universe: args.max_universe,
+        sacn_port: args.sacn_port,
+        artnet_port: args.artnet_port,
+    })
 }
 
 /// Loads the venue's named camera presets and checks `--camera` (if

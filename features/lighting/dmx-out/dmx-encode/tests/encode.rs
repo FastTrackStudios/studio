@@ -504,3 +504,56 @@ fn the_norco_venue_encodes_as_it_does_today() {
     assert_eq!((table.len(), table.universes()), (69, vec![1, 2]));
     assert_eq!(sum, 0x7a91_9e65_9dfd_cb0a, "the bytes of every Norco universe, as today's encoder writes them");
 }
+
+/// Lamp 1 of a 33ch ZQ01334, as Room 138 wires its towers: the bytes it
+/// gets at full level for `values`, as `(dimmer, [red, green, blue, white])`.
+fn tower_33_lamp_bytes(values: &[(ColorChannel, f32)]) -> (u8, [u8; 4]) {
+    let lamp = VenueFixture {
+        cell: Some(1),
+        wired_as: "UKing ZQ01334 33ch".into(),
+        ..record(1, 1, 1, "", "CBU Tower Blinder Ring")
+    };
+    let table = PatchTable::from_venue(&[lamp], &library());
+    let mut frame = HashMap::from([((1, Attribute::Dimmer), 1.0)]);
+    for (channel, value) in values {
+        frame.insert((1, colour(*channel)), *value);
+    }
+    let dmx = values_only(&table, &frame);
+    let c = |channel| at(&dmx, &table, 1, &colour(channel));
+    (
+        at(&dmx, &table, 1, &Attribute::Dimmer),
+        [c(ColorChannel::Red), c(ColorChannel::Green), c(ColorChannel::Blue), c(ColorChannel::White)],
+    )
+}
+
+/// A raw `ColorAdd White` on a tower lamp (a hit's delta), with the red,
+/// green and blue every frame carries: the triple is solved onto the
+/// lamp's emitters, and the raw white lands on top of that solve rather
+/// than being overwritten by it (the recital show, voyager, f2941105).
+#[test]
+fn a_raw_white_reaches_a_lamp_whose_rgb_triple_is_solved() {
+    let (_, [_, _, _, white]) = tower_33_lamp_bytes(&[
+        (ColorChannel::Red, 0.0),
+        (ColorChannel::Green, 0.0),
+        (ColorChannel::Blue, 0.0),
+        (ColorChannel::White, 1.0),
+    ]);
+    assert_eq!(white, 255, "the lamp's warm-white byte");
+}
+
+/// A hit's deltas (white -1, red +1, green -1, blue -1) summed onto a red
+/// base go past the ends of the range: the lamp is red with its blinder
+/// out, not the warm white the solver made of (2, -1, -1).
+#[test]
+fn a_hits_colour_deltas_past_the_range_still_solve_to_their_colour() {
+    let (dimmer, rgbw) = tower_33_lamp_bytes(&[
+        (ColorChannel::Red, 2.0),
+        (ColorChannel::Green, -1.0),
+        (ColorChannel::Blue, -1.0),
+        (ColorChannel::White, -1.0),
+    ]);
+    assert_eq!(dimmer, 255);
+    let [r, g, b, w] = rgbw;
+    assert_eq!((r, b, w), (255, 0, 0), "r, g, b, w: {rgbw:?}");
+    assert!(g < 32, "r, g, b, w: {rgbw:?}");
+}

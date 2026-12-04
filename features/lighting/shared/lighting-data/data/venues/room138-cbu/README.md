@@ -150,10 +150,12 @@ open), so the guesses are listed rather than buried:
   11ch) from 201, 11 apart; two Solena bars on the back wall at 301 and
   325 (24ch); four RockStrips across the front, left to right, at 401,
   429, 457 and 485 (28ch: eight R, G, B cells, master dimmer, strobe,
-  chase, function). Ignition's own type for the RockStrip's 28ch mode
-  reads 1-24 as single-colour section levels, so the cooked myDMX scenes
-  keep its level and take the strips' colour from the wall bars
-  (`daslight/COOKED.md`). The RockStrips' position on the floor
+  chase, function). Like the Solena bars, each RockStrip is patched
+  section by section: eight records on the strip's address (`RockStrip
+  n · 1` to `· 8`, `cell` 1-8, `wired_as` the 28ch strip), so a look
+  colours each section and a chase runs along the strip. The output
+  sends the master dimmer as the brightest section's level and leaves
+  strobe, chase and function at 0. The RockStrips' position on the floor
   downstage is a placeholder: nobody has said where they stand.
 - **Drum kit** — where the scan has it, borrowing Riverside's kit
   dimensions.

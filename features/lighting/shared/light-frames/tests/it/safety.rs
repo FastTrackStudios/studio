@@ -37,6 +37,6 @@ fn where_the_show_flashes_faster_than_three_hertz() {
     assert_eq!(spans.len(), SPANS, "{spans:?}");
 }
 
-/// What old Studio's Out of the Black does over 3 Hz (and the translation
-/// reproduces): measured.
-const SPANS: usize = 17;
+/// What old Studio's Out of the Black (the recital show, voyager f2941105)
+/// does over 3 Hz (and the translation reproduces): measured.
+const SPANS: usize = 18;

@@ -172,6 +172,31 @@ struct Shared {
     hand: Option<(show::CueListId, show::CueId)>,
     tempo: Option<TempoMap>,
     players: Vec<Weak<Core>>,
+    /// Held ([`LightingSource::hold`]): changes wait for the hold to end,
+    /// and are built then, once.
+    held: usize,
+    /// A change came while held.
+    pending: bool,
+    /// What items play against was set since the last build.
+    stage_changed: bool,
+}
+
+/// While it lives, the players' builds wait: every track follows, then the
+/// show is built once (`LightingSource::hold`).
+pub struct Hold {
+    source: LightingSource,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut shared = self.source.lock();
+        shared.held = shared.held.saturating_sub(1);
+        let build = shared.held == 0 && std::mem::take(&mut shared.pending);
+        drop(shared);
+        if build {
+            self.source.rebuild();
+        }
+    }
 }
 
 impl LightingSource {
@@ -192,6 +217,7 @@ impl LightingSource {
             lists: Arc::new(lists(show)),
         });
         *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
+        self.lock().stage_changed = true;
     }
 
     /// Take `hand` by hand over the items from the next frame (none: let
@@ -204,6 +230,15 @@ impl LightingSource {
         shared.hand = hand;
         drop(shared);
         self.rebuild();
+    }
+
+    /// Hold the builds until the hold is dropped: the assembly holds while
+    /// every track's player follows the project, so a show of many lighting
+    /// tracks is built once, not once a track.
+    #[must_use]
+    pub fn hold(&self) -> Hold {
+        self.lock().held += 1;
+        Hold { source: self.clone() }
     }
 
     /// The cue taken by hand, if one is.
@@ -229,15 +264,29 @@ impl LightingSource {
         if let Some(track) = items.first().map(|item| item.track) {
             *own = Some(track);
         }
+        let mut changed = shared.tempo.as_ref() != Some(tempo);
         if let Some(track) = *own {
+            let was = shared.items.get(&track);
+            changed |= was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
             if items.is_empty() {
                 shared.items.remove(&track);
-            } else {
+            } else if changed {
                 shared.items.insert(track, items.iter().map(|item| (*item).clone()).collect());
             }
         }
         drop(own);
+        // A player new to the source has nothing to play until it's built.
+        changed |= !core.built.swap(true, std::sync::atomic::Ordering::Relaxed);
+        // What items play against changed (`set`).
+        changed |= std::mem::take(&mut shared.stage_changed);
+        if !changed {
+            return;
+        }
         shared.tempo = Some(tempo.clone());
+        if shared.held > 0 {
+            shared.pending = true;
+            return;
+        }
         drop(shared);
         self.rebuild();
     }
@@ -266,9 +315,10 @@ impl LightingSource {
                     hz: player.hz,
                     hand,
                 })
-                // The safety stage, last before the wire: the plan's default
-                // rules (a 3 Hz strobe ceiling; #882). The project's own
-                // rules reach it when the assembly passes them in.
+                // The safety stage, last before the wire: the default rules
+                // (no strobe ceiling, panic and protected fixtures honoured;
+                // #882). The project's own rules, a venue's ceiling among
+                // them, reach it when the assembly passes them in.
                 .with_safety(&light_safety::SafetyRules::default())
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
@@ -287,6 +337,8 @@ struct Core {
     hz: u32,
     /// The track it plays, once it has followed an item.
     track: Mutex<Option<TrackId>>,
+    /// It has been built for at least once.
+    built: std::sync::atomic::AtomicBool,
 }
 
 /// The lighting kind's player part, registered in the engine's
@@ -331,6 +383,7 @@ impl Follower {
             rate,
             hz,
             track: Mutex::new(None),
+            built: std::sync::atomic::AtomicBool::new(false),
         });
         source.lock().players.push(Arc::downgrade(&core));
         Follower { core, source }

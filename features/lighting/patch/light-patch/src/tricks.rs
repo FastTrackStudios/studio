@@ -64,8 +64,20 @@ pub enum Trick {
     // r[impl tricks.group]
     // r[impl tricks.block-is-not-group]
     Group(usize),
-    /// Divide into `n` parts and mirror alternate ones, so a symmetric
-    /// rig runs from one definition and opens outward from centre.
+    /// Fold the selection into `n` wings, so mirrored fixtures share one
+    /// unit — grandMA3's wings. `Wings(2)` over 1…6 is (1,6) (2,5) (3,4):
+    /// the first and last fixture do the same thing, then the second and
+    /// second-to-last, inward. `Wings(3)` folds into thirds, alternate
+    /// thirds running backwards: 1…9 is (1,6,7) (2,5,8) (3,4,9).
+    ///
+    /// The wings are `ceil(len / n)` long, the last one short. A
+    /// position only one wing reaches — the odd centre of `Wings(2)` —
+    /// is its own unit, never folded onto itself, and sits on neither
+    /// side (see [`Trick::Invert`]).
+    ///
+    /// Before the fold this reordered (1 2 3 6 5 4) and left every
+    /// fixture its own unit, so a spread across it was not symmetric;
+    /// [`Trick::Mirror`] was the only fold. Mirror is now `Wings(2)`.
     // r[impl tricks.wings]
     Wings(usize),
     /// Reorder pseudo-randomly. The same seed over the same count always
@@ -73,6 +85,15 @@ pub enum Trick {
     /// been discovered, not programmed.
     // r[impl tricks.shuffle]
     Shuffle(u32),
+    /// A shuffle that gives every line its own order — grandMA3's
+    /// *unlinked* shuffle. Through `OnAxis(X, …)` each row is shuffled
+    /// separately, so a column breaks up, where `Shuffle` (linked)
+    /// gives every row of one length the same order and a column moves
+    /// as one. Bare, on a list, it is `Shuffle` with the same seed. Seed
+    /// 0 is inert, like `Shuffle(0)`. On disk: `{"ShuffleLines":7}`.
+    // r[impl tricks.shuffle]
+    // r[impl tricks.shuffle.axes]
+    ShuffleLines(u32),
     /// Rotate the selection by `n`, so a pattern moves along the rig
     /// without being re-authored.
     // r[impl tricks.shift]
@@ -100,24 +121,30 @@ pub enum Trick {
     /// `to` alone, which is the 1-D reading of grandMA3's *edge fixture*:
     /// it holds the centre of the symmetric shape rather than following
     /// one side of it.
+    ///
+    /// The two-way case of [`Trick::Wings`], and exactly `Wings(2)`.
     // r[impl tricks.mirror]
     // r[impl tricks.mirror.odd-centre]
     Mirror,
     /// Flip the sign of relative values — pan, tilt, both, or every
-    /// attribute — on the **second half** of the units.
+    /// attribute — on the **far side** of the selection.
     ///
     /// Mirror changes *which* unit takes a value; this changes the value.
     /// It never reorders anything: `apply` is the identity, and the
-    /// recipe asks [`inverted`] which units it marked. The rule is the
-    /// second half of the units *as the preceding Tricks left them*
-    /// (an odd count leaves the centre unit alone), which is what makes
-    /// it compose:
+    /// recipe asks [`inverted_grid`] which channels it marked. The far
+    /// side is the far wing when the chain folded (Wings or Mirror) on
+    /// the Invert's axis — a folded unit holds a fixture from each side,
+    /// so the side is a channel's, not a unit's — and otherwise the
+    /// second half of the units *as the preceding Tricks left them*. An
+    /// odd centre is on neither side and is left alone. That is what
+    /// makes it compose:
     ///
     /// - `Invert(Pan)` alone: the far half of the rig circles the other
     ///   way from the near half.
     /// - `Group(2)` then `Invert(Pan)`: two units, odds and evens, and
     ///   the evens invert — "odd movers circle the other way".
-    /// - `Wings(2)` then `Invert(Pan)`: the second wing inverts.
+    /// - `Wings(2)` then `Invert(Pan)`: the second wing inverts, so a
+    ///   folded pair moves as one mirror image.
     /// - `Block(2)` then `Invert(Tilt)`: the last half of the pairs.
     ///
     /// Where it sits in the chain does not matter — every Invert in a
@@ -126,6 +153,25 @@ pub enum Trick {
     // r[impl tricks.invert]
     // r[impl effects.invert]
     Invert(InvertStyle),
+    /// [`Trick::Invert`] with its two choices spelled out: which `side`
+    /// flips (`Far`, the default and `Invert`'s, or `Near`), and which
+    /// values (`scope`): relative ones change sign, as `Invert` does;
+    /// absolute ones are reflected about the attribute's centre (see
+    /// [`centre_of`]) — a pan of 30° becomes −30°, a dimmer at 0.8
+    /// becomes 0.2 — which is grandMA3's invert of absolute values. An
+    /// odd centre is on neither side, whichever is chosen.
+    ///
+    /// On disk: `{"InvertWith":{"style":"Pan","side":"Near","scope":"Absolute"}}`,
+    /// `side` and `scope` left out at their defaults.
+    // r[impl tricks.invert]
+    // r[impl effects.invert]
+    InvertWith {
+        style: InvertStyle,
+        #[serde(default, skip_serializing_if = "Side::is_far")]
+        side: Side,
+        #[serde(default, skip_serializing_if = "InvertScope::is_relative")]
+        scope: InvertScope,
+    },
     /// The inner Trick applied along one axis of the selection's
     /// [`Grid`] — to every line of cells running along that axis,
     /// independently, with the other two coordinates left alone.
@@ -152,6 +198,49 @@ pub enum Trick {
     // r[impl tricks.grid.degenerate-axes]
     // r[impl tricks.shuffle.axes]
     OnAxis(Axis, Box<Self>),
+    /// Wrap an axis onto the next every `n` units — grandMA3's *width*.
+    /// Twelve pars in a line at `Width(4)` are a grid of four across and
+    /// three deep, so the Tricks and spreads after it see rows: a Y
+    /// phase spread runs down them, `OnAxis(X, Wings(2))` folds each.
+    /// Bare it wraps X onto Y; `OnAxis(Y, Width(n))` wraps Y onto Z; Z
+    /// has nothing to wrap onto. Where it sits in the chain matters,
+    /// like any reshaping: put it before the Tricks that should see the
+    /// rows. `n` of 0, or at least the axis's length, is inert, and on
+    /// a plain list (no grid) it is too. On disk: `{"Width":4}`.
+    // r[impl tricks.grid]
+    Width(usize),
+    /// Read every line on its own range — grandMA3's *range per line*.
+    /// A spread or a fan along an axis normally runs over the longest
+    /// line, so on ragged rows (eight over four) the short row stops
+    /// halfway; with `PerLine` every line runs the whole spread, its
+    /// last unit at the end. It changes each unit's `count` along the
+    /// axis to its own line's length, so everything that reads a
+    /// fraction (phase, speed, fans, the canvas) follows. Bare it is X;
+    /// `OnAxis(Y, PerLine)` is Y. Where it sits in the chain doesn't
+    /// matter: it reads the grid the chain ends with. On disk:
+    /// `"PerLine"`.
+    // r[impl tricks.grid]
+    PerLine,
+    /// Keep one unit and drop the rest — grandMA3's single-position
+    /// select, and the "one section per Go" pattern: a chain ending in
+    /// `Block(3), Pick { index }` lights one block, and the next cue's
+    /// `index + 1` the next.
+    ///
+    /// With `of: None` it keeps unit `index` (wrapping, so stepping
+    /// `index` past the end starts over). With `of: Some(k)` it keeps
+    /// every unit whose position is `index` mod `k` — one of each `k`.
+    /// Through `OnAxis` it picks in every line: `OnAxis(Y, Pick{0})`
+    /// keeps the first row of every column.
+    ///
+    /// The one Trick that drops fixtures, on purpose: the rest of the
+    /// selection takes nothing from this recipe. On disk:
+    /// `{"Pick":{"index":2}}`, `{"Pick":{"index":0,"of":3}}`.
+    // r[impl tricks.composable]
+    Pick {
+        index: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<usize>,
+    },
 }
 
 /// Which relative values [`Trick::Invert`] flips.
@@ -167,6 +256,93 @@ pub enum InvertStyle {
     All,
 }
 
+/// Which side of the selection an Invert flips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+// r[impl tricks.invert]
+pub enum Side {
+    /// The first half, or the first wing of a fold.
+    Near,
+    /// The second half, or the mirrored wing — what `Invert` flips.
+    #[default]
+    Far,
+}
+
+impl Side {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_far(&self) -> bool {
+        *self == Self::Far
+    }
+}
+
+/// Which values an Invert flips: relative ones change sign; absolute
+/// ones are reflected about the attribute's centre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+// r[impl tricks.invert]
+pub enum InvertScope {
+    #[default]
+    Relative,
+    Absolute,
+    Both,
+}
+
+impl InvertScope {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_relative(&self) -> bool {
+        *self == Self::Relative
+    }
+}
+
+/// The value an absolute invert reflects about: 0° for pan and tilt
+/// (their home), the middle of the range for everything else, which is
+/// normalised 0…1 — so a dimmer at 0.8 inverts to 0.2.
+// r[impl tricks.invert]
+#[must_use]
+pub fn centre_of(attr: &crate::Attribute) -> f32 {
+    use crate::Attribute;
+    match attr {
+        Attribute::Pan | Attribute::Tilt | Attribute::PanFine | Attribute::TiltFine => 0.0,
+        _ => 0.5,
+    }
+}
+
+/// What the Inverts of a chain do to one channel: the relative values
+/// they negate and the absolute values they reflect, by style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+// r[impl tricks.invert]
+// r[impl effects.invert]
+pub struct Flip {
+    pub relative: Option<InvertStyle>,
+    pub absolute: Option<InvertStyle>,
+}
+
+impl Flip {
+    /// Nothing flipped.
+    pub const NONE: Self = Self {
+        relative: None,
+        absolute: None,
+    };
+
+    /// `value` of `attr` (relative or not) after this flip.
+    #[must_use]
+    pub fn apply(self, attr: &crate::Attribute, relative: bool, value: f32) -> f32 {
+        let style = if relative { self.relative } else { self.absolute };
+        match style {
+            Some(s) if s.covers(attr) && relative => -value,
+            Some(s) if s.covers(attr) => 2.0f32.mul_add(centre_of(attr), -value),
+            _ => value,
+        }
+    }
+
+    fn widen(&mut self, style: InvertStyle, scope: InvertScope) {
+        if matches!(scope, InvertScope::Relative | InvertScope::Both) {
+            self.relative = Some(widen(self.relative, style));
+        }
+        if matches!(scope, InvertScope::Absolute | InvertScope::Both) {
+            self.absolute = Some(widen(self.absolute, style));
+        }
+    }
+}
+
 impl InvertStyle {
     /// True when this style covers `attr`.
     #[must_use]
@@ -179,28 +355,6 @@ impl InvertStyle {
             Self::All => true,
         }
     }
-}
-
-/// Which units of `count` a chain of Tricks inverts, and in what style:
-/// `None` for a unit left alone.
-///
-/// The second half of the units, per [`Trick::Invert`]; several Inverts
-/// widen the style rather than cancel.
-// r[impl tricks.invert]
-// r[impl effects.invert]
-#[must_use]
-pub fn inverted(tricks: &[Trick], count: usize) -> Vec<Option<InvertStyle>> {
-    let style = tricks
-        .iter()
-        .filter_map(|t| match t.on_axis() {
-            // A list has only an X; an Invert on Y or Z has nothing to
-            // split and marks nobody.
-            (Axis::X, Trick::Invert(s)) => Some(*s),
-            _ => None,
-        })
-        .fold(None, |acc, s| Some(widen(acc, s)));
-    let first = count.div_ceil(2);
-    (0..count).map(|i| if i >= first { style } else { None }).collect()
 }
 
 /// Two Invert styles on the same unit widen rather than cancel: Pan
@@ -289,23 +443,36 @@ impl Trick {
     // r[impl tricks.grid.degenerate-axes] - Y/Z on a list is a no-op
     #[must_use]
     pub fn apply(&self, units: Units) -> Units {
+        let pieces = units.0.into_iter().map(Piece::new).collect();
+        Units(self.apply_line(pieces, Axis::X, 0).into_iter().map(|p| p.chans).collect())
+    }
+
+    /// This Trick (one-dimensional, `OnAxis` already resolved by the
+    /// caller or read as X) over one line of pieces running along
+    /// `axis`. `line` says which line, for the Tricks that treat lines
+    /// differently.
+    fn apply_line(&self, pieces: Vec<Piece>, axis: Axis, line: usize) -> Vec<Piece> {
         match self {
-            Self::Block(n) => block(units, *n),
-            Self::Group(n) => group(units, *n),
-            Self::Wings(n) => wings(units, *n),
-            Self::Shuffle(seed) => shuffle(units, *seed),
-            Self::Shift(n) => shift(units, *n),
+            // Reshapes the grid, so a list (one axis) has nothing to wrap.
+            Self::InvertWith { .. } | Self::Width(_) | Self::PerLine => pieces,
+            Self::Block(n) => block(pieces, *n),
+            Self::Group(n) => group(pieces, *n),
+            Self::Wings(n) => wings(pieces, *n, axis),
+            Self::Mirror => wings(pieces, 2, axis),
+            Self::Shuffle(seed) => shuffle(pieces, *seed),
+            Self::ShuffleLines(seed) => shuffle(pieces, line_seed(*seed, line)),
+            Self::Shift(n) => shift(pieces, *n),
+            Self::Pick { index, of } => pick(pieces, *index, *of),
             Self::Reverse => {
-                let mut units = units;
-                units.0.reverse();
-                units
+                let mut pieces = pieces;
+                pieces.reverse();
+                pieces
             }
-            Self::Mirror => mirror(units),
-            // Changes values, not order — see `inverted`.
-            Self::Invert(_) => units,
+            // Changes values, not order — see `inverted_grid`.
+            Self::Invert(_) => pieces,
             Self::OnAxis(..) => match self.on_axis() {
-                (Axis::X, inner) => inner.apply(units),
-                _ => units,
+                (Axis::X, inner) => inner.apply_line(pieces, axis, line),
+                _ => pieces,
             },
         }
     }
@@ -316,6 +483,58 @@ impl Trick {
 #[must_use]
 pub fn apply_all(chans: &[ChanId], tricks: &[Trick]) -> Units {
     tricks.iter().fold(units_of(chans), |units, trick| trick.apply(units))
+}
+
+/// A unit while a chain is applied: its channels, and which side of a
+/// fold each channel sits on, per axis — what [`inverted_grid`] reads,
+/// since a folded unit holds a fixture from each side.
+#[derive(Debug, Clone, Default)]
+struct Piece {
+    chans: Vec<ChanId>,
+    /// One byte per channel: two bits per axis (X low), `NEAR` or `FAR`
+    /// shifted by [`side_shift`], zero where no fold has said.
+    sides: Vec<u8>,
+}
+
+/// The side bits of a channel on the first wing of a fold.
+const NEAR: u8 = 1;
+/// … and on a mirrored (alternate) wing.
+const FAR: u8 = 2;
+
+/// Where an axis's two side bits sit in a channel's side byte.
+const fn side_shift(axis: Axis) -> u8 {
+    match axis {
+        Axis::X => 0,
+        Axis::Y => 2,
+        Axis::Z => 4,
+    }
+}
+
+/// A channel's side along `axis`: `NEAR`, `FAR` or 0.
+const fn side_of(sides: u8, axis: Axis) -> u8 {
+    (sides >> side_shift(axis)) & 3
+}
+
+impl Piece {
+    fn new(chans: Vec<ChanId>) -> Self {
+        let sides = vec![0; chans.len()];
+        Self { chans, sides }
+    }
+
+    /// Takes `other`'s channels into this unit.
+    fn join(&mut self, other: Self) {
+        self.chans.extend(other.chans);
+        self.sides.extend(other.sides);
+    }
+
+    /// Puts every channel on `side` (or on none, for 0) along `axis`,
+    /// replacing what an earlier fold on that axis said.
+    fn mark(&mut self, axis: Axis, side: u8) {
+        let shift = side_shift(axis);
+        for s in &mut self.sides {
+            *s = (*s & !(3 << shift)) | (side << shift);
+        }
+    }
 }
 
 /// Which room axes the grid's X, Y and Z are read from, and how close
@@ -595,7 +814,7 @@ fn rows(coords: &[usize]) -> usize {
 /// same sense `Timing::spread_fraction`'s `index / count` is. A unit on
 /// a degenerate axis has coordinate 0 of 1 there and contributes nothing
 /// to a spread on that axis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 // r[impl tricks.grid]
 // r[impl effects.phase.spread] - the position a per-axis spread lands on
 pub struct UnitPos {
@@ -603,18 +822,63 @@ pub struct UnitPos {
     pub y: usize,
     pub z: usize,
     pub count: [usize; 3],
+    /// Where the unit really hangs along each axis, 0 at the first
+    /// unit's end of the rig and 1 at the last's, from the fixtures'
+    /// placements ([`measure`]) — what a spread by distance reads
+    /// instead of `x / count`. `None` where it can't be measured: no
+    /// placement, an axis with no extent, or a grid never measured.
+    pub real: [Option<f32>; 3],
 }
 
 impl UnitPos {
+    /// The lone unit: one of one on every axis.
+    pub const ONLY: Self = Self {
+        x: 0,
+        y: 0,
+        z: 0,
+        count: [1, 1, 1],
+        real: [None; 3],
+    };
+
+    /// A unit at `(x, y, z)` of a unit grid `count`, not measured.
+    #[must_use]
+    pub const fn at(x: usize, y: usize, z: usize, count: [usize; 3]) -> Self {
+        Self {
+            x,
+            y,
+            z,
+            count,
+            real: [None; 3],
+        }
+    }
+
+    /// Where the unit really hangs along `axis`, 0…1, if measured.
+    #[must_use]
+    pub const fn real_along(&self, axis: Axis) -> Option<f32> {
+        match axis {
+            Axis::X => self.real[0],
+            Axis::Y => self.real[1],
+            Axis::Z => self.real[2],
+        }
+    }
+
+    /// This unit's place along `axis`: its coordinate there and how
+    /// many units the axis holds — the `(index, count)` a [`Fan`] or
+    /// [`Keyframes`] is read at.
+    #[must_use]
+    pub const fn along(&self, axis: Axis) -> (usize, usize) {
+        match axis {
+            Axis::X => (self.x, self.count[0]),
+            Axis::Y => (self.y, self.count[1]),
+            Axis::Z => (self.z, self.count[2]),
+        }
+    }
+
     /// This unit's fraction along `axis`, 0 at the leading end and
     /// `i / count` after — the 3-D twin of `Timing::spread_fraction`.
     #[must_use]
     pub fn fraction(&self, axis: Axis) -> f32 {
-        let (i, n) = match axis {
-            Axis::X => (self.x, self.count[0]),
-            Axis::Y => (self.y, self.count[1]),
-            Axis::Z => (self.z, self.count[2]),
-        };
+        let (i, n) = self.along(axis);
         if n > 1 { f32_of(i) / f32_of(n) } else { 0.0 }
     }
 }
@@ -639,7 +903,7 @@ const fn f32_of(n: usize) -> f32 {
 /// grid — X fastest, then Y, then Z — so `units` read as a plain list is
 /// "every row of the bottom layer left to right, then the next row",
 /// and on a one-truss rig is exactly what [`apply_all`] returns.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 // r[impl tricks.grid]
 // r[impl tricks.spread.blocks-are-units]
 pub struct GridUnits {
@@ -647,6 +911,9 @@ pub struct GridUnits {
     pub pos: Vec<UnitPos>,
     /// Size of the unit grid on each axis.
     pub count: [usize; 3],
+    /// Parallel to `units`, one byte per channel: which side of a fold
+    /// it sits on per axis. Read through [`inverted_grid`].
+    sides: Vec<Vec<u8>>,
 }
 
 impl GridUnits {
@@ -664,7 +931,7 @@ impl GridUnits {
 /// A unit while the chain is being applied: channels plus coordinates.
 #[derive(Debug, Clone)]
 struct Placed {
-    chans: Vec<ChanId>,
+    piece: Piece,
     pos: [usize; 3],
 }
 
@@ -713,14 +980,14 @@ fn sort_row_major(units: &mut [Placed]) {
 /// let layout = selection::layout_of(&recipe.target);
 /// let grid   = tricks::Grid::for_selection(&chans, layout, show.rig, tricks::GridAxes::default());
 /// let gu     = tricks::apply_all_grid(&recipe.tricks, &grid);
-/// let inverts = tricks::inverted_grid(&recipe.tricks, &gu);
+/// let inverts = tricks::inverted_grid(&recipe.tricks, &gu); // per unit, per channel
 /// let count  = gu.len();
 /// for (index, unit) in gu.units.0.iter().enumerate() {
 ///     let pos = gu.pos[index];
 ///     // phaser:  recipe.timing.cycles_at_pos(secs, &pos, show.speeds)
 ///     //          (== cycles_at(secs, index, count, ..) when only phase_spread_deg is set)
 ///     // Build:   u >= recipe.timing.build_fraction_3d(&pos)
-///     // invert:  inverts[index]
+///     // invert:  inverts[index][k] for the unit's k-th channel
 ///     // Slot { index, count } and everything per-fixture stay as they are.
 /// }
 /// ```
@@ -756,49 +1023,147 @@ pub fn apply_all_grid(tricks: &[Trick], grid: &Grid) -> GridUnits {
         .cells
         .iter()
         .map(|c| Placed {
-            chans: vec![c.chan],
+            piece: Piece::new(vec![c.chan]),
             pos: [c.x, c.y, c.z],
         })
         .collect();
     let mut count = grid.size;
+    let mut per_line = [false; 3];
     for trick in tricks {
         match trick {
-            Trick::Invert(_) => {}
+            Trick::Invert(_) | Trick::InvertWith { .. } => {}
+            Trick::PerLine => per_line[0] = true,
+            Trick::Width(n) => count = wrap(&mut units, count, Axis::X, *n),
             Trick::OnAxis(..) => {
                 let (axis, inner) = trick.on_axis();
-                if matches!(inner, Trick::Invert(_)) {
-                    continue;
+                match inner {
+                    Trick::Invert(_) | Trick::InvertWith { .. } => {}
+                    Trick::PerLine => match axis {
+                        Axis::X => per_line[0] = true,
+                        Axis::Y => per_line[1] = true,
+                        Axis::Z => per_line[2] = true,
+                    },
+                    Trick::Width(n) => count = wrap(&mut units, count, axis, *n),
+                    _ => (units, count) = along(units, count, axis, inner),
                 }
-                (units, count) = along(units, count, axis, inner);
             }
             bare => {
                 sort_row_major(&mut units);
-                let out = bare.apply(Units(units.into_iter().map(|u| u.chans).collect()));
+                let out = bare.apply_line(units.into_iter().map(|u| u.piece).collect(), Axis::X, 0);
                 units = out
-                    .0
                     .into_iter()
                     .enumerate()
-                    .map(|(x, chans)| Placed { chans, pos: [x, 0, 0] })
+                    .map(|(x, piece)| Placed { piece, pos: [x, 0, 0] })
                     .collect();
                 count = [units.len().max(1), 1, 1];
             }
         }
     }
     sort_row_major(&mut units);
-    let pos = units
-        .iter()
-        .map(|u| UnitPos {
-            x: u.pos[0],
-            y: u.pos[1],
-            z: u.pos[2],
-            count,
-        })
-        .collect();
+    let mut pos: Vec<UnitPos> = units.iter().map(|u| UnitPos::at(u.pos[0], u.pos[1], u.pos[2], count)).collect();
+    for (axis, on) in [Axis::X, Axis::Y, Axis::Z].into_iter().zip(per_line) {
+        if on {
+            line_ranges(&mut pos, axis);
+        }
+    }
+    let (units, sides): (Vec<Vec<ChanId>>, Vec<Vec<u8>>) = units.into_iter().map(|u| (u.piece.chans, u.piece.sides)).unzip();
     GridUnits {
-        units: Units(units.into_iter().map(|u| u.chans).collect()),
+        units: Units(units),
         pos,
         count,
+        sides,
     }
+}
+
+/// Measures where each unit really hangs: for every grid axis, the mean
+/// of its fixtures' coordinates along the room axis `axes` maps it to,
+/// scaled so the units span 0…1 ([`UnitPos::real`]). A unit with no
+/// placed fixture, or an axis along which every unit hangs at one
+/// place, stays unmeasured there. Done once, when a recipe is planned.
+// r[impl tricks.grid.from-space] - real distance, for a spread by metres
+pub fn measure(gu: &mut GridUnits, rig: &Rig, axes: GridAxes) {
+    for (slot, room) in [axes.x, axes.y, axes.z].into_iter().enumerate() {
+        let at: Vec<Option<f64>> = gu
+            .units
+            .0
+            .iter()
+            .map(|unit| {
+                let placed: Vec<f64> = unit.iter().filter_map(|c| rig.placement(*c)).map(|p| room.of(p.position)).collect();
+                (!placed.is_empty()).then(|| placed.iter().sum::<f64>() / f64::from(u32::try_from(placed.len()).unwrap_or(u32::MAX)))
+            })
+            .collect();
+        let lo = at.iter().flatten().copied().fold(f64::INFINITY, f64::min);
+        let hi = at.iter().flatten().copied().fold(f64::NEG_INFINITY, f64::max);
+        let span = hi - lo;
+        for (pos, a) in gu.pos.iter_mut().zip(&at) {
+            let t = a.filter(|_| span > 1e-9).map(|a| narrow((a - lo) / span));
+            if let Some(r) = pos.real.get_mut(slot) {
+                *r = t;
+            }
+        }
+    }
+}
+
+/// A 0…1 fraction of metres, as the `f32` spreads count in.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::as_conversions,
+    reason = "a fraction in 0..=1 fits an f32"
+)]
+const fn narrow(t: f64) -> f32 {
+    t as f32
+}
+
+/// [`Trick::PerLine`] along `axis`: each unit's count there becomes its
+/// own line's length (its furthest coordinate plus one).
+// r[impl tricks.grid]
+fn line_ranges(pos: &mut [UnitPos], axis: Axis) {
+    let (o1, o2) = other_axes(axis);
+    let key = |p: &UnitPos| (p.along(o1).0, p.along(o2).0);
+    let mut lengths: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for p in pos.iter() {
+        let len = lengths.entry(key(p)).or_insert(0);
+        *len = (*len).max(p.along(axis).0.saturating_add(1));
+    }
+    for p in pos.iter_mut() {
+        let len = lengths.get(&key(p)).copied().unwrap_or(1);
+        match axis {
+            Axis::X => p.count[0] = len,
+            Axis::Y => p.count[1] = len,
+            Axis::Z => p.count[2] = len,
+        }
+    }
+}
+
+/// [`Trick::Width`]: every `n` units along `axis` start a new line of
+/// the next axis, each old line's wraps kept together. Returns the new
+/// unit-grid size.
+// r[impl tricks.grid]
+fn wrap(units: &mut [Placed], mut count: [usize; 3], axis: Axis, n: usize) -> [usize; 3] {
+    let next = match axis {
+        Axis::X => Axis::Y,
+        Axis::Y => Axis::Z,
+        Axis::Z => return count,
+    };
+    let size = axis_get(count, axis);
+    if n == 0 || n >= size {
+        return count;
+    }
+    let wraps = size.div_ceil(n);
+    for u in units.iter_mut() {
+        let c = axis_get(u.pos, axis);
+        let line = axis_get(u.pos, next);
+        axis_set(&mut u.pos, axis, c.checked_rem(n).unwrap_or(0));
+        axis_set(
+            &mut u.pos,
+            next,
+            line.saturating_mul(wraps).saturating_add(c.checked_div(n).unwrap_or(0)),
+        );
+    }
+    axis_set(&mut count, axis, n);
+    let lines = axis_get(count, next).saturating_mul(wraps);
+    axis_set(&mut count, next, lines);
+    count
 }
 
 /// One Trick along one axis: see [`apply_all_grid`].
@@ -812,64 +1177,84 @@ fn along(units: Vec<Placed>, mut count: [usize; 3], axis: Axis, trick: &Trick) -
     }
     let mut out = Vec::new();
     let mut longest = 1;
-    for ((c1, c2), mut line) in lines {
+    for (number, ((c1, c2), mut line)) in lines.into_iter().enumerate() {
         line.sort_by_key(|u| axis_get(u.pos, axis));
-        let cut = trick.apply(Units(line.into_iter().map(|u| u.chans).collect()));
+        let cut = trick.apply_line(line.into_iter().map(|u| u.piece).collect(), axis, number);
         longest = longest.max(cut.len());
-        for (i, chans) in cut.0.into_iter().enumerate() {
+        for (i, piece) in cut.into_iter().enumerate() {
             let mut pos = [0; 3];
             axis_set(&mut pos, axis, i);
             axis_set(&mut pos, o1, c1);
             axis_set(&mut pos, o2, c2);
-            out.push(Placed { chans, pos });
+            out.push(Placed { piece, pos });
         }
     }
     axis_set(&mut count, axis, longest);
     (out, count)
 }
 
-/// Which units of a grid result a chain inverts, and in what style —
-/// the grid twin of [`inverted`], indexed like `gu.units`.
+/// What a chain's Inverts do to each channel of a grid result:
+/// `out[i][k]` is for `gu.units.0[i][k]`.
 ///
-/// A bare `Invert` marks the second half of the units in row-major
-/// order; `OnAxis(a, Invert(_))` marks the units in the far half along
-/// `a` (`pos[a] >= ceil(count[a] / 2)`), so `OnAxis(Y, Invert(Pan))` on
-/// two trusses has the upper truss circling the other way, and on one
-/// truss marks nobody — the degenerate axis has no far half.
+/// Per [`Trick::Invert`] and [`Trick::InvertWith`]. When the chain
+/// folded along the Invert's axis (bare is X), the chosen wing's
+/// channels are marked and an odd centre is not. Otherwise a bare
+/// Invert marks the second half of the units in row-major order (the
+/// first half for `Near`), and `OnAxis(a, Invert(_))` the units in the
+/// far half along `a` (`pos[a] >= ceil(count[a] / 2)`; `Near` is
+/// `pos[a] < floor(count[a] / 2)`) — so `OnAxis(Y, Invert(Pan))` on two
+/// trusses has the upper truss circling the other way, and on one truss
+/// marks nobody: the degenerate axis has no far half. Several Inverts
+/// widen the style rather than cancel.
 // r[impl tricks.invert]
 // r[impl effects.invert]
 // r[impl tricks.grid.degenerate-axes]
 #[must_use]
-pub fn inverted_grid(tricks: &[Trick], gu: &GridUnits) -> Vec<Option<InvertStyle>> {
+pub fn inverted_grid(tricks: &[Trick], gu: &GridUnits) -> Vec<Vec<Flip>> {
     let n = gu.len();
-    let mut out: Vec<Option<InvertStyle>> = vec![None; n];
+    let mut out: Vec<Vec<Flip>> = gu.units.0.iter().map(|u| vec![Flip::NONE; u.len()]).collect();
     for trick in tricks {
         let (axis, inner) = trick.on_axis();
-        let Trick::Invert(style) = inner else {
-            continue;
+        let (style, side, scope) = match inner {
+            Trick::Invert(style) => (*style, Side::Far, InvertScope::Relative),
+            Trick::InvertWith { style, side, scope } => (*style, *side, *scope),
+            _ => continue,
         };
         let bare = !matches!(trick, Trick::OnAxis(..));
-        for (i, slot) in out.iter_mut().enumerate() {
-            let far = if bare {
-                i >= n.div_ceil(2)
+        let folded = gu.sides.iter().flatten().any(|s| side_of(*s, axis) != 0);
+        let wanted = match side {
+            Side::Near => NEAR,
+            Side::Far => FAR,
+        };
+        // Which half a position is in, of `total`: the odd centre is in
+        // neither.
+        let on_side = |c: usize, total: usize| match side {
+            Side::Far => total > 1 && c >= total.div_ceil(2),
+            Side::Near => total > 1 && c < total / 2,
+        };
+        for (i, unit) in out.iter_mut().enumerate() {
+            // `gu.pos` and `gu.sides` are parallel to `gu.units` by
+            // construction (`apply_all_grid` builds all three from one
+            // list) — but that invariant lives a function away, so this
+            // still asks rather than assumes.
+            let sides = gu.sides.get(i);
+            let unit_on_side = if bare {
+                on_side(i, n)
             } else {
-                // `out` is built from `gu.len()`, and `gu.pos` is the
-                // same length by construction (`apply_all_grid` builds
-                // both from the same unit list) — but that invariant
-                // lives two functions away, so this still asks rather
-                // than assumes.
-                let Some(p) = gu.pos.get(i) else {
-                    continue;
-                };
-                let (c, total) = match axis {
-                    Axis::X => (p.x, p.count[0]),
-                    Axis::Y => (p.y, p.count[1]),
-                    Axis::Z => (p.z, p.count[2]),
-                };
-                total > 1 && c >= total.div_ceil(2)
+                gu.pos.get(i).is_some_and(|p| {
+                    let (c, total) = p.along(axis);
+                    on_side(c, total)
+                })
             };
-            if far {
-                *slot = Some(widen(*slot, *style));
+            for (k, flip) in unit.iter_mut().enumerate() {
+                let hit = if folded {
+                    sides.and_then(|s| s.get(k)).is_some_and(|s| side_of(*s, axis) == wanted)
+                } else {
+                    unit_on_side
+                };
+                if hit {
+                    flip.widen(style, scope);
+                }
             }
         }
     }
@@ -878,75 +1263,126 @@ pub fn inverted_grid(tricks: &[Trick], gu: &GridUnits) -> Vec<Option<InvertStyle
 
 // r[impl tricks.block]
 // r[impl tricks.block-is-not-group]
-fn block(units: Units, n: usize) -> Units {
+fn block(pieces: Vec<Piece>, n: usize) -> Vec<Piece> {
     // `Block(0)` and `Block(1)` are both "leave it alone" rather than an
     // error: a Trick chain is data, often generated, and a degenerate
     // value should be inert instead of taking the show down.
     if n <= 1 {
-        return units;
+        return pieces;
     }
-    Units(units.0.chunks(n).map(|chunk| chunk.iter().flatten().copied().collect()).collect())
+    let mut out: Vec<Piece> = Vec::with_capacity(pieces.len().div_ceil(n));
+    for (i, piece) in pieces.into_iter().enumerate() {
+        match out.last_mut() {
+            Some(last) if i.checked_rem(n).unwrap_or(0) != 0 => last.join(piece),
+            _ => out.push(piece),
+        }
+    }
+    out
 }
 
 // r[impl tricks.group]
 // r[impl tricks.block-is-not-group]
-fn group(units: Units, n: usize) -> Units {
+fn group(pieces: Vec<Piece>, n: usize) -> Vec<Piece> {
     if n <= 1 {
-        return units;
+        return pieces;
     }
-    let mut out: Vec<Vec<ChanId>> = vec![Vec::new(); n];
-    for (i, unit) in units.0.into_iter().enumerate() {
+    let mut out: Vec<Piece> = vec![Piece::default(); n];
+    for (i, piece) in pieces.into_iter().enumerate() {
         // `n > 1` is checked above, so the remainder can never divide by
         // zero and `slot` is always `< out.len()` — but `checked_rem`
         // and `get_mut` say so rather than assume it.
         let slot = i.checked_rem(n).unwrap_or(0);
         if let Some(bucket) = out.get_mut(slot) {
-            bucket.extend(unit);
+            bucket.join(piece);
         }
     }
     // A group that caught nothing is dropped rather than kept as an
     // empty unit: `Group(4)` over three fixtures is three groups, and a
     // fourth empty one would take a quarter of every phase spread and
     // light nothing with it.
-    out.retain(|g| !g.is_empty());
-    Units(out)
+    out.retain(|g| !g.chans.is_empty());
+    out
 }
 
+/// The fold: `n` wings of `ceil(len / n)`, alternate ones reversed, the
+/// units at the same place in their wing joined. Each channel is marked
+/// near (an even wing) or far (an odd, reversed one) along `axis`; a
+/// place only one wing reaches is a centre and marked neither.
 // r[impl tricks.wings]
-fn wings(units: Units, n: usize) -> Units {
-    if n <= 1 {
-        return units;
-    }
-    let total = units.0.len();
-    if total == 0 {
-        return units;
+// r[impl tricks.mirror]
+// r[impl tricks.mirror.odd-centre]
+fn wings(pieces: Vec<Piece>, n: usize, axis: Axis) -> Vec<Piece> {
+    let total = pieces.len();
+    if n <= 1 || total < 2 {
+        return pieces;
     }
     // Ceiling division, so the last wing is the short one rather than
     // there being an extra wing holding the remainder.
     let per = total.div_ceil(n);
-    let mut out = Vec::with_capacity(total);
-    for (index, wing) in units.0.chunks(per).enumerate() {
-        let mut wing: Vec<Vec<ChanId>> = wing.to_vec();
-        // Alternate wings run outward from centre, which is what makes
-        // one definition symmetric.
-        if index % 2 == 1 {
-            wing.reverse();
+    let mut out: Vec<Piece> = Vec::with_capacity(per);
+    let mut reached: Vec<usize> = vec![0; per];
+    let mut source = pieces.into_iter();
+    let mut wing = 0usize;
+    loop {
+        let this: Vec<Piece> = source.by_ref().take(per).collect();
+        if this.is_empty() {
+            break;
         }
-        out.extend(wing);
+        // Alternate wings run back from the far end, so the last unit of
+        // the selection lands on the first unit's place.
+        let far = wing % 2 == 1;
+        let len = this.len();
+        for (k, mut piece) in this.into_iter().enumerate() {
+            let place = if far { len.saturating_sub(1).saturating_sub(k) } else { k };
+            piece.mark(axis, if far { FAR } else { NEAR });
+            if let Some(hits) = reached.get_mut(place) {
+                *hits = hits.saturating_add(1);
+            }
+            match out.get_mut(place) {
+                Some(unit) => unit.join(piece),
+                None => out.push(piece),
+            }
+        }
+        wing = wing.saturating_add(1);
     }
-    Units(out)
+    // The odd centre: on neither side, so an Invert leaves it alone.
+    for (unit, hits) in out.iter_mut().zip(&reached) {
+        if *hits < 2 {
+            unit.mark(axis, 0);
+        }
+    }
+    out
+}
+
+/// Keeps unit `index` (wrapping), or with `of` every unit at `index`
+/// mod `of`. `of` of 0 or 1 is no grouping: the one unit, or all.
+fn pick(pieces: Vec<Piece>, index: usize, of: Option<usize>) -> Vec<Piece> {
+    let len = pieces.len();
+    let (every, want) = match of {
+        Some(k) if k >= 1 => (k, index.checked_rem(k).unwrap_or(0)),
+        _ => (len, index.checked_rem(len).unwrap_or(0)),
+    };
+    if len == 0 {
+        return pieces;
+    }
+    pieces
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i.checked_rem(every).unwrap_or(0) == want)
+        .map(|(_, p)| p)
+        .collect()
 }
 
 // r[impl tricks.shift]
-fn shift(units: Units, n: isize) -> Units {
-    let len = units.0.len();
+fn shift(pieces: Vec<Piece>, n: isize) -> Vec<Piece> {
+    let len = pieces.len();
     if len == 0 || n == 0 {
-        return units;
+        return pieces;
     }
     let by = rotate_amount(n, len);
-    let mut out = units.0;
+    let mut out = pieces;
     out.rotate_left(by);
-    Units(out)
+    out
 }
 
 /// A rotation amount from a possibly-negative shift and a selection
@@ -964,30 +1400,18 @@ const fn rotate_amount(n: isize, len: usize) -> usize {
     n.rem_euclid(len as isize) as usize
 }
 
-// r[impl tricks.mirror]
-// r[impl tricks.mirror.odd-centre]
-fn mirror(units: Units) -> Units {
-    let n = units.0.len();
-    if n < 2 {
-        return units;
+/// The seed line `line` of an unlinked shuffle uses: the seed itself on
+/// the first line (so a list shuffles as `Shuffle` would), mixed with the
+/// line's number after, never 0 unless the seed was.
+fn line_seed(seed: u32, line: usize) -> u32 {
+    if seed == 0 {
+        return 0;
     }
-    let mut src = units.0;
-    let mut out = Vec::with_capacity(n.div_ceil(2));
-    // Fold outside in: (first, last), (second, second-last)...
-    while src.len() >= 2 {
-        let Some(last) = src.pop() else {
-            break;
-        };
-        let mut first = src.remove(0);
-        first.extend(last);
-        out.push(first);
+    let line = u32::try_from(line).unwrap_or(u32::MAX);
+    match seed ^ line.wrapping_mul(0x9E37_79B9) {
+        0 => 1,
+        mixed => mixed,
     }
-    // The odd centre. Explicit, so nobody has to reason about whether
-    // the arithmetic paired it with itself.
-    if let Some(centre) = src.pop() {
-        out.push(centre);
-    }
-    Units(out)
 }
 
 /// Deterministic shuffle.
@@ -999,11 +1423,11 @@ fn mirror(units: Units) -> Units {
 /// show. This will produce the same order in ten years.
 // r[impl tricks.shuffle]
 // r[impl effects.play.random] - a seeded reorder, not a play mode
-fn shuffle(units: Units, seed: u32) -> Units {
-    if seed == 0 || units.0.len() < 2 {
-        return units;
+fn shuffle(pieces: Vec<Piece>, seed: u32) -> Vec<Piece> {
+    if seed == 0 || pieces.len() < 2 {
+        return pieces;
     }
-    let mut out = units.0;
+    let mut out = pieces;
     // Seeded so that seed alone determines the order; `| 1` because
     // xorshift is stuck at zero.
     let mut state = (u64::from(seed) << 16 | 0x9E37).max(1);
@@ -1018,7 +1442,7 @@ fn shuffle(units: Units, seed: u32) -> Units {
         let j = fisher_yates_index(next(), i);
         out.swap(i, j);
     }
-    Units(out)
+    out
 }
 
 /// Fisher-Yates' `next() % (i + 1)`, as an index into the same `Vec` `i`
@@ -1131,6 +1555,24 @@ impl FanShape {
             Self::Linear => t,
             Self::FromFirst => f32_of(index) / n,
             Self::FromLast => (f32_of(index) + 1.0) / n,
+            Self::CentreOut => 1.0 - 2.0f32.mul_add(t, -1.0).abs(),
+            Self::EndsIn => 2.0f32.mul_add(t, -1.0).abs(),
+        }
+    }
+
+    /// [`FanShape::place`] for a unit at a continuous position `t`, 0 at
+    /// the first unit and 1 at the last, of `count` — a place measured
+    /// in metres rather than counted. On evenly spaced units, `t` of
+    /// `index / (count - 1)`, it is `place(index, count)`.
+    #[must_use]
+    pub fn place_at(self, t: f32, count: usize) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        let n = f32_of(count.max(1));
+        let last = f32_of(count.saturating_sub(1));
+        match self {
+            Self::Linear => t,
+            Self::FromFirst => t * last / n,
+            Self::FromLast => t.mul_add(last, 1.0) / n,
             Self::CentreOut => 1.0 - 2.0f32.mul_add(t, -1.0).abs(),
             Self::EndsIn => 2.0f32.mul_add(t, -1.0).abs(),
         }
@@ -1400,15 +1842,7 @@ mod tests {
         let gu = apply_all_grid(&[], &grid);
         assert_eq!(gu.units.flat(), (1..=16).collect::<Vec<_>>());
         assert_eq!(gu.count, [8, 2, 1]);
-        assert_eq!(
-            gu.pos[9],
-            UnitPos {
-                x: 1,
-                y: 1,
-                z: 0,
-                count: [8, 2, 1]
-            }
-        );
+        assert_eq!(gu.pos[9], UnitPos::at(1, 1, 0, [8, 2, 1]));
     }
 
     /// A line of pars is one row on Y and Z, and a Trick there is a
@@ -1436,7 +1870,7 @@ mod tests {
         // Invert on Y marks nobody on one truss.
         let gu = apply_all_grid(&[], &grid);
         let inv = inverted_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Invert(InvertStyle::Pan)))], &gu);
-        assert!(inv.iter().all(Option::is_none));
+        assert!(inv.iter().flatten().all(|f| *f == Flip::NONE));
     }
 
     /// The same Trick on a different axis is a different look: Wings on
@@ -1452,14 +1886,13 @@ mod tests {
         let grid = Grid::from_rig(&chans, &rig, GridAxes::default());
 
         let wings = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Wings(2)))], &grid);
-        // Two rows, so each wing is one unit deep and the second wing
-        // reversed is itself: Y positions are unchanged but the spread
-        // now reads 0 for both rows — mirrored about the gap. The
-        // observable is the unit grid: still 8 × 2, every column intact.
-        assert_eq!(wings.count, [8, 2, 1]);
-        assert_eq!(wings.units.flat(), chans);
+        // Two rows fold onto one: each column's two heads are one unit,
+        // and every column is intact.
+        assert_eq!(wings.count, [8, 1, 1]);
+        assert_eq!(wings.units.0[0], vec![1, 9]);
+        assert_eq!(wings.units.0[7], vec![8, 16]);
 
-        // With four rows the mirroring shows: rows 2,3 come back as 3,2.
+        // With four rows the fold pairs the outer rows and the inner.
         let rig4 = matrix4();
         let all: Vec<ChanId> = (1..=16).collect();
         let g4 = Grid::from_rig(&all, &rig4, GridAxes::default());
@@ -1473,10 +1906,9 @@ mod tests {
                 .flat_map(|(u, _)| u.iter().copied())
                 .collect()
         };
-        assert_eq!(row(0), vec![1, 2, 3, 4]);
-        assert_eq!(row(1), vec![5, 6, 7, 8]);
-        assert_eq!(row(2), vec![13, 14, 15, 16], "second wing runs outward");
-        assert_eq!(row(3), vec![9, 10, 11, 12]);
+        assert_eq!(w4.count, [4, 2, 1]);
+        assert_eq!(row(0), vec![1, 13, 2, 14, 3, 15, 4, 16], "the outer rows share a place");
+        assert_eq!(row(1), vec![5, 9, 6, 10, 7, 11, 8, 12], "and so do the inner");
 
         let block = apply_all_grid(&[Trick::OnAxis(Axis::X, Box::new(Trick::Block(2)))], &grid);
         assert_eq!(block.count, [4, 2, 1]);
@@ -1484,15 +1916,7 @@ mod tests {
         assert_eq!(block.units.0[0], vec![1, 2]);
         assert_eq!(block.units.0[3], vec![7, 8]);
         assert_eq!(block.units.0[4], vec![9, 10], "the upstage truss is paired too");
-        assert_eq!(
-            block.pos[4],
-            UnitPos {
-                x: 0,
-                y: 1,
-                z: 0,
-                count: [4, 2, 1]
-            }
-        );
+        assert_eq!(block.pos[4], UnitPos::at(0, 1, 0, [4, 2, 1]));
 
         // Y-Block groups the trusses into one unit per column.
         let column = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Block(2)))], &grid);
@@ -1534,6 +1958,172 @@ mod tests {
         let scrambled = apply_all_grid(&[Trick::Shuffle(5)], &grid);
         assert_eq!(scrambled.count, [16, 1, 1]);
         assert_eq!(scrambled.units.flat(), apply_all(&all, &[Trick::Shuffle(5)]).flat());
+    }
+
+    /// Per line, a short row reads its own range: its last unit is at
+    /// the end of a spread, not partway along the longest row's.
+    // r[verify tricks.grid]
+    #[test]
+    fn per_line_gives_each_line_its_own_range() {
+        let grid = Grid::explicit(&[vec![1, 2, 3, 4], vec![5, 6]]);
+        let plain = apply_all_grid(&[], &grid);
+        let lined = apply_all_grid(&[Trick::PerLine], &grid);
+        let at = |gu: &GridUnits, chan: ChanId| gu.units.0.iter().position(|u| u[0] == chan).map(|i| gu.pos[i]);
+        assert_eq!(at(&plain, 6).map(|p| p.along(Axis::X)), Some((1, 4)));
+        assert_eq!(at(&lined, 6).map(|p| p.along(Axis::X)), Some((1, 2)));
+        assert_eq!(at(&lined, 4).map(|p| p.along(Axis::X)), Some((3, 4)), "a full row is unchanged");
+        assert_eq!(lined.count, [4, 2, 1], "the grid itself is still the longest");
+        // A fan follows: the short row reaches the end.
+        let fan = Fan::new(0.0, 1.0);
+        let end = |gu: &GridUnits| at(gu, 6).map(|p| fan.at(p.x, p.count[0]));
+        assert_eq!(end(&plain), Some(1.0 / 3.0));
+        assert_eq!(end(&lined), Some(1.0));
+        // Per axis: Y over ragged columns.
+        let cols = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::PerLine))], &grid);
+        assert_eq!(at(&cols, 3).map(|p| p.along(Axis::Y)), Some((0, 1)));
+        assert_eq!(at(&cols, 5).map(|p| p.along(Axis::Y)), Some((1, 2)));
+        assert_eq!(serde_json::to_string(&Trick::PerLine).unwrap(), r#""PerLine""#);
+    }
+
+    /// Measuring reads where units really hang: a gap in the truss is a
+    /// gap in `real`; even spacing is `index / (count - 1)`; a unit the
+    /// rig can't place is unmeasured, and so is an axis with no extent.
+    // r[verify tricks.grid.from-space]
+    #[test]
+    fn measuring_reads_where_the_units_really_hang() {
+        let mut fixtures: Vec<FixtureInfo> = [0.0, 1.0, 2.0, 6.0]
+            .iter()
+            .zip(1u32..)
+            .map(|(x, c)| fixture(c, *x, 0.0, 4.0))
+            .collect();
+        fixtures.push(FixtureInfo {
+            placement: None,
+            ..fixture(5, 0.0, 0.0, 0.0)
+        });
+        let rig = Rig::new(fixtures);
+        let chans: Vec<ChanId> = (1..=5).collect();
+        let mut gu = apply_all_grid(&[], &Grid::explicit(&[chans.clone()]));
+        assert!(gu.pos.iter().all(|p| p.real == [None; 3]), "unmeasured until measured");
+        measure(&mut gu, &rig, GridAxes::default());
+        let xs: Vec<Option<f32>> = gu.pos.iter().map(|p| p.real_along(Axis::X)).collect();
+        assert_eq!(xs, vec![Some(0.0), Some(1.0 / 6.0), Some(2.0 / 6.0), Some(1.0), None]);
+        assert!(gu.pos.iter().all(|p| p.real_along(Axis::Y).is_none()), "no extent on Y");
+        // A pair is measured at its middle.
+        let mut pairs = apply_all_grid(&[Trick::Block(2)], &Grid::explicit(&[chans[..4].to_vec()]));
+        measure(&mut pairs, &rig, GridAxes::default());
+        assert_eq!(
+            pairs.pos.iter().map(|p| p.real_along(Axis::X)).collect::<Vec<_>>(),
+            vec![Some(0.0), Some(1.0)]
+        );
+    }
+
+    /// On evenly spaced units, a place measured is the place counted,
+    /// for every shape.
+    // r[verify tricks.fan.shapes]
+    #[test]
+    fn a_shape_places_a_measured_unit_where_it_would_a_counted_one() {
+        for shape in [
+            FanShape::Linear,
+            FanShape::FromFirst,
+            FanShape::FromLast,
+            FanShape::CentreOut,
+            FanShape::EndsIn,
+        ] {
+            for count in 2..9usize {
+                for index in 0..count {
+                    let t = f32_of(index) / f32_of(count - 1);
+                    let (a, b) = (shape.place(index, count), shape.place_at(t, count));
+                    assert!((a - b).abs() < 1e-6, "{shape:?} {index}/{count}: {a} vs {b}");
+                }
+            }
+        }
+    }
+
+    /// Width wraps a line into rows, so what comes after sees a grid:
+    /// twelve in a row at `Width(4)` are four across and three deep.
+    // r[verify tricks.grid]
+    #[test]
+    fn width_wraps_a_line_into_rows() {
+        let rig = Rig::new((0..12u32).map(|i| fixture(i + 1, f64::from(i), 0.0, 4.0)).collect());
+        let chans: Vec<ChanId> = (1..=12).collect();
+        let grid = Grid::from_rig(&chans, &rig, GridAxes::default());
+        assert_eq!(grid.size, [12, 1, 1]);
+        let gu = apply_all_grid(&[Trick::Width(4)], &grid);
+        assert_eq!(gu.count, [4, 3, 1]);
+        assert_eq!(gu.units.flat(), chans, "row-major order is unchanged");
+        let at = |chan: ChanId| gu.units.0.iter().position(|u| u[0] == chan).map(|i| (gu.pos[i].x, gu.pos[i].y));
+        assert_eq!(at(1), Some((0, 0)));
+        assert_eq!(at(6), Some((1, 1)));
+        assert_eq!(at(12), Some((3, 2)));
+        // After it, a Trick along X works on each row of four.
+        let folded = apply_all_grid(&[Trick::Width(4), Trick::OnAxis(Axis::X, Box::new(Trick::Wings(2)))], &grid);
+        assert_eq!(folded.count, [2, 3, 1]);
+        assert_eq!(folded.units.0[0], vec![1, 4]);
+        assert_eq!(folded.units.0[2], vec![5, 8]);
+        // A ragged last row: ten at Width(4) is 4, 4, 2.
+        let ten_grid = Grid::from_rig(&chans[..10], &rig, GridAxes::default());
+        assert_eq!(apply_all_grid(&[Trick::Width(4)], &ten_grid).count, [4, 3, 1]);
+        // Y wraps onto Z; inert values and Z change nothing.
+        let two_rows = apply_all_grid(&[Trick::Width(6), Trick::OnAxis(Axis::Y, Box::new(Trick::Width(1)))], &grid);
+        assert_eq!(two_rows.count, [6, 1, 2]);
+        for t in [Trick::Width(0), Trick::Width(12), Trick::OnAxis(Axis::Z, Box::new(Trick::Width(2)))] {
+            assert_eq!(apply_all_grid(std::slice::from_ref(&t), &grid).count, [12, 1, 1], "{t:?}");
+        }
+        assert_eq!(apply_all(&chans, &[Trick::Width(4)]).flat(), chans, "a list has nothing to wrap");
+        assert_eq!(serde_json::to_string(&Trick::Width(4)).unwrap(), r#"{"Width":4}"#);
+    }
+
+    /// Linked, every row of a matrix takes the same order, so a column
+    /// moves as one; unlinked, each row its own, so columns break up.
+    /// Either way every row keeps its own fixtures.
+    // r[verify tricks.shuffle]
+    // r[verify tricks.shuffle.axes]
+    #[test]
+    fn an_unlinked_shuffle_orders_every_line_its_own_way() {
+        let rig = matrix4();
+        let all: Vec<ChanId> = (1..=16).collect();
+        let grid = Grid::from_rig(&all, &rig, GridAxes::default());
+        let rows = |trick: Trick| -> Vec<Vec<ChanId>> {
+            let gu = apply_all_grid(&[Trick::OnAxis(Axis::X, Box::new(trick))], &grid);
+            (0..4)
+                .map(|y| {
+                    gu.units
+                        .0
+                        .iter()
+                        .zip(&gu.pos)
+                        .filter(|(_, p)| p.y == y)
+                        .map(|(u, _)| u[0])
+                        .collect()
+                })
+                .collect()
+        };
+        let column = |row: &Vec<ChanId>| -> Vec<ChanId> { row.iter().map(|c| (c - 1) % 4).collect() };
+        let linked = rows(Trick::Shuffle(5));
+        let unlinked = rows(Trick::ShuffleLines(5));
+        for (y, row) in linked.iter().chain(&unlinked).enumerate() {
+            let mut sorted = row.clone();
+            sorted.sort_unstable();
+            let first = u32::try_from(y % 4).unwrap_or(0) * 4 + 1;
+            assert_eq!(sorted, (first..first + 4).collect::<Vec<_>>(), "a row lost its own fixtures");
+        }
+        assert!(
+            linked.iter().all(|r| column(r) == column(&linked[0])),
+            "linked rows differ: {linked:?}"
+        );
+        assert!(
+            unlinked.iter().any(|r| column(r) != column(&unlinked[0])),
+            "unlinked rows agree: {unlinked:?}"
+        );
+        // Bare, on a list, it is `Shuffle`; seed 0 is inert.
+        assert_eq!(
+            apply_all(&ten(), &[Trick::ShuffleLines(42)]),
+            apply_all(&ten(), &[Trick::Shuffle(42)])
+        );
+        assert_eq!(apply_all(&ten(), &[Trick::ShuffleLines(0)]).flat(), ten());
+        let json = r#"[{"ShuffleLines":7},{"Shuffle":7}]"#;
+        let tricks: Vec<Trick> = serde_json::from_str(json).unwrap();
+        assert_eq!(tricks[0], Trick::ShuffleLines(7));
+        assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
     /// A declared layout beats the room, is inspectable, and never loses
@@ -1582,7 +2172,6 @@ mod tests {
             let gu = apply_all_grid(&tricks, &grid);
             let list = apply_all(&chans, &tricks);
             assert_eq!(gu.units, list, "{tricks:?}");
-            assert_eq!(inverted_grid(&tricks, &gu), inverted(&tricks, list.len()), "{tricks:?}");
             for (i, p) in gu.pos.iter().enumerate() {
                 assert_eq!((p.x, p.count[0]), (i, list.len()));
             }
@@ -1601,7 +2190,7 @@ mod tests {
         let inv = inverted_grid(&tricks, &gu);
         for (u, i) in gu.units.0.iter().zip(&inv) {
             let expect = if u[0] > 8 { Some(InvertStyle::Pan) } else { None };
-            assert_eq!(*i, expect, "{u:?}");
+            assert_eq!(i.iter().map(|f| f.relative).collect::<Vec<_>>(), vec![expect], "{u:?}");
         }
     }
 
@@ -1724,13 +2313,102 @@ mod tests {
         assert_eq!(apply_all(&[1, 2, 3, 4], &[Trick::Shift(-1)]).flat(), vec![4, 1, 2, 3]);
     }
 
-    /// Wings mirror alternate parts, so a symmetric look runs from one
-    /// definition.
+    /// Wings fold: mirrored fixtures share a unit, first with last,
+    /// inward, so one spread is symmetric. Mirror is the two-way case.
+    // r[verify tricks.wings]
+    // r[verify tricks.mirror]
+    #[test]
+    fn wings_fold_mirrored_fixtures_into_one_unit() {
+        let units = apply_all(&[1, 2, 3, 4, 5, 6], &[Trick::Wings(2)]);
+        assert_eq!(units.0, vec![vec![1, 6], vec![2, 5], vec![3, 4]]);
+        assert_eq!(units, apply_all(&[1, 2, 3, 4, 5, 6], &[Trick::Mirror]));
+        // A spread across the fold is the same on both sides.
+        assert_eq!(Fan::new(0.0, 1.0).over(&units), vec![0.0, 0.5, 1.0]);
+        // Thirds: the middle third runs backwards.
+        let thirds = apply_all(&(1..=9).collect::<Vec<_>>(), &[Trick::Wings(3)]);
+        assert_eq!(thirds.0, vec![vec![1, 6, 7], vec![2, 5, 8], vec![3, 4, 9]]);
+        // Quarters of eight: pairs of pairs.
+        let quarters = apply_all(&(1..=8).collect::<Vec<_>>(), &[Trick::Wings(4)]);
+        assert_eq!(quarters.0, vec![vec![1, 4, 5, 8], vec![2, 3, 6, 7]]);
+    }
+
+    /// An odd centre is its own unit; it is never folded onto itself.
+    // r[verify tricks.wings]
+    // r[verify tricks.mirror.odd-centre]
+    #[test]
+    fn wings_keep_an_odd_centre_alone() {
+        let units = apply_all(&[1, 2, 3, 4, 5, 6, 7], &[Trick::Wings(2)]);
+        assert_eq!(units.0, vec![vec![1, 7], vec![2, 6], vec![3, 5], vec![4]]);
+        // Degenerate counts are inert.
+        assert_eq!(apply_all(&[1], &[Trick::Wings(2)]).0, vec![vec![1]]);
+        assert_eq!(apply_all(&[1, 2, 3], &[Trick::Wings(0)]).flat(), vec![1, 2, 3]);
+        assert_eq!(apply_all(&[1, 2, 3], &[Trick::Wings(5)]).0, vec![vec![1, 2, 3]]);
+    }
+
+    /// Property: whatever the count and wing count, the fold keeps every
+    /// fixture once and makes `ceil(len / n)` units.
     // r[verify tricks.wings]
     #[test]
-    fn wings_mirror_alternate_parts() {
-        let units = apply_all(&[1, 2, 3, 4, 5, 6], &[Trick::Wings(2)]).flat();
-        assert_eq!(units, vec![1, 2, 3, 6, 5, 4]);
+    fn wings_keep_every_fixture_once() {
+        for len in 0..40usize {
+            let chans: Vec<ChanId> = (1..=u32::try_from(len).unwrap_or(0)).collect();
+            for n in 1..7usize {
+                let units = apply_all(&chans, &[Trick::Wings(n)]);
+                let mut flat = units.flat();
+                flat.sort_unstable();
+                assert_eq!(flat, chans, "Wings({n}) over {len}");
+                let expect = if n <= 1 || len < 2 { len } else { len.div_ceil(n) };
+                assert_eq!(units.len(), expect, "Wings({n}) over {len}");
+            }
+        }
+    }
+
+    /// Pick keeps one unit, wrapping; with `of`, one of every `of`; after
+    /// a Block, one block — the one-section-per-Go pattern.
+    // r[verify tricks.composable]
+    #[test]
+    fn pick_keeps_one_position() {
+        let pick = |index, of| Trick::Pick { index, of };
+        assert_eq!(apply_all(&ten(), &[pick(2, None)]).0, vec![vec![3]]);
+        assert_eq!(apply_all(&ten(), &[pick(12, None)]).0, vec![vec![3]], "wraps");
+        assert_eq!(apply_all(&ten(), &[pick(1, Some(4))]).flat(), vec![2, 6, 10]);
+        assert_eq!(apply_all(&ten(), &[pick(5, Some(4))]).flat(), vec![2, 6, 10], "index mod of");
+        // One section per Go: blocks of three, the second block.
+        assert_eq!(apply_all(&ten(), &[Trick::Block(3), pick(1, None)]).0, vec![vec![4, 5, 6]]);
+        // After a fold: one mirrored pair.
+        assert_eq!(
+            apply_all(&[1, 2, 3, 4, 5, 6], &[Trick::Wings(2), pick(0, None)]).0,
+            vec![vec![1, 6]]
+        );
+        // Degenerate: nothing to pick from, and `of` 0 or 1.
+        assert!(apply_all(&[], &[pick(3, None)]).is_empty());
+        assert_eq!(apply_all(&[1, 2, 3], &[pick(1, Some(1))]).flat(), vec![1, 2, 3]);
+        assert_eq!(apply_all(&[1, 2, 3], &[pick(1, Some(0))]).flat(), vec![2]);
+    }
+
+    /// Through `OnAxis`, Pick picks in every line: one row of a matrix,
+    /// or one column.
+    // r[verify tricks.grid]
+    #[test]
+    fn pick_on_an_axis_picks_in_every_line() {
+        let rig = matrix4();
+        let all: Vec<ChanId> = (1..=16).collect();
+        let grid = Grid::from_rig(&all, &rig, GridAxes::default());
+        let row = apply_all_grid(&[Trick::OnAxis(Axis::Y, Box::new(Trick::Pick { index: 2, of: None }))], &grid);
+        assert_eq!(row.units.flat(), vec![9, 10, 11, 12]);
+        assert_eq!(row.count, [4, 1, 1]);
+        let column = apply_all_grid(&[Trick::OnAxis(Axis::X, Box::new(Trick::Pick { index: 0, of: None }))], &grid);
+        assert_eq!(column.units.flat(), vec![1, 5, 9, 13]);
+        assert_eq!(column.count, [1, 4, 1]);
+    }
+
+    /// `{"Pick":{"index":2}}`, `of` only when set.
+    #[test]
+    fn pick_json_shape() {
+        let json = r#"[{"Pick":{"index":2}},{"Pick":{"index":0,"of":3}}]"#;
+        let tricks: Vec<Trick> = serde_json::from_str(json).unwrap();
+        assert_eq!(tricks[1], Trick::Pick { index: 0, of: Some(3) });
+        assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
     /// Spread is a proportion, which is what makes a show portable: the
@@ -1777,10 +2455,10 @@ mod tests {
     fn mirror_composes_with_block_and_wings() {
         let blocked = apply_all(&[1, 2, 3, 4, 5, 6, 7, 8], &[Trick::Block(2), Trick::Mirror]);
         assert_eq!(blocked.0, vec![vec![1, 2, 7, 8], vec![3, 4, 5, 6]]);
-        // Wings(2) orders 1 2 3 6 5 4; mirroring that pairs each wing's
-        // outer end with the other's inner end.
+        // Wings(2) folds to (1,6) (2,5) (3,4); mirroring those pairs the
+        // outer pair with the inner one.
         let winged = apply_all(&[1, 2, 3, 4, 5, 6], &[Trick::Wings(2), Trick::Mirror]);
-        assert_eq!(winged.0, vec![vec![1, 4], vec![2, 5], vec![3, 6]]);
+        assert_eq!(winged.0, vec![vec![1, 6, 3, 4], vec![2, 5]]);
     }
 
     /// One `Fan` serves every attribute that spreads; the numbers are
@@ -1809,37 +2487,118 @@ mod tests {
         assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
-    /// The second half inverts, read against the final units, so it
+    /// Each channel's invert mark under `tricks`, over one row.
+    fn marks(chans: &[ChanId], tricks: &[Trick]) -> Vec<(ChanId, Option<InvertStyle>)> {
+        let gu = apply_all_grid(tricks, &Grid::explicit(&[chans.to_vec()]));
+        let inv = inverted_grid(tricks, &gu);
+        let mut out: Vec<(ChanId, Option<InvertStyle>)> = gu
+            .units
+            .0
+            .iter()
+            .flatten()
+            .copied()
+            .zip(inv.into_iter().flatten().map(|f| f.relative))
+            .collect();
+        out.sort_by_key(|(c, _)| *c);
+        out
+    }
+
+    /// The far side inverts, read against the final units, so it
     /// composes with Group (odds against evens), Wings (the second
-    /// wing) and Block (the last pairs).
+    /// wing, though each folded unit holds one fixture from each) and
+    /// Block (the last pairs).
     /// r[verify tricks.invert]
     /// r[verify effects.invert]
     #[test]
-    fn invert_marks_the_second_half_of_the_units() {
+    fn invert_marks_the_far_side() {
         let units = apply_all(&ten(), &[Trick::Group(2), Trick::Invert(InvertStyle::Pan)]);
         assert_eq!(units.len(), 2, "invert does not reorder");
-        assert_eq!(
-            inverted(&[Trick::Group(2), Trick::Invert(InvertStyle::Pan)], 2),
-            vec![None, Some(InvertStyle::Pan)]
+        let pan = Some(InvertStyle::Pan);
+        let odds_evens = marks(&ten(), &[Trick::Group(2), Trick::Invert(InvertStyle::Pan)]);
+        assert!(
+            odds_evens.iter().all(|(c, m)| *m == if c % 2 == 0 { pan } else { None }),
+            "{odds_evens:?}"
         );
-        let wings = [Trick::Wings(2), Trick::Invert(InvertStyle::Tilt)];
-        let marks = inverted(&wings, apply_all(&ten(), &wings).len());
-        assert_eq!(&marks[..5], &[None; 5]);
-        assert!(marks[5..].iter().all(|m| *m == Some(InvertStyle::Tilt)));
-        // An odd count leaves the centre alone.
+        // The second wing, as fixtures, whatever the fold did to units.
+        let wings = marks(&ten(), &[Trick::Wings(2), Trick::Invert(InvertStyle::Tilt)]);
+        assert!(
+            wings.iter().all(|(c, m)| *m == if *c > 5 { Some(InvertStyle::Tilt) } else { None }),
+            "{wings:?}"
+        );
+        // The fold's odd centre is on neither side.
+        let odd = marks(&[1, 2, 3, 4, 5], &[Trick::Mirror, Trick::Invert(InvertStyle::Pan)]);
+        assert_eq!(odd, vec![(1, None), (2, None), (3, None), (4, pan), (5, pan)]);
+        // Unfolded, an odd count leaves the centre alone.
+        let all = Some(InvertStyle::All);
         assert_eq!(
-            inverted(&[Trick::Invert(InvertStyle::All)], 3),
-            vec![None, None, Some(InvertStyle::All)]
+            marks(&[1, 2, 3], &[Trick::Invert(InvertStyle::All)]),
+            vec![(1, None), (2, None), (3, all)]
         );
         // Two inverts widen the style.
-        assert_eq!(
-            inverted(&[Trick::Invert(InvertStyle::Pan), Trick::Invert(InvertStyle::Tilt)], 2)[1],
-            Some(InvertStyle::PanTilt)
-        );
-        assert!(inverted(&[Trick::Group(2)], 2).iter().all(Option::is_none));
+        let both = marks(&[1, 2], &[Trick::Invert(InvertStyle::Pan), Trick::Invert(InvertStyle::Tilt)]);
+        assert_eq!(both[1], (2, Some(InvertStyle::PanTilt)));
+        assert!(marks(&[1, 2], &[Trick::Group(2)]).iter().all(|(_, m)| m.is_none()));
         assert!(InvertStyle::Pan.covers(&crate::Attribute::Pan));
         assert!(!InvertStyle::Pan.covers(&crate::Attribute::Tilt));
         assert!(InvertStyle::All.covers(&crate::Attribute::Dimmer));
+    }
+
+    /// `InvertWith` picks the side and the values: `Near` flips the first
+    /// half (or wing), never an odd centre; `Absolute` reflects absolute
+    /// values about the attribute's centre and leaves relative ones.
+    /// r[verify tricks.invert]
+    #[test]
+    fn invert_with_picks_the_side_and_the_values() {
+        let near = |scope| Trick::InvertWith {
+            style: InvertStyle::All,
+            side: Side::Near,
+            scope,
+        };
+        let flips = |chans: &[ChanId], tricks: &[Trick]| -> Vec<Flip> {
+            let gu = apply_all_grid(tricks, &Grid::explicit(&[chans.to_vec()]));
+            let inv = inverted_grid(tricks, &gu);
+            let mut out: Vec<(ChanId, Flip)> = gu.units.0.iter().flatten().copied().zip(inv.into_iter().flatten()).collect();
+            out.sort_by_key(|(c, _)| *c);
+            out.into_iter().map(|(_, f)| f).collect()
+        };
+        let all = Some(InvertStyle::All);
+        // Near, unfolded, odd: the first two of five; the centre stays.
+        let f = flips(&[1, 2, 3, 4, 5], &[near(InvertScope::Relative)]);
+        assert_eq!(f.iter().map(|f| f.relative).collect::<Vec<_>>(), vec![all, all, None, None, None]);
+        // Near, folded: the first wing; the odd centre still stays.
+        let f = flips(&[1, 2, 3, 4, 5], &[Trick::Wings(2), near(InvertScope::Absolute)]);
+        assert_eq!(f.iter().map(|f| f.absolute).collect::<Vec<_>>(), vec![all, all, None, None, None]);
+        assert!(f.iter().all(|f| f.relative.is_none()), "absolute leaves relative alone");
+        // Both.
+        let f = flips(&[1, 2], &[near(InvertScope::Both)]);
+        assert_eq!((f[0].relative, f[0].absolute), (all, all));
+        assert_eq!(f[1], Flip::NONE);
+        // The arithmetic: a sign for relative values, a reflection about
+        // the centre for absolute ones.
+        let pan = Flip {
+            relative: Some(InvertStyle::Pan),
+            absolute: Some(InvertStyle::All),
+        };
+        assert_eq!(pan.apply(&crate::Attribute::Pan, true, 10.0), -10.0);
+        assert_eq!(pan.apply(&crate::Attribute::Tilt, true, 10.0), 10.0, "style is Pan only");
+        assert_eq!(pan.apply(&crate::Attribute::Pan, false, 30.0), -30.0);
+        assert!((pan.apply(&crate::Attribute::Dimmer, false, 0.8) - 0.2).abs() < 1e-6);
+        assert_eq!(Flip::NONE.apply(&crate::Attribute::Dimmer, false, 0.8), 0.8);
+        // `Invert(s)` is `InvertWith { s, Far, Relative }`.
+        let a = flips(&[1, 2, 3, 4], &[Trick::Invert(InvertStyle::Pan)]);
+        let b = flips(
+            &[1, 2, 3, 4],
+            &[Trick::InvertWith {
+                style: InvertStyle::Pan,
+                side: Side::Far,
+                scope: InvertScope::Relative,
+            }],
+        );
+        assert_eq!(a, b);
+        // On disk, the defaults left out.
+        let json = r#"[{"InvertWith":{"style":"Pan"}},{"InvertWith":{"style":"All","side":"Near","scope":"Absolute"}}]"#;
+        let tricks: Vec<Trick> = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&tricks).unwrap(), json);
     }
 
     /// `{"Invert":"Pan"}` on disk, beside the others.
@@ -1956,8 +2715,8 @@ mod tests {
             ("paired odds", 2),
             ("mirrored pairs", 3),
             ("scatter", 12),
-            ("centre out", 12),
-            ("ends in", 12),
+            ("centre out", 6),
+            ("ends in", 6),
             ("reverse", 12),
             ("shifted", 12),
         ];

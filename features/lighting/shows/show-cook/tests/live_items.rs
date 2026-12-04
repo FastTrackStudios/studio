@@ -4,13 +4,17 @@
 //! a colour and a position preset, a nested item, two items overlapping on
 //! two tracks, item fades, priorities and every blend; and a cue stack:
 //! sets of palettes with effects riding on them, one tracking the one
-//! before and crossfading from it, and a look that blocks.
+//! before and crossfading from it, and a look that blocks; and MAtricks:
+//! an effect's tricks, trick preset, timing and phase, a riding effect's,
+//! and clips' fade/delay fans with tricks of their own.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use item::{Item, ItemId};
-use lighting_item::{Blend, Clip, ClipContent, ClipId, EffectRef, Lane, LaneId, LightingItem, Palettes, PresetKind, Target};
+use lighting_item::{
+    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind, Target, TimingOverride, Trick,
+};
 use show::CueListId;
 use show_cook::Stage;
 use show_cook::items::{ItemsCook, frame, lists};
@@ -42,11 +46,7 @@ fn clip(id: u32, lane: u32, start: f64, length: f64, content: ClipContent) -> Cl
 }
 
 fn effect(name: &str, bars: Option<f64>) -> ClipContent {
-    ClipContent::Effect {
-        effect: name.into(),
-        bars,
-        params: BTreeMap::new(),
-    }
+    ClipContent::effect(name, bars)
 }
 
 fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
@@ -115,11 +115,7 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
         name: "set".into(),
         palettes,
     };
-    let riding = |n: usize| EffectRef {
-        effect: effects[n].clone(),
-        bars: None,
-        params: BTreeMap::new(),
-    };
+    let riding = |n: usize| EffectRef::named(effects[n].clone());
     add(&mut a, clip(8, 4, 0.0, 24.0, set(Palettes {
         level: Some(0.8),
         colour: stage.palettes.colors.last().map(|c| c.name.clone()),
@@ -151,6 +147,47 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     add(&mut c, Clip {
         fade_in: 1.0,
         ..clip(1, 2, 0.0, 40.0, effect(effects[3], Some(1.0)))
+    });
+    // MAtricks: an effect with tricks of the clip's, a trick preset and
+    // timing over its own, at a phase, fanning in centre-out over units of
+    // its own; and a set whose riding effect has tricks and timing.
+    let fan = ClipFan {
+        fade: FromTo { from: 0.0, to: 2.0 },
+        delay: FromTo { from: 4.0, to: 0.0 },
+        tricks: vec![Trick::Wings(2)],
+    };
+    add(&mut c, Clip {
+        phase: 0.5,
+        fan: Some(fan.clone()),
+        ..clip(2, 1, 2.0, 30.0, ClipContent::Effect {
+            effect: effects[0].clone(),
+            bars: Some(1.0),
+            params: BTreeMap::new(),
+            tricks: Some(vec![Trick::Shuffle(5), Trick::Block(2)]),
+            trick_preset: stage.trick_presets.keys().next().cloned(),
+            timing: TimingOverride {
+                phase_x: Some(FromTo { from: 0.0, to: 180.0 }),
+                speed: Some(FromTo { from: 100.0, to: 140.0 }),
+                direction: Some(Direction::Bounce),
+                ..TimingOverride::default()
+            },
+        })
+    });
+    add(&mut c, Clip {
+        phase: 0.25,
+        fan: Some(fan),
+        ..clip(3, 4, 0.0, 36.0, set(Palettes {
+            level: Some(0.6),
+            effects: vec![EffectRef {
+                tricks: Some(vec![Trick::Mirror]),
+                timing: TimingOverride {
+                    phase_x: Some(FromTo { from: 90.0, to: 450.0 }),
+                    ..TimingOverride::default()
+                },
+                ..riding(5)
+            }],
+            ..Palettes::default()
+        }))
     });
     let mut first = a.item(ItemId(1), TrackId(1), 2.0, 56.0);
     first.fade_in.seconds = 1.0;
@@ -202,4 +239,194 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
     }
     println!("{FRAMES} frames of lighting items equal, {changing} differ from the one before");
     assert!(changing > 1_000, "the items move ({changing} of {FRAMES})");
+}
+
+// MAtricks on clips reach what plays: a stage of eight pars in a row (no
+// venue: values, not bytes) and a shuffled chase in its library.
+
+/// Eight pars in a row, "Row", and a chase across them in a shuffled
+/// order, every step lit: "shuffled chase".
+fn row() -> Stage {
+    use light_show::recipe::RecipeApply;
+    let lit = |v: f32| light_show::Step::new(vec![RecipeApply::Raw(vec![(fixture::Attribute::Dimmer, v)])]);
+    let chase = light_show::Recipe {
+        target: patch::Selection::Group("Row".into()),
+        steps: vec![lit(0.4), lit(0.7), lit(1.0)],
+        timing: light_show::Timing {
+            speed: light_show::Speed::Hz(1.0),
+            phase_spread_deg: 360.0,
+            ..light_show::Timing::default()
+        },
+        tricks: vec![light_patch::tricks::Trick::Shuffle(11)],
+        ..light_show::Recipe::default()
+    };
+    let mut stage = Stage {
+        groups: vec![light_patch::Group {
+            name: "Row".into(),
+            chans: (1..=8).collect(),
+        }],
+        ..Stage::default()
+    };
+    stage.profile.effects.insert("shuffled chase".into(), chase);
+    stage.trick_presets.insert(
+        "Straight".into(),
+        light_show::library::TrickPreset {
+            tricks: Vec::new(),
+            ..light_show::library::TrickPreset::default()
+        },
+    );
+    stage
+}
+
+/// The eight pars' dimmers `seconds` into a clip of `content` (with
+/// `fan` and `phase`) on the row, at 120 BPM.
+fn row_at(stage: &Stage, content: &ClipContent, fan: Option<&ClipFan>, phase: f64, seconds: f64) -> Vec<f32> {
+    let lane = Lane {
+        target: Some(Target::Group("Row".into())),
+        ..Lane::new(LaneId(1), "Row")
+    };
+    let mut lighting = LightingItem {
+        lanes: vec![lane],
+        clips: BTreeMap::new(),
+    };
+    lighting.clips.insert(ClipId(1), Clip {
+        phase,
+        fan: fan.cloned(),
+        ..clip(1, 1, 0.0, 16.0, content.clone())
+    });
+    let item = lighting.item(ItemId(1), TrackId(1), 0.0, 8.0);
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let contributions = lighting.contributions(&item, time::Seconds(seconds), &tempo, &|_| None);
+    let speeds = show_cook::stage::default_speeds();
+    let show = stage.show(&speeds);
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let clock = seconds as f32;
+    let (values, _) = show_cook::items::values_of(&contributions, &BTreeMap::new(), &show, stage, 0.5, clock, &Default::default());
+    (1..=8).map(|chan| values.get(&(chan, fixture::Attribute::Dimmer)).copied().unwrap_or(0.0)).collect()
+}
+
+fn chase(tricks: Option<Vec<Trick>>, trick_preset: Option<&str>, timing: TimingOverride) -> ClipContent {
+    ClipContent::Effect {
+        effect: "shuffled chase".into(),
+        bars: None,
+        params: BTreeMap::new(),
+        tricks,
+        trick_preset: trick_preset.map(String::from),
+        timing,
+    }
+}
+
+/// The training video's case on a clip: a shuffled chase fading in
+/// centre-out (the fan's own wings 2, delay 0 → 1 s swapped). The centre
+/// starts first and the delays follow the wings to the ends, not the
+/// shuffle.
+#[test]
+fn a_clips_fan_has_tricks_of_its_own_whatever_order_its_effect_plays_in() {
+    let stage = row();
+    let content = chase(None, None, TimingOverride::default());
+    let centre_out = ClipFan {
+        fade: FromTo::default(),
+        delay: FromTo { from: 2.0, to: 0.0 },
+        tricks: vec![Trick::Wings(2)],
+    };
+    let arrivals = |fan: &ClipFan| {
+        let mut first = [f64::NAN; 8];
+        for step in 0..130 {
+            let at = f64::from(step) * 0.01;
+            for (slot, level) in first.iter_mut().zip(row_at(&stage, &content, Some(fan), 0.0, at)) {
+                if slot.is_nan() && level > 0.0 {
+                    *slot = at;
+                }
+            }
+        }
+        first
+    };
+    let at = arrivals(&centre_out);
+    assert!(at.iter().all(|t| !t.is_nan()), "every par lights within the second: {at:?}");
+    assert!(at[3] < 0.02 && at[4] < 0.02, "the centre starts first: {at:?}");
+    for wing in [[at[0], at[1], at[2], at[3]], [at[7], at[6], at[5], at[4]]] {
+        assert!(wing.windows(2).all(|w| w[0] > w[1]), "the delays follow the wings: {at:?}");
+    }
+    let shuffled = arrivals(&ClipFan {
+        tricks: Vec::new(),
+        ..centre_out
+    });
+    assert_ne!(
+        shuffled.map(|t| (t * 100.0).round()),
+        at.map(|t| (t * 100.0).round()),
+        "without tricks of its own the fan follows the effect's shuffle"
+    );
+}
+
+/// A clip's tricks replace the effect's (as a trick preset's do), a phase
+/// spread of 0 runs every unit together, the clip's phase is the offset,
+/// and a reversed chase is the forward one mirrored.
+#[test]
+fn an_effect_clips_matricks_change_what_plays() {
+    let stage = row();
+    let at = |content: &ClipContent, phase: f64| row_at(&stage, content, None, phase, 0.3);
+    let own = at(&chase(None, None, TimingOverride::default()), 0.0);
+    let straight = at(&chase(Some(Vec::new()), None, TimingOverride::default()), 0.0);
+    assert_ne!(own, straight, "the clip's empty chain replaced the shuffle");
+    assert_eq!(at(&chase(None, Some("Straight"), TimingOverride::default()), 0.0), straight, "as the preset's does");
+    let lockstep = TimingOverride {
+        phase_x: Some(FromTo { from: 0.0, to: 0.0 }),
+        ..TimingOverride::default()
+    };
+    let together = at(&chase(None, None, lockstep), 0.0);
+    assert!(together.windows(2).all(|w| w[0] == w[1]), "{together:?}");
+    let offset = |from: f64| TimingOverride {
+        phase_x: Some(FromTo { from, to: from + 360.0 }),
+        ..TimingOverride::default()
+    };
+    assert_eq!(at(&chase(None, None, TimingOverride::default()), 0.5), at(&chase(None, None, offset(180.0)), 0.0), "phase 0.5 is 180°");
+    assert_ne!(at(&chase(None, None, TimingOverride::default()), 0.5), own);
+    let slower = TimingOverride {
+        speed: Some(FromTo { from: 30.0, to: 30.0 }),
+        ..TimingOverride::default()
+    };
+    assert_ne!(at(&chase(None, None, slower), 0.0), own, "a speed in BPM over the effect's");
+    let reversed = TimingOverride {
+        direction: Some(Direction::Reverse),
+        ..TimingOverride::default()
+    };
+    assert_ne!(at(&chase(Some(Vec::new()), None, reversed), 0.0), straight, "the other end leads");
+}
+
+/// A clip picks one position: the chase in blocks of four, one block per
+/// clip ("one section per Go"), the rest of the row left alone.
+#[test]
+fn a_clip_picks_one_block_of_its_effect() {
+    let stage = row();
+    let section = |index| {
+        let tricks = vec![Trick::Block(4), Trick::Pick { index, of: None }];
+        row_at(&stage, &chase(Some(tricks), None, TimingOverride::default()), None, 0.0, 0.3)
+    };
+    let (first, second) = (section(0), section(1));
+    assert!(first[..4].iter().all(|v| *v > 0.0) && first[4..].iter().all(|v| *v == 0.0), "{first:?}");
+    assert!(second[..4].iter().all(|v| *v == 0.0) && second[4..].iter().all(|v| *v > 0.0), "{second:?}");
+}
+
+/// A recipe naming a whole trick preset of the stage's finds it through
+/// the stage's show — tricks and timing, live.
+#[test]
+fn a_full_trick_preset_resolves_through_the_stage() {
+    let mut stage = row();
+    stage.trick_presets.insert(
+        "Backwards".into(),
+        light_show::library::TrickPreset {
+            tricks: vec![light_patch::tricks::Trick::Reverse],
+            direction: Some(light_show::Play::Bounce),
+            ..light_show::library::TrickPreset::default()
+        },
+    );
+    let speeds = show_cook::stage::default_speeds();
+    let show = stage.show(&speeds);
+    let recipe = light_show::Recipe {
+        tricks_ref: Some("Backwards".into()),
+        ..stage.profile.effects["shuffled chase"].clone()
+    };
+    assert!(recipe.trick_preset(&show).is_some(), "the stage's show carries its presets");
+    assert_eq!(recipe.effective_tricks(&show).first(), Some(&light_patch::tricks::Trick::Reverse));
+    assert_eq!(recipe.effective_timing(&show).direction, light_show::Play::Bounce);
 }

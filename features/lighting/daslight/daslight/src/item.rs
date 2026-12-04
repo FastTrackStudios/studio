@@ -126,6 +126,7 @@ pub fn to_super_scene(item: &LightingItem, name: &str, color: &str, bpm: f64, sc
                 (clip.offset != 0.0, "offset"),
                 (clip.priority != 2 || clip.blend != lighting_item::Blend::Ltp, "blend and priority"),
                 (clip.loop_beats.is_some(), "loop length"),
+                (clip.fan.is_some(), "fade and delay fan"),
             ];
             for (_, what) in unheld.iter().filter(|(differs, _)| *differs) {
                 lost.reasons.push(format!("{label}: its {what}"));
@@ -211,11 +212,7 @@ mod tests {
                 ..Clip::new(ClipId(1), lane, 0.0, 4.0, ClipContent::Look { look: "warm".into() })
             },
         );
-        let effect = ClipContent::Effect {
-            effect: "circle".into(),
-            bars: None,
-            params: BTreeMap::new(),
-        };
+        let effect = ClipContent::effect("circle", None);
         item.clips.insert(ClipId(2), Clip::new(ClipId(2), lane, 4.0, 4.0, effect));
         let (scene, lost) = to_super_scene(&item, "s", "#ffffffff", 120.0, &|_| Some("uid".into()));
         assert_eq!(scene.tracks[0].len(), 1, "the look goes; the effect can't");

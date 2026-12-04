@@ -169,6 +169,22 @@ pub fn forward_once(source: &Source, target: &Target, at: f64) {
     }
 }
 
+/// The forwarding's period at `hz` offers a second (at most
+/// [`dmx_out::MAX_HZ`]): a microsecond over `1/hz`, so rounding never puts
+/// two offers closer than an output at `hz` takes.
+#[must_use]
+pub fn period(hz: f32) -> f64 {
+    1.0 / f64::from(hz.clamp(1.0, dmx_out::MAX_HZ)) + 1e-6
+}
+
+/// The deadline after `due`, an offer made at `now`: a period on, or `now`
+/// when that is already past by more than a period (the thread was held up).
+#[must_use]
+pub fn next_due(due: f64, now: f64, period: f64) -> f64 {
+    let next = due + period;
+    if now - next > period { now } else { next }
+}
+
 /// The thread that offers the outlet's universes to the output service.
 /// Stops when dropped.
 pub struct Forwarding {
@@ -178,18 +194,30 @@ pub struct Forwarding {
 
 impl Forwarding {
     /// Offer `source`'s universes to `target` `hz` times a second, at
-    /// `clock`'s time.
+    /// `clock`'s time: on deadlines a period apart, each offer stamped with
+    /// its deadline. (Sleeping a period after each offer made it slower
+    /// than `hz` by the time the offer and the wake-up took, about 34 a
+    /// second for 40, and every few frames one never reached the wire;
+    /// stamped with the time it woke, two offers could land closer than
+    /// the output's `max_hz` allows and the second wait a period.) Fallen
+    /// more than a period behind, it skips to now.
     #[must_use]
     pub fn start(source: Source, target: Target, clock: ClockRef, hz: f32) -> Forwarding {
         let stop = Arc::new(AtomicBool::new(false));
-        let period = Duration::from_secs_f32(1.0 / hz.clamp(1.0, dmx_out::MAX_HZ));
+        let period = period(hz);
         let stopping = stop.clone();
         let thread = thread::Builder::new()
             .name("dmx forwarding".into())
             .spawn(move || {
+                let mut due = clock.elapsed().0;
                 while !stopping.load(Ordering::Relaxed) {
-                    forward_once(&source, &target, clock.elapsed().0);
-                    thread::park_timeout(period);
+                    let now = clock.elapsed().0;
+                    if now < due {
+                        thread::park_timeout(Duration::from_secs_f64(due - now));
+                        continue;
+                    }
+                    forward_once(&source, &target, due);
+                    due = next_due(due, now, period);
                 }
             })
             .ok();

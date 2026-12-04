@@ -101,7 +101,8 @@ pub fn from_cue_list(list: &CueList, tempo: &TempoMap, lane: LaneId, name: &str,
 /// What [`to_cue_list`] couldn't say as cues.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NotCues {
-    /// Clips with no cue form (a preset, a nested item).
+    /// Clips with no cue form (a preset, a nested item, a clip with a
+    /// fan, an effect with MAtricks: a cue's effect part carries none).
     pub clips: Vec<ClipId>,
 }
 
@@ -120,6 +121,10 @@ pub fn to_cue_list(item: &LightingItem, lane: LaneId, list: CueListId, tempo: &T
         #[expect(clippy::as_conversions, clippy::cast_possible_truncation, reason = "a fade in seconds")]
         let fade_secs = (tempo.seconds_at(Beats(clip.start + clip.fade_in)).0 - start) as f32;
         let part = match &clip.content {
+            _ if clip.fan.is_some() => {
+                skipped.push(clip.id);
+                continue;
+            }
             ClipContent::Cue { list: from, cue } if *from == list => {
                 actions.push(ShowAction::SetPosition { list, cue: *cue, at });
                 actions.push(ShowAction::SetTiming {
@@ -131,7 +136,14 @@ pub fn to_cue_list(item: &LightingItem, lane: LaneId, list: CueListId, tempo: &T
                 continue;
             }
             ClipContent::Look { look } => (look.clone(), Part::Look { look: look.clone() }),
-            ClipContent::Effect { effect, bars, params } => {
+            ClipContent::Effect {
+                effect,
+                bars,
+                params,
+                tricks: None,
+                trick_preset: None,
+                timing,
+            } if timing.is_default() => {
                 #[expect(clippy::as_conversions, clippy::cast_possible_truncation, reason = "effect parameters are small")]
                 let part = EffectPart {
                     bars: bars.map(|b| b as f32),
@@ -140,7 +152,7 @@ pub fn to_cue_list(item: &LightingItem, lane: LaneId, list: CueListId, tempo: &T
                 };
                 (effect.clone(), Part::Effect(part))
             }
-            ClipContent::Cue { .. } | ClipContent::Preset { .. } | ClipContent::Item { .. } => {
+            ClipContent::Cue { .. } | ClipContent::Effect { .. } | ClipContent::Preset { .. } | ClipContent::Item { .. } => {
                 skipped.push(clip.id);
                 continue;
             }

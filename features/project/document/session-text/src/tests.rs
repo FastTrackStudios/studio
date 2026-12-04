@@ -2581,6 +2581,55 @@ fn a_lighting_items_timeline_is_its_items_data_and_an_edit_to_it_is_its_contract
 }
 
 #[test]
+fn a_lighting_clips_matricks_and_fan_are_written_and_read_back() {
+    use lighting_item::{Clip, ClipContent, ClipFan, ClipId, Direction, Edit, FromTo, Lane, LaneId, LightingItem, LightingItemAction, TimingOverride, Trick};
+    let chase = ClipContent::Effect {
+        effect: "chase".into(),
+        bars: Some(2.0),
+        params: Default::default(),
+        tricks: Some(vec![Trick::Shuffle(3), Trick::OnAxis(patch::Axis::Y, Box::new(Trick::Wings(2)))]),
+        trick_preset: Some("Pairs".into()),
+        timing: TimingOverride {
+            phase_x: Some(FromTo { from: 0.0, to: 360.0 }),
+            speed: Some(FromTo { from: 120.0, to: 90.0 }),
+            direction: Some(Direction::Bounce),
+            ..TimingOverride::default()
+        },
+    };
+    let timeline = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: [(
+            ClipId(1),
+            Clip {
+                fan: Some(ClipFan {
+                    fade: FromTo { from: 0.0, to: 1.0 },
+                    delay: FromTo { from: 2.0, to: 0.0 },
+                    tricks: vec![Trick::Mirror],
+                }),
+                ..Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, chase)
+            },
+        )]
+        .into(),
+    };
+    let song = song()
+        .apply(&ItemAction::AddItem { item: timeline.item(ItemId(40), TrackId(1), 0.0, 2.0) }.into())
+        .unwrap();
+    let text = to_text(&song);
+    assert!(text.contains("on y (wings 2)"), "the chain is written as text");
+    assert_eq!(from_text(&text), Ok(song.clone()), "written and read back");
+    let retimed = LightingItemAction::EditLighting {
+        id: ItemId(40),
+        edit: Edit::SetEffectTiming {
+            clip: ClipId(1),
+            timing: TimingOverride::default(),
+        },
+    };
+    let theirs: Vec<ProjectAction> = retimed.to_item_actions(&song.items).unwrap().into_iter().map(ProjectAction::from).collect();
+    let edited = song.apply_all(&theirs).unwrap();
+    assert_eq!(import(&to_text(&edited), &song), Ok(theirs), "the text's edit is the lighting contract's own");
+}
+
+#[test]
 fn the_rest_of_the_songs_state_is_edited_one_action_each() {
     use automation::{AutomationItemAction as A, AutomationItemId};
     use marker::{PointOfInterestAction as P, TrackMarkAction as T};
@@ -2633,7 +2682,7 @@ fn the_rest_of_the_songs_state_is_edited_one_action_each() {
         "a mark on a track that isn't there"
     );
     assert!(text.contains("chart <<CHART\n| Am | F |\n| C | G |\nCHART\n"), "a chart is a heredoc");
-    assert!(text.contains("light-safety {on_stop \"Hold\", panic false, strobe {enabled false, max_hz 2}, venue_ceiling_hz 3}\n"), "{text}");
+    assert!(text.contains("light-safety {on_stop \"Hold\", panic false, strobe {enabled false, max_hz 2}, venue_ceiling_hz 22}\n"), "{text}");
     assert_eq!(
         edit("{enabled false, max_hz 2}", "{enabled false, max_hz 3}"),
         Ok(vec![light_safety::SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }.into()])
@@ -2643,7 +2692,7 @@ fn the_rest_of_the_songs_state_is_edited_one_action_each() {
         Ok(vec![light_safety::SafetyAction::Panic.into()])
     );
     assert!(
-        matches!(edit("max_hz 2}", "max_hz 9}"), Err(TextError { problem: Problem::NotKept { what: "light safety", .. }, .. })),
+        matches!(edit("max_hz 2}", "max_hz 30}"), Err(TextError { problem: Problem::NotKept { what: "light safety", .. }, .. })),
         "a strobe ceiling above the venue's"
     );
 }

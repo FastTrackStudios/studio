@@ -106,6 +106,10 @@ pub struct TriggerBus {
     /// Where the playhead was last seen. `None` before the first update,
     /// and after a seek — see [`TriggerBus::locate`].
     last: Option<Bars>,
+    /// The playhead was put at `last` by a locate and has not moved since:
+    /// a trigger exactly there fires on the first move forward.
+    // r[impl triggers.locate-plays-its-point]
+    located: bool,
     /// Each trigger's recipe's time-free expansion (`prepare`), by index.
     plans: Vec<Option<std::sync::Arc<crate::recipe::RecipePlan>>>,
 }
@@ -130,6 +134,7 @@ impl TriggerBus {
             triggers,
             live,
             last: None,
+            located: false,
             plans: Vec::new(),
         }
     }
@@ -155,6 +160,7 @@ impl TriggerBus {
     pub fn locate(&mut self, position: Bars) {
         self.last = Some(position);
         self.live.clear();
+        self.located = true;
     }
 
     /// Advances the playhead, firing whatever it passes.
@@ -185,9 +191,13 @@ impl TriggerBus {
             // no such thing as playing a song in reverse here.
             if position < previous {
                 self.live.clear();
+                self.located = true;
             }
             return;
         }
+        // Moving off where a locate put it: a trigger exactly there (the
+        // downbeat of the section played from) fires now, once.
+        let from_located = std::mem::take(&mut self.located);
 
         let before = self.live.len();
         for (index, trigger) in self.triggers.iter().enumerate() {
@@ -197,7 +207,7 @@ impl TriggerBus {
             let Some(at) = trigger.bars() else {
                 continue;
             };
-            if at > previous && at <= position {
+            if (at > previous || (from_located && at == previous)) && at <= position {
                 self.live.push(Live {
                     trigger: index,
                     started: clock,
@@ -335,6 +345,7 @@ impl TriggerBus {
     /// `new` made; allocates nothing.
     pub fn carry_from(&mut self, older: &TriggerBus) {
         self.last = older.last;
+        self.located = older.located;
         self.live.clear();
         let room = self.live.capacity();
         self.live.extend(older.live.iter().filter(|l| l.trigger < self.triggers.len()).take(room).copied());
@@ -434,6 +445,23 @@ mod tests {
         let next = bus.output(&show, 10.01)[&(1, Attribute::Dimmer)];
         assert!((next - 0.3).abs() < 0.05, "previous hold not released: {next}");
         assert_eq!(bus.live_count(), 1);
+    }
+
+    /// Played from a section's downbeat, the hit on that downbeat plays:
+    /// the locate fires nothing, the first move forward fires it, once.
+    ///
+    /// r[verify triggers.locate-plays-its-point]
+    #[test]
+    fn a_hit_exactly_where_play_starts_fires_on_the_first_move() {
+        let mut bus = TriggerBus::new(vec![trigger(3, 1.0, 0.9)]);
+        bus.locate(Bars::bar(3));
+        assert_eq!(bus.live_count(), 0, "the locate itself fires nothing");
+        bus.advance(Bars::bar(3), 0.0);
+        assert_eq!(bus.live_count(), 0, "a transport stopped there fires nothing");
+        bus.advance(Bars::new(3, 1.1), 0.0);
+        assert_eq!(bus.live_count(), 1, "the downbeat's hit plays");
+        bus.advance(Bars::new(3, 1.2), 0.1);
+        assert_eq!(bus.live_count(), 1, "and only once");
     }
 
     /// A cue releases a hold.

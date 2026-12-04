@@ -229,6 +229,50 @@ pub enum RecipeApply {
         recipe: crate::canvas::CanvasRecipe,
         channel: crate::canvas::BitmapChannel,
     },
+    /// One attribute's value **fanned** across the selection — grandMA3's
+    /// align on a single value: a dimmer gradient, a pan or tilt fan, a
+    /// zoom spread, a V. `fan` says where its ends land (`shape`: `<`,
+    /// `>`, `<>`, `><`) and how it runs between them (`curve`), read at
+    /// the unit's place along `axis` of the unit grid — X, the
+    /// selection's order, unless it says Y or Z — so a fan along X
+    /// spreads along every row at once. After Tricks, so a fold makes it
+    /// symmetric and a block gives a pair one value. `relative` makes
+    /// it a `Delta`: a fan of beams opening about wherever the cue
+    /// aimed them.
+    ///
+    /// On disk: `{"Fan":{"attr":"Pan","fan":{"from":-30,"to":30},"relative":true}}`.
+    // r[impl tricks.spread.attributes] - a static value, spread
+    // r[impl tricks.fan.shapes]
+    // r[impl effects.align]
+    Fan {
+        attr: Attribute,
+        fan: crate::tricks::Fan,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        relative: bool,
+        #[serde(default = "x_axis", skip_serializing_if = "is_x")]
+        axis: crate::selection::Axis,
+    },
+    /// [`RecipeApply::Fan`] through several values placed evenly along
+    /// the axis rather than two — a hand-shaped curve across the truss
+    /// that lands on any count.
+    // r[impl tricks.keyframes] - on any scalar
+    FanKeyframes {
+        attr: Attribute,
+        keyframes: crate::tricks::Keyframes,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        relative: bool,
+        #[serde(default = "x_axis", skip_serializing_if = "is_x")]
+        axis: crate::selection::Axis,
+    },
+}
+
+const fn x_axis() -> crate::selection::Axis {
+    crate::selection::Axis::X
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+fn is_x(axis: &crate::selection::Axis) -> bool {
+    *axis == crate::selection::Axis::X
 }
 
 pub use crate::preset::Distribute;
@@ -603,14 +647,40 @@ impl Recipe {
     // r[impl recipes.tricks]
     #[must_use]
     pub fn effective_tricks(&self, show: &Show<'_>) -> Vec<crate::tricks::Trick> {
-        let mut out: Vec<crate::tricks::Trick> = self
-            .tricks_ref
-            .as_ref()
-            .and_then(|name| show.named_tricks.get(name))
-            .cloned()
-            .unwrap_or_default();
+        let mut out: Vec<crate::tricks::Trick> = match self.trick_preset(show) {
+            Some(preset) => preset.tricks.clone(),
+            None => self
+                .tricks_ref
+                .as_ref()
+                .and_then(|name| show.named_tricks.get(name))
+                .cloned()
+                .unwrap_or_default(),
+        };
         out.extend(self.tricks.iter().cloned());
         out
+    }
+
+    /// The whole trick preset `tricks_ref` names, when the show has one
+    /// by that name — looked up live, so editing the preset changes
+    /// every recipe that names it. A name only the chains pool has is
+    /// not a preset (`effective_tricks` still finds its chain).
+    // r[impl tricks.shared-or-inline] - the reference half, live
+    #[must_use]
+    pub fn trick_preset<'s>(&self, show: &Show<'s>) -> Option<&'s crate::library::TrickPreset> {
+        self.tricks_ref.as_ref().and_then(|name| show.trick_presets.get(name))
+    }
+
+    /// The timing this recipe plays with: its own, over the preset it
+    /// names. The layering is the preset first, then the recipe — for
+    /// the Tricks (the preset's chain, then the inline one) and for the
+    /// timing, where the innermost that sets a value wins: a field the
+    /// recipe's own timing leaves at its default comes from the preset
+    /// (see [`crate::library::TrickPreset::under`]).
+    // r[impl tricks.shared-or-inline]
+    #[must_use]
+    pub fn effective_timing(&self, show: &Show<'_>) -> Timing {
+        self.trick_preset(show)
+            .map_or_else(|| self.timing.clone(), |preset| preset.under(&self.timing))
     }
 
     /// True when this recipe is a phaser rather than a static look.
@@ -1314,6 +1384,12 @@ pub struct Show<'a> {
     /// `Recipe::tricks_ref`.
     // r[impl tricks.shared-or-inline]
     pub named_tricks: &'a BTreeMap<String, Vec<crate::tricks::Trick>>,
+    /// Whole trick presets by name — tricks, phase, speed, direction and
+    /// grid — for a `Recipe::tricks_ref` to name live. Looked up before
+    /// `named_tricks`; empty by default, so a host that has only chains
+    /// plays as before.
+    // r[impl tricks.shared-or-inline]
+    pub trick_presets: &'a BTreeMap<String, crate::library::TrickPreset>,
     /// The operator's size: scales every relative value and every focus
     /// delta at expansion, and an absolute phaser's swing about its
     /// base. `1.0` is as authored; `0.0` is the look with no effect.
@@ -1339,6 +1415,10 @@ pub struct Show<'a> {
 /// No shared Tricks — every `tricks_ref` resolves to nothing.
 // layout:allow(static) an empty map that never changes, not shared state
 pub static NO_NAMED_TRICKS: std::sync::LazyLock<BTreeMap<String, Vec<crate::tricks::Trick>>> = std::sync::LazyLock::new(BTreeMap::new);
+
+/// No trick presets — a `tricks_ref` finds only a chain, if anything.
+// layout:allow(static) an empty map that never changes, not shared state
+pub static NO_TRICK_PRESETS: std::sync::LazyLock<BTreeMap<String, crate::library::TrickPreset>> = std::sync::LazyLock::new(BTreeMap::new);
 
 /// No role bindings — every `Selection::Role` resolves to nothing.
 pub static NO_ROLES: () = ();
@@ -1381,6 +1461,7 @@ impl<'a> Show<'a> {
             tempo: None,
             stage: None,
             named_tricks: &NO_NAMED_TRICKS,
+            trick_presets: &NO_TRICK_PRESETS,
             size: 1.0,
             speed_scale: 1.0,
             sound: SoundLevels::default(),
@@ -1736,6 +1817,9 @@ struct Clock {
     /// Where this unit sits in the unit grid, 0..=1 on X and Y — the
     /// canvas coordinate. A degenerate axis reads the picture's middle.
     uv: (f32, f32),
+    /// The unit's place in the unit grid, for a value fanned along an
+    /// axis.
+    pos: crate::tricks::UnitPos,
 }
 
 impl Clock {
@@ -1932,6 +2016,25 @@ fn apply_values<'a>(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock,
             );
             Resolved::values(values, channel.relative)
         }
+        // The unit's place along the fan's axis, read through its shape
+        // and curve.
+        // r[impl tricks.spread.attributes]
+        // r[impl tricks.fan.shapes]
+        // r[impl effects.align]
+        RecipeApply::Fan { attr, fan, relative, axis } => {
+            let (index, count) = clock.pos.along(*axis);
+            Resolved::values(a.collect([(attr.clone(), fan.at(index, count))]), *relative)
+        }
+        // r[impl tricks.keyframes]
+        RecipeApply::FanKeyframes {
+            attr,
+            keyframes,
+            relative,
+            axis,
+        } => {
+            let (index, count) = clock.pos.along(*axis);
+            Resolved::values(a.collect([(attr.clone(), keyframes.at(index, count))]), *relative)
+        }
     }
 }
 
@@ -2065,8 +2168,11 @@ pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expans
 #[derive(Debug, Clone)]
 pub struct RecipePlan {
     gu: crate::tricks::GridUnits,
-    inverts: Vec<Option<crate::tricks::InvertStyle>>,
+    /// Per unit, per channel: which values flip.
+    inverts: Vec<Vec<crate::tricks::Flip>>,
     swing: HashMap<Attribute, (f32, f32)>,
+    /// The timing the recipe plays with, its trick preset's under its own.
+    timing: Timing,
 }
 
 /// The time-free half of [`expand_recipe_full`] for `recipe` on `show`.
@@ -2081,15 +2187,23 @@ pub fn plan_recipe(recipe: &Recipe, show: &Show<'_>) -> RecipePlan {
     };
     let tricks = recipe.effective_tricks(show);
     let chans = crate::selection::resolve_with(&recipe.target, show.groups, show.rig, show.roles);
-    let layout = crate::selection::layout_of(&recipe.target);
+    // A layout the target declares wins; else the preset's hand-made grid.
+    let preset = recipe.trick_preset(show);
+    let layout = crate::selection::layout_of(&recipe.target).or_else(|| preset.and_then(|p| p.grid.as_ref()));
     let plane = canvas_plane_of(recipe);
     let grid = selection_grid(&chans, layout, show.rig, plane.axes());
-    let gu = crate::tricks::apply_all_grid(&tricks, &grid);
+    let mut gu = crate::tricks::apply_all_grid(&tricks, &grid);
+    let timing = recipe.effective_timing(show);
+    // r[impl effects.phase.spread] - by metres, measured once per plan
+    if timing.spread_by == crate::step::SpreadBy::Metres {
+        crate::tricks::measure(&mut gu, show.rig, plane.axes());
+    }
     let inverts = crate::tricks::inverted_grid(&tricks, &gu);
     RecipePlan {
         inverts,
         swing: swing_of(recipe, show),
         gu,
+        timing,
     }
 }
 
@@ -2168,14 +2282,15 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
     let inverts = &plan.inverts;
     // The recipe's own clock, for generators that are a function of time
     // rather than a place in the step table.
-    let cycles_now = recipe.timing.cycles(secs, show.speeds);
+    let timing = &plan.timing;
+    let cycles_now = timing.cycles(secs, show.speeds);
 
     // `Negative` inverts each attribute about its own swing, so the
     // extremes have to be known before any fixture is resolved. Computed
     // once rather than per fixture — the step table is the same for all
     // of them.
     // r[impl effects.play] - Negative
-    let negative = recipe.timing.direction == Play::Negative;
+    let negative = timing.direction == Play::Negative;
     // Size scales an absolute phaser about the middle of its own swing,
     // which needs the same extremes.
     let scaled_absolute = phaser && (size - 1.0).abs() > 1e-6;
@@ -2189,12 +2304,13 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             cycles: cycles_now,
             secs,
             uv: Clock::uv_of(&pos),
+            pos,
         };
         let (prev, cur, blend) = if !phaser {
             (0, 0, 1.0)
         // r[impl effects.play] - Build
         // r[impl effects.play.build-is-a-mode]
-        } else if recipe.timing.direction == Play::Build {
+        } else if timing.direction == Play::Build {
             // Build is not a phase shift of a shared waveform: a fixture
             // arrives when the cycle passes it and *stays* until the
             // wrap, so the selection fills up and then resets. That is a
@@ -2203,12 +2319,12 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             // it is a mode rather than something a step table can say.
             let u = cycles_now - cycles_now.floor();
             // r[impl effects.phase.spread] - per axis, for Build
-            let arrived = u >= recipe.timing.build_fraction_3d(&pos);
+            let arrived = u >= timing.build_fraction_3d(&pos);
             let last = recipe.steps.len().saturating_sub(1);
             if arrived { (last, last, 1.0) } else { (0, 0, 1.0) }
         } else {
             // r[impl effects.phase.spread] - per axis
-            let cycles = recipe.timing.cycles_at_pos(secs, &pos, show.speeds);
+            let cycles = timing.cycles_at_pos(secs, &pos, show.speeds);
             locate(&recipe.steps, cycles)
         };
 
@@ -2224,7 +2340,9 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
         // r[impl tricks.spread.blocks-are-units]
         // r[impl color.multi.order]
         let slot = Slot { index, count };
-        let invert = inverts.get(index).copied().flatten();
+        // A folded unit holds a fixture from each side, so the flip is
+        // the channel's, not the unit's.
+        let unit_inverts = inverts.get(index);
         // `locate` and the `Build` branch above only ever hand back
         // indices into a non-empty `recipe.steps` — a recipe with no
         // steps applies nothing, so there is no fixture data to skip to
@@ -2232,7 +2350,8 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
         let Some(to_step) = recipe.steps.get(cur) else {
             continue;
         };
-        for chan in unit.iter().copied() {
+        for (k, chan) in unit.iter().copied().enumerate() {
+            let flip = unit_inverts.and_then(|u| u.get(k)).copied().unwrap_or_default();
             let to = step_values(to_step, chan, slot, clock, show);
             // Resolving the outgoing step is only worth it mid-transition.
             let from = if blend < 1.0 && prev != cur {
@@ -2253,7 +2372,7 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
                 let mut delta = from.focus_delta.map_or(target, |start| {
                     v_add(start, v_scale(v_add(target, v_scale(start, -1.0)), f64::from(blend)))
                 });
-                if let Some(style) = invert {
+                if let Some(style) = flip.relative {
                     // r[impl effects.invert] - a delta in metres flips the axes its style names
                     if style.covers(&Attribute::Pan) {
                         delta.x = -delta.x;
@@ -2289,12 +2408,10 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
                 // An attribute the outgoing step did not set has nothing
                 // to move away from, so it takes this step's value.
                 let value = from.values.get(key).map_or(*target, |start| start + (target - start) * blend);
-                // r[impl tricks.invert] - the sign of a relative value, per unit and style
+                // r[impl tricks.invert] - the sign of a relative value, or an absolute one
+                // reflected about the attribute's centre, per channel and style
                 // r[impl effects.invert]
-                let value = match invert {
-                    Some(style) if key.1 && style.covers(&key.0) => -value,
-                    _ => value,
-                };
+                let value = flip.apply(&key.0, key.1, value);
                 let value = match &swing {
                     // Reflect about the middle of this attribute's own
                     // range: the fixture that would have been brightest
@@ -2401,11 +2518,30 @@ fn swing_of(recipe: &Recipe, show: &Show<'_>) -> HashMap<Attribute, (f32, f32)> 
             cycles: 0.0,
             secs: 0.0,
             uv: (0.5, 0.5),
+            pos: crate::tricks::UnitPos::ONLY,
         };
-        for ((attr, _), value) in step_values(step, chan, Slot::ONLY, clock, show).values {
+        let mut widen = |attr: Attribute, value: f32| {
             let entry = swing.entry(attr).or_insert((value, value));
             entry.0 = entry.0.min(value);
             entry.1 = entry.1.max(value);
+        };
+        for ((attr, _), value) in step_values(step, chan, Slot::ONLY, clock, show).values {
+            widen(attr, value);
+        }
+        // A fan's swing is both its ends, not the first unit's value.
+        for apply in &step.apply {
+            match apply {
+                RecipeApply::Fan { attr, fan, .. } => {
+                    widen(attr.clone(), fan.from);
+                    widen(attr.clone(), fan.to);
+                }
+                RecipeApply::FanKeyframes { attr, keyframes, .. } => {
+                    for v in &keyframes.points {
+                        widen(attr.clone(), *v);
+                    }
+                }
+                _ => {}
+            }
         }
     }
     swing
@@ -2446,6 +2582,7 @@ pub fn unresolved(cues: &[Cue], show: &Show<'_>) -> Vec<String> {
             // r[impl tricks.shared-or-inline] - an unknown shared name is reported, never fatal
             if let Some(name) = &recipe.tricks_ref
                 && !show.named_tricks.contains_key(name)
+                && !show.trick_presets.contains_key(name)
             {
                 out.push(format!("cue {:?}: no shared tricks {name:?}", cue.name));
             }
@@ -4526,7 +4663,7 @@ mod grid_tests {
     use crate::canvas::{BitmapChannel, CanvasPlane, CanvasRecipe, Procedural, Quantity, Travel};
     use crate::num::{chan_of, float64_of};
     use crate::selection::{Axis, FixtureInfo, Rig};
-    use crate::tricks::{GridAxes, Trick, apply_all, apply_all_grid, inverted};
+    use crate::tricks::{GridAxes, Trick, apply_all, apply_all_grid};
     use patch::{Placement, Quat, Vec3};
 
     fn fixture(chan: ChanId, x: f64, y: f64) -> FixtureInfo {
@@ -4581,11 +4718,6 @@ mod grid_tests {
             let gu = apply_all_grid(&recipe.tricks, &grid);
             let units = apply_all(&chans, &recipe.tricks);
             assert_eq!(gu.units, units, "{name}: units");
-            assert_eq!(
-                crate::tricks::inverted_grid(&recipe.tricks, &gu),
-                inverted(&recipe.tricks, units.len()),
-                "{name}: inverts"
-            );
             let count = units.len();
             for (index, pos) in gu.pos.iter().enumerate() {
                 assert_eq!(
@@ -4720,9 +4852,8 @@ mod grid_tests {
         assert!(pan(1).abs() > 1.0);
     }
 
-    /// `OnAxis(Y, Wings(2))` on a four-row matrix: the top two rows
-    /// come back in the other order, so a Y spread reads outward from
-    /// the middle — rows 0 and 3 share a phase with the same neighbour.
+    /// `OnAxis(Y, Wings(2))` on a four-row matrix folds the rows: 0 with
+    /// 3 and 1 with 2, so a Y spread reads outward from the middle.
     // r[verify tricks.grid]
     // r[verify tricks.wings]
     // r[verify effects.phase.spread]
@@ -4745,13 +4876,14 @@ mod grid_tests {
             assert_eq!(dimmer_of(&plain, chan_at(0, y)), Some(float_of(y + 1) / 10.0));
             assert_eq!(dimmer_of(&plain, chan_at(3, y)), Some(float_of(y + 1) / 10.0));
         }
-        // With it the lower wing is unchanged and the upper wing runs
-        // outward: row 3 sits where row 2 was, and row 2 where row 3.
+        // With it the rows fold: the outer two share the first place,
+        // the inner two the second, so the spread is symmetric about
+        // the middle of the matrix — two places, half a cycle apart.
         for x in 0..4 {
             assert_eq!(dimmer_of(&wings, chan_at(x, 0)), Some(0.1));
-            assert_eq!(dimmer_of(&wings, chan_at(x, 1)), Some(0.2));
-            assert_eq!(dimmer_of(&wings, chan_at(x, 3)), Some(0.3));
-            assert_eq!(dimmer_of(&wings, chan_at(x, 2)), Some(0.4));
+            assert_eq!(dimmer_of(&wings, chan_at(x, 3)), Some(0.1));
+            assert_eq!(dimmer_of(&wings, chan_at(x, 1)), Some(0.3));
+            assert_eq!(dimmer_of(&wings, chan_at(x, 2)), Some(0.3));
         }
     }
 
@@ -5980,5 +6112,452 @@ mod busking_refs {
         assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), r);
         let plain = serde_json::to_string(&pulse()).unwrap();
         assert!(!plain.contains("depth") && !plain.contains("filter"), "{plain}");
+    }
+}
+
+/// grandMA3's MAtricks against this model: value fans, the phase
+/// spread's align, Pick, invert of absolute values, Width, per-line
+/// ranges, trick presets by reference and spread by distance.
+#[cfg(test)]
+mod matricks_tests {
+    use super::*;
+    use crate::selection::{Axis, FixtureInfo, Rig};
+    use crate::tricks::{Curve, Fan, FanShape, Keyframes, Trick};
+    use patch::{Placement, Quat, Vec3};
+
+    fn head(chan: ChanId, x: f64, y: f64) -> FixtureInfo {
+        FixtureInfo {
+            chan,
+            placement: Some(Placement {
+                position: Vec3 { x, y, z: 5.0 },
+                orientation: Quat {
+                    w: 1.0,
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            }),
+            manufacturer: String::new(),
+            model: String::new(),
+            tags: Vec::new(),
+        }
+    }
+
+    /// A 4 × 4 matrix a metre apart, channel `y * 4 + x + 1` at `(x, y)`.
+    fn matrix() -> Rig {
+        let mut f = Vec::new();
+        for y in 0..4u32 {
+            for x in 0..4u32 {
+                f.push(head(y * 4 + x + 1, f64::from(x), f64::from(y)));
+            }
+        }
+        Rig::new(f)
+    }
+
+    fn value(emits: &[Emit], chan: ChanId, attr: &Attribute) -> Option<f32> {
+        emits
+            .iter()
+            .find(|e| e.value.chan == chan && e.value.attr == *attr)
+            .map(|e| e.value.value)
+    }
+
+    fn near(got: Option<f32>, want: f32) -> bool {
+        got.is_some_and(|g| (g - want).abs() < 1e-4)
+    }
+
+    fn one_step(chans: Vec<ChanId>, apply: RecipeApply, tricks: Vec<Trick>) -> Recipe {
+        Recipe {
+            tricks,
+            ..Recipe::new(Selection::Chans(chans), apply)
+        }
+    }
+
+    fn dimmer_fan(fan: Fan) -> RecipeApply {
+        RecipeApply::Fan {
+            attr: Attribute::Dimmer,
+            fan,
+            relative: false,
+            axis: Axis::X,
+        }
+    }
+
+    /// A static value fans across the selection: the ends land where
+    /// the align says, and the value is absolute unless asked.
+    // r[verify tricks.spread.attributes]
+    // r[verify tricks.fan.shapes]
+    #[test]
+    fn a_fan_spreads_one_value_across_the_selection() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let five: Vec<ChanId> = (1..=5).collect();
+        let emits = expand_recipe(&one_step(five.clone(), dimmer_fan(Fan::new(0.0, 1.0)), vec![]), &show, 0.0);
+        for (chan, want) in five.iter().zip([0.0, 0.25, 0.5, 0.75, 1.0]) {
+            assert!(near(value(&emits, *chan, &Attribute::Dimmer), want), "{chan}: {emits:?}");
+        }
+        assert!(emits.iter().all(|e| !e.relative));
+        // `<>`: the centre takes `to`, both ends `from` — symmetric.
+        let centre_out = Fan::shaped(0.2, 1.0, FanShape::CentreOut, Curve::Linear);
+        let emits = expand_recipe(&one_step(five.clone(), dimmer_fan(centre_out), vec![]), &show, 0.0);
+        assert!(near(value(&emits, 1, &Attribute::Dimmer), 0.2));
+        assert!(near(value(&emits, 5, &Attribute::Dimmer), 0.2));
+        assert!(near(value(&emits, 3, &Attribute::Dimmer), 1.0));
+        assert_eq!(value(&emits, 2, &Attribute::Dimmer), value(&emits, 4, &Attribute::Dimmer));
+        // One fixture takes `from`.
+        let emits = expand_recipe(&one_step(vec![9], dimmer_fan(Fan::new(0.3, 1.0)), vec![]), &show, 0.0);
+        assert!(near(value(&emits, 9, &Attribute::Dimmer), 0.3));
+    }
+
+    /// A relative pan fan opens symmetrically about the aim: mirror
+    /// fixtures take equal and opposite deltas. Folded, a pair shares
+    /// one value; blocked, a pair shares it too.
+    // r[verify tricks.spread.attributes]
+    // r[verify tricks.spread.blocks-are-units]
+    #[test]
+    fn a_relative_pan_fan_is_symmetric_and_lands_per_unit() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let pan = RecipeApply::Fan {
+            attr: Attribute::Pan,
+            fan: Fan::new(-30.0, 30.0),
+            relative: true,
+            axis: Axis::X,
+        };
+        let six: Vec<ChanId> = (1..=6).collect();
+        let emits = expand_recipe(&one_step(six.clone(), pan.clone(), vec![]), &show, 0.0);
+        assert!(emits.iter().all(|e| e.relative));
+        for c in 1..=3 {
+            let (a, b) = (value(&emits, c, &Attribute::Pan), value(&emits, 7 - c, &Attribute::Pan));
+            assert!(near(a, -b.unwrap_or(f32::NAN)), "{c}: {a:?} {b:?}");
+        }
+        // Folded: the ends share `from`, the centre pair `to`.
+        let folded = expand_recipe(&one_step(six.clone(), pan.clone(), vec![Trick::Wings(2)]), &show, 0.0);
+        assert!(near(value(&folded, 1, &Attribute::Pan), -30.0) && near(value(&folded, 6, &Attribute::Pan), -30.0));
+        assert!(near(value(&folded, 3, &Attribute::Pan), 30.0) && near(value(&folded, 4, &Attribute::Pan), 30.0));
+        // Blocked pairs: three values over six fixtures.
+        let blocked = expand_recipe(&one_step(six, pan, vec![Trick::Block(2)]), &show, 0.0);
+        assert_eq!(value(&blocked, 1, &Attribute::Pan), value(&blocked, 2, &Attribute::Pan));
+        assert!(near(value(&blocked, 3, &Attribute::Pan), 0.0));
+    }
+
+    /// A fan along Y runs across the rows and is the same along each:
+    /// the axis is the unit grid's, so a matrix fans as rows.
+    // r[verify tricks.grid]
+    #[test]
+    fn a_fan_along_y_runs_across_the_rows() {
+        let rig = matrix();
+        let show = Show::new(&[], &rig);
+        let apply = RecipeApply::Fan {
+            attr: Attribute::Zoom,
+            fan: Fan::new(0.0, 0.9),
+            relative: false,
+            axis: Axis::Y,
+        };
+        let emits = expand_recipe(&one_step((1..=16).collect(), apply, vec![]), &show, 0.0);
+        for y in 0..4u32 {
+            let want = 0.3 * f32::from(u8::try_from(y).unwrap_or(0));
+            for x in 0..4u32 {
+                assert!(near(value(&emits, y * 4 + x + 1, &Attribute::Zoom), want), "({x}, {y})");
+            }
+        }
+    }
+
+    /// Several values placed along the axis, interpolated between.
+    // r[verify tricks.keyframes]
+    #[test]
+    fn fan_keyframes_shape_a_scalar_by_hand() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let apply = RecipeApply::FanKeyframes {
+            attr: Attribute::Tilt,
+            keyframes: Keyframes {
+                points: vec![10.0, -10.0, 10.0],
+                ..Keyframes::default()
+            },
+            relative: true,
+            axis: Axis::X,
+        };
+        let emits = expand_recipe(&one_step((1..=5).collect(), apply, vec![]), &show, 0.0);
+        let tilts: Vec<Option<f32>> = (1..=5).map(|c| value(&emits, c, &Attribute::Tilt)).collect();
+        assert!(
+            near(tilts[0], 10.0) && near(tilts[1], 0.0) && near(tilts[2], -10.0) && near(tilts[4], 10.0),
+            "{tilts:?}"
+        );
+    }
+
+    /// A picked section is all the recipe lights; stepping the index
+    /// steps the section — one per Go.
+    // r[verify tricks.composable]
+    #[test]
+    fn pick_lights_one_section_and_steps() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let lit = |index| -> Vec<ChanId> {
+            let recipe = one_step(
+                (1..=9).collect(),
+                RecipeApply::Dimmer(1.0),
+                vec![Trick::Block(3), Trick::Pick { index, of: None }],
+            );
+            expand_recipe(&recipe, &show, 0.0).iter().map(|e| e.value.chan).collect()
+        };
+        assert_eq!(lit(0), vec![1, 2, 3]);
+        assert_eq!(lit(1), vec![4, 5, 6]);
+        assert_eq!(lit(3), vec![1, 2, 3], "past the end starts over");
+    }
+
+    /// An absolute invert mirrors an absolute aim about home and an
+    /// absolute level about the middle, on the chosen side only.
+    // r[verify tricks.invert]
+    // r[verify effects.invert]
+    #[test]
+    fn an_absolute_invert_reflects_about_the_attributes_centre() {
+        use crate::tricks::{InvertScope, InvertStyle, Side};
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let apply = RecipeApply::Raw(vec![(Attribute::Pan, 30.0), (Attribute::Dimmer, 0.8)]);
+        let invert = |side| Trick::InvertWith {
+            style: InvertStyle::All,
+            side,
+            scope: InvertScope::Absolute,
+        };
+        let far = expand_recipe(&one_step(vec![1, 2, 3, 4], apply.clone(), vec![invert(Side::Far)]), &show, 0.0);
+        assert!(near(value(&far, 1, &Attribute::Pan), 30.0) && near(value(&far, 2, &Attribute::Pan), 30.0));
+        assert!(near(value(&far, 3, &Attribute::Pan), -30.0) && near(value(&far, 4, &Attribute::Pan), -30.0));
+        assert!(near(value(&far, 4, &Attribute::Dimmer), 0.2));
+        let near_side = expand_recipe(&one_step(vec![1, 2, 3, 4], apply.clone(), vec![invert(Side::Near)]), &show, 0.0);
+        assert!(near(value(&near_side, 1, &Attribute::Pan), -30.0) && near(value(&near_side, 4, &Attribute::Pan), 30.0));
+        // A plain Invert still leaves absolute values alone.
+        let plain = expand_recipe(&one_step(vec![1, 2], apply, vec![Trick::Invert(InvertStyle::All)]), &show, 0.0);
+        assert!(near(value(&plain, 2, &Attribute::Pan), 30.0));
+    }
+
+    /// Width turns a line into rows the Y spread can run down: eight in
+    /// a row at `Width(4)`, half a cycle of Y spread, and the second
+    /// four sit half a cycle on from the first.
+    // r[verify tricks.grid]
+    #[test]
+    fn width_lets_a_y_spread_run_down_a_wrapped_line() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let mut recipe = one_step((1..=8).collect(), RecipeApply::Dimmer(0.0), vec![Trick::Width(4)]);
+        recipe.steps = (1..=4u8)
+            .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+            .collect();
+        recipe.timing.phase_spread_y_deg = 360.0;
+        let emits = expand_recipe(&recipe, &show, 0.0);
+        for chan in 1..=4 {
+            assert!(near(value(&emits, chan, &Attribute::Dimmer), 0.1), "{chan}");
+            assert!(near(value(&emits, chan + 4, &Attribute::Dimmer), 0.3), "{}", chan + 4);
+        }
+    }
+
+    /// Per line, the phase spread runs over each row's own length: on
+    /// rows of four and two, the short row's second unit is half a
+    /// cycle on, not a quarter.
+    // r[verify tricks.grid]
+    #[test]
+    fn per_line_spreads_the_phase_over_each_rows_own_length() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let target = Selection::Layout {
+            of: Box::new(Selection::Chans((1..=6).collect())),
+            rows: vec![vec![1, 2, 3, 4], vec![5, 6]],
+        };
+        let step = |tricks: Vec<Trick>| {
+            let mut recipe = one_step(Vec::new(), RecipeApply::Dimmer(0.0), tricks);
+            recipe.target = target.clone();
+            recipe.steps = (1..=4u8)
+                .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+                .collect();
+            recipe.timing.phase_spread_deg = 360.0;
+            value(&expand_recipe(&recipe, &show, 0.0), 6, &Attribute::Dimmer)
+        };
+        assert!(near(step(vec![]), 0.2), "a quarter on, over the longest row");
+        assert!(near(step(vec![Trick::PerLine]), 0.3), "half on, over its own");
+    }
+
+    fn presets(entries: Vec<(&str, crate::library::TrickPreset)>) -> BTreeMap<String, crate::library::TrickPreset> {
+        entries.into_iter().map(|(n, p)| (n.to_owned(), p)).collect()
+    }
+
+    /// A recipe names a whole trick preset: its chain comes before the
+    /// recipe's own, and its timing fills what the recipe leaves unset
+    /// — the innermost that sets a value wins.
+    // r[verify tricks.shared-or-inline]
+    #[test]
+    fn a_trick_preset_layers_under_the_recipe() {
+        use crate::library::{FromTo, TrickPreset};
+        use crate::tricks::InvertStyle;
+        let pool = presets(vec![(
+            "Fold",
+            TrickPreset {
+                tricks: vec![Trick::Wings(2)],
+                phase: Some(FromTo { from: 0.0, to: 360.0 }),
+                speed: Some(FromTo { from: 1.0, to: 2.0 }),
+                direction: Some(Play::Reverse),
+                ..TrickPreset::default()
+            },
+        )]);
+        // A chain of the same name loses to the preset.
+        let chains = BTreeMap::from([("Fold".to_string(), vec![Trick::Block(3)])]);
+        let show = Show {
+            trick_presets: &pool,
+            named_tricks: &chains,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        let mut recipe = one_step((1..=6).collect(), RecipeApply::Dimmer(1.0), vec![Trick::Invert(InvertStyle::Pan)]);
+        recipe.tricks_ref = Some("Fold".into());
+        assert_eq!(
+            recipe.effective_tricks(&show),
+            vec![Trick::Wings(2), Trick::Invert(InvertStyle::Pan)]
+        );
+        let t = recipe.effective_timing(&show);
+        assert_eq!((t.phase_spread_deg, t.direction), (360.0, Play::Reverse));
+        assert_eq!((t.speed_from, t.speed_to), (1.0, 2.0));
+        // The recipe's own values win where it sets them.
+        recipe.timing.phase_spread_deg = 90.0;
+        recipe.timing.direction = Play::Bounce;
+        let t = recipe.effective_timing(&show);
+        assert_eq!((t.phase_spread_deg, t.direction), (90.0, Play::Bounce));
+        assert_eq!(t.speed_to, 2.0, "and the rest is still the preset's");
+        // With no preset by that name, the chain is found as before.
+        let chains_only = Show {
+            named_tricks: &chains,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        assert_eq!(recipe.effective_tricks(&chains_only)[0], Trick::Block(3));
+        assert_eq!(recipe.effective_timing(&chains_only), recipe.timing);
+        // Neither has it: reported. A preset alone: not.
+        recipe.tricks_ref = Some("Nope".into());
+        let cue = Cue {
+            name: "c".into(),
+            recipes: vec![recipe.clone().into()],
+            ..Cue::default()
+        };
+        assert!(unresolved(std::slice::from_ref(&cue), &show).iter().any(|p| p.contains("\"Nope\"")));
+        recipe.tricks_ref = Some("Fold".into());
+        let only_preset = Show {
+            trick_presets: &pool,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        let cue = Cue {
+            recipes: vec![recipe.into()],
+            ..cue
+        };
+        assert!(unresolved(&[cue], &only_preset).iter().all(|p| !p.contains("shared tricks")));
+    }
+
+    /// The reference is live: the same recipe over an edited preset
+    /// plays the edit, with no copy to refresh. The preset's grid is the
+    /// layout when the target declares none.
+    // r[verify tricks.shared-or-inline]
+    #[test]
+    fn a_trick_preset_is_read_live() {
+        use crate::library::TrickPreset;
+        let mut recipe = one_step((1..=4).collect(), RecipeApply::Dimmer(0.0), vec![]);
+        recipe.steps = (1..=4u8)
+            .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+            .collect();
+        recipe.timing.phase_spread_deg = 360.0;
+        recipe.tricks_ref = Some("Look".into());
+        let play = |preset: TrickPreset| -> Vec<Option<f32>> {
+            let pool = presets(vec![("Look", preset)]);
+            let show = Show {
+                trick_presets: &pool,
+                ..Show::new(&[], &crate::selection::EMPTY_RIG)
+            };
+            let emits = expand_recipe(&recipe, &show, 0.0);
+            (1..=4).map(|c| value(&emits, c, &Attribute::Dimmer)).collect()
+        };
+        let before = play(TrickPreset::default());
+        let after = play(TrickPreset {
+            tricks: vec![Trick::Reverse],
+            ..TrickPreset::default()
+        });
+        assert!(near(before[0], 0.1) && near(after[0], 0.4), "{before:?} {after:?}");
+        // The preset's grid: two rows of two, so a Y spread steps them.
+        let mut rows = recipe.clone();
+        rows.timing.phase_spread_deg = 0.0;
+        rows.timing.phase_spread_y_deg = 360.0;
+        let pool = presets(vec![(
+            "Look",
+            TrickPreset {
+                grid: Some(vec![vec![1, 2], vec![3, 4]]),
+                ..TrickPreset::default()
+            },
+        )]);
+        let show = Show {
+            trick_presets: &pool,
+            ..Show::new(&[], &crate::selection::EMPTY_RIG)
+        };
+        let emits = expand_recipe(&rows, &show, 0.0);
+        assert!(near(value(&emits, 2, &Attribute::Dimmer), 0.1) && near(value(&emits, 3, &Attribute::Dimmer), 0.3));
+    }
+
+    /// Spread by metres: a truss with a gap in it has the gap in the
+    /// chase; an evenly hung one chases exactly as by index.
+    // r[verify effects.phase.spread]
+    #[test]
+    fn a_spread_by_metres_follows_where_the_fixtures_hang() {
+        use crate::step::SpreadBy;
+        let play = |xs: &[f64], by: SpreadBy| -> Vec<Option<f32>> {
+            let rig = Rig::new(xs.iter().zip(1u32..).map(|(x, c)| head(c, *x, 0.0)).collect());
+            let show = Show::new(&[], &rig);
+            let mut recipe = one_step((1..=4).collect(), RecipeApply::Dimmer(0.0), vec![]);
+            recipe.steps = (1..=4u8)
+                .map(|i| Step::new(vec![RecipeApply::Dimmer(f32::from(i) / 10.0)]))
+                .collect();
+            recipe.timing.phase_spread_deg = 360.0;
+            recipe.timing.spread_by = by;
+            let emits = expand_recipe(&recipe, &show, 0.0);
+            (1..=4).map(|c| value(&emits, c, &Attribute::Dimmer)).collect()
+        };
+        let gap = [0.0, 1.0, 2.0, 6.0];
+        let by_index = play(&gap, SpreadBy::Index);
+        let by_metres = play(&gap, SpreadBy::Metres);
+        assert!(near(by_index[2], 0.3), "{by_index:?}");
+        assert!(
+            near(by_metres[2], 0.2),
+            "the third head is a sixth of the way along, not half: {by_metres:?}"
+        );
+        assert!(near(by_metres[3], 0.4) && near(by_metres[0], 0.1));
+        let even = [0.0, 2.0, 4.0, 6.0];
+        assert_eq!(play(&even, SpreadBy::Metres), play(&even, SpreadBy::Index));
+        // On disk only when set.
+        let json = serde_json::to_string(&Timing::default()).unwrap_or_default();
+        assert!(!json.contains("spread_by"), "{json}");
+        let t: Timing = serde_json::from_str(r#"{"spread_by":"Metres"}"#).unwrap_or_default();
+        assert_eq!(t.spread_by, SpreadBy::Metres);
+    }
+
+    /// On disk: relative and axis are left out at their defaults.
+    #[test]
+    fn a_fan_apply_round_trips_as_json() {
+        let apply = dimmer_fan(Fan::new(0.0, 1.0));
+        let json = serde_json::to_string(&apply).unwrap_or_default();
+        assert_eq!(json, r#"{"Fan":{"attr":"Dimmer","fan":{"from":0.0,"to":1.0}}}"#);
+        let full = r#"{"Fan":{"attr":"Pan","fan":{"from":-1.0,"to":1.0,"shape":"EndsIn"},"relative":true,"axis":"Y"}}"#;
+        let back: RecipeApply = serde_json::from_str(full).unwrap_or(RecipeApply::Dimmer(0.0));
+        assert!(matches!(back, RecipeApply::Fan { relative: true, axis: Axis::Y, fan, .. } if fan.shape == FanShape::EndsIn));
+        assert_eq!(serde_json::to_string(&back).unwrap_or_default(), full);
+    }
+
+    /// A phaser whose steps are fans breathes between them, and `size`
+    /// scales an absolute one about the middle of both its ends.
+    #[test]
+    fn a_phaser_of_fans_blends_per_unit() {
+        let show = Show::new(&[], &crate::selection::EMPTY_RIG);
+        let recipe = Recipe {
+            steps: vec![
+                Step {
+                    transition: 1.0,
+                    ..Step::new(vec![dimmer_fan(Fan::new(0.0, 1.0))])
+                },
+                Step {
+                    transition: 1.0,
+                    ..Step::new(vec![dimmer_fan(Fan::new(0.0, 0.0))])
+                },
+            ],
+            timing: Timing {
+                speed: crate::step::Speed::Hz(1.0),
+                ..Timing::default()
+            },
+            ..Recipe::new(Selection::Chans(vec![1, 2, 3]), RecipeApply::Dimmer(0.0))
+        };
+        let quarter = expand_recipe(&recipe, &show, 0.25);
+        assert!(near(value(&quarter, 1, &Attribute::Dimmer), 0.0));
+        assert!(near(value(&quarter, 3, &Attribute::Dimmer), 0.5), "{quarter:?}");
     }
 }

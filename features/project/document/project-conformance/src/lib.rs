@@ -869,8 +869,8 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
         Err(ProjectError::Item(ItemError::FadesDontFit { id: ItemId(10) }))
     );
     assert_eq!(
-        project.execute(light_safety::SafetyAction::SetStrobe { max_hz: 5.0, enabled: true }.into()),
-        Err(ProjectError::Safety(light_safety::SafetyError::AboveVenueCeiling { max_hz: 5.0, ceiling: 3.0 }))
+        project.execute(light_safety::SafetyAction::SetStrobe { max_hz: 30.0, enabled: true }.into()),
+        Err(ProjectError::Safety(light_safety::SafetyError::AboveVenueCeiling { max_hz: 30.0, ceiling: 22.0 }))
     );
     assert_eq!(project.state(), song(), "not even the mute before the refusal");
 }

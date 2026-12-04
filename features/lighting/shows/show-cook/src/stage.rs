@@ -32,6 +32,13 @@ pub struct Stage {
     pub defaults: HashMap<(ChanId, Attribute), f32>,
     /// Beam and gobo presets by name, for a lighting item's beam clips.
     pub beams: std::collections::BTreeMap<String, light_show::library::Beam>,
+    /// Trick presets (MAtricks pool objects) by name, for a lighting
+    /// item's effects: the profile's chains of tricks, or the show
+    /// library's presets whole (tricks, phase, speed, direction).
+    pub trick_presets: std::collections::BTreeMap<String, light_show::library::TrickPreset>,
+    /// The show library's scenes by name (`show::Library::scenes`): what a
+    /// set clip with no palettes of its own plays.
+    pub scenes: std::collections::BTreeMap<String, lighting_item::Palettes>,
 }
 
 /// Why a stage couldn't be read.
@@ -149,8 +156,10 @@ impl Stage {
             rig,
             palettes,
             roles,
+            trick_presets: chains_as_presets(&profile.tricks),
             profile,
             beams: std::collections::BTreeMap::new(),
+            scenes: std::collections::BTreeMap::new(),
         })
     }
 
@@ -180,8 +189,12 @@ impl Stage {
         );
         let (profile, palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
         let beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
+        let trick_presets = light_show::contract::trick_presets_from_contract(&show.library).unwrap_or_default();
+        let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
         Stage {
             beams,
+            trick_presets,
+            scenes,
             defaults: table.defaults(),
             table,
             groups: patch.groups().to_vec(),
@@ -189,6 +202,21 @@ impl Stage {
             palettes,
             roles: light_show::contract::bindings_from_contract(patch.bindings()),
             profile,
+        }
+    }
+
+    /// What a set clip's content plays: its own palettes, or, holding none,
+    /// the library scene it names (none when the library has no such
+    /// scene: it plays nothing). `None` for content that isn't a set.
+    #[must_use]
+    pub fn set_of<'a>(&'a self, content: &'a lighting_item::ClipContent) -> Option<&'a lighting_item::Palettes> {
+        match content {
+            lighting_item::ClipContent::Preset {
+                kind: lighting_item::PresetKind::Set,
+                name,
+                palettes,
+            } if palettes.is_empty() => self.scenes.get(name),
+            other => other.set(),
         }
     }
 
@@ -205,9 +233,25 @@ impl Stage {
             bundles: &self.profile.bundles,
             looks: &self.profile.looks,
             named_tricks: &self.profile.tricks,
+            trick_presets: &self.trick_presets,
             ..Show::new(&self.groups, &self.rig)
         }
     }
+}
+
+/// A profile's named chains of tricks as trick presets of only their
+/// tricks.
+fn chains_as_presets(chains: &std::collections::BTreeMap<String, Vec<light_patch::tricks::Trick>>) -> std::collections::BTreeMap<String, light_show::library::TrickPreset> {
+    chains
+        .iter()
+        .map(|(name, tricks)| {
+            let preset = light_show::library::TrickPreset {
+                tricks: tricks.clone(),
+                ..light_show::library::TrickPreset::default()
+            };
+            (name.clone(), preset)
+        })
+        .collect()
 }
 
 /// The colour splits a profile file carries under its own `splits` key

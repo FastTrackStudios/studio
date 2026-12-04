@@ -127,9 +127,11 @@ pub struct FromTo {
 ///
 /// `tricks` cut the selection (block, group, wings, shuffle, shift,
 /// reverse, mirror, per axis with `OnAxis`); the from–to pairs then land
-/// on the *units* in their shaped order. Applied to a recipe by
-/// [`TrickPreset::apply`]; applied to a cue, `delay` and `fade` become its
-/// fan.
+/// on the *units* in their shaped order. Two ways onto a recipe: copied
+/// by [`TrickPreset::apply`], or named live by the recipe's `tricks_ref`
+/// when the show carries it (`Show::trick_presets`), which layers it
+/// under the recipe ([`TrickPreset::under`]) and follows every edit.
+/// Applied to a cue, `delay` and `fade` become its fan.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrickPreset {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -145,6 +147,20 @@ pub struct TrickPreset {
     /// Rate multiplier, first unit to last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<FromTo>,
+    /// The same along the grid's Y and Z.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_y: Option<FromTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_z: Option<FromTo>,
+    /// Where the phase spread's ends land (grandMA3's align on phase),
+    /// and how it runs between them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_shape: Option<crate::tricks::FanShape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_curve: Option<crate::tricks::Curve>,
+    /// Spread by place in the order or by real distance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread_by: Option<crate::step::SpreadBy>,
     /// Delay and fade, in beats, first unit to last: a static look that
     /// wipes. They are a cue's (`Cue::fan`), not a recipe's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +199,23 @@ impl TrickPreset {
             recipe.timing.speed_from = s.from;
             recipe.timing.speed_to = s.to;
         }
+        if let Some(s) = self.speed_y {
+            recipe.timing.speed_y_from = s.from;
+            recipe.timing.speed_y_to = s.to;
+        }
+        if let Some(s) = self.speed_z {
+            recipe.timing.speed_z_from = s.from;
+            recipe.timing.speed_z_to = s.to;
+        }
+        if let Some(shape) = self.phase_shape {
+            recipe.timing.phase_shape = shape;
+        }
+        if let Some(curve) = self.phase_curve {
+            recipe.timing.phase_curve = curve;
+        }
+        if let Some(by) = self.spread_by {
+            recipe.timing.spread_by = by;
+        }
         if let Some(direction) = self.direction {
             recipe.timing.direction = direction;
         }
@@ -193,6 +226,71 @@ impl TrickPreset {
             };
             recipe.target = crate::Selection::Layout { of, rows: rows.clone() };
         }
+    }
+
+    /// The timing a recipe plays with this preset under it — the live
+    /// reference's layering. The innermost that sets a value wins: each
+    /// value the recipe's own timing leaves at its default is the
+    /// preset's, and each it sets is its own. Phase is one choice per
+    /// axis (X's offset and spread together), speed one per axis (from
+    /// and to together), direction and the phase's align one each.
+    /// Rate, measure and `once` are always the recipe's: a preset has
+    /// none.
+    // r[impl tricks.shared-or-inline]
+    #[must_use]
+    pub fn under(&self, own: &crate::step::Timing) -> crate::step::Timing {
+        // Exactly the default, as written: a set value never is by accident.
+        fn unset(a: f32, default: f32) -> bool {
+            a.to_bits() == default.to_bits()
+        }
+        let d = crate::step::Timing::default();
+        let mut t = own.clone();
+        if let Some(p) = self.phase
+            && unset(own.phase_offset_deg, d.phase_offset_deg)
+            && unset(own.phase_spread_deg, d.phase_spread_deg)
+        {
+            t.phase_offset_deg = p.from;
+            t.phase_spread_deg = p.to - p.from;
+        }
+        if let Some(p) = self.phase_y
+            && unset(own.phase_spread_y_deg, d.phase_spread_y_deg)
+        {
+            t.phase_spread_y_deg = p.to - p.from;
+        }
+        if let Some(p) = self.phase_z
+            && unset(own.phase_spread_z_deg, d.phase_spread_z_deg)
+        {
+            t.phase_spread_z_deg = p.to - p.from;
+        }
+        // One axis's speed spread: the preset's when the recipe's is 1 → 1.
+        let speed = |preset: Option<FromTo>, from: f32, to: f32| match preset {
+            Some(s) if unset(from, 1.0) && unset(to, 1.0) => (s.from, s.to),
+            _ => (from, to),
+        };
+        (t.speed_from, t.speed_to) = speed(self.speed, own.speed_from, own.speed_to);
+        (t.speed_y_from, t.speed_y_to) = speed(self.speed_y, own.speed_y_from, own.speed_y_to);
+        (t.speed_z_from, t.speed_z_to) = speed(self.speed_z, own.speed_z_from, own.speed_z_to);
+        if let Some(direction) = self.direction
+            && own.direction == d.direction
+        {
+            t.direction = direction;
+        }
+        if let Some(shape) = self.phase_shape
+            && own.phase_shape == d.phase_shape
+        {
+            t.phase_shape = shape;
+        }
+        if let Some(curve) = self.phase_curve
+            && own.phase_curve == d.phase_curve
+        {
+            t.phase_curve = curve;
+        }
+        if let Some(by) = self.spread_by
+            && own.spread_by == d.spread_by
+        {
+            t.spread_by = by;
+        }
+        t
     }
 
     /// The cue fan this preset asks for, when it spreads delay or fade.
@@ -211,7 +309,23 @@ impl TrickPreset {
         Some(crate::cue::CueFan {
             delay: fan(self.delay),
             fade: fan(self.fade),
+            ..crate::cue::CueFan::default()
         })
+    }
+
+    /// This preset's fan on a cue: its delay and fade spread (as
+    /// [`TrickPreset::cue_fan`]) over units of the preset's own tricks
+    /// (`Cue::fan_tricks`), so a preset that blocks or folds the rig
+    /// fans its pairs together. False, and the cue untouched, when the
+    /// preset spreads neither.
+    // r[impl cues.fan]
+    pub fn fan_onto(&self, cue: &mut crate::cue::Cue) -> bool {
+        let Some(fan) = self.cue_fan() else {
+            return false;
+        };
+        cue.fan = Some(fan);
+        cue.fan_tricks.clone_from(&self.tricks);
+        true
     }
 }
 
@@ -434,5 +548,34 @@ mod tests {
         assert!((recipe.timing.phase_spread_deg - 360.0).abs() < 1e-6);
         assert!((recipe.timing.rate_at(11, 12) - 2.0).abs() < 1e-6);
         assert!((recipe.timing.rate_at(0, 12) - 1.0).abs() < 1e-6);
+        // Per axis, and the phase's align.
+        let preset: TrickPreset = serde_json::from_value(serde_json::json!({
+            "speed_y": {"from": 1.0, "to": 3.0},
+            "phase_shape": "CentreOut",
+            "phase_curve": "Sine"
+        }))
+        .unwrap_or_default();
+        preset.apply(&mut recipe);
+        assert_eq!((recipe.timing.speed_y_from, recipe.timing.speed_y_to), (1.0, 3.0));
+        assert_eq!(recipe.timing.phase_shape, crate::tricks::FanShape::CentreOut);
+        assert_eq!(recipe.timing.phase_curve, crate::tricks::Curve::Sine);
+    }
+
+    /// A preset's fan lands on a cue with the preset's tricks as the
+    /// fan's own; a preset with no fan leaves the cue alone.
+    #[test]
+    fn a_trick_presets_fan_carries_its_tricks_onto_a_cue() {
+        let preset: TrickPreset = serde_json::from_value(serde_json::json!({
+            "tricks": [{"Wings": 2}],
+            "delay": {"from": 0.0, "to": 2.0}
+        }))
+        .unwrap_or_default();
+        let mut cue = crate::cue::Cue::default();
+        assert!(preset.fan_onto(&mut cue));
+        assert_eq!(cue.fan_tricks, vec![Trick::Wings(2)]);
+        assert_eq!(cue.fan.map(|f| (f.delay.from, f.delay.to)), Some((0.0, 2.0)));
+        let mut untouched = crate::cue::Cue::default();
+        assert!(!TrickPreset::default().fan_onto(&mut untouched));
+        assert_eq!(untouched, crate::cue::Cue::default());
     }
 }

@@ -13,6 +13,7 @@
 //! in the show, with no special case and no second code path.
 
 use crate::num::float_of;
+use crate::tricks::{Curve, FanShape};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -311,6 +312,83 @@ pub struct Timing {
     pub speed_from: f32,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub speed_to: f32,
+    /// The same rate spread along the grid's **Y** and **Z**: a unit's
+    /// rate is the X spread's times Y's times Z's, so `1 → 1` on an axis
+    /// leaves it out. grandMA3's Speed From/To per axis.
+    // r[impl tricks.spread.attributes] - speed, per axis
+    // r[impl tricks.grid] - speed spread per axis
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed_y_from: f32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed_y_to: f32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed_z_from: f32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed_z_to: f32,
+    /// Where the phase spread's ends land along each axis — grandMA3's
+    /// align (`<`, `>`, `<>`, `><`) on phase. The default, `FromFirst`,
+    /// is what the spread always did: the first unit at 0 and each next
+    /// one `spread / count` further, so 360 never puts the last unit
+    /// back on the first's phase. `CentreOut` runs a chase from both
+    /// ends to the middle without a fold; `EndsIn` the other way.
+    // r[impl effects.align] - on the phase spread
+    // r[impl effects.phase.spread]
+    #[serde(default = "from_first", skip_serializing_if = "is_from_first")]
+    pub phase_shape: FanShape,
+    /// How the phase runs between the ends: a straight line, or eased.
+    // r[impl effects.align]
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub phase_curve: Curve,
+    /// What the phase and speed spreads count along an axis: a unit's
+    /// place in the order (`Index`, the default), or how far along the
+    /// rig it really hangs (`Metres`, from the fixtures' placements), so
+    /// a truss with a gap in it has the gap in the chase too. A unit the
+    /// rig can't place falls back to its index.
+    // r[impl effects.phase.spread] - by distance
+    #[serde(default, skip_serializing_if = "SpreadBy::is_index")]
+    pub spread_by: SpreadBy,
+}
+
+/// What a spread counts along an axis — see [`Timing::spread_by`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+// r[impl effects.phase.spread]
+pub enum SpreadBy {
+    /// The unit's place in the order: `index / count`.
+    #[default]
+    Index,
+    /// Where it really hangs, 0 at one end of the rig and 1 at the other.
+    Metres,
+}
+
+impl SpreadBy {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_index(&self) -> bool {
+        *self == Self::Index
+    }
+}
+
+const fn from_first() -> FanShape {
+    FanShape::FromFirst
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+fn is_from_first(shape: &FanShape) -> bool {
+    *shape == FanShape::FromFirst
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+fn is_linear(curve: &Curve) -> bool {
+    *curve == Curve::Linear
+}
+
+/// A rate multiplier along one axis: `from` at the first unit, `to` at
+/// the last, a straight line between; `from` on an axis of one.
+fn axis_rate(from: f32, to: f32, index: usize, count: usize) -> f32 {
+    if count <= 1 {
+        return from;
+    }
+    let t = float_of(index) / float_of(count.saturating_sub(1));
+    (to - from).mul_add(t, from)
 }
 
 impl Default for Timing {
@@ -326,6 +404,13 @@ impl Default for Timing {
             once: false,
             speed_from: 1.0,
             speed_to: 1.0,
+            speed_y_from: 1.0,
+            speed_y_to: 1.0,
+            speed_z_from: 1.0,
+            speed_z_to: 1.0,
+            phase_shape: FanShape::FromFirst,
+            phase_curve: Curve::Linear,
+            spread_by: SpreadBy::Index,
         }
     }
 }
@@ -355,11 +440,39 @@ impl Timing {
     // r[impl effects.play] - Reverse mirrors the spread fraction
     #[must_use]
     pub fn spread_fraction(&self, index: usize, count: usize) -> f32 {
-        let f = if count > 1 { float_of(index) / float_of(count) } else { 0.0 };
+        let f = self.phase_place(index, count);
         match self.direction {
             Play::Reverse => 1.0 - f,
             _ => f,
         }
+    }
+
+    /// [`Timing::spread_fraction`] for the unit at `pos` along `axis`:
+    /// by its index, or — spreading by metres, where the rig placed it —
+    /// by where it hangs, through the same align and curve.
+    fn axis_fraction(&self, pos: &crate::tricks::UnitPos, axis: crate::selection::Axis) -> f32 {
+        let (index, count) = pos.along(axis);
+        match (self.spread_by, pos.real_along(axis)) {
+            (SpreadBy::Metres, Some(t)) if count > 1 => {
+                let f = self.phase_curve.apply(self.phase_shape.place_at(t, count));
+                match self.direction {
+                    Play::Reverse => 1.0 - f,
+                    _ => f,
+                }
+            }
+            _ => self.spread_fraction(index, count),
+        }
+    }
+
+    /// Where unit `index` of `count` sits along the phase spread, 0…1,
+    /// under `phase_shape` and `phase_curve`. The default is `index /
+    /// count`, and 0 on an axis of one.
+    // r[impl effects.align]
+    fn phase_place(&self, index: usize, count: usize) -> f32 {
+        if count <= 1 {
+            return 0.0;
+        }
+        self.phase_curve.apply(self.phase_shape.place(index, count))
     }
 
     /// The phase offset, in **cycles**, of a unit at `pos` in the grid:
@@ -377,10 +490,7 @@ impl Timing {
     #[must_use]
     pub fn spread_fraction_3d(&self, pos: &crate::tricks::UnitPos) -> f32 {
         use crate::selection::Axis;
-        let f = |axis: Axis| match self.direction {
-            Play::Reverse => 1.0 - pos.fraction(axis),
-            _ => pos.fraction(axis),
-        };
+        let f = |axis: Axis| self.axis_fraction(pos, axis);
         (f(Axis::X) * self.phase_spread_deg + f(Axis::Y) * self.phase_spread_y_deg + f(Axis::Z) * self.phase_spread_z_deg) / 360.0
     }
 
@@ -394,7 +504,7 @@ impl Timing {
     pub fn build_fraction_3d(&self, pos: &crate::tricks::UnitPos) -> f32 {
         let total = self.phase_spread_deg.abs() + self.phase_spread_y_deg.abs() + self.phase_spread_z_deg.abs();
         if total == 0.0 {
-            return self.spread_fraction(pos.x, pos.count[0]);
+            return self.axis_fraction(pos, crate::selection::Axis::X);
         }
         (self.spread_fraction_3d(pos) * 360.0 / total).clamp(0.0, 1.0)
     }
@@ -408,7 +518,7 @@ impl Timing {
     pub fn cycles_at_pos(&self, secs: f32, pos: &crate::tricks::UnitPos, masters: &SpeedMasters) -> f32 {
         let raw = self
             .cycles(secs, masters)
-            .mul_add(self.rate_at(pos.x, pos.count[0]), self.spread_fraction_3d(pos))
+            .mul_add(self.rate_at_pos(pos), self.spread_fraction_3d(pos))
             + self.phase_offset_deg / 360.0;
         self.finish(raw)
     }
@@ -418,11 +528,26 @@ impl Timing {
     // r[impl tricks.spread.attributes]
     #[must_use]
     pub fn rate_at(&self, index: usize, count: usize) -> f32 {
-        if count <= 1 {
-            return self.speed_from;
-        }
-        let t = float_of(index) / float_of(count.saturating_sub(1));
-        (self.speed_to - self.speed_from).mul_add(t, self.speed_from)
+        axis_rate(self.speed_from, self.speed_to, index, count)
+    }
+
+    /// [`Timing::rate_at`] on the grid: the X spread's rate times Y's
+    /// times Z's, each along its own axis.
+    // r[impl tricks.spread.attributes]
+    // r[impl tricks.grid] - speed spread per axis
+    #[must_use]
+    pub fn rate_at_pos(&self, pos: &crate::tricks::UnitPos) -> f32 {
+        use crate::selection::Axis;
+        let rate = |axis: Axis, from: f32, to: f32| {
+            let (index, count) = pos.along(axis);
+            match (self.spread_by, pos.real_along(axis)) {
+                (SpreadBy::Metres, Some(t)) if count > 1 => (to - from).mul_add(t, from),
+                _ => axis_rate(from, to, index, count),
+            }
+        };
+        rate(Axis::X, self.speed_from, self.speed_to)
+            * rate(Axis::Y, self.speed_y_from, self.speed_y_to)
+            * rate(Axis::Z, self.speed_z_from, self.speed_z_to)
     }
 
     /// The tail of `cycles_at` that `Bounce` and `once` share.
@@ -926,12 +1051,7 @@ mod tests {
             phase_spread_y_deg: 180.0,
             ..Default::default()
         };
-        let at = |x, y| UnitPos {
-            x,
-            y,
-            z: 0,
-            count: [4, 4, 1],
-        };
+        let at = |x, y| UnitPos::at(x, y, 0, [4, 4, 1]);
         let anti: Vec<f32> = [(0, 3), (1, 2), (2, 1), (3, 0)]
             .iter()
             .map(|&(x, y)| diagonal.cycles_at_pos(0.0, &at(x, y), &masters))
@@ -946,12 +1066,7 @@ mod tests {
             ..Default::default()
         };
         for i in 0..4 {
-            let pos = UnitPos {
-                x: i,
-                y: 0,
-                z: 0,
-                count: [4, 1, 1],
-            };
+            let pos = UnitPos::at(i, 0, 0, [4, 1, 1]);
             assert_eq!(x_only.cycles_at_pos(0.0, &pos, &masters), x_only.cycles_at(0.0, i, 4, &masters));
         }
         // Y on a single truss: everyone in lockstep.
@@ -959,16 +1074,111 @@ mod tests {
             phase_spread_y_deg: 360.0,
             ..Default::default()
         };
-        let lone = UnitPos {
-            x: 2,
-            y: 0,
-            z: 0,
-            count: [8, 1, 1],
-        };
+        let lone = UnitPos::at(2, 0, 0, [8, 1, 1]);
         assert_eq!(y_only.spread_fraction_3d(&lone), 0.0);
         assert_eq!(y_only.build_fraction_3d(&lone), 0.0, "lockstep, like the phase");
         // With no spread at all a Build still fills along X, as today.
         assert_eq!(Timing::default().build_fraction_3d(&lone), 0.25);
+    }
+
+    /// The phase spread takes an align: centre-out puts both ends on
+    /// one phase and the centre half a spread on; ends-in the reverse.
+    /// The default is the old `index / count`, exactly.
+    // r[verify effects.align]
+    // r[verify effects.phase.spread]
+    #[test]
+    fn the_phase_spread_has_an_align() {
+        let masters = SpeedMasters::new();
+        let plain = Timing {
+            phase_spread_deg: 360.0,
+            ..Default::default()
+        };
+        let old = |i: usize, n: usize| if n > 1 { float_of(i) / float_of(n) } else { 0.0 };
+        for n in 1..9 {
+            for i in 0..n {
+                assert_eq!(plain.spread_fraction(i, n), old(i, n), "{i} of {n}");
+            }
+        }
+        let centre_out = Timing {
+            phase_shape: FanShape::CentreOut,
+            ..plain.clone()
+        };
+        let at = |t: &Timing, i| t.cycles_at(0.0, i, 5, &masters);
+        assert_eq!(at(&centre_out, 0), at(&centre_out, 4), "the ends share a phase");
+        assert_eq!(at(&centre_out, 1), at(&centre_out, 3));
+        assert!((at(&centre_out, 2) - 1.0).abs() < 1e-6, "the centre is a whole spread on");
+        let ends_in = Timing {
+            phase_shape: FanShape::EndsIn,
+            ..plain.clone()
+        };
+        assert_eq!(at(&ends_in, 2), 0.0);
+        assert_eq!(at(&ends_in, 0), at(&ends_in, 4));
+        // The curve bends the middle and keeps the ends.
+        let eased = Timing {
+            phase_shape: FanShape::Linear,
+            phase_curve: Curve::Slow,
+            ..plain.clone()
+        };
+        assert_eq!(eased.spread_fraction(0, 5), 0.0);
+        assert!((eased.spread_fraction(4, 5) - 1.0).abs() < 1e-6);
+        assert!(eased.spread_fraction(1, 5) < 0.25);
+        // Reverse still mirrors it, on the grid too.
+        let reversed = Timing {
+            direction: Play::Reverse,
+            ..centre_out
+        };
+        let pos = crate::tricks::UnitPos::at(2, 0, 0, [5, 1, 1]);
+        assert!(reversed.spread_fraction_3d(&pos).abs() < 1e-6);
+    }
+
+    /// Speed from/to per axis: the rate is X's times Y's times Z's, and
+    /// an axis left at 1 → 1 changes nothing.
+    // r[verify tricks.spread.attributes]
+    #[test]
+    fn the_speed_spread_runs_along_each_axis() {
+        use crate::tricks::UnitPos;
+        let at = |x, y, z| UnitPos::at(x, y, z, [3, 3, 2]);
+        let plain = Timing {
+            speed_from: 1.0,
+            speed_to: 2.0,
+            ..Default::default()
+        };
+        assert_eq!(plain.rate_at_pos(&at(2, 2, 1)), plain.rate_at(2, 3));
+        let y = Timing {
+            speed_y_from: 1.0,
+            speed_y_to: 3.0,
+            ..Default::default()
+        };
+        assert_eq!(y.rate_at_pos(&at(0, 0, 0)), 1.0);
+        assert_eq!(y.rate_at_pos(&at(2, 1, 0)), 2.0);
+        assert_eq!(y.rate_at_pos(&at(0, 2, 1)), 3.0);
+        let both = Timing {
+            speed_z_from: 0.5,
+            speed_z_to: 0.5,
+            ..plain
+        };
+        assert_eq!(both.rate_at_pos(&at(2, 0, 1)), 1.0, "2 along X times a half on Z");
+        // The clock runs at that rate.
+        let masters = SpeedMasters::new();
+        let run = Timing {
+            speed: Speed::Hz(1.0),
+            ..y
+        };
+        assert!((run.cycles_at_pos(1.0, &at(0, 2, 0), &masters) - 3.0).abs() < 1e-6);
+    }
+
+    /// None of it is written when unset, and old files load as before.
+    #[test]
+    fn the_align_and_axis_speeds_are_left_off_disk_at_their_defaults() {
+        let json = serde_json::to_string(&Timing::default()).unwrap();
+        for key in ["phase_shape", "phase_curve", "speed_y_from", "speed_z_to"] {
+            assert!(!json.contains(key), "{json}");
+        }
+        let t: Timing = serde_json::from_str(r#"{"phase_shape":"CentreOut","speed_y_to":2.0}"#).unwrap();
+        assert_eq!(t.phase_shape, FanShape::CentreOut);
+        assert_eq!((t.speed_y_from, t.speed_y_to), (1.0, 2.0));
+        let old: Timing = serde_json::from_str(r#"{"phase_spread_deg":360.0}"#).unwrap();
+        assert_eq!(old.phase_shape, FanShape::FromFirst);
     }
 
     /// The two new fields are absent from disk when unset, so every
@@ -1411,12 +1621,7 @@ mod transform_tests {
 
         // Same shift for the first fixture and the last: an offset is
         // not a spread.
-        let at = |x: usize| crate::tricks::UnitPos {
-            x,
-            y: 0,
-            z: 0,
-            count: [4, 1, 1],
-        };
+        let at = |x: usize| crate::tricks::UnitPos::at(x, 0, 0, [4, 1, 1]);
         for index in [0usize, 3] {
             let a = plain.cycles_at_pos(1.0, &at(index), &masters);
             let b = quarter.cycles_at_pos(1.0, &at(index), &masters);

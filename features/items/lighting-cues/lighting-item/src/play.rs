@@ -7,7 +7,7 @@ use item::{Item, ItemId};
 use tempo_map::TempoMap;
 use time::Seconds;
 
-use crate::{Blend, Clip, ClipContent, ClipId, LaneId, LightingItem, MAX_NESTING, Target};
+use crate::{Blend, Clip, ClipContent, ClipFan, ClipId, LaneId, LightingItem, MAX_NESTING, Target};
 
 /// One clip's part in what the stage does at a moment.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +32,8 @@ pub struct Contribution {
     pub level: f64,
     pub blend: Blend,
     pub priority: u8,
+    /// The clip's fade and delay fan, if it has one.
+    pub fan: Option<ClipFan>,
 }
 
 /// One take of an item's cue stack ([`LightingItem::takes`]).
@@ -80,6 +82,7 @@ pub struct ContributionRef<'a> {
     pub level: f64,
     pub blend: Blend,
     pub priority: u8,
+    pub fan: Option<&'a ClipFan>,
 }
 
 impl ContributionRef<'_> {
@@ -96,6 +99,7 @@ impl ContributionRef<'_> {
             level: self.level,
             blend: self.blend,
             priority: self.priority,
+            fan: self.fan.cloned(),
         }
     }
 }
@@ -232,6 +236,7 @@ impl LightingItem {
                         level,
                         blend: clip.blend,
                         priority: clip.priority,
+                        fan: clip.fan.as_ref(),
                     }),
                 }
             }

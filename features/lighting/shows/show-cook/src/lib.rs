@@ -13,11 +13,15 @@
 //! - [`list`], [`items`]: the old runtime's per-frame sequences, frame by
 //!   frame from the start (no longer on any playing path): the oracles the
 //!   live evaluators are tested against, frame for frame.
+//! - [`matricks`]: a lighting item's MAtricks (an effect's tricks, trick
+//!   preset and timing, a clip's phase and fan) as the cue engine plays
+//!   them, for both.
 
 pub mod items;
 pub mod list;
 pub mod live;
 pub mod live_items;
+pub mod matricks;
 pub mod stage;
 pub mod tick;
 

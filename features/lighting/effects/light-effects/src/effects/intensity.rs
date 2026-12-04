@@ -368,6 +368,38 @@ fn add_waves(put: Put) {
         ),
     );
 
+    // A dimmer gradient that breathes: the edges dim toward both ends
+    // while the centre holds, then the wash evens out again. One value
+    // fanned centre-out (`<>`, eased) rather than a phase spread, so
+    // every fixture moves at once and the shape is exactly symmetric at
+    // any count — a static gradient a phaser can open and close.
+    put(
+        "edge fade",
+        "the wash dimming toward both edges and evening out again over four bars, the centre held — ballads, a light on the middle",
+        dimmer(
+            "Wash",
+            vec![
+                Step {
+                    transition: 1.0,
+                    ease: crate::step::Ease::Sine,
+                    ..delta(Attribute::Dimmer, 0.0)
+                },
+                Step {
+                    transition: 1.0,
+                    ease: crate::step::Ease::Sine,
+                    ..Step::new(vec![RecipeApply::Fan {
+                        attr: Attribute::Dimmer,
+                        fan: crate::tricks::Fan::shaped(-0.7, 0.0, crate::tricks::FanShape::CentreOut, crate::tricks::Curve::Sine),
+                        relative: true,
+                        axis: crate::selection::Axis::X,
+                    }])
+                },
+            ],
+            beat(4.0, 0.0, Play::Forward),
+            Vec::new(),
+        ),
+    );
+
     // Out and back rather than snapping at the wrap, so the wave washes.
     put(
         "bounce",
@@ -416,13 +448,19 @@ fn add_fills(put: Put) {
         dimmer("Wash", table(&[0.0, -0.85]), beat(2.0, 360.0, Play::Build), Vec::new()),
     );
 
-    // Opening outward from centre. `Wings(2)` mirrors the back half, so
-    // one definition runs symmetrically — the thing that would otherwise
-    // need two hand-authored builds pointed at each other.
+    // Opening outward from centre. `Wings(2)` folds the rig so each end
+    // and its mirror are one unit, and `Reverse` puts the centre pair
+    // first — a Build arrives in unit order — so one definition fills
+    // symmetrically from the middle out.
     put(
         "open out",
         "the wash filling from the centre to both edges over two bars — a chorus arriving, symmetric rigs",
-        dimmer("Wash", table(&[-0.7, 0.0]), beat(2.0, 360.0, Play::Build), vec![Trick::Wings(2)]),
+        dimmer(
+            "Wash",
+            table(&[-0.7, 0.0]),
+            beat(2.0, 360.0, Play::Build),
+            vec![Trick::Wings(2), Trick::Reverse],
+        ),
     );
 }
 
@@ -849,9 +887,14 @@ mod tests {
     fn everything_here_is_relative_but_the_strobes() {
         for (name, r) in family() {
             let relative = r.steps.iter().all(|s| {
-                s.apply
-                    .iter()
-                    .all(|a| matches!(a, RecipeApply::Delta(_) | RecipeApply::Random(Random { absolute: false, .. })))
+                s.apply.iter().all(|a| {
+                    matches!(
+                        a,
+                        RecipeApply::Delta(_)
+                            | RecipeApply::Fan { relative: true, .. }
+                            | RecipeApply::Random(Random { absolute: false, .. })
+                    )
+                })
             });
             assert_eq!(relative, !name.contains("strobe"), "{name:?} has the wrong layering");
         }

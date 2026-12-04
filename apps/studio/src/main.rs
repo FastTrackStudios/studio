@@ -35,6 +35,9 @@
 //! person on the same project (their own undo, their pointer in the other
 //! window). `--offline` renders nowhere instead of the sound card;
 //! `--null` plays in real time to the null device (no sound card).
+//! `--dmx-to <ip>` sends the lighting's universe 1 as sACN to that address
+//! (a 3D viewer on this machine: `--dmx-to 127.0.0.1`), the engine's
+//! `--dmx network`.
 //! `--headless` (and any build without the `window` feature) draws the
 //! window off screen for two seconds and prints what it showed.
 
@@ -80,6 +83,8 @@ struct Options {
     drive: bool,
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
+    /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
+    dmx_to: Option<std::net::Ipv4Addr>,
 }
 
 impl Options {
@@ -93,6 +98,7 @@ impl Options {
             headless: !cfg!(feature = "window"),
             drive: false,
             import_to: None,
+            dmx_to: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -115,13 +121,17 @@ impl Options {
                     options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
+                "--dmx-to" => {
+                    let ip = args.next().and_then(|ip| ip.parse().ok());
+                    options.dmx_to = Some(ip.ok_or("--dmx-to takes an IPv4 address (127.0.0.1 for a viewer on this machine)")?);
+                }
                 "--import-to" => {
                     let to = args.next().map(PathBuf::from);
                     options.import_to = Some(to.ok_or("--import-to takes the new session folder an old Studio song is imported into")?);
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -177,7 +187,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
-    let engine = Arc::new(start(if joining.is_some() { Output::Offline } else { options.output })?);
+    let engine = Arc::new(start(if joining.is_some() { Output::Offline } else { options.output }, options.dmx_to.is_some())?);
+    if let Some(ip) = options.dmx_to {
+        send_dmx_to(&engine, ip)?;
+    }
     if let (Some(_), Some(folder)) = (&joining, &folder) {
         engine.use_media_of(folder);
     }
@@ -373,9 +386,10 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 
 /// The engine, on the sound card or offline. Without a sound card it runs
 /// offline, and says so.
-fn start(output: Output) -> Result<Engine, String> {
+fn start(output: Output, network_dmx: bool) -> Result<Engine, String> {
     let started = studio_engine::start(Config {
         output,
+        dmx: if network_dmx { studio_engine::DmxOutput::Network } else { studio_engine::DmxOutput::Off },
         // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
         // or this device's settings when they open): off by default; its
         // block and window the setting's defaults (a changed block or window
@@ -388,10 +402,24 @@ fn start(output: Output) -> Result<Engine, String> {
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
-            start(Output::Offline)
+            start(Output::Offline, network_dmx)
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }
+}
+
+/// Universe 1 as sACN to `ip`, at the DMX rate, a keepalive a second.
+fn send_dmx_to(engine: &Engine, ip: std::net::Ipv4Addr) -> Result<(), String> {
+    let output = serde_json::json!({
+        "universe": 1,
+        "enabled": true,
+        "kinds": [{"kind": "sacn", "priority": 100, "multicast": false, "unicast": [{"ip": ip.octets(), "port": 5568}]}],
+        "max_hz": 40,
+        "keepalive_hz": 1,
+    });
+    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to: {why}"))?;
+    let request = Request::from_value(call).map_err(|why| format!("--dmx-to: {why}"))?;
+    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to: {why:?}"))
 }
 
 /// Open `path`: a session folder (made if it isn't there), or a file the

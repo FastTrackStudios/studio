@@ -47,6 +47,12 @@ pub struct Input {
     /// sACN universes `1..=max_universe` are listened to; Art-Net port
     /// addresses map back to the venue's universes by its `dmx` block.
     pub max_universe: u16,
+    /// The UDP port the sACN listener binds (`dmx::SACN_PORT`, 5568, by
+    /// default).
+    pub sacn_port: u16,
+    /// The UDP port the Art-Net listener binds (`dmx::ARTNET_PORT`, 6454,
+    /// by default).
+    pub artnet_port: u16,
 }
 
 /// Everything the CLI can set. A plain struct, so `main.rs` stays
@@ -79,7 +85,12 @@ pub struct VizConfig {
     /// doubles the picture, `-1` halves it.
     pub exposure: f32,
     /// Whether the camera's exposure follows the frame like an eye —
-    /// see `auto_exposure`. On by default; `--auto-exposure off`.
+    /// see `auto_exposure`. Off by default; `--auto-exposure on`. Bevy's
+    /// auto exposure (`compute_histogram`, the "auto_exposure" pass, at
+    /// bevy 948cc82) writes past its buffer on Apple's GPU every frame:
+    /// Metal's shader validation reports the stores, and on airlock's M4
+    /// they faulted the GPU into a hang that only a reboot cleared, twice
+    /// (2026-12-03). Off, validation reports nothing through a whole show.
     pub auto_exposure: bool,
     /// The look applied after tonemapping — see `Grade`.
     pub grade: Grade,
@@ -140,7 +151,7 @@ impl VizConfig {
             camera_preset: None,
             exclude: Vec::new(),
             exposure: 0.0,
-            auto_exposure: true,
+            auto_exposure: false,
             grade: Grade::Neutral,
             screen_content: None,
             canvas_content: std::collections::HashMap::default(),
@@ -1121,8 +1132,8 @@ fn wait_for_dmx(dmx: &DmxUniverses, wait: std::time::Duration) -> bool {
 
 /// Starts the listeners' threads: sACN and Art-Net, into `dmx`.
 pub fn start_input(venue: &Venue, input: &Input, dmx: &DmxUniverses) {
-    dmx::spawn_sacn_listener(dmx.clone(), input.max_universe);
-    dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue));
+    dmx::spawn_sacn_listener(dmx.clone(), input.max_universe, input.sacn_port);
+    dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue), input.artnet_port);
 }
 
 /// `IGNITION_FULLSCREEN=1`: borderless fullscreen on display
@@ -1151,6 +1162,13 @@ fn run_windowed(
     let assets_dir = config.assets_dir.clone();
 
     let mut app = App::new();
+    // Redraw every frame, focused or not: what moves the picture is DMX
+    // arriving on the network, which isn't a window event, so a reactive
+    // loop would freeze until the mouse moved.
+    app.insert_resource(bevy::winit::WinitSettings {
+        focused_mode: bevy::winit::UpdateMode::Continuous,
+        unfocused_mode: bevy::winit::UpdateMode::Continuous,
+    });
     app
         // Before `DefaultPlugins`: an asset source must exist before the
         // asset server is built. See `gdtf_assets`.

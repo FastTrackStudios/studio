@@ -40,6 +40,7 @@ use tempo_map::TempoMap;
 use time::{SampleRate, Samples, Seconds};
 
 use crate::list::shows;
+use crate::matricks::{EffectPlay, fanned};
 use crate::stage::Stage;
 
 /// The show's cue lists, read for the cue engine, by list id.
@@ -72,16 +73,18 @@ pub fn fires_once(name: &str, show: &Show<'_>) -> bool {
 
 /// A palettes clip as the cue part old Studio wrote for the same thing: one
 /// step applying the level, the colour (or split) and the focus point on
-/// `on`, then each effect on `on` (the recipes read from the same JSON an
-/// old song file holds, so the cue engine takes them the same way), and a
-/// beam preset as direct values.
+/// `on`, then each effect on `on` with its MAtricks at the clip's `phase`
+/// (`matricks::EffectPlay`), and a beam preset (of the stage's) as direct
+/// values.
 #[must_use]
-pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, show: &Show<'_>, beams: &BTreeMap<String, light_show::library::Beam>) -> Cue {
+pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, phase: f64, show: &Show<'_>, stage: &Stage) -> Cue {
     let lighting_item::Palettes {
         colour,
         position,
         beam,
         level,
+        direction,
+        nudge,
         effects,
     } = palettes;
     let target = serde_json::to_value(&on).unwrap_or_default();
@@ -96,6 +99,12 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, sh
     if let Some(position) = position {
         apply.push(serde_json::json!({ "FocusPoint": position }));
     }
+    if let Some(direction) = direction {
+        apply.push(serde_json::json!({ "FocusDirection": direction }));
+    }
+    if let Some(nudge) = nudge {
+        apply.push(serde_json::json!({ "FocusDelta": nudge }));
+    }
     let mut recipes: Vec<RecipeRef> = Vec::new();
     if !apply.is_empty() {
         let step = serde_json::json!({
@@ -104,19 +113,12 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, sh
         });
         recipes.extend(serde_json::from_value::<RecipeRef>(step).ok());
     }
-    for lighting_item::EffectRef { effect, bars, params } in effects {
-        let mut named = serde_json::json!({ "effect": effect, "target": target });
-        if let Some(bars) = bars {
-            named["bars"] = serde_json::json!(bars);
-        }
-        if !params.is_empty() {
-            named["params"] = serde_json::json!(params);
-        }
-        recipes.extend(serde_json::from_value::<RecipeRef>(named).ok());
+    for effect in effects {
+        recipes.push(EffectPlay::riding(effect, phase).recipe(Some(on.clone()), show, &stage.trick_presets));
     }
     let values = beam
         .as_ref()
-        .and_then(|name| beams.get(name))
+        .and_then(|name| stage.beams.get(name))
         .map(|beam| {
             light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles)
                 .into_iter()
@@ -135,18 +137,12 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, sh
 type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 
 /// What one contribution sets, before its level and blend.
-fn content(
-    contribution: &Contribution,
-    lists: &Lists,
-    show: &Show<'_>,
-    beams: &BTreeMap<String, light_show::library::Beam>,
-    elapsed: f32,
-    clock: f32,
-) -> Option<Output> {
+fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &Stage, elapsed: f32, clock: f32) -> Option<Output> {
+    let beams = &stage.beams;
     let target = contribution.target.as_ref().map(lighting_item::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match &contribution.content {
-        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => palettes_cue(palettes, target.clone().unwrap_or_else(everyone), show, beams),
+        ClipContent::Preset { kind: PresetKind::Set, .. } => palettes_cue(stage.set_of(&contribution.content)?, target.clone().unwrap_or_else(everyone), contribution.phase, show, stage),
         // A hit rings on the trigger bus, not as a clip's cue.
         ClipContent::Effect { effect, .. } if fires_once(effect, show) => return None,
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
@@ -154,20 +150,11 @@ fn content(
             recipes: vec![RecipeRef::Look { look: look.clone() }],
             ..Cue::default()
         },
-        ClipContent::Effect { effect, bars, params } => Cue {
-            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            recipes: vec![RecipeRef::Named {
-                effect: effect.clone(),
-                name: None,
-                note: None,
-                cue_timing: None,
-                target: target.clone(),
-                bars: bars.map(|b| b as f32),
-                tricks: None,
-                params: params.iter().map(|(k, v)| (k.clone(), *v as f32)).collect(),
-                filter: None,
-                speed: None,
-            }],
+        ClipContent::Effect { .. } => Cue {
+            recipes: EffectPlay::of(&contribution.content, contribution.phase)
+                .map(|effect| effect.recipe(target.clone(), show, &stage.trick_presets))
+                .into_iter()
+                .collect(),
             ..Cue::default()
         },
         ClipContent::Preset { kind, name, .. } => {
@@ -201,7 +188,7 @@ fn content(
         }
         ClipContent::Item { .. } => return None,
     };
-    let mut player = CuePlayer::new(vec![cue]);
+    let mut player = CuePlayer::new(vec![fanned(cue, contribution.fan.as_ref())]);
     // Taken at the clip's start: its one-shot effects count from there.
     player.set_clock(clock - elapsed);
     player.go(show);
@@ -223,7 +210,7 @@ pub fn values_of(
     contributions: &[Contribution],
     lists: &Lists,
     show: &Show<'_>,
-    beams: &BTreeMap<String, light_show::library::Beam>,
+    stage: &Stage,
     seconds_per_beat: f64,
     clock: f32,
     defaults: &HashMap<(ChanId, Attribute), f32>,
@@ -232,7 +219,7 @@ pub fn values_of(
     for contribution in contributions {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let elapsed = (contribution.at * seconds_per_beat) as f32;
-        let Some((values, own)) = content(contribution, lists, show, beams, elapsed, clock) else { continue };
+        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock) else { continue };
         out.add(values, own, contribution);
     }
     out.over(defaults)
@@ -329,20 +316,23 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let clock = at.0 as f32;
     let mut out = Layers::default();
-    let mut stacked: HashSet<usize> = HashSet::new();
+    let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (*item, read)).collect();
+    let fold = folded(&all, tempo);
+    let mut stacked = false;
     for (index, contribution) in &contributions {
-        let (item, read) = &items[*index];
-        let in_stack = matches!(contribution.path.as_slice(), [id] if read.clip(*id).is_some_and(lighting_item::Clip::stacks));
+        let in_stack = matches!((contribution.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(*index, *id));
         let layer = if in_stack {
-            if !stacked.insert(*index) {
+            // The stack plays once, where its first clip is.
+            if std::mem::replace(&mut stacked, true) {
                 continue;
             }
-            let Some(stack) = stack_cues(stage, item, read, tempo, &song) else { continue };
-            stack_output(cook, item, &stack, k, at)
+            let Some(fold) = &fold else { continue };
+            let Some(stack) = stack_cues(stage, &fold.item, &fold.read, tempo, &song) else { continue };
+            stack_output(cook, &fold.item, &stack, k, at)
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let elapsed = (contribution.at * seconds_per_beat) as f32;
-            content(contribution, lists, &show, &stage.beams, elapsed, clock)
+            content(contribution, lists, &show, stage, elapsed, clock)
         };
         if let Some((values, own)) = layer {
             out.add(values, own, contribution);
@@ -388,6 +378,95 @@ pub fn speeds_at(tempo: &TempoMap, at: Seconds) -> SpeedMasters {
     speeds
 }
 
+/// Every item's stacking clips (palettes sets and looks played as
+/// written) as one item: the show's one cue stack, whatever track or item
+/// each is on, as a myDMX super scene's tracks play together. A scene
+/// laid down later takes what it touches, and what it doesn't touch
+/// carries on, across tracks as within one.
+///
+/// Its lanes are the tracks' lanes, by track and then by lane (scenes one
+/// after another on a track hand over as clips on a lane do); its clips
+/// are each item's, in song beats, cut to their item, their targets
+/// their own or their lane's. Where scenes start together they're taken
+/// in the order they were laid down (by clip id, then by item).
+#[derive(Debug, Clone)]
+pub struct Folded {
+    /// At the timeline's start, as long as the last item runs.
+    pub item: Item,
+    pub read: LightingItem,
+    /// Each of its clips' item (by index in what was folded) and own id, by
+    /// its id less one.
+    pub from: Vec<(usize, lighting_item::ClipId)>,
+}
+
+/// `items` folded into one stack; `None` when none has a stacking clip.
+#[must_use]
+pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Folded> {
+    let mut lanes: Vec<((track::TrackId, usize, lighting_item::LaneId), lighting_item::Lane)> = Vec::new();
+    let mut clips: Vec<((u32, usize), lighting_item::Clip)> = Vec::new();
+    let mut end = 0.0_f64;
+    for (index, (item, read)) in items.iter().enumerate() {
+        if item.muted || item.rate <= 0.0 {
+            continue;
+        }
+        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let (from, to) = (tempo.beats_at(Seconds(item.position)).0, tempo.beats_at(Seconds(item.end())).0);
+        for (at, lane) in read.lanes.iter().enumerate().filter(|(_, lane)| !lane.muted) {
+            for clip in read.clips_in_order(lane.id).filter(|clip| clip.stacks()) {
+                let start = (origin + clip.start / item.rate).max(from);
+                let stop = (origin + clip.end() / item.rate).min(to);
+                if stop <= start {
+                    continue;
+                }
+                let key = (item.track, at, lane.id);
+                if !lanes.iter().any(|(k, _)| *k == key) {
+                    let id = lighting_item::LaneId(u32::try_from(lanes.len() + 1).unwrap_or(u32::MAX));
+                    lanes.push((key, lighting_item::Lane::new(id, lane.name.clone())));
+                }
+                let lane_id = lanes.iter().find(|(k, _)| *k == key).map_or(lighting_item::LaneId(0), |(_, l)| l.id);
+                end = end.max(item.end());
+                clips.push((
+                    (clip.id.0, index),
+                    lighting_item::Clip {
+                        lane: lane_id,
+                        start,
+                        length: stop - start,
+                        fade_in: clip.fade_in / item.rate,
+                        fade_out: clip.fade_out / item.rate,
+                        target: clip.target.clone().or_else(|| lane.target.clone()),
+                        ..clip.clone()
+                    },
+                ));
+            }
+        }
+    }
+    if clips.is_empty() {
+        return None;
+    }
+    lanes.sort_by_key(|(key, _)| *key);
+    clips.sort_by_key(|(key, _)| *key);
+    let mut read = LightingItem {
+        lanes: lanes.into_iter().map(|(_, lane)| lane).collect(),
+        clips: BTreeMap::new(),
+    };
+    let mut from = Vec::with_capacity(clips.len());
+    for (n, ((own, index), mut clip)) in clips.into_iter().enumerate() {
+        clip.id = lighting_item::ClipId(u32::try_from(n + 1).unwrap_or(u32::MAX));
+        from.push((index, lighting_item::ClipId(own)));
+        read.clips.insert(clip.id, clip);
+    }
+    let item = Item::new(ItemId(u64::MAX), track::TrackId(0), lighting_item::KIND, 0.0, end);
+    Some(Folded { item, read, from })
+}
+
+impl Folded {
+    /// The folded clip that is `item`'s clip `clip`, if it stacks.
+    #[must_use]
+    pub fn has(&self, item: usize, clip: lighting_item::ClipId) -> bool {
+        self.from.contains(&(item, clip))
+    }
+}
+
 /// `item`'s cue stack as a cue list, `None` when it has none.
 #[must_use]
 pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &TempoMap, song: &song_map::TempoMap) -> Option<StackCues> {
@@ -418,7 +497,7 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
         out.cues.push(Cue {
             fade_secs: fade,
             resolved: Some(lighting_item::convert::bars_of(beats(take.start), tempo)),
-            ..take_cue(read, take, &show, &stage.beams)
+            ..take_cue(read, take, &show, stage)
         });
         out.starts.push(start);
         out.fades.push(fade);
@@ -439,7 +518,7 @@ pub fn stack_frames(item: &Item, last: f64, rate: SampleRate, hz: u32) -> std::o
 /// written: its steps, then its effects), each on its clip's target (the
 /// clip's, else its lane's; every fixture when neither names one).
 #[must_use]
-pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, beams: &BTreeMap<String, light_show::library::Beam>) -> Cue {
+pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, stage: &Stage) -> Cue {
     let mut cue = Cue {
         block: !take.tracks,
         ..Cue::default()
@@ -458,12 +537,13 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
     for clip in by_lane {
         match &clip.content {
             ClipContent::Look { look } => cue.recipes.push(RecipeRef::Look { look: look.clone() }),
-            ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => {
+            ClipContent::Preset { kind: PresetKind::Set, .. } => {
+                let Some(palettes) = stage.set_of(&clip.content) else { continue };
                 let still = lighting_item::Palettes {
                     effects: Vec::new(),
                     ..palettes.clone()
                 };
-                let part = palettes_cue(&still, on(clip), show, beams);
+                let part = palettes_cue(&still, on(clip), clip.phase, show, stage);
                 cue.recipes.extend(part.recipes);
                 cue.values.extend(part.values);
             }
@@ -471,12 +551,12 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
         }
     }
     for clip in clips() {
-        if let Some(palettes) = clip.content.set().filter(|p| !p.effects.is_empty()) {
+        if let Some(palettes) = stage.set_of(&clip.content).filter(|p| !p.effects.is_empty()) {
             let moving = lighting_item::Palettes {
                 effects: palettes.effects.clone(),
                 ..lighting_item::Palettes::default()
             };
-            cue.recipes.extend(palettes_cue(&moving, on(clip), show, beams).recipes);
+            cue.recipes.extend(palettes_cue(&moving, on(clip), clip.phase, show, stage).recipes);
         }
     }
     cue

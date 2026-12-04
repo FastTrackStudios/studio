@@ -601,40 +601,43 @@ impl Stamp {
     }
 
     /// Show frame `k` at `offset` (engine sample `due`): the newest
-    /// evaluation of it due by then, against what was sent.
+    /// evaluation of it due by then, against what was sent. When it isn't
+    /// ready (the tick behind), the latest frame before it that is: a frame
+    /// that came after its own point still shows, at the next point, and
+    /// frees its place in the pool (one never shown would hold it for
+    /// good, and the tick would run out of frames).
     fn show(&mut self, k: u64, due: u64, offset: u32, out: &mut Events<DmxEvent>) {
         let mut best: Option<usize> = None;
         for (i, slot) in self.ready.iter().enumerate() {
             let Some(frame) = slot else { continue };
-            if frame.k != k {
+            if frame.k > k {
                 continue;
             }
             let better = match best.and_then(|b| self.ready[b].as_ref()) {
                 None => true,
-                Some(chosen) => {
-                    let (newer, current) = (frame.epoch, chosen.epoch);
-                    match (frame.due <= due, chosen.due <= due) {
-                        _ if newer != current => newer > current,
-                        (true, true) => frame.due > chosen.due,
-                        (true, false) => true,
-                        (false, true) => false,
-                        (false, false) => frame.due < chosen.due,
-                    }
-                }
+                Some(chosen) if frame.epoch != chosen.epoch => frame.epoch > chosen.epoch,
+                Some(chosen) if frame.k != chosen.k => frame.k > chosen.k,
+                Some(chosen) => match (frame.due <= due, chosen.due <= due) {
+                    (true, true) => frame.due > chosen.due,
+                    (true, false) => true,
+                    (false, true) => false,
+                    (false, false) => frame.due < chosen.due,
+                },
             };
             if better {
                 best = Some(i);
             }
         }
-        let Some(best) = best else {
+        let frame = best.and_then(|b| self.ready[b].take());
+        if frame.as_ref().is_none_or(|frame| frame.k != k) {
             if self.missing != Some(k) {
                 self.missing = Some(k);
                 self.shared.missed.fetch_add(1, Ordering::Relaxed);
             }
-            return;
-        };
-        let Some(frame) = self.ready[best].take() else { return };
-        self.missing = None;
+        } else {
+            self.missing = None;
+        }
+        let (Some(best), Some(frame)) = (best, frame) else { return };
         if frame.silent {
             // What was sent stays; sent again whole when it speaks again.
             self.numbers = [0; UNIVERSES];
@@ -644,9 +647,12 @@ impl Stamp {
         self.hand = frame.hand;
         self.shown = Some((frame.k, frame.due));
         self.shared.shown.store(frame.k, Ordering::Relaxed);
-        // Frames before it are past.
+        // Frames before it are past, and an older evaluation's are void.
         for slot in &mut self.ready {
-            if slot.as_ref().is_some_and(|old| old.k < frame.k || (old.k == frame.k && old.due <= frame.due)) {
+            if slot
+                .as_ref()
+                .is_some_and(|old| old.epoch < frame.epoch || old.k < frame.k || (old.k == frame.k && old.due <= frame.due))
+            {
                 let _ = self.free.push(slot.take().expect("checked"));
             }
         }
@@ -724,5 +730,111 @@ impl Stamp {
     #[must_use]
     pub fn shared(&self) -> &Shared {
         &self.shared
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use dmx::DmxEvent;
+    use processor::Events;
+    use time::{Block, SampleRate, Samples};
+    use transport::TimelineEvent;
+
+    use super::{Evaluate, Stamp, link};
+    use crate::live::Frame;
+
+    const RATE: u32 = 48_000;
+    const HZ: u32 = 40;
+    const BLOCK: u32 = 256;
+
+    /// The processor's side, playing from timeline 0: what it sent, by
+    /// timeline sample.
+    struct Desk {
+        stamp: Stamp,
+        block: Block,
+        sent: Vec<(u64, DmxEvent)>,
+    }
+
+    impl Desk {
+        fn block(&mut self) {
+            let mut timeline = Events::with_capacity(4);
+            let position = i64::try_from(self.block.start).unwrap();
+            assert!(timeline.push(TimelineEvent {
+                offset: 0,
+                position: Samples(position),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+            }));
+            let mut out = Events::with_capacity(1_024);
+            self.stamp.block(&self.block, &timeline, &mut out, None);
+            self.sent.extend(out.iter().map(|event| (self.block.start + u64::from(event.offset), *event)));
+            self.block = self.block.next();
+        }
+    }
+
+    /// Frame `k` is channel 1 at `k % 250 + 1`; working one out takes
+    /// `blocks` of the audio clock (a tick slower than the frames).
+    struct Slow {
+        frame: Frame,
+        desk: Arc<Mutex<Desk>>,
+        blocks: u32,
+    }
+
+    impl Evaluate for Slow {
+        type Hand = ();
+        fn evaluate(&mut self, k: u64, _: f32) -> &Frame {
+            let mut desk = self.desk.lock().unwrap();
+            for _ in 0..self.blocks {
+                desk.block();
+            }
+            self.frame.levels[0][0] = u8::try_from(k % 250 + 1).unwrap();
+            &self.frame
+        }
+        fn carry_from(&mut self, _: &mut Self) {}
+        fn take_hand(&mut self, (): &mut ()) {}
+        fn rate_hz(&self) -> (u32, u32) {
+            (RATE, HZ)
+        }
+    }
+
+    /// A tick slower than the frames (a frame takes 32 ms to work out, a
+    /// show in a debug build): what it evaluates still reaches the wire,
+    /// late, and the frames keep coming to the end. A frame that arrived
+    /// after its own point used to be never shown nor freed, so the pool
+    /// ran dry within a second and what was sent froze for good (the
+    /// lights stuck, or black, the whole time the transport played).
+    #[test]
+    fn a_tick_slower_than_the_frames_still_sends_them_as_it_plays() {
+        let (mut control, mut tick, stamp) = link::<Slow>(RATE, HZ);
+        let desk = Arc::new(Mutex::new(Desk {
+            stamp,
+            block: Block::new(0, BLOCK, SampleRate::constant(RATE)),
+            sent: Vec::new(),
+        }));
+        let slow = Slow {
+            frame: Frame::new(&[1]),
+            desk: desk.clone(),
+            blocks: 6,
+        };
+        assert!(control.publish(slow).is_ok());
+        // Four seconds: the tick works whenever it has something to do,
+        // and the clock runs on a block when it hasn't.
+        let end = u64::from(RATE) * 4;
+        while desk.lock().unwrap().block.start < end {
+            if !tick.step() {
+                desk.lock().unwrap().block();
+            }
+        }
+        control.collect();
+        let desk = desk.lock().unwrap();
+        let levels: Vec<u8> = desk.sent.iter().filter(|(_, e)| e.universe == 1 && e.channel == 0).map(|(_, e)| e.level).collect();
+        assert!(levels.len() > 80, "frames keep reaching the wire: {} changes in 4 s", levels.len());
+        let shown = control.shown();
+        assert!(shown >= 4 * u64::from(HZ) - 8, "the frame shown follows the playhead to the end: {shown}");
+        // The last sent is the frame shown.
+        assert_eq!(levels.last().copied(), Some(u8::try_from(shown % 250 + 1).unwrap()));
     }
 }

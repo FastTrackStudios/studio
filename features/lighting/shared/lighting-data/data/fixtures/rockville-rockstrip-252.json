@@ -32,7 +32,7 @@
       "G",
       "B"
     ],
-    "sections": 24
+    "sections": 8
   },
   "movement": null,
   "wheels": null,
@@ -235,12 +235,12 @@
     "24ch": [
       {
         "channel": "1-24",
-        "attribute": "Dimmer (per LED section)",
+        "attribute": "Red/Green/Blue per section",
         "ranges": [
           {
             "from": 0,
             "to": 255,
-            "meaning": "1st..24th light dimmer (sections; colour set from menu/remote)"
+            "meaning": "Section n red, green, blue (n = 1..8), in RGB triplets: ch 1 red 1, ch 2 green 1, ch 3 blue 1, ch 4 red 2 ..."
           }
         ]
       }
@@ -248,12 +248,12 @@
     "28ch": [
       {
         "channel": "1-24",
-        "attribute": "Dimmer (per LED section)",
+        "attribute": "Red/Green/Blue per section",
         "ranges": [
           {
             "from": 0,
             "to": 255,
-            "meaning": "1st..24th light dimmer"
+            "meaning": "Section n red, green, blue (n = 1..8), in RGB triplets: ch 1 red 1, ch 2 green 1, ch 3 blue 1, ch 4 red 2 ..."
           }
         ]
       },
@@ -334,5 +334,5 @@
     ]
   },
   "confidence": "manual found",
-  "notes": "Amazon listing B082369PD6 ('Rockville ROCKSTRIP 252 LED 50W RGB Color Strip Light Bar, 3/4/5/7-Channel DMX', sold by Audiosavings) re-read 2026-08-26 confirms: 252 LEDs (84R/84G/84B), 3/4/5/7-channel DMX, 1-13 Hz colour changing, master/slave up to 16 units, 3.97 lb, aluminium housing, 100,000 h LEDs, 50 VA max, 1,452 lux @ 1 m, remote. Its 'Product guides and documents' User Manual (B17jLaxaCqL.pdf, 16 pages, image-only scan) was not OCR'd here. Manual v2 (ROCKSTRIP252_Manual_v2_OL.pdf) lists DMX modes 3CH/4CH/7CH/24CH/28CH; no 5-channel chart exists in the manual even though the listing says '3/4/5/7'. 7ch chart matches the venue console map and repo channel map (R,G,B,Dimmer,Shutter,Chase Mode,Control) exactly; 3ch = R,G,B. Physical from manual spec page: 40.16 x 2.64 x 2.56 in = 1020 x 67 x 65 mm, 3.97 lb = 1.8 kg, max power 50 W. Beam angle not published anywhere found. Strobe on CH5 only when CH7 = 0; with CH7 > 0 CH5 becomes chase running speed."
+  "notes": "Amazon listing B082369PD6 ('Rockville ROCKSTRIP 252 LED 50W RGB Color Strip Light Bar, 3/4/5/7-Channel DMX', sold by Audiosavings) re-read 2026-08-26 confirms: 252 LEDs (84R/84G/84B), 3/4/5/7-channel DMX, 1-13 Hz colour changing, master/slave up to 16 units, 3.97 lb, aluminium housing, 100,000 h LEDs, 50 VA max, 1,452 lux @ 1 m, remote. Its 'Product guides and documents' User Manual (B17jLaxaCqL.pdf, 16 pages, image-only scan) was not OCR'd here. Manual v2 (ROCKSTRIP252_Manual_v2_OL.pdf) lists DMX modes 3CH/4CH/7CH/24CH/28CH; no 5-channel chart exists in the manual even though the listing says '3/4/5/7'. 7ch chart matches the venue console map and repo channel map (R,G,B,Dimmer,Shutter,Chase Mode,Control) exactly; 3ch = R,G,B. Physical from manual spec page: 40.16 x 2.64 x 2.56 in = 1020 x 67 x 65 mm, 3.97 lb = 1.8 kg, max power 50 W. Beam angle not published anywhere found. Strobe on CH5 only when CH7 = 0; with CH7 > 0 CH5 becomes chase running speed. 24ch/28ch channels 1-24 are eight sections of R, G, B (ch 1 red 1, ch 2 green 1, ch 3 blue 1, ch 4 red 2 ...), not 24 single-colour dimmers: confirmed on the real strip 2026-11-22 with myDMX 5's ROCKSTRIP CHANNELS bank (one button per channel)."
 }

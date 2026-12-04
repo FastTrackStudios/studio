@@ -109,7 +109,12 @@ pub fn to_contract(cue: &Cue, id: CueId) -> show::Cue {
         timing: cue.timing,
         timing_overrides: cue.timing_overrides.clone(),
         break_: cue.break_.clone(),
-        fan: cue.fan.as_ref().map(json),
+        fan: cue.fan.map(|fan| {
+            json(&CarriedFan {
+                fan,
+                tricks: cue.fan_tricks.clone(),
+            })
+        }),
         mib: cue.mib,
         assert: cue.assert,
         cue_only: cue.cue_only,
@@ -118,6 +123,16 @@ pub fn to_contract(cue: &Cue, id: CueId) -> show::Cue {
         trig: cue.trig.clone(),
         commands: cue.commands.clone(),
     }
+}
+
+/// A cue's fan as the contract carries it: the fan with its own tricks
+/// (`{"delay":…,"fade":…,"tricks":[…]}`; without tricks, the fan alone).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CarriedFan {
+    #[serde(flatten)]
+    fan: crate::cue::CueFan,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tricks: Vec<crate::tricks::Trick>,
 }
 
 /// A contract cue as one this crate plays.
@@ -129,6 +144,7 @@ pub fn from_contract(cue: &show::Cue) -> Result<Cue, FromContractError> {
         cue: cue.name.clone(),
         source,
     };
+    let carried: Option<CarriedFan> = cue.fan.as_ref().map(|fan| serde_json::from_str(&fan.0)).transpose().map_err(failed)?;
     Ok(Cue {
         name: cue.name.clone(),
         number: cue.number,
@@ -143,7 +159,8 @@ pub fn from_contract(cue: &show::Cue) -> Result<Cue, FromContractError> {
         timing: cue.timing,
         timing_overrides: cue.timing_overrides.clone(),
         break_: cue.break_.clone(),
-        fan: cue.fan.as_ref().map(|fan| serde_json::from_str(&fan.0)).transpose().map_err(failed)?,
+        fan: carried.as_ref().map(|c| c.fan),
+        fan_tricks: carried.map(|c| c.tricks).unwrap_or_default(),
         mib: cue.mib,
         assert: cue.assert,
         cue_only: cue.cue_only,
@@ -256,6 +273,7 @@ pub fn library_to_contract(profile: &crate::profile::Profile, palettes: Option<&
         looks: profile.looks.iter().map(|(name, look)| (name.clone(), json(look))).collect(),
         tricks: profile.tricks.iter().map(|(name, tricks)| (name.clone(), json(tricks))).collect(),
         beams: std::collections::BTreeMap::new(),
+        scenes: std::collections::BTreeMap::new(),
         colours: profile.colors.iter().map(json).collect(),
         palettes: palettes.map(json),
     }
@@ -282,7 +300,7 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
     profile.effects = each(&library.effects)?;
     profile.bundles = each(&library.bundles)?;
     profile.looks = each(&library.looks)?;
-    profile.tricks = each(&library.tricks)?;
+    profile.tricks = trick_presets_from_contract(library)?.into_iter().map(|(name, preset)| (name, preset.tricks)).collect();
     profile.colors = library.colours.iter().map(|json| read("colour", json)).collect::<Result<_, _>>()?;
     let palettes = match &library.palettes {
         Some(json) => read("palettes", json)?,
@@ -292,6 +310,36 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
         },
     };
     Ok((profile, palettes))
+}
+
+/// The trick presets a library carries, as the cue engine reads them: an
+/// entry is a chain of tricks (`[{"Block":2}]`, what a profile's `tricks`
+/// pool holds) or a whole preset (`{"tricks":[…],"phase":{…}}`, a set's
+/// library `tricks`), a chain read as a preset of only its tricks.
+///
+/// # Errors
+/// One whose JSON doesn't read as either, named.
+pub fn trick_presets_from_contract(library: &show::Library) -> Result<std::collections::BTreeMap<String, crate::library::TrickPreset>, FromContractError> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Chain(Vec<crate::tricks::Trick>),
+        Preset(crate::library::TrickPreset),
+    }
+    library
+        .tricks
+        .iter()
+        .map(|(name, json)| {
+            let preset = match serde_json::from_str(&json.0).map_err(|source| FromContractError { cue: name.clone(), source })? {
+                Entry::Chain(tricks) => crate::library::TrickPreset {
+                    tricks,
+                    ..crate::library::TrickPreset::default()
+                },
+                Entry::Preset(preset) => preset,
+            };
+            Ok((name.clone(), preset))
+        })
+        .collect()
 }
 
 /// The beam presets a library carries, as the cue engine reads them.

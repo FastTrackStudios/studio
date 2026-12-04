@@ -24,6 +24,9 @@ fn effect(name: &str) -> ClipContent {
         effect: name.into(),
         bars: Some(1.0),
         params: BTreeMap::from([("depth".to_string(), 0.5)]),
+        tricks: None,
+        trick_preset: None,
+        timing: TimingOverride::default(),
     }
 }
 
@@ -527,11 +530,7 @@ fn set(palettes: Palettes) -> ClipContent {
 }
 
 fn hit(effect: &str) -> ClipContent {
-    ClipContent::Effect {
-        effect: effect.into(),
-        bars: None,
-        params: BTreeMap::new(),
-    }
+    ClipContent::effect(effect, None)
 }
 
 fn palettes() -> ClipContent {
@@ -540,10 +539,14 @@ fn palettes() -> ClipContent {
         position: Some("Audience".into()),
         beam: None,
         level: Some(0.72),
+        direction: None,
+        // A nod down and toward the audience, over the focus point.
+        nudge: Some(patch::Vec3 { x: 0.0, y: -0.5, z: 0.25 }),
         effects: vec![EffectRef {
             effect: "sway".into(),
             bars: Some(2.0),
             params: BTreeMap::from([("depth".to_string(), 0.5)]),
+            ..EffectRef::default()
         }],
     })
 }
@@ -629,7 +632,8 @@ fn a_clip_takes_a_target_over_its_lanes() {
 fn sets_and_targets_are_refused_when_they_say_nothing() {
     let item = example();
     let add = |content: ClipContent| item.apply(&AddClip { clip: Clip::new(ClipId(20), WASH, 40.0, 4.0, content) });
-    assert_eq!(add(set(Palettes::default())), Err(LightingItemError::NothingInPalettes));
+    // A set of no palettes of its own names the library's scene.
+    assert!(add(set(Palettes::default())).is_ok());
     let level = |level| set(Palettes { level: Some(level), ..Palettes::default() });
     assert_eq!(add(level(1.5)), Err(LightingItemError::IntensityOutOfRange { intensity: 1.5 }));
     assert!(add(level(1.0)).is_ok());
@@ -645,7 +649,7 @@ fn sets_and_targets_are_refused_when_they_say_nothing() {
             effects: vec![EffectRef {
                 effect: "chase".into(),
                 bars: Some(0.0),
-                params: BTreeMap::new()
+                ..EffectRef::default()
             }],
             ..Palettes::default()
         })),
@@ -812,4 +816,299 @@ fn a_palettes_clip_tracks_the_one_before_it_when_told_to() {
         tracking.apply(&SetClipTracks { clip: ClipId(99), tracks: true }),
         Err(LightingItemError::NoSuchClip { clip: ClipId(99) })
     );
+}
+
+// MAtricks on clips: tricks, a trick preset, timing over the effect's own,
+// and a fade/delay fan of the clip's own.
+
+/// A chase every other unit of which runs the other way, centre out.
+fn wings_and_mirror() -> Vec<Trick> {
+    vec![
+        Trick::Wings(2),
+        Trick::OnAxis(patch::Axis::Y, alloc::boxed::Box::new(Trick::Shuffle(7))),
+        Trick::Block(2),
+        Trick::Group(3),
+        Trick::Shift(-1),
+        Trick::Reverse,
+        Trick::Mirror,
+        Trick::Invert(Invert::PanTilt),
+        Trick::Pick { index: 1, of: None },
+        Trick::OnAxis(patch::Axis::X, alloc::boxed::Box::new(Trick::Pick { index: 0, of: Some(3) })),
+        Trick::ShuffleLines(9),
+        Trick::Width(4),
+        Trick::OnAxis(patch::Axis::Y, alloc::boxed::Box::new(Trick::PerLine)),
+        Trick::InvertWith {
+            style: Invert::Pan,
+            side: Side::Near,
+            scope: InvertScope::Absolute,
+        },
+        Trick::InvertWith {
+            style: Invert::All,
+            side: Side::Far,
+            scope: InvertScope::Relative,
+        },
+    ]
+}
+
+fn spread() -> TimingOverride {
+    TimingOverride {
+        phase_x: Some(FromTo { from: 0.0, to: 360.0 }),
+        phase_y: Some(FromTo { from: 0.0, to: -90.0 }),
+        phase_z: None,
+        speed: Some(FromTo { from: 120.0, to: 60.0 }),
+        direction: Some(Direction::Bounce),
+    }
+}
+
+fn centre_out() -> ClipFan {
+    ClipFan {
+        fade: FromTo { from: 0.0, to: 1.0 },
+        delay: FromTo { from: 2.0, to: 0.0 },
+        tricks: vec![Trick::Wings(2)],
+    }
+}
+
+/// An item whose effect clip, set effect and fan carry every MAtricks
+/// field.
+fn tricked() -> LightingItem {
+    let mut item = example();
+    let mut edits = vec![
+        SetEffectTricks {
+            clip: ClipId(3),
+            tricks: Some(wings_and_mirror()),
+            trick_preset: Some("Odds and evens".into()),
+        },
+        SetEffectTiming { clip: ClipId(3), timing: spread() },
+        SetClipFan { clip: ClipId(3), fan: Some(centre_out()) },
+        AddClip {
+            clip: Clip::new(ClipId(10), WASH, 40.0, 8.0, palettes()),
+        },
+        SetPaletteEffectTricks {
+            clip: ClipId(10),
+            index: 0,
+            tricks: Some(Vec::new()),
+            trick_preset: None,
+        },
+        SetPaletteEffectTiming {
+            clip: ClipId(10),
+            index: 0,
+            timing: TimingOverride {
+                phase_z: Some(FromTo { from: 10.0, to: 20.0 }),
+                ..TimingOverride::default()
+            },
+        },
+    ];
+    for edit in edits.drain(..) {
+        item = item.apply(&edit).unwrap();
+    }
+    item
+}
+
+#[test]
+fn an_effect_clip_takes_tricks_a_trick_preset_and_timing() {
+    let item = tricked();
+    let ClipContent::Effect { tricks, trick_preset, timing, .. } = &item.clip(ClipId(3)).unwrap().content else { panic!("an effect") };
+    assert_eq!(tricks.as_deref(), Some(wings_and_mirror().as_slice()));
+    assert_eq!(trick_preset.as_deref(), Some("Odds and evens"));
+    assert_eq!(*timing, spread());
+    // Back to the effect's own.
+    let own = item
+        .apply(&SetEffectTricks {
+            clip: ClipId(3),
+            tricks: None,
+            trick_preset: None,
+        })
+        .unwrap()
+        .apply(&SetEffectTiming {
+            clip: ClipId(3),
+            timing: TimingOverride::default(),
+        })
+        .unwrap();
+    let ClipContent::Effect { tricks, trick_preset, timing, .. } = &own.clip(ClipId(3)).unwrap().content else { panic!("an effect") };
+    assert_eq!((tricks, trick_preset, timing.is_default()), (&None, &None, true));
+}
+
+#[test]
+fn a_sets_effect_takes_tricks_and_timing_by_its_index() {
+    let item = tricked();
+    let set = item.clip(ClipId(10)).unwrap().content.set().unwrap();
+    assert_eq!(set.effects[0].tricks, Some(Vec::new()), "an empty chain: none of the effect's own");
+    assert_eq!(set.effects[0].timing.phase_z, Some(FromTo { from: 10.0, to: 20.0 }));
+}
+
+#[test]
+fn a_clip_takes_a_fan_of_its_own_and_then_isnt_in_the_cue_stack() {
+    let mut item = example();
+    item.clips.retain(|_, c| c.lane != WASH);
+    item.clips.insert(ClipId(30), Clip::new(ClipId(30), WASH, 0.0, 8.0, palettes()));
+    assert!(item.clip(ClipId(30)).unwrap().stacks());
+    let fanned = item.apply(&SetClipFan { clip: ClipId(30), fan: Some(centre_out()) }).unwrap();
+    let clip = fanned.clip(ClipId(30)).unwrap();
+    assert_eq!(clip.fan, Some(centre_out()));
+    assert!(!clip.stacks(), "the stack's cues carry no fan of a clip's");
+    // The fan reaches what plays.
+    let at = fanned.contributions_at(1.0, &nested_none);
+    assert_eq!(at.iter().find(|c| c.path[0] == ClipId(30)).and_then(|c| c.fan.clone()), Some(centre_out()));
+    let back = fanned.apply(&SetClipFan { clip: ClipId(30), fan: None }).unwrap();
+    assert_eq!(back.clip(ClipId(30)).unwrap().fan, None);
+}
+
+#[test]
+fn a_clips_phase_reaches_what_plays() {
+    let item = example().apply(&SetClipSpeed { clip: ClipId(3), speed: 1.0, phase: 0.25 }).unwrap();
+    let at = item.contributions_at(10.0, &nested_none);
+    assert_eq!(at.iter().find(|c| c.path[0] == ClipId(3)).map(|c| c.phase), Some(0.25));
+}
+
+#[test]
+fn matricks_and_fans_round_trip_through_item_data() {
+    let item = tricked();
+    let data = item.to_data();
+    let text = |key: &str| data.get(key).cloned();
+    assert_eq!(
+        text("clip.3.tricks"),
+        Some(item::KindValue::Text(
+            "wings 2, on y (shuffle 7), block 2, group 3, shift -1, reverse, mirror, invert pan_tilt, pick 1, on x (pick 0 of 3), \
+             shuffle_lines 9, width 4, on y (per_line), invert pan near absolute, invert all far relative".into()
+        ))
+    );
+    assert_eq!(text("clip.3.trick_preset"), Some(item::KindValue::Text("Odds and evens".into())));
+    assert_eq!(text("clip.3.timing.phase_y.to"), Some(item::KindValue::Number(-90.0)));
+    assert_eq!(text("clip.3.timing.speed.from"), Some(item::KindValue::Number(120.0)));
+    assert_eq!(text("clip.3.timing.direction"), Some(item::KindValue::Text("bounce".into())));
+    assert_eq!(text("clip.3.fan.delay.from"), Some(item::KindValue::Number(2.0)));
+    assert_eq!(text("clip.3.fan.tricks"), Some(item::KindValue::Text("wings 2".into())));
+    assert_eq!(text("clip.10.fx.0.tricks"), Some(item::KindValue::Text(String::new())));
+    assert_eq!(text("clip.10.fx.0.timing.phase_z.from"), Some(item::KindValue::Number(10.0)));
+    assert_eq!(text("clip.10.fx.0.param.depth"), Some(item::KindValue::Number(0.5)));
+    assert_eq!(LightingItem::from_data(&data), Some(item.clone()));
+    // An effect saying nothing writes nothing new: what was saved before
+    // reads as it did.
+    let plain = example().to_data();
+    assert!(!plain.keys().any(|k| k.contains("tricks") || k.contains("timing.") || k.contains("fan.")));
+    // As JSON, the clip's tricks are the cue engine's.
+    let json = serde_json::to_value(wings_and_mirror()).unwrap();
+    assert_eq!(json[1], serde_json::json!({"OnAxis": ["Y", {"Shuffle": 7}]}));
+    assert_eq!(json[7], serde_json::json!({"Invert": "PanTilt"}));
+    assert_eq!(json[5], serde_json::json!("Reverse"));
+    assert_eq!(json[8], serde_json::json!({"Pick": {"index": 1}}));
+    assert_eq!(json[9], serde_json::json!({"OnAxis": ["X", {"Pick": {"index": 0, "of": 3}}]}));
+}
+
+#[test]
+fn matricks_are_refused_when_they_dont_read() {
+    let item = example();
+    let timing = |timing| item.apply(&SetEffectTiming { clip: ClipId(3), timing });
+    let phase = |p| TimingOverride {
+        phase_x: Some(p),
+        ..TimingOverride::default()
+    };
+    let speed = |s| TimingOverride {
+        speed: Some(s),
+        ..TimingOverride::default()
+    };
+    assert_eq!(timing(phase(FromTo { from: 0.0, to: f64::INFINITY })), Err(LightingItemError::BadTiming));
+    assert_eq!(timing(phase(FromTo { from: f64::NAN, to: 0.0 })), Err(LightingItemError::BadTiming));
+    assert_eq!(timing(speed(FromTo { from: -1.0, to: 120.0 })), Err(LightingItemError::BadTiming));
+    assert_eq!(timing(speed(FromTo { from: 120.0, to: f64::NAN })), Err(LightingItemError::BadTiming));
+    assert!(timing(speed(FromTo { from: 0.0, to: 120.0 })).is_ok(), "0 BPM holds still");
+    assert!(timing(phase(FromTo { from: -720.0, to: 720.0 })).is_ok(), "any finite degrees");
+    // An empty preset name.
+    assert_eq!(
+        item.apply(&SetEffectTricks {
+            clip: ClipId(3),
+            tricks: None,
+            trick_preset: Some(" ".into())
+        }),
+        Err(LightingItemError::NoName)
+    );
+    // Not an effect, or no such effect in a set.
+    assert_eq!(
+        item.apply(&SetEffectTiming {
+            clip: ClipId(1),
+            timing: TimingOverride::default()
+        }),
+        Err(LightingItemError::NotAnEffect { clip: ClipId(1) })
+    );
+    assert_eq!(
+        item.apply(&SetEffectTricks {
+            clip: ClipId(1),
+            tricks: None,
+            trick_preset: None
+        }),
+        Err(LightingItemError::NotAnEffect { clip: ClipId(1) })
+    );
+    let with_set = item.apply(&AddClip { clip: Clip::new(ClipId(10), WASH, 40.0, 8.0, palettes()) }).unwrap();
+    assert_eq!(
+        with_set.apply(&SetPaletteEffectTiming {
+            clip: ClipId(10),
+            index: 1,
+            timing: TimingOverride::default()
+        }),
+        Err(LightingItemError::NoSuchEffect { clip: ClipId(10), index: 1 })
+    );
+    assert_eq!(
+        with_set.apply(&SetPaletteEffectTricks {
+            clip: ClipId(3),
+            index: 0,
+            tricks: None,
+            trick_preset: None
+        }),
+        Err(LightingItemError::NoSuchEffect { clip: ClipId(3), index: 0 })
+    );
+    assert_eq!(
+        with_set.apply(&SetPaletteEffectTiming {
+            clip: ClipId(10),
+            index: 0,
+            timing: speed(FromTo { from: -5.0, to: 0.0 })
+        }),
+        Err(LightingItemError::BadTiming)
+    );
+    assert_eq!(
+        with_set.apply(&SetPaletteEffectTricks {
+            clip: ClipId(10),
+            index: 0,
+            tricks: None,
+            trick_preset: Some(String::new())
+        }),
+        Err(LightingItemError::NoName)
+    );
+    // An unknown direction doesn't read, as an edit or as item data.
+    let edit = serde_json::json!({"edit": "set_effect_timing", "clip": 3, "timing": {"direction": "Sideways"}});
+    assert!(serde_json::from_value::<Edit>(edit).is_err());
+    let known = serde_json::json!({"edit": "set_effect_timing", "clip": 3, "timing": {"direction": "Backward"}});
+    assert!(matches!(
+        serde_json::from_value::<Edit>(known),
+        Ok(SetEffectTiming { timing: TimingOverride { direction: Some(Direction::Reverse), .. }, .. })
+    ));
+    let mut data = tricked().to_data();
+    data.insert("clip.3.timing.direction".into(), item::KindValue::Text("sideways".into()));
+    assert_eq!(LightingItem::from_data(&data), None);
+    let mut data = tricked().to_data();
+    data.insert("clip.3.tricks".into(), item::KindValue::Text("wings two".into()));
+    assert_eq!(LightingItem::from_data(&data), None, "a trick that doesn't read");
+}
+
+#[test]
+fn a_fan_is_refused_when_its_beats_arent_finite_or_are_negative() {
+    let item = example();
+    let fan = |fade: FromTo, delay: FromTo| {
+        item.apply(&SetClipFan {
+            clip: ClipId(3),
+            fan: Some(ClipFan { fade, delay, tricks: Vec::new() }),
+        })
+    };
+    let zero = FromTo::default();
+    assert_eq!(fan(FromTo { from: -1.0, to: 0.0 }, zero), Err(LightingItemError::BadFan));
+    assert_eq!(fan(zero, FromTo { from: 0.0, to: f64::NAN }), Err(LightingItemError::BadFan));
+    assert_eq!(fan(zero, FromTo { from: 0.0, to: -0.5 }), Err(LightingItemError::BadFan));
+    assert!(fan(zero, FromTo { from: 0.0, to: 4.0 }).is_ok());
+}
+
+#[test]
+fn the_new_edits_are_in_the_schema() {
+    let schema = serde_json::to_string(&action_schema()).unwrap();
+    for name in ["set_effect_tricks", "set_effect_timing", "set_palette_effect_tricks", "set_palette_effect_timing", "set_clip_fan", "OnAxis", "Bounce"] {
+        assert!(schema.contains(name), "{name}");
+    }
 }
