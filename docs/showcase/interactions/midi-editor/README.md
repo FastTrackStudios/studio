@@ -2,7 +2,7 @@
 
 One clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --test it interactions` from `apps/showcase/midi-editor.styx`: real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).
 
-34 of 34 gestures done.
+36 of 36 gestures done.
 
 | clip | gesture | binding | |
 |---|---|---|---|
@@ -15,6 +15,8 @@ One clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --t
 | ![select none](studio/select-none.gif) | select none | click empty roll, or Escape | done |
 | ![select a row](studio/select-a-row.gif) | select a row | click a key | done |
 | ![select every note](studio/select-every-note.gif) | select every note | ctrl+A | done |
+| ![select notes like this one](studio/select-notes-like-this-one.gif) | select notes like this one | shift+double-click a note | done |
+| ![invert the selection](studio/invert-the-selection.gif) | invert the selection | ctrl+I | done |
 | ![move notes](studio/move-notes.gif) | move notes | drag a note | done |
 | ![move notes off the grid](studio/move-notes-off-the-grid.gif) | move notes off the grid | shift+drag a note | done |
 | ![copy notes](studio/copy-notes.gif) | copy notes | alt+drag or ctrl+drag a note | done |

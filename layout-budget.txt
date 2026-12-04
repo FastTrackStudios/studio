@@ -49,12 +49,12 @@
   43 color-palette
   43 comp
    3 comp-engine
- 127 comping
+ 128 comping
    4 comping-dsp
   14 components
    5 control-surface
    0 cradle-mix
- 126 curve
+ 127 curve
    0 daslight
   37 delay
   28 delay-dsp
@@ -124,7 +124,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
- 125 item
+ 126 item
    3 job-board
   10 jobs
    2 jobs-conformance
@@ -187,10 +187,11 @@
   10 midi-editor-canvas
    9 midi-editor-view
   11 midi-editor-view-model
-  42 midi-item
+  56 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
+  27 midi-selection
    4 midi-sync
   57 mix-snapshot
   56 mix-variants
@@ -243,7 +244,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 182 processor
+ 183 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -339,7 +340,7 @@
    3 sound-card
    1 sound-space
   14 sound-tags
-  89 spelling
+ 103 spelling
    6 stage-picture
    2 stage-view
    0 stage-viz
@@ -365,13 +366,13 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
- 131 tempo-map
+ 132 tempo-map
    3 test-plugins
   40 theme
   12 theme-widget
- 194 time
+ 195 time
    2 time-conformance
- 126 timebase
+ 127 timebase
    5 timecode
   33 timeline
   14 timeline-editing
@@ -381,7 +382,7 @@
   22 tool
    3 tool-conformance
   13 tool-host
- 143 track
+ 144 track
    3 track-colours
    2 track-conformance
    3 track-fader

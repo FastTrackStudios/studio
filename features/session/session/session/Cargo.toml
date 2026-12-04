@@ -15,6 +15,8 @@ architect.workspace = true
 sync.workspace = true
 carrier.workspace = true
 timeline.workspace = true
+# A person's selection in the MIDI editor, part of their presence.
+midi-selection.workspace = true
 track.workspace = true
 serde.workspace = true
 schemars.workspace = true

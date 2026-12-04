@@ -201,6 +201,7 @@ dependencies = [
  "media-streaming",
  "midi-device",
  "midi-item",
+ "midi-selection",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -17488,6 +17489,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "carrier",
+ "midi-selection",
  "schemars",
  "serde",
  "serde_json",
@@ -19198,6 +19200,7 @@ dependencies = [
  "midi-item-document",
  "midi-item-player",
  "midi-ports",
+ "midi-selection",
  "midi-sync",
  "midir",
  "mix-snapshot",

@@ -822,6 +822,7 @@ impl Engine {
             | Action::Connection(_)
             | Action::Read(ReadAction::GetSession | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
+            | Action::MidiSelection(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
