@@ -38,7 +38,16 @@ pub trait Detail: Send + Sync {
     /// units (its left at the item's start), `pixels_per_second` the zoom it's
     /// drawn at; `slot.rect` the part drawn. False: a stand-in, drawn again later.
     fn paint(&self, canvas: &mut dyn PageCanvas, slot: &SlotAt<'_>, whole: kurbo::Rect, pixels_per_second: f64) -> bool;
+
+    /// What sounds `at` seconds into the item, drawn `pixels_per_second`
+    /// across a slot `height` tall: each box (a notehead) in fractions of
+    /// the item's whole span across and of its height down, lit by the
+    /// look's `score.playing` page while it plays. None by default.
+    fn playing(&self, _at: f64, _pixels_per_second: f64, _height: f64, _out: &mut Vec<kurbo::Rect>) {}
 }
+
+/// The page that lights a note while it sounds (#1139).
+pub const PLAYING_PAGE: &str = "score.playing";
 
 /// A row of the lanes: a track's lane, or an envelope lane.
 #[derive(Clone)]

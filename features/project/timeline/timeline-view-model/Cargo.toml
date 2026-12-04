@@ -29,6 +29,8 @@ track-template.workspace = true
 midi-item.workspace = true
 # Which item is the song's chord chart (its role), read once an item.
 midi-conventions.workspace = true
+# A MIDI item's staff, what its notation is engraved from (#1139).
+score-items.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
 # An envelope point (the curve contract).

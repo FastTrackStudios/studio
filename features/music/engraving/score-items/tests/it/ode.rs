@@ -67,3 +67,21 @@ fn every_instruments_first_phrase_engraves_with_its_bars_on_the_grid() {
         assert!(engraved.off < 1.0, "{name}: barlines off the grid by {:.2} px ({:?})", engraved.off, engraved.barlines);
     }
 }
+
+/// Every phrase of a part puts its staff at one height in the slot,
+/// whatever is above it: the bassoon's three phrases line up.
+#[test]
+fn a_parts_phrases_put_their_staff_at_one_height() {
+    let tops: Vec<f64> = staves_of("Bassoon")
+        .iter()
+        .map(|staff| {
+            let geometry = geometry(staff, 40.0, 70.0);
+            let engraved = engrave(&written::score(staff), &geometry, None).expect("engraved");
+            let top = engraved.staff_top.expect("its staff lines");
+            assert!((top - geometry.staff_top()).abs() < 0.01, "the staff where the geometry puts it: {top} against {}", geometry.staff_top());
+            top
+        })
+        .collect();
+    assert_eq!(tops.len(), 3);
+    assert!(tops.windows(2).all(|w| (w[0] - w[1]).abs() < 0.01), "{tops:?}");
+}

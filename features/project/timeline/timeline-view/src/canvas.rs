@@ -276,12 +276,31 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         let values = item_values(look, item, colour, offline, 1.0);
         let preview = previews.get(&*item.guid).cloned();
         let mut wave: Option<Arc<dyn arrangement_canvas::Wave>> = None;
+        // A MIDI item that can be engraved: its staff, by the zoom (#1139),
+        // the music in its track's colour (the look's ink with none).
+        let detail: Option<Arc<dyn arrangement_canvas::Detail>> = match &preview {
+            Some(ItemPreview::Score(score)) => {
+                // A dark track colour lifted toward white until it reads on the staff's ground.
+                let notes = colour.map_or(look.items.score_ink, |c| {
+                    let (own, white) = (look.track(Some(rgb(c))), ::theme::look::Color::hex("#ffffff").unwrap_or(look.items.score_ink));
+                    let mut t = 0.2;
+                    while own.mix(white, t).luminance() < 0.45 && t < 0.75 {
+                        t += 0.05;
+                    }
+                    own.mix(white, t)
+                });
+                let inks = score_items::Inks { notes: ::theme::pages::paint_of(notes), staff: ::theme::pages::paint_of(look.items.score_staff) };
+                Some(Arc::new(crate::score::ScoreDetail::new(score.clone(), inks, item.length.as_seconds())))
+            }
+            _ => None,
+        };
         let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
             (Some(preview), _) => {
                 let length = item.length.as_seconds();
                 let content = key_of(format!("{preview:?}"));
                 (Some(Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
                     ("notes", ItemPreview::Notes(notes)) => crate::slots::notes(canvas, slot, notes, length as f32),
+                    ("notes", ItemPreview::Score(score)) => crate::slots::notes(canvas, slot, &score.notes, length as f32),
                     ("swatches", ItemPreview::Lights(lights)) => crate::slots::lights(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
                     ("peaks", ItemPreview::Waveform(amps)) => crate::slots::waveform(canvas, slot, amps),
                     _ => {}
@@ -305,7 +324,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             }
             (None, None) => (None, 0),
         };
-        let page = item_page(&item.kind, item.media.is_some());
+        let page = if detail.is_some() { "item.score" } else { item_page(&item.kind, item.media.is_some()) };
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
         // (A folder's item never: its drums are drawn apart.)

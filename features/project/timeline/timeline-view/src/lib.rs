@@ -30,6 +30,7 @@ mod moving;
 mod geometry;
 mod presence;
 mod painted;
+mod score;
 mod slots;
 pub mod tcp;
 pub mod toolbars;

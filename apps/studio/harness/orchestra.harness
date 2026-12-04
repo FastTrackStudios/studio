@@ -1,0 +1,19 @@
+# The orchestra session as a full score (#1139): run with
+# `just harness apps/studio/harness/orchestra.harness --session features/ui/bench/golden-session/orchestra --size 5120x1440`
+join Cody
+as Cody
+frames 10
+zoom 40
+frames 30
+shot orchestra-zoomed-out.png
+zoom 170
+scroll-to 0
+frames 60
+shot orchestra-score.png
+rows 0.78
+frames 60
+shot orchestra-whole.png
+play
+frames 150
+shot orchestra-playing.png
+stop

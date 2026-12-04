@@ -121,6 +121,8 @@ pub enum ItemPreview {
     Waveform(Vec<f32>),
     /// MIDI notes, in seconds from the item start.
     Notes(Vec<NotePreview>),
+    /// A MIDI item that can be engraved: its notes, and its staff (#1139).
+    Score(std::sync::Arc<ScorePreview>),
     /// A lighting item's clips, each on its lane.
     Lights(LightPreview),
 }
@@ -147,6 +149,39 @@ pub struct LightClip {
     pub colour: Option<String>,
     pub intensity: f32,
     pub muted: bool,
+}
+
+/// A MIDI item as a staff can show it: its notes as bars (zoomed out), and
+/// what its staff is engraved from (zoomed in), with a number for what it
+/// holds (the same items, the same tempo map and track name: the same).
+pub struct ScorePreview {
+    pub notes: Vec<NotePreview>,
+    pub staff: std::sync::Arc<score_items::Staff>,
+    pub key: u64,
+}
+
+impl ScorePreview {
+    /// `midi` on a track named `track`, an item at `position` lasting
+    /// `length`, its bars on `tempo`, its notes as bars.
+    pub fn of(midi: &midi_item::MidiItem, (position, length): (f64, f64), tempo: &tempo_map::TempoMap, track: &str, notes: Vec<NotePreview>) -> ScorePreview {
+        use std::hash::{Hash as _, Hasher as _};
+        let staff = score_items::Staff::of_item(midi, (position, length), tempo, track);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{staff:?}").hash(&mut hasher);
+        ScorePreview { notes, staff: std::sync::Arc::new(staff), key: hasher.finish() }
+    }
+}
+
+impl PartialEq for ScorePreview {
+    fn eq(&self, other: &ScorePreview) -> bool {
+        self.key == other.key
+    }
+}
+
+impl std::fmt::Debug for ScorePreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ScorePreview({:x}, {} notes)", self.key, self.notes.len())
+    }
 }
 
 /// One note in a MIDI preview.
@@ -612,9 +647,19 @@ pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
                 .map(|note| NotePreview { pitch: note.pitch, start: (note.start as f64 * seconds_a_tick) as f32, length: (note.length as f64 * seconds_a_tick) as f32 })
                 .filter(|note| f64::from(note.start) < item.length)
                 .collect();
-            Some((item_guid(item.id), ItemPreview::Notes(notes)))
+            Some((item_guid(item.id), preview(project, item, &midi, notes)))
         })
         .collect()
+}
+
+/// A MIDI item's preview: its notes as bars, and its staff when it's music
+/// to engrave (not the song's chord chart, which the chart lane shows).
+fn preview(project: &ProjectState, item: &item::Item, midi: &midi_item::MidiItem, notes: Vec<NotePreview>) -> ItemPreview {
+    if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) || midi.notes.is_empty() {
+        return ItemPreview::Notes(notes);
+    }
+    let track = project.tracks.get(item.track).map_or("", |track| track.name.as_str());
+    ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(midi, (item.position, item.length), &project.tempo, track, notes)))
 }
 
 /// The tracks whose lanes are drawn: those the view shows lanes for (old
@@ -650,16 +695,16 @@ struct Memo {
     media: Option<media::MediaId>,
     /// A MIDI item's notes in ticks: start, length, pitch.
     notes: Option<std::rc::Rc<Vec<(i64, i64, u8)>>>,
+    /// A MIDI item's content, decoded once.
+    midi: Option<std::rc::Rc<midi_item::MidiItem>>,
     /// Which making of the item's fields this is: the same while they are.
     serial: u64,
 }
 
 impl Memo {
     fn of(item: &item::Item, serial: u64) -> Memo {
-        let notes = (item.kind == midi_item::KIND)
-            .then(|| midi_item::MidiItem::from_data(&item.data))
-            .flatten()
-            .map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
+        let midi = (item.kind == midi_item::KIND).then(|| midi_item::MidiItem::from_data(&item.data)).flatten().map(std::rc::Rc::new);
+        let notes = midi.as_ref().map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
         Memo {
             data: item.data.clone(),
             kind: item.kind.as_str().into(),
@@ -668,6 +713,7 @@ impl Memo {
             chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
             media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
             notes,
+            midi,
             serial,
         }
     }
@@ -774,7 +820,8 @@ impl ItemsMemo {
                     .map(|(start, length, pitch)| NotePreview { pitch: *pitch, start: (*start as f64 * seconds_a_tick) as f32, length: (*length as f64 * seconds_a_tick) as f32 })
                     .filter(|note| f64::from(note.start) < item.length)
                     .collect();
-                Some((memo.guid.clone(), ItemPreview::Notes(notes)))
+                let midi = memo.midi.as_ref()?;
+                Some((memo.guid.clone(), preview(project, item, midi, notes)))
             })
             .collect()
     }

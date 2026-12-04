@@ -82,6 +82,28 @@ fn mark_staff_lines(root: &mut SceneNode, width: f64) {
     }
 }
 
+/// The highest staff line `root` drew (horizontal lines as wide as the system).
+fn staff_top_of(root: &SceneNode, width: f64) -> Option<f64> {
+    fn walk(node: &SceneNode, at: Affine, width: f64, top: &mut Option<f64>) {
+        let at = at * node.transform;
+        for command in &node.commands {
+            if let PaintCommand::Line { start, end, .. } = command
+                && (start.y - end.y).abs() < 1e-6
+                && (end.x - start.x).abs() > width * 0.98
+            {
+                let y = (at * *start).y;
+                *top = Some(top.map_or(y, |t: f64| t.min(y)));
+            }
+        }
+        for child in &node.children {
+            walk(child, at, width, top);
+        }
+    }
+    let mut top = None;
+    walk(root, Affine::IDENTITY, width, &mut top);
+    top
+}
+
 /// A staff engraved: its recording and where its barlines fell.
 pub struct Engraved {
     /// The music, in the slot's pixels from its top left.
@@ -96,6 +118,8 @@ pub struct Engraved {
     /// Each chord's noteheads, where they are and when they sound: what a
     /// playing note is lit by, and what a tool aims at.
     pub heads: Vec<Head>,
+    /// Where its top staff line is drawn, pixels from the slot's top.
+    pub staff_top: Option<f64>,
 }
 
 /// One chord's noteheads on the engraving.
@@ -294,9 +318,16 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     if inks.is_some() {
         mark_staff_lines(&mut root, width);
     }
+    // The layout moves a system down for what's above it: the top staff
+    // line put back where the geometry says, so every item's staff is at
+    // one height in its row.
+    if let Some(top) = staff_top_of(&root, width) {
+        root.transform = Affine::translate((0.0, geometry.staff_top() - top)) * root.transform;
+    }
+    let staff_top = staff_top_of(&root, width);
     let heads = heads(&root, score, geometry);
     let scene = engraving_canvas::record(&root, inks.and_then(Inks::map))?;
-    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads })
+    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top })
 }
 
 impl Engraved {

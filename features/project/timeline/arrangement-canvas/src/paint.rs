@@ -806,6 +806,21 @@ impl Painter {
         // The play cursor: here only when no moving layer draws it (and
         // over instanced items, with them).
         if let Some((at, trail)) = play {
+            // The notes playing, lit, under the cursor (only while it plays).
+            let lit = if trail > 0.0 { playing_boxes(lanes, camera, at, (&plan, y0)) } else { Vec::new() };
+            for (rect, values, key) in lit {
+                let size = (rect.width().round().max(1.0), rect.height().round().max(1.0));
+                match &self.instanced {
+                    Some(instanced) => {
+                        let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+                        instanced.borrow_mut().page_over(&lanes.pages, (crate::model::PLAYING_PAGE, size, values), device * Affine::translate((rect.x0.round(), rect.y0.round())), lanes.ink, clip);
+                    }
+                    None => {
+                        let recorded = self.recorded(lanes, key ^ 0x9e37_79b9, crate::model::PLAYING_PAGE, size, values, None, &mut painted);
+                        scene.append_shared(&recorded, device * Affine::translate((rect.x0.round(), rect.y0.round())));
+                    }
+                }
+            }
             let look = crate::cursor::Look::of(lanes.colours.play);
             match &self.instanced {
                 Some(instanced) => {
@@ -1090,6 +1105,16 @@ impl Painter {
             }
         }
 
+        // The notes playing, lit (only while it plays: its trail is its motion).
+        if let Some((at, trail)) = play
+            && trail > 0.0
+        {
+            for (rect, values, key) in playing_boxes(lanes, camera, at, (&plan, y0)) {
+                let size = (rect.width().round().max(1.0), rect.height().round().max(1.0));
+                let recorded = self.recorded(lanes, key ^ 0x9e37_79b9, crate::model::PLAYING_PAGE, size, values, None, &mut painted);
+                scene.append_shared(&recorded, device * Affine::translate((rect.x0.round(), rect.y0.round())));
+            }
+        }
         if let Some(edits) = &self.edits {
             let (edit, selection) = edits.get();
             crate::cursor::paint_edit(scene, device, edit, selection, (lanes.colours.edit, lanes.colours.selection), |at: f64| camera.x_of(at), lanes.top, camera.height, 0.0);
@@ -1761,6 +1786,35 @@ fn grid(bars: &[f64], beats: u32, (from, to): (f64, f64), zoom: f64) -> Vec<(f64
         }
         if with_beats {
             out.extend((1..beats).map(|beat| (start + length(i) * f64::from(beat) / f64::from(beats), false)));
+        }
+    }
+    out
+}
+
+/// The notes sounding at `at` on the score items on screen: each
+/// notehead's box (pixels from the lanes' left; `y0` the rows' top on
+/// screen) with its item's fields and key.
+fn playing_boxes<'l>(lanes: &'l Lanes, camera: &Camera, at: f64, (plan, y0): (&crate::model::Plan<'_>, f64)) -> Vec<(Rect, &'l theme::pages::Values, u64)> {
+    let mut out = Vec::new();
+    let mut boxes = Vec::new();
+    let (left_s, right_s) = camera.seconds();
+    if at < left_s || at > right_s {
+        return out;
+    }
+    for index in plan.between(camera.top, camera.top + (camera.height - lanes.top).max(0.0)) {
+        let (row_top, row_height) = plan.span(index);
+        for shown in &lanes.items[lanes.items_on(index)] {
+            let Some(detail) = &shown.detail else { continue };
+            if at < shown.start || at >= shown.start + shown.length {
+                continue;
+            }
+            let (x0, width) = (camera.x_of(shown.start), shown.length * camera.zoom);
+            let (top, height) = (y0 + row_top + 1.0, (row_height - 3.0).max(1.0));
+            boxes.clear();
+            detail.playing(at - shown.start, camera.zoom, height, &mut boxes);
+            for b in &boxes {
+                out.push((Rect::new(x0 + b.x0 * width, top + b.y0 * height, x0 + b.x1 * width, top + b.y1 * height), &shown.values, shown.key));
+            }
         }
     }
     out

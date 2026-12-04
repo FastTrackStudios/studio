@@ -411,8 +411,12 @@ fn a_midi_items_box_shows_its_notes_in_seconds() {
         .apply(&ProjectAction::Item(item::ItemAction::AddItem { item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0) }))
         .unwrap();
     let previews = crate::note_previews(&song);
-    // At 120 BPM a quarter is half a second.
-    assert_eq!(previews.get(&crate::item_guid(ItemId(5))), Some(&crate::ItemPreview::Notes(vec![crate::NotePreview { pitch: 60, start: 0.5, length: 0.25 }])));
+    // At 120 BPM a quarter is half a second; it can be engraved: its staff
+    // is its notes, its bars the tempo map's (two of 4/4 in 4 s).
+    let Some(crate::ItemPreview::Score(score)) = previews.get(&crate::item_guid(ItemId(5))) else { panic!("a score preview") };
+    assert_eq!(score.notes, vec![crate::NotePreview { pitch: 60, start: 0.5, length: 0.25 }]);
+    assert_eq!(score.staff.notes.len(), 1);
+    assert_eq!(score.staff.bars.len(), 2);
 }
 
 #[test]

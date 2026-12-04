@@ -40,7 +40,7 @@ mod widget;
 pub use self::meter::{CanvasReport, Meter};
 pub use self::meters::Levels;
 pub use self::overlay::{Over, Overlay};
-pub use self::model::{Band, BandMark, Camera, Hit, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Run, Shown, Detail, LANE_MIN_PX, RUN_PX, SEAMLESS};
+pub use self::model::{Band, BandMark, Camera, Hit, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Run, Shown, Detail, PLAYING_PAGE, LANE_MIN_PX, RUN_PX, SEAMLESS};
 pub use self::paint::{Painter, Painted, Recorded};
 pub use self::record::Recorders;
 pub use self::instanced::Instanced;

@@ -781,6 +781,8 @@ pub struct Instanced {
     panel_changed: bool,
     /// Whether what's placed now goes to the panel's list.
     to_panel: bool,
+    /// What's placed goes over everything this frame (a playing note's light).
+    to_overlay: bool,
     /// Whether the instances changed since they were last uploaded.
     changed: bool,
     /// Names laid out, by their text, face, size and spacing (as numbers).
@@ -804,7 +806,7 @@ impl Default for Instanced {
 impl Instanced {
     #[must_use]
     pub fn new() -> Instanced {
-        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
+        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, to_overlay: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
     }
 
     /// A page's primitives, compiled the first time it's asked for (kept
@@ -832,7 +834,13 @@ impl Instanced {
 
     /// One primitive, to the list being placed.
     fn push(&mut self, instance: Instance) {
-        if self.to_panel { self.panel.push(instance) } else { self.instances.push(instance) }
+        if self.to_overlay {
+            self.overlay.push(instance);
+        } else if self.to_panel {
+            self.panel.push(instance);
+        } else {
+            self.instances.push(instance);
+        }
     }
 
     /// The panel's heads begin (`again`: placed again; else as they
@@ -863,6 +871,14 @@ impl Instanced {
     /// A segment `width` wide (target pixels): a flag's outline.
     pub(crate) fn segment(&mut self, (p0, p1): (Point, Point), width: f64, color: [f32; 4], clip: Rect) {
         self.push(Instance { kind: LINE, a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32], c: [width as f32, 0.0, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+    }
+
+    /// Page `page` at `size` with `values` placed at `at` (target pixels)
+    /// over everything this frame: a playing note's light.
+    pub(crate) fn page_over(&mut self, pages: &theme::pages::Pages, (page, size, values): (&str, (f64, f64), &theme::pages::Values), at: Affine, ink: peniko::Color, clip: Rect) {
+        self.to_overlay = true;
+        pages.paint(page, size, values, &mut Instancing::new(self, clip, 1.0), at, ink, &mut |_, _| {});
+        self.to_overlay = false;
     }
 
     /// The play cursor over the items ([`crate::cursor::paint_play`]'s, a
