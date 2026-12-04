@@ -83,7 +83,8 @@ pub enum NotKnown {
     NoSuchNote { note: u8 },
     /// The note held is a song the beats aren't in.
     NoteAndPositionDisagree { note: u8 },
-    /// The set has a note track, no note is held, and the beats are inside a song.
+    /// The set has a note track, no note is held, and every place the beats
+    /// could be is inside a song.
     NoSongNote,
 }
 
@@ -195,7 +196,9 @@ impl Arrangement {
                         None => Place::Unknown { why: NotKnown::NoteAndPositionDisagree { note } },
                     },
                 },
-                None if candidates.iter().any(|at| self.song_at(*at).is_some()) => Place::Unknown { why: NotKnown::NoSongNote },
+                // No note: the note track says no song plays. Between, unless
+                // every place the beats could be is inside a song.
+                None if candidates.iter().all(|at| self.song_at(*at).is_some()) => Place::Unknown { why: NotKnown::NoSongNote },
                 None => Place::Between,
             };
         }
@@ -275,7 +278,11 @@ mod tests {
         assert_eq!(set.place_beats(150.0, Some(61), true), Place::Unknown { why: NotKnown::NoteAndPositionDisagree { note: 61 } });
         assert_eq!(set.place_beats(150.0, Some(70), true), Place::Unknown { why: NotKnown::NoSuchNote { note: 70 } });
         assert_eq!(set.place_beats(4.0, None, true), Place::Between, "no note, outside every song wherever it wraps to (4, 4,100)");
-        assert_eq!(set.place_beats(250.0, None, true), Place::Unknown { why: NotKnown::NoSongNote }, "250 wraps to 4,346, inside song 3");
+        assert_eq!(
+            set.place_beats(250.0, None, true),
+            Place::Between,
+            "250 or 4,346 (inside song 3): the note track says no song, and 250 is no song's"
+        );
         assert_eq!(set.place_beats(150.0, None, true), Place::Unknown { why: NotKnown::NoSongNote });
     }
 

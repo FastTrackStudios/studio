@@ -40,6 +40,7 @@ pub mod library;
 pub mod live;
 pub mod meter;
 pub mod presses;
+pub mod rehearse;
 pub mod screen;
 pub mod setlist_import;
 pub mod sets;

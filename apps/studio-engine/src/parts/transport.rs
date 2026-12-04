@@ -179,7 +179,16 @@ impl Engine {
         let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
         for action in midi_sync::follow(&heard, target, ours, tolerance) {
             // A move refused (the queue full) is asked again next tick.
-            let _ = self.move_transport(action);
+            let _ = match action {
+                // The outside player stopped: in place, where it says. The
+                // device's stop behaviour (back where play started) is for
+                // a person's stop.
+                transport::TransportAction::Stop => {
+                    use transport::Transport as _;
+                    self.transport.execute(action).map_err(|_| ())
+                }
+                _ => self.move_transport(action).map_err(|_| ()),
+            };
         }
     }
 
