@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use dmx_out::{DmxOut, Frame, Levels, Limiter, OutputAction, OutputError, OutputStatus, Outputs, UniverseStatus};
+use dmx_out::{DmxOut, Frame, Levels, Limiter, OutputAction, OutputError, OutputKind, OutputStatus, Outputs, UniverseStatus, UsbStatus};
 
 #[derive(Default)]
 struct State {
@@ -103,10 +103,20 @@ impl DmxOut for InstantDmxOut {
                 .outputs
                 .all()
                 .filter(|o| o.enabled)
-                .map(|o| UniverseStatus {
-                    universe: o.universe,
-                    protocols: o.kinds.iter().map(dmx_out::OutputKind::protocol).collect(),
-                    sent: state.sent.get(&o.universe).copied().unwrap_or(0),
+                .map(|o| {
+                    let sent = state.sent.get(&o.universe).copied().unwrap_or(0);
+                    UniverseStatus {
+                        universe: o.universe,
+                        protocols: o.kinds.iter().map(OutputKind::protocol).collect(),
+                        sent,
+                        // A USB port that's always there and never stalls:
+                        // every frame that passed the rule is written.
+                        usb: o.kinds.iter().any(|kind| kind.usb().is_some()).then(|| UsbStatus {
+                            connected: true,
+                            written: sent,
+                            ..UsbStatus::default()
+                        }),
+                    }
                 })
                 .collect(),
             errors: Vec::new(),

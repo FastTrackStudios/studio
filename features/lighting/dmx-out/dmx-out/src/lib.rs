@@ -1,11 +1,13 @@
-//! Sending DMX: universes of 512 levels, out of sACN or Art-Net outputs
-//! that come and go, at a bounded rate. Values, the rules for them, and
-//! the service everything else holds.
+//! Sending DMX: universes of 512 levels, out of sACN, Art-Net or USB
+//! outputs that come and go, at a bounded rate. Values, the rules for them,
+//! and the service everything else holds.
 //!
 //! - [`Output`] and [`OutputKind`]: one universe on the wire, by sACN
-//!   (E1.31: priority, multicast or unicast) and/or Art-Net (port address,
-//!   broadcast or unicast); its rate. The old `OutputConfig` /
-//!   `UniverseOutput` (`dmx-artnet/src/proto.rs`), with the same defaults.
+//!   (E1.31: priority, multicast or unicast), Art-Net (port address,
+//!   broadcast or unicast) and/or a USB serial port ([`Usb`]: an "Open DMX"
+//!   converter, where the computer makes the break and the frame); its rate.
+//!   The old `OutputConfig` / `UniverseOutput` (`dmx-artnet/src/proto.rs`),
+//!   with the same defaults.
 //! - [`Outputs`] and [`OutputAction`]: which outputs exist, what can be
 //!   done to them and when it's refused ([`Outputs::apply`]).
 //! - [`Limiter`]: the rate rule (`r[dmx.rate]`): a changed frame no sooner
@@ -43,6 +45,25 @@ pub const SACN_PRIORITY: u8 = 100;
 pub const SACN_MAX_PRIORITY: u8 = 200;
 /// The highest sACN universe (E1.31: 1 to 63999).
 pub const SACN_MAX_UNIVERSE: u16 = 63_999;
+
+/// A USB port's steady frame rate by default: what this kind of converter
+/// usually runs at, with room for the frame inside the period.
+pub const USB_HZ: f32 = 40.0;
+/// The break a USB port sends before each frame by default, in
+/// microseconds: twice DMX512's least, for fixtures fussy about short ones.
+pub const BREAK_US: u32 = 176;
+/// The mark after break by default, in microseconds.
+pub const MARK_US: u32 = 16;
+/// The shortest break and mark a transmitter may send (DMX512-A: 92 µs and
+/// 12 µs), and the longest this sender allows for either (a tenth of a
+/// second: past that a fixture sees no signal).
+pub const MIN_BREAK_US: u32 = 92;
+pub const MIN_MARK_US: u32 = 12;
+pub const MAX_TIMING_US: u32 = 100_000;
+/// DMX512's line rate: 250 kbaud, 8 data bits, no parity, 2 stop bits.
+pub const BAUD: u32 = 250_000;
+/// Bits one slot takes on the line: start, 8 data, 2 stop.
+pub const BITS_PER_SLOT: u32 = 11;
 
 /// Every level of one universe.
 pub type Levels = [u8; CHANNELS];
@@ -90,12 +111,100 @@ pub struct Artnet {
     pub unicast: Vec<Destination>,
 }
 
-/// The protocol a universe goes out by.
+/// Which USB serial port: by the converter's serial number (so two never
+/// swap when they're plugged in again), or by the port's path (a converter
+/// with no serial number, or a name read off the machine).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UsbDevice {
+    /// The USB serial number, as the converter reports it (`A10KXYZ1`).
+    Serial(String),
+    /// The port: `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-A10KXYZ1` on macOS.
+    Path(String),
+}
+
+impl UsbDevice {
+    fn is_empty(&self) -> bool {
+        match self {
+            UsbDevice::Serial(name) | UsbDevice::Path(name) => name.is_empty(),
+        }
+    }
+}
+
+/// How one universe goes out of a USB serial port (an FTDI "Open DMX"
+/// converter): the sender makes each frame itself, a break, a mark after
+/// break, the start code and the 512 slots at 250 kbaud 8N2, at a steady
+/// rate, sending the last frame again when nothing changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Usb {
+    pub device: UsbDevice,
+    /// Frames a second on the wire, steady. [`USB_HZ`] by default.
+    #[serde(default = "usb_hz")]
+    pub hz: f32,
+    /// The break before each frame, in microseconds. [`BREAK_US`] by default.
+    #[serde(default = "break_us")]
+    pub break_us: u32,
+    /// The mark after break, in microseconds. [`MARK_US`] by default.
+    #[serde(default = "mark_us")]
+    pub mark_us: u32,
+}
+
+const fn usb_hz() -> f32 {
+    USB_HZ
+}
+const fn break_us() -> u32 {
+    BREAK_US
+}
+const fn mark_us() -> u32 {
+    MARK_US
+}
+
+impl Usb {
+    /// `device` at the default rate and timing.
+    #[must_use]
+    pub const fn new(device: UsbDevice) -> Usb {
+        Usb {
+            device,
+            hz: USB_HZ,
+            break_us: BREAK_US,
+            mark_us: MARK_US,
+        }
+    }
+
+    /// Seconds one frame takes on the wire: the break, the mark, then the
+    /// start code and 512 slots.
+    #[must_use]
+    pub fn frame_seconds(&self) -> f64 {
+        let slots = 1.0 + f64::from(u16::try_from(CHANNELS).unwrap_or(u16::MAX));
+        (f64::from(self.break_us) + f64::from(self.mark_us)) / 1e6 + slots * f64::from(BITS_PER_SLOT) / f64::from(BAUD)
+    }
+
+    /// Why this port's settings can't go out, if they can't.
+    pub fn check(&self) -> Result<(), OutputError> {
+        let (break_us, mark_us) = (self.break_us, self.mark_us);
+        if !(MIN_BREAK_US..=MAX_TIMING_US).contains(&break_us) || !(MIN_MARK_US..=MAX_TIMING_US).contains(&mark_us) {
+            return Err(OutputError::BadUsbTiming { break_us, mark_us });
+        }
+        if !(self.hz > 0.0 && self.hz <= MAX_HZ) {
+            return Err(OutputError::BadRate { hz: self.hz });
+        }
+        let frame = self.frame_seconds();
+        if 1.0 / f64::from(self.hz) < frame {
+            #[expect(clippy::cast_possible_truncation, reason = "a rate under 44 Hz")]
+            let most = (1.0 / frame) as f32;
+            return Err(OutputError::UsbTooFast { hz: self.hz, most });
+        }
+        Ok(())
+    }
+}
+
+/// The protocol a universe goes out by.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OutputKind {
     Sacn(Sacn),
     Artnet(Artnet),
+    Usb(Usb),
 }
 
 /// Which protocol, without its settings.
@@ -104,6 +213,7 @@ pub enum OutputKind {
 pub enum Protocol {
     Sacn,
     Artnet,
+    Usb,
 }
 
 impl OutputKind {
@@ -112,11 +222,22 @@ impl OutputKind {
         match self {
             OutputKind::Sacn(_) => Protocol::Sacn,
             OutputKind::Artnet(_) => Protocol::Artnet,
+            OutputKind::Usb(_) => Protocol::Usb,
+        }
+    }
+
+    /// The USB port this kind sends to, if it's one.
+    #[must_use]
+    pub const fn usb(&self) -> Option<&Usb> {
+        match self {
+            OutputKind::Usb(usb) => Some(usb),
+            OutputKind::Sacn(_) | OutputKind::Artnet(_) => None,
         }
     }
 }
 
-/// One universe on the wire: by sACN, Art-Net or both, at a rate.
+/// One universe on the wire: by sACN, Art-Net, a USB port or any of them
+/// together, at a rate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Output {
     pub universe: u16,
@@ -169,6 +290,8 @@ impl Output {
                         universe: art.universe,
                     });
                 }
+                OutputKind::Usb(usb) if usb.device.is_empty() => return Err(OutputError::NoUsbDevice { universe }),
+                OutputKind::Usb(usb) => usb.check()?,
                 OutputKind::Sacn(_) | OutputKind::Artnet(_) => {}
             }
         }
@@ -203,6 +326,25 @@ impl Outputs {
         self.universes.values()
     }
 
+    /// Another universe already sending to `output`'s USB port, if one is.
+    fn port_taken(&self, output: &Output) -> Result<(), OutputError> {
+        let ports = |o: &Output| {
+            o.kinds
+                .iter()
+                .filter_map(OutputKind::usb)
+                .map(|usb| usb.device.clone())
+                .collect::<Vec<_>>()
+        };
+        let wanted = ports(output);
+        match self
+            .all()
+            .find(|other| other.universe != output.universe && ports(other).iter().any(|port| wanted.contains(port)))
+        {
+            Some(other) => Err(OutputError::UsbDeviceTaken { universe: other.universe }),
+            None => Ok(()),
+        }
+    }
+
     /// The outputs after `action`, or why it's refused.
     pub fn apply(&self, action: &OutputAction) -> Result<Outputs, OutputError> {
         let mut next = self.clone();
@@ -212,6 +354,7 @@ impl Outputs {
                 if self.universes.contains_key(&output.universe) {
                     return Err(OutputError::UniverseTaken { universe: output.universe });
                 }
+                self.port_taken(output)?;
                 next.universes.insert(output.universe, output.clone());
             }
             OutputAction::ReplaceOutput { output } => {
@@ -219,10 +362,13 @@ impl Outputs {
                 if !self.universes.contains_key(&output.universe) {
                     return Err(OutputError::NoSuchUniverse { universe: output.universe });
                 }
+                self.port_taken(output)?;
                 next.universes.insert(output.universe, output.clone());
             }
             OutputAction::RemoveOutput { universe } => {
-                next.universes.remove(universe).ok_or(OutputError::NoSuchUniverse { universe: *universe })?;
+                next.universes
+                    .remove(universe)
+                    .ok_or(OutputError::NoSuchUniverse { universe: *universe })?;
             }
             OutputAction::SetUniverseEnabled { universe, enabled } => {
                 next.universes
@@ -241,15 +387,26 @@ impl Outputs {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum OutputAction {
     /// A universe starts going out.
-    AddOutput { output: Output },
+    AddOutput {
+        output: Output,
+    },
     /// Change how a universe goes out.
-    ReplaceOutput { output: Output },
+    ReplaceOutput {
+        output: Output,
+    },
     /// A universe stops going out (sACN receivers are told it's gone).
-    RemoveOutput { universe: u16 },
-    SetUniverseEnabled { universe: u16, enabled: bool },
+    RemoveOutput {
+        universe: u16,
+    },
+    SetUniverseEnabled {
+        universe: u16,
+        enabled: bool,
+    },
     /// The desk toggle: nothing goes out while off, and every universe is
     /// sent again at once when it comes back on.
-    SetEnabled { enabled: bool },
+    SetEnabled {
+        enabled: bool,
+    },
 }
 
 /// Why an output action was refused.
@@ -264,7 +421,7 @@ pub enum OutputError {
     NoSuchUniverse { universe: u16 },
     #[error("a rate of {hz} Hz is outside what DMX carries (above 0, at most {MAX_HZ}, keep-alive no faster than the rate)")]
     BadRate { hz: f32 },
-    #[error("universe {universe} needs sACN, Art-Net or both")]
+    #[error("universe {universe} needs sACN, Art-Net or a USB port")]
     NoProtocol { universe: u16 },
     #[error("universe {universe} has one protocol twice")]
     TwoOfOneProtocol { universe: u16 },
@@ -272,6 +429,14 @@ pub enum OutputError {
     BadPriority { priority: u8 },
     #[error("Art-Net {net}:{subnet}:{universe} is outside net 0-127, subnet 0-15, universe 0-15")]
     BadPortAddress { net: u8, subnet: u8, universe: u8 },
+    #[error("universe {universe}'s USB port needs a serial number or a path")]
+    NoUsbDevice { universe: u16 },
+    #[error("universe {universe} already sends to that USB port")]
+    UsbDeviceTaken { universe: u16 },
+    #[error("a break of {break_us} µs and a mark of {mark_us} µs are outside {MIN_BREAK_US} and {MIN_MARK_US} to {MAX_TIMING_US} µs")]
+    BadUsbTiming { break_us: u32, mark_us: u32 },
+    #[error("a USB frame doesn't fit {hz} Hz with that break and mark: at most {most:.1} Hz")]
+    UsbTooFast { hz: f32, most: f32 },
 }
 
 /// One frame offered: the levels of some universes, at a time of the
@@ -345,6 +510,26 @@ pub struct UniverseStatus {
     pub protocols: Vec<Protocol>,
     /// Frames sent since the output appeared.
     pub sent: u64,
+    /// The USB port's own state, when the universe has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb: Option<UsbStatus>,
+}
+
+/// A USB port's state: whether it's there, and what the wire lost.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UsbStatus {
+    /// The port is open. Unplugged, it's `false`, the show keeps running,
+    /// and the port is looked for again until it's back.
+    pub connected: bool,
+    /// The port found, the last time it was open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Frames written to the port since the output appeared.
+    pub written: u64,
+    /// Frame slots of the steady rate missed because a write stalled.
+    pub dropped: u64,
+    /// Times the port came back after it went.
+    pub reconnects: u64,
 }
 
 /// What the sender is doing.

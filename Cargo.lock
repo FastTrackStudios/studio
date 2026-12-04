@@ -6421,6 +6421,7 @@ version = "0.1.0"
 dependencies = [
  "dmx-out",
  "dmx-out-conformance",
+ "libc",
  "serde",
  "serde_json",
 ]

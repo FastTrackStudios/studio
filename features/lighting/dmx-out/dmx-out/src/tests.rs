@@ -141,3 +141,154 @@ fn reads_are_named_as_the_action_table_names_them() {
     let schema = serde_json::to_string(&read_schema()).unwrap();
     assert!(schema.contains("list_outputs") && schema.contains("output_status"));
 }
+
+fn usb(universe: u16, device: UsbDevice) -> Output {
+    Output::new(universe, OutputKind::Usb(Usb::new(device)))
+}
+
+fn serial(number: &str) -> UsbDevice {
+    UsbDevice::Serial(number.to_string())
+}
+
+#[test]
+fn a_usb_port_is_a_third_kind_beside_the_network_ones() {
+    let both = Output {
+        kinds: vec![OutputKind::Sacn(Sacn::default()), OutputKind::Usb(Usb::new(serial("A10K")))],
+        ..sacn(2)
+    };
+    let more = outputs().apply(&AddOutput { output: both }).unwrap();
+    let kinds: Vec<Protocol> = more.get(2).unwrap().kinds.iter().map(OutputKind::protocol).collect();
+    assert_eq!(kinds, [Protocol::Sacn, Protocol::Usb]);
+    let by_path = more.apply(&AddOutput {
+        output: usb(3, UsbDevice::Path("/dev/ttyUSB0".to_string())),
+    });
+    assert!(by_path.is_ok());
+}
+
+#[test]
+fn a_usb_port_reads_and_writes_as_the_action_table_shows_it() {
+    let json = r#"{"action":"add_output","output":{"universe":1,"enabled":true,"max_hz":44.0,"keepalive_hz":1.0,
+        "kinds":[{"kind":"usb","device":{"serial":"A10K"}}]}}"#;
+    let action: OutputAction = serde_json::from_str(json).unwrap();
+    let AddOutput { output } = &action else { panic!("{action:?}") };
+    assert_eq!(
+        output.kinds,
+        vec![OutputKind::Usb(Usb::new(serial("A10K")))],
+        "the timing's defaults filled in"
+    );
+    let Some(OutputKind::Usb(port)) = output.kinds.first() else {
+        panic!()
+    };
+    assert_eq!((port.hz, port.break_us, port.mark_us), (USB_HZ, BREAK_US, MARK_US));
+    let schema = serde_json::to_string(&action_schema()).unwrap();
+    for name in ["usb", "serial", "path", "break_us", "mark_us"] {
+        assert!(schema.contains(name), "{name}");
+    }
+}
+
+#[test]
+fn each_usb_refusal_says_why() {
+    let refused = |output: Output| outputs().apply(&AddOutput { output }).unwrap_err();
+    assert_eq!(refused(usb(3, serial(""))), OutputError::NoUsbDevice { universe: 3 });
+    assert_eq!(
+        refused(usb(3, UsbDevice::Path(String::new()))),
+        OutputError::NoUsbDevice { universe: 3 }
+    );
+    let timing = |break_us, mark_us| {
+        refused(Output::new(
+            3,
+            OutputKind::Usb(Usb {
+                break_us,
+                mark_us,
+                ..Usb::new(serial("A"))
+            }),
+        ))
+    };
+    assert_eq!(
+        timing(80, MARK_US),
+        OutputError::BadUsbTiming {
+            break_us: 80,
+            mark_us: MARK_US
+        }
+    );
+    assert_eq!(
+        timing(BREAK_US, 4),
+        OutputError::BadUsbTiming {
+            break_us: BREAK_US,
+            mark_us: 4
+        }
+    );
+    assert_eq!(
+        timing(200_000, MARK_US),
+        OutputError::BadUsbTiming {
+            break_us: 200_000,
+            mark_us: MARK_US
+        }
+    );
+    let at = |hz| {
+        refused(Output::new(
+            3,
+            OutputKind::Usb(Usb {
+                hz,
+                ..Usb::new(serial("A"))
+            }),
+        ))
+    };
+    assert_eq!(at(0.0), OutputError::BadRate { hz: 0.0 });
+    assert_eq!(at(60.0), OutputError::BadRate { hz: 60.0 });
+    // 44 Hz is 22.7 ms a frame; a full frame with the default break and mark takes 22.76 ms.
+    let OutputError::UsbTooFast { hz, most } = at(44.0) else {
+        panic!("{:?}", at(44.0))
+    };
+    assert_eq!(hz, 44.0);
+    assert!((43.0..44.0).contains(&most), "{most}");
+    assert_eq!(
+        refused(Output {
+            kinds: vec![OutputKind::Usb(Usb::new(serial("A"))), OutputKind::Usb(Usb::new(serial("B")))],
+            ..sacn(3)
+        }),
+        OutputError::TwoOfOneProtocol { universe: 3 }
+    );
+}
+
+#[test]
+fn one_port_carries_one_universe() {
+    let one = outputs()
+        .apply(&AddOutput {
+            output: usb(2, serial("A10K")),
+        })
+        .unwrap();
+    assert_eq!(
+        one.apply(&AddOutput {
+            output: usb(3, serial("A10K"))
+        }),
+        Err(OutputError::UsbDeviceTaken { universe: 2 })
+    );
+    let other = one
+        .apply(&AddOutput {
+            output: usb(3, serial("B20K")),
+        })
+        .unwrap();
+    assert_eq!(
+        other.apply(&ReplaceOutput {
+            output: usb(3, serial("A10K"))
+        }),
+        Err(OutputError::UsbDeviceTaken { universe: 2 })
+    );
+    assert!(
+        other
+            .apply(&ReplaceOutput {
+                output: usb(2, serial("A10K"))
+            })
+            .is_ok(),
+        "its own port again"
+    );
+}
+
+#[test]
+fn a_frame_on_the_wire_takes_break_mark_and_513_slots() {
+    let port = Usb::new(serial("A"));
+    let wire = 513.0 * 11.0 / 250_000.0;
+    assert!((port.frame_seconds() - (wire + 192e-6)).abs() < 1e-9);
+    assert!(port.check().is_ok(), "the defaults fit at {USB_HZ} Hz");
+}
