@@ -635,6 +635,9 @@ struct TrackRecord {
     /// Its items' timebase, when it isn't the project's.
     #[serde(default)]
     timebase: Option<timebase::Timebase>,
+    /// How tall it's drawn, when not the look's height.
+    #[serde(default)]
+    height: Option<u32>,
 }
 
 fn yes() -> bool {
@@ -698,6 +701,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
                 id,
                 name: record.name,
                 parent: record.parent,
+                height: record.height,
             },
             strip: record.strip,
             look: record.look,
@@ -1292,6 +1296,7 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
                 look: project.mixer.look(track.id),
                 parent_send: project.routing.parent_send(track.id),
                 timebase: project.timebases.track(track.id),
+                height: track.height,
             };
             (track.id.0.to_string(), fields_of(&record))
         })

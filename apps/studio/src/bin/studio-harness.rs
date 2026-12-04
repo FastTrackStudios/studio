@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! studio-harness <script> [--live] [--gpu] [--size 2560x1440] [--hz 120] [--screenset Session]
-//!                         [--out <dir>] [--trace trace.json] [--frames frames.tsv]
+//!                         [--out <dir>] [--trace trace.json] [--frames frames.tsv] [--session <fixture folder>]
 //! ```
 //!
 //! `--live` runs as the desktop window does (threads); without it, frame
@@ -61,7 +61,9 @@ fn run(args: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
     // A fresh copy of the fixture each run: the run never writes the fixture.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let folder = studio::bench::stage(&root.join("features/ui/bench/golden-session/fixture"), &root.join("target/golden-open/harness"))?;
+    // `--session <folder>`: another fixture (the orchestra), else the golden session.
+    let fixture = value(args, "--session").map_or_else(|| root.join("features/ui/bench/golden-session/fixture"), PathBuf::from);
+    let folder = studio::bench::stage(&fixture, &root.join("target/golden-open/harness"))?;
     let started = std::time::Instant::now();
     let mut harness = studio::harness::Harness::open(&folder, options)?;
     let ran = studio::harness::script(&mut harness, &text, &out);

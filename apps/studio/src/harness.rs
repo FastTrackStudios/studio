@@ -588,6 +588,9 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
 /// tracks                        every track with items, and how many, in the log
 /// fold Keys open                a folder opened (or shut) in this person's view
 /// scroll-to 280                 this person's view scrolled to 280 s
+/// zoom 160                      this person's view at 160 pixels a second
+/// rows 0.8                      the rows drawn 0.8 times the look's height
+/// height Harp 120               a track 120 px tall (at a rows' zoom of 1), saved
 /// show 285 "Violin 1"           scrolled across and down so that place is on screen
 /// hold ctrl                     keys held for the moves and presses after (hold: none)
 /// key-down Control / key-up Control   a key pressed and held, let go
@@ -790,6 +793,14 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             Ok(())
         }
         "scroll-to" => harness.timeline(who, TimelineAction::ScrollTo { at: number(words.get(1), "seconds")? }),
+        "zoom" => harness.timeline(who, TimelineAction::SetZoom { zoom: number(words.get(1), "pixels a second")? }),
+        "rows" => harness.timeline(who, TimelineAction::SetRows { rows: number(words.get(1), "the rows' zoom")? }),
+        "height" => {
+            let track = harness.track(who, word(&words, 1, "the track")?)?;
+            let height = number(words.get(2), "the height")?;
+            // Saved with the song, as REAPER's track height is.
+            harness.run(who, serde_json::json!({"action": "track.set_height", "id": track.0, "height": height.round() as u32}))
+        }
         "hold" => {
             // Keys held for the pointer's moves and presses after this.
             let held = held(rest(1));

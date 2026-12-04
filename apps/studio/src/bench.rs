@@ -195,17 +195,28 @@ pub struct Run {
     pub notes: Vec<String>,
 }
 
-/// Copy the fixture's session and peaks into `into/unbreakable` (the name it
+/// Copy the fixture's session and peaks into `into/<its session's name>` (the name it
 /// must open under), fresh.
 pub fn stage(fixture: &Path, into: &Path) -> Result<std::path::PathBuf, String> {
-    let folder = into.join("unbreakable");
+    // The fixture's session file (the golden session's, or another's: the
+    // orchestra's), its copy in a folder named for it, its peaks if it has any.
+    let session = std::fs::read_dir(fixture)
+        .map_err(|why| format!("{}: {why}", fixture.display()))?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "session"))
+        .ok_or_else(|| format!("{}: no .session file", fixture.display()))?;
+    let name = session.file_stem().map_or_else(|| "session".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let folder = into.join(&name);
     if folder.exists() {
         // Only ever the bench's own copy, under the target folder it was given.
         std::fs::remove_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
     std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
-    std::fs::copy(fixture.join("unbreakable.session"), folder.join("unbreakable.session")).map_err(|why| format!("the session: {why}"))?;
-    copy_tree(&fixture.join("Peaks"), &folder.join("Peaks"))?;
+    std::fs::copy(&session, folder.join(session.file_name().unwrap_or_default())).map_err(|why| format!("the session: {why}"))?;
+    if fixture.join("Peaks").is_dir() {
+        copy_tree(&fixture.join("Peaks"), &folder.join("Peaks"))?;
+    }
     Ok(folder)
 }
 

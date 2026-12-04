@@ -1,0 +1,148 @@
+//! Switching, muting, rebuilding and setting the rig, by hand: blocks
+//! played into it on this thread, its output compared frame by frame.
+//! Ported from `studio-engine`'s `rig` tests, on made-up blocks.
+
+use audio::Audio;
+use processor::{Format, Rig};
+use signal::{Patches, PatchesError};
+use signal::HEARD_FRAMES;
+use signal_engine::patches::{PatchesControl, PatchesProcessor, build};
+use time::Block;
+
+use super::blocks::{chain, make, making};
+
+const FORMAT: Format = Format { max_frames: 128, channels: 2, events: 256 };
+
+fn rig(patches: Vec<(&str, signal::Chain)>, playing: &str) -> (std::sync::Arc<PatchesControl>, PatchesProcessor) {
+    let patches = Patches {
+        patches: patches.into_iter().map(|(id, chain)| (id.to_owned(), chain)).collect(),
+        playing: playing.into(),
+    };
+    build(&patches, making(), make()).expect("the rig builds")
+}
+
+/// `gain` blocks at `level`.
+fn at(level: f64) -> signal::Chain {
+    let mut chain = chain(&[("g", "gain")]);
+    chain.lanes[0].blocks[0].params.insert("gain".into(), level);
+    chain
+}
+
+/// Blocks of a steady 0.5 through `rig`, `before(n)` called before block
+/// `n`: every frame of its first output channel.
+fn play(rig: &mut PatchesProcessor, blocks: u64, mut before: impl FnMut(u64)) -> Vec<f32> {
+    let mut buffers = Rig::new(rig, &FORMAT);
+    let mut heard = Vec::new();
+    for n in 0..blocks {
+        before(n);
+        if let Some(input) = buffers.input::<Audio>(0) {
+            for channel in input.channels_mut() {
+                channel[..128].fill(0.5);
+            }
+        }
+        buffers.run(rig, &Block::new(n * 128, 128, making().rate));
+        heard.extend_from_slice(&buffers.output::<Audio>(0).expect("an output").channel(0)[..128]);
+    }
+    heard
+}
+
+fn largest_step(heard: &[f32]) -> f32 {
+    heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max)
+}
+
+/// Two patches at different levels; a switch fades between them with no
+/// step: no sample moves further than the fade allows.
+#[test]
+fn a_switch_fades_with_no_step_and_lands_on_the_new_patch() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(0.4))], "a/1");
+    let heard = play(&mut rig, 40, |n| {
+        if n == 10 {
+            assert!(control.play("b/1"));
+        }
+    });
+    assert_eq!(control.playing(), "b/1");
+    assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
+    assert!((heard[9 * 128] - 0.5).abs() < 1e-6, "patch a before the switch");
+    assert!((heard[heard.len() - 1] - 0.2).abs() < 1e-6, "patch b after it");
+    assert!(control.take_peak() > 0.1, "the rig sounds");
+    assert_eq!(control.blocks(), 40);
+}
+
+/// The tuner's mute fades the instrument out of the chain (no step) and
+/// back; the tuner hears the instrument all along.
+#[test]
+fn the_input_mutes_with_a_fade_and_the_tuner_still_hears_it() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0))], "a/1");
+    let heard = play(&mut rig, 40, |n| {
+        if n == 10 {
+            control.mute_input(true);
+        }
+    });
+    assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
+    assert!(heard[heard.len() - 1].abs() < 1e-4, "silent into the chain");
+    assert!(control.input_muted());
+    let tuned = control.heard();
+    assert_eq!(tuned.len(), HEARD_FRAMES.min(40 * 128));
+    assert!(tuned.iter().all(|s| *s == 0.5), "the tuner hears the instrument, muted or not");
+}
+
+/// The playing patch rebuilt with another block, swapped in with the
+/// fade: no step, the new block answers, the old patch freed on the
+/// control side.
+#[test]
+fn the_playing_patch_rebuilt_is_swapped_in_with_no_step() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(1.0))], "a/1");
+    let heard = play(&mut rig, 200, |n| {
+        if n == 10 {
+            let mut more = at(1.0);
+            more.lanes[0].blocks.push(signal::Block::signal("c", "gain"));
+            control.replace_patch("a/1", &more).expect("rebuilt");
+            assert_eq!(control.bypassed("a/1", "c"), Some(false), "the new block answers");
+        }
+        if n == 20 {
+            control.replace_patch("b/1", &at(0.3)).expect("one not playing");
+        }
+    });
+    assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
+    assert_eq!(control.replace_patch("z/9", &at(1.0)), Err(PatchesError::NoPatch { id: "z/9".into() }));
+    assert!(!rig.retired_ringing(), "the old patch rang out and went back");
+}
+
+#[test]
+fn bypass_and_values_reach_the_named_block_only() {
+    let (control, mut rig) = rig(vec![("a/1", chain(&[("one", "gain"), ("two", "gain")]))], "a/1");
+    assert!(control.bypass("a/1", "two", true));
+    assert_eq!(control.bypassed("a/1", "two"), Some(true));
+    assert_eq!(control.bypassed("a/1", "one"), Some(false));
+    assert!(!control.bypass("a/1", "nope", true));
+    assert!(!control.play("x/9"));
+    assert!(control.set("a/1", "one", "gain", 0.5));
+    assert!(!control.set("a/1", "nope", "gain", 0.5));
+    let heard = play(&mut rig, 2, |_| {});
+    assert!((heard[200] - 0.25).abs() < 1e-6, "one at a half, two bypassed: {}", heard[200]);
+}
+
+#[test]
+fn a_rig_that_cant_be_built_says_which_block() {
+    let build_one = |chain| build(&Patches { patches: vec![("a/1".into(), chain)], playing: "a/1".into() }, making(), make());
+    assert_eq!(build(&Patches::default(), making(), make()).err(), Some(PatchesError::NoPatches));
+    assert!(matches!(build_one(chain(&[("x", "nothing")])).err(), Some(PatchesError::Unbuilt { block, .. }) if block == "x"));
+    assert!(matches!(build_one(chain(&[("m", "meter")])).err(), Some(PatchesError::TakesNoSound { block, .. }) if block == "m"));
+}
+
+#[test]
+fn a_patch_playing_unknown_starts_on_the_first() {
+    let (control, _rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(1.0))], "nowhere");
+    assert_eq!(control.playing(), "a/1");
+    assert_eq!(control.patches(), ["a/1", "b/1"]);
+}
+
+/// The block's `patch` value picks by place; past the last is refused.
+#[test]
+fn a_patch_is_picked_by_its_place() {
+    let (control, _rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(1.0))], "a/1");
+    assert!(control.play_at(1));
+    assert_eq!(control.playing(), "b/1");
+    assert!(!control.play_at(2));
+    assert_eq!(control.playing(), "b/1");
+}

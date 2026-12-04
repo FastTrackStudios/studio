@@ -158,6 +158,10 @@ pub struct View {
     /// Scrolling to keep the playhead in sight.
     #[serde(default)]
     pub follow: bool,
+    /// Transposing parts shown at concert pitch, every staff in the
+    /// song's key (on by default); off, each part as its player reads it.
+    #[serde(default = "yes")]
+    pub concert: bool,
 }
 
 fn yes() -> bool {
@@ -181,6 +185,7 @@ impl Default for View {
             lanes_shown: Vec::new(),
             snap: true,
             follow: false,
+            concert: true,
         }
     }
 }
@@ -374,6 +379,7 @@ impl Timeline {
             }
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
+            TimelineAction::SetConcertPitch { on } => view.concert = *on,
         }
         Ok(next)
     }
@@ -454,6 +460,8 @@ pub enum TimelineAction {
     ShowLanes { track: TrackId, shown: bool },
     SetSnap { on: bool },
     SetFollow { on: bool },
+    /// Show transposing parts at concert pitch, or as their players read them.
+    SetConcertPitch { on: bool },
 }
 
 impl TimelineAction {
@@ -482,7 +490,8 @@ impl TimelineAction {
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }
             | TimelineAction::SetSnap { .. }
-            | TimelineAction::SetFollow { .. } => false,
+            | TimelineAction::SetFollow { .. }
+            | TimelineAction::SetConcertPitch { .. } => false,
         }
     }
 }

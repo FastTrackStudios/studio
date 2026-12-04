@@ -140,6 +140,10 @@
     <Var name="item.selected" value="$selected" />
     <Var name="item.muted" value="#52525b" />
     <Var name="item.fade" value="#a1a1aa" />
+    <Var name="score.ink" value="#fafafa" />
+    <Var name="score.staff" value="#6b6b74" />
+    <Var name="score.paper" value="#0d0e12" />
+    <Var name="score.playing" value="$playhead" />
     <Var name="lane.ground" value="#0c0c0e" />
     <Var name="lane.volume" value="$meter.safe" />
     <Var name="lane.pan" value="$pan" />

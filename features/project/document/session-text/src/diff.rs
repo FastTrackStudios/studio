@@ -246,6 +246,9 @@ impl Plan {
                     name: track.name.clone(),
                 });
             }
+            if self.state.tracks.get(track.id).is_some_and(|now| now.height != track.height) {
+                self.push(TrackAction::SetHeight { id: track.id, height: track.height });
+            }
         }
         if self.state.tracks == to.tracks {
             return;

@@ -421,6 +421,12 @@ colors! {
         selected = "item.selected",
         muted = "item.muted",
         fade = "item.fade",
+        // A MIDI item engraved (#1139): the music where its track has no
+        // colour, the staff lines, the ground behind them, a playing note's light.
+        score_ink = "score.ink",
+        score_staff = "score.staff",
+        score_paper = "score.paper",
+        score_playing = "score.playing",
     }
 }
 

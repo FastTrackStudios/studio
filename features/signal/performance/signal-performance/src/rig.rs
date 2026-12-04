@@ -1,0 +1,248 @@
+//! The rig as the engine plays it, and the services a screen reaches it
+//! through. The rig is a track whose Signal fx holds the profile's patches
+//! (`signal::Patches`, run by `signal-engine`'s patches); this names why
+//! it refused something ([`RigError`]), the rig playing ([`LiveRig`]), the
+//! foot controller ([`FootController`]) and the profile's files
+//! ([`RigFiles`]). Implemented in the engine's assembly and the files
+//! store; a screen knows only these.
+
+use alloc::{string::String, vec::Vec};
+
+use signal::{Chain, Patches, PatchesError};
+
+use crate::{Profile, presets::BlockPreset};
+
+/// Frames of the input the tuner reads: what a patches block keeps.
+pub const TUNER_WINDOW: usize = signal::HEARD_FRAMES;
+
+/// The rig's id for a patch: `stack/patch`.
+#[must_use]
+pub fn patch_id(stack: &str, patch: &str) -> String {
+    alloc::format!("{stack}/{patch}")
+}
+
+impl Profile {
+    /// The rig's id for the playing patch.
+    #[must_use]
+    pub fn playing_id(&self) -> String {
+        patch_id(&self.playing.stack.0, &self.playing.patch.0)
+    }
+
+    /// Every stack's every patch as the rig's Signal fx holds them, and the
+    /// one playing.
+    #[must_use]
+    pub fn rig_patches(&self) -> Patches {
+        Patches {
+            patches: self
+                .stacks
+                .iter()
+                .flat_map(|stack| stack.patches.iter().map(|patch| (patch_id(&stack.id.0, &patch.id.0), patch.chain.clone())))
+                .collect(),
+            playing: self.playing_id(),
+        }
+    }
+
+    /// The playing patch, to change.
+    pub fn playing_patch_mut(&mut self) -> Option<&mut crate::Patch> {
+        let playing = self.playing.clone();
+        self.stacks
+            .iter_mut()
+            .find(|stack| stack.id == playing.stack)?
+            .patches
+            .iter_mut()
+            .find(|patch| patch.id == playing.patch)
+    }
+
+    /// The playing patch's block `id`, to change.
+    pub fn block_mut(&mut self, id: &str) -> Option<&mut signal::Block> {
+        self.playing_patch_mut()?.chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).find(|block| block.id == id)
+    }
+
+    /// The playing patch's blocks, in order.
+    #[must_use]
+    pub fn blocks(&self) -> Vec<signal::Block> {
+        self.playing_patch().chain.lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect()
+    }
+}
+
+/// Why the rig refused, or couldn't be built.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum RigError {
+    #[error("a rig with no patches")]
+    NoPatches,
+    #[error("the rig has no patch {id}")]
+    NoPatch { id: String },
+    #[error("{patch}: block {block} didn't build: {why}")]
+    Unbuilt { patch: String, block: String, why: String },
+    #[error("{patch}: block {block} takes no sound")]
+    TakesNoSound { patch: String, block: String },
+    /// The audio thread hasn't taken the last changes yet: try again.
+    #[error("the rig is still taking the last changes")]
+    Busy,
+    /// The engine didn't put the rig in its graph.
+    #[error("the rig didn't start: {why}")]
+    NotStarted { why: String },
+}
+
+impl From<PatchesError> for RigError {
+    fn from(error: PatchesError) -> Self {
+        match error {
+            PatchesError::NoPatches => RigError::NoPatches,
+            PatchesError::NoPatch { id } => RigError::NoPatch { id },
+            PatchesError::Unbuilt { patch, block, why } => RigError::Unbuilt { patch, block, why },
+            PatchesError::TakesNoSound { patch, block } => RigError::TakesNoSound { patch, block },
+            PatchesError::Busy => RigError::Busy,
+        }
+    }
+}
+
+/// Why a block preset couldn't be read, written, renamed or deleted.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum PresetError {
+    #[error("{name:?} can't be a preset's name")]
+    BadName { name: String },
+    #[error("there's a preset called {name:?} already")]
+    Taken { name: String },
+    #[error("{why}")]
+    Files { why: String },
+}
+
+/// The audio device under the rig: how it is keeping up.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DeviceHealth {
+    /// Over- and underruns since the device opened.
+    pub xruns: u64,
+    /// Input frames dropped.
+    pub input_dropped: u64,
+    /// The device's input and output latency together, frames.
+    pub round_trip_frames: u32,
+}
+
+/// The rig playing: what the screen, the switches and the macros reach.
+/// Patches are named by [`patch_id`]; values are plain, as a block's
+/// contract has them.
+pub trait LiveRig: Send + Sync {
+    /// The patches, by [`patch_id`], in the rig's order.
+    fn patches(&self) -> Vec<String>;
+    /// Play patch `id`, with the fade. False: no such patch.
+    fn play(&self, id: &str) -> bool;
+    /// The patch playing (or fading in).
+    fn playing(&self) -> String;
+    /// Set `parameter` of block `block` of patch `patch`. False: no such block.
+    fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool;
+    /// Bypass block `block` of patch `patch`, or put it back. False: no such block.
+    fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool;
+    /// Whether block `block` of patch `patch` is bypassed.
+    fn bypassed(&self, patch: &str, block: &str) -> Option<bool>;
+    /// The output's peak since the last read, linear.
+    fn take_peak(&self) -> f32;
+    /// Mute the instrument into the chain (the tuner's), tails ringing on.
+    fn mute_input(&self, muted: bool);
+    /// The latest [`TUNER_WINDOW`] frames the instrument played, oldest first.
+    fn heard(&self) -> Vec<f32>;
+    /// Patch `id` built again as `chain`, swapped in with the switch's fade.
+    ///
+    /// # Errors
+    ///
+    /// No such patch, a block that can't be built, or [`RigError::Busy`].
+    fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError>;
+    /// The parameters block `block` has (ids, names, ranges, defaults), for
+    /// a face to draw; none for one the engine has no contract for.
+    fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>>;
+    /// The audio device's health.
+    fn health(&self) -> DeviceHealth;
+    /// The rate the rig plays at, Hz.
+    fn rate(&self) -> u32;
+}
+
+/// The MIDI foot controller, listened for.
+// conformance:none. Its presses come from a device: what it promises is the
+// contract's own rule for a message (`setup::Controller::pressed`), tested
+// in this crate; an implementation only hands those presses on.
+pub trait FootController: Send + Sync {
+    /// The footswitches pressed since the last take: `(switch, hold)`, in order.
+    fn take_presses(&self) -> Vec<(usize, bool)>;
+    /// The port it's heard on now, if any.
+    fn connected(&self) -> Option<String>;
+}
+
+/// The profile's files: where it is saved, the captures and other profiles
+/// beside it, and the block presets. Paths are text.
+pub trait RigFiles: Send + Sync {
+    /// Save `profile` (soon: a burst of saves writes the last).
+    fn save_profile(&self, profile: &Profile);
+    /// The saved profiles' names.
+    fn profiles(&self) -> Vec<String>;
+    /// Every capture: `(its folder's name, its path)`, in order.
+    fn captures(&self) -> Vec<(String, String)>;
+    /// The captures in the same folder as `capture`, in order.
+    fn captures_beside(&self, capture: &str) -> Vec<String>;
+    /// The names of kind `kind`'s block presets, in order.
+    fn presets(&self, kind: &str) -> Vec<String>;
+    /// Block preset `name` of kind `kind`.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be read.
+    fn load_preset(&self, kind: &str, name: &str) -> Result<BlockPreset, PresetError>;
+    /// Save `preset` as `name` (over one of that name).
+    ///
+    /// # Errors
+    ///
+    /// A name that isn't a plain file name, or the file couldn't be written.
+    fn save_preset(&self, kind: &str, name: &str, preset: &BlockPreset) -> Result<(), PresetError>;
+    /// Rename preset `from` to `to`.
+    ///
+    /// # Errors
+    ///
+    /// `to` is taken or not a plain name, or the file couldn't be moved.
+    fn rename_preset(&self, kind: &str, from: &str, to: &str) -> Result<(), PresetError>;
+    /// Delete preset `name` (kept aside, never removed).
+    ///
+    /// # Errors
+    ///
+    /// The file couldn't be moved aside.
+    fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError>;
+}
+
+impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
+    fn patches(&self) -> Vec<String> {
+        (**self).patches()
+    }
+    fn play(&self, id: &str) -> bool {
+        (**self).play(id)
+    }
+    fn playing(&self) -> String {
+        (**self).playing()
+    }
+    fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {
+        (**self).set(patch, block, parameter, value)
+    }
+    fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
+        (**self).bypass(patch, block, bypass)
+    }
+    fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
+        (**self).bypassed(patch, block)
+    }
+    fn take_peak(&self) -> f32 {
+        (**self).take_peak()
+    }
+    fn mute_input(&self, muted: bool) {
+        (**self).mute_input(muted);
+    }
+    fn heard(&self) -> Vec<f32> {
+        (**self).heard()
+    }
+    fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
+        (**self).replace_patch(id, chain)
+    }
+    fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
+        (**self).parameters_of(block)
+    }
+    fn health(&self) -> DeviceHealth {
+        (**self).health()
+    }
+    fn rate(&self) -> u32 {
+        (**self).rate()
+    }
+}

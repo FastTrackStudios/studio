@@ -8861,23 +8861,30 @@ dependencies = [
 name = "golden-session"
 version = "0.1.0"
 dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
  "audio-files",
  "audio-item",
  "comping",
  "effect-chains",
+ "finale-import",
  "golden-template",
  "item",
+ "kurbo 0.13.1",
  "loro-project",
  "marker",
  "media",
  "midi-item",
  "mixer",
  "old-session",
+ "peniko 0.6.1",
  "pitch-detection-dsp",
+ "png 0.17.16",
  "project",
  "routing",
  "roxmltree 0.20.0",
  "rpp",
+ "score-items",
  "session-text",
  "signal",
  "song-key",
@@ -17072,6 +17079,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "score-items"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "engraver",
+ "engraving-canvas",
+ "finale-import",
+ "frame",
+ "kurbo 0.13.1",
+ "midi-item",
+ "peniko 0.6.1",
+ "spelling",
+ "tempo-map",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17905,6 +17929,8 @@ dependencies = [
  "plugin-processors",
  "processor",
  "processor-conformance",
+ "rtrb 0.4.1",
+ "signal",
  "signal-dsp",
  "time 0.1.0",
 ]
@@ -17946,17 +17972,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "signal-live"
+name = "signal-live-view"
 version = "0.1.0"
 dependencies = [
  "anyrender",
- "app-shell",
- "app-shell-native",
  "blitz-dom",
  "blitz-traits",
  "bytemuck",
  "dioxus",
  "dioxus-native-dom",
+ "fontique 0.12.0",
  "frame",
  "futures-timer",
  "kurbo 0.13.1",
@@ -17966,12 +17991,8 @@ dependencies = [
  "signal",
  "signal-performance",
  "signal-widgets",
- "sound-card",
- "studio-engine",
- "telemetry",
- "time 0.1.0",
  "tracing",
- "transport",
+ "tuner-dsp",
  "vello",
 ]
 
@@ -18000,12 +18021,39 @@ dependencies = [
 name = "signal-performance"
 version = "0.1.0"
 dependencies = [
- "midi-device",
- "midi-ports",
  "parameters",
  "serde",
  "serde_json",
  "signal",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "signal-performance-conformance"
+version = "0.1.0"
+dependencies = [
+ "signal",
+ "signal-performance",
+]
+
+[[package]]
+name = "signal-performance-fake"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "signal",
+ "signal-performance",
+ "signal-performance-conformance",
+]
+
+[[package]]
+name = "signal-performance-store"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "signal-performance",
+ "signal-performance-conformance",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -18876,6 +18924,8 @@ dependencies = [
  "show",
  "showcase-kit",
  "signal",
+ "signal-live-view",
+ "signal-performance",
  "signal-view",
  "signal-view-model",
  "stage-picture",
@@ -19088,6 +19138,8 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "signal-performance",
+ "signal-performance-conformance",
+ "signal-performance-store",
  "signal-view-model",
  "song",
  "song-key",
@@ -20346,12 +20398,14 @@ dependencies = [
  "marker",
  "media",
  "midi-editor-view-model",
+ "midi-item",
  "mixer",
  "mixer-store",
  "mixer-view-model",
  "peniko 0.6.1",
  "project",
  "rustc-hash 2.1.3",
+ "score-items",
  "theme",
  "timeline",
  "timeline-view-model",
@@ -20393,6 +20447,7 @@ dependencies = [
  "project",
  "recording",
  "rustc-hash 2.1.3",
+ "score-items",
  "serde_json",
  "show",
  "song-key",
@@ -21241,6 +21296,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 dependencies = [
  "core_maths",
+]
+
+[[package]]
+name = "tuner-dsp"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

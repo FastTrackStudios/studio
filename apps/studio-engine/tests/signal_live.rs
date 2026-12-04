@@ -168,12 +168,12 @@ fn many_graph_changes_between_blocks_dont_stop_the_offline_engine() {
 }
 
 /// The worship bass profile's patches as the rig's.
-fn worship_patches() -> studio_engine::rig::Patches {
-    let profile = signal_performance::worship_bass();
-    let patches = profile
-        .stacks
-        .iter()
-        .flat_map(|stack| stack.patches.iter().map(move |patch| (format!("{}/{}", stack.id.0, patch.id.0), patch.chain.clone())))
+fn worship_patches() -> signal::Patches {
+    let profile = studio_engine::rig::starter();
+    let rig = profile.rig_patches();
+    let patches = rig
+        .patches
+        .into_iter()
         .map(|(id, mut chain)| {
             // The owner's captures are on his laptop only: elsewhere, the
             // scenes without them.
@@ -183,7 +183,7 @@ fn worship_patches() -> studio_engine::rig::Patches {
             (id, chain)
         })
         .collect();
-    studio_engine::rig::Patches { patches, playing: format!("{}/{}", profile.playing.stack.0, profile.playing.patch.0) }
+    signal::Patches { patches, playing: rig.playing }
 }
 
 /// Tonight's rig: every patch of the worship bass profile built, the riff
@@ -191,16 +191,18 @@ fn worship_patches() -> studio_engine::rig::Patches {
 /// transport stopped, and every switch heard with no step and no silence.
 #[test]
 fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
-    let engine = studio_engine::start(Config {
-        output: Output::Offline,
-        block_frames: 128,
-        ..Config::default()
-    })
-    .expect("the offline output always opens");
+    let engine = std::sync::Arc::new(
+        studio_engine::start(Config {
+            output: Output::Offline,
+            block_frames: 128,
+            ..Config::default()
+        })
+        .expect("the offline output always opens"),
+    );
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
     let patches = worship_patches();
-    let control = engine.start_rig(&patches, 0).expect("every patch builds");
+    let control = engine.start_rig("Worship Bass", &patches, 0).expect("every patch builds");
     assert_eq!(control.patches().len(), patches.patches.len());
     let mut out = Vec::new();
     engine.render_into(u64::from(RATE) / 2, &mut out).unwrap();
@@ -223,7 +225,7 @@ fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
 /// nothing lost, the same scene playing.
 #[test]
 fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
-    let profile = signal_performance::worship_bass();
+    let profile = studio_engine::rig::starter();
     let clean = profile.stacks.iter().find(|stack| stack.id.0 == "clean").expect("Clean");
     let mut chain = clean.patches[0].chain.clone();
     let Some(hammer) = chain.lanes[0].blocks.iter_mut().find(|block| block.id == "hammer") else { return };
@@ -232,15 +234,17 @@ fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
     if !other.exists() {
         return;
     }
-    let engine = studio_engine::start(Config {
-        output: Output::Offline,
-        block_frames: 128,
-        ..Config::default()
-    })
-    .expect("the offline output always opens");
+    let engine = std::sync::Arc::new(
+        studio_engine::start(Config {
+            output: Output::Offline,
+            block_frames: 128,
+            ..Config::default()
+        })
+        .expect("the offline output always opens"),
+    );
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
-    let control = engine.start_rig(&worship_patches(), 0).expect("every patch builds");
+    let control = engine.start_rig("Worship Bass", &worship_patches(), 0).expect("every patch builds");
     assert!(control.play("clean/clean"));
     let mut before = Vec::new();
     engine.render_into(u64::from(RATE) / 2, &mut before).unwrap();
@@ -253,4 +257,96 @@ fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
     assert!(loudest(&after) > 0.01, "heard after the swap");
     assert_eq!(control.playing(), "clean/clean");
     assert_eq!(control.bypassed("clean/clean", "hammer"), Some(false));
+}
+
+/// Beside a session: the rig takes a track of its own after the session's
+/// (theirs untouched), and starting it again reuses that track.
+#[test]
+fn the_rig_beside_a_session_plays_on_a_track_of_its_own_and_starts_again_there() {
+    use project::Project as _;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = std::sync::Arc::new(live_rig(dir.path()));
+    let before: Vec<track::TrackId> = engine.project.state().tracks.all().iter().map(|track| track.id).collect();
+    assert!(!before.is_empty(), "the session has tracks");
+    let rig = signal::Patches {
+        patches: vec![("a/1".into(), Chain::serial("one", vec![Block::signal("eq", "eq")]))],
+        playing: "a/1".into(),
+    };
+    engine.start_rig("Bass", &rig, 0).expect("the rig starts beside the session");
+    let after: Vec<track::TrackId> = engine.project.state().tracks.all().iter().map(|track| track.id).collect();
+    assert_eq!(after.len(), before.len() + 1, "one track more");
+    let rig_track = *after.iter().find(|id| !before.contains(id)).expect("the rig's track");
+    assert!(before.iter().all(|id| id.0 < rig_track.0), "numbered after the session's");
+    assert_eq!(engine.project.state().tracks.get(GUITAR).map(|track| track.name.clone()).as_deref(), Some("Guitar"), "theirs untouched");
+    let again = engine.start_rig("Bass", &rig, 0).expect("started again");
+    assert_eq!(engine.project.state().tracks.all().len(), after.len(), "the same track");
+    assert_eq!(again.patches(), ["a/1"]);
+}
+
+/// The rig started on an engine keeps the contract's promises.
+fn started(patches: &signal::Patches) -> std::sync::Arc<dyn signal_performance::LiveRig> {
+    let engine = std::sync::Arc::new(studio_engine::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens"));
+    engine.start_rig("Bass", patches, 0).expect("the rig starts")
+}
+
+signal_performance_conformance::suite!(rig, started);
+
+fn two_patches() -> signal::Patches {
+    signal::Patches {
+        patches: vec![
+            ("clean/one".into(), Chain::serial("clean", vec![Block::signal("eq", "eq")])),
+            ("drive/one".into(), Chain::serial("drive", vec![Block::signal("comp", "comp")])),
+        ],
+        playing: "clean/one".into(),
+    }
+}
+
+fn offline() -> std::sync::Arc<Engine> {
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens");
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
+    std::sync::Arc::new(engine)
+}
+
+/// The rig is a track's Signal fx: its `patch` value, set as any block's
+/// value is (automation, a mapped controller, the action), switches the
+/// patch live, with nothing made again.
+#[test]
+fn the_signal_fxs_patch_value_switches_live_and_nothing_is_remade() {
+    use project::Project as _;
+    let engine = offline();
+    let rig = engine.start_rig("Bass", &two_patches(), 0).expect("the rig starts");
+    let track = engine.project.state().tracks.all().iter().find(|track| track.name == "Bass").map(|track| track.id).expect("a track named after the profile");
+    render(&engine, 0.2);
+    let made = engine.effects_made();
+    engine
+        .project
+        .execute(ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(track),
+            action: ChainAction::SetBlockParameter { layer: "Main".into(), block: "1".into(), parameter: signal::PATCH.into(), value: 1.0 },
+        }))
+        .expect("a value of the block");
+    render(&engine, 0.2);
+    assert_eq!(rig.playing(), "drive/one");
+    assert_eq!(engine.effects_made(), made, "a value moved live: nothing made again");
+    let chain = engine.project.state().effects.chain(Owner::Track(track)).cloned().expect("its fx");
+    assert_eq!(chain.lanes[0].blocks[0].kind, BlockKind::Signal("signal".into()), "a Signal fx, nothing else");
+}
+
+/// A session `signal-live` saved: its rig block (`rig`, the same patches)
+/// still plays, as a Signal fx with patches.
+#[test]
+fn a_rig_block_signal_live_saved_still_plays() {
+    use project::Project as _;
+    let engine = offline();
+    let mut block = Block::signal("1", studio_engine::rig::NAME);
+    block.state = Some(serde_json::to_string(&two_patches()).unwrap());
+    let actions: Vec<ProjectAction> = vec![
+        track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Rig") }.into(),
+        ProjectAction::Effects(EffectsAction { owner: Owner::Track(track::TrackId(1)), action: ChainAction::ReplaceChain { chain: Chain::serial("Rig", vec![block]) } }),
+    ];
+    engine.project.execute_all(actions).unwrap();
+    render(&engine, 0.1);
+    let control = engine.rig().expect("its patches were made");
+    assert_eq!(control.patches(), ["clean/one", "drive/one"]);
 }

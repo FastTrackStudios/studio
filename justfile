@@ -89,6 +89,18 @@ studio-bench: helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio target/golden-open/unbreakable
 
+# The orchestra session (the Ode to Joy excerpt alone on the 17 orchestra
+# tracks, features/ui/bench/golden-session/orchestra) in a real window, from a
+# fresh copy in target/golden-open/orchestra: what the score style is judged on.
+studio-orchestra *args="": helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/orchestra && mkdir -p target/golden-open/orchestra
+    cp features/ui/bench/golden-session/orchestra/orchestra.session target/golden-open/orchestra/
+    OTEL_SDK_DISABLED=true \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/orchestra --screenset Score {{args}}
+
 # The golden bench headless under samply (no frame pointers needed): the
 # profile (open it with `samply load target/profiles/golden-bench.json.gz`,
 # the Firefox Profiler's flame graph and call tree), its main thread as

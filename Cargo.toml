@@ -309,6 +309,7 @@ saturation = { path = "features/dsp/saturation/saturation" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-engine = { path = "features/dsp/saturation/saturation-engine" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
+score-items = { path = "features/music/engraving/score-items" }
 session = { path = "features/session/session/session" }
 session-conformance = { path = "features/session/session/session-conformance" }
 session-fake = { path = "features/session/session/session-fake" }
@@ -337,8 +338,12 @@ signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-engine = { path = "features/signal/chain/signal-engine" }
 signal-fake = { path = "features/signal/chain/signal-fake" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
+signal-live-view = { path = "features/signal/performance/signal-live-view" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-performance = { path = "features/signal/performance/signal-performance" }
+signal-performance-conformance = { path = "features/signal/performance/signal-performance-conformance" }
+signal-performance-fake = { path = "features/signal/performance/signal-performance-fake" }
+signal-performance-store = { path = "features/signal/performance/signal-performance-store" }
 signal-support = { path = "features/signal/chain/signal-support" }
 signal-view = { path = "features/signal/chain/signal-view" }
 signal-view-model = { path = "features/signal/chain/signal-view-model" }
@@ -408,6 +413,7 @@ transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
 transport-link = { path = "features/session/transport-link/transport-link" }
 transport-sync = { path = "features/session/transport-link/transport-sync" }
+tuner-dsp = { path = "features/signal/performance/tuner-dsp" }
 unison = { path = "features/dsp/pitch/unison" }
 unison-engine = { path = "features/dsp/pitch/unison-engine" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }

@@ -394,9 +394,10 @@ impl<'t> Reader<'t> {
             icon: fields.take("icon").map(|v| self.text(v)).transpose()?,
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
+        let height = fields.take("height").map(|v| self.whole::<u32>(v, "a track's height in pixels")).transpose()?;
         self.finish(fields)?;
         parts.tracks.push(TrackEntry {
-            track: Track { id, name, parent },
+            track: Track { id, name, parent, height },
             strip,
             look,
             timebase,

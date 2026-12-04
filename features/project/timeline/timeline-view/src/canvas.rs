@@ -102,7 +102,7 @@ pub(crate) fn lanes(
             for (lane, start, end) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
                 let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, run: None, plays: true, look: None, name: Arc::from("") });
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, detail: None, run: None, plays: true, look: None, name: Arc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -261,7 +261,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
                 (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
                 (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
-                (below.fields.get(&*item.guid), below.tempo, below.faces.get(&*item.guid), version, look_key),
+                (below.fields.get(&*item.guid), below.tempo, below.faces.get(&*item.guid), version, look_key, below.concert),
             ))
         });
         if let Some(key) = drawn_from
@@ -276,12 +276,31 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         let values = item_values(look, item, colour, offline, 1.0);
         let preview = previews.get(&*item.guid).cloned();
         let mut wave: Option<Arc<dyn arrangement_canvas::Wave>> = None;
+        // A MIDI item that can be engraved: its staff, by the zoom (#1139),
+        // the music in its track's colour (the look's ink with none).
+        let detail: Option<Arc<dyn arrangement_canvas::Detail>> = match &preview {
+            Some(ItemPreview::Score(score)) => {
+                // A dark track colour lifted toward white until it reads on the staff's ground.
+                let notes = colour.map_or(look.items.score_ink, |c| {
+                    let (own, white) = (look.track(Some(rgb(c))), ::theme::look::Color::hex("#ffffff").unwrap_or(look.items.score_ink));
+                    let mut t = 0.2;
+                    while own.mix(white, t).luminance() < 0.45 && t < 0.75 {
+                        t += 0.05;
+                    }
+                    own.mix(white, t)
+                });
+                let inks = score_items::Inks { notes: ::theme::pages::paint_of(notes), staff: ::theme::pages::paint_of(look.items.score_staff) };
+                Some(Arc::new(crate::score::ScoreDetail::new(score.clone(), (inks, ::theme::pages::paint_of(look.items.score_paper)), (item.length.as_seconds(), below.concert))))
+            }
+            _ => None,
+        };
         let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
             (Some(preview), _) => {
                 let length = item.length.as_seconds();
                 let content = key_of(format!("{preview:?}"));
                 (Some(Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
                     ("notes", ItemPreview::Notes(notes)) => crate::slots::notes(canvas, slot, notes, length as f32),
+                    ("notes", ItemPreview::Score(score)) => crate::slots::notes(canvas, slot, &score.notes, length as f32),
                     ("swatches", ItemPreview::Lights(lights)) => crate::slots::lights(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
                     ("peaks", ItemPreview::Waveform(amps)) => crate::slots::waveform(canvas, slot, amps),
                     _ => {}
@@ -305,7 +324,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             }
             (None, None) => (None, 0),
         };
-        let page = item_page(&item.kind, item.media.is_some());
+        let page = if detail.is_some() { "item.score" } else { item_page(&item.kind, item.media.is_some()) };
         // Drawn as one with its neighbours when they're narrow: items drawn
         // alike (an item whose slots its own fill draws never joins).
         // (A folder's item never: its drums are drawn apart.)
@@ -328,6 +347,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             fill: fill.clone(),
             band,
             wave: wave.clone(),
+            detail: detail.clone(),
             run,
             plays,
             look,
@@ -450,6 +470,8 @@ pub(crate) struct Below<'a> {
     /// Each lighting item's face's key, by its guid: what it draws from the
     /// show (its scenes' names and colours) besides its own fields.
     pub faces: &'a HashMap<std::sync::Arc<str>, u64>,
+    /// Transposing parts at concert pitch (the window's view).
+    pub concert: bool,
 }
 
 /// What each item was drawn as last time, by its guid, and the key of

@@ -154,6 +154,9 @@ pub(crate) struct Placed {
     /// Seconds into the item where the piece drawn starts (an item much
     /// longer than the view drawn cut to it).
     pub cut: f64,
+    /// What fills its slot by the zoom ([`crate::Detail`]), and the item's
+    /// length, seconds.
+    pub detail: Option<(Arc<dyn crate::Detail>, f64)>,
 }
 
 /// A page's calls as primitives, their numbers still functions of the inputs.
@@ -543,6 +546,69 @@ fn as_rect(shape: &BezPath) -> Option<Rect> {
     points.iter().all(|p| (p.x == bounds.x0 || p.x == bounds.x1) && (p.y == bounds.y0 || p.y == bounds.y1)).then_some(bounds)
 }
 
+impl Instancing<'_> {
+    /// `shape` under `transform` filled in `color` from the glyph atlas,
+    /// placed at a quarter pixel; false when it's too big for the atlas.
+    fn shape(&mut self, transform: Affine, shape: &BezPath, color: [f32; 4], (clip, alpha): (Rect, f32)) -> bool {
+        let placed = transform * shape.clone();
+        let bounds = kurbo::Shape::bounding_box(&placed);
+        if bounds.width() > 1024.0 || bounds.height() > 512.0 || bounds.is_zero_area() {
+            return false;
+        }
+        if bounds.x0 > clip.x1 || bounds.x1 < clip.x0 || bounds.y0 > clip.y1 || bounds.y1 < clip.y0 {
+            return true;
+        }
+        let (fx, fy) = (bounds.x0.floor(), bounds.y0.floor());
+        // At a quarter pixel: the same notehead a quarter apart is one glyph.
+        let (qx, qy) = (((bounds.x0 - fx) * 4.0).round() / 4.0, ((bounds.y0 - fy) * 4.0).round() / 4.0);
+        let moved = Affine::translate((qx - (bounds.x0 - fx) - fx, qy - (bounds.y0 - fy) - fy)) * placed;
+        let key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            0x5ca1e_u32.hash(&mut h);
+            for el in moved.elements() {
+                for p in [el.end_point()].into_iter().flatten() {
+                    ((p.x * 16.0).round() as i64, (p.y * 16.0).round() as i64).hash(&mut h);
+                }
+                std::mem::discriminant(el).hash(&mut h);
+            }
+            h.finish()
+        };
+        let Some(glyph) = self.to.glyph(key, &moved) else { return true };
+        let at = Rect::new(fx + glyph.offset.0, fy + glyph.offset.1, fx + glyph.offset.0 + f64::from(glyph.size.0), fy + glyph.offset.1 + f64::from(glyph.size.1));
+        let color = [color[0], color[1], color[2], color[3] * alpha];
+        self.to.push(Instance { kind: GLYPH, a: f4(at), b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+        true
+    }
+}
+
+/// Whether `shape` is one convex outline (a fan of triangles fills it right).
+fn is_convex(shape: &BezPath) -> bool {
+    let runs = outlines(shape, Affine::IDENTITY);
+    if runs.len() != 1 {
+        return false;
+    }
+    let ps = &runs[0];
+    let n = ps.len();
+    if n < 4 {
+        return true;
+    }
+    let mut sign = 0.0f64;
+    for i in 0..n {
+        let (a, b, c) = (ps[i], ps[(i + 1) % n], ps[(i + 2) % n]);
+        let cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if cross.abs() < 1e-9 {
+            continue;
+        }
+        if sign == 0.0 {
+            sign = cross.signum();
+        } else if cross.signum() != sign {
+            return false;
+        }
+    }
+    true
+}
+
 impl frame::render::canvas::Canvas for Instancing<'_> {
     fn fill(&mut self, transform: Affine, _rule: peniko::Fill, brush: &peniko::Brush, brush_transform: Option<Affine>, shape: &BezPath) {
         let Some(paint) = Paint::of(brush) else { return };
@@ -555,6 +621,15 @@ impl frame::render::canvas::Canvas for Instancing<'_> {
             return;
         }
         let (clip, alpha) = self.now();
+        // A shape that isn't convex (a glyph's outline, a slur) is
+        // rasterised once into the glyph atlas, any winding, and drawn as a
+        // glyph: a fan of triangles fills only a convex one right.
+        if let Paint::Solid(c) = paint
+            && !is_convex(shape)
+            && self.shape(transform, shape, c, (clip, alpha))
+        {
+            return;
+        }
         let (color, paint, color2, g) = paint.placed(brush_transform.map_or(transform, |b| transform * b), alpha);
         for ps in outlines(shape, transform) {
             let n = ps.len();
@@ -706,6 +781,8 @@ pub struct Instanced {
     panel_changed: bool,
     /// Whether what's placed now goes to the panel's list.
     to_panel: bool,
+    /// What's placed goes over everything this frame (a playing note's light).
+    to_overlay: bool,
     /// Whether the instances changed since they were last uploaded.
     changed: bool,
     /// Names laid out, by their text, face, size and spacing (as numbers).
@@ -729,7 +806,7 @@ impl Default for Instanced {
 impl Instanced {
     #[must_use]
     pub fn new() -> Instanced {
-        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
+        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, to_overlay: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pending: 0, reading: 0.0, gpu: None }
     }
 
     /// A page's primitives, compiled the first time it's asked for (kept
@@ -757,7 +834,13 @@ impl Instanced {
 
     /// One primitive, to the list being placed.
     fn push(&mut self, instance: Instance) {
-        if self.to_panel { self.panel.push(instance) } else { self.instances.push(instance) }
+        if self.to_overlay {
+            self.overlay.push(instance);
+        } else if self.to_panel {
+            self.panel.push(instance);
+        } else {
+            self.instances.push(instance);
+        }
     }
 
     /// The panel's heads begin (`again`: placed again; else as they
@@ -788,6 +871,20 @@ impl Instanced {
     /// A segment `width` wide (target pixels): a flag's outline.
     pub(crate) fn segment(&mut self, (p0, p1): (Point, Point), width: f64, color: [f32; 4], clip: Rect) {
         self.push(Instance { kind: LINE, a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32], c: [width as f32, 0.0, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+    }
+
+    /// Page `page` at `size` with `values` placed at `at` (target pixels)
+    /// over everything this frame: a playing note's light.
+    pub(crate) fn page_over(&mut self, pages: &theme::pages::Pages, (page, size, values): (&str, (f64, f64), &theme::pages::Values), at: Affine, ink: peniko::Color, clip: Rect) {
+        self.to_overlay = true;
+        pages.paint(page, size, values, &mut Instancing::new(self, clip, 1.0), at, ink, &mut |_, _| {});
+        self.to_overlay = false;
+    }
+
+    /// `detail`'s start kept at `left` (under `at`) over the items placed
+    /// so far ([`crate::Detail::start`]).
+    pub(crate) fn detail_start(&mut self, detail: &Arc<dyn crate::Detail>, (at, left): (Affine, f64), whole: Rect, zoom: f64, clip: Rect) {
+        detail.start(&mut Instancing::new(self, clip, 1.0), (at, left), whole, zoom);
     }
 
     /// The play cursor over the items ([`crate::cursor::paint_play`]'s, a
@@ -920,6 +1017,15 @@ impl Instanced {
         let Some((name, edges, ink)) = placed.page.slots.get(n) else { return };
         let inputs = &placed.inputs;
         let local = Rect::new(crate::paint::value_at(&edges[0], inputs), crate::paint::value_at(&edges[1], inputs), crate::paint::value_at(&edges[2], inputs), crate::paint::value_at(&edges[3], inputs));
+        if let Some((detail, length)) = placed.detail.as_ref().filter(|(detail, _)| detail.slot() == name) {
+            let slot = theme::pages::SlotAt { name, rect: local, at: placed.at, ink: *ink };
+            let x0 = local.x0 - placed.cut * placed.zoom;
+            let whole = Rect::new(x0, local.y0, x0 + length * placed.zoom - 2.0 * local.x0.max(0.0), local.y1);
+            if !detail.paint(&mut Instancing::new(self, clip, alpha), &slot, whole, placed.zoom) {
+                self.pending += 1;
+            }
+            return;
+        }
         let wave = placed.wave.as_ref().filter(|_| name == "peaks");
         if wave.is_none() {
             // Its own fill draws it, into instances.

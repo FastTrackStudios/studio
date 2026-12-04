@@ -3,7 +3,7 @@
 //! scroll) while it plays, printed as one table (`studio::bench`).
 //!
 //! ```text
-//! golden-bench [--size 5120x1440] [--hz 120] [--screensets Session,Mix] [--rounds 1] [--frames frames.tsv] [--probe <dir>] [--trace trace.json]
+//! golden-bench [--size 5120x1440] [--hz 120] [--screensets Session,Mix] [--rounds 1] [--frames frames.tsv] [--probe <dir>] [--trace trace.json] [--session <fixture folder>]
 //! ```
 
 use std::path::Path;
@@ -51,7 +51,8 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     options.probe = value(args, "--probe").map(std::path::PathBuf::from);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fixture = root.join("features/ui/bench/golden-session/fixture");
+    // `--session <fixture folder>`: another fixture (the orchestra), else the golden session.
+    let fixture = value(args, "--session").map_or_else(|| root.join("features/ui/bench/golden-session/fixture"), std::path::PathBuf::from);
     let folder = studio::bench::stage(&fixture, &root.join("target/golden-bench"))?;
     let run = studio::bench::run(&folder, &options)?;
     if let Some(path) = value(args, "--frames") {

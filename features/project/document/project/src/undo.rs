@@ -18,6 +18,7 @@ impl ProjectAction {
                 T::AddTrack { .. } => "Add track",
                 T::RemoveTrack { .. } => "Remove track",
                 T::RenameTrack { .. } => "Rename track",
+                T::SetHeight { .. } => "Track height",
                 T::MoveTrack { .. } => "Move track",
             },
             ProjectAction::Item(action) => match action {

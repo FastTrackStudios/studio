@@ -899,6 +899,7 @@ actions! {
         RemoveTrack "remove_track" Destroys,
         RenameTrack "rename_track" Changes,
         MoveTrack "move_track" Changes,
+        SetHeight "set_height" Changes,
     }
     Item("item", item::ItemAction, item::ItemAction) {
         AddItem "add_item" Changes,
@@ -1247,6 +1248,7 @@ actions! {
         ShowLanes "show_lanes" Changes,
         SetSnap "set_snap" Changes,
         SetFollow "set_follow" Changes,
+        SetConcertPitch "set_concert_pitch" Changes,
     }
     Chart("chart", chart::ChartAction, chart::ChartAction) {
         SetChord "set_chord" Changes,

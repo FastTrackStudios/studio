@@ -70,6 +70,10 @@ fn actions() -> Vec<ProjectAction> {
         .into(),
         RoutingAction::SetSendLevel { id: SendId(1), gain: 0.5 }.into(),
         RoutingAction::SetParentSend { track: TrackId(1), on: false }.into(),
+        // A height saved with the song, and one set back to the look's.
+        TrackAction::SetHeight { id: TrackId(2), height: Some(24) }.into(),
+        TrackAction::SetHeight { id: TrackId(1), height: Some(120) }.into(),
+        TrackAction::SetHeight { id: TrackId(1), height: None }.into(),
         MixerAction::SetVolume {
             id: TrackId(2).into(),
             gain: 0.25,
