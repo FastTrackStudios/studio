@@ -245,13 +245,13 @@ pub struct EnvelopeLaneView {
     pub envelope: EnvelopePreview,
     /// The lane's height, in pixels.
     pub height: f32,
-    /// **Unavailable**: the `automation` contract has no automation items
-    /// yet. Always empty.
+    /// The automation items on it, each with its curve as it plays
+    /// (`automation::flatten`), in lane values.
     pub automation_items: Vec<AutomationItemView>,
 }
 
-/// An automation item. **Unavailable** (never made): kept so the moved
-/// drawing code compiles.
+/// An automation item on an envelope lane: where it is, whether its pool
+/// has other items, and its curve as it plays (`(seconds, lane value)`).
 #[derive(Clone, PartialEq, Debug)]
 pub struct AutomationItemView {
     pub name: String,
@@ -623,6 +623,40 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
     }
 }
 
+/// The automation items on `envelope`, as its lane draws them: each from
+/// its start for its length, named by its pool, pooled when another item
+/// plays the same pool, its curve the envelope's played curve over it
+/// (`automation::flatten`: what is drawn is what is heard).
+fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<AutomationItemView> {
+    let items = &project.automation_items;
+    let played = automation::flatten(envelope, items);
+    items
+        .on(envelope.id)
+        .map(|item| {
+            let end = item.at + item.length;
+            let mut points: Vec<(f32, f32)> = played
+                .iter()
+                .filter(|point| point.at >= item.at && point.at <= end)
+                .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+                .collect();
+            for at in [item.at, end] {
+                if !points.iter().any(|(t, _)| f64::from(*t) == at) {
+                    let value = curve::value_at(&played, at).unwrap_or_else(|| automation::neutral(&envelope.target));
+                    points.push((at as f32, lane_value(&envelope.target, value) as f32));
+                }
+            }
+            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+            AutomationItemView {
+                name: format!("Pool {}", item.pool.0),
+                start: item.at as f32,
+                length: item.length as f32,
+                pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
+                points,
+            }
+        })
+        .collect()
+}
+
 /// Each track's envelopes shown in their own lanes, by the track's key:
 /// what the arrangement interleaves under each track.
 pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
@@ -640,7 +674,7 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
             id: envelope.id,
             envelope: envelope_preview(project, envelope),
             height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
-            automation_items: Vec::new(),
+            automation_items: automation_item_views(project, envelope),
         });
     }
     lanes
