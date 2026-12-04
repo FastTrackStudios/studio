@@ -10,13 +10,14 @@
 //! It also follows the transport (`timeline`), for the safety rules'
 //! on-stop (#1159). From the block where the transport goes from playing
 //! to stopped until it plays again, what it publishes (and so what every
-//! output sends, whatever its kind) is black ([`OnStop::Black`]), or the
-//! frame on the wire when it stopped brought down to black over
+//! output sends, whatever its kind) is the frame on the wire when it
+//! stopped ([`OnStop::Hold`], whatever the players send after: a stop that
+//! returns the playhead to where play started doesn't change the lights),
+//! black ([`OnStop::Black`]), or that frame brought down to black over
 //! [`OnStop::FadeToBlack`]'s seconds, counted in the blocks' frames (wall
-//! time: blocks run while stopped). [`OnStop::Hold`] changes nothing: the
-//! show goes on out as the players give it (where the playhead stopped,
-//! or where a stop returned it to). Play again, and the show's frame is
-//! back on that block. An engine that never played has had no stop: its
+//! time: blocks run while stopped). Play again, and the show's frame at
+//! the playhead is back on that block. (Hold as the frame at the stop is
+//! the default taken on #1159 until the owner says otherwise.) An engine that never played has had no stop: its
 //! lights (a cue taken by hand) are as they are.
 //!
 //! The **control side** ([`Forwarding`]) is one thread that offers the
@@ -212,7 +213,8 @@ impl DmxOutletProcessor {
     }
 
     /// The transport this block (its last word on playing, if it said):
-    /// while an on-stop other than hold dims the stopped frame, its share.
+    /// while stopped after playing, the share of the stopped frame to show
+    /// (1 for hold).
     fn follow_transport(&mut self, block: &Block, inputs: &Inputs<'_>) -> Option<f32> {
         let playing = inputs.get::<Timeline>(1).and_then(|timeline| timeline.iter().last()).map(|event| event.playing);
         match (playing, self.stopped_for) {
@@ -228,10 +230,7 @@ impl DmxOutletProcessor {
             self.was_playing = playing;
         }
         let on_stop = *self.on_stop.read();
-        match (on_stop, self.stopped_for) {
-            (OnStop::Hold, _) | (_, None) => None,
-            (OnStop::Black | OnStop::FadeToBlack { .. }, Some(frames)) => Some(gain(on_stop, frames, block.rate.hz())),
-        }
+        self.stopped_for.map(|frames| gain(on_stop, frames, block.rate.hz()))
     }
 }
 

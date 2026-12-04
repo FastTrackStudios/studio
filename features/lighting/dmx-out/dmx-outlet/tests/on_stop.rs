@@ -1,7 +1,7 @@
 //! What the rig does when the transport stops (the safety rules' on-stop,
 //! #1159), by hand: the outlet given the transport's timeline and a level,
-//! a block at a time. Hold changes nothing; Black is zero from the block
-//! that stops; FadeToBlack brings the frame on the wire at the stop down
+//! a block at a time. Hold keeps the frame sent before the stop, whatever
+//! the show sends after; Black is zero from the block that stops; FadeToBlack brings the frame on the wire at the stop down
 //! over its seconds of blocks; play again and the show's frame is back on
 //! that block. What it publishes is what every output sends, whatever its
 //! kind.
@@ -74,12 +74,15 @@ impl Outlet {
 }
 
 #[test]
-fn hold_keeps_the_last_frame_on_the_wire_and_changes_nothing() {
+fn hold_keeps_the_last_frame_on_the_wire_whatever_the_show_sends_after() {
     let mut outlet = Outlet::new(OnStop::Hold);
     assert_eq!(outlet.block(true, Some(200)), 200);
-    assert_eq!(outlet.block(false, None), 200);
+    // The stop returns the playhead to a dark start: the player sends it on
+    // the stop's block, and later.
+    assert_eq!(outlet.block(false, Some(0)), 200, "the frame sent before the stop stays");
     assert_eq!(outlet.stopped_for(300), 200, "three seconds stopped, still held");
-    assert_eq!(outlet.block(false, Some(90)), 90, "what the show sends while stopped goes out");
+    assert_eq!(outlet.block(false, Some(90)), 200, "what the show sends while stopped waits for play");
+    assert_eq!(outlet.block(true, None), 90, "play: the show from the playhead");
 }
 
 #[test]
@@ -140,7 +143,7 @@ fn the_rule_changed_while_stopped_takes_effect_on_the_next_block() {
     outlet.controller.set_on_stop(OnStop::Black);
     assert_eq!(outlet.block(false, None), 0, "black from the next block");
     outlet.controller.set_on_stop(OnStop::Hold);
-    assert_eq!(outlet.block(false, None), 200, "held again: the show as it is");
+    assert_eq!(outlet.block(false, None), 200, "held again: the frame at the stop");
 }
 
 #[test]
