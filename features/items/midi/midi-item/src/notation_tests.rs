@@ -115,9 +115,9 @@ fn set_note_spelling_is_refused_when_it_names_another_pitch_or_no_note() {
 
 #[test]
 fn clear_note_spelling() {
-    let next = after(MidiItemAction::ClearNoteSpelling { id: ID, notes: vec![n(1), n(2)] });
+    let next = after(MidiItemAction::ClearNoteSpelling { id: ID, notes: vec![n(1), n(2)].into() });
     assert_eq!((spelt(&next, 1), spelt(&next, 2), spelt(&next, 3).as_deref()), (None, None, Some("G#")));
-    assert_eq!(refused(MidiItemAction::ClearNoteSpelling { id: ID, notes: vec![n(9)] }), MidiItemError::NoSuchNote { note: n(9) });
+    assert_eq!(refused(MidiItemAction::ClearNoteSpelling { id: ID, notes: vec![n(9)].into() }), MidiItemError::NoSuchNote { note: n(9) });
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn set_add_and_clear_note_notation() {
     let next = after(MidiItemAction::AddNoteNotation { id: ID, note: n(1), notation: text.clone() });
     assert_eq!(next.notation[&n(1)].last(), Some(&text));
     assert_eq!(next.notation[&n(1)].len(), 3);
-    let next = after(MidiItemAction::ClearNoteNotation { id: ID, notes: vec![n(1), n(2)] });
+    let next = after(MidiItemAction::ClearNoteNotation { id: ID, notes: vec![n(1), n(2)].into() });
     assert!(next.notation.is_empty());
 }
 
@@ -143,7 +143,7 @@ fn note_notation_is_refused_without_a_name_or_a_note() {
     let mf = Notation::new(NotationKind::Dynamic, "mf");
     assert_eq!(refused(MidiItemAction::AddNoteNotation { id: ID, note: n(9), notation: mf.clone() }), MidiItemError::NoSuchNote { note: n(9) });
     assert_eq!(refused(MidiItemAction::SetNoteNotation { id: ID, note: n(9), notation: vec![mf] }), MidiItemError::NoSuchNote { note: n(9) });
-    assert_eq!(refused(MidiItemAction::ClearNoteNotation { id: ID, notes: vec![n(9)] }), MidiItemError::NoSuchNote { note: n(9) });
+    assert_eq!(refused(MidiItemAction::ClearNoteNotation { id: ID, notes: vec![n(9)].into() }), MidiItemError::NoSuchNote { note: n(9) });
 }
 
 #[test]
@@ -169,21 +169,21 @@ fn notation_survives_every_edit_that_keeps_its_note() {
         assert_eq!(next.notation[&n(1)], content().notation[&n(1)], "{action:?}");
         next
     };
-    let moved = keeps(MidiItemAction::MoveNotes { id: ID, notes: vec![n(1)], ticks: 480, semitones: 0 });
+    let moved = keeps(MidiItemAction::MoveNotes { id: ID, notes: vec![n(1)].into(), ticks: 480, semitones: 0 });
     assert_eq!((moved.notes[&n(1)].start, spelt(&moved, 1).as_deref()), (480, Some("Db")));
     let resized = keeps(MidiItemAction::ResizeNote { id: ID, note: n(1), start: 0, length: 100 });
     assert_eq!(spelt(&resized, 1).as_deref(), Some("Db"));
-    let louder = keeps(MidiItemAction::SetVelocity { id: ID, notes: vec![n(1)], velocity: 20 });
+    let louder = keeps(MidiItemAction::SetVelocity { id: ID, notes: vec![n(1)].into(), velocity: 20 });
     assert_eq!(spelt(&louder, 1).as_deref(), Some("Db"));
-    keeps(MidiItemAction::NudgeVelocity { id: ID, notes: vec![n(1)], by: 5 });
-    keeps(MidiItemAction::Quantize { id: ID, notes: vec![n(1)], grid: 240, offset: 0, strength: 1.0, ends: true });
-    keeps(MidiItemAction::Humanize { id: ID, notes: vec![n(1)], timing: 10, velocity: 5, seed: 3 });
-    keeps(MidiItemAction::SetNotesMuted { id: ID, notes: vec![n(1)], muted: true });
-    keeps(MidiItemAction::SetNotesChannel { id: ID, notes: vec![n(1)], channel: 3 });
+    keeps(MidiItemAction::NudgeVelocity { id: ID, notes: vec![n(1)].into(), by: 5 });
+    keeps(MidiItemAction::Quantize { id: ID, notes: vec![n(1)].into(), grid: 240, offset: 0, strength: 1.0, ends: true });
+    keeps(MidiItemAction::Humanize { id: ID, notes: vec![n(1)].into(), timing: 10, velocity: 5, seed: 3 });
+    keeps(MidiItemAction::SetNotesMuted { id: ID, notes: vec![n(1)].into(), muted: true });
+    keeps(MidiItemAction::SetNotesChannel { id: ID, notes: vec![n(1)].into(), channel: 3 });
     let split = keeps(MidiItemAction::SplitNote { id: ID, note: n(1), at: 480, new_id: n(8) });
     assert_eq!(spelt(&split, 8).as_deref(), Some("Db"), "both halves are one pitch, one spelling");
     assert!(!split.notation.contains_key(&n(8)), "the articulation stays on the attack");
-    let gone = after(MidiItemAction::RemoveNotes { id: ID, notes: vec![n(1)] });
+    let gone = after(MidiItemAction::RemoveNotes { id: ID, notes: vec![n(1)].into() });
     assert!(gone.notation.is_empty(), "notation goes with its note");
 }
 
@@ -199,17 +199,17 @@ fn joining_two_notes_keeps_both_notations() {
 
 #[test]
 fn transposing_respells_by_the_interval() {
-    let up = after(MidiItemAction::TransposeNotes { id: ID, notes: vec![n(1), n(2), n(3)], semitones: 4 });
+    let up = after(MidiItemAction::TransposeNotes { id: ID, notes: vec![n(1), n(2), n(3)].into(), semitones: 4 });
     assert_eq!((spelt(&up, 1).as_deref(), spelt(&up, 2), spelt(&up, 3).as_deref()), (Some("F"), None, Some("B#")));
-    let moved = after(MidiItemAction::MoveNotes { id: ID, notes: vec![n(3)], ticks: 0, semitones: -1 });
+    let moved = after(MidiItemAction::MoveNotes { id: ID, notes: vec![n(3)].into(), ticks: 0, semitones: -1 });
     assert_eq!(spelt(&moved, 3).as_deref(), Some("F##"), "a semitone alone is a minor second: G# down one is F##");
-    let chromatic = after(MidiItemAction::TransposeNotesByInterval { id: ID, notes: vec![n(3)], interval: Interval::new(0, -1) });
+    let chromatic = after(MidiItemAction::TransposeNotesByInterval { id: ID, notes: vec![n(3)].into(), interval: Interval::new(0, -1) });
     assert_eq!(spelt(&chromatic, 3).as_deref(), Some("G"), "the same letter, a semitone down, named exactly");
     let dim_fourth = Interval::new(3, 4);
-    let exact = after(MidiItemAction::TransposeNotesByInterval { id: ID, notes: vec![n(1)], interval: dim_fourth });
+    let exact = after(MidiItemAction::TransposeNotesByInterval { id: ID, notes: vec![n(1)].into(), interval: dim_fourth });
     assert_eq!((exact.notes[&n(1)].pitch, spelt(&exact, 1).as_deref()), (65, Some("Gbb")));
     assert_eq!(
-        refused(MidiItemAction::TransposeNotesByInterval { id: ID, notes: vec![n(1)], interval: Interval::new(40, 70) }),
+        refused(MidiItemAction::TransposeNotesByInterval { id: ID, notes: vec![n(1)].into(), interval: Interval::new(40, 70) }),
         MidiItemError::PitchOutOfRange
     );
 }
@@ -254,7 +254,7 @@ proptest! {
 
 #[test]
 fn copy_notes_copies_them_whole_with_new_ids_counting_up() {
-    let next = after(MidiItemAction::CopyNotes { id: ID, notes: vec![n(1), n(2)], ticks: 3840, semitones: 0, first: n(10) });
+    let next = after(MidiItemAction::CopyNotes { id: ID, notes: vec![n(1), n(2)].into(), ticks: 3840, semitones: 0, first: n(10) });
     assert_eq!(next.notes.len(), 5);
     let copy = next.notes[&n(10)];
     assert_eq!((copy.start, copy.length, copy.pitch, copy.spelling), (3840, 960, 61, Some(sp("Db"))));
@@ -265,13 +265,13 @@ fn copy_notes_copies_them_whole_with_new_ids_counting_up() {
 
 #[test]
 fn copy_notes_moves_a_spelling_by_the_interval() {
-    let next = after(MidiItemAction::CopyNotes { id: ID, notes: vec![n(1)], ticks: 0, semitones: 4, first: n(10) });
+    let next = after(MidiItemAction::CopyNotes { id: ID, notes: vec![n(1)].into(), ticks: 0, semitones: 4, first: n(10) });
     assert_eq!((next.notes[&n(10)].pitch, next.notes[&n(10)].spelling), (65, Some(sp("F"))));
 }
 
 #[test]
 fn copy_notes_is_refused_onto_a_taken_id_before_the_content_or_out_of_range() {
-    let copy = |notes: Vec<NoteId>, ticks, semitones, first| MidiItemAction::CopyNotes { id: ID, notes, ticks, semitones, first };
+    let copy = |notes: Vec<NoteId>, ticks, semitones, first| MidiItemAction::CopyNotes { id: ID, notes: notes.into(), ticks, semitones, first };
     assert_eq!(refused(copy(vec![n(1)], 0, 0, n(3))), MidiItemError::NoteExists { note: n(3) });
     assert_eq!(refused(copy(vec![n(1)], -1, 0, n(10))), MidiItemError::BeforeTheContent);
     assert_eq!(refused(copy(vec![n(3)], 0, 60, n(10))), MidiItemError::PitchOutOfRange);
@@ -280,14 +280,14 @@ fn copy_notes_is_refused_onto_a_taken_id_before_the_content_or_out_of_range() {
 
 #[test]
 fn respell_notes_writes_each_with_sharps_or_flats() {
-    let sharps = after(MidiItemAction::RespellNotes { id: ID, notes: vec![n(1), n(2), n(3)], sharps: true });
+    let sharps = after(MidiItemAction::RespellNotes { id: ID, notes: vec![n(1), n(2), n(3)].into(), sharps: true });
     let spelt: Vec<_> = sharps.notes.values().map(|note| note.spelling.map(|s| s.to_string())).collect();
     assert_eq!(spelt, [Some("C#".into()), Some("E".into()), Some("G#".into())]);
-    let flats = after(MidiItemAction::RespellNotes { id: ID, notes: vec![n(3)], sharps: false });
+    let flats = after(MidiItemAction::RespellNotes { id: ID, notes: vec![n(3)].into(), sharps: false });
     assert_eq!(flats.notes[&n(3)].spelling, Some(sp("Ab")));
 }
 
 #[test]
 fn respell_notes_is_refused_for_a_missing_note() {
-    assert_eq!(refused(MidiItemAction::RespellNotes { id: ID, notes: vec![n(7)], sharps: true }), MidiItemError::NoSuchNote { note: n(7) });
+    assert_eq!(refused(MidiItemAction::RespellNotes { id: ID, notes: vec![n(7)].into(), sharps: true }), MidiItemError::NoSuchNote { note: n(7) });
 }

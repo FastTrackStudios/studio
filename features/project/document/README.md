@@ -94,8 +94,11 @@ effects (
     {id 3, chain @master, effect clap:fts.limit, name Limit, on false}
 )
 envelopes (
-    {id 1, target @volume(1), mode latch, visible true, points ((0 0.5) (2 1 bezier -0.5))}
+    {id 1, target @volume(1), visible true, points ((0 0.5) (2 1 bezier -0.5))}
     {id 2, target @parameter(1 3), points ()}
+)
+automation-modes (
+    {owner @track(1), mode latch}
 )
 groups (
     {id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow, modifiers (volume-reverse)})}

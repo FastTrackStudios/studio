@@ -173,6 +173,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "action-surface"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "actions",
+ "architect-surface",
+ "changes",
+ "mixer",
+ "serde_json",
+ "session",
+ "track",
+]
+
+[[package]]
 name = "actions"
 version = "0.1.0"
 dependencies = [
@@ -181,6 +195,7 @@ dependencies = [
  "audio-device",
  "audio-item",
  "automation",
+ "automation-writing",
  "carrier",
  "changes",
  "chart",
@@ -197,15 +212,19 @@ dependencies = [
  "key-bindings",
  "light-safety",
  "lighting-item",
+ "lights",
  "marker",
  "media-streaming",
  "midi-device",
  "midi-item",
+ "midi-selection",
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "patch",
  "performance-meter",
+ "playback",
  "plugin-host",
  "project",
  "project-export",
@@ -261,7 +280,7 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d122413f284cf2d62fb1b7db97e02edb8cda96d769b16e443a4f6195e35662b0"
 dependencies = [
- "crypto-common",
+ "crypto-common 0.1.7",
  "generic-array",
 ]
 
@@ -298,6 +317,25 @@ dependencies = [
  "ctr",
  "ghash",
  "subtle",
+]
+
+[[package]]
+name = "agent-socket"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "action-surface",
+ "actions",
+ "architect-surface",
+ "getrandom 0.3.4",
+ "libc",
+ "mixer",
+ "serde",
+ "serde_json",
+ "session",
+ "tempfile",
+ "tracing",
+ "track",
 ]
 
 [[package]]
@@ -478,7 +516,7 @@ dependencies = [
  "neural-amp-modeler",
  "plugin-instance",
  "sample-stream",
- "sha2",
+ "sha2 0.10.9",
  "signal-support",
  "studio-utils",
  "tempfile",
@@ -1080,7 +1118,7 @@ checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
 [[package]]
 name = "architect"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=d885d405c77511d34c676b2de7cfa36b5ab3c5b6#d885d405c77511d34c676b2de7cfa36b5ab3c5b6"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "architect-macros",
  "futures-core",
@@ -1095,11 +1133,31 @@ dependencies = [
 [[package]]
 name = "architect-macros"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=d885d405c77511d34c676b2de7cfa36b5ab3c5b6#d885d405c77511d34c676b2de7cfa36b5ab3c5b6"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "architect-mcp"
+version = "0.1.1"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+dependencies = [
+ "architect-surface",
+ "serde_json",
+]
+
+[[package]]
+name = "architect-surface"
+version = "0.1.1"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+dependencies = [
+ "futures-core",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1174,6 +1232,18 @@ dependencies = [
  "timeline-view",
  "track",
  "winit 0.30.13",
+]
+
+[[package]]
+name = "arrangement-table"
+version = "0.1.0"
+dependencies = [
+ "ableton",
+ "flate2",
+ "serde_json",
+ "setlist",
+ "song",
+ "transport-link",
 ]
 
 [[package]]
@@ -1530,7 +1600,7 @@ dependencies = [
  "objc2-ui-kit 0.3.2",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "uuid",
  "vox",
@@ -1566,8 +1636,65 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
  "track",
+]
+
+[[package]]
+name = "automation-conformance"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "curve",
+ "parameters",
+ "project",
+ "tempo-map",
+ "track",
+]
+
+[[package]]
+name = "automation-lane"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "curve",
+ "parameters",
+ "track",
+]
+
+[[package]]
+name = "automation-writer"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "automation-writing",
+ "automation-writing-conformance",
+ "curve",
+ "parameters",
+ "track",
+]
+
+[[package]]
+name = "automation-writing"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "automation",
+ "parameters",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "automation-writing-conformance"
+version = "0.1.0"
+dependencies = [
+ "automation-writing",
+ "parameters",
 ]
 
 [[package]]
@@ -3513,6 +3640,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-buffer"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
 name = "block-padding"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4221,7 +4357,7 @@ version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
- "crypto-common",
+ "crypto-common 0.1.7",
  "inout",
 ]
 
@@ -4598,6 +4734,12 @@ name = "const-fnv1a-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32b13ea120a812beba79e34316b3942a857c86ec1593cb34f27bb28272ce2cca"
+
+[[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "const-serialize"
@@ -5074,6 +5216,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crypto-common"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
 name = "cssparser"
 version = "0.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5312,6 +5463,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "lighting-item",
+ "palette 0.1.0",
  "roxmltree 0.21.2",
  "serde_json",
  "thiserror 2.0.21",
@@ -5540,6 +5692,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "desk-items"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "lighting-item",
+ "palette 0.1.0",
+ "patch",
+ "playback",
+ "track",
+]
+
+[[package]]
 name = "device-input"
 version = "0.1.0"
 dependencies = [
@@ -5613,8 +5777,19 @@ version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
- "block-buffer",
- "crypto-common",
+ "block-buffer 0.10.4",
+ "crypto-common 0.1.7",
+]
+
+[[package]]
+name = "digest"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+dependencies = [
+ "block-buffer 0.12.1",
+ "const-oid",
+ "crypto-common 0.2.2",
 ]
 
 [[package]]
@@ -5989,7 +6164,7 @@ dependencies = [
  "dioxus-sdk-time",
  "lazy-js-bundle 0.7.10",
  "num-integer",
- "palette",
+ "palette 0.7.7",
  "serde",
  "time 0.3.55",
  "tracing",
@@ -6317,6 +6492,7 @@ version = "0.1.0"
 dependencies = [
  "dmx-out",
  "dmx-out-conformance",
+ "libc",
  "serde",
  "serde_json",
 ]
@@ -6369,9 +6545,11 @@ dependencies = [
  "dmx",
  "dmx-out",
  "dmx-out-fake",
+ "light-safety",
  "processor",
  "processor-conformance",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -6888,13 +7066,20 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "action-call",
+ "action-surface",
  "actions",
+ "architect-surface",
  "axum",
+ "base64 0.22.1",
  "hound",
+ "midir",
+ "png 0.17.16",
  "project",
  "reqwest 0.13.5",
  "serde_json",
+ "session",
  "studio-engine",
+ "studio-mcp",
  "telemetry",
  "test-plugins",
  "time 0.1.0",
@@ -9466,6 +9651,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
+name = "hybrid-array"
+version = "0.4.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
+dependencies = [
+ "typenum",
+]
+
+[[package]]
 name = "hyper"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10561,7 +10755,7 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=d885d405c77511d34c676b2de7cfa36b5ab3c5b6#d885d405c77511d34c676b2de7cfa36b5ab3c5b6"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "serde_json",
 ]
@@ -10901,6 +11095,7 @@ dependencies = [
  "light-colour",
  "light-patch",
  "lighting-data",
+ "palette 0.1.0",
  "patch",
  "serde",
  "serde_json",
@@ -10936,6 +11131,7 @@ version = "0.1.0"
 dependencies = [
  "fixture",
  "item",
+ "palette 0.1.0",
  "patch",
  "schemars",
  "serde",
@@ -10961,6 +11157,7 @@ name = "lighting-item-player"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "desk-items",
  "dmx",
  "dmx-encode",
  "fixture",
@@ -10970,7 +11167,9 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
+ "palette 0.1.0",
  "patch",
+ "playback",
  "processor",
  "processor-conformance",
  "show",
@@ -10992,6 +11191,7 @@ dependencies = [
  "fixture",
  "item",
  "lighting-item",
+ "palette 0.1.0",
  "project",
  "serde_json",
  "show",
@@ -11019,6 +11219,16 @@ dependencies = [
  "show-import",
  "stage-picture",
  "time 0.1.0",
+]
+
+[[package]]
+name = "lights"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -11239,7 +11449,7 @@ dependencies = [
  "rand 0.9.5",
  "rangemap",
  "rayon",
- "sha2",
+ "sha2 0.10.9",
  "stringprep",
  "thiserror 2.0.21",
  "time 0.3.55",
@@ -11362,6 +11572,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -11508,7 +11719,7 @@ dependencies = [
  "ort",
  "rand 0.8.8",
  "serde_json",
- "sha2",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokenizers",
  "tracing",
@@ -11755,7 +11966,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
 dependencies = [
  "cfg-if",
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -11999,11 +12210,11 @@ dependencies = [
  "item",
  "midi-editor-canvas",
  "midi-item",
+ "midi-selection",
  "project",
  "proptest",
  "showcase-kit",
  "spelling",
- "strip-art",
  "tempo-map",
  "theme",
  "time 0.1.0",
@@ -12089,6 +12300,18 @@ dependencies = [
  "time 0.1.0",
  "transport",
  "transport-link",
+]
+
+[[package]]
+name = "midi-selection"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "midi-item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -12589,7 +12812,7 @@ dependencies = [
  "sample-stream",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.10.9",
  "sound-space",
  "sound-tags",
  "tempfile",
@@ -13680,7 +13903,7 @@ dependencies = [
  "ruzstd 0.8.3",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.10.9",
  "song-chart",
  "tempfile",
  "tempo-map",
@@ -14058,6 +14281,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3b7bb0ecf2e447b1f20ee94ee79ef6eed1e9d4b3c36ce1903b9dea3bf205523"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "palette"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "patch",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -14777,6 +15012,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "playback"
+version = "0.1.0"
+dependencies = [
+ "palette 0.1.0",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "plist"
 version = "1.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15247,6 +15493,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "process-wrap"
+version = "11.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3655b18489c90df24f2c401ac65f908b17210e59cf676127f79890f67f3e30e"
+dependencies = [
+ "futures",
+ "indexmap",
+ "nix",
+ "tokio",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "process_path"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15319,8 +15578,10 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "parameters",
  "patch",
+ "playback",
  "recording",
  "render",
  "render-ahead",
@@ -15357,7 +15618,9 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "patch",
+ "playback",
  "project",
  "render-ahead",
  "routing",
@@ -15387,6 +15650,7 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
+ "automation-conformance",
  "comping",
  "editing",
  "fixture",
@@ -15453,6 +15717,8 @@ name = "project-graph"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "automation",
+ "curve",
  "dmx",
  "effect-chains",
  "graph",
@@ -16510,6 +16776,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rmcp"
+version = "3.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd5a841e76c67fd1268613d8117baaf6b021019b07bc152b2dca77865865fc2d"
+dependencies = [
+ "futures",
+ "indexmap",
+ "jiff 1.0.3",
+ "libc",
+ "percent-encoding",
+ "pin-project-lite",
+ "process-wrap",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tracing",
+ "unicode-general-category 1.1.0",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "roaring"
 version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16665,6 +16956,7 @@ dependencies = [
  "media",
  "midi-item",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",
@@ -17476,6 +17768,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "carrier",
+ "midi-selection",
  "schemars",
  "serde",
  "serde_json",
@@ -17509,6 +17802,7 @@ dependencies = [
 name = "session-history"
 version = "0.1.0"
 dependencies = [
+ "automation-conformance",
  "history",
  "history-conformance",
  "item",
@@ -17522,7 +17816,7 @@ dependencies = [
  "project-file-conformance",
  "serde_json",
  "session-text",
- "sha2",
+ "sha2 0.10.9",
  "sync",
  "sync-conformance",
  "tempfile",
@@ -17590,8 +17884,10 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "parameters",
  "patch",
+ "playback",
  "plugin-host",
  "project",
  "project-conformance",
@@ -17721,6 +18017,8 @@ name = "setlist-import"
 version = "0.1.0"
 dependencies = [
  "chart-apply",
+ "chord-chart",
+ "color-palette",
  "item",
  "marker",
  "midi-conventions",
@@ -17734,6 +18032,7 @@ dependencies = [
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "track",
 ]
 
 [[package]]
@@ -17744,7 +18043,7 @@ checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -17761,7 +18060,18 @@ checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
- "digest",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "digest 0.11.3",
 ]
 
 [[package]]
@@ -17770,7 +18080,7 @@ version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
 dependencies = [
- "digest",
+ "digest 0.10.7",
  "keccak",
 ]
 
@@ -17800,7 +18110,9 @@ name = "show"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "palette 0.1.0",
  "patch",
+ "playback",
  "schemars",
  "serde",
  "serde_json",
@@ -17825,6 +18137,7 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
+ "palette 0.1.0",
  "patch",
  "processor",
  "rtrb 0.4.1",
@@ -17880,6 +18193,7 @@ dependencies = [
  "lighting-item",
  "loro-project",
  "marker",
+ "palette 0.1.0",
  "patch",
  "project",
  "serde",
@@ -18712,6 +19026,7 @@ dependencies = [
  "dmx-encode",
  "fixture",
  "patch",
+ "png 0.17.16",
 ]
 
 [[package]]
@@ -18964,17 +19279,23 @@ dependencies = [
 name = "studio"
 version = "0.1.0"
 dependencies = [
+ "ableton",
  "account",
  "action-call",
+ "action-surface",
  "actions",
+ "agent-socket",
  "anyrender",
  "anyrender_vello",
  "app-shell",
  "app-shell-native",
+ "architect-surface",
  "arrangement-canvas",
+ "arrangement-table",
  "audio-device",
  "audio-files",
  "audio-item",
+ "base64 0.22.1",
  "blitz-shell",
  "blitz-traits",
  "carrier",
@@ -18987,11 +19308,13 @@ dependencies = [
  "dioxus-native",
  "dioxus-ssr",
  "dirs",
+ "dmx-out",
  "dock",
  "dock-model",
  "effect-chains",
  "face",
  "face-form",
+ "flate2",
  "fontique 0.12.0",
  "fts-audio-ui",
  "fts-theme",
@@ -19005,6 +19328,7 @@ dependencies = [
  "key-sequence",
  "keyboard-focus",
  "libc",
+ "light-fixture",
  "lighting-item",
  "lighting-item-view",
  "marker",
@@ -19013,15 +19337,20 @@ dependencies = [
  "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
+ "midi-sync",
+ "midir",
  "mixer",
  "mixer-canvas",
  "mixer-view",
  "mixer-view-model",
  "notation-view",
+ "palette 0.1.0",
+ "png 0.17.16",
  "progress-view",
  "project",
  "recording",
  "render",
+ "rmcp",
  "rpp",
  "serde",
  "serde_json",
@@ -19033,6 +19362,7 @@ dependencies = [
  "setlist-bar",
  "setlist-import",
  "show",
+ "show-import",
  "showcase-kit",
  "signal",
  "signal-live-view",
@@ -19046,6 +19376,7 @@ dependencies = [
  "studio-assembly",
  "studio-config",
  "studio-engine",
+ "studio-mcp",
  "sync",
  "telemetry",
  "tempfile",
@@ -19056,12 +19387,14 @@ dependencies = [
  "timeline-editing",
  "timeline-view",
  "timeline-view-model",
+ "tokio",
  "tool",
  "tracing",
  "tracing-subscriber",
  "track",
  "transport",
  "transport-bar",
+ "transport-link",
  "video-view",
  "view-fixtures",
  "which-key",
@@ -19100,6 +19433,7 @@ dependencies = [
  "account",
  "account-local",
  "action-call",
+ "action-surface",
  "actions",
  "amp-sim",
  "amp-sim-engine",
@@ -19110,6 +19444,9 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "automation",
+ "automation-writer",
+ "automation-writing",
+ "base64 0.22.1",
  "benchmark-scenarios",
  "carrier",
  "carrier-fake",
@@ -19169,6 +19506,7 @@ dependencies = [
  "lighting-item",
  "lighting-item-document",
  "lighting-item-player",
+ "lights",
  "limiter",
  "limiter-engine",
  "live-tap",
@@ -19187,6 +19525,7 @@ dependencies = [
  "midi-item-document",
  "midi-item-player",
  "midi-ports",
+ "midi-selection",
  "midi-sync",
  "midir",
  "mix-snapshot",
@@ -19198,6 +19537,7 @@ dependencies = [
  "null-device",
  "offline-device",
  "old-session",
+ "palette 0.1.0",
  "parameters",
  "patch",
  "patch-change",
@@ -19206,6 +19546,7 @@ dependencies = [
  "performance-meter",
  "pitch",
  "pitch-engine",
+ "playback",
  "plugin-host",
  "plugin-host-fake",
  "plugin-instance",
@@ -19262,10 +19603,12 @@ dependencies = [
  "song",
  "song-key",
  "sound-card",
+ "stage-picture",
  "streaming-store",
  "strip-fader",
  "strip-meter",
  "studio-config",
+ "studio-mcp",
  "surface-host",
  "sync",
  "synth",
@@ -19308,6 +19651,18 @@ dependencies = [
  "video-outlet",
  "video-recorder",
  "view-fixtures",
+]
+
+[[package]]
+name = "studio-mcp"
+version = "0.1.0"
+dependencies = [
+ "action-surface",
+ "actions",
+ "architect-mcp",
+ "architect-surface",
+ "serde_json",
+ "session",
 ]
 
 [[package]]
@@ -20562,6 +20917,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "mixer-view-model",
+ "palette 0.1.0",
  "parameters",
  "patch-change",
  "project",
@@ -21910,7 +22266,7 @@ version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc1de2c688dc15305988b563c3854064043356019f97a4b46276fe734c4f07ea"
 dependencies = [
- "crypto-common",
+ "crypto-common 0.1.7",
  "subtle",
 ]
 
@@ -22462,6 +22818,7 @@ dependencies = [
  "marker",
  "midi-item",
  "mixer",
+ "palette 0.1.0",
  "patch",
  "project",
  "serde_json",
@@ -24572,7 +24929,7 @@ dependencies = [
  "objc2-web-kit",
  "percent-encoding",
  "raw-window-handle 0.6.2",
- "sha2",
+ "sha2 0.10.9",
  "soup3",
  "tao-macros",
  "thiserror 2.0.21",

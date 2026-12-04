@@ -51,6 +51,10 @@ mod in_memory {
         project_conformance::suite!(|| session_history::SessionHistory::new(1));
     }
 
+    mod automation_promises {
+        automation_conformance::suite!(|| session_history::SessionHistory::new(1));
+    }
+
     mod track_promises {
         track_conformance::suite!(|| session_history::SessionHistory::new(1));
     }
@@ -59,6 +63,10 @@ mod in_memory {
 mod in_a_folder {
     mod project_promises {
         project_conformance::suite!(crate::in_a_folder);
+    }
+
+    mod automation_promises {
+        automation_conformance::suite!(crate::in_a_folder);
     }
 
     mod track_promises {

@@ -74,13 +74,14 @@ crate's.
   held like any other; as a source it drives its targets (Signal's).
   A patch change item maps onto the same rig by the same holder.
 - **A hosted plug-in's parameter**: `Address { holder: Slot(B), parameter: Number(<clap_id>) }`.
-  Its catalogue is the plug-in host's `parameters(instance)`, which
-  already lists by stable id. *Today the engine still plays the number as
-  the plug-in's parameter position* (`clap-host/src/audio.rs`,
-  `automate`); automation 05 (#1098) resolves the id on the control side
-  and maps REAPER's position-numbered envelopes onto ids when the plug-in
-  is present. For every plug-in whose ids are its positions (the tree's
-  test plug-ins) the two already agree.
+  Its catalogue is the plug-in host's `parameters(instance)`, which lists
+  by stable id. The engine resolves an envelope's number to the plug-in's
+  place by that list on the control side (`studio-engine`'s
+  `automate::place_of`); a number no parameter has as an id is read as a
+  place, which is how REAPER's files and the saves before stable ids
+  number them (and what every plug-in whose ids are its places means
+  anyway). A built-in's named parameter resolves the same way, by its
+  contract's list.
 - **A lighting control**: `Address { holder: Lighting, parameter: Name("<control>") }`,
   values normalized; a choice (which effect a busk slot plays) is a
   `Unit::Choice` parameter whose envelope steps between choices. The

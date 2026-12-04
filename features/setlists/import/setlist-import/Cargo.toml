@@ -16,8 +16,12 @@ rpp-to-project.workspace = true
 project.workspace = true
 # Its chart laid into the session as the chart lane and Music Stand read it.
 chart-apply.workspace = true
+# Section regions coloured by kind, in keyflow's colours (old `section_colors`).
+chord-chart.workspace = true
+color-palette.workspace = true
 # What a chart lays, moved so its bar 1 is the session's song start.
 item.workspace = true
+track.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
 time.workspace = true

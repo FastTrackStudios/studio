@@ -1,0 +1,18 @@
+[package]
+name = "automation-lane"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The envelope lane, reusable: its geometry through the parameter's taper, what a pixel column draws, and every point gesture as an action, pure"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+automation.workspace = true
+curve.workspace = true
+parameters.workspace = true
+
+[dev-dependencies]
+track.workspace = true

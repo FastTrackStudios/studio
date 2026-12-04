@@ -47,6 +47,21 @@ pub struct Outline {
 }
 
 impl Outline {
+    /// The stretch from `start` to `end` of it: a part of a show, its
+    /// sections those that start inside it.
+    pub fn within(&self, start: f64, end: f64) -> Outline {
+        Outline {
+            start,
+            end,
+            sections: self
+                .sections
+                .iter()
+                .filter(|span| span.start >= start - 1e-6 && span.start < end - 1e-6)
+                .map(|span| Span { end: span.end.min(end), ..span.clone() })
+                .collect(),
+        }
+    }
+
     /// How far through it `at` is, 0 to 1.
     pub fn progress(&self, at: f64) -> f64 {
         ((at - self.start) / (self.end - self.start).max(f64::EPSILON)).clamp(0.0, 1.0)
@@ -124,6 +139,8 @@ pub struct Song {
     pub colour: u32,
     /// Its session is on this machine: it can be played.
     pub here: bool,
+    /// The stretch of its session it is (a part of a show), seconds.
+    pub part: Option<(f64, f64)>,
 }
 
 /// The set as the bar shows it: its songs in order (sections and items
@@ -144,15 +161,18 @@ impl Set {
             .iter()
             .zip(&resolved.availability)
             .filter_map(|(entry, available)| {
-                let Piece::Song { song, title, .. } = &entry.piece else { return None };
+                let Piece::Song { song, title, part, .. } = &entry.piece else { return None };
                 let placed = library.get(song);
                 let title = if title.trim().is_empty() { placed.map_or_else(|| song.0.clone(), |p| p.song.title.clone()) } else { title.clone() };
-                let colour = entry.colour.or_else(|| placed.and_then(|p| p.song.colour)).unwrap_or_else(|| song::title_colour(&title));
+                // A part of a show is its own song to look at: its title's colour, not the show's.
+                let own = if part.is_some() { None } else { placed.and_then(|p| p.song.colour) };
+                let colour = entry.colour.or(own).unwrap_or_else(|| song::title_colour(&title));
                 Some(Song {
                     entry: entry.id,
                     title,
                     colour,
                     here: matches!(available, Availability::Here { .. }),
+                    part: part.map(|part| (part.start, part.end)),
                 })
             })
             .collect();
@@ -209,7 +229,12 @@ pub fn tabs(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Option<&O
     for index in shown {
         let song = &set.songs[index];
         let is_current = at == Some(index);
-        let outline = if is_current { current.or_else(|| outlines.get(&song.entry)) } else { outlines.get(&song.entry) };
+        let whole = if is_current { current.or_else(|| outlines.get(&song.entry)) } else { outlines.get(&song.entry) };
+        let cut = whole
+            .map(|outline| song.part.map_or_else(|| outline.clone(), |(start, end)| outline.within(start, end)))
+            // A part of a session with no regions: its stretch, no sections.
+            .or_else(|| song.part.map(|(start, end)| Outline { start, end, sections: Vec::new() }));
+        let outline = cut.as_ref();
         let there = if is_current { Some(playhead) } else { left_at.get(&song.entry).copied() };
         let progress = match (outline, there) {
             (Some(outline), Some(there)) => outline.progress(there),
@@ -318,8 +343,12 @@ pub fn navigator(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Opti
     tabs(set, outlines, current, playhead, left_at, 0)
         .into_iter()
         .map(|tab| {
-            let outline = if tab.current { current.or_else(|| outlines.get(&tab.entry)) } else { None };
-            let sections = outline.map_or_else(Vec::new, |outline| {
+            let part = set.songs.iter().find(|song| song.entry == tab.entry).and_then(|song| song.part);
+            let whole = if tab.current { current.or_else(|| outlines.get(&tab.entry)) } else { None };
+            let cut = whole
+                .map(|outline| part.map_or_else(|| outline.clone(), |(start, end)| outline.within(start, end)))
+                .or_else(|| part.filter(|_| tab.current).map(|(start, end)| Outline { start, end, sections: Vec::new() }));
+            let sections = cut.as_ref().map_or_else(Vec::new, |outline| {
                 outline
                     .sections
                     .iter()

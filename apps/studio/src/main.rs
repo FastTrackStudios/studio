@@ -5,6 +5,9 @@
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
+//! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
+//! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
+//! studio look [--out picture.png] [--window <n>]
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
@@ -25,6 +28,13 @@
 //! folder is the host's alone to write (its history and its text), so
 //! hosting isn't handed on; start Studio on the folder again to host it.
 //!
+//! **Agents.** Every Studio serves a control socket, this user's alone,
+//! behind a pass on a card beside it (`agent-socket`; `STUDIO_AGENTS=0`
+//! turns it off): `studio mcp`, `studio do` and `studio look` act through
+//! it on this session and its windows, as a press would (`agent.rs`,
+//! `control.rs`). `--headless --keep` keeps a headless Studio running for
+//! them.
+//!
 //! `--drive` (for the gate's two-process test) runs headless and answers
 //! commands on stdin, a JSON line each, on stdout (`drive.rs`).
 //!
@@ -37,8 +47,11 @@
 //! window). `--offline` renders nowhere instead of the sound card;
 //! `--null` plays in real time to the null device (no sound card).
 //! `--dmx-to <ip>` sends the lighting's universe 1 as sACN to that address
-//! (a 3D viewer on this machine: `--dmx-to 127.0.0.1`), the engine's
-//! `--dmx network`.
+//! (a 3D viewer on this machine: `--dmx-to 127.0.0.1`); `--dmx-usb <port>`
+//! sends it out of a USB DMX converter ("Open DMX": a path such as
+//! `/dev/ttyUSB0` or `/dev/cu.usbserial-A10KXYZ1`, or `serial:<number>`).
+//! Either, or both at once, starts the engine's outputs' sender
+//! (`DmxOutput::Sender`).
 //! `--headless` (and any build without the `window` feature) draws the
 //! window off screen for two seconds and prints what it showed.
 //!
@@ -92,14 +105,21 @@ struct Options {
     headless: bool,
     /// Headless, answering commands on stdin (`drive.rs`).
     drive: bool,
+    /// Headless, kept running (ticking) until stopped: for agents.
+    keep: bool,
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
     dmx_to: Option<std::net::Ipv4Addr>,
+    /// The USB DMX port universe 1 goes out of, if any (`--dmx-usb <port>`).
+    dmx_usb: Option<dmx_out::UsbDevice>,
     /// The setlists opened at the start (`--setlist <id>`, as many as
     /// given): the last one shown, its first song's session loaded; the
     /// others open in the setlist bar's switcher.
     setlists: Vec<String>,
+    /// The stage desk (`--stage-desk`): three windows of one person on the
+    /// one engine (`studio::studio::STAGE_DESK`), placed by the desktop.
+    stage_desk: bool,
 }
 
 impl Options {
@@ -112,9 +132,12 @@ impl Options {
             output: Output::SoundCard,
             headless: !cfg!(feature = "window"),
             drive: false,
+            keep: false,
             import_to: None,
             dmx_to: None,
+            dmx_usb: None,
             setlists: Vec::new(),
+            stage_desk: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -137,6 +160,8 @@ impl Options {
                     options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
+                "--stage-desk" => options.stage_desk = true,
+                "--keep" => options.keep = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -144,13 +169,17 @@ impl Options {
                     let ip = args.next().and_then(|ip| ip.parse().ok());
                     options.dmx_to = Some(ip.ok_or("--dmx-to takes an IPv4 address (127.0.0.1 for a viewer on this machine)")?);
                 }
+                "--dmx-usb" => {
+                    let port = args.next().and_then(|port| dmx_out::UsbDevice::named(port));
+                    options.dmx_usb = Some(port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?);
+                }
                 "--import-to" => {
                     let to = args.next().map(PathBuf::from);
                     options.import_to = Some(to.ok_or("--import-to takes the new session folder an old Studio song is imported into")?);
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>] [--dmx-usb <port | serial:N>] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -182,6 +211,13 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    // An agent's commands, against the running Studio.
+    match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        Some(("mcp", rest)) => return studio::agent::mcp(rest),
+        Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
+        Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
+        _ => {}
+    }
     // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
     if let Some(("sync-check", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         const USAGE: &str = "studio sync-check <song.rpp> <session folder> [--playing] [--rate <hz>]";
@@ -198,6 +234,22 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         let rate = time::SampleRate::constant(rate);
         let engine = studio_engine::start(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
         print!("{}", studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
+        return Ok(());
+    }
+    // `studio rehearse <table.json> …`: what the outside player sends,
+    // generated from the follow table, out of a virtual MIDI port.
+    if let Some(("rehearse", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::rehearse::Options::parse(rest)?;
+        print!("{}", studio::rehearse::run(&options)?);
+        return Ok(());
+    }
+    // `studio follow-table <set.als> <setlist id>`: the table following an
+    // outside player reads, from its own set, kept beside the setlist.
+    if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::follow_table::Options::parse(rest)?;
+        let engine = start(Output::Offline, false, None)?;
+        let (config, _) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        print!("{}", studio::follow_table::run(&engine, &config, &options)?);
         return Ok(());
     }
     // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
@@ -244,11 +296,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(
         if joining.is_some() { Output::Offline } else { options.output },
-        options.dmx_to.is_some(),
+        options.dmx_to.is_some() || options.dmx_usb.is_some(),
         interface.as_ref().filter(|_| joining.is_none()),
     )?);
-    if let Some(ip) = options.dmx_to {
-        send_dmx_to(&engine, ip)?;
+    if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
+        send_dmx(&engine, output)?;
     }
     if let (Some(_), Some(folder)) = (&joining, &folder) {
         engine.use_media_of(folder);
@@ -298,6 +350,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if joining.is_none() {
         for setlist in &options.setlists {
             open_setlist(&mut hub.borrow_mut(), setlist)?;
+            // Its outside player's table, when one was written beside it.
+            if studio::follow_table::load(&engine, &config, setlist)? {
+                eprintln!("studio: setlist {setlist}: following an outside player reads {}", studio::follow_table::table_file(&config, setlist).display());
+            }
         }
     }
     // Signal Live, asked for: the rig started now, before the window, so it
@@ -324,10 +380,19 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.borrow_mut().receive_apart(now_ms);
     }
     let me = accounts.state();
-    let platforms = (0..options.people)
+    // The stage desk: three windows, all me; else a window a person.
+    let windows = if options.stage_desk { studio::studio::STAGE_DESK.len() } else { options.people };
+    // Requests from outside (an agent's tools) wait here for the windows.
+    let control = (env("STUDIO_AGENTS").as_deref() != Some("0")).then(studio::control::Inbox::default);
+    let platforms = (0..windows)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
-            let (person, name) = studio::library::window(&me, n, seed, PEOPLE[n]);
+            let (person, name) = if options.stage_desk {
+                let (me_person, _) = studio::library::window(&me, 0, seed, PEOPLE[0]);
+                (me_person, studio::studio::STAGE_DESK[n].0.to_owned())
+            } else {
+                studio::library::window(&me, n, seed, PEOPLE[n])
+            };
             let author = Author {
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
@@ -366,7 +431,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 presents: false,
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
-                screenset: options.screenset.clone().unwrap_or_else(|| {
+                screenset: if options.stage_desk { Some(studio::studio::STAGE_DESK[n].1.to_owned()) } else { options.screenset.clone() }.unwrap_or_else(|| {
                     (if signal.is_some() {
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
@@ -376,6 +441,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     })
                     .to_owned()
                 }),
+                control: control.clone().map(|inbox| studio::control::Slot { inbox, window: n }),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
@@ -395,11 +461,34 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // real copies of the session on a thread of their own, for as long as
     // the app runs.
     let _crowd = if options.headless { None } else { studio::crowd::Crowd::from_env(network_ref.clone(), invite.clone(), engine.transport.clone(), seed, now_ms) };
+    // The control socket, served once the windows are there to take its
+    // requests in; gone (socket and card) when the app ends.
+    let _control = match control {
+        Some(inbox) => {
+            // A window on screen answers shots of itself (app-shell's).
+            #[cfg(feature = "window")]
+            let shots = (!options.headless).then(native::shot_socket);
+            #[cfg(not(feature = "window"))]
+            let shots = None;
+            let host = Arc::new(studio::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots });
+            match agent_socket::serve(host, "Studio", &agent_socket::runtime_path(), folder.as_deref()) {
+                Ok(serving) => {
+                    eprintln!("studio: agents reach this Studio with `studio mcp` (control socket {})", serving.socket().display());
+                    Some(serving)
+                }
+                Err(why) => {
+                    eprintln!("studio: no control socket for agents: {why}");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
     let host_gone = network.host_gone();
     let ran = if options.drive {
         drive::run(&platforms, &engine, joining.is_some().then_some(&host_gone))
     } else if options.headless {
-        headless(&platforms, &engine)
+        headless(&platforms, &engine, options.keep)
     } else {
         // A joined window closes when its host does: the host's folder is
         // the host's to write, so nothing here is left to save.
@@ -490,10 +579,10 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
-fn start(output: Output, network_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
+fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
     let config = Config {
         output,
-        dmx: if network_dmx { studio_engine::DmxOutput::Network } else { studio_engine::DmxOutput::Off },
+        dmx: if send_dmx { studio_engine::DmxOutput::Sender } else { studio_engine::DmxOutput::Off },
         // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
         // or this device's settings when they open): off by default; its
         // block and window the setting's defaults (a changed block or window
@@ -514,7 +603,7 @@ fn start(output: Output, network_dmx: bool, interface: Option<&signal_performanc
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
-            start(Output::Offline, network_dmx, None)
+            start(Output::Offline, send_dmx, None)
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }
@@ -538,18 +627,33 @@ fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Universe 1 as sACN to `ip`, at the DMX rate, a keepalive a second.
-fn send_dmx_to(engine: &Engine, ip: std::net::Ipv4Addr) -> Result<(), String> {
-    let output = serde_json::json!({
-        "universe": 1,
-        "enabled": true,
-        "kinds": [{"kind": "sacn", "priority": 100, "multicast": false, "unicast": [{"ip": ip.octets(), "port": 5568}]}],
-        "max_hz": 40,
-        "keepalive_hz": 1,
+/// Universe 1 as the launch's flags ask: sACN to `to` (unicast, priority
+/// 100), out of the USB port `usb` (its default rate and timing), or both;
+/// a changed frame at most 40 times a second, a keepalive a second.
+fn universe_one(to: Option<std::net::Ipv4Addr>, usb: Option<dmx_out::UsbDevice>) -> Option<dmx_out::Output> {
+    let sacn = to.map(|ip| {
+        dmx_out::OutputKind::Sacn(dmx_out::Sacn {
+            multicast: false,
+            unicast: vec![dmx_out::Destination { ip: ip.octets(), port: 5568 }],
+            ..dmx_out::Sacn::default()
+        })
     });
-    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to: {why}"))?;
-    let request = Request::from_value(call).map_err(|why| format!("--dmx-to: {why}"))?;
-    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to: {why:?}"))
+    let usb = usb.map(|device| dmx_out::OutputKind::Usb(dmx_out::Usb::new(device)));
+    let kinds: Vec<dmx_out::OutputKind> = sacn.into_iter().chain(usb).collect();
+    (!kinds.is_empty()).then_some(dmx_out::Output {
+        universe: 1,
+        enabled: true,
+        kinds,
+        max_hz: 40.0,
+        keepalive_hz: 1.0,
+    })
+}
+
+/// `output` patched through the engine's own action (`dmx_output.add_output`).
+fn send_dmx(engine: &Engine, output: dmx_out::Output) -> Result<(), String> {
+    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    let request = Request::from_value(call).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to/--dmx-usb: {why:?}"))
 }
 
 /// Open `path`: a session folder (made if it isn't there), or a file the
@@ -591,8 +695,11 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
 
 /// Draw each window off screen for two seconds of real frames, and print
 /// what it showed and how it performed.
-fn headless(platforms: &[Platform], engine: &Engine) -> Result<(), String> {
+fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), String> {
     use dioxus::prelude::*;
+    if keep {
+        return headless_kept(platforms);
+    }
     for platform in platforms {
         let mut dom = VirtualDom::new(studio::screen::App).with_root_context(platform.clone());
         dom.rebuild_in_place();
@@ -618,6 +725,27 @@ fn headless(platforms: &[Platform], engine: &Engine) -> Result<(), String> {
     }
     println!("engine: {}, {:?}", engine.device_name(), engine.device_status());
     Ok(())
+}
+
+/// Every window drawn off screen and ticked at 60 Hz until the process is
+/// stopped: a Studio for agents to act on (`--headless --keep`).
+fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
+    use dioxus::prelude::*;
+    let mut windows = Vec::new();
+    for platform in platforms {
+        let mut dom = VirtualDom::new(studio::screen::App).with_root_context(platform.clone());
+        dom.rebuild_in_place();
+        let screen = platform.screen.borrow().clone().ok_or("the window didn't build")?;
+        windows.push((dom, screen));
+    }
+    eprintln!("studio: headless, kept running: stop it to end");
+    loop {
+        std::thread::sleep(Duration::from_micros(16_667));
+        for (dom, screen) in &mut windows {
+            dom.in_runtime(|| screen.tick());
+            dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+        }
+    }
 }
 
 /// A number no other studio on this machine has now: the process id and
@@ -660,5 +788,29 @@ mod tests {
         std::fs::write(&rpp, "<REAPER_PROJECT\n>").expect("a project file");
         assert_eq!(session_folder(&rpp), None, "a project file opens into no folder");
         assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
+    }
+
+    fn parsed(args: &[&str]) -> Result<Options, String> {
+        Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_show_goes_out_of_a_usb_port_from_the_launch() {
+        let options = parsed(&["--setlist", "recital", "--dmx-usb", "serial:A10K"]).unwrap();
+        assert_eq!(options.dmx_usb, Some(dmx_out::UsbDevice::Serial("A10K".into())));
+        let output = universe_one(options.dmx_to, options.dmx_usb).expect("universe 1 goes out");
+        assert_eq!(output.universe, 1);
+        assert_eq!(output.kinds, vec![dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into())))]);
+        assert!(output.check().is_ok(), "the engine's rule takes it");
+
+        let both = parsed(&["--dmx-to", "127.0.0.1", "--dmx-usb", "/dev/ttyUSB0"]).unwrap();
+        let output = universe_one(both.dmx_to, both.dmx_usb).unwrap();
+        let protocols: Vec<dmx_out::Protocol> = output.kinds.iter().map(dmx_out::OutputKind::protocol).collect();
+        assert_eq!(protocols, [dmx_out::Protocol::Sacn, dmx_out::Protocol::Usb], "one universe, both ways");
+        assert!(output.check().is_ok());
+
+        assert!(universe_one(None, None).is_none(), "no flag, no output");
+        assert!(parsed(&["--dmx-usb"]).is_err());
+        assert!(parsed(&["--dmx-usb", "serial:"]).is_err());
     }
 }

@@ -10,6 +10,11 @@
 //!   actions ([`LinkAction`]) and rule ([`Link::apply`]).
 //! - [`Lock`]: whether a source is being followed, derived from when it
 //!   was last heard ([`Link::lock_at`]), never stored.
+//! - [`Arrangement`]: the outside player's arrangement (its tempo map, where
+//!   each song sits, the note held through each), and [`Place`]: what a
+//!   position it says is (a song and where in it, between songs, or not
+//!   known). [`Following`]: what following reads now, for a screen or an
+//!   agent.
 //!
 //! Shaped by the two libraries beside it: `timecode` (the decoders and
 //! encoders of MTC, LTC, Art-Net timecode and MIDI beat clock, whose frame
@@ -26,7 +31,11 @@
 
 extern crate alloc;
 
+mod arrangement;
+
 use alloc::{string::String, vec::Vec};
+
+pub use arrangement::{Arrangement, ArrangementError, NotKnown, OutsideSong, POINTER_BEATS, Place, TempoPoint};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -155,6 +164,9 @@ pub enum Lock {
     Seeking,
     /// Heard within [`LOST_AFTER_MS`].
     Locked,
+    /// Was locked and has gone quiet for a moment (a few frames or ticks):
+    /// carried on where it would be, until [`LOST_AFTER_MS`].
+    Riding,
     /// Was heard, and went quiet: stopped, or the cable came out. The
     /// transport holds where it is.
     Lost,
@@ -175,6 +187,28 @@ pub struct Link {
     /// Measurement: set by whoever reads the source ([`Link::heard`]).
     #[serde(default)]
     pub heard_ms: Option<f64>,
+    /// The outside player's arrangement, when following one: what turns
+    /// its positions into songs of the set.
+    #[serde(default)]
+    pub arrangement: Option<Arrangement>,
+}
+
+/// What following an outside clock reads now: whether it's heard, where it
+/// says it is, the note held, and the place that is. A Measurement: read,
+/// never stored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Following {
+    /// `None` when not following.
+    pub lock: Option<Lock>,
+    /// Whether the outside clock is playing.
+    pub playing: bool,
+    /// Where it says it is: beats (MIDI clock) or seconds (timecode) of its
+    /// arrangement, as heard.
+    pub position: Option<f64>,
+    /// The song note held, if any.
+    pub note: Option<u8>,
+    /// What that position is; `None` with no arrangement.
+    pub place: Option<Place>,
 }
 
 impl Link {
@@ -184,6 +218,7 @@ impl Link {
             Mode::Follow { .. } => Some(match self.heard_ms {
                 None => Lock::Seeking,
                 Some(heard) if now_ms - heard <= LOST_AFTER_MS => Lock::Locked,
+                // Measured by the follower (frames or ticks late), not here.
                 Some(_) => Lock::Lost,
             }),
             Mode::Free | Mode::Lead { .. } => None,
@@ -244,6 +279,12 @@ impl Link {
                 next.offset = *seconds;
             }
             LinkAction::SetFrameRate { rate } => next.frame_rate = *rate,
+            LinkAction::SetArrangement { arrangement } => {
+                if let Some(arrangement) = arrangement {
+                    arrangement.check().map_err(|why| LinkError::Arrangement { why })?;
+                }
+                next.arrangement = arrangement.clone();
+            }
         }
         Ok(next)
     }
@@ -264,6 +305,11 @@ pub enum LinkAction {
     SetClockOffset { seconds: f64 },
     /// The rate timecode is read and written at.
     SetFrameRate { rate: FrameRate },
+    /// The outside player's arrangement (read from its file), or none.
+    SetArrangement {
+        #[serde(default)]
+        arrangement: Option<Arrangement>,
+    },
 }
 
 /// Why a link action was refused.
@@ -278,6 +324,8 @@ pub enum LinkError {
     OutputTwice { output: Output },
     #[error("{seconds} isn't a time")]
     NotATime { seconds: f64 },
+    #[error("the arrangement can't be followed: {why}")]
+    Arrangement { why: ArrangementError },
 }
 
 /// The JSON Schema of [`LinkAction`], for the command line's and MCP's lists.

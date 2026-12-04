@@ -9,7 +9,9 @@ crates. Done and gone from here (round 6 of the showcase work, on
   document, in the `.session` text and its diff, in a project's building and
   clearing actions, tested in `project-conformance`.
 - **Output patching as actions**: `dmx_output.*` and `dmx_output_read.*`,
-  served by `Engine::run` once a DMX output is set.
+  served by `Engine::run` once a DMX output is set. A universe goes out by
+  sACN, Art-Net or a USB serial port (an "Open DMX" converter,
+  `OutputKind::Usb`, #1157), or any of them together.
 - **The cue list by hand** (`hand.go`, `hand.back`, `hand.go_to`,
   `hand.release`, `show::HandAction`): played by the lighting item player,
   not by `show-engine`. The hand take is one more layer of the items'

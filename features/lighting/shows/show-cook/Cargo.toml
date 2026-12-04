@@ -10,6 +10,8 @@ description = "A show worked out live: each DMX frame of a cue list (with hand t
 kind = "library"
 
 [dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 show.workspace = true
 song-map.workspace = true
 show-player.workspace = true

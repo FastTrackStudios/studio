@@ -299,7 +299,7 @@ fn the_clips_and_their_page_are_made_on_request() {
     }
     let done_count = rows.iter().filter(|(_, _, state)| state.is_ok()).count();
     let mut page = format!(
-        "# The MIDI editor, gesture by gesture\n\nOne clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --test interactions` from `apps/showcase/midi-editor.styx`: real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).\n\n{done_count} of {} gestures done.\n\n| clip | gesture | binding | |\n|---|---|---|---|\n",
+        "# The MIDI editor, gesture by gesture\n\nOne clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --test it interactions` from `apps/showcase/midi-editor.styx`: real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).\n\n{done_count} of {} gestures done.\n\n| clip | gesture | binding | |\n|---|---|---|---|\n",
         rows.len()
     );
     for (name, binding, state) in &rows {

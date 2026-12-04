@@ -282,3 +282,26 @@ fn no_presence_is_drawn_in_code() {
     }
     assert_eq!(drawn_here, Vec::<String>::new(), "a person's colour painted in code");
 }
+
+#[test]
+fn shift_double_click_selects_every_note_on_its_pitch() {
+    let mut view = opened();
+    let g5 = note(&view, view_fixtures::midi::ids::FIRST_MELODY.0);
+    let before = content(&view);
+    view.hold(Modifiers::SHIFT).click(g5).click(g5);
+    view.hold(Modifiers::empty());
+    let picked = selected(&view);
+    assert_eq!(picked.len(), 3, "the three G5s: {picked:?}");
+    assert!(picked.iter().all(|line| line.contains("data-note-name=G5")));
+    assert_eq!(content(&view), before, "selecting edits nothing");
+}
+
+#[test]
+fn ctrl_i_inverts_the_selection() {
+    let mut view = opened();
+    let g5 = note(&view, view_fixtures::midi::ids::FIRST_MELODY.0);
+    view.click(g5);
+    view.key_down("i", Modifiers::CONTROL).key_up("i", Modifiers::CONTROL);
+    let total = content(&view).notes.len();
+    assert_eq!(selected(&view).len(), total - 1);
+}

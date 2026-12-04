@@ -9,7 +9,8 @@ use dmx::{Dmx, Universe};
 use dmx_encode::{PatchTable, encode_values};
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Fixture, FixtureLibrary, FixtureType};
 use item::{ItemId, KindPlayer};
-use lighting_item::{Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem, Target};
+use lighting_item::{Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem};
+use palette::Target;
 use lighting_item_player::{LightingItems, LightingSource};
 use patch::{DmxAddress, Group, Patched};
 use processor::Format;
@@ -196,6 +197,10 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     nodes.insert(Role::Player { track: TrackId(1), kind: lighting_item::KIND }, graph.add_boxed(processor).unwrap());
     nodes.insert(Role::LightingOutlet, graph.add_outlet::<Dmx>().unwrap());
     for connection in described.connections() {
+        // The plain outlet here has no on-stop, so no timeline input.
+        if connection.to == Role::LightingOutlet && connection.input == "timeline" {
+            continue;
+        }
         if let (Some(from), Some(to)) = (nodes.get(&connection.from), nodes.get(&connection.to)) {
             graph.connect(*from, connection.output, *to, connection.input).unwrap();
         }
@@ -349,4 +354,385 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
     let listed = run("dmx_output_read.list_outputs", serde_json::json!({})).unwrap().unwrap();
     assert!(listed.to_string().contains("\"universe\":2"), "{listed}");
     assert!(run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(), "no universe 0");
+}
+
+/// Flashes on par 1 over two seconds of an 8 Hz strobe on the Left pars
+/// (the item starts at 1 s; the wire read each frame from 1 s to 3 s), with
+/// the show's strobe ceiling at `ceiling` Hz (none: the default).
+fn flashes_under(ceiling: Option<f32>) -> usize {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    // Cue 1 (the pars at full) a sixteenth of a second every eighth: 8 Hz.
+    for n in 0..24 {
+        let flash = Clip::new(ClipId(n + 1), LaneId(1), n as f64 * 0.125, 0.0625, ClipContent::Cue { list: CueListId(1), cue: CueId(1) });
+        item = item.apply(&Edit::AddClip { clip: flash }).unwrap();
+    }
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    if let Some(max_hz) = ceiling {
+        let ceiling: project::ProjectAction = serde_json::from_value(serde_json::json!({ "action": "set_strobe", "max_hz": max_hz, "enabled": true })).expect("light_safety.set_strobe");
+        engine.project.execute(ceiling).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    let (mut rendered, mut was, mut flashes) = (Vec::new(), 0u8, 0);
+    engine.render_into(u64::from(RATE.hz()), &mut rendered).unwrap();
+    for _ in 0..(2 * HZ) {
+        engine.render_into(u64::from(RATE.hz() / HZ), &mut rendered).unwrap();
+        let now = engine.lights().and_then(|lights| lights.universe(1).map(|u| u[0])).unwrap_or(0);
+        flashes += usize::from(was < 64 && now >= 128);
+        was = now;
+    }
+    flashes
+}
+
+/// The show's strobe ceiling reaches the wire (`light_safety`): a strobe
+/// flashing at 8 Hz is held to the ceiling's flashes in the bytes the
+/// engine sends.
+#[test]
+fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
+    let free = flashes_under(None);
+    assert!(free >= 6, "the strobe flashes several times a second under the default ceiling: {free} in 2 s");
+    let held = flashes_under(Some(1.0));
+    assert!(held <= 3, "at most a flash a second (and one at the start): {held} in 2 s");
+}
+
+/// The Left pars' bytes (dimmer, red, green, blue of par 1) after `seconds`
+/// more of `engine`.
+fn par_one(engine: &studio_engine::Engine, seconds: f64) -> [u8; 4] {
+    let mut rendered = Vec::new();
+    engine.render_into((f64::from(RATE.hz()) * seconds) as u64, &mut rendered).unwrap();
+    let lights = engine.lights().expect("a project with lighting has lights");
+    let universe = lights.universe(1).expect("universe 1 is patched");
+    [universe[0], universe[1], universe[2], universe[3]]
+}
+
+/// The show's typed palettes reach the wire (`palette`, #868): a clip that
+/// names the slot `Primary` plays the scheme in use's colour for it, and
+/// choosing another scheme re-colours it from the next frame.
+#[test]
+fn a_scheme_in_use_colours_what_names_its_slot() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    let primary = ClipContent::Preset { kind: lighting_item::PresetKind::Set, name: "primary".into(), palettes: lighting_item::Palettes { colour: Some("Primary".into()), level: Some(1.0), ..lighting_item::Palettes::default() } };
+    item = item.apply(&Edit::AddClip { clip: Clip::new(ClipId(1), LaneId(1), 0.0, 8.0, primary) }).unwrap();
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a palette action") };
+    for json in [
+        serde_json::json!({ "action": "add_palette", "palette": { "name": "Red", "body": { "kind": "colour", "red": 1.0, "green": 0.0, "blue": 0.0 } } }),
+        serde_json::json!({ "action": "add_palette", "palette": { "name": "Blue", "body": { "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 } } }),
+        serde_json::json!({ "action": "add_scheme", "scheme": { "name": "Fire", "slots": { "Primary": "Red" } } }),
+        serde_json::json!({ "action": "add_scheme", "scheme": { "name": "Ice", "slots": { "Primary": "Blue" } } }),
+        serde_json::json!({ "action": "set_scheme", "scheme": "Fire" }),
+    ] {
+        engine.project.execute(action(json)).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    // The item starts at 1 s; half a second into it.
+    let fire = par_one(&engine, 1.5);
+    assert!(fire[0] > 200 && fire[1] > 200 && fire[3] < 30, "Fire's Primary, red: {fire:?}");
+    engine.project.execute(action(serde_json::json!({ "action": "set_scheme", "scheme": "Ice" }))).unwrap();
+    let ice = par_one(&engine, 0.1);
+    assert!(ice[3] > 200 && ice[1] < 30, "Ice's Primary, blue: {ice:?}");
+}
+
+/// A pseudo-terminal's two ends: the master to read, the slave's path to
+/// give the engine as its USB port (never a device already on the machine).
+#[cfg(target_os = "linux")]
+fn pty() -> (std::fs::File, String) {
+    use std::os::fd::FromRawFd as _;
+    // SAFETY: posix_openpt returns a new descriptor or -1; grantpt,
+    // unlockpt and ptsname_r are given it and a buffer of the length passed.
+    unsafe {
+        let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        assert!(master >= 0, "a pseudo-terminal");
+        assert_eq!(libc::grantpt(master), 0);
+        assert_eq!(libc::unlockpt(master), 0);
+        let mut name = [0 as libc::c_char; 128];
+        assert_eq!(libc::ptsname_r(master, name.as_mut_ptr(), name.len()), 0);
+        let path = std::ffi::CStr::from_ptr(name.as_ptr()).to_str().unwrap().to_string();
+        (std::fs::File::from_raw_fd(master), path)
+    }
+}
+
+/// The launch's `--dmx-usb`, end to end: the engine started with the
+/// outputs' sender (`DmxOutput::Sender`, as `studio --dmx-usb` starts it),
+/// universe 1 patched to a USB port by the same action the app runs, and a
+/// lighting item playing: the bytes the port carries are the start code and
+/// the universe the outlet holds under the playhead. The port is a
+/// pseudo-terminal opened by the real serial code (250 kbaud 8N2).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lighting_item_playing_reaches_a_usb_ports_bytes() {
+    use dmx_out::DmxOut as _;
+    use std::io::Read as _;
+    use studio_engine::{Config, DmxOutput, Output as Sound};
+    use transport::Transport as _;
+
+    let (mut master, port) = pty();
+    let engine = studio_engine::start(Config {
+        output: Sound::Offline,
+        dmx: DmxOutput::Sender,
+        ..Config::default()
+    })
+    .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lights.json");
+    std::fs::write(&path, serde_json::to_string(&project_of(&lights())).unwrap()).unwrap();
+    engine.open(&path).unwrap();
+
+    let output = dmx_out::Output::new(1, dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Path(port.clone()))));
+    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).unwrap();
+    engine
+        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .expect("universe 1 patched to the USB port");
+
+    // Every 513 bytes the port carries, as they come.
+    let (tx, frames) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        loop {
+            let mut frame = vec![0_u8; 513];
+            if master.read_exact(&mut frame).is_err() || tx.send(frame).is_err() {
+                return;
+            }
+        }
+    });
+
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut samples = Vec::with_capacity(2 * 240_000);
+    engine.render_into(240_000, &mut samples).unwrap();
+    let want = *engine.lights().expect("lighting").universe(1).expect("universe 1 is patched");
+    assert!(want.iter().any(|level| *level > 0), "something is lit at 5 s");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut at = 10.0;
+    let mut heard = None;
+    while std::time::Instant::now() < deadline {
+        engine.send_lights(at);
+        at += 1.0;
+        if let Ok(frame) = frames.recv_timeout(std::time::Duration::from_millis(100))
+            && frame[1..] == want[..]
+        {
+            heard = Some(frame);
+            break;
+        }
+    }
+    let frame = heard.expect("the lit universe on the port within 5 s");
+    assert_eq!(frame[0], 0, "the start code first");
+
+    let status = engine.dmx_out().unwrap().status();
+    let usb = status.universes[0].usb.clone().expect("universe 1 has a port");
+    assert!(usb.connected, "{status:?}");
+    assert_eq!(usb.path.as_deref(), Some(port.as_str()));
+    assert_eq!(status.universes[0].protocols, [dmx_out::Protocol::Usb]);
+}
+
+/// The engine rendering `seconds` offline, a tenth at a time.
+fn render_for(engine: &studio_engine::Engine, seconds: f64) {
+    let mut rendered = Vec::new();
+    for _ in 0..(seconds * 10.0).round() as u32 {
+        engine.render_into(4_800, &mut rendered).unwrap();
+    }
+}
+
+/// An engine playing the lit item, its on-stop set by the action
+/// (`light_safety.set_on_stop`), played two seconds: its outlet's universe 1.
+fn playing_with(on_stop: serde_json::Value) -> (studio_engine::Engine, [u8; 512]) {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    set_on_stop(&engine, on_stop);
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 2.0);
+    let show = universe_one(&engine);
+    assert!(show.iter().any(|level| *level > 200), "lit while it plays");
+    (engine, show)
+}
+
+/// Stop where it is: the transport's own stop (the engine's, by its
+/// device's default, then returns the playhead to where play started).
+fn stop_in_place(engine: &studio_engine::Engine) {
+    use transport::Transport as _;
+    engine.transport.execute(TransportAction::Stop).unwrap();
+}
+
+/// Stop as Stop does in the app: back to where play started.
+fn stop(engine: &studio_engine::Engine) {
+    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Stop)).unwrap();
+}
+
+fn universe_one(engine: &studio_engine::Engine) -> [u8; 512] {
+    *engine.lights().unwrap().universe(1).unwrap()
+}
+
+/// On-stop (#1159), in the engine: `Hold` keeps the last frame on the wire
+/// (stopped where it was).
+#[test]
+fn on_stop_hold_keeps_the_last_frame() {
+    let (engine, show) = playing_with(serde_json::json!("Hold"));
+    stop_in_place(&engine);
+    render_for(&engine, 1.0);
+    assert_eq!(universe_one(&engine), show);
+}
+
+/// With the app's Stop (back to where play started, where this show is
+/// dark), `Hold` still keeps the frame sent before the stop: the return
+/// doesn't change the lights. The next Play resumes from the playhead: the
+/// show's frame there, the same as an engine whose rule is black gives.
+#[test]
+fn on_stop_hold_keeps_the_frame_through_the_return_to_where_play_started() {
+    let (held, show) = playing_with(serde_json::json!("Hold"));
+    stop(&held);
+    render_for(&held, 1.0);
+    assert_eq!(universe_one(&held), show, "the lit frame, though the playhead went back to a dark start");
+    let (black, _) = playing_with(serde_json::json!("Black"));
+    stop(&black);
+    render_for(&black, 1.0);
+    for engine in [&held, &black] {
+        engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+        render_for(engine, 0.1);
+    }
+    assert_ne!(universe_one(&held), show, "playing again from the start");
+    assert_eq!(universe_one(&held), universe_one(&black), "the show's frame at the playhead, either rule");
+}
+
+/// The project's on-stop, by its action (`light_safety.set_on_stop`).
+fn set_on_stop(engine: &studio_engine::Engine, on_stop: serde_json::Value) {
+    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "light_safety.set_on_stop", "on_stop": on_stop})).unwrap();
+    engine
+        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .expect("the rule is set");
+}
+
+/// `Black`: every channel zero on the next frame after the stop; play again
+/// and the show's frame is back on the next frame. Through an output too
+/// (the in-memory one, patched to a USB port), so it holds for every kind.
+#[test]
+fn on_stop_black_is_zero_after_the_stop_and_play_brings_the_show_back() {
+    use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Usb, UsbDevice};
+    let (engine, show) = playing_with(serde_json::json!("Black"));
+    let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+    out.execute(OutputAction::AddOutput { output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))) })
+        .unwrap();
+    engine.set_dmx_out(Some(out.clone()));
+    engine.send_lights(10.0);
+    assert_eq!(out.last_sent(1), Some(show), "the show on the output while it plays");
+
+    stop_in_place(&engine);
+    render_for(&engine, 0.1);
+    assert_eq!(universe_one(&engine), [0; 512], "black on the next frame, where the show is lit");
+    engine.send_lights(11.0);
+    assert_eq!(out.last_sent(1), Some([0; 512]), "and on the output");
+
+    // Played again from where it stopped, the show's frame is back at once.
+    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 0.1);
+    let back = universe_one(&engine);
+    assert!(back.iter().zip(&show).all(|(now, was)| now.abs_diff(*was) <= 8), "the show's frame back at once");
+    engine.send_lights(12.0);
+    assert_eq!(out.last_sent(1), Some(back));
+}
+
+/// `FadeToBlack { seconds: 1.0 }`: about half after half a second, zero after one.
+#[test]
+fn on_stop_fades_to_black_over_its_seconds() {
+    let (engine, show) = playing_with(serde_json::json!({"FadeToBlack": {"seconds": 1.0}}));
+    let lit = show.iter().copied().max().unwrap();
+    stop_in_place(&engine);
+    render_for(&engine, 0.5);
+    let half = universe_one(&engine).iter().copied().max().unwrap();
+    let ratio = f32::from(half) / f32::from(lit);
+    assert!((0.4..=0.6).contains(&ratio), "about half after half a second: {half} of {lit}");
+    render_for(&engine, 0.6);
+    assert_eq!(universe_one(&engine), [0; 512], "black after a second");
+}
+
+/// An engine playing `lights()` (the Left pars red from 1 s) with a desk
+/// (#1149): typed palettes Blue, White and Half, and three columns on the
+/// Left group: a colour (Blue), a level (Half), a hit (a White flash).
+/// Played for `seconds`.
+fn desk_engine() -> studio_engine::Engine {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a project action") };
+    let palette = |name: &str, body: serde_json::Value| serde_json::json!({ "action": "add_palette", "palette": { "name": name, "body": body } });
+    let entry = |id: u32, name: &str, kind: &str, mode: &str| serde_json::json!({ "id": id, "name": name, "mode": mode, "content": { "content": "palette", "palette": { "kind": kind, "name": name } } });
+    let column = |id: u32, name: &str, family: &str, tier: &str, entries: Vec<serde_json::Value>| {
+        serde_json::json!({ "action": "add_column", "index": id, "column": { "id": id, "name": name, "target": { "group": "Left" }, "family": family, "tier": tier, "exclusive": "one", "entries": entries } })
+    };
+    for json in [
+        palette("Blue", serde_json::json!({ "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 })),
+        palette("White", serde_json::json!({ "kind": "colour", "red": 1.0, "green": 1.0, "blue": 1.0 })),
+        palette("Half", serde_json::json!({ "kind": "intensity", "level": 0.5 })),
+        column(1, "Left colour", "colour", "look", vec![entry(1, "Blue", "colour", "latch")]),
+        column(2, "Left level", "intensity", "look", vec![entry(1, "Half", "intensity", "latch")]),
+        column(3, "Hits", "hit", "hit", vec![entry(1, "White", "colour", "flash")]),
+    ] {
+        engine.project.execute(action(json)).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine
+}
+
+/// A press on `engine`'s desk, as an agent sends one (`playback.*`).
+fn press(engine: &studio_engine::Engine, json: serde_json::Value) -> serde_json::Value {
+    let body: action_call::Value = serde_json::from_value(json).unwrap();
+    engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect("the press is taken").unwrap_or_default()
+}
+
+/// A desk column takes its target from the next frame over the timeline,
+/// and released, the timeline shows again (#1149 step 3).
+#[test]
+fn a_desk_column_colours_its_target_from_the_next_frame_and_lets_go() {
+    let engine = desk_engine();
+    let red = par_one(&engine, 2.5);
+    assert!(red[1] > 200 && red[3] < 30, "the timeline's red cue on Left: {red:?}");
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    let blue = par_one(&engine, 0.05);
+    assert!(blue[3] > 200 && blue[1] < 30, "the desk's Blue over it, the next frame: {blue:?}");
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
+    assert_eq!(state["columns"]["1"]["live"], serde_json::json!([1]), "{state}");
+    press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
+    let again = par_one(&engine, 0.05);
+    assert!(again[1] > 200 && again[3] < 30, "released: the timeline's red again: {again:?}");
+}
+
+/// Two columns on one group compose: a colour's and a level's, each its
+/// own attribute (#1149 step 3).
+#[test]
+fn two_desk_columns_on_one_group_compose() {
+    let engine = desk_engine();
+    par_one(&engine, 2.5);
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 2, "entry": 1 }));
+    let both = par_one(&engine, 0.05);
+    assert!(both[3] > 200, "Blue: {both:?}");
+    assert!((i32::from(both[0]) - 128).abs() <= 3, "at Half: {both:?}");
+}
+
+/// A hit held is over everything: over the desk's Blue look it makes the
+/// same bytes as over no desk look at all (the par's White, as its own
+/// emitters solve it: not equal levels), and let go, the look returns
+/// (#1149 step 3).
+#[test]
+fn a_hit_is_over_the_look_and_lets_go_of_it() {
+    let alone = desk_engine();
+    par_one(&alone, 2.5);
+    press(&alone, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    let white = par_one(&alone, 0.05);
+    let over = desk_engine();
+    par_one(&over, 2.5);
+    press(&over, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    let held = par_one(&over, 0.05);
+    assert_eq!(held, white, "the hit replaces the Blue look whole: {held:?} against the hit alone {white:?}");
+    assert!(white[1] > 200 && white[2] > 200, "White, not the timeline's red or the desk's Blue: {white:?}");
+    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
+    let look = par_one(&over, 0.05);
+    assert!(look[3] > 200 && look[1] < 30, "let go: the desk's Blue look: {look:?}");
 }

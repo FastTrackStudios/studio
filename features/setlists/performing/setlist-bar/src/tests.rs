@@ -191,10 +191,10 @@ fn fts_draws_every_page_of_the_bar() {
     }
     let white = theme::Color::rgb(255, 255, 255);
     let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
-    let drawn = pages.draw(crate::SONG, (200.0, crate::HEIGHT), &crate::tab_values(&tab, false, false), "k", white, &mut |_, _| {}).expect("FTS draws a song's tab");
+    let drawn = pages.draw(crate::SONG, (200.0, crate::HEIGHT), &crate::tab_values(&tab, false), "k", white, &mut |_, _| {}).expect("FTS draws a song's tab");
     assert!(drawn.svg.contains("Two"), "{}", drawn.svg);
-    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true, false), "k", white, &mut |_, _| {});
-    assert!(arrow.expect("FTS draws an arrow").svg.contains('›'));
+    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true), "k", white, &mut |_, _| {});
+    assert!(arrow.expect("FTS draws an arrow").svg.contains("<path"), "a chevron");
     let bar = pages.draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Silent Night", 0x39d052, 0.4, true), "k", white, &mut |_, _| {});
     assert!(bar.expect("FTS draws a navigator bar").svg.contains("Silent Night"));
 }
@@ -233,4 +233,107 @@ fn the_title_bar_shows_as_many_tabs_as_fit_at_110_px() {
     assert_eq!(model::tabs_shown(1440.0), 8);
     assert_eq!(model::tabs_shown(800.0), 3);
     assert_eq!(model::tabs_shown(600.0), 2);
+}
+
+/// The songs of a show kept as one session: each its part of the show's
+/// outline, its own colour.
+#[test]
+fn a_part_of_a_show_shows_its_part_of_the_show() {
+    let piece = |title: &str, start, end| Piece::Song {
+        song: SongId("show".into()),
+        title: title.into(),
+        arrangement: None,
+        key: None,
+        tempo: None,
+        part: Some(setlist::Part { start, end }),
+    };
+    let resolved = Resolved {
+        setlist: Setlist {
+            id: SetlistId("set".into()),
+            name: "Show".into(),
+            details: Default::default(),
+            entries: vec![entry(1, piece("Intro", 0.0, 100.0)), entry(2, piece("Drive", 100.0, 300.0))],
+        },
+        availability: vec![here(), here()],
+    };
+    let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(2), playable: vec![EntryId(1), EntryId(2)], ..performance(2) }));
+    assert_ne!(set.songs[0].colour, set.songs[1].colour, "each its own title's colour");
+    let show = outline(0.0, 300.0, &[(0.0, 50.0), (50.0, 100.0), (100.0, 200.0), (200.0, 300.0)]);
+    let tabs = model::tabs(&set, &BTreeMap::new(), Some(&show), 150.0, &BTreeMap::new(), 0);
+    assert_eq!(tabs[1].sections, [(0.0, 0.5, 0xff0000), (0.5, 1.0, 0xff0000)], "its two sections, across its own width");
+    assert_eq!(tabs[1].progress, 0.25, "50 s into its 200");
+    assert_eq!(tabs[1].playing, Some(0));
+}
+
+#[test]
+fn a_part_of_a_session_with_no_regions_still_fills_as_it_plays() {
+    let piece = Piece::Song { song: SongId("show".into()), title: "Drive".into(), arrangement: None, key: None, tempo: None, part: Some(setlist::Part { start: 100.0, end: 300.0 }) };
+    let resolved = Resolved {
+        setlist: Setlist { id: SetlistId("set".into()), name: "Show".into(), details: Default::default(), entries: vec![entry(1, piece)] },
+        availability: vec![here()],
+    };
+    let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(1), playable: vec![EntryId(1)], ..performance(1) }));
+    let tabs = model::tabs(&set, &BTreeMap::new(), None, 200.0, &BTreeMap::new(), 0);
+    assert_eq!(tabs[0].progress, 0.5);
+}
+
+/// Old Studio's tab: the dot and the title together, centred in the tab
+/// (a 9 px dot, 7 apart), padded 12; the title at 12, weight 600.
+#[test]
+fn a_tabs_dot_and_title_are_centred_together() {
+    let pages = theme::pages::Pages::fts();
+    let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
+    let svg = pages
+        .draw(crate::SONG, (400.0, crate::HEIGHT), &crate::tab_values(&tab, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {})
+        .expect("FTS draws a tab")
+        .svg;
+    // The title drawn whole, and as wide as the page measured it: the dot's
+    // left edge and the title's right edge equally far from the tab's.
+    assert!(svg.contains(">Two</text>"), "the whole title: {svg}");
+    let x_of = |tag: &str, attribute: &str| -> f64 {
+        let at = svg.find(tag).unwrap_or_else(|| panic!("{tag} in {svg}"));
+        let rest = &svg[at..];
+        let from = rest.find(&format!("{attribute}=\"")).expect("the attribute") + attribute.len() + 2;
+        rest[from..rest[from..].find('"').expect("closed") + from].parse().expect("a number")
+    };
+    let dot = x_of("rx=\"4.5\"", "x");
+    let dot = svg[..svg.find("rx=\"4.5\"").expect("the dot")].rfind("<rect").map(|at| {
+        let rest = &svg[at..];
+        let from = rest.find("x=\"").expect("x") + 3;
+        rest[from..rest[from..].find('"').expect("closed") + from].parse::<f64>().expect("a number")
+    }).unwrap_or(dot);
+    let title = x_of("<text", "x");
+    assert!((title - dot - 16.0).abs() < 1.5, "the title 7 after the 9 px dot (a pixel of the text box's inset): dot {dot}, title {title}");
+    let width = 400.0 - 2.0 * dot - 16.0;
+    assert!(width > 15.0 && width < 40.0, "the group centred: a title {width:.1} wide for \"Two\" (dot at {dot})");
+}
+
+/// The rects an svg draws in `fill`: (x, y, width, height).
+fn rects_in(svg: &str, fill: &str) -> Vec<(f64, f64, f64, f64)> {
+    let number = |rect: &str, name: &str| -> f64 {
+        rect.find(&format!(" {name}=\"")).map_or(0.0, |at| {
+            let rest = &rect[at + name.len() + 3..];
+            rest[..rest.find('"').unwrap()].parse().unwrap()
+        })
+    };
+    svg.split("<rect").skip(1).filter(|rect| rect.contains(&format!("fill=\"{fill}\""))).map(|rect| (number(rect, "x"), number(rect, "y"), number(rect, "width"), number(rect, "height"))).collect()
+}
+
+/// A song's progress shows as a line along its tab's foot, and as each
+/// navigator bar's fill and the edge's: drawn as far as it's played. (Their
+/// rectangles were designed 0 wide, or 0 tall, which Frame doesn't draw
+/// whatever their bindings say: no progress showed anywhere.)
+#[test]
+fn how_far_a_song_has_played_is_drawn() {
+    let pages = theme::pages::Pages::fts();
+    let mut tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
+    tab.progress = 0.5;
+    let draw = |role: &str, size: (f64, f64), values: &theme::pages::Values| pages.draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {}).expect("FTS draws it").svg;
+    let colour = |rgb: u32| format!("rgb({},{},{})", rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    let svg = draw(crate::SONG, (400.0, crate::HEIGHT), &crate::tab_values(&tab, false));
+    assert_eq!(rects_in(&svg, &colour(tab.colour)).last().copied(), Some((0.0, crate::HEIGHT - 2.0, 200.0, 2.0)), "half the tab's foot in its colour: {svg}");
+    let svg = draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Verse 1", 0x34D399, 0.25, false));
+    assert!(rects_in(&svg, "rgba(52,211,153,0.33)").iter().any(|r| (r.2 - 75.0).abs() < 1e-6), "a quarter of the bar filled: {svg}");
+    let svg = draw(crate::NAV_EDGE_PAGE, (6.0, 200.0), &crate::nav_values("", 0x34D399, 0.5, false));
+    assert!(rects_in(&svg, "rgb(52,211,153)").iter().any(|r| (r.3 - 100.0).abs() < 1e-6), "half the edge filled: {svg}");
 }

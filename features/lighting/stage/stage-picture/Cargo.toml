@@ -12,6 +12,8 @@ kind = "library"
 [dependencies]
 fixture.workspace = true
 patch.workspace = true
+# The stage from above as a PNG file (`lights_read.picture`, #1151).
+png.workspace = true
 
 [dev-dependencies]
 dmx-encode.workspace = true

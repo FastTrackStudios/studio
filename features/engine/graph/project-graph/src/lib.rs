@@ -108,6 +108,9 @@ pub enum Role {
     Outlet,
     /// A track's fader (volume, pan, mute).
     Fader(TrackId),
+    /// A track's pre-FX volume and pan, before its effects: there only
+    /// while a pre-FX envelope plays (`ProjectState::pre_fx_automated`).
+    PreFx(TrackId),
     /// A track's input trim: what the track plays and hears, before its
     /// chain. There only while its trim isn't 0 dB, so a track at unity
     /// costs nothing.
@@ -334,9 +337,12 @@ pub fn place_taps(
                 .map(|c| (c.from, c.output))
                 .collect()
         };
-        // Where the strip's own sound goes in: its trim, else its chain.
+        // Where the strip's own sound goes in: its trim, else its pre-FX
+        // node, else its chain.
         let head = match place.strip {
-            TapStrip::Track(track) => trimmed(project, track).unwrap_or_else(|| entry(&effects, fader)),
+            TapStrip::Track(track) => trimmed(project, track)
+                .or_else(|| project.pre_fx_automated(track).then_some(Role::PreFx(track)))
+                .unwrap_or_else(|| entry(&effects, fader)),
             TapStrip::Master => entry(&effects, fader),
         };
         let own = |from: &Role| match (place.strip, from) {
@@ -458,13 +464,26 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             description.node(Role::Player { track: track.id, kind: plays.kind });
         }
         let effects = in_graph(project, makes, Chain::Track(track.id));
-        // The track's own sound goes in through its trim, when it has one.
+        // The track's own sound goes in through its trim, when it has one,
+        // then its pre-FX node when a pre-FX envelope plays, then its
+        // effects (else its fader).
+        let chain_entry = entry(&effects, fader);
+        let after_trim = if project.pre_fx_automated(track.id) {
+            let pre = Role::PreFx(track.id);
+            description
+                .node(pre)
+                .connect(Role::Transport, "timeline", pre, "timeline")
+                .connect(pre, "out", chain_entry, "in");
+            pre
+        } else {
+            chain_entry
+        };
         let into = match trimmed(project, track.id) {
             Some(trim) => {
-                description.node(trim).connect(trim, "out", entry(&effects, fader), "in");
+                description.node(trim).connect(trim, "out", after_trim, "in");
                 trim
             }
-            None => entry(&effects, fader),
+            None => after_trim,
         };
         let instrument = effects
             .iter()
@@ -528,6 +547,12 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         received.extend(instrument.map(|instrument| (instrument, "midi")));
         received.extend(click.map(|click| (click, "midi")));
         receivers.push((track.id, received));
+    }
+
+    // The lighting outlet follows the transport too: what the rig does when
+    // it stops (the safety rules' on-stop) starts on the block it stops.
+    if description.has_node(&Role::LightingOutlet) {
+        description.connect(Role::Transport, "timeline", Role::LightingOutlet, "timeline");
     }
 
     for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {

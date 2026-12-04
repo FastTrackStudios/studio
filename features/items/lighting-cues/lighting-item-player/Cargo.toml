@@ -11,6 +11,10 @@ kind = "impl"
 
 [dependencies]
 light-safety.workspace = true
+# The desk, played as one more item (#1149 step 3).
+playback.workspace = true
+palette.workspace = true
+desk-items.workspace = true
 tempo-map.workspace = true
 track.workspace = true
 item.workspace = true

@@ -56,6 +56,11 @@ fn run(args: &[String]) -> Result<(), String> {
         options.screenset = screenset.to_owned();
     }
     options.gpu = args.iter().any(|arg| arg == "--gpu");
+    // `--shell`: each window inside app-shell's window, as the desktop mounts it.
+    #[cfg(feature = "window")]
+    {
+        options.shell = args.iter().any(|arg| arg == "--shell");
+    }
     options.mode = if args.iter().any(|arg| arg == "--live") { studio::harness::Mode::Live } else { studio::harness::Mode::Exact };
     let out = value(args, "--out").map_or_else(|| script.parent().unwrap_or(Path::new(".")).to_path_buf(), PathBuf::from);
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;

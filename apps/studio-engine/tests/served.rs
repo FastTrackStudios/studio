@@ -54,6 +54,13 @@ const HEARD: &[(&str, &str)] = &[
     ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
     ("effects", "chains.rs: a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not"),
     ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
+    // Seen: what goes out to the lights (#1151).
+    ("lighting_item", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
+    ("show", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
+    ("patch", "lighting.rs: the_lighting_reaches_the_dmx_output_a_universe_is_patched_to"),
+    ("light_safety", "lighting.rs: a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes"),
+    ("palette", "lighting.rs: a_scheme_in_use_colours_what_names_its_slot"),
+    ("desk", "lighting.rs: a_desk_column_colours_its_target_from_the_next_frame_and_lets_go"),
 ];
 
 /// Whether the test a [`HEARD`] line names is there.
@@ -79,8 +86,8 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("listen.measure_sections", "which tracks are sung: the song says no track's part (render engine: a section's sung part)"),
     // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
     // the engine here has none (tests/lighting.rs serves them with one).
-    ("dmx_output", "a DMX output (sACN or Art-Net) set for the engine"),
-    ("dmx_output_read", "a DMX output (sACN or Art-Net) set for the engine"),
+    ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
+    ("dmx_output_read", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.
@@ -103,7 +110,15 @@ fn example(schema: &Value, root: &Value, want: &str, depth: usize) -> Value {
     let recurse = |schema: &Value| example(schema, root, want, depth + 1);
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
         let name = reference.rsplit('/').next().unwrap_or_default();
-        return recurse(&root["$defs"][name]);
+        let mut value = recurse(&root["$defs"][name]);
+        // Fields beside the reference (an internally tagged variant's tag
+        // beside the type it holds).
+        if let (Some(fields), Value::Object(own)) = (schema.get("properties"), &mut value) {
+            for name in required(schema) {
+                own.entry(name.clone()).or_insert_with(|| recurse(&fields[&name]));
+            }
+        }
+        return value;
     }
     if let Some(value) = schema.get("const") {
         return value.clone();
@@ -348,4 +363,128 @@ fn every_action_says_whether_the_engine_serves_it() {
     }
     let written = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(written == page, "ACTION-SERVED.md is stale: run `UPDATE_COVERAGE=1 cargo test -p studio-engine --test served`");
+}
+
+/// The #1017 sweep: every action called as an MCP tool (`studio-mcp` over
+/// the action surface) on a fresh engine, with the arguments its schema
+/// makes; its answer must be what `ACTION-SERVED.md` says the engine does
+/// with it: a document or engine action answers, or is refused by its own
+/// rule (it was served); "not served" answers `not_served`; a window's own
+/// answers `unavailable` (no window is attached). Then every resource is
+/// read and every prompt rendered. `action_surface::WINDOWS_OWN` is checked
+/// against the table too.
+#[test]
+fn every_action_answers_over_mcp_as_the_engine_serves_it() {
+    use std::sync::Arc;
+
+    struct Engined(Engine);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
+            self.0.run(request)
+        }
+    }
+    let table = std::fs::read_to_string(reference("ACTION-SERVED.md")).expect("the served table");
+    let says = |name: &str| -> Option<String> {
+        let row = format!("| `{name}` |");
+        table.lines().find(|line| line.starts_with(&row)).and_then(|line| line.rsplit('|').nth(1)).map(|cell| cell.trim().to_owned())
+    };
+    let call = |server: &studio_mcp::Server, tool: &str, args: Value| -> Value {
+        let mut session = studio_mcp::Session::with_sets(["all"]);
+        let mut replies = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }));
+        replies.remove(0)
+    };
+    let (mut answered, mut refused, mut not_served, mut windows) = (0, BTreeMap::<String, usize>::new(), 0, 0);
+    let mut problems = Vec::new();
+    for entry in CATALOG {
+        let name = entry.name.to_string();
+        let Ok(action) = make(entry) else { continue };
+        let mut args = serde_json::to_value(&action).expect("an action serializes");
+        if let Some(fields) = args.as_object_mut() {
+            fields.remove("action");
+            fields.remove("contract");
+        }
+        let (engine, _library) = offline();
+        let surface = action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL);
+        let server = studio_mcp::server(Arc::new(surface), None);
+        let reply = call(&server, &architect_mcp_tool(&name), args.clone());
+        let result = &reply["result"];
+        if result.is_null() {
+            problems.push(format!("{name}: no result: {reply}"));
+            continue;
+        }
+        let class = result["structuredContent"]["class"].as_str().unwrap_or_default().to_owned();
+        let error = result["isError"] == json!(true);
+        let expected = says(&name).unwrap_or_default();
+        let fits = match (error, class.as_str()) {
+            (false, _) => {
+                answered += 1;
+                expected.starts_with("document") || expected == "engine"
+            }
+            (true, "not_served") => {
+                not_served += 1;
+                expected.starts_with("not served")
+            }
+            (true, "unavailable") => {
+                windows += 1;
+                expected.starts_with("a window's own")
+            }
+            (true, "bad_call") => false,
+            (true, other) => {
+                *refused.entry(other.to_owned()).or_default() += 1;
+                expected.starts_with("document") || expected == "engine"
+            }
+        };
+        if !fits {
+            problems.push(format!("{name}: the table says {expected:?}, MCP answered {}: {args}", result["content"][0]["text"]));
+        }
+        let own = action_surface::is_windows_own(entry);
+        if own != expected.starts_with("a window's own") {
+            problems.push(format!("{name}: WINDOWS_OWN says {own}, the table says {expected:?}"));
+        }
+    }
+
+    // Resources and prompts, on one engine.
+    let (engine, _library) = offline();
+    let server = studio_mcp::server(Arc::new(action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL)), None);
+    let mut session = studio_mcp::Session::default();
+    let ask = |session: &mut studio_mcp::Session, method: &str, params: Value| server.handle(session, json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).remove(0);
+    let resources = ask(&mut session, "resources/list", json!({}));
+    let uris: Vec<String> = resources["result"]["resources"].as_array().expect("resources").iter().filter_map(|r| r["uri"].as_str().map(str::to_owned)).collect();
+    let (mut read, mut refused_reads) = (0, 0);
+    for uri in &uris {
+        let got = ask(&mut session, "resources/read", json!({ "uri": uri }));
+        match got["result"]["contents"][0]["text"].as_str() {
+            Some(_) => read += 1,
+            // Refused by the read's own rule in this engine's state (no one
+            // signed in, no DMX output set): an answer, typed. Not a missing
+            // argument (a read that takes any isn't a resource).
+            None if matches!(got["error"]["data"]["class"].as_str(), Some("not_served" | "refused" | "not_allowed" | "conflict")) => {
+                refused_reads += 1;
+            }
+            None => problems.push(format!("resource {uri}: {got}")),
+        }
+    }
+    let prompts = ask(&mut session, "prompts/list", json!({}));
+    let mut rendered = 0;
+    for prompt in prompts["result"]["prompts"].as_array().expect("prompts") {
+        let args: serde_json::Map<String, Value> = prompt["arguments"].as_array().into_iter().flatten().map(|a| (a["name"].as_str().unwrap_or_default().to_owned(), json!("x"))).collect();
+        let got = ask(&mut session, "prompts/get", json!({ "name": prompt["name"], "arguments": args }));
+        if got["result"]["messages"][0]["content"]["text"].is_string() {
+            rendered += 1;
+        } else {
+            problems.push(format!("prompt {}: {got}", prompt["name"]));
+        }
+    }
+    eprintln!(
+        "MCP sweep: {} tools called; {answered} answered, {} refused by their own rule {refused:?}, {not_served} not served, {windows} a window's own; {read} of {} resources read ({refused_reads} refused by their own rule), {rendered} prompts rendered",
+        CATALOG.len(),
+        refused.values().sum::<usize>(),
+        uris.len()
+    );
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// A tool's name for an action: `mixer.set_volume` is `mixer_set_volume`.
+fn architect_mcp_tool(name: &str) -> String {
+    name.replace('.', "_")
 }

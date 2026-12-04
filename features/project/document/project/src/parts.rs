@@ -34,6 +34,9 @@ pub struct Parts {
     pub fx: Vec<ChainSlots>,
     #[serde(default)]
     pub envelopes: Vec<Envelope>,
+    /// Each track's automation mode that isn't trim-read (and the master's).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automation_modes: Vec<automation::OwnedMode>,
     /// Each owner's lanes and comps: a track's, an item's takes.
     #[serde(default)]
     pub compings: Vec<OwnedComping>,
@@ -165,7 +168,11 @@ impl ProjectState {
             },
             show: {
                 let show = ShowDocument::from_lists(parts.show.name, parts.show.profile, parts.show.venue, parts.show.lists);
-                show.set_library(&parts.show.library).unwrap_or(show)
+                let mut show = show.set_library(&parts.show.library).unwrap_or(show);
+                // Its palettes as their own steps keep them (one refused is left out).
+                show.palettes = parts.show.palettes.actions().iter().fold(palette::Palettes::default(), |palettes, action| palettes.apply(action).unwrap_or(palettes));
+                show.desk = parts.show.desk.actions().iter().fold(playback::Desk::default(), |desk, action| desk.apply(action).unwrap_or(desk));
+                show
             },
             track_marks: TrackMarks::from_parts(parts.track_marks.tracks().map(|(track, marks)| (track, marks.clone()))),
             points_of_interest: PointsOfInterest::from_parts(parts.points_of_interest.points().to_vec()),
@@ -218,7 +225,8 @@ impl ProjectState {
             project.editing = project.editing.without_track(track);
         }
         project.editing = project.editing.retain_lanes(|track, lanes| project.has_edit_lanes(track, lanes));
-        project.automation = Automation::from_envelopes(parts.envelopes).retain_targets(|target| project.has_target(target));
+        project.automation =
+            Automation::from_parts(parts.envelopes, parts.automation_modes.into()).retain_targets(|target| project.has_target(target));
         project.let_go();
         // A beats item's beats are the truth: its seconds follow from them
         // and the tempo map, so a tempo edit and a move merged from two
@@ -252,6 +260,7 @@ impl From<ProjectState> for Parts {
             effects: project.effects.chains().to_vec(),
             fx: Vec::new(),
             envelopes: project.automation.envelopes().to_vec(),
+            automation_modes: project.automation.modes().iter().collect(),
             compings: project.compings.all().to_vec(),
             recording: project.recording,
             mixing: project.mixer.settings(),

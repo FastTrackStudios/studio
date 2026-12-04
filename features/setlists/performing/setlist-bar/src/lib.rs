@@ -59,9 +59,9 @@ const SWITCH: f64 = 48.0;
 const STEP: f64 = 40.0;
 const SWITCHER_WIDTH: f64 = 200.0;
 pub const NAVIGATOR_WIDTH: f64 = 300.0;
-/// A tab's dot, inset: 12, a crowded bar's 4 (old Studio's padding).
-const DOT_X: f64 = 12.0;
-const DOT_X_NARROW: f64 = 4.0;
+/// A tab's padding either side: 12, a crowded bar's 4 (old Studio's).
+const PAD: f64 = 12.0;
+const PAD_NARROW: f64 = 4.0;
 /// A row of the switcher's menu.
 const ROW: (f64, f64) = (300.0, 30.0);
 /// The navigator's song and section bars, and how far a section is set in.
@@ -84,11 +84,8 @@ pub const NAV_EDGE_PAGE: &str = "setlist.nav.edge";
 /// What the pointer is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Over {
-    Song(EntryId),
-    Step { forward: bool },
     Switcher,
     Row(usize),
-    Navigator,
 }
 
 /// A colour as the look's.
@@ -96,22 +93,23 @@ fn colour(rgb: u32) -> theme::Color {
     theme::Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-/// What a tab's page binds.
-pub fn tab_values(tab: &Tab, narrow: bool, hover: bool) -> Values {
+/// What a tab's page binds: its title (the page measures it and centres
+/// the dot and the title together), its padding (12; 4 in a set of more
+/// than five: old Studio's).
+pub fn tab_values(tab: &Tab, narrow: bool) -> Values {
     Values::new()
         .text("song.title", &tab.title)
         .color("song.color", colour(tab.colour))
         .flag("song.current", tab.current)
         .flag("song.here", tab.here)
         .flag("song.divider", tab.divider)
-        .num("song.dot_x", if narrow { DOT_X_NARROW } else { DOT_X })
+        .num("song.pad", if narrow { PAD_NARROW } else { PAD })
         .num("song.progress", tab.progress)
-        .flag("button.hover", hover)
 }
 
 /// What an arrow's page binds.
-pub fn step_values(forward: bool, enabled: bool, hover: bool) -> Values {
-    Values::new().text("button.label", if forward { "›" } else { "‹" }).flag("button.enabled", enabled).flag("button.hover", hover)
+pub fn step_values(forward: bool, enabled: bool) -> Values {
+    Values::new().flag("button.forward", forward).flag("button.enabled", enabled)
 }
 
 /// What the switcher's page binds.
@@ -183,21 +181,18 @@ pub fn SetlistTitle(
         }
     };
     let arrow = |go: bool, enabled: bool| {
-        let lit = hover() == Some(Over::Step { forward: go });
         rsx! {
             div {
                 "data-setlist-step": if go { "next" } else { "previous" },
                 title: if go { "The song after" } else { "The song before" },
                 style: "position:relative; flex:none; width:{STEP}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
-                onmouseenter: move |_| hover.set(Some(Over::Step { forward: go })),
-                onmouseleave: move |_| hover.set(None),
                 onclick: move |_| {
                     if let Some(action) = model::step(&set.peek(), go) {
                         on_perform.call(action);
                     }
                 },
-                {page(STEP_PAGE, step_values(go, enabled, lit))}
+                {page(STEP_PAGE, step_values(go, enabled))}
             }
         }
     };
@@ -212,10 +207,8 @@ pub fn SetlistTitle(
                 title: "The navigator: every song in the set, and the sections of the one playing",
                 style: "position:relative; flex:none; width:{SWITCH}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
-                onmouseenter: move |_| hover.set(Some(Over::Navigator)),
-                onmouseleave: move |_| hover.set(None),
                 onclick: move |_| navigator.toggle(),
-                {page(NAVIGATOR_SWITCH, Values::new().flag("button.on", navigator()).flag("button.hover", hover() == Some(Over::Navigator)))}
+                {page(NAVIGATOR_SWITCH, Values::new().flag("button.on", navigator()))}
             }
             {rule()}
             div {
@@ -265,7 +258,6 @@ pub fn SetlistTitle(
                 for tab in tabs.into_iter() {
                     {
                         let entry = tab.entry;
-                        let lit = hover() == Some(Over::Song(entry));
                         rsx! {
                             div {
                                 key: "{entry.0}",
@@ -274,14 +266,12 @@ pub fn SetlistTitle(
                                 title: "{tab.title}",
                                 style: "position:relative; flex:1 1 0px; min-width:0; height:100%; cursor:pointer;",
                                 onmousedown: move |event| event.stop_propagation(),
-                                onmouseenter: move |_| hover.set(Some(Over::Song(entry))),
-                                onmouseleave: move |_| hover.set(None),
                                 onclick: move |_| {
                                     if let Some(action) = model::press(&set.peek(), entry) {
                                         on_perform.call(action);
                                     }
                                 },
-                                {page(SONG, tab_values(&tab, narrow, lit))}
+                                {page(SONG, tab_values(&tab, narrow))}
                             }
                         }
                     }

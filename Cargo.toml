@@ -40,7 +40,9 @@ account-conformance = { path = "features/session/accounts/account-conformance" }
 account-fake = { path = "features/session/accounts/account-fake" }
 account-local = { path = "features/session/accounts/account-local" }
 action-call = { path = "features/control/actions/action-call" }
+action-surface = { path = "features/control/agents/action-surface" }
 actions = { path = "features/control/actions/actions" }
+agent-socket = { path = "features/control/agents/agent-socket" }
 alignment = { path = "features/dsp/alignment/alignment" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 amp-sim = { path = "features/instruments/amp-sim/amp-sim" }
@@ -50,6 +52,7 @@ amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 arrangement-canvas = { path = "features/project/timeline/arrangement-canvas" }
+arrangement-table = { path = "features/session/transport-link/arrangement-table" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }
 audio-device = { path = "features/engine/devices/audio-device" }
@@ -59,6 +62,11 @@ audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 automation = { path = "features/project/automation/automation" }
+automation-conformance = { path = "features/project/automation/automation-conformance" }
+automation-lane = { path = "features/project/automation/automation-lane" }
+automation-writer = { path = "features/project/automation/automation-writer" }
+automation-writing = { path = "features/project/automation/automation-writing" }
+automation-writing-conformance = { path = "features/project/automation/automation-writing-conformance" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
@@ -91,6 +99,7 @@ delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
+desk-items = { path = "features/lighting/playback/desk-items" }
 device-input = { path = "features/engine/graph/device-input" }
 device-settings = { path = "features/engine/device-settings/device-settings" }
 device-settings-conformance = { path = "features/engine/device-settings/device-settings-conformance" }
@@ -184,6 +193,7 @@ lighting-item-document = { path = "features/items/lighting-cues/lighting-item-do
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 lighting-item-view = { path = "features/items/lighting-cues/lighting-item-view" }
 lighting-pictures = { path = "features/lighting/stage/lighting-pictures" }
+lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 live-tap = { path = "features/engine/graph/live-tap" }
@@ -219,6 +229,7 @@ midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }
 midi-ports = { path = "features/engine/devices/midi-ports" }
+midi-selection = { path = "features/items/midi/midi-selection" }
 midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
@@ -245,6 +256,7 @@ notation-view = { path = "features/music/notation/notation-view" }
 null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
+palette = { path = "features/lighting/palettes/palette" }
 parameters = { path = "foundation/parameters" }
 parameters-conformance = { path = "foundation/parameters-conformance" }
 parameters-fake = { path = "features/project/automation/parameters-fake" }
@@ -260,6 +272,7 @@ pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 pitch-engine = { path = "features/dsp/pitch/pitch-engine" }
 placement-dsp = { path = "features/project/editing-tools/placement-dsp" }
+playback = { path = "features/lighting/playback/playback" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
@@ -377,6 +390,7 @@ strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
+studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
@@ -449,8 +463,13 @@ workspace = { path = "features/ui/workspace/workspace" }
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned (by tag, or a reviewed rev) like
 # a foundation contract: a change here recompiles every crate that uses them.
-architect = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
-layout = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
+architect = { git = "https://github.com/FastTrackStudios/architect", rev = "1a7f5d5f77eed4a583894ccf3a961c76de0b9513" } # lean-0.1.1 + the state-read fix + surface, MCP and Luau (branch lean-mcp-and-scripting, on lean-transport-fix); back to a tag once the owner cuts one
+# What an app can be asked to do as data, and the MCP server and Luau binding
+# made from it (studio#1147): used by the agents' libraries, never a contract.
+architect-surface = { git = "https://github.com/FastTrackStudios/architect", rev = "1a7f5d5f77eed4a583894ccf3a961c76de0b9513" }
+architect-mcp = { git = "https://github.com/FastTrackStudios/architect", rev = "1a7f5d5f77eed4a583894ccf3a961c76de0b9513" }
+architect-luau = { git = "https://github.com/FastTrackStudios/architect", rev = "1a7f5d5f77eed4a583894ccf3a961c76de0b9513" }
+layout = { git = "https://github.com/FastTrackStudios/architect", rev = "1a7f5d5f77eed4a583894ccf3a961c76de0b9513" } # lean-0.1.1 + the state-read fix + surface, MCP and Luau (branch lean-mcp-and-scripting, on lean-transport-fix); back to a tag once the owner cuts one
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 # Old Studio's song store read from its bytes (old-session): zstd in pure

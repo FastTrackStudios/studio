@@ -244,14 +244,16 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
     assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
 }
 
-/// Automation of a hosted plug-in's parameter is sample-accurate: a steady
-/// level through the gain-and-delay effect, its Gain moved from -12 dB to
-/// 0 dB over a second by an envelope (read), comes out at the level times
-/// the plug-in's gain at each frame's value, frame by frame (each change a
-/// CLAP event on its own frame), once its 64 frames of delay are through.
+/// Automation of a hosted plug-in's parameter is heard on its frames, in
+/// steps: a steady level through the gain-and-delay effect, its Gain moved
+/// from -12 dB to 0 dB over a second by an envelope (read), comes out
+/// within 0.01 dB of the level times the plug-in's gain at each frame's
+/// value (a CLAP event every 32 frames, valued at the step's middle), once
+/// its 64 frames of delay are through. The envelope names the gain by its
+/// stable id (`0`, its CLAP id).
 #[test]
-fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
-    use automation::{AutomationAction, Envelope, EnvelopeId, Mode};
+fn automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db() {
+    use automation::{AutomationAction, Envelope, EnvelopeId};
 use curve::Point;
     const LEVEL: f32 = 0.5;
     let dir = tempfile::tempdir().expect("a folder");
@@ -280,7 +282,6 @@ use curve::Point;
     let (from, to) = (48.0 / 72.0, 60.0 / 72.0);
     let envelope = Envelope {
         points: vec![Point::new(0.0, from), Point::new(1.0, to)],
-        mode: Mode::Read,
         ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)))
     };
     engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
@@ -289,7 +290,10 @@ use curve::Point;
         let value = from + (to - from) * (n as f64 / RATE);
         let db = -60.0 + 72.0 * value;
         let expected = LEVEL * sound::gain_factor(db, false);
-        assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
+        // Told in steps of 32 frames, each at its step's middle
+        // (`effect_slot::HOSTED_STEP`): within 0.01 dB of the curve on every frame.
+        let off_db = 20.0 * (f64::from(heard[n]) / f64::from(expected)).log10();
+        assert!(off_db.abs() <= 0.01, "frame {n}: {} against {expected}, {off_db} dB off", heard[n]);
     }
 }
 
@@ -318,4 +322,42 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     // And a filter keeps those whose name it's in.
     let filtered = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "pre-delay"})).unwrap().unwrap();
     assert!(filtered.as_array().unwrap().iter().all(|p| p["name"].as_str().unwrap().to_lowercase().contains("pre-delay")));
+}
+
+/// Heard where drawn (automation 13, rule 1): a volume ramp on a track
+/// whose effect is 64 frames late (the gain-and-delay at 0 dB) lands on the
+/// audio it was drawn over: the item's sample at T comes out 64 frames
+/// later, scaled by the envelope's value at T (the fader evaluates at the
+/// place of the audio arriving at it, the timeline delayed as the audio is).
+#[test]
+fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner, Target};
+    use curve::Point;
+    const LEVEL: f32 = 0.5;
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("steady.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..2 * RATE as u32 {
+        writer.write_sample(LEVEL).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    let engine = engine();
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
+            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+        ])
+        .unwrap();
+    add(&engine, 1, gain_slot(10, 0.0));
+    let ramp = Envelope { points: vec![Point::new(0.0, 0.25), Point::new(1.0, 1.0)], ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
+    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope: ramp.clone() })).unwrap();
+    engine.project.execute(ProjectAction::Automation(AutomationAction::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Read })).unwrap();
+    let heard = from_the_start(&engine, 48_000);
+    for n in sound::DELAY as usize..48_000 {
+        let drawn_at = (n - sound::DELAY as usize) as f64 / RATE;
+        let expected = LEVEL * ramp.value_at(drawn_at).unwrap() as f32;
+        assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
+    }
 }

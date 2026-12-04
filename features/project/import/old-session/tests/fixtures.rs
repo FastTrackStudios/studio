@@ -218,7 +218,7 @@ fn automation_carries_onto_its_targets() {
                 .iter()
                 .find(|envelope| envelope.target == target.clone().into())
                 .unwrap_or_else(|| panic!("{name}: an envelope on {target:?}"));
-            assert_eq!(envelope.mode, Mode::Read, "{name}");
+            assert_eq!(project.mode_for(&envelope.target), Mode::Read, "{name}");
             assert!(envelope.visible);
             envelope.points.iter().map(|point| (point.at, point.value)).collect::<Vec<_>>()
         };

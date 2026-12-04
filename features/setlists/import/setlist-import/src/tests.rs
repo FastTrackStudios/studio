@@ -224,3 +224,259 @@ fn a_chart_laid_twice_lands_once() {
     };
     assert_eq!(places(&once.project), places(&twice.project));
 }
+
+const ONE_BLOCK: &str = "---
+title: 'A Recital'
+---
+```studio-setlist downloads
+## Act I
+1 | DTLA Cinematic Intro | Lib/DTLA Cinematic Intro/DTLA Cinematic Intro.md | C · 160 bpm · 4/4 | m.ogg | Nights Out | 123.0 | C
+2 | Know Me (Extended) | Lib/Know Me/Know Me.md#Extended | E · 127 bpm · 4/4
+## Act II
+3 | Seven Nation Army | Lib/Seven Nation Army/Seven Nation Army.md |
+```
+";
+
+#[test]
+fn a_note_with_its_sets_inside_one_block_and_arrangements_reads() {
+    let note = vault::read(ONE_BLOCK).unwrap();
+    assert_eq!(note.sets.iter().map(|s| (s.name.as_str(), s.songs.len())).collect::<Vec<_>>(), [("Act I", 2), ("Act II", 1)]);
+    let songs: Vec<_> = note.songs().collect();
+    assert_eq!(songs[1].folder, "Lib/Know Me");
+    assert_eq!(songs[1].arrangement.as_deref(), Some("Extended"));
+    assert_eq!(songs[0].length, Some(123.0));
+}
+
+/// A show with three songs: each named by a marker, ending at the next
+/// `SONG END`; names matched as a person reads them.
+const SHOW: &str = r#"<REAPER_PROJECT 0.1 "7.0/x64" 0
+  TEMPO 120 4 4 0
+  MARKER 1 0 "Cinematic Intro" 0 0 0 B "" 0
+  MARKER 2 119.5 "SONG END" 0 0 0 B "" 0
+  MARKER 3 123 "Know Me" 0 0 0 B "" 0
+  MARKER 4 130 ">" 0 0 0 B "" 0
+  MARKER 5 300 "SONG END" 0 0 0 B "" 0
+  MARKER 6 302 "7 Nation Army" 0 0 0 B "" 0
+  MARKER 7 500 "SONG END" 0 0 0 B "" 0
+  <TRACK
+    NAME Reference
+    <ITEM
+      POSITION 0
+      LENGTH 510
+      <SOURCE WAVE
+        FILE "/Users/someone/Music/Live Sets/Show Project/Samples/Imported/Mix.wav"
+      >
+    >
+  >
+>
+"#;
+
+#[test]
+fn each_song_of_a_show_is_the_stretch_from_its_marker_to_its_song_end() {
+    let show = session::from_rpp(SHOW, Path::new("/here/Show Project")).unwrap().project;
+    let part = |title: &str| crate::show::part_of(&show, title).map(|p| (p.start, p.end));
+    assert_eq!(part("DTLA Cinematic Intro"), Some((0.0, 119.5)), "the title's end");
+    assert_eq!(part("Know Me (Extended)"), Some((123.0, 300.0)), "its arrangement aside; a `>` mark isn't an end");
+    assert_eq!(part("Seven Nation Army"), Some((302.0, 500.0)), "7 is seven");
+    assert_eq!(part("Not In The Show"), None);
+}
+
+#[test]
+fn another_machines_media_is_found_below_the_projects_folder() {
+    let found = |path: &Path| path == Path::new("/here/Show Project/Samples/Imported/Mix.wav");
+    let imported = session::from_rpp_finding(SHOW, Path::new("/here/Show Project"), &found).unwrap();
+    let text = format!("{:?}", imported.project.items.all()[0]);
+    assert!(text.contains("/here/Show Project/Samples/Imported/Mix.wav"), "{text}");
+    // Not there either: left as it was, said by the media store when it's played.
+    let nowhere = session::from_rpp_finding(SHOW, Path::new("/here/Show Project"), &|_| false).unwrap();
+    assert!(format!("{:?}", nowhere.project.items.all()[0]).contains("/Users/someone/"));
+}
+
+#[test]
+fn songs_of_a_show_are_entries_of_the_shows_song_with_their_parts() {
+    let note = vault::read(ONE_BLOCK).unwrap();
+    let mut show = song::Song::titled("The Show");
+    show.id = song::SongId("the-show".into());
+    let show = plan::Planned { song: show, folder: "The Show".into(), has_session: true };
+    let id = SetlistId("recital".into());
+    let (_, library, setlist) = plan::plan_shaped(&note, &id, Some(&show), &|line| {
+        if line.title.starts_with("Seven") { plan::Shape::Own } else { plan::Shape::PartOf(setlist::Part { start: 1.0, end: 2.0 }) }
+    });
+    let put: Vec<String> = library
+        .iter()
+        .filter_map(|action| match action {
+            LibraryAction::PutSong { song, .. } => Some(song.title.clone()),
+            LibraryAction::RemoveSong { .. } => None,
+        })
+        .collect();
+    assert_eq!(put, ["Seven Nation Army", "The Show"], "the show once, the parts not as songs");
+    let parts: Vec<(String, Option<setlist::Part>)> = setlist
+        .iter()
+        .filter_map(|action| match action {
+            SetlistAction::AddEntry { piece: Piece::Song { song, title, part, .. }, .. } => Some((format!("{}:{title}", song.0), *part)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(parts[0], ("the-show:DTLA Cinematic Intro".into(), Some(setlist::Part { start: 1.0, end: 2.0 })));
+    assert_eq!(parts[2].1, None);
+}
+
+/// A light show as `show-import` makes one, made up: an Ignition folder with
+/// a Wash track holding a lighting item (from 3 s for 8 s), a Reference track
+/// playing its recording from 2.877 s, its sections, and its show library;
+/// at 159 bpm, 3/4 for a bar at 27.17 s. (What it plays, laid in a show:
+/// `apps/studio/tests/setlist_show.rs`.)
+fn light_show() -> project::ProjectState {
+    let (ignition, wash, reference) = (track::TrackId(1), track::TrackId(2), track::TrackId(3));
+    let mut parts = project::Parts {
+        tracks: vec![
+            track::Track::new(ignition, "Ignition").into(),
+            track::Track { parent: Some(ignition), ..track::Track::new(wash, "Wash") }.into(),
+            track::Track::new(reference, "Reference").into(),
+        ],
+        items: vec![item::Item::new(item::ItemId(1), wash, "lighting", 3.0, 8.0), item::Item::new(item::ItemId(2), reference, "audio", 2.877, 30.0)],
+        tempo: tempo_map::TempoMap::from_points(
+            159.0,
+            tempo_map::TimeSignature::COMMON,
+            [
+                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::new(3, 4)), ..tempo_map::TempoPoint::new(27.17, 159.0) },
+                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::COMMON), ..tempo_map::TempoPoint::new(27.17 + 3.0 * 60.0 / 159.0, 159.0) },
+            ],
+        ),
+        marks: marker::Marks::from_parts([], [marker::Region::new(marker::MarkId(1), 0.0, 12.0, "intro"), marker::Region::new(marker::MarkId(2), 12.0, 30.0, "verse")], []),
+        ..project::Parts::default()
+    };
+    parts.show.library.name = "Ignition".into();
+    project::ProjectState::from(parts)
+}
+
+/// The show it's a part of, made up: 120 bpm for its first song, the light
+/// show's 159 (and its 3/4 bar) from its marker at 100 s, the song's
+/// recording there on the show's own Reference.
+fn the_show() -> project::ProjectState {
+    let reference = track::TrackId(1);
+    let at = 100.0;
+    project::ProjectState::from(project::Parts {
+        tracks: vec![track::Track::new(reference, "SONG REFERENCE").into()],
+        items: vec![item::Item::new(item::ItemId(1), reference, "audio", at + 2.877, 30.0)],
+        tempo: tempo_map::TempoMap::from_points(
+            120.0,
+            tempo_map::TimeSignature::COMMON,
+            [
+                tempo_map::TempoPoint::new(at, 159.0),
+                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::new(3, 4)), ..tempo_map::TempoPoint::new(at + 27.17, 159.0) },
+                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::COMMON), ..tempo_map::TempoPoint::new(at + 27.17 + 3.0 * 60.0 / 159.0, 159.0) },
+            ],
+        ),
+        marks: marker::Marks::from_parts([marker::Marker::new(marker::MarkId(1), at, "Out Of The Black"), marker::Marker::new(marker::MarkId(2), at + 40.0, "SONG END")], [], []),
+        ..project::Parts::default()
+    })
+}
+
+#[test]
+fn a_light_show_lays_into_the_show_where_its_part_starts() {
+    let (show, song) = (the_show(), light_show());
+    let part = crate::show::part_of(&show, "Out Of The Black").unwrap();
+    let laid = crate::show::lay_in(&show, &song, part.start).unwrap();
+    // Its lighting tracks, in their folder; its recording left to the show's own.
+    assert_eq!((laid.tracks.as_slice(), laid.left.as_slice()), (&["Ignition".to_owned(), "Wash".to_owned()][..], &["Reference".to_owned()][..]));
+    let tracks = laid.project.tracks.all();
+    let wash = tracks.iter().find(|t| t.name == "Wash").unwrap();
+    assert_eq!(tracks.iter().find(|t| Some(t.id) == wash.parent).map(|t| t.name.as_str()), Some("Ignition"));
+    assert_eq!(laid.project.items.all().iter().filter(|i| i.kind == "audio").count(), 1, "the show's recording, not a second");
+    // The show's own timeline is as it was: its tempo map and its markers.
+    assert_eq!(laid.project.tempo, show.tempo);
+    assert!(show.marks.markers().iter().all(|m| laid.project.marks.markers().contains(m)));
+    // The song's sections at its place; its show library with it.
+    let regions: Vec<(f64, f64, &str)> = laid.project.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
+    assert_eq!(regions, [(100.0, 112.0, "intro"), (112.0, 130.0, "verse")]);
+    assert!(laid.lighting && laid.project.show.library.name == "Ignition");
+    assert!(laid.tempo_apart < 1e-6, "{}", laid.tempo_apart);
+    // Its lighting item where it was in the song, moved by the part's start, as it was otherwise.
+    let lit: Vec<&item::Item> = laid.project.items.all().iter().filter(|i| i.kind == "lighting").collect();
+    let own = &song.items.all()[0];
+    assert_eq!(lit.len(), 1);
+    assert_eq!(lit[0].position, own.position + part.start);
+    assert_eq!((lit[0].length, lit[0].offset, &lit[0].data, lit[0].track), (own.length, own.offset, &own.data, wash.id));
+}
+
+#[test]
+fn a_light_show_on_another_clock_than_the_shows_is_refused() {
+    let mut song = light_show();
+    song.tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let laid = crate::show::lay_in(&the_show(), &song, 100.0);
+    assert!(matches!(laid, Err(crate::show::LayError::Tempo { apart }) if apart > 1.0), "{laid:?}");
+}
+
+#[test]
+fn a_light_show_isnt_laid_over_a_shows_own_lighting() {
+    let mut show = project::Parts::from(the_show());
+    show.show.library.name = "Another rig".into();
+    let laid = crate::show::lay_in(&project::ProjectState::from(show), &light_show(), 100.0);
+    assert_eq!(laid.err(), Some(crate::show::LayError::Lighting("show library")));
+}
+
+#[test]
+fn a_song_the_show_marks_is_a_part_of_it_even_with_a_session_of_its_own() {
+    use crate::plan::Shape;
+    let part = setlist::Part { start: 3846.609, end: 4173.61 };
+    assert_eq!(Shape::of(Some(part), true), Shape::PartOf(part), "a light show besides: laid into the show");
+    assert_eq!(Shape::of(Some(part), false), Shape::PartOf(part));
+    assert_eq!(Shape::of(None, true), Shape::Own);
+    assert_eq!(Shape::of(None, false), Shape::Nothing);
+}
+
+#[test]
+fn the_clocks_are_compared_only_as_far_as_the_song_goes() {
+    // The show's next song, at 60 bpm, from where the light show's last item ends.
+    let song = light_show();
+    let end = song.items.all().iter().map(|item| item.position + item.length).fold(0.0_f64, f64::max);
+    let mut show = the_show();
+    show.tempo = show.tempo.apply(&tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(100.0 + end, 60.0) }).unwrap();
+    assert!(crate::show::tempo_apart(&show, &song, 100.0) < 1e-6, "the next song's clock isn't the song's");
+}
+
+#[test]
+fn a_regions_name_says_its_kind_as_old_studio_read_it() {
+    use chord_chart::sections::SectionType;
+    use crate::sections::kind_of;
+    let pre_chorus = Some(SectionType::Pre(Box::new(SectionType::Chorus)));
+    assert_eq!(kind_of("Verse 1"), Some(SectionType::Verse));
+    assert_eq!(kind_of("Pre-Chorus 1"), pre_chorus);
+    assert_eq!(kind_of("pre chorus"), pre_chorus, "joined before the trailing word: not a chorus");
+    assert_eq!(kind_of("PRE"), pre_chorus);
+    assert_eq!(kind_of("TAG"), Some(SectionType::Tag));
+    assert_eq!(kind_of("Outro"), Some(SectionType::Outro));
+    assert_eq!(kind_of("VS 2:"), Some(SectionType::Verse));
+    assert_eq!(kind_of("drum solo"), Some(SectionType::Solo));
+    assert_eq!(kind_of("pre chorus/drum solo"), pre_chorus, "named for the first of two");
+    assert_eq!(kind_of("Count In"), Some(SectionType::CountIn));
+    assert_eq!(kind_of("Sleigh Ride"), None);
+    assert_eq!(kind_of(""), None);
+}
+
+#[test]
+fn the_sections_are_coloured_by_kind_and_nothing_else_is() {
+    use chord_chart::sections::SectionType;
+    use crate::sections::{colour_of, coloured};
+    let region = |id: u64, start: f64, name: &str, lane: Option<u32>| marker::Region { lane, ..marker::Region::new(marker::MarkId(id), start, start + 10.0, name) };
+    let project = project::ProjectState::from(project::Parts {
+        marks: marker::Marks::from_parts(
+            [marker::Marker::new(marker::MarkId(9), 0.0, "Verse marker")],
+            [region(1, 0.0, "Verse 1", None), region(2, 10.0, "Chorus", Some(1)), region(3, 20.0, "Sleigh Ride", None), region(4, 0.0, "Verse", Some(0)), region(5, 30.0, "Count In", None)],
+            [],
+        ),
+        ..project::Parts::default()
+    });
+    let (done, changed) = coloured(&project);
+    let colour = |id: u64| done.marks.region(marker::MarkId(id)).unwrap().color;
+    assert_eq!(changed, 3);
+    assert_eq!(colour(1), Some(colour_of(&SectionType::Verse)));
+    assert_eq!(colour(2), Some(colour_of(&SectionType::Chorus)), "the SECTIONS lane");
+    assert_eq!(colour(3), None, "a name that names no kind");
+    assert_eq!(colour(4), None, "the SONG lane isn't a section");
+    assert_eq!(colour(5), Some(0x00EC_4899), "a count-in in the COUNT-IN marker's colour");
+    assert_ne!(colour_of(&SectionType::Verse), colour_of(&SectionType::Chorus));
+    assert_eq!(done.marks.markers(), project.marks.markers(), "markers untouched");
+    assert_eq!(coloured(&done).1, 0, "coloured once");
+}

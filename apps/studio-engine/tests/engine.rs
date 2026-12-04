@@ -146,7 +146,7 @@ fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
     assert_eq!(content(&engine).notes.get(&NoteId(1)), Some(&note));
     // Refused by the MIDI contract's own rule: no such item.
     assert!(engine
-        .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes { id: ItemId(9), notes: vec![NoteId(1)] }))
+        .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes { id: ItemId(9), notes: vec![NoteId(1)].into() }))
         .is_err());
     project(ProjectAction::History(HistoryAction::Undo));
     assert!(content(&engine).notes.is_empty(), "one undo takes the edit back");

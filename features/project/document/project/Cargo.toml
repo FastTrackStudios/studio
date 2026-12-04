@@ -27,6 +27,10 @@ mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
 light-safety.workspace = true
+# The show's typed palettes (`palette.*`, #868).
+palette.workspace = true
+# The show's desk (`desk.*`, #1149).
+playback.workspace = true
 vocal-leveling.workspace = true
 render-ahead.workspace = true
 marker.workspace = true

@@ -10,11 +10,15 @@
 //! - [`chart`]: a song's `.kf` laid into its session (the in-session chart
 //!   the arrangement's chart lane and the Music Stand read), and how its
 //!   sections line up with the session's regions.
+//! - [`show`]: where each song is in a show kept as one session.
+//! - [`sections`]: the sections coloured by kind, as old Studio did on opening.
 //! - [`plan`]: the library's and the setlist's actions.
 
 pub mod chart;
 pub mod plan;
+pub mod sections;
 pub mod session;
+pub mod show;
 pub mod vault;
 
 #[cfg(test)]

@@ -63,6 +63,7 @@ fn a_palette_entry_and_a_chases_rate_change_what_the_engine_sends() {
         match change {
             Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(Into::into).collect(),
             Change::Show(actions) => actions.into_iter().map(Into::into).collect(),
+            Change::Palette(actions) => actions.into_iter().map(Into::into).collect(),
             Change::Hand(_) => panic!("the engine's, not the document's"),
         }
     };

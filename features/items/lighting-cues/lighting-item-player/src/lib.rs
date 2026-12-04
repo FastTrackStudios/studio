@@ -28,7 +28,7 @@ use std::{
 };
 
 use dmx::Dmx;
-use item::{Item, ItemPlayer, KindPlayer, Song};
+use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
@@ -138,6 +138,9 @@ impl Processor for LightingItemPlayerProcessor {
     }
 }
 
+/// The desk's item and track: numbers no project's item or track takes.
+pub const DESK: (ItemId, TrackId) = (ItemId(u64::MAX), TrackId(u64::MAX));
+
 /// What lighting items play against: the stage and the show's cue lists.
 #[derive(Debug, Default)]
 pub struct Lighting {
@@ -179,6 +182,14 @@ struct Shared {
     pending: bool,
     /// What items play against was set since the last build.
     stage_changed: bool,
+    /// The project's safety rules (the strobe ceiling, protected
+    /// fixtures, panic): the last stage before the wire.
+    safety: light_safety::SafetyRules,
+    /// The show's desk and palettes, and what's pressed on it: played as
+    /// one more item over the timeline's ([`desk_items`], #1149).
+    desk: playback::Desk,
+    palettes: palette::Palettes,
+    live: playback::Live,
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -218,6 +229,53 @@ impl LightingSource {
         });
         *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
         self.lock().stage_changed = true;
+    }
+
+    /// From now on the lights go out under `rules` (the project's safety
+    /// rules: its strobe ceiling, protected fixtures, panic). Every player
+    /// builds again when they changed.
+    pub fn set_safety(&self, rules: &light_safety::SafetyRules) {
+        let mut shared = self.lock();
+        if shared.safety != *rules {
+            shared.safety = rules.clone();
+            shared.stage_changed = true;
+        }
+    }
+
+    /// The show's desk and palettes from now on (the assembly sets them
+    /// from the project, as the stage). Every player builds again when
+    /// they changed.
+    pub fn set_desk(&self, desk: &playback::Desk, palettes: &palette::Palettes) {
+        let mut shared = self.lock();
+        if shared.desk != *desk || shared.palettes != *palettes {
+            shared.desk = desk.clone();
+            shared.palettes = palettes.clone();
+            shared.stage_changed = true;
+        }
+    }
+
+    /// What's pressed on the desk from the next frame (a press is applied
+    /// by the contract's rule, `playback::Live::apply`, and handed here):
+    /// every player builds again now (when the builds are held, once the
+    /// hold ends).
+    pub fn set_live(&self, live: playback::Live) {
+        let mut shared = self.lock();
+        if shared.live == live {
+            return;
+        }
+        shared.live = live;
+        if shared.held > 0 {
+            shared.pending = true;
+            return;
+        }
+        drop(shared);
+        self.rebuild();
+    }
+
+    /// What's pressed on the desk now.
+    #[must_use]
+    pub fn live(&self) -> playback::Live {
+        self.lock().live.clone()
     }
 
     /// Take `hand` by hand over the items from the next frame (none: let
@@ -298,8 +356,11 @@ impl LightingSource {
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
         let hand = shared.hand;
+        let safety = shared.safety.clone();
         let leader = shared.items.keys().next().copied();
-        let all: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        let mut all: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        // The desk, over the timeline's items (its clips above theirs).
+        all.extend(desk_items::item(&shared.desk, &shared.live, &shared.palettes, DESK));
         let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
         drop(shared);
         let lighting = self.get();
@@ -315,11 +376,10 @@ impl LightingSource {
                     hz: player.hz,
                     hand,
                 })
-                // The safety stage, last before the wire: the default rules
-                // (no strobe ceiling, panic and protected fixtures honoured;
-                // #882). The project's own rules, a venue's ceiling among
-                // them, reach it when the assembly passes them in.
-                .with_safety(&light_safety::SafetyRules::default())
+                // The safety stage, last before the wire: the project's own
+                // rules (`set_safety`; the default until the assembly sets
+                // them), a venue's ceiling among them.
+                .with_safety(&safety)
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
             };

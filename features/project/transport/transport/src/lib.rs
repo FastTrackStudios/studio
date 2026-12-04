@@ -156,16 +156,16 @@ impl TransportState {
     /// rate (exact at 1).
     fn ran(&self, frames: u64) -> i64 {
         let frames = i64::try_from(frames).unwrap_or(i64::MAX);
-        if self.play_rate == 1.0 { frames } else { (frames as f64 * self.play_rate).floor() as i64 }
+        if self.play_rate == 1.0 { frames } else { floor(frames as f64 * self.play_rate) }
     }
 
     /// The frames of the clock it takes to move `samples` of the timeline
     /// at the play rate: the first frame at or past them (exact at 1).
     fn frames_for(&self, samples: u64) -> u64 {
-        if self.play_rate == 1.0 { samples } else { (samples as f64 / self.play_rate).ceil() as u64 }
+        if self.play_rate == 1.0 { samples } else { u64::try_from(-floor(-(samples as f64 / self.play_rate))).unwrap_or(0) }
     }
 
-    /// The loop playback goes round from `clock` on, if it does: playing,
+        /// The loop playback goes round from `clock` on, if it does: playing,
     /// looping, and not already past the loop's end (playing on from past
     /// the end never comes back).
     fn active_loop(&self) -> Option<LoopRange> {
@@ -373,6 +373,13 @@ pub enum TransportError {
 /// they can't fall out of step with the enum.
 pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(TransportAction)
+}
+
+/// The whole number at or below `x` (saturating): `f64::floor` is std's,
+/// and a contract is `no_std`; on its own this crate didn't build.
+fn floor(x: f64) -> i64 {
+    let whole = x as i64;
+    if (whole as f64) > x { whole - 1 } else { whole }
 }
 
 #[cfg(test)]

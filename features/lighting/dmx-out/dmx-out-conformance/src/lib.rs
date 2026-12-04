@@ -7,7 +7,10 @@
 //!
 //! Outputs are sent by unicast to a socket the promise binds on loopback
 //! (`127.0.0.1`, a port the system picks) and holds while it runs, with
-//! multicast and broadcast off: nothing leaves the machine. A fake that
+//! multicast and broadcast off: nothing leaves the machine. A USB output
+//! names a port no machine has ([`no_such_port`]), so a real sender looks
+//! for it and finds nothing: what the promises check is the rule a USB
+//! output shares with the others, never the wire. A fake that
 //! sends nothing keeps the same promises; frames are counted through the
 //! service, never read off the wire. Times are the frame's own, so nothing
 //! sleeps.
@@ -15,7 +18,8 @@
 use std::net::{Ipv4Addr, UdpSocket};
 
 use dmx_out::{
-    Artnet, CHANNELS, Destination, DmxOut, Frame, Levels, Output, OutputAction, OutputError, OutputKind, Protocol, Sacn,
+    Artnet, CHANNELS, Destination, DmxOut, Frame, Levels, Output, OutputAction, OutputError, OutputKind, Protocol, Sacn, Usb,
+    UsbDevice,
 };
 
 /// A loopback socket for outputs to send to (private: the promises
@@ -66,6 +70,15 @@ impl Receiver {
             }),
         )
     }
+}
+
+/// A USB port by a serial number no converter has.
+fn no_such_port(name: &str) -> UsbDevice {
+    UsbDevice::Serial(format!("dmx-out-conformance-{name}"))
+}
+
+fn usb(universe: u16, port: &str) -> Output {
+    Output::new(universe, OutputKind::Usb(Usb::new(no_such_port(port))))
 }
 
 fn levels(level: u8) -> Levels {
@@ -190,6 +203,60 @@ pub fn a_disabled_universe_sends_nothing<S: DmxOut>(new: impl Fn() -> S) {
     assert_eq!(out.last_sent(2), Some(levels(6)));
 }
 
+/// A USB output is there beside the network ones, with its port's state in
+/// the status; removed, it's gone.
+pub fn a_usb_output_appears_with_its_port<S: DmxOut>(new: impl Fn() -> S) {
+    let (out, rx) = (new(), Receiver::new());
+    add(&out, rx.sacn(1));
+    add(&out, usb(2, "appears"));
+    assert_eq!(out.outputs().all().map(|o| o.universe).collect::<Vec<_>>(), [1, 2]);
+    let status = out.status();
+    let port = status.universes.iter().find(|u| u.universe == 2).expect("universe 2 is listed");
+    assert!(port.usb.is_some(), "a USB output says how its port is");
+    assert!(status.universes.iter().find(|u| u.universe == 1).is_some_and(|u| u.usb.is_none()));
+    out.execute(OutputAction::RemoveOutput { universe: 2 }).expect("it's there");
+    assert!(out.status().universes.iter().all(|u| u.universe != 2));
+}
+
+/// One port carries one universe: a second universe on it is refused.
+pub fn one_usb_port_carries_one_universe<S: DmxOut>(new: impl Fn() -> S) {
+    let out = new();
+    add(&out, usb(1, "taken"));
+    assert_eq!(
+        out.execute(OutputAction::AddOutput { output: usb(2, "taken") }),
+        Err(OutputError::UsbDeviceTaken { universe: 1 })
+    );
+    assert_eq!(out.outputs().all().count(), 1);
+}
+
+/// A USB output keeps the same rate rule as the network ones
+/// (`r[dmx.rate]`): what goes to its port is what passed the limiter.
+pub fn a_usb_output_shares_the_rate_rule<S: DmxOut>(new: impl Fn() -> S) {
+    let out = new();
+    add(&out, usb(1, "rate"));
+    for ms in 0..100_u32 {
+        out.send(frame(f64::from(ms) / 1000.0, &[(1, u8::try_from(ms).expect("under 256"))]));
+    }
+    assert_eq!(sent(&out, 1), 5, "0, 23, 46, 69 and 92 ms");
+    assert_eq!(out.last_sent(1), Some(levels(92)));
+    for step in 0..7_u32 {
+        out.send(frame(0.2 + f64::from(step) * 0.3, &[(1, 99)]));
+    }
+    assert_eq!(sent(&out, 1), 7);
+    assert_eq!(out.last_sent(1), Some(levels(99)));
+}
+
+/// Off at the desk, nothing goes to a USB port either.
+pub fn the_desk_toggle_holds_a_usb_port<S: DmxOut>(new: impl Fn() -> S) {
+    let out = new();
+    add(&out, usb(1, "toggle"));
+    out.send(frame(0.0, &[(1, 10)]));
+    out.execute(OutputAction::SetEnabled { enabled: false }).expect("always");
+    out.send(frame(5.0, &[(1, 20)]));
+    assert_eq!(sent(&out, 1), 1);
+    assert_eq!(out.last_sent(1), Some(levels(10)));
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it `Fn() -> impl DmxOut`.
 #[macro_export]
@@ -233,6 +300,26 @@ macro_rules! suite {
             #[test]
             fn a_disabled_universe_sends_nothing() {
                 $crate::a_disabled_universe_sends_nothing($new);
+            }
+
+            #[test]
+            fn a_usb_output_appears_with_its_port() {
+                $crate::a_usb_output_appears_with_its_port($new);
+            }
+
+            #[test]
+            fn one_usb_port_carries_one_universe() {
+                $crate::one_usb_port_carries_one_universe($new);
+            }
+
+            #[test]
+            fn a_usb_output_shares_the_rate_rule() {
+                $crate::a_usb_output_shares_the_rate_rule($new);
+            }
+
+            #[test]
+            fn the_desk_toggle_holds_a_usb_port() {
+                $crate::the_desk_toggle_holds_a_usb_port($new);
             }
         }
     };

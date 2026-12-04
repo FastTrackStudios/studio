@@ -3,6 +3,11 @@
 join Cody
 as Cody
 frames 10
+# The whole song across the window, as a setlist opens it.
+zoom 30
+scroll-to 0
+frames 60
+shot chart-song.png
 zoom 60
 scroll-to 0
 frames 60
@@ -11,7 +16,7 @@ zoom 140
 frames 60
 shot chart-close.png
 # The folder opened: the chart's parts on its tracks, each where it plays.
-fold Keyflow open
+fold Chart open
 frames 60
 shot chart-parts.png
 scroll-to 30

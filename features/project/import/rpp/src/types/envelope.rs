@@ -615,6 +615,11 @@ pub struct Envelope {
     pub points: Vec<EnvelopePoint>,
     pub automation_items: Vec<AutomationItem>,
     pub extension_data: Vec<ExtensionData>,
+    /// A send envelope's (`AUXVOLENV`, `AUXPANENV`, `AUXMUTEENV`) receive:
+    /// the index, among the track's `AUXRECV` lines, of the one it follows
+    /// (REAPER writes a receive's envelopes right after it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receive: Option<usize>,
 }
 
 impl fmt::Display for Envelope {
@@ -652,6 +657,7 @@ impl Envelope {
             points: Vec::new(),
             automation_items: Vec::new(),
             extension_data: Vec::new(),
+            receive: None,
         };
         for child in &block.children {
             // Nested blocks (`<EXT …>`) carry extension data we don't

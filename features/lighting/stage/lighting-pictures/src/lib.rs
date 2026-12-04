@@ -65,6 +65,9 @@ pub struct Show {
     stage: Arc<Stage>,
     /// Every patched fixture, in the order [`Show::column`] lists them.
     chans: Vec<ChanId>,
+    /// Where each is on the stage, seen from above (metres across and
+    /// downstage), in the same order.
+    places: Vec<(f64, f64)>,
     frames: u64,
 }
 
@@ -84,8 +87,10 @@ impl Show {
             hz: HZ,
             hand: None,
         });
-        let chans = stage_picture::picture(&project.patch, &project.fixtures, |_| None).fixtures.iter().map(|f| f.chan).collect();
-        Show { lights, project, stage, chans, frames: 0 }
+        let placed = stage_picture::picture(&project.patch, &project.fixtures, |_| None).fixtures;
+        let chans = placed.iter().map(|f| f.chan).collect();
+        let places = placed.iter().map(|f| (f.x, f.y)).collect();
+        Show { lights, project, stage, chans, places, frames: 0 }
     }
 
     /// Every fixture's colour at `at` seconds on the timeline, at its level
@@ -227,6 +232,58 @@ impl Tile {
     }
 }
 
+/// Frames a second an item's stage moves at ([`stage_frame`]).
+pub const MOVING_FPS: f64 = 15.0;
+
+/// A stage frame's size, pixels: small, at an item's left (#1144's rule:
+/// 9 KB each, 15 a second, 8 items at most).
+pub const STAGE_SIZE: (u32, u32) = (64, 36);
+
+/// Frame `frame` of `item` moving ([`MOVING_FPS`] a second from its start):
+/// the stage seen from above, every fixture a dot in its place, the ones
+/// the item lights (`rows`) in the colour and level they show then, the
+/// rest faint.
+pub fn stage_frame(show: &mut Show, item: &item::Item, rows: &[usize], frame: u64) -> Tile {
+    let (w, h) = STAGE_SIZE;
+    let mut rgba = [12u8, 12, 14, 235].repeat((w * h) as usize);
+    let mut column = Vec::new();
+    let into = (frame as f64 / MOVING_FPS).min(item.length.max(0.0));
+    show.column(item.position + into, &mut column);
+    let (mut x0, mut x1, mut y0, mut y1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for (x, y) in &show.places {
+        (x0, x1, y0, y1) = (x0.min(*x), x1.max(*x), y0.min(*y), y1.max(*y));
+    }
+    let margin = 4.0;
+    let across = |x: f64| margin + (x - x0) / (x1 - x0).max(1e-6) * (f64::from(w) - 2.0 * margin);
+    let down = |y: f64| margin + (y - y0) / (y1 - y0).max(1e-6) * (f64::from(h) - 2.0 * margin);
+    let mut dot = |(cx, cy): (f64, f64), radius: f64, colour: [u8; 3]| {
+        for py in 0..h {
+            for px in 0..w {
+                let (dx, dy) = (f64::from(px) + 0.5 - cx, f64::from(py) + 0.5 - cy);
+                if dx * dx + dy * dy <= radius * radius {
+                    let at = ((py * w + px) * 4) as usize;
+                    rgba[at..at + 3].copy_from_slice(&colour);
+                    rgba[at + 3] = 255;
+                }
+            }
+        }
+    };
+    let lit: HashSet<usize> = rows.iter().copied().collect();
+    for (index, (x, y)) in show.places.iter().enumerate() {
+        if !lit.contains(&index) {
+            dot((across(*x), down(*y)), 1.0, [48, 48, 54]);
+        }
+    }
+    for &index in rows {
+        let Some((x, y)) = show.places.get(index) else { continue };
+        let colour = column.get(index).copied().unwrap_or_default();
+        // Dark: its place, a ring's grey.
+        let colour = if colour.iter().all(|v| *v < 24) { [70, 70, 78] } else { colour };
+        dot((across(*x), down(*y)), 2.2, colour);
+    }
+    Tile { width: w, height: h, rgba }
+}
+
 /// What a tile is kept by: the show's key, the item's key, its level, its
 /// index.
 type TileKey = (u64, u64, i32, usize);
@@ -261,7 +318,27 @@ struct Shared {
     level_now: HashMap<(u64, u64, ItemId), i32>,
     /// Counts up as tiles are asked for: their age.
     asks: u64,
+    /// Each moving item's newest stage frames made (its picture's keys and
+    /// id), a few, by frame.
+    frames: HashMap<FrameOf, Vec<(u64, peniko::ImageData)>>,
+    /// Stage frames asked for, newest last: made before any tile.
+    frames_asked: Vec<(FrameOf, u64, Arc<ProjectState>)>,
+    frames_waiting: HashSet<(FrameOf, u64)>,
+    /// The newest frame asked of each item: older ones asked are let go.
+    frame_now: HashMap<FrameOf, u64>,
     stopping: bool,
+}
+
+/// Whose stage frames: a picture's show key, item key and item.
+type FrameOf = (u64, u64, ItemId);
+
+/// How many of an item's stage frames are kept.
+const KEPT_FRAMES: usize = 4;
+
+/// A worker's next job: a stage frame or a tile.
+enum Job {
+    Frame(FrameOf, u64, Arc<ProjectState>),
+    Tile(Asked),
 }
 
 /// Makes lighting items' colour strips off the caller's thread and keeps
@@ -323,13 +400,26 @@ impl Pictures {
         self.inner.lock().version
     }
 
-    /// Every tile asked for made: for tests and headless pictures, which
-    /// want the picture, not a stand-in.
-    pub fn settle(&self) {
+    /// Every tile and stage frame asked for made (or let go), waiting at
+    /// most `limit`: for tests and headless pictures, which want the
+    /// picture, not a stand-in.
+    ///
+    /// # Errors
+    /// What was still waiting when `limit` ran out (tiles and stage frames
+    /// asked for and not made), said for a test's failure.
+    pub fn settle_within(&self, limit: std::time::Duration) -> Result<(), String> {
+        let until = std::time::Instant::now() + limit;
         let mut shared = self.inner.lock();
-        while !shared.waiting.is_empty() {
-            shared = self.inner.wake.wait(shared).unwrap_or_else(PoisonError::into_inner);
+        while !shared.waiting.is_empty() || !shared.frames_waiting.is_empty() {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                let mut frames: Vec<u64> = shared.frames_waiting.iter().map(|(_, frame)| *frame).collect();
+                frames.sort_unstable();
+                return Err(format!("after {limit:?}, still waiting for {} tiles and stage frames {frames:?} ({} frame jobs and {} tile jobs queued)", shared.waiting.len(), shared.frames_asked.len(), shared.asked.len()));
+            }
+            shared = self.inner.wake.wait_timeout(shared, left).unwrap_or_else(PoisonError::into_inner).0;
         }
+        Ok(())
     }
 }
 
@@ -355,16 +445,56 @@ fn work(inner: &Weak<Inner>) {
                 if shared.stopping {
                     return;
                 }
+                if let Some((of, frame, project)) = shared.frames_asked.pop() {
+                    if shared.frame_now.get(&of).is_some_and(|now| *now > frame) {
+                        // Let go: whoever waits for every frame (`settle_within`) hears it.
+                        shared.frames_waiting.remove(&(of, frame));
+                        strong.wake.notify_all();
+                        continue;
+                    }
+                    break Job::Frame(of, frame, project);
+                }
                 if let Some(job) = shared.asked.pop() {
                     let ((show_key, item_key, level, _), _, item) = &job;
                     if shared.level_now.get(&(*show_key, *item_key, *item)).is_some_and(|now| now != level) {
+                        // Let go: whoever waits for every tile hears it.
                         shared.waiting.remove(&job.0);
+                        strong.wake.notify_all();
                         continue;
                     }
-                    break job;
+                    break Job::Tile(job);
                 }
                 shared = strong.wake.wait(shared).unwrap_or_else(PoisonError::into_inner);
             }
+        };
+        let job = match job {
+            Job::Frame(of, frame, project) => {
+                let (show_key, item_key, item) = of;
+                if kept.as_ref().is_none_or(|(k, ..)| *k != show_key) {
+                    kept = Some((show_key, Show::of(project.clone()), HashMap::new()));
+                }
+                let Some((_, show, all_rows)) = kept.as_mut() else { continue };
+                let made = project.items.get(item).map(|found| {
+                    let rows = all_rows.entry((item_key, item)).or_insert_with(|| rows(show, found)).clone();
+                    stage_frame(show, found, &rows, frame).image()
+                });
+                let mut shared = strong.lock();
+                shared.frames_waiting.remove(&(of, frame));
+                if let Some(made) = made {
+                    let kept_frames = shared.frames.entry(of).or_default();
+                    kept_frames.push((frame, made));
+                    kept_frames.sort_by_key(|(at, _)| *at);
+                    if kept_frames.len() > KEPT_FRAMES {
+                        kept_frames.remove(0);
+                    }
+                    shared.version += 1;
+                    *shared.made_of.entry((show_key, item_key)).or_default() += 1;
+                }
+                drop(shared);
+                strong.wake.notify_all();
+                continue;
+            }
+            Job::Tile(job) => job,
         };
         let (key, project, item) = job;
         let (show_key, item_key, level, n) = key;
@@ -463,6 +593,49 @@ impl Picture {
     #[must_use]
     pub fn version(&self) -> u64 {
         self.pictures.inner.lock().made_of.get(&(self.show_key, self.item_key)).copied().unwrap_or(0)
+    }
+
+    /// Stage frame `frame` of it moving ([`stage_frame`], [`MOVING_FPS`] a
+    /// second from its start): made (true), or asked for (with the one
+    /// after it, so it's ready on time) and the item's newest made before it
+    /// drawn meanwhile (false), or nothing yet. Quick: the window asks as
+    /// it draws.
+    #[must_use]
+    pub fn frame(&self, frame: u64) -> Option<(peniko::ImageData, bool)> {
+        let of = (self.show_key, self.item_key, self.item);
+        let mut shared = self.pictures.inner.lock();
+        // The newest asked: older ones still waiting are let go (a loop back
+        // to the start is newest too).
+        shared.frame_now.insert(of, frame);
+        let kept = shared.frames.get(&of);
+        if let Some((_, image)) = kept.and_then(|kept| kept.iter().find(|(at, _)| *at == frame)) {
+            let image = image.clone();
+            self.ask_frame(&mut shared, of, frame + 1);
+            return Some((image, true));
+        }
+        let before = kept.and_then(|kept| kept.iter().rev().find(|(at, _)| *at < frame).or_else(|| kept.last())).map(|(_, image)| image.clone());
+        self.ask_frame(&mut shared, of, frame);
+        self.ask_frame(&mut shared, of, frame + 1);
+        drop(shared);
+        self.pictures.inner.wake.notify_all();
+        before.map(|image| (image, false))
+    }
+
+    /// Frame `frame` asked for, unless it's made or asked already; a
+    /// worker woken for it (the frame asked ahead of a frame found made
+    /// too: without this it waited for the next miss, and a sleeping
+    /// worker never made it).
+    fn ask_frame(&self, shared: &mut Shared, of: FrameOf, frame: u64) {
+        let made = shared.frames.get(&of).is_some_and(|kept| kept.iter().any(|(at, _)| *at == frame));
+        if !made && shared.frames_waiting.insert((of, frame)) {
+            self.pictures.inner.wake.notify_all();
+            // Newest last; the frame after this one under it, so this one's made first.
+            shared.frames_asked.push((of, frame, self.project.clone()));
+            let n = shared.frames_asked.len();
+            if n >= 2 && shared.frames_asked[n - 2].1 == frame + 1 && shared.frames_asked[n - 2].0 == of {
+                shared.frames_asked.swap(n - 1, n - 2);
+            }
+        }
     }
 
     /// Tile `n` at `level` ([`TILE`] columns, a pixel row per fixture):

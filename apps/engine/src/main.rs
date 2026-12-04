@@ -1,7 +1,7 @@
 //! The engine process, and the command line that talks to it.
 //!
 //! ```text
-//! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256] [--dmx network]
+//! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256] [--dmx on] [--midi]
 //! engine play | record | stop | seek <seconds> | status | stats   (stop ends a recording, its takes in)
 //! engine new <folder>                               a new session folder, opened
 //! engine open <folder>                               a session folder: its history, and its

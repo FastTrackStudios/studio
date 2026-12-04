@@ -419,6 +419,14 @@ impl Values {
         self.set(name, Value::Bool(value))
     }
 
+    /// Whether flag `name` is set and true (false for a field that isn't
+    /// set, isn't a flag or isn't the spec's): what a canvas reads back of
+    /// an item's state (`item.selected`).
+    #[must_use]
+    pub fn flag_of(&self, name: &str) -> bool {
+        SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).and_then(|slot| self.0.get(slot)).is_some_and(|value| matches!(value, Value::Bool(true)))
+    }
+
     #[must_use]
     pub fn text(self, name: &str, value: &str) -> Self {
         self.set(name, Value::text(value))
@@ -432,6 +440,16 @@ impl Values {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_flag_reads_back_as_set() {
+        let item = Values::new().flag("item.selected", true).text("item.name", "Kick");
+        assert!(item.flag_of("item.selected"));
+        assert!(!Values::new().flag("item.selected", false).flag_of("item.selected"));
+        assert!(!item.flag_of("item.muted"), "not set");
+        assert!(!item.flag_of("item.name"), "not a flag");
+        assert!(!item.flag_of("no.such.field"));
+    }
 
     #[test]
     fn a_static_key_leaves_out_the_live_fields() {

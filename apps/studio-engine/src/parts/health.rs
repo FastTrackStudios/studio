@@ -63,6 +63,7 @@ impl Engine {
                         | Role::MidiInput(track)
                         | Role::MidiOutput(track)
                         | Role::Fader(track)
+                        | Role::PreFx(track)
                         | Role::Click(track)
                         | Role::MidiOutlet(track)
                         | Role::VideoOutlet(track),

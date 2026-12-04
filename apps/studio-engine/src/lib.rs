@@ -138,9 +138,10 @@ pub enum DmxOutput {
     /// Nowhere.
     #[default]
     Off,
-    /// sACN and Art-Net on the network (`dmx-artnet`), each universe once
-    /// it's patched to an output ([`Engine::dmx_out`]).
-    Network,
+    /// The outputs' sender (`dmx-artnet`): sACN and Art-Net on the network
+    /// and USB serial ports, each universe once it's patched to an output
+    /// ([`Engine::dmx_out`]).
+    Sender,
 }
 
 /// How to build the engine.
@@ -304,6 +305,8 @@ pub struct Engine {
     /// Buffer Guard, when the engine has it.
     guard: Option<Guard>,
     mix: Arc<Mutex<Mix>>,
+    /// Automation written by hand: the writer, and what faders hold.
+    writing: parts::writing::Writing,
     /// Every strip's levels, as readers read them.
     meters: Meters,
     device: Mutex<Device>,
@@ -599,8 +602,10 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         applied: project_graph::fixed(),
         nodes,
         master,
+        following: false,
         metronome,
         faders: BTreeMap::new(),
+        pre_faders: BTreeMap::new(),
         trims: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
@@ -627,9 +632,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
-    if config.dmx == DmxOutput::Network {
-        let network: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
-        dmx.set(Some(network));
+    if config.dmx == DmxOutput::Sender {
+        let sender: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
+        dmx.set(Some(sender));
     }
     #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
     let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
@@ -693,6 +698,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         audio_priority,
         guard,
         mix,
+        writing: parts::writing::Writing::default(),
         meters,
         device: warmed(device),
         setlists: warmed(None),
@@ -774,6 +780,8 @@ impl Engine {
             | Action::SongKey(_)
             | Action::SongChart(_)
             | Action::LightSafety(_)
+            | Action::Palette(_)
+            | Action::Desk(_)
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
@@ -791,7 +799,8 @@ impl Engine {
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Watch(_) => self.run_project(&action, asked),
-            Action::Transport(_) | Action::TransportLink(_) => self.run_transport(&action, asked),
+            Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
+            Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) => self.run_video(&action, asked),
@@ -800,7 +809,7 @@ impl Engine {
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),
-            Action::Hand(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) => self.run_lighting(&action, asked),
+            Action::Hand(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) => self.run_lighting(&action, asked),
             Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_chart(&action, asked),
             Action::Setlist(_)
             | Action::Library(_)
@@ -823,6 +832,7 @@ impl Engine {
             | Action::Connection(_)
             | Action::Read(ReadAction::GetSession | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
+            | Action::MidiSelection(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)

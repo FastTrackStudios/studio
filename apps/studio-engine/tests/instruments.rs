@@ -182,7 +182,7 @@ fn an_edit_to_a_note_is_heard_from_the_next_block() {
     engine
         .execute(EngineAction::MidiItem(MidiItemAction::MoveNotes {
             id: ItemId(1),
-            notes: vec![NoteId(2)],
+            notes: vec![NoteId(2)].into(),
             ticks: -(Q / 2),
             semitones: 0,
         }))

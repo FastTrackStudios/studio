@@ -263,9 +263,12 @@ fn channels(field: i32) -> Option<Channels> {
 
 /// Every track's receives as sends from their sources (`AUXRECV`, read as
 /// `project_loader.rs:1280-1300` did), then every hardware output
-/// (`HWOUT`). A receive whose source isn't a track is noted.
-pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> Vec<Send> {
+/// (`HWOUT`). A receive whose source isn't a track is noted. Also, for each
+/// track, the send each of its receives became (by the receive's place), so
+/// a receive's envelopes land on its send.
+pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<Vec<Option<SendId>>>) {
     let mut sends = Vec::new();
+    let mut receives: Vec<Vec<Option<SendId>>> = Vec::new();
     let mut next = 0;
     let mut id = || {
         next += 1;
@@ -277,12 +280,16 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> Vec<Send> {
             name: track.name.clone(),
         };
         let mut unroutable = 0;
+        let mut made = Vec::new();
         for receive in &track.receives {
             let source = usize::try_from(receive.source_track_index).ok().filter(|source| *source < file.tracks.len());
             let Some(source) = source else {
                 unroutable += 1;
+                made.push(None);
                 continue;
             };
+            let send = id();
+            made.push(Some(send));
             let mapping = receive.midi_channel_mapping();
             sends.push(Send {
                 gain: receive.volume,
@@ -303,7 +310,7 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> Vec<Send> {
                     },
                 }),
                 ..Send::new(
-                    id(),
+                    send,
                     track_id(source),
                     Destination::Track {
                         track: track_id(n),
@@ -315,6 +322,7 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> Vec<Send> {
         if unroutable > 0 {
             notes.add(&place, What::Receives { count: unroutable });
         }
+        receives.push(made);
         for output in &track.hardware_outputs {
             sends.push(Send {
                 gain: output.volume,
@@ -333,7 +341,7 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> Vec<Send> {
             });
         }
     }
-    sends
+    (sends, receives)
 }
 
 /// The tracks whose parent send is off (`MAINSEND 0`).
@@ -439,7 +447,10 @@ pub(crate) fn chain(
             let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
             envelopes.push(Envelope {
                 points: from.points.iter().map(|point| Point::new(point.time, point.value / scale)).collect(),
-                mode: if from.active { mode(from.mode) } else { Mode::Off },
+                // REAPER's envelope mode is the track's in Studio: the
+                // most frequent of a track's becomes its mode.
+                saved_mode: Some(mode(from.mode)),
+                bypassed: !from.active,
                 visible: from.visible,
                 armed: from.armed,
                 ..Envelope::new(
@@ -460,7 +471,7 @@ pub(crate) fn chain(
 }
 
 /// REAPER's automation mode number (0 trim/read … 4 latch, 5 latch preview).
-fn mode(number: i32) -> Mode {
+pub(crate) fn mode(number: i32) -> Mode {
     match number {
         1 => Mode::Read,
         2 => Mode::Touch,
@@ -479,36 +490,33 @@ fn mode(number: i32) -> Mode {
 pub(crate) fn envelopes(
     owner: Option<TrackId>,
     from: &[rpp::Envelope],
+    receives: &[Option<SendId>],
     numbers: &mut Numbers,
     place: &Place,
     notes: &mut Notes,
+    items: &mut Vec<automation::AutomationItem>,
 ) -> Vec<Envelope> {
     let mut envelopes = Vec::new();
     for envelope in from {
         let name = envelope.envelope_type.as_str();
-        let target = match (owner, name) {
-            (Some(track), "VOLENV2") => Target::Volume(track),
-            (Some(track), "VOLENV") => Target::VolumePreFx(track),
-            (Some(track), "PANENV2") => Target::Pan(track),
-            (Some(track), "PANENV") => Target::PanPreFx(track),
-            (Some(track), "WIDTHENV2") => Target::Width(track),
-            (Some(track), "WIDTHENV") => Target::WidthPreFx(track),
-            (Some(track), "MUTEENV" | "MUTEENV2") => Target::Mute(track),
-            (Some(track), _) => Target::Other {
-                track,
-                name: name.to_string(),
+        // A send's envelope, on the send its receive became.
+        let send = envelope.receive.and_then(|receive| receives.get(receive).copied().flatten());
+        let target: parameters::Address = match (owner, name, send) {
+            (Some(_), "AUXVOLENV", Some(send)) => Target::SendVolume(send).address(),
+            (Some(_), "AUXPANENV", Some(send)) => Target::SendPan(send).address(),
+            (Some(_), "AUXMUTEENV", Some(send)) => Target::SendMute(send).address(),
+            (Some(track), "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Track(track.0), parameters::strip::TRIM_VOLUME),
+            _ => match legacy_target(owner, name) {
+                Some(target) => target.address(),
+                None => {
+                    notes.add(place, What::Envelopes { count: 1 });
+                    continue;
+                }
             },
-            (None, "VOLENV2" | "VOLENV") => Target::MasterVolume,
-            (None, "PANENV2" | "PANENV") => Target::MasterPan,
-            (None, _) => {
-                notes.add(place, What::Envelopes { count: 1 });
-                continue;
-            }
         };
-        if !envelope.automation_items.is_empty() {
-            notes.add(place, What::AutomationItems { count: envelope.automation_items.len() });
-        }
-        let mute = matches!(target, Target::Mute(_));
+        let mute = matches!(name, "MUTEENV" | "MUTEENV2" | "AUXMUTEENV");
+        let id = numbers.envelope();
+        carry_items(&envelope.automation_items, id, items);
         let default_shape = Shape::from_reaper(envelope.default_shape);
         envelopes.push(Envelope {
             points: envelope
@@ -524,14 +532,78 @@ pub(crate) fn envelopes(
                     tension: point.bezier_tension.unwrap_or(0.0),
                 })
                 .collect(),
-            mode: if envelope.active { Mode::TrimRead } else { Mode::Off },
+            bypassed: !envelope.active,
             visible: envelope.visible,
             armed: envelope.armed,
+            default_shape,
             height: u32::try_from(envelope.lane_height).ok().filter(|height| *height > 0),
-            ..Envelope::new(numbers.envelope(), target)
+            ..Envelope::new(id, target)
         });
     }
     envelopes
+}
+
+/// The automation items an envelope's `POOLEDENVINST` lines place, on
+/// envelope `envelope`, each of its project pool (`<POOLEDENV>` by id).
+/// REAPER's baseline is the curve's centre (0.5 leaves it as it is); ours
+/// is where its bottom sits, so ours is REAPER's less half the amplitude.
+/// (Read from REAPER's file format; not yet checked against a file REAPER
+/// itself saved with items levelled.)
+pub(crate) fn carry_items(from: &[rpp::types::envelope::AutomationItem], envelope: EnvelopeId, items: &mut Vec<automation::AutomationItem>) {
+    for item in from {
+        let id = automation::AutomationItemId(items.len() as u64 + 1);
+        let pool = automation::PoolId(u64::try_from(item.pool_index).unwrap_or(0));
+        items.push(automation::AutomationItem {
+            offset: item.start_offset.max(0.0),
+            loops: item.loop_enabled,
+            rate: if item.play_rate > 0.0 { item.play_rate } else { 1.0 },
+            baseline: (item.baseline - item.amplitude / 2.0).clamp(0.0, 1.0),
+            amplitude: item.amplitude.clamp(-1.0, 1.0),
+            muted: item.muted,
+            ..automation::AutomationItem::new(id, envelope, pool, item.position, item.length)
+        });
+    }
+}
+
+/// The project's pools (`<POOLEDENV>`), as automation pools by their id.
+pub(crate) fn pools(file: &ReaperProject) -> Vec<automation::Pool> {
+    file.pooled_envelopes
+        .iter()
+        .map(|pool| automation::Pool {
+            id: automation::PoolId(u64::try_from(pool.id).unwrap_or(0)),
+            length: pool.source_length,
+            points: pool.points.iter().map(|point| Point {
+                at: point.position,
+                value: point.value,
+                shape: match point.shape {
+                    EnvelopePointShape::Default => Shape::Linear,
+                    shape => Shape::from_reaper(shape as i32),
+                },
+                tension: point.bezier_tension.unwrap_or(0.0),
+            }).collect(),
+        })
+        .collect()
+}
+
+/// A track's (or the master's) envelope REAPER names, by its chunk's name:
+/// the strip's own, or kept by name.
+fn legacy_target(owner: Option<TrackId>, name: &str) -> Option<Target> {
+    Some(match (owner, name) {
+            (Some(track), "VOLENV2") => Target::Volume(track),
+            (Some(track), "VOLENV") => Target::VolumePreFx(track),
+            (Some(track), "PANENV2") => Target::Pan(track),
+            (Some(track), "PANENV") => Target::PanPreFx(track),
+            (Some(track), "WIDTHENV2") => Target::Width(track),
+            (Some(track), "WIDTHENV") => Target::WidthPreFx(track),
+            (Some(track), "MUTEENV" | "MUTEENV2") => Target::Mute(track),
+            (Some(track), _) => Target::Other {
+                track,
+                name: name.to_string(),
+            },
+            (None, "VOLENV2" | "VOLENV") => Target::MasterVolume,
+            (None, "PANENV2" | "PANENV") => Target::MasterPan,
+            (None, _) => return None,
+        })
 }
 
 /// A track's fixed lanes (REAPER 7): its lanes, each with an id of its

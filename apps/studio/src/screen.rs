@@ -87,6 +87,9 @@ pub struct Platform {
     /// The folder theme packs a person adds are kept in (the config's
     /// `themes`), if there is one.
     pub themes: Option<std::path::PathBuf>,
+    /// Where requests from outside (an agent's tools, `crate::control`)
+    /// wait for this window: taken in on each frame.
+    pub control: Option<crate::control::Slot>,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -269,6 +272,9 @@ pub struct Screen {
     /// The setlist is drawn in the window's own title bar (the shell's,
     /// `native.rs`), not as a row of the window's.
     pub in_title_bar: Rc<Cell<bool>>,
+    /// The stage desk's right-hand window: it shows Ignition while the
+    /// song has lighting, the mixer ("Stage right") while it hasn't.
+    stage_right: bool,
 }
 
 /// How often the window looks at its theme's files, by its clock: four
@@ -370,6 +376,7 @@ impl Screen {
             sets_seen: Rc::new(Cell::new(None)),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
+            stage_right: platform.screenset.eq_ignore_ascii_case(crate::studio::STAGE_RIGHT),
             platform,
         }
     }
@@ -627,24 +634,21 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        // What this window can't show is said in its own words, not as a
+        // call's bad arguments (that wording is for a caller outside).
         if let Some(why) = self.not_shown_here(&action) {
             let mut refused = self.refused;
             refused.set(Some(why));
             return;
         }
-        // A setlist's: the hub's, which loads the song in the engine and
-        // has every window follow it.
-        if let Action::Perform(perform) = action {
-            return self.perform(perform);
-        }
-        let workspace = matches!(action, Action::Workspace(_));
-        let by = self.platform.studio.borrow().who().author;
-        let now = self.now();
-        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
+        let said = self.refused.peek().clone();
+        let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
             Ok(_) => {
-                if refused.peek().is_some() {
+                // Cleared, unless the action itself said something on the
+                // way (a theme that couldn't be found, drawn as it was).
+                if refused.peek().is_some() && *refused.peek() == said {
                     refused.set(None);
                 }
             }
@@ -653,11 +657,30 @@ impl Screen {
                 refused.set(Some(why.to_string()));
             }
         }
+    }
+
+    /// Run one named action as this window's person and say what it
+    /// answered: what a press does ([`Screen::run_action`]), and what a
+    /// request from outside the process runs (`crate::control`).
+    pub fn run_request(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        if let Some(why) = self.not_shown_here(&action) {
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
+        // A setlist's: the hub's, which loads the song in the engine and
+        // has every window follow it.
+        if let Action::Perform(perform) = action {
+            return self.try_perform(perform).map(|()| None);
+        }
+        let workspace = matches!(action, Action::Workspace(_));
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
         if workspace {
             self.follow_workspace();
             self.follow_theme();
         }
         self.redraw();
+        done
     }
 
     /// Why `action` can't be done in this window: a screenset it has no
@@ -912,6 +935,7 @@ impl Screen {
         let done = match change {
             Change::Item(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::LightingItem(action) }, now).map(drop),
             Change::Show(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Show).collect(), now),
+            Change::Palette(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Palette).collect(), now),
             Change::Hand(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::Hand(action) }, now).map(drop),
         };
         let mut refused = self.refused;
@@ -1086,24 +1110,31 @@ impl Screen {
     /// Do a setlist's action (`perform.*`: a song or setlist switched to,
     /// one opened or closed) through the hub; refused, the bottom line says why.
     pub fn perform(&self, action: setlist::PerformAction) {
+        // Its refusal is shown on the window's line (try_perform's).
+        let _ = self.try_perform(action);
+    }
+
+    /// [`Screen::perform`], answering what happened: a request from
+    /// outside the process gets the set's refusal, not only the window.
+    pub fn try_perform(&self, action: setlist::PerformAction) -> Result<(), actions::Refusal> {
+        let mut refused = self.refused;
         let Some(hub) = &self.platform.hub else {
-            let mut refused = self.refused;
             refused.set(Some("setlists are played by the studio hosting the session".into()));
-            return;
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: Action::Perform(action).name().to_string() }));
         };
         let now = self.now();
-        let done = hub.borrow_mut().perform(action, now);
-        let mut refused = self.refused;
-        match done {
+        let done = hub.borrow_mut().perform_typed(action, now);
+        match &done {
             Ok(()) => {
                 if refused.peek().is_some() {
                     refused.set(None);
                 }
             }
-            Err(why) => refused.set(Some(why)),
+            Err(why) => refused.set(Some(why.to_string())),
         }
         self.follow_sets(now);
         self.redraw();
+        done
     }
 
     /// The windows follow the engine's song, and the setlist bar what the
@@ -1137,6 +1168,24 @@ impl Screen {
         }
         if followed {
             self.redraw();
+        }
+        self.follow_the_lights();
+    }
+
+    /// The stage desk's right-hand window: Ignition while the song loaded
+    /// has lighting (lighting items), else the mixer.
+    /// Looked at when the song may have changed, and twice a second; a
+    /// screenset someone chose by hand that is neither is left alone.
+    fn follow_the_lights(&self) {
+        if !self.stage_right {
+            return;
+        }
+        let lit = lit(&self.project.peek());
+        let Some(shown) = self.screenset() else { return };
+        let wanted = if lit { crate::studio::IGNITION } else { crate::studio::STAGE_RIGHT };
+        let ours = shown.eq_ignore_ascii_case(crate::studio::IGNITION) || shown.eq_ignore_ascii_case(crate::studio::STAGE_RIGHT);
+        if ours && !shown.eq_ignore_ascii_case(wanted) {
+            self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(wanted.into()) }.into());
         }
     }
 
@@ -1220,10 +1269,18 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
+            // The song may have arrived since it was switched to (a new copy
+            // fills over a few frames): the stage desk's right window looks again.
+            self.follow_the_lights();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
             self.follow_theme_files();
+        }
+        // Requests from outside the process for this window (an agent's
+        // tools), taken in as presses are.
+        if let Some(slot) = &self.platform.control {
+            slot.serve(self, &self.platform);
         }
         // One deferred action a frame, after the engine has had this frame's block.
         let next = self.deferred.borrow_mut().pop_front();
@@ -1501,6 +1558,11 @@ pub fn App() -> Element {
     }
 }
 
+/// Whether a song has lighting: an item that plays lights.
+pub fn lit(project: &ProjectState) -> bool {
+    project.items.all().iter().any(|item| item.kind == lighting_item::KIND)
+}
+
 /// The window's screen, handed to what the shell draws outside the
 /// window's body (its title bar): always equal, it's one window's.
 #[derive(Clone)]
@@ -1677,7 +1739,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 13] = [
+pub const LAYOUTS: [(&str, Holds); 14] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1795,6 +1857,18 @@ pub const LAYOUTS: [(&str, Holds); 13] = [
         Holds {
             transport: false,
             centre: "signal live",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the stage desk's right-hand window: the mixer, Ignition
+    // while the song has lighting (`Screen::follow_the_lights`).
+    (
+        crate::studio::STAGE_RIGHT,
+        Holds {
+            transport: false,
+            centre: "mixer",
             under: None,
             track_panel: None,
             beside: None,

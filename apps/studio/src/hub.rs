@@ -160,19 +160,26 @@ impl Hub {
     ///
     /// No setlists' folder, or the performer's refusal (the words).
     pub fn perform(&mut self, action: PerformAction, now_ms: f64) -> Result<(), String> {
+        self.perform_typed(action, now_ms).map_err(|why| why.to_string())
+    }
+
+    /// [`Hub::perform`], its refusal typed: the set's own, or not served
+    /// when there are no setlists to play.
+    pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
         use setlist::SetPerformer as _;
-        let performer = self.engine.performer().ok_or("there's no setlists' folder")?;
+        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        let performer = self.engine.performer().ok_or_else(not_here)?;
         let started = std::time::Instant::now();
         self.sets.leave(self.position());
         let seek = match self.sets.before(action.clone()) {
             crate::sets::Before::Perform(action) => {
-                performer.perform(action.clone()).map_err(|why| why.to_string())?;
+                performer.perform(action.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
-                performer.perform(PerformAction::CloseSetlist).map_err(|why| why.to_string())?;
+                performer.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
-                performer.perform(open.clone()).map_err(|why| why.to_string())?;
+                performer.perform(open.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
             }
         };
@@ -203,12 +210,18 @@ impl Hub {
         if was == now {
             return false;
         }
+        // Another song of the same session (a part of the show): a seek, no
+        // document replaced, nothing for the windows to follow.
+        let replaced = was.0 != now.0;
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
         if let Some(performance) = &performance
             && (self.sets.shown.as_ref() != Some(&performance.setlist) || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
         {
             self.sets.after(&PerformAction::GoToSong { entry: performance.current }, Some(performance));
             self.following.revision += 1;
+        }
+        if !replaced {
+            return false;
         }
         let Some(rejoin) = &self.following.rejoin else { return false };
         self.following.rejoins += 1;
@@ -260,6 +273,7 @@ impl Hub {
         let mut outlines = BTreeMap::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
             let setlist::Availability::Here { folder, .. } = available else { continue };
+            // A part of a show is cut to its part by the bar (`Song::part`).
             let outline = self.outlines.entry(folder.clone()).or_insert_with(|| outline_of(std::path::Path::new(folder)));
             if let Some(outline) = outline {
                 outlines.insert(entry.id, outline.clone());

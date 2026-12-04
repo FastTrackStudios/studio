@@ -60,6 +60,8 @@ use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
 use render_ahead::{LiveTrackAction, LiveTracks};
 use song_chart::{SongChart, SongChartAction, SongChartError};
 use light_safety::{SafetyAction, SafetyError, SafetyRules};
+use palette::{PaletteAction, PaletteError};
+use playback::{DeskAction, PlaybackError};
 use song_key::{SongKey, SongKeyAction, SongKeyError};
 use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
@@ -238,6 +240,57 @@ impl ProjectState {
         }
     }
 
+    /// Whose automation mode the envelope on `address` plays and writes by:
+    /// a strip's own track (or the master); a send's, its source track's;
+    /// an effect block's, the track whose chain holds it (an item's chain,
+    /// that item's track); an item's or take's, the item's track. `None`
+    /// for what no track owns (the project, lighting, video) or what isn't
+    /// there: such an envelope plays as read.
+    pub fn mode_owner(&self, address: &parameters::Address) -> Option<automation::ModeOwner> {
+        use automation::ModeOwner;
+        use parameters::Holder;
+        let item_track = |item: u64| self.items.get(item::ItemId(item)).map(|item| ModeOwner::Track(item.track));
+        match address.holder {
+            Holder::Track(_) | Holder::Master => automation::mode_owner_of(address),
+            Holder::Send(send) => self.routing.send(routing::SendId(send)).map(|send| ModeOwner::Track(send.from)),
+            Holder::Item(item) | Holder::Take { item, .. } => item_track(item),
+            Holder::Slot(block) => {
+                let (owner, _, _) = self.effects.block(block)?;
+                match owner {
+                    effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(ModeOwner::Track(track)),
+                    effect_chains::Owner::Master => Some(ModeOwner::Master),
+                    effect_chains::Owner::Item(item) => item_track(item.0),
+                    effect_chains::Owner::Monitoring => None,
+                }
+            }
+            Holder::Project | Holder::Lighting | Holder::Video => None,
+        }
+    }
+
+    /// Whether `envelope` plays: it has points, isn't bypassed, and its
+    /// track's mode isn't off. What the engine plays and the graph places
+    /// nodes for.
+    pub fn plays(&self, envelope: &Envelope) -> bool {
+        let has_curve = !envelope.points.is_empty() || self.automation_items.on(envelope.id).any(|item| !item.muted);
+        has_curve && !envelope.bypassed && self.mode_for(&envelope.target) != automation::Mode::Off
+    }
+
+    /// Whether `track` has a pre-FX volume or pan envelope that plays: it
+    /// then has a node of its own before its effects.
+    pub fn pre_fx_automated(&self, track: TrackId) -> bool {
+        [parameters::strip::VOLUME_PRE_FX, parameters::strip::PAN_PRE_FX].iter().any(|name| {
+            self.automation
+                .on(&parameters::Address::new(parameters::Holder::Track(track.0), *name))
+                .is_some_and(|envelope| self.plays(envelope))
+        })
+    }
+
+    /// The mode the envelope on `address` plays by (trim-read where no
+    /// track owns it).
+    pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {
+        self.mode_owner(address).map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
+    }
+
     /// Whether both lanes an edit works between are `track`'s.
     pub fn has_edit_lanes(&self, track: TrackId, lanes: &editing::EditLanes) -> bool {
         let owner = Owner::Track(track);
@@ -316,6 +369,10 @@ pub enum ProjectAction {
     SongKey(SongKeyAction),
     SongChart(SongChartAction),
     Safety(SafetyAction),
+    /// The show's typed palettes and schemes (`palette.*`).
+    Palette(PaletteAction),
+    /// The show's desk: its columns and entries (`desk.*`).
+    Desk(DeskAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
@@ -391,6 +448,8 @@ from_actions!(
     SongKey(SongKeyAction),
     SongChart(SongChartAction),
     Safety(SafetyAction),
+    Palette(PaletteAction),
+    Desk(DeskAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction)
@@ -494,6 +553,10 @@ pub enum ProjectError {
     #[error(transparent)]
     Safety(#[from] SafetyError),
     #[error(transparent)]
+    Palette(#[from] PaletteError),
+    #[error(transparent)]
+    Desk(#[from] PlaybackError),
+    #[error(transparent)]
     Levelers(#[from] LevelerError),
     #[error(transparent)]
     AutomationItems(#[from] AutomationItemError),
@@ -509,6 +572,8 @@ pub enum ProjectRefusal {
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]
     NoSuchTarget { target: parameters::Address },
+    #[error("there's no track {} to have an automation mode", track.0)]
+    NoTrackForMode { track: TrackId },
     #[error("there's no {owner:?} to have lanes")]
     NoSuchOwner { owner: Owner },
     #[error("{owner:?} has no lane {}", lane.0)]

@@ -64,6 +64,10 @@ pub struct Metronome {
     /// on the control side. `None` until a project is followed.
     #[value]
     grid: Option<Grid>,
+    /// Silent whatever the transport says: while the transport follows
+    /// another player, which plays the sound.
+    #[value]
+    silent: bool,
     /// The map the grid was worked out from, and the rate it's for.
     #[control]
     followed: (Option<TempoMap>, SampleRate),
@@ -81,7 +85,7 @@ pub struct Metronome {
 /// A metronome for an engine running at `rate`, following no project yet.
 /// Allocates the clicks.
 pub fn metronome(rate: SampleRate) -> (MetronomeController, MetronomeProcessor) {
-    Metronome::pair(None, (None, rate), rate, click(PITCH, rate), click(ACCENT_PITCH, rate))
+    Metronome::pair(None, false, (None, rate), rate, click(PITCH, rate), click(ACCENT_PITCH, rate))
 }
 
 impl MetronomeController {
@@ -96,6 +100,12 @@ impl MetronomeController {
         let grid = Grid::of(map, followed.1);
         self.set_grid(Some(grid));
         followed.0 = Some(map.clone());
+    }
+
+    /// Silent from the next block on, whatever the transport says (`true`
+    /// while following another player, which plays the sound), or not.
+    pub fn silence(&self, silent: bool) {
+        self.set_silent(silent);
     }
 }
 
@@ -117,6 +127,7 @@ impl Processor for MetronomeProcessor {
         };
         let (rate, beat, accent, sounding) = (self.rate, &self.beat, &self.accent, &mut self.sounding);
         let published = self.grid.read();
+        let silent = *self.silent.read();
         self.follow.block(timeline, block.frames, |run| {
             // No project followed: the transport's tempo (a grid with no
             // list allocates nothing).
@@ -128,7 +139,7 @@ impl Processor for MetronomeProcessor {
                     &unfollowed
                 }
             };
-            let mut next = if run.playing && run.metronome { grid.first_at_or_after(run.position.0) } else { None };
+            let mut next = if run.playing && run.metronome && !silent { grid.first_at_or_after(run.position.0) } else { None };
             for frame in run.offset..run.offset + run.frames {
                 let at = run.position.0 + i64::from(frame - run.offset);
                 if let Some(place) = next {

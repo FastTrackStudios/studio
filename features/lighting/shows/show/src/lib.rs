@@ -279,6 +279,8 @@ impl ShowDocument {
             venue,
             lists: Vec::new(),
             library: Library::default(),
+            palettes: palette::Palettes::default(),
+            desk: playback::Desk::default(),
         };
         for mut list in lists {
             if show.list(list.id).is_some() {

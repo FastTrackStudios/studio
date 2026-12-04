@@ -76,7 +76,7 @@ impl Joined {
     }
 
     fn presence(&self) -> Presence {
-        Presence { timeline: self.timeline.presence.clone(), pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }), playhead: None, gesture: self.gesture.clone() }
+        Presence { timeline: self.timeline.presence.clone(), pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }), playhead: None, gesture: self.gesture.clone(), midi: Default::default() }
     }
 
     fn hello(&self, now_ms: f64) -> Frame {

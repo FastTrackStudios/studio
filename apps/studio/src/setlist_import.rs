@@ -1,4 +1,5 @@
-//! `studio import-setlist <setlist note> <folder> [--id <id>] [--charts]`:
+//! `studio import-setlist <setlist note> <folder> [--id <id>] [--charts]
+//! [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]]`:
 //! a setlist kept in a vault (a setlist note, each song's folder with its
 //! `.rpp`, `.kf` and `.lrc`) made Studio's own in `<folder>`, which is all
 //! that's written:
@@ -9,48 +10,86 @@
 //! <folder>/Setlists/<id>.setlist           the setlist: a section a set, an entry a song
 //! ```
 //!
+//! Each song is the first of these that it has:
+//!
+//! - **A part of the show** (`--show`: one REAPER project holding the
+//!   whole set): the stretch from the marker named for it to the next
+//!   `SONG END`; the show is one session, the entry names its part. A
+//!   light show of its own besides is laid into the show there (its
+//!   lighting tracks, sections and show library; the show's audio and
+//!   tempo map kept): never a session apart.
+//! - **A light show** (`--lighting`: old Studio's show data, `songs/<set>/<song>.json[.zz]`
+//!   with its audio plan `<song>.audio.json`): a session of its own made by
+//!   `show-import` (its lighting tracks and scenes, its clock as the tempo
+//!   map, its sections, the venue's patch and the show library), with a
+//!   Reference track playing the recording in the song's folder (`Media/`)
+//!   where the show's clock has it.
+//! - **A `.rpp` in its folder**: a session of its own.
+//!
+//! Every session written has its sections coloured by kind
+//! (`setlist_import::sections`), as old Studio coloured them on opening:
+//! the REAPER projects carry no region colours.
+//!
 //! The vault is only read. Run again, it writes the same files again (a
 //! song's session text is written over; a folder with a history opens it
 //! with the text's differences on top). `--charts` lays each song's `.kf`
 //! (with its `.lrc`) into its session as the chart lane and the Music Stand
-//! read it. Then: `STUDIO_SONGS=<folder>/Songs STUDIO_SETLISTS=<folder>/Setlists studio --setlist <id>`.
+//! read it; not into a show (one chart a session). Then:
+//! `STUDIO_SONGS=<folder>/Songs STUDIO_SETLISTS=<folder>/Setlists studio --setlist <id>`.
 
 use std::fmt::Write as _;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use setlist::{SetlistAction, SetlistId, SetlistStore as _};
-use setlist_import::{chart, plan, session, vault};
+use setlist_import::{chart, plan, sections, session, show, vault};
 use studio_engine::Engine;
 
 /// What the command was asked.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Options {
     pub note: PathBuf,
     pub to: PathBuf,
     pub id: Option<String>,
     pub charts: bool,
+    /// The whole set as one REAPER project.
+    pub show: Option<PathBuf>,
+    /// Old Studio's lighting data (`songs/`, `library/`, `venues/`, `profiles/`, `fixtures/`).
+    pub lighting: Option<PathBuf>,
+    pub venue: Option<String>,
+    /// The set's name in the lighting data (`songs/<set>/`); default the setlist's id.
+    pub lighting_set: Option<String>,
 }
 
 impl Options {
-    /// `<setlist note> <folder> [--id <id>] [--charts]`.
+    /// `<setlist note> <folder> [--id <id>] [--charts] [--show <rpp>] [--lighting <dir> --venue <name> [--lighting-set <set>]]`.
     ///
     /// # Errors
     ///
     /// What's missing or not understood, with the usage.
     pub fn parse(args: &[String]) -> Result<Options, String> {
-        const USAGE: &str = "studio import-setlist <setlist note .md> <folder> [--id <setlist id>] [--charts]";
-        let (mut paths, mut id, mut charts) = (Vec::new(), None, false);
+        const USAGE: &str = "studio import-setlist <setlist note .md> <folder> [--id <setlist id>] [--charts] [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]]";
+        let mut options = Options::default();
+        let mut paths = Vec::new();
         let mut args = args.iter();
         while let Some(arg) = args.next() {
+            let mut value = || args.next().cloned().ok_or(USAGE);
             match arg.as_str() {
-                "--id" => id = Some(args.next().cloned().ok_or(USAGE)?),
-                "--charts" => charts = true,
+                "--id" => options.id = Some(value()?),
+                "--charts" => options.charts = true,
+                "--show" => options.show = Some(PathBuf::from(value()?)),
+                "--lighting" => options.lighting = Some(PathBuf::from(value()?)),
+                "--venue" => options.venue = Some(value()?),
+                "--lighting-set" => options.lighting_set = Some(value()?),
                 flag if flag.starts_with("--") => return Err(format!("{flag}? {USAGE}")),
                 path => paths.push(PathBuf::from(path)),
             }
         }
-        let [note, to] = <[PathBuf; 2]>::try_from(paths).map_err(|_| USAGE.to_owned())?;
-        Ok(Options { note, to, id, charts })
+        if options.lighting.is_some() != options.venue.is_some() {
+            return Err(format!("--lighting and --venue go together: {USAGE}"));
+        }
+        [options.note, options.to] = <[PathBuf; 2]>::try_from(paths).map_err(|_| USAGE.to_owned())?;
+        Ok(options)
     }
 }
 
@@ -79,6 +118,70 @@ fn beside(folder: &Path, title: &str, extension: &str) -> Option<PathBuf> {
     named.exists().then_some(named)
 }
 
+/// A song's light show in old Studio's data: its song file's text (packed
+/// or not) and its audio plan, when it has both.
+fn light_show(data: &Path, set: &str, song: &str) -> Option<(String, show_import::AudioPlan)> {
+    let songs = data.join("songs").join(set);
+    let plain = songs.join(format!("{song}.json"));
+    let text = if plain.is_file() {
+        std::fs::read_to_string(&plain).ok()?
+    } else {
+        let packed = std::fs::read(songs.join(format!("{song}.json.zz"))).ok()?;
+        let mut text = String::new();
+        flate2::read::ZlibDecoder::new(packed.as_slice()).read_to_string(&mut text).ok()?;
+        text
+    };
+    let plan = serde_json::from_str(&std::fs::read_to_string(songs.join(format!("{song}.audio.json"))).ok()?).ok()?;
+    Some((text, plan))
+}
+
+/// The recording in a song's folder: the first `.ogg`, `.wav` or `.flac` in its `Media/`.
+fn recording_in(folder: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder.join("Media"))
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| ["ogg", "wav", "flac"].iter().any(|x| e.eq_ignore_ascii_case(x))))
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// A song's light show made its session (show-import), its recording on a
+/// Reference track where the show's clock has it. The report's lines too.
+fn lit_session(data: &Path, venue: &str, set: &str, text: &str, plan: &show_import::AudioPlan, recording: Option<&Path>) -> Result<(project::ProjectState, Vec<String>), String> {
+    let library = std::fs::read_to_string(data.join("library").join(format!("{set}.json"))).ok();
+    let mut fixtures = light_fixture::Library::load_dir(data.join("fixtures"));
+    fixtures.load_aliases(data.join("gdtf/aliases.json"));
+    let imported = show_import::import(&show_import::Sources {
+        song: text,
+        plan,
+        set_library: library.as_deref(),
+        venue: &data.join("venues").join(venue),
+        profile: &data.join("profiles/ignition.ig-profile"),
+        fixtures: &fixtures,
+    })
+    .map_err(|why| format!("the light show: {why}"))?;
+    let mut lines = vec![format!("  lighting: {:?}", imported.translation.counts)];
+    lines.extend(imported.translation.not_carried.iter().map(|n| format!("  lighting not carried: {}: {}", n.what, n.why)));
+    let mut project = imported.project;
+    if let Some(recording) = recording {
+        let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().unwrap_or(0) + 1);
+        let item = item::ItemId(project.items.all().iter().map(|i| i.id.0).max().unwrap_or(0) + 1);
+        let audio = audio_item::AudioItem::new(recording.to_string_lossy()).item(item, track, imported.audio_start, plan.seconds);
+        project = project
+            .apply_all(&[
+                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") }),
+                project::ProjectAction::Item(item::ItemAction::AddItem { item: audio }),
+            ])
+            .map_err(|why| format!("the recording: {why}"))?;
+        lines.push(format!("  recording: {} from {:.3} s, {:.1} s long", recording.display(), imported.audio_start, plan.seconds));
+    } else {
+        lines.push("  recording: none in the song's Media folder (the show plays to its clock alone)".into());
+    }
+    Ok((project, lines))
+}
+
 /// Import as `options` says, through `engine`'s setlist store (it writes
 /// the songs' and the setlist's files). Gives the report, a line a thing.
 ///
@@ -101,29 +204,122 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
         ..config.clone()
     });
     let store = engine.setlist_store().ok_or("the setlist store didn't open")?;
-    let (planned, library, setlist) = plan::plan(&note, &id, &|line| rpp_in(&vault.join(&line.folder), &line.title).is_some());
     let mut report = String::new();
-    let _ = writeln!(report, "{} ({}): {} songs in {} sets, from {}", note.title, id.0, planned.len(), note.sets.len(), vault.display());
-    for (line, planned) in note.songs().zip(&planned) {
+    let _ = writeln!(report, "{} ({}): {} songs in {} sets, from {}", note.title, id.0, note.songs().count(), note.sets.len(), vault.display());
+    // The show, when the set is one project: imported once, written once.
+    let mut show = match &options.show {
+        None => None,
+        Some(rpp) => {
+            let text = std::fs::read_to_string(rpp).map_err(|why| format!("{}: {why}", rpp.display()))?;
+            let folder = rpp.parent().unwrap_or(Path::new("."));
+            let imported = session::from_rpp_finding(&text, folder, &|path| path.exists()).map_err(|why| format!("{}: {why}", rpp.display()))?;
+            let title = rpp.file_stem().map_or_else(|| "Show".into(), |stem| stem.to_string_lossy().into_owned());
+            let mut song = song::Song::titled(&title);
+            song.colour = Some(song::title_colour(&title));
+            let planned = plan::Planned { song, folder: plan::folder_name(&title), has_session: true };
+            let (f, s) = (imported.file, imported.session);
+            let missing = imported.project.items.all().iter().filter(|item| format!("{:?}", item.data).contains("/Users/")).count();
+            let _ = writeln!(report, "\nthe show: {} (one session, a song a part of it)", rpp.display());
+            let _ = writeln!(
+                report,
+                "  in the file / in the session: tracks {}/{}, items {}/{}, tempo points {}/{}, markers {}/{}, regions {}/{}, effects {}/{}",
+                f.tracks, s.tracks, f.items, s.items, f.tempo_points, s.tempo_points, f.markers, s.markers, f.regions, s.regions, f.effects, s.effects
+            );
+            let _ = writeln!(report, "  media not found on this machine: {missing} items");
+            let mut kinds: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+            for note in &imported.not_carried {
+                *kinds.entry(format!("{:?}", note.what).split([' ', '{', '(']).next().unwrap_or_default().to_owned()).or_default() += 1;
+            }
+            for (kind, count) in kinds {
+                let _ = writeln!(report, "  not carried: {kind} x{count}");
+            }
+            Some((planned, imported.project))
+        }
+    };
+    let lighting_set = options.lighting_set.clone().unwrap_or_else(|| id.0.clone());
+    let lit = |line: &vault::Line| {
+        let data = options.lighting.as_deref()?;
+        light_show(data, &lighting_set, &song::SongId::from_title(&line.title)?.0)
+    };
+    let shapes: Vec<plan::Shape> = note
+        .songs()
+        .map(|line| {
+            let part = show.as_ref().and_then(|(_, project)| show::part_of(project, &line.title));
+            plan::Shape::of(part, lit(line).is_some() || rpp_in(&vault.join(&line.folder), &line.title).is_some())
+        })
+        .collect();
+    let (planned, library, setlist) = plan::plan_shaped(&note, &id, show.as_ref().map(|(planned, _)| planned), &|line| {
+        note.songs().position(|other| std::ptr::eq(other, line)).map_or(plan::Shape::Nothing, |n| shapes[n])
+    });
+    for ((line, planned), shape) in note.songs().zip(&planned).zip(&shapes) {
         let from = vault.join(&line.folder);
         let folder = songs_root.join(&planned.folder);
-        let Some(rpp) = rpp_in(&from, &line.title) else {
-            let _ = writeln!(report, "\n{}: no session (no .rpp in {}): in the setlist, shown as not here", line.title, from.display());
-            continue;
+        let mut project = match (*shape, lit(line)) {
+            (plan::Shape::Own, Some((text, audio_plan))) => {
+                let _ = writeln!(report, "\n{} (a light show: {}/{})", line.title, lighting_set, song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default());
+                let (project, lines) = lit_session(options.lighting.as_deref().unwrap_or(Path::new(".")), options.venue.as_deref().unwrap_or_default(), &lighting_set, &text, &audio_plan, recording_in(&from).as_deref())?;
+                for line in lines {
+                    let _ = writeln!(report, "{line}");
+                }
+                project
+            }
+            (plan::Shape::Own, None) => {
+                let rpp = rpp_in(&from, &line.title).ok_or("a song with a session has an .rpp")?;
+                let rpp_text = std::fs::read_to_string(&rpp).map_err(|why| format!("{}: {why}", rpp.display()))?;
+                let imported = session::from_rpp(&rpp_text, &from).map_err(|why| format!("{}: {why}", rpp.display()))?;
+                let _ = writeln!(report, "\n{} ({})", line.title, rpp.display());
+                let (f, s) = (imported.file, imported.session);
+                let _ = writeln!(
+                    report,
+                    "  in the file / in the session: tracks {}/{}, items {}/{}, tempo points {}/{}, markers {}/{}, regions {}/{}, effects {}/{}",
+                    f.tracks, s.tracks, f.items, s.items, f.tempo_points, s.tempo_points, f.markers, s.markers, f.regions, s.regions, f.effects, s.effects
+                );
+                for note in &imported.not_carried {
+                    let _ = writeln!(report, "  not carried: {note:?}");
+                }
+                imported.project
+            }
+            (plan::Shape::PartOf(part), lit_show) => {
+                let _ = writeln!(report, "\n{}: part of the show, {:.3} s to {:.3} s ({:.1} s)", line.title, part.start, part.end, part.end - part.start);
+                if let (Some((text, audio_plan)), Some((_, show_project))) = (lit_show, show.as_mut()) {
+                    let _ = writeln!(report, "  a light show besides ({}/{}): laid into the show at {:.3} s", lighting_set, song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default(), part.start);
+                    let (own, lines) = lit_session(options.lighting.as_deref().unwrap_or(Path::new(".")), options.venue.as_deref().unwrap_or_default(), &lighting_set, &text, &audio_plan, recording_in(&from).as_deref())?;
+                    for line in lines {
+                        let _ = writeln!(report, "{line}");
+                    }
+                    let laid = show::lay_in(show_project, &own, part.start).map_err(|why| format!("{}: {why}", line.title))?;
+                    let _ = writeln!(
+                        report,
+                        "  laid: tracks {} ({}), items {}, sections {}, markers {}, lighting {}; the two clocks at most {:.6} s apart",
+                        laid.tracks.len(),
+                        laid.tracks.join(", "),
+                        laid.items,
+                        laid.regions,
+                        laid.markers,
+                        if laid.lighting { "fixtures, patch and show library" } else { "none" },
+                        laid.tempo_apart
+                    );
+                    let audio: Vec<String> = laid
+                        .project
+                        .items
+                        .all()
+                        .iter()
+                        .filter(|item| item.kind == "audio" && (part.start..part.end).contains(&item.position))
+                        .filter_map(|item| Some(format!("{} at {:.3} s", laid.project.tracks.get(item.track)?.name, item.position)))
+                        .collect();
+                    let _ = writeln!(report, "  left: {} (its audio is the show's own there: {})", laid.left.join(", "), audio.join("; "));
+                    *show_project = laid.project;
+                }
+                if options.charts {
+                    let _ = writeln!(report, "  chart: not laid (a show holds one chart: chart_apply keeps one chart a session)");
+                }
+                continue;
+            }
+            (plan::Shape::Nothing, _) => {
+                let _ = writeln!(report, "\n{}: no session (no light show, no part of the show, no .rpp in {}): in the setlist, shown as not here", line.title, from.display());
+                continue;
+            }
         };
-        let rpp_text = std::fs::read_to_string(&rpp).map_err(|why| format!("{}: {why}", rpp.display()))?;
-        let imported = session::from_rpp(&rpp_text, &from).map_err(|why| format!("{}: {why}", rpp.display()))?;
-        let _ = writeln!(report, "\n{} ({})", line.title, rpp.display());
-        let (f, s) = (imported.file, imported.session);
-        let _ = writeln!(
-            report,
-            "  in the file / in the session: tracks {}/{}, items {}/{}, tempo points {}/{}, markers {}/{}, regions {}/{}, effects {}/{}",
-            f.tracks, s.tracks, f.items, s.items, f.tempo_points, s.tempo_points, f.markers, s.markers, f.regions, s.regions, f.effects, s.effects
-        );
-        for note in &imported.not_carried {
-            let _ = writeln!(report, "  not carried: {note:?}");
-        }
-        let mut project = imported.project;
         if options.charts {
             match beside(&from, &line.title, "kf") {
                 None => {
@@ -167,10 +363,22 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                 }
             }
         }
+        let (project, coloured) = sections::coloured(&project);
+        let _ = writeln!(report, "  sections coloured by kind: {coloured}");
         std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let file = folder.join(format!("{}.session", planned.folder));
         std::fs::write(&file, session_text::to_text(&project)).map_err(|why| format!("{}: {why}", file.display()))?;
         let _ = writeln!(report, "  written: {}", file.display());
+    }
+    // The show, written once every song of it is laid in.
+    if let Some((planned, project)) = &show {
+        let (project, coloured) = sections::coloured(project);
+        let _ = writeln!(report, "\nthe show's sections coloured by kind: {coloured}");
+        let folder = songs_root.join(&planned.folder);
+        std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        let file = folder.join(format!("{}.session", planned.folder));
+        std::fs::write(&file, session_text::to_text(&project)).map_err(|why| format!("{}: {why}", file.display()))?;
+        let _ = writeln!(report, "\nthe show written: {}", file.display());
     }
     for action in library {
         store.change_library(action).map_err(|why| format!("the library: {why}"))?;
@@ -200,7 +408,7 @@ mod tests {
     #[test]
     fn the_command_takes_a_note_a_folder_an_id_and_charts() {
         let options = Options::parse(&args("vault/Setlists/set.md out --id set --charts")).unwrap();
-        assert_eq!(options, Options { note: "vault/Setlists/set.md".into(), to: "out".into(), id: Some("set".into()), charts: true });
+        assert_eq!(options, Options { note: "vault/Setlists/set.md".into(), to: "out".into(), id: Some("set".into()), charts: true, ..Options::default() });
         assert_eq!(vault_of(&options.note), PathBuf::from("vault"));
     }
 
@@ -208,5 +416,8 @@ mod tests {
     fn the_command_refuses_what_it_doesnt_know_and_a_missing_folder() {
         assert!(Options::parse(&args("set.md")).is_err());
         assert!(Options::parse(&args("set.md out --loud")).unwrap_err().starts_with("--loud?"));
+        assert!(Options::parse(&args("set.md out --lighting data")).is_err(), "a venue with the lighting");
+        let lit = Options::parse(&args("set.md out --show show.rpp --lighting data --venue room --lighting-set jt")).unwrap();
+        assert_eq!((lit.show, lit.lighting, lit.venue.as_deref(), lit.lighting_set.as_deref()), (Some("show.rpp".into()), Some("data".into()), Some("room"), Some("jt")));
     }
 }

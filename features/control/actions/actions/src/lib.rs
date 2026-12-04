@@ -114,6 +114,10 @@ pub mod read {
         GetSetPerformance,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
+        /// Following an outside clock now (`transport_link::Following`):
+        /// locked, riding a dropout or lost; where it says; the song note
+        /// held; the song and place that is.
+        GetFollowing,
         /// Who one is: signed in or out, the organisations
         /// (`account::AccountState`), from the app's accounts.
         GetAccount,
@@ -293,12 +297,15 @@ impl Action {
             Action::SongKey(action) => P::SongKey(action.clone()),
             Action::SongChart(action) => P::SongChart(action.clone()),
             Action::LightSafety(action) => P::Safety(action.clone()),
+            Action::Palette(action) => P::Palette(action.clone()),
+            Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
+            | Action::MidiSelection(_)
             | Action::AudioItem(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
@@ -330,7 +337,11 @@ impl Action {
             | Action::AudioOutput(_)
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
+            | Action::LightsRead(_)
+            | Action::Playback(_)
+            | Action::PlaybackRead(_)
             | Action::Hand(_)
+            | Action::AutomationWriting(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -540,6 +551,8 @@ pub enum Refusal {
     #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
+    MidiSelection(midi_selection::SelectionError),
+    #[error(transparent)]
     Chart(chart::ChartRefusal),
     #[error(transparent)]
     VideoItem(video_item::VideoItemError),
@@ -586,9 +599,21 @@ pub enum Refusal {
     /// A DMX output's (a bad universe, a rate DMX can't carry, …).
     #[error(transparent)]
     DmxOutput(dmx_out::OutputError),
+    /// A palette's (an unknown one, a name taken, a colour still named).
+    #[error(transparent)]
+    Palette(palette::PaletteError),
+    /// The desk's or a press's (an unknown column, a flash selected…).
+    #[error(transparent)]
+    Playback(playback::PlaybackError),
+    /// A read of the lights' (a stage picture of no size).
+    #[error(transparent)]
+    LightsRead(lights::LightsReadError),
     /// The cue list by hand's: no cue to take there.
     #[error(transparent)]
     Hand(show::HandError),
+    /// A touch's: someone else holds the parameter, no such touch.
+    #[error(transparent)]
+    AutomationWriting(automation_writing::Refused),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -662,6 +687,8 @@ impl From<project::ProjectError> for Refusal {
             E::SongKey(why) => Refusal::SongKey(why),
             E::SongChart(why) => Refusal::SongChart(why),
             E::Safety(why) => Refusal::LightSafety(why),
+            E::Palette(why) => Refusal::Palette(why),
+            E::Desk(why) => Refusal::Playback(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
             E::AutomationItems(why) => Refusal::AutomationItems(why),
             E::Project(why) => Refusal::Project(why),
@@ -683,6 +710,7 @@ from_errors!(
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
     MidiItem(midi_item::MidiItemError),
+    MidiSelection(midi_selection::SelectionError),
     Chart(chart::ChartRefusal),
     VideoItem(video_item::VideoItemError),
     LightingItem(lighting_item::LightingItemError),
@@ -698,6 +726,9 @@ from_errors!(
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
+    Palette(palette::PaletteError),
+    Playback(playback::PlaybackError),
+    LightsRead(lights::LightsReadError),
     Hand(show::HandError),
     Setlist(setlist::SetlistError),
     Perform(setlist::PerformError),
@@ -717,6 +748,7 @@ from_errors!(
     ProjectHistory(history::HistoryError),
     ProjectFile(project_file::ProjectFileError),
     Jobs(jobs::JobError),
+    AutomationWriting(automation_writing::Refused),
     Action(ActionError)
 );
 
@@ -843,6 +875,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "song_key",
         "song_chart",
         "light_safety",
+        "palette",
+        "desk",
         "vocal_leveling",
         "automation_items",
         "live_tracks",
@@ -1012,14 +1046,46 @@ actions! {
         AddEnvelope "add_envelope" Changes,
         RemoveEnvelope "remove_envelope" Changes,
         SetEnvelopeMode "set_envelope_mode" Changes,
+        SetTrackMode "set_track_mode" Changes,
+        SetEnvelopeBypassed "set_envelope_bypassed" Changes,
+        SetEnvelopePlacement "set_envelope_placement" Changes,
+        SetDefaultShape "set_default_shape" Changes,
+        SetEnvelopeColour "set_envelope_colour" Changes,
+        SetEnvelopeOrder "set_envelope_order" Changes,
+        SetEnvelopeTime "set_envelope_time" Changes,
         RemapEnvelope "remap_envelope" Changes,
         ShowEnvelope "show_envelope" Changes,
         SetEnvelopeArmed "set_envelope_armed" Changes,
         SetLaneHeight "set_lane_height" Changes,
         AddPoint "add_point" Changes,
+        PlacePoint "place_point" Changes,
+        MovePoint "move_point" Changes,
+        DeletePoint "delete_point" Destroys,
         RemovePoint "remove_point" Changes,
         SetPoint "set_point" Changes,
         WritePoints "write_points" Changes,
+        MovePoints "move_points" Changes,
+        StretchPoints "stretch_points" Changes,
+        ScalePoints "scale_points" Changes,
+        OffsetPoints "offset_points" Changes,
+        CompressPoints "compress_points" Changes,
+        TiltPoints "tilt_points" Changes,
+        SetShapes "set_shapes" Changes,
+        RampBetween "ramp_between" Destroys,
+        ThinPoints "thin_points" Destroys,
+        ShiftSpan "shift_span" Changes,
+        CutSpan "cut_span" Destroys,
+        CopySpan "copy_span" Changes,
+        PasteSpan "paste_span" Changes,
+        ClearEnvelope "clear_envelope" Destroys,
+        WriteAuthored "write_authored" Changes,
+        ShowEnvelopes "show_envelopes" Changes,
+        ArmEnvelopes "arm_envelopes" Changes,
+        BypassEnvelopes "bypass_envelopes" Changes,
+        RemoveEmptyEnvelopes "remove_empty_envelopes" Destroys,
+        Automate "automate" Changes,
+        Unautomate "unautomate" Destroys,
+        ClearAuthored "clear_authored" Destroys,
         ClearPoints "clear_points" Changes,
     }
     Comping("comping", lanes::LaneAction => action, comping::CompingAction) {
@@ -1301,6 +1367,30 @@ actions! {
         ClearNoteNotation "clear_note_notation" Destroys,
         SetContentLength "set_content_length" Changes,
         JoinItems "join_items" Changes,
+        QuantizeTo "quantize_to" Changes,
+        QuantizeToGroove "quantize_to_groove" Changes,
+        StretchNotes "stretch_notes" Changes,
+        SetNoteLength "set_note_length" Changes,
+        ScaleNoteLength "scale_note_length" Changes,
+        TrimOverlaps "trim_overlaps" Changes,
+        FixLengthsToGrid "fix_lengths_to_grid" Changes,
+        StrumChords "strum_chords" Changes,
+        InvertNotes "invert_notes" Changes,
+        ReversePitches "reverse_pitches" Changes,
+        RetrogradeNotes "retrograde_notes" Changes,
+        TransposeInKey "transpose_in_key" Changes,
+        SnapToScale "snap_to_scale" Changes,
+        AddChordTones "add_chord_tones" Changes,
+        InvertChords "invert_chords" Changes,
+        SpreadVoicing "spread_voicing" Changes,
+        LimitVelocity "limit_velocity" Changes,
+        CurveVelocity "curve_velocity" Changes,
+        AccentGrid "accent_grid" Changes,
+        SplitNotesAt "split_notes_at" Changes,
+        SplitNotesAtGrid "split_notes_at_grid" Changes,
+        GlueNotes "glue_notes" Changes,
+        RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
+        Transform "transform" Changes,
     }
     VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
         SetVideoSource "set_video_source" Changes,
@@ -1334,6 +1424,15 @@ actions! {
         SetChannelMode "set_channel_mode" Changes,
         Relink "relink" Changes,
     }
+    MidiSelection("midi_selection", midi_selection::SelectionAction, midi_selection::SelectionAction) {
+        SelectNotes "select_notes" Changes,
+        SelectWhere "select_where" Changes,
+        SelectSimilar "select_similar" Changes,
+        InvertSelection "invert_selection" Changes,
+        SelectEvents "select_events" Changes,
+        SelectEventsWhere "select_events_where" Changes,
+        SelectNone "select_none" Changes,
+    }
     Session("session", session::SessionAction, session::SessionAction) {
         Join "join" Changes,
         Leave "leave" Changes,
@@ -1358,6 +1457,7 @@ actions! {
         FreeClock "free_clock" Changes,
         SetClockOffset "set_clock_offset" Changes,
         SetFrameRate "set_frame_rate" Changes,
+        SetArrangement "set_arrangement" Changes,
     }
     KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
         AddProfile "add_profile" Changes,
@@ -1486,6 +1586,27 @@ actions! {
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
     }
+    Palette("palette", palette::PaletteAction, palette::PaletteAction) {
+        AddPalette "add_palette" Changes,
+        ReplacePalette "replace_palette" Changes,
+        RenamePalette "rename_palette" Changes,
+        RemovePalette "remove_palette" Destroys,
+        SetPaletteMeta "set_palette_meta" Changes,
+        AddScheme "add_scheme" Changes,
+        SetSchemeSlot "set_scheme_slot" Changes,
+        RemoveScheme "remove_scheme" Destroys,
+        SetScheme "set_scheme" Changes,
+    }
+    Desk("desk", playback::DeskAction, playback::DeskAction) {
+        AddColumn "add_column" Changes,
+        SetColumn "set_column" Changes,
+        RemoveColumn "remove_column" Destroys,
+        MoveColumn "move_column" Changes,
+        AddDeskEntry "add_desk_entry" Changes,
+        SetDeskEntry "set_desk_entry" Changes,
+        RemoveDeskEntry "remove_desk_entry" Destroys,
+        MoveDeskEntry "move_desk_entry" Changes,
+    }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
         RemoveLeveledItem "remove_leveled_item" Destroys,
@@ -1503,6 +1624,15 @@ actions! {
         SetAutomationItemBounds "set_automation_item_bounds" Changes,
         SetAutomationItemLoops "set_automation_item_loops" Changes,
         RemoveAutomationItem "remove_automation_item" Destroys,
+        GeneratePool "generate_pool" Changes,
+        SetAutomationItemRate "set_automation_item_rate" Changes,
+        SetAutomationItemLevel "set_automation_item_level" Changes,
+        SetAutomationItemCombine "set_automation_item_combine" Changes,
+        SetAutomationItemMuted "set_automation_item_muted" Changes,
+        SplitAutomationItem "split_automation_item" Changes,
+        DuplicateAutomationItem "duplicate_automation_item" Changes,
+        Unpool "unpool" Changes,
+        MoveAutomationItemToEnvelope "move_automation_item_to_envelope" Changes,
     }
     LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
         SetTrackRenderLive "set_track_render_live" Changes,
@@ -1704,6 +1834,14 @@ actions! {
         SetUniverseEnabled "set_universe_enabled" Changes,
         SetEnabled "set_enabled" Changes,
     }
+    AutomationWriting("automation_writing", automation_writing::WritingAction, automation_writing::WritingAction) {
+        BeginTouch "begin_touch" Changes,
+        TouchValue "touch_value" Changes,
+        UntouchedValue "untouched_value" Changes,
+        EndTouch "end_touch" Changes,
+        PunchPreview "punch_preview" Changes,
+        SetModeOverride "set_mode_override" Changes,
+    }
     Hand("hand", show::HandAction, show::HandAction) {
         Go "go" Changes,
         Back "back" Changes,
@@ -1713,6 +1851,21 @@ actions! {
     DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
         ListOutputs "list_outputs" Reads,
         OutputStatus "output_status" Reads,
+    }
+    LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
+        Frame "frame" Reads,
+        Picture "picture" Reads,
+    }
+    Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
+        SelectEntry "select_entry" Changes,
+        ReleaseColumn "release_column" Changes,
+        FlashEntry "flash_entry" Changes,
+        SetColumnParam "set_column_param" Changes,
+        LockColumn "lock_column" Changes,
+        ReleaseAll "release_all" Changes,
+    }
+    PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
+        DeskState "desk_state" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,
@@ -1737,6 +1890,7 @@ actions! {
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
         GetFollowedSong "get_followed_song" Reads,
+        GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,
     }
 }

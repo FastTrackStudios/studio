@@ -412,6 +412,8 @@ pub const TOKENS: &[Token] = &[
     color("automation.touch", To("meter.warn"), "automation mode: touch"),
     color("automation.latch", Is("#bd62db"), "automation mode: latch"),
     color("automation.preview", To("accent"), "automation mode: latch preview"),
+    color("automation.trim", To("text"), "automation mode: trim-read (the control trims the envelope)"),
+    color("automation.off", Is("#4b5160"), "automation off, or an envelope bypassed"),
 ];
 
 const fn page(name: &'static str, doc: &'static str) -> Part {
@@ -614,7 +616,7 @@ pub const PARTS: &[Part] = &[
     drawn(
         "setlist.song",
         "one song of the set as a tab: its colour, its title, raised when it's the song loaded, a line along its foot filled as far as the set has got",
-        &["song.title", "song.color", "song.current", "song.here", "song.divider", "song.dot_x", "song.progress", "button.hover"],
+        &["song.title", "song.color", "song.current", "song.here", "song.divider", "song.pad", "song.progress"],
         &[],
         &[],
     ),
@@ -626,7 +628,7 @@ pub const PARTS: &[Part] = &[
         &[],
         &[],
     ),
-    drawn("setlist.step", "the song before or after, beside the setlist's tabs", &["button.label", "button.enabled", "button.hover"], &[], &[]),
+    drawn("setlist.step", "the song before or after, beside the setlist's tabs: a chevron", &["button.forward", "button.enabled"], &[], &[]),
     drawn("setlist.nav.bar", "a song (or a section of the one playing) in the navigator, filled as far as the set has got", &["nav.label", "nav.color", "nav.progress", "nav.lit"], &[], &[]),
     drawn("setlist.nav.edge", "the song playing's progress down the navigator's edge", &["nav.color", "nav.progress"], &[], &[]),
     drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
@@ -663,13 +665,14 @@ pub const PARTS: &[Part] = &[
         "editor.note",
         "a note: note.color its pitch class's hue, note.velocity 0 to 1, its name when there's room",
         &["note.color", "note.velocity", "note.selected", "note.muted", "note.label", "note.labelled"],
-        &[],
+        &["start", "end"],
         &[],
     ),
     drawn("editor.stem", "a note's velocity in the velocity lane: a stem as tall as it's loud", &["note.color", "note.velocity", "note.selected"], &[], &[]),
     drawn("editor.point", "a controller lane's point", &["point.selected"], &[], &[]),
     drawn("editor.hold", "a controller lane's value held from a point to the next", &[], &[], &[]),
     drawn("editor.marquee", "the box a marquee drag sweeps over the notes", &[], &[], &[]),
+    drawn("editor.empty", "the whole editor when there's no MIDI item to edit, saying so", &["empty.text"], &[], &[]),
     // ── a pack's own pages of components ──────────────────────────────
     page("controls", "a page holding the shared components"),
     // ── the shared controls ───────────────────────────────────────────
@@ -820,6 +823,7 @@ pub const FIELDS: &[Field] = &[
     field("note.muted"),
     field("note.label"),
     field("note.labelled"),
+    field("empty.text"),
     field("roll.black"),
     field("roll.octave"),
     field("grid.kind"),
@@ -862,7 +866,8 @@ pub const FIELDS: &[Field] = &[
     field("song.current"),
     field("song.here"),
     field("song.divider"),
-    field("song.dot_x"),
+    field("song.pad"),
+    field("button.forward"),
     field("song.progress"),
     field("nav.label"),
     field("nav.color"),

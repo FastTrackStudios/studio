@@ -102,6 +102,18 @@ pub fn named(content: &MidiItem, spelt: &BTreeMap<NoteId, Spelling>, selection: 
         .collect()
 }
 
+/// The notes `ids` names, wherever the view is (what the painted roll
+/// places for itself as its camera moves): each as [`named`] says it.
+pub fn named_among(content: &MidiItem, ids: &[NoteId], spelt: &BTreeMap<NoteId, Spelling>, selection: &BTreeSet<NoteId>, bar_of: impl Fn(i64) -> i32) -> Vec<(NoteId, String, bool, i32)> {
+    ids.iter()
+        .filter_map(|id| {
+            let note = content.notes.get(id)?;
+            let spelling = spelt.get(id).copied().unwrap_or_else(|| KeySignature::C_MAJOR.spell(note.pitch));
+            Some((*id, name(spelling, note.pitch), selection.contains(id), bar_of(note.start)))
+        })
+        .collect()
+}
+
 /// The notes inside a roll `width` by `height` seen by `camera`, in the
 /// order they're stored (a later one is drawn over an earlier one).
 pub fn shown(
@@ -112,10 +124,24 @@ pub fn shown(
     selection: &BTreeSet<NoteId>,
     bar_of: impl Fn(i64) -> i32,
 ) -> Vec<Shown> {
+    let all: Vec<NoteId> = content.notes.keys().copied().collect();
+    shown_among(content, &all, spelt, camera, size, selection, bar_of)
+}
+
+/// [`shown`], looking only at the notes `ids` names (the index's few near
+/// the screen, in id order).
+pub fn shown_among(
+    content: &MidiItem,
+    ids: &[NoteId],
+    spelt: &BTreeMap<NoteId, Spelling>,
+    camera: &Camera,
+    size: (f64, f64),
+    selection: &BTreeSet<NoteId>,
+    bar_of: impl Fn(i64) -> i32,
+) -> Vec<Shown> {
     let (width, height) = size;
-    content
-        .notes
-        .iter()
+    ids.iter()
+        .filter_map(|id| content.notes.get(id).map(|note| (id, note)))
         .filter_map(|(id, note)| {
             let (x, end) = (camera.x_of(note.start as f64), camera.x_of(note.end() as f64));
             let y = camera.y_of(note.pitch);

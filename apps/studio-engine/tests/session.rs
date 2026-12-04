@@ -107,3 +107,36 @@ fn an_agent_s_selection_and_razor_reach_the_others_and_its_zoom_is_a_window_s_ow
     let nobody = run(&first, 9, serde_json::json!({"action": "timeline.set_edit_cursor", "at": 1.0}));
     assert!(matches!(nobody, Err(actions::Refusal::Session(_))), "a presence is a person's: {nobody:?}");
 }
+
+/// A person's selection in the MIDI editor (#836), asked by name: decided
+/// against the item's content by `midi-selection`'s rule (here a filter),
+/// kept in their presence and seen by everyone as theirs; it edits nothing.
+#[test]
+fn a_midi_selection_by_filter_reaches_the_others_and_edits_nothing() {
+    use midi_item::{MidiItem, Note, NoteId};
+    let network = carrier_fake::FakeNetwork::new();
+    let (first, second) = (engine(&network), engine(&network));
+    let shared = run(&first, 0, serde_json::json!({"action": "share"})).expect("shares").expect("its status");
+    run(&second, 0, serde_json::json!({"action": "connect", "invite": shared["invite"]})).expect("connects");
+    run(&first, 7, serde_json::json!({"action": "join", "name": "Agent", "role": "member", "device": "desktop", "at_ms": 0})).expect("joins");
+    run(&first, 0, serde_json::json!({"action": "add_track", "track": {"id": 1, "name": "Hats"}})).expect("a track");
+    let mut content = MidiItem::new();
+    for k in 0..8u64 {
+        content.notes.insert(NoteId(k + 1), Note::new(k as i64 * 240, 120, if k % 2 == 0 { 42 } else { 46 }, 90));
+    }
+    let item = serde_json::to_value(content.item(item::ItemId(5), track::TrackId(1), 0.0, 2.0)).expect("an item");
+    run(&first, 0, serde_json::json!({"action": "add_item", "item": item})).expect("the MIDI item");
+    let before = run(&first, 0, serde_json::json!({"action": "get_project"})).ok().flatten();
+    pump(&[&first, &second]);
+
+    run(&first, 7, serde_json::json!({"action": "midi_selection.select_where", "item": 5, "filter": {"pitches": [46]}})).expect("selected by a filter");
+    pump(&[&first, &second]);
+    let session = run(&second, 0, serde_json::json!({"action": "get_session"})).expect("read").expect("an answer");
+    let agent = session["devices"].as_array().expect("devices").iter().find(|device| device["author"]["person"] == 7).expect("the agent's device");
+    assert_eq!(agent["presence"]["midi"]["item"], 5);
+    assert_eq!(agent["presence"]["midi"]["notes"], serde_json::json!([2, 4, 6, 8]), "the open hi-hats, seen on the other engine");
+    assert_eq!(run(&first, 0, serde_json::json!({"action": "get_project"})).ok().flatten(), before, "selecting edits nothing");
+
+    let missing = run(&first, 7, serde_json::json!({"action": "midi_selection.select_notes", "item": 5, "notes": [99]}));
+    assert!(matches!(missing, Err(actions::Refusal::MidiSelection(_))), "{missing:?}");
+}

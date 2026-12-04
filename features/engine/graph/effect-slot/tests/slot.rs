@@ -247,3 +247,103 @@ fn a_slot_never_goes_ahead_when_its_effect_never_may() {
         assert_eq!(slot.never_ahead(), never);
     }
 }
+
+// ── automation: told on the frame, or in steps (automation 05, #1098) ────
+
+mod automation {
+    use std::sync::{Arc, Mutex};
+
+    use curve::{Point, Shape};
+    use effect_slot::{EffectSlot, HOSTED_STEP, Lanes};
+    use processor::{Inputs, Outputs, Port, Processor, Rig};
+    use time::{Block, Samples};
+    use transport::{Timeline, TimelineEvent};
+
+    use super::{FORMAT, RATE, THROUGH};
+
+    /// Every value it's told: (frame, parameter, value).
+    type Told = Arc<Mutex<Vec<(u64, u32, f64)>>>;
+
+    /// An effect that passes nothing and keeps what it's told.
+    struct Listening(Told);
+
+    impl Processor for Listening {
+        fn name(&self) -> &'static str {
+            "listening"
+        }
+        fn ports(&self) -> &[Port] {
+            THROUGH
+        }
+        fn automate(&mut self, at: u64, index: u32, value: f64) {
+            self.0.lock().unwrap().push((at, index, value));
+        }
+        fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
+    }
+
+    /// `blocks` blocks played from 0 with `lanes`: what the effect was told.
+    fn told(lanes: Lanes, blocks: usize) -> Vec<(u64, u32, f64)> {
+        let heard: Told = Arc::default();
+        let (controller, mut slot) = EffectSlot::new(Box::new(Listening(heard.clone())), RATE, 2, true, 1.0);
+        controller.play(lanes).expect("room");
+        let mut rig = Rig::new(&slot, &FORMAT);
+        let timeline = slot
+            .ports()
+            .iter()
+            .filter(|port| port.direction == processor::Direction::Input)
+            .position(|port| port.name == "timeline")
+            .expect("a timeline");
+        let mut block = Block::new(0, FORMAT.max_frames, RATE);
+        for _ in 0..blocks {
+            rig.clear_inputs(block.frames);
+            rig.input::<Timeline>(timeline).unwrap().push(TimelineEvent {
+                offset: 0,
+                position: Samples(block.start as i64),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+            });
+            rig.run(&mut slot, &block);
+            block = block.next();
+        }
+        let told = heard.lock().unwrap().clone();
+        told
+    }
+
+    /// A ramp from 0 to 1 over 0.1 s (4,800 frames), flat after.
+    fn ramp() -> Vec<Point> {
+        vec![Point::new(0.0, 0.0), Point::new(0.1, 1.0)]
+    }
+
+    #[test]
+    fn per_frame_a_ramp_is_told_on_every_frame_it_moves_and_a_flat_stretch_never() {
+        let told = told(Lanes::new([(3, ramp())]), 40);
+        assert_eq!(told.len(), 4_801, "every frame of the ramp, its end included, then nothing");
+        for (frame, index, value) in &told {
+            assert_eq!(*index, 3);
+            assert_eq!(*value, curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap(), "frame {frame}");
+        }
+    }
+
+    #[test]
+    fn a_ramp_sends_at_most_one_event_per_step_and_none_when_flat() {
+        let told = told(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 40);
+        // 4,800 frames of ramp in steps of 32: 150 events, and its end.
+        assert!(told.len() <= 4_800 / HOSTED_STEP as usize + 2, "{} events", told.len());
+        assert!(told.windows(2).all(|pair| pair[1].0 >= pair[0].0 + u64::from(HOSTED_STEP) || pair[1].0 >= 4_800), "a step apart");
+        assert!(told.iter().all(|(frame, _, _)| *frame <= 4_800), "nothing on the flat stretch");
+        // Each told value is the step's middle: within half a step's travel of the curve on its frame.
+        let travel = f64::from(HOSTED_STEP) / 4_800.0;
+        for (frame, _, value) in &told {
+            let exact = curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap();
+            assert!((value - exact).abs() <= travel / 2.0 + 1e-12, "frame {frame}: {value} against {exact}");
+        }
+        assert_eq!(told.last().map(|(_, _, value)| *value), Some(1.0), "it ends on the last point's value");
+    }
+
+    #[test]
+    fn a_jump_lands_on_its_frame_when_stepped() {
+        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(0.01, 0.9)];
+        let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
+        assert_eq!(told, [(0, 1, 0.2), (480, 1, 0.9)], "the first value, then the jump on frame 480");
+    }
+}

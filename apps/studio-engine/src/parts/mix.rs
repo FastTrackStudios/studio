@@ -28,9 +28,14 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// Silent while the transport follows an outside player over MIDI:
+    /// it plays the sound, Studio the lights (the transport link's follow).
+    pub(crate) following: bool,
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
+    /// Each track's pre-FX volume and pan, while it has an envelope on one.
+    pub(crate) pre_faders: BTreeMap<TrackId, Fader>,
     /// Each trimmed track's trim (a fader of its own at the centre: one
     /// gain both sides, ramped as a fader is).
     pub(crate) trims: BTreeMap<TrackId, Fader>,
@@ -99,6 +104,10 @@ pub(crate) struct EffectNode {
     pub(crate) collect: effects::Collect,
     /// The envelopes on its parameters, as last sent to its slot.
     pub(crate) lanes: Vec<(u32, Vec<curve::Point>)>,
+    /// Its parameters' ids in its own order (a hosted plug-in's stable ids,
+    /// a built-in's names): what an envelope's address is resolved to its
+    /// place with.
+    pub(crate) ids: Vec<parameters::ParameterId>,
     /// Its hosted instance, released when the slot goes.
     pub(crate) instance: Option<InstanceId>,
     pub(crate) status: EffectStatus,
@@ -320,6 +329,9 @@ impl Mix {
     /// (only what changed), tell each fader its track's mix and each player
     /// its items.
     pub(crate) fn follow(&mut self, project: &ProjectState) {
+        // What the rig does when the transport stops (#1159): the lighting
+        // outlet applies it from the stop's block, for every output.
+        self.lights.set_on_stop(project.safety.on_stop);
         let plays: Vec<Plays> = self
             .kinds
             .players()
@@ -393,11 +405,16 @@ impl Mix {
         }
         self.live.follow(project);
         self.metronome.follow(&project.tempo);
-        self.master
-            .follow(automate::master_settings(project), automate::master_lanes(project));
+        self.metronome.silence(self.following);
+        let mut master = automate::master_settings(project);
+        master.silent |= self.following;
+        self.master.follow(master, automate::master_lanes(project));
         self.follow_inputs(project);
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
+        }
+        for (id, fader) in &mut self.pre_faders {
+            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
         }
         for (id, trim) in &mut self.trims {
             trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
@@ -411,11 +428,14 @@ impl Mix {
                 controller.follow(run.on, run.wet);
                 // Its automation, sent when it changed (a busy queue: the next follow).
                 let lanes = match id {
-                    Effect::Block(block) => automate::effect_lanes(project, *block),
+                    Effect::Block(block) => automate::effect_lanes(project, *block, &node.ids),
                     Effect::Chain(_) => Vec::new(),
                 };
                 controller.collect();
-                if lanes != node.lanes && controller.play(effect_slot::Lanes::new(lanes.clone())).is_ok() {
+                // A hosted plug-in is told its ramps in steps, not on every frame.
+                let made = effect_slot::Lanes::new(lanes.clone());
+                let made = if node.instance.is_some() { made.stepped(effect_slot::HOSTED_STEP) } else { made };
+                if lanes != node.lanes && controller.play(made).is_ok() {
                     node.lanes = lanes;
                 }
             }
@@ -469,6 +489,8 @@ impl Mix {
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
+            self.lighting.set_safety(&project.safety);
+            self.lighting.set_desk(&project.show.desk, &project.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
@@ -559,6 +581,9 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::PreFx(track) => {
+                    self.pre_faders.remove(&track);
+                }
                 Role::Trim(track) => {
                     self.trims.remove(&track);
                 }
@@ -623,6 +648,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = StripFader::new(strip_fader::Settings::SILENT, self.rate);
                 self.faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::PreFx(track) => {
+                let (fader, processor) = StripFader::new(automate::PRE_FX, self.rate);
+                self.pre_faders.insert(track, Fader::new(fader));
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
@@ -722,6 +752,14 @@ impl Mix {
                 let (processor, node) = match made {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
+                        // Hosted: the plug-in's own ids, as its host lists them;
+                        // built in: its contract's.
+                        let ids: Vec<parameters::ParameterId> = match (made.instance, hosting) {
+                            (Some(instance), Some(hosting)) => {
+                                hosting.host.parameters(instance).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default()
+                            }
+                            _ => effects::parameters_of(&block).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
+                        };
                         let (controller, processor) =
                             EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
                         let status = EffectStatus::Ready {
@@ -740,6 +778,7 @@ impl Mix {
                             on: run.on,
                             collect: made.collect,
                             lanes: Vec::new(),
+                            ids,
                             instance: made.instance,
                             status,
                             patches,
@@ -755,6 +794,7 @@ impl Mix {
                             on: run.on,
                             collect: Box::new(|| {}),
                             lanes: Vec::new(),
+                            ids: Vec::new(),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                             patches: None,

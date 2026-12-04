@@ -245,13 +245,13 @@ pub struct EnvelopeLaneView {
     pub envelope: EnvelopePreview,
     /// The lane's height, in pixels.
     pub height: f32,
-    /// **Unavailable**: the `automation` contract has no automation items
-    /// yet. Always empty.
+    /// The automation items on it, each with its curve as it plays
+    /// (`automation::flatten`), in lane values.
     pub automation_items: Vec<AutomationItemView>,
 }
 
-/// An automation item. **Unavailable** (never made): kept so the moved
-/// drawing code compiles.
+/// An automation item on an envelope lane: where it is, whether its pool
+/// has other items, and its curve as it plays (`(seconds, lane value)`).
 #[derive(Clone, PartialEq, Debug)]
 pub struct AutomationItemView {
     pub name: String,
@@ -366,8 +366,9 @@ fn lighting_name(item: &item::Item, show: &show::ShowDocument) -> String {
     }
 }
 
-/// The show library's colour pool and scenes, read once for a frame of
-/// faces: what a scene's swatch is coloured by. The pool as its JSON has it
+/// The show's colours, read once for a frame of faces: what a scene's
+/// swatch is coloured by. Its typed palettes first (#868), then the
+/// library's colour pool as its JSON has it
 /// (`light_colour::Palettes`: `colors` of `name`, `red`, `green`, `blue`;
 /// `splits` of `name` and `colors`, each a name or a colour), and the
 /// profile's named colours where the pool has none of the name.
@@ -383,6 +384,28 @@ impl ShowColours {
         let rgb = |c: &serde_json::Value| Some([c.get("red")?.as_f64()?, c.get("green")?.as_f64()?, c.get("blue")?.as_f64()?]);
         let mut colours = HashMap::new();
         let mut splits = HashMap::new();
+        // The show's typed palettes first, as the evaluator lays them (#868):
+        // a colour, a split by its first colour's name, and the scheme in
+        // use's slots under their own names.
+        let mut typed = |name: &str, body: &palette::Body| match body {
+            palette::Body::Colour(c) => drop(colours.insert(name.to_owned(), [f64::from(c.red), f64::from(c.green), f64::from(c.blue)])),
+            palette::Body::Split(split) => {
+                if let Some(first) = split.colours.first() {
+                    splits.insert(name.to_owned(), serde_json::Value::String(first.clone()));
+                }
+            }
+            _ => {}
+        };
+        for entry in &show.palettes.palettes {
+            typed(&entry.name, &entry.body);
+        }
+        if let Some(scheme) = show.palettes.scheme.as_deref().and_then(|name| show.palettes.scheme_named(name)) {
+            for (slot, named) in &scheme.slots {
+                if let Some(entry) = show.palettes.get(palette::PaletteKind::Colour, named) {
+                    typed(slot, &entry.body);
+                }
+            }
+        }
         if let Some(pool) = show.library.palettes.as_ref().and_then(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()) {
             for colour in pool.get("colors").and_then(serde_json::Value::as_array).into_iter().flatten() {
                 if let (Some(name), Some(rgb)) = (colour.get("name").and_then(serde_json::Value::as_str), rgb(colour)) {
@@ -391,7 +414,7 @@ impl ShowColours {
             }
             for split in pool.get("splits").and_then(serde_json::Value::as_array).into_iter().flatten() {
                 if let (Some(name), Some(first)) = (split.get("name").and_then(serde_json::Value::as_str), split.get("colors").and_then(|c| c.get(0))) {
-                    splits.insert(name.to_owned(), first.clone());
+                    splits.entry(name.to_owned()).or_insert_with(|| first.clone());
                 }
             }
         }
@@ -623,6 +646,40 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
     }
 }
 
+/// The automation items on `envelope`, as its lane draws them: each from
+/// its start for its length, named by its pool, pooled when another item
+/// plays the same pool, its curve the envelope's played curve over it
+/// (`automation::flatten`: what is drawn is what is heard).
+fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<AutomationItemView> {
+    let items = &project.automation_items;
+    let played = automation::flatten(envelope, items);
+    items
+        .on(envelope.id)
+        .map(|item| {
+            let end = item.at + item.length;
+            let mut points: Vec<(f32, f32)> = played
+                .iter()
+                .filter(|point| point.at >= item.at && point.at <= end)
+                .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+                .collect();
+            for at in [item.at, end] {
+                if !points.iter().any(|(t, _)| f64::from(*t) == at) {
+                    let value = curve::value_at(&played, at).unwrap_or_else(|| automation::neutral(&envelope.target));
+                    points.push((at as f32, lane_value(&envelope.target, value) as f32));
+                }
+            }
+            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+            AutomationItemView {
+                name: format!("Pool {}", item.pool.0),
+                start: item.at as f32,
+                length: item.length as f32,
+                pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
+                points,
+            }
+        })
+        .collect()
+}
+
 /// Each track's envelopes shown in their own lanes, by the track's key:
 /// what the arrangement interleaves under each track.
 pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
@@ -640,7 +697,7 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
             id: envelope.id,
             envelope: envelope_preview(project, envelope),
             height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
-            automation_items: Vec::new(),
+            automation_items: automation_item_views(project, envelope),
         });
     }
     lanes

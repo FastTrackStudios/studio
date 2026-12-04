@@ -1,0 +1,20 @@
+[package]
+name = "automation-writer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The automation writer: runs every touch through the modes' state machine, records passes, and writes each as one thinned write_points"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+automation.workspace = true
+automation-writing.workspace = true
+curve.workspace = true
+parameters.workspace = true
+
+[dev-dependencies]
+automation-writing-conformance.workspace = true
+track.workspace = true

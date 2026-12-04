@@ -22,7 +22,9 @@ for n in $(seq 1 "$runs"); do
   elif [ $which = signal-model ]; then
     perl -0pi -e 's/name: name.into\(\), \.\.Layer::default\(\)/name: name.into(), gain_db: 0.0, ..Layer::default()/ or s/name: name.into\(\), gain_db: 0.0, \.\.Layer::default\(\)/name: name.into(), ..Layer::default()/' $f
   elif [ $which = midi ]; then
-    perl -0pi -e 's/font-size:9px; line-height:\{note.h - 2.0\}px/font-size:10px; line-height:{note.h - 2.0}px/ or s/font-size:10px; line-height:\{note.h - 2.0\}px/font-size:9px; line-height:{note.h - 2.0}px/' $f
+    # A tool bar button's padding (the editor is painted from the pack's
+    # pages: what's left in view.rs is binding and layout).
+    perl -0pi -e 's/as f64 \* 6\.2 \+ 14\.0;/as f64 * 6.2 + 15.0;/ or s/as f64 \* 6\.2 \+ 15\.0;/as f64 * 6.2 + 14.0;/' $f
   elif [ $which = midi-model ]; then
     perl -0pi -e 's/pub const EDGE_PX: f64 = 5.0;/pub const EDGE_PX: f64 = 5.5;/ or s/pub const EDGE_PX: f64 = 5.5;/pub const EDGE_PX: f64 = 5.0;/' $f
   elif [ $which = view ]; then

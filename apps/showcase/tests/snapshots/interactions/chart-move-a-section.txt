@@ -1,6 +1,15 @@
 presence: Presence { edit_cursor: 0.0, time_selection: None, loop_range: None, tracks: [], items: [], marks: [], razor: [] }
 playhead: 0.000
 item 116 on track 115: 0.000 s, 164.534 s long
+item 119 on track 118: 54.783 s, 2.609 s long
+item 120 on track 118: 78.261 s, 2.609 s long
+item 121 on track 118: 88.696 s, 2.609 s long
+item 122 on track 118: 99.130 s, 2.609 s long
+item 123 on track 118: 158.820 s, 5.714 s long
+item 125 on track 124: 83.478 s, 2.609 s long
+item 127 on track 126: 104.348 s, 2.609 s long
+item 144 on track 114: 0.000 s, 164.534 s long
+item 145 on track 128: 36.522 s, 2.609 s long
 section Verse 1
   bar 1: D@1
   bar 2: D@1
