@@ -17619,6 +17619,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-import"
+version = "0.1.0"
+dependencies = [
+ "chart-apply",
+ "project",
+ "rpp",
+ "rpp-to-project",
+ "setlist",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18905,7 +18919,9 @@ dependencies = [
  "session",
  "session-link",
  "session-people",
+ "session-text",
  "setlist",
+ "setlist-import",
  "show",
  "showcase-kit",
  "signal",
@@ -18913,6 +18929,7 @@ dependencies = [
  "signal-performance",
  "signal-view",
  "signal-view-model",
+ "song",
  "stage-picture",
  "stage-view",
  "studio-assembly",

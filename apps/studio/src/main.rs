@@ -96,6 +96,8 @@ struct Options {
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
     dmx_to: Option<std::net::Ipv4Addr>,
+    /// The setlist opened at the start (`--setlist <id>`): its first song's session loaded.
+    setlist: Option<String>,
 }
 
 impl Options {
@@ -110,6 +112,7 @@ impl Options {
             drive: false,
             import_to: None,
             dmx_to: None,
+            setlist: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -132,6 +135,9 @@ impl Options {
                     options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
+                "--setlist" => {
+                    options.setlist = Some(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
+                }
                 "--dmx-to" => {
                     let ip = args.next().and_then(|ip| ip.parse().ok());
                     options.dmx_to = Some(ip.ok_or("--dmx-to takes an IPv4 address (127.0.0.1 for a viewer on this machine)")?);
@@ -174,6 +180,14 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
+    if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::setlist_import::Options::parse(rest)?;
+        let engine = start(Output::Offline, false, None)?;
+        let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        print!("{}", studio::setlist_import::run(&engine, &config, &options)?);
+        return Ok(());
+    }
     // `studio signal …`: Signal Live's own flags, then Studio's.
     let (signal, args) = match args.split_first() {
         Some((first, rest)) if first == "signal" => {
@@ -237,6 +251,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         None => {
             if let Some(path) = &options.path {
                 open(&engine, path, options.import_to.as_deref())?;
+            }
+            if let Some(setlist) = &options.setlist {
+                open_setlist(&engine, setlist)?;
             }
             ConnectionAction::Share
         }
@@ -463,6 +480,29 @@ fn start(output: Output, network_dmx: bool, interface: Option<&signal_performanc
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }
+}
+
+/// The setlist `id` opened: its first song that's here loaded as the
+/// session, the set's songs a switch away (`perform.*`, the setlist bar).
+fn open_setlist(engine: &Engine, id: &str) -> Result<(), String> {
+    use setlist::{SetPerformer as _, SetlistStore as _};
+    let started = Instant::now();
+    let setlist = setlist::SetlistId(id.to_owned());
+    let store = engine.setlist_store().ok_or("no setlists' folder")?;
+    let resolved = store.resolve(setlist.clone()).map_err(|why| format!("setlist {id}: {why}"))?;
+    let performer = engine.performer().ok_or("no set player")?;
+    performer
+        .perform(setlist::PerformAction::OpenSetlist { setlist, from: None })
+        .map_err(|why| format!("setlist {id}: {why}"))?;
+    let followed = performer.followed();
+    eprintln!(
+        "studio: setlist {id}: {} entries; playing {} ({}) in {:.0?}",
+        resolved.setlist.entries.len(),
+        followed.as_ref().map_or("nothing", |f| f.title.as_str()),
+        followed.as_ref().map_or("", |f| f.folder.as_str()),
+        started.elapsed()
+    );
+    Ok(())
 }
 
 /// Universe 1 as sACN to `ip`, at the DMX rate, a keepalive a second.

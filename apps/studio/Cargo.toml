@@ -175,6 +175,13 @@ app-shell-native = { workspace = true, optional = true }
 dioxus-native = { workspace = true, optional = true }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
+# `studio import-setlist` and `--setlist`: a vault's setlist made songs,
+# sessions and a setlist, and one opened.
+setlist.workspace = true
+setlist-import.workspace = true
+song.workspace = true
+session-text.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
 
