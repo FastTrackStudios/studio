@@ -126,13 +126,21 @@ fn the_stage_desks_right_window_shows_ignition_for_a_lit_song() {
 /// Two made-up songs (`One` with an item, `Two` with an item) and a setlist
 /// of them, under `base`: (the songs' folder, the setlists' folder).
 fn two_songs(base: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    songs(base, &[("One", 2.0, 30.0), ("Two", 5.0, 30.0)])
+}
+
+/// Made-up songs, each an item on a Reference track (its title, where the
+/// item starts and how long it is), and a setlist of them in order (entry
+/// `n` the `n`th), under `base`: (the songs' folder, the setlists' folder).
+fn songs(base: &Path, songs: &[(&str, f64, f64)]) -> (std::path::PathBuf, std::path::PathBuf) {
     let _ = std::fs::remove_dir_all(base);
-    let (songs, setlists) = (base.join("Songs"), base.join("Setlists"));
-    for (title, at) in [("One", 2.0), ("Two", 5.0)] {
-        let folder = songs.join(title);
+    let (folder_of_songs, setlists) = (base.join("Songs"), base.join("Setlists"));
+    let mut entries = String::new();
+    for (n, (title, at, length)) in songs.iter().enumerate() {
+        let folder = folder_of_songs.join(title);
         std::fs::create_dir_all(&folder).expect("a song's folder");
         let track = track::TrackId(1);
-        let item = audio_item::AudioItem::new("not-here.wav").item(item::ItemId(1), track, at, 30.0);
+        let item = audio_item::AudioItem::new("not-here.wav").item(item::ItemId(1), track, *at, *length);
         let project = project::ProjectState::default()
             .apply_all(&[
                 project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") }),
@@ -140,14 +148,11 @@ fn two_songs(base: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
             ])
             .expect("a song");
         std::fs::write(folder.join(format!("{title}.session")), session_text::to_text(&project)).expect("its session");
+        entries.push_str(&format!("    {{id {}, song {}, title \"{title}\"}}\n", n + 1, title.to_lowercase()));
     }
     std::fs::create_dir_all(&setlists).expect("the setlists' folder");
-    std::fs::write(
-        setlists.join("set.setlist"),
-        "version 1\nid set\nname \"Set\"\nentries (\n    {id 1, song one, title \"One\"}\n    {id 2, song two, title \"Two\"}\n)\n",
-    )
-    .expect("the setlist");
-    (songs, setlists)
+    std::fs::write(setlists.join("set.setlist"), format!("version 1\nid set\nname \"Set\"\nentries (\n{entries})\n")).expect("the setlist");
+    (folder_of_songs, setlists)
 }
 
 /// The arrangement as the desktop draws it (its items built apart, the
@@ -202,4 +207,67 @@ fn the_arrangement_draws_the_first_song_of_a_setlist_opened_before_the_window() 
 #[test]
 fn the_arrangement_draws_the_setlists_song() {
     the_arrangement_draws_the_songs(false, false, "arrangement-plain");
+}
+
+/// The arrangement's view in the window: (pixels a second, the time at its
+/// left edge), and how wide its lanes are drawn.
+fn view_and_width(harness: &studio::harness::Harness) -> (f64, f64, Option<f64>) {
+    let person = &harness.people[0];
+    let view = person.studio.borrow().timeline().view.clone();
+    let geometry = person.screen.geometry.borrow().clone();
+    let width = geometry.as_deref().and_then(|geometry| studio::keys::zoom::Lanes::of(geometry, view.rows)).map(|lanes| lanes.width);
+    (view.zoom, view.scroll, width)
+}
+
+/// Frames until `holds` (at most `most`): whether it came to hold.
+fn until(harness: &mut studio::harness::Harness, most: u32, holds: impl Fn(&studio::harness::Harness) -> bool) -> bool {
+    for _ in 0..most {
+        harness.frames(1);
+        if holds(harness) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the view shows from 0 to `end` seconds across its lanes, within a pixel.
+fn fits(harness: &studio::harness::Harness, end: f64) -> bool {
+    let (zoom, scroll, width) = view_and_width(harness);
+    width.is_some_and(|width| scroll.abs() < 1e-9 && (zoom * end - width).abs() <= 1.0)
+}
+
+/// The owner's ask: a song shown the first time in a run fits the whole
+/// song across the arrangement (the song open at the start too); a view
+/// zoomed and scrolled by hand is as it was left when its tab comes back;
+/// a song never shown still fits after others were zoomed.
+#[test]
+fn each_song_fits_when_first_shown_and_keeps_a_hands_view() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/song-views");
+    let (songs_folder, setlists) = songs(&base, &[("One", 2.0, 30.0), ("Two", 5.0, 60.0), ("Three", 0.0, 90.0)]);
+    let mut harness = studio::harness::Harness::open(&songs_folder.join("One"), studio::harness::Options::default()).expect("the session opens");
+    harness.setlist(&songs_folder.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness.join("Cody").expect("a window");
+    assert!(until(&mut harness, 900, |h| fits(h, 32.0)), "the song open at the start fits its 32 s: {:?}", view_and_width(&harness));
+    let run = |harness: &mut studio::harness::Harness, action: &str| studio::harness::script(harness, &format!("Cody: do {action}"), &base).expect(action);
+    // By hand: zoomed in, scrolled on.
+    run(&mut harness, r#"{"action": "timeline.set_zoom", "zoom": 240}"#);
+    run(&mut harness, r#"{"action": "timeline.scroll_to", "at": 3.5}"#);
+    harness.frames(10);
+    let hand = view_and_width(&harness);
+    assert_eq!((hand.0, hand.1), (240.0, 3.5), "the hand's view");
+    // A song never shown fits, the hand's zoom on another notwithstanding.
+    run(&mut harness, r#"{"action": "perform.go_to_song", "entry": 3}"#);
+    harness.settle_on_the_engines().expect("the windows follow");
+    assert!(until(&mut harness, 900, |h| fits(h, 90.0)), "Three fits its 90 s: {:?}", view_and_width(&harness));
+    // Back: as it was left.
+    run(&mut harness, r#"{"action": "perform.go_to_song", "entry": 1}"#);
+    harness.settle_on_the_engines().expect("the windows follow");
+    assert!(until(&mut harness, 900, |h| { let (zoom, scroll, _) = view_and_width(h); (zoom, scroll) == (240.0, 3.5) }), "One as it was left: {:?}", view_and_width(&harness));
+    harness.frames(60);
+    let (zoom, scroll, _) = view_and_width(&harness);
+    assert_eq!((zoom, scroll), (240.0, 3.5), "and it stays");
+    // And Two, never shown, fits its 65 s.
+    run(&mut harness, r#"{"action": "perform.go_to_song", "entry": 2}"#);
+    harness.settle_on_the_engines().expect("the windows follow");
+    assert!(until(&mut harness, 900, |h| fits(h, 65.0)), "Two fits its 65 s: {:?}", view_and_width(&harness));
 }

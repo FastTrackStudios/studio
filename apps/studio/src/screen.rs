@@ -216,6 +216,9 @@ pub struct Screen {
     typed_in: Rc<RefCell<key_bindings::Context>>,
     /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
     zooms: Rc<RefCell<crate::keys::zoom::History>>,
+    /// Each song's view of the arrangement as this window left it, for the
+    /// run: a song shown first fits across the lanes (`crate::song_views`).
+    song_views: Rc<RefCell<crate::song_views::SongViews>>,
     /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
     /// While a sequence waits for its next key, what can follow it: shown
@@ -354,6 +357,7 @@ impl Screen {
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
             zooms: Rc::default(),
+            song_views: Rc::default(),
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
@@ -806,6 +810,27 @@ impl Screen {
         self.show_which_key(&context);
     }
 
+    /// The song shown's view: fitted across the lanes the first time it's
+    /// shown in this run, as it was left after (`crate::song_views`).
+    fn follow_song_view(&self) {
+        let set = self.set.peek();
+        let key = set.current;
+        let part = key.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part);
+        drop(set);
+        let geometry = self.geometry.borrow().clone();
+        let to = {
+            let studio = self.platform.studio.borrow();
+            let timeline = studio.timeline();
+            let now = crate::keys::zoom::Framed::of(&timeline.view);
+            let lanes = geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
+            let span = crate::song_views::span_of(part, &studio.project());
+            self.song_views.borrow_mut().follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
+        };
+        if let Some(actions) = to.filter(|actions| !actions.is_empty()) {
+            self.run_actions(actions.into_iter().map(Action::from).collect());
+        }
+    }
+
     /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
     /// lanes as last drawn, run as the timeline's view actions.
     fn frame(&self, zoom: key_bindings::Zoom) {
@@ -1217,9 +1242,12 @@ impl Screen {
         let frame = self.frames.get() + 1;
         self.frames.set(frame);
         let now = self.now();
+        // The song shown's view as it is, before a switch swaps its copy.
+        self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
+        self.follow_song_view();
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
             {

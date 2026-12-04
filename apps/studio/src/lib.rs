@@ -46,4 +46,5 @@ pub mod sync_check;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;
+pub mod song_views;
 pub mod studio;
