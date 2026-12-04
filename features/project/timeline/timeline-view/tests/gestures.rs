@@ -348,7 +348,7 @@ fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
 #[test]
 fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
     let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 800));
-    let (x, y, w, h) = view.find_anchor("item", "name", "Lighting").expect("the lighting item");
+    let (x, y, w, h) = view.find_anchor("item", "kind", "lighting").expect("the lighting item");
     view.click((x + w / 2.0, y + h / 2.0));
     let selected = view.timeline().presence.items;
     assert_eq!(selected.len(), 1, "the lighting item selected");
@@ -486,3 +486,61 @@ fn a_track_dragged_in_the_panel_shows_where_it_would_land() {
     view.up((x + 4.0, y + 4.0));
     assert_eq!(view.gesture(), None, "let go: gone");
 }
+
+/// The golden fixture (a band with a "Lights" track, its one lighting item
+/// from 0 to the end) at the owner's display size.
+fn lit() -> Mounted {
+    Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (5120, 1440))
+}
+
+fn lighting_item(view: &Mounted) -> item::Item {
+    let id = view_fixtures::lighting::lights_item(&view.project()).expect("the fixture's lighting item");
+    view.project().items.get(id).cloned().expect("there")
+}
+
+/// A lighting item is moved as any item is: dragged along its lane, by the
+/// same tool, one `MoveItem`.
+#[test]
+fn a_lighting_item_dragged_along_its_lane_moves() {
+    let mut view = lit();
+    let before = lighting_item(&view);
+    let (x, y, w, h) = view.find_anchor("item", "kind", "lighting").expect("the lighting item");
+    let from = (x + w.min(400.0) / 2.0, y + h / 2.0);
+    view.drag(from, (from.0 + 200.0, from.1));
+    let moved = view.applied().iter().any(|edit| match edit {
+        Edit::Project(project::ProjectAction::Item(ItemAction::MoveItem { id, .. })) => *id == before.id,
+        Edit::Together(actions) => actions.iter().any(|a| matches!(a, project::ProjectAction::Item(ItemAction::MoveItem { id, .. }) if *id == before.id)),
+        _ => false,
+    });
+    assert!(moved, "a move of the lighting item: {:?}", view.applied());
+    let after = lighting_item(&view);
+    assert!(after.position > before.position, "{} then {}", before.position, after.position);
+    assert_eq!(after.length, before.length, "moved, not trimmed");
+}
+
+/// A lighting item's start dragged in trims it, as any item's: its content
+/// stays where it was in time (its offset takes up the trim), so the show
+/// plays on from where it was.
+#[test]
+fn a_lighting_items_start_dragged_trims_it_and_its_show_stays_put() {
+    let mut view = lit();
+    let before = lighting_item(&view);
+    let (x, y, _, h) = view.find_anchor("item", "kind", "lighting").expect("the lighting item");
+    let from = (x + 2.0, y + h / 2.0);
+    view.drag(from, (from.0 + 160.0, from.1));
+    let after = lighting_item(&view);
+    assert!(after.position > before.position, "its start moved in: {} then {}", before.position, after.position);
+    assert!((after.end() - before.end()).abs() < 1e-6, "its end stayed");
+    assert!((after.offset - (after.position - before.position)).abs() < 1e-6, "the trim is taken up by its offset: {}", after.offset);
+}
+
+/// The golden fixture's "Lights" track as it's drawn: the lighting item
+/// by the FTS pack's `item.lighting` page, named by what it plays, its
+/// clips as swatches on their lanes in their cues' and colours' own
+/// colours, its fade drawn.
+#[test]
+fn a_lighting_track_looks_as_its_picture() {
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440));
+    headless_window::assert_pixels("lighting-track", view.pixels(), 0.01);
+}
+

@@ -436,3 +436,43 @@ fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
     assert_eq!(audio_item::AudioItem::from_data(&item.data).map(|audio| audio.source.0), Some("media/Bass loop.wav".into()));
     assert_eq!(media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: None, across: 0.5 }), None);
 }
+
+/// A lighting item at 120 bpm (two beats a second) playing one clip, beats
+/// 0 to 4, from `position` with `offset` into its content.
+fn lighting(position: f64, offset: f64) -> ProjectState {
+    use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
+    let mut lights = LightingItem { lanes: vec![Lane::new(LaneId(1), "Wash")], ..LightingItem::default() };
+    let clip = Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "Chorus".into() });
+    lights.clips.insert(clip.id, clip);
+    let mut item = lights.item(ItemId(1), TrackId(1), position, 4.0);
+    item.offset = offset;
+    let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Lights")], [item]);
+    project.tempo = tempo_map::TempoMap::constant(120.0, TimeSignature::default());
+    project
+}
+
+fn first_clip(project: &ProjectState) -> crate::LightClip {
+    match crate::light_previews(project).into_values().next() {
+        Some(crate::ItemPreview::Lights(lights)) => lights.clips[0].clone(),
+        other => panic!("a lighting face: {other:?}"),
+    }
+}
+
+/// The face places a lighting item's clips where playback plays them
+/// (`LightingItem::visit`): from the item's start less its offset. Its
+/// start trimmed in by 1 s (offset 1), the clip it plays from the top is
+/// a second under way at the item's start, not starting there.
+#[test]
+fn a_lighting_items_face_follows_its_trim() {
+    let whole = first_clip(&lighting(0.0, 0.0));
+    assert_eq!((whole.start, whole.length), (0.0, 2.0), "4 beats at 120 bpm");
+    let trimmed = first_clip(&lighting(1.0, 1.0));
+    assert!((trimmed.start + 1.0).abs() < 1e-6 && (trimmed.length - 2.0).abs() < 1e-6, "{trimmed:?}");
+}
+
+/// A lighting item is called by what it plays, not by its kind.
+#[test]
+fn a_lighting_item_is_named_by_what_it_plays() {
+    let project = lighting(0.0, 0.0);
+    assert_eq!(crate::item_name(&project.items.all()[0]), "Chorus");
+}

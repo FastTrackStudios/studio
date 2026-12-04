@@ -1822,6 +1822,7 @@ pub fn spawn_venue(
             commands
                 .entity(emitter)
                 .insert(EmitterLens(lens_material, ring_material));
+            let shadows = is_shadowed && !std::env::var("IGNITION_SHADOWS").is_ok_and(|v| v.trim() == "0");
             let mut spill = commands.spawn((
                 FixtureSpill,
                 SpotLight {
@@ -1840,12 +1841,13 @@ pub fn spawn_venue(
                     // is how you find out whether what you are looking
                     // at in a beam is the shadow map rather than the
                     // march.
-                    shadow_maps_enabled: is_shadowed
-                        && !std::env::var("IGNITION_SHADOWS").is_ok_and(|v| v.trim() == "0"),
+                    shadow_maps_enabled: shadows,
                     ..default()
                 },
                 Transform::default(),
-                Visibility::Hidden,
+                // In the frame from the start when it has a shadow map, dark
+                // until lit: the shadowed set never changes (`update_live_fixtures`).
+                if shadows { Visibility::Visible } else { Visibility::Hidden },
                 Name::new(format!("{} spill", f.name)),
                 ChildOf(emitter),
             ));
@@ -2320,7 +2322,15 @@ pub fn update_beams(
                     light.intensity =
                         spot_lumens(state.lumens / crate::num::f32_of_usize(spills), outer);
                 } else {
-                    *visibility = Visibility::Hidden;
+                    // A light with a shadow map stays in the frame dark
+                    // (no light, its map still drawn): hidden, the set of
+                    // shadowed lights changed with every hit, and Bevy
+                    // laid its shadow maps out again under the fog pass
+                    // still reading them; on airlock's M4 that faulted
+                    // the GPU (4 of 7 shows with shadows; 0 of 4 without).
+                    if !light.shadow_maps_enabled {
+                        *visibility = Visibility::Hidden;
+                    }
                     light.intensity = 0.0;
                 }
             }
