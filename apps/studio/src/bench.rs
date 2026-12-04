@@ -60,11 +60,15 @@ pub struct Options {
     /// Instead of the script: a razor drag and a solo, each timed, and
     /// pictures of the drag written here ([`probe`]).
     pub probe: Option<std::path::PathBuf>,
+    /// The session opened as the one song of a setlist, so the setlist's
+    /// bar is drawn at the window's top and follows the playhead: what the
+    /// bar costs the arrangement, against a run without it.
+    pub setlist: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1, probe: None }
+        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1, probe: None, setlist: false }
     }
 }
 
@@ -235,6 +239,34 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// Open `folder` as the app does and drive the script, `options`'s way.
+/// `folder`'s session as the one song of a setlist (its library the
+/// folder's parent, the setlist written beside it), opened through the hub
+/// as the app opens one.
+fn open_as_a_setlist(engine: &studio_engine::Engine, hub: &mut Hub, folder: &Path) -> Result<(), String> {
+    use setlist::SetlistStore as _;
+    let songs = folder.parent().ok_or("a session folder in a folder")?;
+    let env = |name: &str| match name {
+        studio_config::ENV_SONGS => Some(songs.display().to_string()),
+        studio_config::ENV_SETLISTS => Some(songs.join("Setlists").display().to_string()),
+        _ => None,
+    };
+    let platform = studio_config::Platform { config_dir: None, data_dir: Some(songs.to_path_buf()), home_dir: None };
+    let config = studio_config::load(&env, &platform, &|_| Ok(None)).map_err(|why| why.to_string())?;
+    engine.open_library(&config);
+    let store = engine.setlist_store().ok_or("no setlist store")?;
+    let id = setlist::SetlistId("bench".into());
+    if store.setlists().get(&id).is_some() {
+        store.execute(setlist::SetlistAction::DeleteSetlist { setlist: id.clone() }).map_err(|why| why.to_string())?;
+    }
+    store.execute(setlist::SetlistAction::CreateSetlist { id: id.clone(), name: "Bench".into(), details: setlist::Details::default() }).map_err(|why| why.to_string())?;
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let song = song::SongId::from_title(&name).ok_or("a song's id")?;
+    store
+        .execute(setlist::SetlistAction::AddEntry { setlist: id.clone(), piece: setlist::Piece::song(song, &name), at: None })
+        .map_err(|why| why.to_string())?;
+    hub.perform(setlist::PerformAction::OpenSetlist { setlist: id, from: None }, now_ms())
+}
+
 pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
     NOW_MS.with(|now| now.set(0.0));
     let opening = Instant::now();
@@ -249,6 +281,9 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
         .map_err(|why| format!("the session: {why}"))?;
     let invite = carrier::Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned());
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
+    if options.setlist {
+        open_as_a_setlist(&engine, &mut hub.borrow_mut(), folder)?;
+    }
     let author = Author { person: PersonId(1), device: DeviceId(101) };
     let copy = studio_assembly::copy(author.peer());
     let parts = Parts {
@@ -273,6 +308,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             screenset: screenset.clone(),
             presents: false,
             themes: None,
+            control: None,
         };
         let slot = platform.screen.clone();
         let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(options.size.0, options.size.1));

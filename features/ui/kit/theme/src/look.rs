@@ -504,6 +504,8 @@ colors! {
         touch = "automation.touch",
         latch = "automation.latch",
         preview = "automation.preview",
+        trim = "automation.trim",
+        off = "automation.off",
     }
 }
 

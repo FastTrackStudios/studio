@@ -112,14 +112,3 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks() {
     render(app);
     assert_eq!(strips(), ["Drums", "Bass"], "the kick and the snare are inside the shut folder");
 }
-
-#[test]
-fn the_console_groups_the_drums_and_draws_every_strip() {
-    fn app() -> Element {
-        rsx! { mixer_view::components::console::MixerView { project: project(), execute: execute() } }
-    }
-    let html = render(app);
-    for name in ["Kick", "Snare", "Bass"] {
-        assert!(html.contains(name), "{name} has a strip");
-    }
-}

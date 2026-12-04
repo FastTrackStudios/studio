@@ -282,6 +282,12 @@ fn mixing_actions() -> Vec<ProjectAction> {
             output: Some(mixer::MidiOutput { device: 3, channel: Some(10) }),
         }
         .into(),
+        MixerAction::SetNotes {
+            id: TrackId(2),
+            notes: Some("DI and the 121, blended".into()),
+        }
+        .into(),
+        MixerAction::SetTrim { id: TrackId(2), db: -4.5 }.into(),
     ]
 }
 
@@ -301,9 +307,9 @@ fn small_actions() -> Vec<ProjectAction> {
             block: "1".into(),
             parameter: "3".into(),
         }),
-        AutomationAction::SetEnvelopeTarget {
+        AutomationAction::RemapEnvelope {
             id: EnvelopeId(1),
-            target: Target::Pan(TrackId(2)).into(),
+            to: Target::Pan(TrackId(2)).into(),
         }
         .into(),
         RoutingAction::SetSendRoute {
@@ -744,6 +750,11 @@ fn extra_actions() -> Vec<ProjectAction> {
                 length: 4.0,
                 offset: 0.0,
                 loops: true,
+                rate: 1.0,
+                baseline: 0.0,
+                amplitude: 1.0,
+                combine: automation::Combine::Replace,
+                muted: false,
             },
         }
         .into(),

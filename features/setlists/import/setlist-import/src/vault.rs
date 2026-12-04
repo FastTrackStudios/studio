@@ -8,8 +8,10 @@
 //! ```
 //!
 //! The number, the title and the song's note (its folder is the note's,
-//! relative to the vault) are always there; the facts after them only for
-//! songs that have them.
+//! relative to the vault; `…/Know Me.md#Extended` names the song's
+//! `Extended` arrangement) are always there; the facts after them only for
+//! songs that have them. A note may also keep its sets inside one block,
+//! each after a `## <set>` line there.
 
 /// A setlist as the note writes it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -32,6 +34,8 @@ pub struct Line {
     pub title: String,
     /// The song's folder, relative to the vault (its note's folder).
     pub folder: String,
+    /// The arrangement its note names after `#`, if any.
+    pub arrangement: Option<String>,
     /// The key as written (`B`, `F#m`), when given.
     pub key: Option<String>,
     pub tempo: Option<f64>,
@@ -86,6 +90,8 @@ pub fn read(text: &str) -> Result<Note, NotASetlist> {
         if in_block {
             if trimmed.starts_with("```") {
                 in_block = false;
+            } else if let Some(heading) = trimmed.strip_prefix("## ") {
+                set_name = heading.trim().into();
             } else if !trimmed.is_empty() {
                 let song = song_line(trimmed).ok_or_else(|| NotASetlist::Line { line: n + 1, text: trimmed.into() })?;
                 match note.sets.last_mut() {
@@ -120,7 +126,10 @@ fn song_line(text: &str) -> Option<Line> {
     let fields: Vec<&str> = text.split('|').map(str::trim).collect();
     let number = fields.first()?.parse().ok()?;
     let title = (*fields.get(1)?).to_owned();
-    let note = *fields.get(2)?;
+    let (note, arrangement) = match fields.get(2)?.split_once('#') {
+        Some((note, arrangement)) => (note, Some(arrangement.trim().to_owned()).filter(|a| !a.is_empty())),
+        None => (*fields.get(2)?, None),
+    };
     if title.is_empty() || note.is_empty() {
         return None;
     }
@@ -131,6 +140,7 @@ fn song_line(text: &str) -> Option<Line> {
         number,
         title,
         folder,
+        arrangement,
         key: facts.first().filter(|s| !s.is_empty()).map(|s| (*s).to_owned()),
         tempo: facts.get(1).and_then(|s| s.trim_end_matches("bpm").trim().parse().ok()),
         meter: facts.get(2).filter(|s| s.contains('/')).map(|s| (*s).to_owned()),

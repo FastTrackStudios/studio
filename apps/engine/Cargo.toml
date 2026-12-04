@@ -19,6 +19,10 @@ project.workspace = true
 time.workspace = true
 # Every action by name, and refusals that name their contract.
 actions.workspace = true
+action-surface.workspace = true
+studio-mcp.workspace = true
+architect-surface.workspace = true
+session.workspace = true
 action-call.workspace = true
 tracing.workspace = true
 axum = { workspace = true, features = ["http1", "json", "tokio"] }

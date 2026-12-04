@@ -297,9 +297,10 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
     }
     for envelope in parts.envelopes.iter().filter(|envelope| !target_gone(&envelope.target)) {
-        let mut sorted = envelope.clone();
-        sorted.points.sort_by(|a, b| a.at.total_cmp(&b.at));
-        if project.automation.get(envelope.id) != Some(&sorted) {
+        // As the loader keeps it: points in time order, numbered, an old
+        // per-envelope mode folded away.
+        let normal = automation::Automation::from_envelopes([envelope.clone()]);
+        if normal.get(envelope.id).is_none() || project.automation.get(envelope.id) != normal.get(envelope.id) {
             return Err(refuse(
                 at(Kind::Envelope, envelope.id.0),
                 "envelope",

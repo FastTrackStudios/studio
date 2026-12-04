@@ -38,6 +38,8 @@ device-input.workspace = true
 live-tap.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
+automation-writing.workspace = true
+automation-writer.workspace = true
 automation.workspace = true
 # Each send's level and pan.
 routing.workspace = true
@@ -45,6 +47,7 @@ item.workspace = true
 audio-item.workspace = true
 # MIDI edits, turned into item actions.
 midi-item.workspace = true
+midi-selection.workspace = true
 # The media a player may produce, each with its outlet.
 midi.workspace = true
 dmx.workspace = true
@@ -170,6 +173,12 @@ signal.workspace = true
 # screen reaches it through), the rig on the audio thread, and its files.
 signal-performance.workspace = true
 signal-performance-store.workspace = true
+# Patch change items: their contract, and the mapping to a track's own
+# Signal fx. They play through `automate` (the lanes envelopes use), not a
+# player, so the kind has no document part in the item registry either:
+# the mapping reads and checks their fields.
+patch-change.workspace = true
+patch-change-local.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
 # Each media file's peaks, for the arrangement's waveforms.
@@ -254,6 +263,9 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Every action called as an MCP tool against the engine (tests/served.rs, #1017).
+action-surface.workspace = true
+studio-mcp.workspace = true
 # The live rig's promises, kept by the rig started on the engine (tests/signal_live.rs).
 signal-performance-conformance.workspace = true
 # The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.

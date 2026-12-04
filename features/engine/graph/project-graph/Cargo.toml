@@ -34,3 +34,6 @@ routing.workspace = true
 item.workspace = true
 # The timeline port, for checking a described graph's ports.
 transport.workspace = true
+# An envelope for the pre-FX node test.
+automation.workspace = true
+curve.workspace = true

@@ -15,7 +15,8 @@
 use std::collections::BTreeSet;
 
 use item::ItemId;
-use midi_item::{Body, CurveShape, Event, EventId, Lane, MidiItem, MidiItemAction, NewEvent, NewNote, Note, NoteId};
+use midi_item::{Body, CurveShape, Event, EventId, Lane, MidiItem, MidiItemAction, NewEvent, NewNote, Note, NoteId, TICKS_PER_QUARTER};
+use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
 use super::grid;
@@ -65,18 +66,28 @@ pub enum Hit {
 
 /// What's under `x`, `y` in the roll seen by `camera`: a note's body or,
 /// within [`EDGE_PX`] (a third of a short note), its edge. The note drawn
-/// last, on top, wins.
+/// last, on top, wins. The editor asks [`hit_with`] its pack's edges.
 pub fn hit(content: &MidiItem, camera: &Camera, x: f64, y: f64) -> Hit {
+    hit_with(content, camera, x, y, &|w, _| {
+        let edge = EDGE_PX.min(w / 3.0);
+        (edge, edge)
+    })
+}
+
+/// [`hit`], with each note's edges as wide as `edges` says for a note `w`
+/// by `h` pixels drawn: `(start, end)`, from the look's `editor.note` page
+/// (its `@start` and `@end` hit areas).
+pub fn hit_with(content: &MidiItem, camera: &Camera, x: f64, y: f64, edges: &dyn Fn(f64, f64) -> (f64, f64)) -> Hit {
     let Some(pitch) = camera.pitch_at(y) else { return Hit::Empty };
     for (id, note) in content.notes.iter().rev().filter(|(_, note)| note.pitch == pitch) {
         let (left, right) = (camera.x_of(note.start as f64), camera.x_of(note.end() as f64));
         if x < left || x > right {
             continue;
         }
-        let edge = EDGE_PX.min((right - left) / 3.0);
-        return if x - left <= edge {
+        let (start, end) = edges(right - left, camera.row);
+        return if x - left <= start {
             Hit::Edge(*id, Edge::Start)
-        } else if right - x <= edge {
+        } else if right - x <= end {
             Hit::Edge(*id, Edge::End)
         } else {
             Hit::Body(*id)
@@ -96,6 +107,9 @@ pub struct Editing<'a> {
     pub snap: bool,
     /// This person's id base (a multiple of [`ID_SPAN`]; 0 alone).
     pub ids: u64,
+    /// Where the notes are, when the editor keeps an index of them: a
+    /// marquee then reads only the notes it crosses (#899).
+    pub index: Option<&'a super::index::NoteIndex>,
 }
 
 impl Editing<'_> {
@@ -189,6 +203,16 @@ impl Done {
     }
 }
 
+/// The notes `action` selects, from what's selected now: the selection
+/// contract's own rule (`midi-selection`), as a script's would be.
+fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
+    let now = MidiSelection { item: Some(ed.item), notes: ed.selection.clone(), events: BTreeSet::new() };
+    match now.apply(ed.content, action) {
+        Ok(next) => Done::selects(next.notes),
+        Err(_) => Done::default(),
+    }
+}
+
 /// A free note id in this person's span (`base`), past every one used
 /// there: the ids after it are free too, for a run of copies.
 pub fn fresh_notes(content: &MidiItem, base: u64) -> NoteId {
@@ -216,7 +240,10 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             }
             let (t0, t1) = (from.ticks.min(at.ticks), from.ticks.max(at.ticks));
             let (p0, p1) = (from.pitch.min(at.pitch), from.pitch.max(at.pitch));
-            let inside = ed.content.notes.iter().filter(|(_, note)| (p0..=p1).contains(&note.pitch) && note.start <= t1 && note.end() >= t0).map(|(id, _)| *id);
+            let inside: Vec<NoteId> = match ed.index {
+                Some(index) => index.within((t0, t1), (p0, p1)).0,
+                None => ed.content.notes.iter().filter(|(_, note)| (p0..=p1).contains(&note.pitch) && note.start <= t1 && note.end() >= t0).map(|(id, _)| *id).collect(),
+            };
             let mut selection = if *add { ed.selection.clone() } else { BTreeSet::new() };
             selection.extend(inside);
             Done::selects(selection)
@@ -246,9 +273,9 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             if *copy {
                 let first = fresh_notes(ed.content, ed.ids);
                 let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
-                Done::sends(MidiItemAction::CopyNotes { id: item, notes: notes.clone(), ticks, semitones, first }, Some(copies))
+                Done::sends(MidiItemAction::CopyNotes { id: item, notes: notes.clone().into(), ticks, semitones, first }, Some(copies))
             } else {
-                Done::sends(MidiItemAction::MoveNotes { id: item, notes: notes.clone(), ticks, semitones }, Some(notes.iter().copied().collect()))
+                Done::sends(MidiItemAction::MoveNotes { id: item, notes: notes.clone().into(), ticks, semitones }, Some(notes.iter().copied().collect()))
             }
         }
         Grab::Resize { note, edge, start, end } => {
@@ -270,8 +297,8 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             }
             Done::sends(
                 match notes.as_slice() {
-                    [_] => MidiItemAction::SetVelocity { id: item, notes: notes.clone(), velocity: velocity as u8 },
-                    _ => MidiItemAction::NudgeVelocity { id: item, notes: notes.clone(), by: velocity - i32::from(*base) },
+                    [_] => MidiItemAction::SetVelocity { id: item, notes: notes.clone().into(), velocity: velocity as u8 },
+                    _ => MidiItemAction::NudgeVelocity { id: item, notes: notes.clone().into(), by: velocity - i32::from(*base) },
                 },
                 None,
             )
@@ -299,7 +326,10 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
 /// note"); on empty space, a note a grid cell long in the cell clicked.
 pub fn double_click(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Done {
     match hit {
-        Hit::Body(id) | Hit::Edge(id, _) => Done::sends(MidiItemAction::RemoveNotes { id: ed.item, notes: vec![id] }, Some(BTreeSet::new())),
+        // Shift: every note on its pitch selected, by the selection
+        // contract's "similar" (what a script sends too).
+        Hit::Body(id) | Hit::Edge(id, _) if mods.shift => selecting(ed, &SelectionAction::SelectSimilar { item: ed.item, to: id, by: vec![Likeness::Pitch], bar: 4 * TICKS_PER_QUARTER, how: Pick::Only }),
+        Hit::Body(id) | Hit::Edge(id, _) => Done::sends(MidiItemAction::RemoveNotes { id: ed.item, notes: vec![id].into() }, Some(BTreeSet::new())),
         Hit::Empty => {
             let start = if ed.snapping(mods) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0);
             let id = fresh_notes(ed.content, ed.ids);
@@ -336,6 +366,7 @@ pub fn select_row(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Done {
 /// | # / B | write them with sharps / with flats |
 /// | N | let the spelling rule write them again |
 /// | ctrl+A | select every note |
+/// | ctrl+I | select every note that wasn't, and none that was |
 /// | Escape | select none |
 pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
     let item = ed.item;
@@ -348,14 +379,17 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
     if name == "Escape" {
         return Done::selects(BTreeSet::new());
     }
+    if lower == "i" && mods.ctrl {
+        return selecting(ed, &SelectionAction::InvertSelection { item });
+    }
     if notes.is_empty() {
         return Done::default();
     }
     let action = match lower.as_str() {
-        "delete" | "backspace" => return Done::sends(MidiItemAction::RemoveNotes { id: item, notes }, Some(BTreeSet::new())),
+        "delete" | "backspace" => return Done::sends(MidiItemAction::RemoveNotes { id: item, notes: notes.into() }, Some(BTreeSet::new())),
         "arrowup" | "arrowdown" => {
             let by = if mods.shift { 12 } else { 1 };
-            MidiItemAction::TransposeNotes { id: item, notes, semitones: if lower == "arrowup" { by } else { -by } }
+            MidiItemAction::TransposeNotes { id: item, notes: notes.into(), semitones: if lower == "arrowup" { by } else { -by } }
         }
         "arrowleft" | "arrowright" => {
             let earliest = selected().iter().map(|note| note.start).min().unwrap_or(0);
@@ -363,7 +397,7 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
             if ticks == 0 {
                 return Done::default();
             }
-            MidiItemAction::MoveNotes { id: item, notes, ticks, semitones: 0 }
+            MidiItemAction::MoveNotes { id: item, notes: notes.into(), ticks, semitones: 0 }
         }
         "d" if mods.ctrl => {
             let start = selected().iter().map(|note| note.start).min().unwrap_or(0);
@@ -371,16 +405,16 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
             let span = grid::nearest(end - start, ed.grid).max(ed.grid);
             let first = fresh_notes(ed.content, ed.ids);
             let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
-            return Done::sends(MidiItemAction::CopyNotes { id: item, notes, ticks: span, semitones: 0, first }, Some(copies));
+            return Done::sends(MidiItemAction::CopyNotes { id: item, notes: notes.into(), ticks: span, semitones: 0, first }, Some(copies));
         }
-        "q" if !mods.ctrl => MidiItemAction::Quantize { id: item, notes, grid: ed.grid, offset: 0, strength: 1.0, ends: false },
+        "q" if !mods.ctrl => MidiItemAction::Quantize { id: item, notes: notes.into(), grid: ed.grid, offset: 0, strength: 1.0, ends: false },
         "m" if !mods.ctrl => {
             let muted = !selected().iter().all(|note| note.muted);
-            MidiItemAction::SetNotesMuted { id: item, notes, muted }
+            MidiItemAction::SetNotesMuted { id: item, notes: notes.into(), muted }
         }
-        "#" => MidiItemAction::RespellNotes { id: item, notes, sharps: true },
-        "b" if !mods.ctrl => MidiItemAction::RespellNotes { id: item, notes, sharps: false },
-        "n" if !mods.ctrl => MidiItemAction::ClearNoteSpelling { id: item, notes },
+        "#" => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: true },
+        "b" if !mods.ctrl => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: false },
+        "n" if !mods.ctrl => MidiItemAction::ClearNoteSpelling { id: item, notes: notes.into() },
         _ => return Done::default(),
     };
     Done::sends(action, None)

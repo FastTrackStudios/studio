@@ -17,8 +17,14 @@
 //!   reads it, and back. Each reads what the other prints.
 //! - [`Address`]: **which** parameter, anywhere in a project: who holds it
 //!   ([`Holder`]: a track's strip, a send, an item, the master, an effect
-//!   slot) and its id there. What automation envelopes, control surfaces,
-//!   macros and mix snapshots point at.
+//!   slot, the project, the lighting and video systems) and its id there.
+//!   What automation envelopes, control surfaces, macros and mix snapshots
+//!   point at. The rules for every holder and id are a table in this
+//!   crate's `README.md`; [`names`] builds the named forms.
+//! - [`Catalogue`]: what is at an address (`catalogue.rs`), and
+//!   [`Resolution`]: an address described, or kept with what it was last
+//!   known as when nothing answers for it any more. [`strip`] describes a
+//!   strip's own parameters with no catalogue.
 //!
 //! Hardly ever edited: everything that moves a parameter stands on it.
 #![no_std]
@@ -26,7 +32,11 @@
 
 extern crate alloc;
 
+mod catalogue;
 mod maths;
+pub mod names;
+
+pub use self::catalogue::{Catalogue, Resolution, Unresolved};
 
 use alloc::{
     format,
@@ -67,12 +77,22 @@ impl From<&str> for ParameterId {
     }
 }
 
-/// The parameters every strip, send and item has, by name.
+/// The parameters every strip, send and item has, by name, and their
+/// descriptions ([`strip::describe`]): a strip's values are **plain**
+/// (volume a gain, pan −1 to 1), where every other holder's envelope values
+/// are normalized.
 pub mod strip {
+    use alloc::vec::Vec;
+
+    use crate::{Holder, Parameter, Unit};
+
     /// Volume as a gain, after the effects.
     pub const VOLUME: &str = "volume";
     /// Before the effects.
     pub const VOLUME_PRE_FX: &str = "volume_pre_fx";
+    /// A gain multiplied onto the volume (REAPER's trim envelope,
+    /// `TRIMVOLENV`): what a trim pass writes.
+    pub const TRIM_VOLUME: &str = "trim_volume";
     pub const PAN: &str = "pan";
     pub const PAN_PRE_FX: &str = "pan_pre_fx";
     pub const WIDTH: &str = "width";
@@ -80,11 +100,67 @@ pub mod strip {
     pub const MUTE: &str = "mute";
     /// An item's pitch, in semitones.
     pub const PITCH: &str = "pitch";
+
+    /// The largest gain a volume reaches: 4, about +12 dB.
+    pub const MAX_GAIN: f64 = 4.0;
+
+    /// The strip parameters `holder` has, by name, in the order a menu lists
+    /// them; none for a holder that isn't a strip (a slot, the project, the
+    /// lighting or video system).
+    #[must_use]
+    pub fn names(holder: Holder) -> &'static [&'static str] {
+        match holder {
+            Holder::Track(_) => &[VOLUME, VOLUME_PRE_FX, TRIM_VOLUME, PAN, PAN_PRE_FX, WIDTH, WIDTH_PRE_FX, MUTE],
+            Holder::Send(_) => &[VOLUME, TRIM_VOLUME, PAN, MUTE],
+            Holder::Master => &[VOLUME, TRIM_VOLUME, PAN, WIDTH, MUTE],
+            Holder::Item(_) => &[VOLUME, PAN, MUTE, PITCH],
+            Holder::Take { .. } => &[VOLUME],
+            Holder::Slot(_) | Holder::Project | Holder::Lighting | Holder::Video => &[],
+        }
+    }
+
+    /// The strip parameter `name` of `holder`, described; `None` when
+    /// `holder` has no such strip parameter.
+    #[must_use]
+    pub fn describe(holder: Holder, name: &str) -> Option<Parameter> {
+        if !names(holder).contains(&name) {
+            return None;
+        }
+        Some(match name {
+            VOLUME | VOLUME_PRE_FX | TRIM_VOLUME => Parameter::new(name, title(name), Unit::Gain, 0.0, MAX_GAIN, 1.0),
+            PAN | PAN_PRE_FX => Parameter::new(name, title(name), Unit::Balance, -1.0, 1.0, 0.0),
+            WIDTH | WIDTH_PRE_FX => Parameter::new(name, title(name), Unit::Percent, -1.0, 1.0, 1.0),
+            MUTE => Parameter::toggle(name, "Mute", false),
+            PITCH => Parameter::new(name, "Pitch", Unit::Semitones, -48.0, 48.0, 0.0),
+            _ => return None,
+        })
+    }
+
+    /// Every strip parameter of `holder`, described.
+    #[must_use]
+    pub fn list(holder: Holder) -> Vec<Parameter> {
+        names(holder).iter().filter_map(|name| describe(holder, name)).collect()
+    }
+
+    fn title(name: &str) -> &'static str {
+        match name {
+            VOLUME => "Volume",
+            VOLUME_PRE_FX => "Volume (pre-FX)",
+            TRIM_VOLUME => "Trim volume",
+            PAN => "Pan",
+            PAN_PRE_FX => "Pan (pre-FX)",
+            WIDTH => "Width",
+            WIDTH_PRE_FX => "Width (pre-FX)",
+            _ => "",
+        }
+    }
 }
 
 /// Who holds a parameter: the owners the project's contracts name, by
-/// their ids (`track::TrackId`, `routing::SendId`, `item::ItemId`,
-/// `fx_chain::SlotId`). Plain numbers, because this crate sits under them.
+/// their ids (`track::TrackId`, `routing::SendId`, `item::ItemId`, an
+/// effect block's `effect_chains::BlockId`). Plain numbers, because this
+/// crate sits under them. What each holder's parameter ids look like, and
+/// what each survives, is the table in `README.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Holder {
@@ -98,6 +174,15 @@ pub enum Holder {
     Slot(u64),
     /// One take of an item: the item, and the lane of its comping the take is.
     Take { item: u64, lane: u64 },
+    /// The project itself, for what no track holds (its play rate).
+    Project,
+    /// The lighting control system (Ignition's control surface): one per
+    /// project, its controls by name. What the names mean is the lighting
+    /// plan's (#844); this crate only says it is one address like any other.
+    Lighting,
+    /// The video system: one per project, its parameters by name. What the
+    /// names mean is the video plan's (#891).
+    Video,
 }
 
 /// Which parameter, anywhere in a project.
@@ -173,6 +258,12 @@ pub enum Unit {
     Semitones,
     Degrees,
     Beats,
+    /// A linear gain (1 is unity), shown and typed in dB: `-6.0 dB`, and
+    /// `-inf dB` at 0. What a strip's volume is.
+    Gain,
+    /// A balance from −1 (left) to 1 (right), shown `C`, `30%L`, `30%R`.
+    /// What a strip's pan is.
+    Balance,
     /// One of these, by index: the plain value is the index.
     Choice(Vec<String>),
     /// Off (0) or on (1).
@@ -440,6 +531,11 @@ impl Parameter {
             Unit::Semitones => format!("{value:.1} st"),
             Unit::Degrees => format!("{value:.1}°"),
             Unit::Beats => format!("{value:.2} beats"),
+            Unit::Gain if value <= 0.0 => String::from("-inf dB"),
+            Unit::Gain => format!("{:.1} dB", maths::decibels(value)),
+            Unit::Balance if maths::round(value * 100.0) == 0.0 => String::from("C"),
+            Unit::Balance if value < 0.0 => format!("{:.0}%L", -value * 100.0),
+            Unit::Balance => format!("{:.0}%R", value * 100.0),
             Unit::Choice(names) => names.get(maths::round(value) as usize).cloned().unwrap_or_default(),
             Unit::Toggle => String::from(if value >= 0.5 { "On" } else { "Off" }),
             Unit::Other(unit) => format!("{value:.2} {unit}"),
@@ -478,11 +574,37 @@ impl Parameter {
             Unit::Milliseconds => number(strip_suffix(t, "ms").unwrap_or(t)),
             Unit::Semitones => number(strip_suffix(t, "st").unwrap_or(t)),
             Unit::Beats => number(strip_suffix(t, "beats").unwrap_or(t)),
+            Unit::Gain => {
+                let decibels = strip_suffix(t, "db").unwrap_or(t).trim();
+                if decibels.eq_ignore_ascii_case("-inf") {
+                    Some(0.0)
+                } else {
+                    number(decibels).map(maths::gain)
+                }
+            }
+            Unit::Balance => balance(t),
             Unit::Other(unit) => number(strip_suffix(t, unit).unwrap_or(t)),
             Unit::Number { .. } => number(t),
         };
         value.map(|value| self.clamp(value)).ok_or_else(refused)
     }
+}
+
+/// A balance as [`Unit::Balance`] prints it (`C`, `30%L`, `30R`, `L30`),
+/// or a plain number from −1 to 1.
+fn balance(text: &str) -> Option<f64> {
+    let t = text.trim();
+    if t.eq_ignore_ascii_case("c") || t.eq_ignore_ascii_case("center") || t.eq_ignore_ascii_case("centre") {
+        return Some(0.0);
+    }
+    let side = |t: &str| -> Option<f64> { t.trim().trim_end_matches('%').trim().parse::<f64>().ok().filter(|v| v.is_finite()) };
+    if let Some(rest) = strip_suffix(t, "l").or_else(|| t.get(1..).filter(|_| t.starts_with(['L', 'l']))) {
+        return side(rest).map(|percent| -percent / 100.0);
+    }
+    if let Some(rest) = strip_suffix(t, "r").or_else(|| t.get(1..).filter(|_| t.starts_with(['R', 'r']))) {
+        return side(rest).map(|percent| percent / 100.0);
+    }
+    t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// `text` without `suffix` at its end (any case), if it ends with it.

@@ -235,6 +235,31 @@ mod meter_ebur128 {
             self.inner = EbuR128::new(2, sr, mode).ok();
         }
 
+        /// A meter for the audio thread, made off it: its integrated
+        /// loudness gated in a fixed histogram (`ebur128`'s `HISTOGRAM`
+        /// mode), so feeding it never allocates however long it runs. No
+        /// loudness range (it needs every block kept).
+        pub fn live(sample_rate: f64) -> Self {
+            let sr = sample_rate as u32;
+            let mode = Mode::M | Mode::S | Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM;
+            Self { inner: EbuR128::new(2, sr, mode).ok(), sample_rate: sr, ..Self::new() }
+        }
+
+        /// Feed a block of stereo audio (planar f32) and update every
+        /// reading. Allocates nothing on a [`Self::live`] meter.
+        pub fn process_f32(&mut self, left: &[f32], right: &[f32]) {
+            let Some(inner) = self.inner.as_mut() else { return };
+            // A block whose sides differ in length is cut to the shorter.
+            let frames = left.len().min(right.len());
+            // Refused only for a channel count it wasn't made with: two, always.
+            let _ = inner.add_frames_planar_f32(&[&left[..frames], &right[..frames]]);
+            self.momentary = inner.loudness_momentary().unwrap_or(-200.0);
+            self.short_term = inner.loudness_shortterm().unwrap_or(-200.0);
+            self.integrated = inner.loudness_global().unwrap_or(-200.0);
+            self.true_peak_l = inner.true_peak(0).unwrap_or(0.0);
+            self.true_peak_r = inner.true_peak(1).unwrap_or(0.0);
+        }
+
         /// Process a buffer of stereo audio (planar f64).
         pub fn process(&mut self, left: &[f64], right: &[f64]) {
             let inner = match self.inner.as_mut() {

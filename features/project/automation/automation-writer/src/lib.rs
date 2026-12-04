@@ -1,0 +1,331 @@
+//! The automation writer ([`automation_writing::Writer`]): every hand's
+//! touch goes through the modes' state machine ([`automation_writing::next`]);
+//! what it says to do is either for the engine (hold a value, trim, glide
+//! back, set the control: [`Written::Engine`]) or for the document: a
+//! finished pass becomes **one** `automation.write_points` (one undo step),
+//! its values thinned in the parameter's space (`curve::thin`), with a point
+//! at each edge so the curve outside the pass is as it was
+//! ([`Written::Action`]).
+//!
+//! It holds a copy of the automation it writes into ([`AutomationWriter::follow`]):
+//! the envelopes (armed or not, their values before the pass) and the mode
+//! in force for each. Values are timestamped by whoever hears them (the
+//! engine, where they were heard, latency compensated).
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
+use automation::{Automation, AutomationAction, Envelope, Mode, edits};
+use automation_writing::{Context, Effect, Event, OnStop, Phase, Refused, Touch, Transport, Writer, Writing, next};
+use curve::Point;
+use parameters::Address;
+
+/// What the writer has for others to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Written {
+    /// For the engine: hold, trim, release or set the parameter's control.
+    Engine { address: Address, effect: Effect },
+    /// For the document: one finished pass (or a punch), one undo step.
+    Action(AutomationAction),
+}
+
+/// One parameter's touch and pass.
+#[derive(Debug, Clone, Default)]
+struct Open {
+    phase: Phase,
+    /// The pass being recorded: (time, value) in order.
+    pass: Option<Vec<(f64, f64)>>,
+    /// Where it was, before the pass: what the edges are pinned to.
+    before: Option<Envelope>,
+    last: Option<f64>,
+    /// When the pass's touch was released, if it glides back (touch).
+    returning: Option<f64>,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    settings: Writing,
+    automation: Automation,
+    modes: BTreeMap<Address, Mode>,
+    override_mode: Option<Mode>,
+    playing: bool,
+    touches: BTreeMap<Touch, Address>,
+    /// The touches of sources with no touch sense: each one's touch and the
+    /// time of its last value.
+    untouched: BTreeMap<Address, (Touch, f64)>,
+    open: BTreeMap<Address, Open>,
+    next_touch: u64,
+    out: Vec<Written>,
+}
+
+/// The writer.
+#[derive(Debug, Default)]
+pub struct AutomationWriter {
+    inner: Mutex<Inner>,
+}
+
+impl AutomationWriter {
+    pub fn new(settings: Writing) -> AutomationWriter {
+        AutomationWriter { inner: Mutex::new(Inner { settings, ..Inner::default() }) }
+    }
+
+    /// The automation it writes into, and the mode in force for each
+    /// envelope's parameter (its track's).
+    pub fn follow(&self, automation: Automation, modes: impl IntoIterator<Item = (Address, Mode)>) {
+        let mut inner = self.lock();
+        inner.automation = automation;
+        inner.modes = modes.into_iter().collect();
+    }
+
+    /// One person's override of every mode (REAPER's global override), or none.
+    pub fn set_override(&self, mode: Option<Mode>) {
+        let mut inner = self.lock();
+        if inner.override_mode != mode {
+            inner.override_mode = mode;
+            let addresses: Vec<Address> = inner.open.keys().cloned().collect();
+            for address in addresses {
+                inner.step(&address, Event::ModeChanged, f64::NAN);
+            }
+        }
+    }
+
+    /// Everything the writer has for others, taken.
+    pub fn take(&self) -> Vec<Written> {
+        std::mem::take(&mut self.lock().out)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Inner {
+    fn context(&self, address: &Address) -> Context {
+        let mode = self.override_mode.unwrap_or_else(|| self.modes.get(address).copied().unwrap_or_default());
+        let armed = self.automation.on(address).is_some_and(|envelope| envelope.armed);
+        Context { mode, armed, playing: self.playing }
+    }
+
+    /// `event` on `address`'s touch at `at`: the rule, and what it says done.
+    fn step(&mut self, address: &Address, event: Event, at: f64) {
+        let context = self.context(address);
+        let mut open = self.open.remove(address).unwrap_or_default();
+        let (phase, effects) = next(open.phase, event, context);
+        open.phase = phase;
+        if let Event::Value(value) = event {
+            open.last = Some(value);
+        }
+        for effect in effects {
+            match effect {
+                Effect::StartPass => {
+                    open.pass = Some(Vec::new());
+                    open.before = self.automation.on(address).cloned();
+                    open.returning = None;
+                }
+                Effect::Record(value) => open.pass.get_or_insert_with(Vec::new).push((at, value)),
+                Effect::RecordHeld => {
+                    if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last) {
+                        if at.is_finite() {
+                            pass.push((at, last));
+                        }
+                    }
+                }
+                Effect::RecordReturn => open.returning = Some(at),
+                Effect::EndPass { on_stop } => {
+                    if let (Some(pass), Some(before)) = (open.pass.take(), open.before.take()) {
+                        let extend = if on_stop { self.settings.write_on_stop } else { OnStop::Nothing };
+                        if let Some(points) = written(&before, &pass, open.returning.take(), extend, &self.settings) {
+                            self.out.push(Written::Action(AutomationAction::WritePoints { id: before.id, points }));
+                        }
+                    }
+                }
+                Effect::Punch(value) => {
+                    if let Some(envelope) = self.automation.on(address) {
+                        let points = punched(envelope, at, value);
+                        self.out.push(Written::Action(AutomationAction::WritePoints { id: envelope.id, points }));
+                    }
+                }
+                Effect::Hold(_) | Effect::Trim(_) | Effect::Release | Effect::SetControl(_) => {
+                    self.out.push(Written::Engine { address: address.clone(), effect });
+                }
+            }
+        }
+        if open.phase != Phase::Idle || open.pass.is_some() {
+            self.open.insert(address.clone(), open);
+        }
+    }
+}
+
+/// A pass's points, ready to write over `before`: the edge pinned to the
+/// envelope's value where the pass begins (a jump into the hand's), the
+/// hand's values thinned in the parameter's space, then back to the
+/// envelope: gliding over `return` from a touch's release, or at once.
+/// `extend` carries the last value on (latch at stop). `None` for a pass
+/// with nothing recorded.
+fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, extend: OnStop, settings: &Writing) -> Option<Vec<Point>> {
+    let (&(start, _), &(mut end, last)) = (pass.first()?, pass.last()?);
+    let mut points: Vec<Point> = Vec::new();
+    if let Some(value) = before.value_at(start) {
+        points.push(Point::new(start, value));
+    }
+    // Thinned in the parameter's space (a gain in dB).
+    let in_space: Vec<Point> = pass.iter().map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value))).collect();
+    let keep = curve::thin(&in_space, settings.thin_tolerance);
+    points.extend(pass.iter().zip(keep).filter(|(_, kept)| *kept).map(|(&(at, value), _)| Point::new(at, value)));
+    match extend {
+        OnStop::Nothing => {}
+        OnStop::ToEnd => {
+            if let Some(far) = before.points.last().filter(|point| point.at > end) {
+                end = far.at;
+                points.push(Point::new(end, last));
+            }
+        }
+        OnStop::ToNextPoint => {
+            if let Some(next) = before.points.iter().find(|point| point.at > end) {
+                end = next.at;
+                points.push(Point::new(end, last));
+            }
+        }
+    }
+    match returning {
+        Some(released) => {
+            let back = released + settings.return_seconds;
+            if let Some(value) = before.value_at(back) {
+                points.push(Point::new(back, value));
+            }
+        }
+        None => {
+            if let Some(value) = before.value_at(end) {
+                points.push(Point::new(end, value));
+            }
+        }
+    }
+    points.sort_by(|a, b| a.at.total_cmp(&b.at));
+    // The edge and the hand's first value can be the same point.
+    points.dedup();
+    Some(points)
+}
+
+/// What a punch writes: from `at`, `value`, held to the envelope's next
+/// point (or for good, with none after), jumping in from what was there.
+fn punched(envelope: &Envelope, at: f64, value: f64) -> Vec<Point> {
+    let mut points = Vec::new();
+    if let Some(was) = envelope.value_at(at) {
+        points.push(Point::new(at, was));
+    }
+    points.push(Point::new(at, value));
+    if let Some(next) = envelope.points.iter().find(|point| point.at > at) {
+        points.push(Point::new(next.at, value));
+        points.push(*next);
+    }
+    points
+}
+
+impl Writer for AutomationWriter {
+    fn begin(&self, address: Address, at: f64) -> Result<Touch, Refused> {
+        let mut inner = self.lock();
+        if inner.touches.values().any(|held| *held == address) {
+            return Err(Refused::Held);
+        }
+        inner.next_touch += 1;
+        let touch = Touch(inner.next_touch);
+        inner.touches.insert(touch, address.clone());
+        inner.step(&address, Event::Begin, at);
+        Ok(touch)
+    }
+
+    fn value(&self, touch: Touch, value: f64, at: f64) -> Result<(), Refused> {
+        let mut inner = self.lock();
+        let address = inner.touches.get(&touch).cloned().ok_or(Refused::NoSuchTouch { touch })?;
+        inner.step(&address, Event::Value(value), at);
+        Ok(())
+    }
+
+    fn end(&self, touch: Touch, at: f64) -> Result<(), Refused> {
+        let mut inner = self.lock();
+        let address = inner.touches.remove(&touch).ok_or(Refused::NoSuchTouch { touch })?;
+        inner.step(&address, Event::End, at);
+        Ok(())
+    }
+
+    fn punch(&self, address: Address, at: f64) -> Result<(), Refused> {
+        let mut inner = self.lock();
+        inner.step(&address, Event::Punch, at);
+        Ok(())
+    }
+
+    fn transport(&self, event: Transport, at: f64) {
+        let mut inner = self.lock();
+        inner.playing = match event {
+            Transport::Play => true,
+            Transport::Stop => false,
+            Transport::Locate | Transport::Wrap => inner.playing,
+        };
+        let event = match event {
+            Transport::Play => Event::Play,
+            Transport::Stop => Event::Stop,
+            Transport::Locate => Event::Locate,
+            Transport::Wrap => Event::Wrap,
+        };
+        // Every touch in the room, and every envelope write mode writes on play.
+        let mut addresses: Vec<Address> = inner.open.keys().cloned().collect();
+        if event == Event::Play {
+            let writing: Vec<Address> = inner
+                .automation
+                .envelopes()
+                .iter()
+                .filter(|envelope| envelope.armed)
+                .map(|envelope| envelope.target.clone())
+                .filter(|address| inner.context(address).mode == Mode::Write && !addresses.contains(address))
+                .collect();
+            addresses.extend(writing);
+        }
+        for address in addresses {
+            inner.step(&address, event, at);
+        }
+    }
+
+    fn untouched(&self, address: Address, value: f64, at: f64) -> Result<(), Refused> {
+        let mut inner = self.lock();
+        let open = inner.untouched.get(&address).map(|(touch, _)| *touch);
+        let touch = match open {
+            Some(touch) => touch,
+            None => {
+                if inner.touches.values().any(|held| *held == address) {
+                    return Err(Refused::Held);
+                }
+                inner.next_touch += 1;
+                let touch = Touch(inner.next_touch);
+                inner.touches.insert(touch, address.clone());
+                inner.step(&address, Event::Begin, at);
+                touch
+            }
+        };
+        inner.untouched.insert(address.clone(), (touch, at));
+        inner.step(&address, Event::Value(value), at);
+        Ok(())
+    }
+
+    fn expire(&self, at: f64) {
+        let mut inner = self.lock();
+        let timeout = inner.settings.untouched_seconds;
+        let quiet: Vec<(Address, Touch, f64)> = inner
+            .untouched
+            .iter()
+            .filter(|(_, (_, last))| at - last >= timeout)
+            .map(|(address, (touch, last))| (address.clone(), *touch, *last))
+            .collect();
+        for (address, touch, last) in quiet {
+            inner.untouched.remove(&address);
+            inner.touches.remove(&touch);
+            inner.step(&address, Event::End, last + timeout);
+        }
+    }
+
+    fn writing(&self) -> Vec<Address> {
+        self.lock().touches.values().cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

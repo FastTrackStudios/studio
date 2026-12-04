@@ -104,6 +104,8 @@ impl ProjectAction {
                 X::SetParentOffset { .. } => "Parent channel",
                 X::SetColor { .. } => "Track colour",
                 X::SetIcon { .. } => "Track icon",
+                X::SetTrim { .. } => "Track trim",
+                X::SetNotes { .. } => "Track notes",
                 X::SetMasterOutputs { .. } => "Master outputs",
             },
             ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),
@@ -253,12 +255,36 @@ impl ProjectAction {
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
-                A::SetEnvelopeMode { .. } => "Automation mode",
-                A::SetEnvelopeTarget { .. } => "Envelope target",
-                A::ShowEnvelope { .. } | A::SetLaneHeight { .. } => "Automation lane",
+                A::SetEnvelopeMode { .. } | A::SetTrackMode { .. } => "Automation mode",
+                A::SetEnvelopeBypassed { .. } => "Bypass envelope",
+                A::RemapEnvelope { .. } => "Envelope target",
+                A::SetEnvelopeTime { .. } => "Envelope time base",
+                A::ShowEnvelope { .. }
+                | A::SetLaneHeight { .. }
+                | A::SetEnvelopePlacement { .. }
+                | A::SetEnvelopeColour { .. }
+                | A::SetEnvelopeOrder { .. } => "Automation lane",
+                A::SetDefaultShape { .. } => "Default shape",
                 A::SetEnvelopeArmed { .. } => "Arm envelope",
-                A::AddPoint { .. } | A::RemovePoint { .. } | A::SetPoint { .. } => "Edit automation",
+                A::AddPoint { .. }
+                | A::RemovePoint { .. }
+                | A::SetPoint { .. }
+                | A::MovePoint { .. }
+                | A::PlacePoint { .. }
+                | A::DeletePoint { .. } => "Edit automation",
                 A::WritePoints { .. } => "Write automation",
+                A::MovePoints { .. } | A::StretchPoints { .. } | A::TiltPoints { .. } => "Move automation",
+                A::ScalePoints { .. } | A::OffsetPoints { .. } | A::CompressPoints { .. } => "Scale automation",
+                A::SetShapes { .. } | A::RampBetween { .. } => "Automation shape",
+                A::ThinPoints { .. } => "Thin automation",
+                A::ShiftSpan { .. } | A::CutSpan { .. } => "Cut automation",
+                A::CopySpan { .. } | A::PasteSpan { .. } => "Paste automation",
+                A::ClearEnvelope { .. } => "Clear automation",
+                A::WriteAuthored { .. } => "Write automation",
+                A::ShowEnvelopes { .. } | A::ArmEnvelopes { .. } | A::BypassEnvelopes { .. } => "Automation lanes",
+                A::RemoveEmptyEnvelopes { .. } | A::Unautomate { .. } => "Remove envelopes",
+                A::Automate { .. } => "Automate",
+                A::ClearAuthored { .. } => "Clear written automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
             ProjectAction::Recording(action) => match action {

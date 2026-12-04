@@ -11,27 +11,23 @@ cargo run -p engine -- status                     # a client of that engine (STU
 
 ## MCP
 
-Point an MCP client at `http://127.0.0.1:7410/mcp` (MCP over HTTP: one JSON-RPC request, one JSON answer; `initialize`, `tools/list`, `tools/call`). The tools:
+`serve` answers MCP over streamable HTTP at `http://127.0.0.1:7410/mcp` (an `initialize` gives the session its `mcp-session-id`); `studio mcp` speaks stdio. The server is `features/control/agents/studio-mcp`: every action is a tool named `<contract>_<action>` (`track_add_track`, `lighting_item_edit_lighting`, `lights_read_frame`), in tool sets turned on with the `tools` tool, and `run` reaches any action by name. Beside them, what no action does yet is this binary's own (`Commands` in `src/http.rs`):
 
-- every action in `actions::CATALOG`, by its bare name (`add_track`, `edit_lighting`, `frame`), its input the action's fields from its contract's schema, marked read-only or destructive;
-- `new`, `open`, `save`, `import`: session folders and files on the engine's machine;
-- `batch`: several actions as one undo step, all or nothing;
-- `render {seconds}`: run the engine on that far (an offline engine's time moves only while it renders);
-- `status`: the playhead, the tempo, the project's size, the device.
-
-Not there yet (#1015): a stdio transport, and tool sets: the list is one flat list of about 700 tools.
+- `engine_open {path, prepare?}`, `engine_import {path}`: a session folder, a REAPER project or a description; session text as one undo step;
+- `engine_render {seconds}`: run an offline engine on that far (its time moves only while it renders), the audio dropped;
+- `engine_status`: the playhead, the tempo, the project's size, the device.
 
 ## Lighting over MCP
 
 An agent lights a rig and reads back what the rig got with `lights_read`:
 
-- `frame {universe?, bytes?}`: every patched fixture's level, colour, pan, tilt and strobe level, as worked out from the bytes the engine last sent and the patch (and the universes' bytes with `bytes`); `null` with no lighting.
-- `picture {width, height}`: the stage from above as a base64 PNG (1 to 4096 pixels each way).
+- `lights_read_frame {universe?, bytes?}`: every patched fixture's level, colour, pan, tilt and strobe level, as worked out from the bytes the engine last sent and the patch (and the universes' bytes with `bytes`); `null` with no lighting.
+- `lights_read_picture {width, height}`: the stage from above as a base64 PNG (1 to 4096 pixels each way).
 
 The whole walk (a fixture type, two pars patched, hung and grouped, a colour in the show's library, a lighting item with one lane and one clip, play, read back) is the test `an_agent_lights_a_rig_over_mcp_and_reads_it_back` in `tests/engine.rs`, and the same walk against a real-time engine sending sACN to this machine is `examples/light_a_rig.sh`:
 
 ```bash
-devenv shell -- apps/engine/examples/light_a_rig.sh target/light-a-rig.png
+devenv shell -- apps/engine/examples/light_a_rig.sh target/light-a-rig.png   # PROFILE=dev for the debug build
 ```
 
 It prints `lights_read.frame` (both pars red at half) and writes the stage picture to `target/light-a-rig.png`.

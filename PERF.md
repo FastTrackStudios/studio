@@ -793,3 +793,68 @@ A strip's page is recorded once for its fields that don't move
 (`Values::static_key`); its meters, fader and buttons are painted live
 over it each frame (`Pages::live`). A meter moving, the pointer's hover
 and a sideways scroll all repaint the mixer's own layer, never the page.
+
+## The MIDI editor at 100,000 notes (2026-12-03, rw/midi-editing, #899)
+
+THEBATTLESHIP, release, headless through Blitz (the event, Dioxus's
+render, style and layout; "paint" a CPU raster of the window, separately),
+1600x900, the `midi` fixture's item given generated notes (sixteenths,
+eight at a time, over five octaves). Load average 25 to 45 from other
+workers' builds. `cargo test -p midi-editor-view --release --test it
+frames:: -- --ignored --nocapture --test-threads 1`.
+
+A frame's host work (a wheel notch, then the render it asks for), median:
+
+| notes | before: scrolled, 51 on screen | after | before: all fitted on screen | after |
+|---|---|---|---|---|
+| 1,030 | 2.29 ms | 0.49 ms | 2.24 ms | 2.21 ms |
+| 10,030 | 24.83 ms | 0.59 ms | 22.83 ms | 2.66 ms |
+| 100,030 | not run | 0.44 ms | not run | 2.20 ms |
+
+Before, every render read every note's field, spelt every note, made page
+fields for every note and every bar of the ruler, and summed every note's
+end. After: the item is read once while its fields are shared and only
+the changed fields after (`MidiItem::reread`); spellings, a note index
+(`model::index`, O(log n) plus what's found) and the content's end are
+kept with it; the sheet, the geometry and the ruler get what's near the
+screen. The CPU paint (the test raster, not the window's GPU) is 22 to
+26 ms scrolled at every size, 43 to 49 ms with everything on screen.
+
+At 100,030 notes (`frames::bulk_times`): open 94-98 ms; reading the item's
+fields 14.6 ms; a one-note change read again 26.1 ms (one field decoded:
+the rest is the content's copy and the fields compared); `quantize_to` on
+every note: the rule 8.9 ms, its fields written 50.1 ms, the whole edit
+run through the editor's host and drawn 125 ms; a marquee over four bars
+through the index under 1 µs (a scan of every note 0.52 ms).
+
+The owner's targets (#830, decision 11) against these: frame host work
+under 2 ms at 100k with 2k visible (0.44 ms with 51 visible, 2.2 ms with
+every note fitted); bulk quantise of 100k under 100 ms (59 ms for the
+rule and its fields, 125 ms with the document and the redraw); open under
+300 ms (94-98 ms).
+
+A one-line edit of the editor (`edit-loop.sh view-bench midi 4`, a tool
+bar button's padding in `view.rs`, now that the notes are the pack's):
+5.97, 8.78, 3.61, 3.31 s, median 4.8 s, 3 crates (`midi-editor-view`,
+`view-shell`, `view-bench`), load average 25 to 38.
+
+## Automation: the fader walks a cursor (2026-12-04, rw/automation, #1097)
+
+Measured on voyager (the owner's MacBook, Apple silicon) **with the machine
+busy**: load average 8.8 (1 min) to 15.9 (15 min), GigPerformer running.
+A strip fader, 256-frame blocks at 48 kHz, ten seconds played, all five
+lanes moving (volume, pre-FX volume, pan, pre-FX pan, mute), slow
+start/end segments. "Searching every frame" is the per-frame
+`curve::value_at` the fader used before, timed alone (no buffers); the
+first column is the whole processor.
+
+| Points a lane | Through the processor (cursors) | Searching every frame (before) | Command |
+|---|---|---|---|
+| 2 | 6.63 µs a block | 6.63 µs a block | `cargo test --release -p strip-fader --test automation -- --ignored --nocapture cost_per_block` |
+| 8 | 7.77 µs | 8.37 µs | same |
+| 64 | 8.18 µs | 13.26 µs | same |
+| 4,096 | 8.34 µs | 30.82 µs | same |
+
+The cursor's cost hardly moves with the number of points; the search's
+grows with its logarithm and the cache misses. To be measured again on
+thebattleship with the machine quiet.

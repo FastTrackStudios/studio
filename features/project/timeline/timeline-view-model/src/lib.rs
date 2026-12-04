@@ -245,13 +245,13 @@ pub struct EnvelopeLaneView {
     pub envelope: EnvelopePreview,
     /// The lane's height, in pixels.
     pub height: f32,
-    /// **Unavailable**: the `automation` contract has no automation items
-    /// yet. Always empty.
+    /// The automation items on it, each with its curve as it plays
+    /// (`automation::flatten`), in lane values.
     pub automation_items: Vec<AutomationItemView>,
 }
 
-/// An automation item. **Unavailable** (never made): kept so the moved
-/// drawing code compiles.
+/// An automation item on an envelope lane: where it is, whether its pool
+/// has other items, and its curve as it plays (`(seconds, lane value)`).
 #[derive(Clone, PartialEq, Debug)]
 pub struct AutomationItemView {
     pub name: String,
@@ -300,6 +300,42 @@ pub fn item_name_in(item: &item::Item, show: &show::ShowDocument) -> String {
         _ if item.kind == lighting_item::KIND => lighting_name(item, show),
         _ => item.kind.clone(),
     }
+}
+
+/// Each track's loaded Signal profile (its Signal fx's state read as one):
+/// what its patch change items are named and coloured by.
+pub type Rigs = std::collections::BTreeMap<track::TrackId, signal_performance::Profile>;
+
+/// The Signal profiles `project`'s tracks hold, by track.
+#[must_use]
+pub fn rigs(project: &ProjectState) -> Rigs {
+    project
+        .effects
+        .chains()
+        .iter()
+        .filter_map(|owned| {
+            let effect_chains::Owner::Track(track) = owned.owner else { return None };
+            let profile = owned.chain.lanes.iter().flat_map(|lane| &lane.blocks).find_map(|block| {
+                let signal = matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == "rig");
+                let profile: signal_performance::Profile = serde_json::from_str(block.state.as_deref().filter(|_| signal)?).ok()?;
+                profile.validate().ok().map(|()| profile)
+            })?;
+            Some((track, profile))
+        })
+        .collect()
+}
+
+/// A patch change item as drawn: the name and colour of the patch its
+/// sound resolves to on its track's rig, else its sound in no colour of
+/// its own.
+#[must_use]
+pub fn patch_look(item: &item::Item, rigs: &Rigs) -> Option<(String, Option<u32>)> {
+    let change = patch_change::PatchChange::from_data(&item.data).filter(|_| item.kind == patch_change::KIND)?;
+    let resolved = rigs.get(&item.track).and_then(|profile| patch_change::resolve_in_profile(profile, &change.sound));
+    Some(match resolved {
+        Some((_, name, colour)) => (name, u32::from_str_radix(colour.trim_start_matches('#'), 16).ok()),
+        None => (change.sound, None),
+    })
 }
 
 /// A lighting item by what it plays: its first clip's scene, cue, look or
@@ -457,12 +493,15 @@ pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
 
 /// Every item's box, in the project's order, selection from the timeline.
 pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
+    let rigs = rigs(project);
     project
         .items
         .all()
         .iter()
         .map(|item| {
-            let name: std::sync::Arc<str> = item_name_in(item, &project.show).into();
+            let patch = patch_look(item, &rigs);
+            let colour = patch.as_ref().and_then(|(_, colour)| *colour);
+            let name: std::sync::Arc<str> = patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name).into();
             ItemRow {
                 id: item.id,
                 guid: item_guid(item.id).into(),
@@ -473,7 +512,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 name,
                 muted: item.muted,
                 selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
-                color: None,
+                color: colour,
                 kind: item.kind.as_str().into(),
                 media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
                 offset: Seconds(item.offset),
@@ -584,6 +623,40 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
     }
 }
 
+/// The automation items on `envelope`, as its lane draws them: each from
+/// its start for its length, named by its pool, pooled when another item
+/// plays the same pool, its curve the envelope's played curve over it
+/// (`automation::flatten`: what is drawn is what is heard).
+fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<AutomationItemView> {
+    let items = &project.automation_items;
+    let played = automation::flatten(envelope, items);
+    items
+        .on(envelope.id)
+        .map(|item| {
+            let end = item.at + item.length;
+            let mut points: Vec<(f32, f32)> = played
+                .iter()
+                .filter(|point| point.at >= item.at && point.at <= end)
+                .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+                .collect();
+            for at in [item.at, end] {
+                if !points.iter().any(|(t, _)| f64::from(*t) == at) {
+                    let value = curve::value_at(&played, at).unwrap_or_else(|| automation::neutral(&envelope.target));
+                    points.push((at as f32, lane_value(&envelope.target, value) as f32));
+                }
+            }
+            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+            AutomationItemView {
+                name: format!("Pool {}", item.pool.0),
+                start: item.at as f32,
+                length: item.length as f32,
+                pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
+                points,
+            }
+        })
+        .collect()
+}
+
 /// Each track's envelopes shown in their own lanes, by the track's key:
 /// what the arrangement interleaves under each track.
 pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
@@ -601,7 +674,7 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
             id: envelope.id,
             envelope: envelope_preview(project, envelope),
             height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
-            automation_items: Vec::new(),
+            automation_items: automation_item_views(project, envelope),
         });
     }
     lanes
@@ -826,6 +899,10 @@ pub struct ItemsMemo {
     lists: u64,
     /// Each track's key, made once.
     tracks: rustc_hash::FxHashMap<track::TrackId, std::sync::Arc<str>>,
+    /// The tracks' Signal fx states' key, and the profiles read from them:
+    /// a patch renamed or recoloured names its items again.
+    rig_states: u64,
+    rigs: Rigs,
     /// The serial the next memo made gets.
     next: u64,
     /// Each item's serial by its key, kept up to date as memos are made:
@@ -851,17 +928,21 @@ struct Memo {
     midi: Option<std::rc::Rc<midi_item::MidiItem>>,
     /// Which making of the item's fields this is: the same while they are.
     serial: u64,
+    /// Its own colour, when its kind gives one (a patch change: its patch's).
+    colour: Option<u32>,
 }
 
 impl Memo {
-    fn of(item: &item::Item, serial: u64, show: &show::ShowDocument) -> Memo {
+    fn of(item: &item::Item, serial: u64, show: &show::ShowDocument, rigs: &Rigs) -> Memo {
+        let patch = patch_look(item, rigs);
         let midi = (item.kind == midi_item::KIND).then(|| midi_item::MidiItem::from_data(&item.data)).flatten().map(std::rc::Rc::new);
         let notes = midi.as_ref().map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
         Memo {
             data: item.data.clone(),
             kind: item.kind.as_str().into(),
-            name: item_name_in(item, show).into(),
+            name: patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone()).into(),
             guid: item_guid(item.id).into(),
+            colour: patch.and_then(|(_, colour)| colour),
             chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
             media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
             notes,
@@ -891,18 +972,38 @@ impl ItemsMemo {
             self.lists = lists;
             self.kept.retain(|_, memo| *memo.kind != *lighting_item::KIND);
         }
+        // A patch change item is named by its rig's patch: a rig's profile
+        // changed (a patch renamed, recoloured), its memo is made again.
+        let rig_states = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for owned in project.effects.chains() {
+                for block in owned.chain.lanes.iter().flat_map(|lane| &lane.blocks) {
+                    if matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == "rig") {
+                        block.state.hash(&mut hasher);
+                    }
+                }
+            }
+            hasher.finish()
+        };
+        if rig_states != self.rig_states {
+            self.rig_states = rig_states;
+            self.rigs = rigs(project);
+            self.kept.retain(|_, memo| *memo.kind != *patch_change::KIND);
+        }
         let show = &project.show;
+        let rigs = &self.rigs;
         for item in items {
             let made = match self.kept.get_mut(&item.id) {
                 Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind => continue,
                 Some(memo) => {
                     self.next += 1;
-                    *memo = Memo::of(item, self.next, show);
+                    *memo = Memo::of(item, self.next, show, rigs);
                     memo
                 }
                 None => {
                     self.next += 1;
-                    self.kept.entry(item.id).or_insert(Memo::of(item, self.next, show))
+                    self.kept.entry(item.id).or_insert(Memo::of(item, self.next, show, rigs))
                 }
             };
             std::sync::Arc::make_mut(&mut self.serials).insert(made.guid.clone(), made.serial);
@@ -942,7 +1043,7 @@ impl ItemsMemo {
                     name: memo.name.clone(),
                     muted: item.muted,
                     selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
-                    color: None,
+                    color: memo.colour,
                     kind: memo.kind.clone(),
                     media: memo.media.clone(),
                     offset: Seconds(item.offset),

@@ -24,11 +24,15 @@ pub mod counts;
 pub mod harness;
 #[cfg(feature = "showcase")]
 pub mod trace;
+pub mod agent;
 pub mod benchrun;
+pub mod control;
 pub mod crowd;
 pub mod fakes;
 pub mod freezes;
 pub mod devices;
+#[cfg(feature = "window")]
+pub mod hosted;
 pub mod hub;
 pub mod keys;
 pub mod library;
@@ -37,6 +41,8 @@ pub mod meter;
 pub mod presses;
 pub mod screen;
 pub mod setlist_import;
+pub mod sets;
+pub mod sync_check;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;

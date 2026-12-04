@@ -122,7 +122,7 @@ fn sunday() -> (Performer<FakeEngine>, FakeEngine) {
             title: String::new(),
             arrangement: None,
             key: Some(Key::major(2)),
-            tempo: None,
+            tempo: None, part: None,
         },
         Piece::song(SongId("missing".into()), ""),
         Piece::song(SongId("three".into()), ""),
@@ -378,4 +378,52 @@ fn with_no_setlist_the_song_is_the_project_open() {
     assert_eq!(performer.engine().room().at, (0.0, true), "the hand-over plays it again from its start");
     performer.execute(SetAction::StopSong).unwrap();
     assert!(!performer.engine().room().at.1);
+}
+
+/// A show kept as one session (an hour long), its songs entries of the
+/// show's song with their parts.
+fn show() -> (Performer<FakeEngine>, FakeEngine) {
+    let store = MemoryStore::new();
+    let engine = FakeEngine::default();
+    store.change_library(LibraryAction::PutSong { song: Song::titled("Show"), folder: None }).unwrap();
+    engine.room().sessions.insert("/Show".into(), session(3600.0, None));
+    store.execute(SetlistAction::CreateSetlist { id: id(), name: "Recital".into(), details: Details::default() }).unwrap();
+    for (title, start, end) in [("Intro", 0.0, 120.0), ("Drive", 123.0, 320.0)] {
+        let piece = Piece::Song {
+            song: SongId("show".into()),
+            title: title.into(),
+            arrangement: None,
+            key: None,
+            tempo: None,
+            part: Some(setlist::Part { start, end }),
+        };
+        store.execute(SetlistAction::AddEntry { setlist: id(), piece, at: None }).unwrap();
+    }
+    let store: SetlistStoreRef = Arc::new(store);
+    (Performer::new(engine.clone(), store), engine)
+}
+
+#[test]
+fn a_part_of_a_show_is_loaded_once_and_played_from_its_start() {
+    let (performer, engine) = show();
+    performer.perform(PerformAction::OpenSetlist { setlist: id(), from: None }).unwrap();
+    assert_eq!(engine.room().at.0, 0.0);
+    engine.room().log.clear();
+    performer.perform(PerformAction::NextSong).unwrap();
+    let log = engine.room().log.clone();
+    assert!(!log.iter().any(|line| line.starts_with("load")), "the show is loaded already: {log:?}");
+    assert_eq!(engine.room().at.0, 123.0, "from its part's start");
+}
+
+#[test]
+fn a_part_of_a_show_hands_over_at_its_end() {
+    let (performer, engine) = show();
+    performer.perform(PerformAction::OpenSetlist { setlist: id(), from: None }).unwrap();
+    performer.perform(PerformAction::SetLive { on: true }).unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    // Queued at the first part's end (120 s), not the session's (3600 s).
+    let boundary = performer.next_boundary().expect("the next song queued");
+    assert_eq!(boundary, 120 * u64::from(RATE));
+    performer.advance_to(boundary).unwrap();
+    assert_eq!(engine.room().at, (123.0, true), "the next part, playing from its start");
 }

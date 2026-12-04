@@ -80,11 +80,23 @@ pub struct Options {
     pub gpu: bool,
     /// The screenset each window opens on.
     pub screenset: String,
+    /// Each window mounted as the desktop mounts it: inside app-shell's
+    /// `AppShell` (`hosted::Hosted`), the setlist in the shell's title bar.
+    #[cfg(feature = "window")]
+    pub shell: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: (2560, 1440), hz: 120.0, mode: Mode::Exact, gpu: false, screenset: "Session".into() }
+        Options {
+            size: (2560, 1440),
+            hz: 120.0,
+            mode: Mode::Exact,
+            gpu: false,
+            screenset: "Session".into(),
+            #[cfg(feature = "window")]
+            shell: false,
+        }
     }
 }
 
@@ -175,6 +187,13 @@ impl Harness {
         let traffic = studio_assembly::Traffic::default();
         let network = Network { relay: studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("a relay: {why}"))?, traffic };
         let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), network.carrier(ENGINE.peer())?, network.invite())));
+        // A song switched to: each window back into the session on a carrier of its own.
+        {
+            let (addr, traffic, invite) = (network.relay.addr(), network.traffic.clone(), network.invite());
+            hub.borrow_mut().rejoin_with(Box::new(move |peer| {
+                studio_assembly::join_counted(addr, peer, traffic.clone()).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the relay: {why}"))
+            }));
+        }
         // Live, the engine takes in what arrives on a thread of its own, as
         // the desktop's does; exact, in the frames.
         if options.mode == Mode::Live {
@@ -196,6 +215,10 @@ impl Harness {
         let parts = Parts { project: copy.project, shared: copy.shared, carrier: self.network.carrier(author.peer())?, invite: self.network.invite(), transport: self.engine.transport.clone() };
         let who = Who { author, name: name.to_owned(), role: Role::Member, device: DeviceKind::Desktop };
         let studio = Rc::new(RefCell::new(Studio::new(who, parts, now_ms())));
+        self.hub.borrow_mut().add_window(studio.clone(), match self.options.mode {
+            Mode::Exact => studio_assembly::copy,
+            Mode::Live => studio_assembly::copy_reading_apart,
+        });
         let platform = Platform {
             // The desktop's window makes the arrangement on threads; a
             // headless one in place.
@@ -208,9 +231,18 @@ impl Harness {
             screenset: self.options.screenset.clone(),
             presents: false,
             themes: None,
+            control: None,
         };
         let slot = platform.screen.clone();
-        let mut vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(self.options.size.0, self.options.size.1));
+        #[cfg(feature = "window")]
+        let root = if self.options.shell {
+            VirtualDom::new_with_props(crate::hosted::Hosted, crate::hosted::HostedProps { platform: platform.clone(), title: format!("Studio — {name}"), window: app_shell::WindowId::main() })
+        } else {
+            VirtualDom::new(App)
+        };
+        #[cfg(not(feature = "window"))]
+        let root = VirtualDom::new(App);
+        let mut vdom = root.with_root_context(platform).with_root_context(WindowSize(self.options.size.0, self.options.size.1));
         if self.options.mode == Mode::Exact {
             vdom = vdom.with_root_context(arrangement_canvas::FitInPlace);
         }
@@ -230,6 +262,52 @@ impl Harness {
         }
         self.frames(10);
         Ok(())
+    }
+
+    /// Songs and setlists kept in `songs` and `setlists`, and setlist `id`
+    /// opened (shown in the setlist bar, its first song loaded): the
+    /// windows follow, the frames run until each shows the song.
+    ///
+    /// # Errors
+    /// The folders can't be used, or the setlist can't be opened.
+    pub fn setlist(&mut self, songs: &str, setlists: &str, id: &str) -> Result<(), String> {
+        // `$SETLIST_DATA/Songs`: a folder named from the environment.
+        let expand = |path: &str| match path.strip_prefix('$').and_then(|rest| rest.split_once('/')) {
+            Some((name, rest)) => std::env::var(name).map(|base| format!("{base}/{rest}")).map_err(|_| format!("${name} isn't set")),
+            None => Ok(path.to_owned()),
+        };
+        let (songs, setlists) = (expand(songs)?, expand(setlists)?);
+        let (songs, setlists) = (songs.as_str(), setlists.as_str());
+        let env = |name: &str| match name {
+            studio_config::ENV_SONGS => Some(songs.to_owned()),
+            studio_config::ENV_SETLISTS => Some(setlists.to_owned()),
+            _ => None,
+        };
+        let data = Path::new(songs).parent().map(Path::to_path_buf);
+        let platform = studio_config::Platform { config_dir: None, data_dir: data, home_dir: None };
+        let config = studio_config::load(&env, &platform, &|_| Ok(None)).map_err(|why| why.to_string())?;
+        self.engine.open_library(&config);
+        let action = setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None };
+        self.hub.borrow_mut().perform(action, now_ms())?;
+        self.settle_on_the_engines()
+    }
+
+    /// Frames until every window holds what the engine does (a song
+    /// switched to has arrived), at most a few thousand.
+    pub fn settle_on_the_engines(&mut self) -> Result<(), String> {
+        for _ in 0..5_000 {
+            self.frames(1);
+            let engine = self.engine.project.state();
+            let all = self.people.iter().all(|person| {
+                let latest = person.studio.borrow().latest();
+                latest.current && latest.project.items.all().len() == engine.items.all().len() && latest.project.tracks.all().len() == engine.tracks.all().len()
+            });
+            if all {
+                self.frames(10);
+                return Ok(());
+            }
+        }
+        Err("the windows never caught up with the engine's song".into())
     }
 
     fn person(&mut self, name: &str) -> Result<&mut Person, String> {
@@ -601,6 +679,8 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
 /// expect items 25491            this person's copy holds that many items
 /// expect selected 6             this person has that many items selected
 /// shot ana.png                  this person's window, pictured
+/// setlist <songs> <setlists> <id>   songs and setlists kept there, setlist <id> opened (the windows follow)
+/// settle                        frames until every window holds the engine's song (after a switch)
 /// state run.txt                 what each copy holds, written (compare runs by it)
 /// reset-counts                  what the windows' thread does counted from here
 /// counts                        what it did since, in the log (each span by name;
@@ -865,6 +945,8 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
             (have == want).then_some(()).ok_or_else(|| format!("{have}, not {want}"))
         }
         "shot" => harness.shot(who, &base.join(word(&words, 1, "the file")?)),
+        "setlist" => harness.setlist(word(&words, 1, "the songs' folder")?, word(&words, 2, "the setlists' folder")?, word(&words, 3, "the setlist's id")?),
+        "settle" => harness.settle_on_the_engines(),
         "state" => {
             let to = base.join(word(&words, 1, "the file")?);
             std::fs::write(&to, harness.state()).map_err(|why| format!("{}: {why}", to.display()))

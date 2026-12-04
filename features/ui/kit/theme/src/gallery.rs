@@ -263,6 +263,8 @@ const AUTOMATION: &[&str] = &[
     "automation.touch",
     "automation.latch",
     "automation.preview",
+    "automation.trim",
+    "automation.off",
 ];
 
 /// Comping lanes.
@@ -944,6 +946,7 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("arrange.snare", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
+    ("editor.empty", "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)"),
     (
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
@@ -955,7 +958,19 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("notation.typing", ENGRAVED),
     ("notation.playing", ENGRAVED),
     ("notation.status", ENGRAVED),
+    ("setlist.bar", SETLIST),
+    ("setlist.song", SETLIST),
+    ("setlist.step", SETLIST),
+    ("setlist.switcher", SETLIST),
+    ("setlist.navigator", SETLIST),
+    ("setlist.rule", SETLIST),
+    ("setlist.nav.bar", SETLIST),
+    ("setlist.nav.edge", SETLIST),
+    ("setlist.menu.row", SETLIST),
 ];
+
+/// Why the setlist bar's pages aren't in a gallery shot.
+const SETLIST: &str = "the setlist shows only with a setlist open (in the window's title bar, and its navigator): the gallery's shots are of the golden session alone; `setlist-bar`'s own tests draw it";
 
 /// Why the engraved page's parts are not in this gallery.
 const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot Chart`)";
@@ -1042,12 +1057,15 @@ mod tests {
             .filter(|n| n.starts_with("editor."));
         // Presence pages (they bind the person) are shown by the people
         // shot, not the editor's (#1137).
-        let pages: Vec<&str> = spec::PARTS
+        // The editor with nothing open (`editor.empty`) is no shot's: it
+        // is explained in UNSHOWN.
+        let all: Vec<&str> = spec::PARTS
             .iter()
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(pages.len(), 20, "the spec's editor pages");
+        assert_eq!(all.len(), 21, "the spec's editor pages");
+        let pages: Vec<&str> = all.into_iter().filter(|name| *name != "editor.empty").collect();
         for name in tokens.chain(pages) {
             assert!(
                 SHOTS.iter().any(|s| s.shows(name)),

@@ -251,4 +251,12 @@ impl arrangement_canvas::Tiles for Strip {
     fn tile(&self, level: i32, n: usize) -> Option<(lighting_pictures::ImageData, bool)> {
         self.0.tile(level, n)
     }
+
+    fn moving_fps(&self) -> f64 {
+        lighting_pictures::MOVING_FPS
+    }
+
+    fn frame(&self, frame: u64) -> Option<(lighting_pictures::ImageData, bool)> {
+        self.0.frame(frame)
+    }
 }

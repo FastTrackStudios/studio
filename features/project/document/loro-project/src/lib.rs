@@ -20,8 +20,13 @@
 //! once keep the later edit whole), the snapshots' order a movable list;
 //! the mixer's settings, the grouping switch and the snapshot head are
 //! values of the song. The tempo map is one value, as the old session document
-//! kept it, and so are an envelope's points: two people editing one
-//! envelope at once keep the later edit whole. Lighting: each fixture
+//! kept it. An envelope's points are records of their own
+//! (`envelope-points`, by `<envelope>/<point>`), one field per fact, so two
+//! people on one envelope merge point by point (automation 14): concurrent
+//! adds both stay, a delete beats a concurrent move, and two moves of one
+//! point keep each one's latest field (time from one, value from the
+//! other). A document from before kept an envelope's points inside its
+//! record: they're read from there until its first write moves them. Lighting: each fixture
 //! type (by name), each patched fixture (by number), each cue list and each
 //! cue (`list/cue`) is a record of its own, the patch's groups and focus
 //! points records by name, with movable lists for every order; the patch's
@@ -65,6 +70,8 @@ const SENDS: &str = "sends";
 const EFFECTS: &str = "effects";
 const EFFECT_ORDER: &str = "effect-order";
 const ENVELOPES: &str = "envelopes";
+/// Each envelope's points, by `<envelope>/<point>`.
+const ENVELOPE_POINTS: &str = "envelope-points";
 const COMPINGS: &str = "compings";
 const GROUPS: &str = "groups";
 const SNAPSHOTS: &str = "mix-snapshots";
@@ -104,6 +111,9 @@ const SAFETY: &str = "light-safety";
 const PALETTES: &str = "palettes";
 const LEVELERS: &str = "levelers";
 const POOLS: &str = "automation-pools";
+/// Each track's automation mode that isn't trim-read, by track id (`master`
+/// for the master's).
+const AUTOMATION_MODES: &str = "automation-modes";
 const AUTOMATION_ITEMS: &str = "automation-items";
 const LIVE_TRACKS: &str = "live-tracks";
 const SIGNAL_CHAINS: &str = "signal-chains";
@@ -596,6 +606,29 @@ fn write_records(map: &LoroMap, before: &BTreeMap<String, Fields>, after: &BTree
     Ok(())
 }
 
+/// Every envelope, its points read from their own records (by
+/// `<envelope>/<point>`, in time order, ties by id); one with none there
+/// keeps the points its record held (a document from before).
+fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
+    let mut points: BTreeMap<u64, Vec<(automation::PointId, curve::Point)>> = BTreeMap::new();
+    for (key, point) in read_records::<curve::Point>(doc, ENVELOPE_POINTS) {
+        let Some((envelope, id)) = key.split_once('/') else { continue };
+        let (Ok(envelope), Ok(id)) = (envelope.parse::<u64>(), id.parse::<u64>()) else { continue };
+        points.entry(envelope).or_default().push((automation::PointId(id), point));
+    }
+    read_records::<Envelope>(doc, ENVELOPES)
+        .into_iter()
+        .map(|(_, mut envelope)| {
+            if let Some(mut own) = points.remove(&envelope.id.0) {
+                own.sort_by(|a, b| a.1.at.total_cmp(&b.1.at).then(a.0.cmp(&b.0)));
+                envelope.point_ids = own.iter().map(|(id, _)| *id).collect();
+                envelope.points = own.into_iter().map(|(_, point)| point).collect();
+            }
+            envelope
+        })
+        .collect()
+}
+
 fn keyed<'a, T: Serialize + 'a>(records: impl IntoIterator<Item = (u64, &'a T)>) -> BTreeMap<String, Fields> {
     records.into_iter().map(|(id, record)| (id.to_string(), fields_of(record))).collect()
 }
@@ -751,7 +784,8 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         master,
         effects: tracing::info_span!("project.parts.effects").in_scope(|| read_owned_chains(doc)),
         fx: Vec::new(),
-        envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
+        envelopes: read_envelopes(doc),
+        automation_modes: read_records::<automation::OwnedMode>(doc, AUTOMATION_MODES).into_iter().map(|(_, mode)| mode).collect(),
         compings: tracing::info_span!("project.parts.compings").in_scope(|| read_records::<comping::Comping>(doc, COMPINGS))
             .into_iter()
             .filter_map(|(key, comping)| Some(project::lanes::OwnedComping { owner: owner(&key)?, comping }))
@@ -1418,8 +1452,45 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         write_chains(doc, before, after)?;
     }
     if before.automation != after.automation {
-        let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
+        // An envelope's record without its points; its points records of their own.
+        let envelopes = |project: &ProjectState| -> BTreeMap<String, Fields> {
+            project
+                .automation
+                .envelopes()
+                .iter()
+                .map(|envelope| {
+                    let mut fields = fields_of(envelope);
+                    fields.remove("points");
+                    fields.remove("point_ids");
+                    (envelope.id.0.to_string(), fields)
+                })
+                .collect()
+        };
         write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
+        let points = |project: &ProjectState| -> BTreeMap<String, Fields> {
+            project
+                .automation
+                .envelopes()
+                .iter()
+                .flat_map(|envelope| envelope.identified().map(move |(point, at)| (format!("{}/{}", envelope.id.0, point.0), fields_of(at))))
+                .collect()
+        };
+        write_records(&doc.get_map(ENVELOPE_POINTS), &points(before), &points(after))?;
+        let modes = |project: &ProjectState| -> BTreeMap<String, Fields> {
+            project
+                .automation
+                .modes()
+                .iter()
+                .map(|owned| {
+                    let key = match owned.owner {
+                        automation::ModeOwner::Track(track) => track.0.to_string(),
+                        automation::ModeOwner::Master => "master".into(),
+                    };
+                    (key, fields_of(&owned))
+                })
+                .collect()
+        };
+        write_records(&doc.get_map(AUTOMATION_MODES), &modes(before), &modes(after))?;
     }
     // An owner's lanes, its comps, its record lane and its choice: one
     // field each, so a rename and a swipe by two people both survive.
@@ -1841,6 +1912,109 @@ mod old_targets {
         let envelope = project.state().automation.get(automation::EnvelopeId(1)).cloned().expect("it loads");
         assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
         assert!(envelope.visible);
+    }
+
+    /// Two people on one envelope (automation 14), two copies of the
+    /// document editing at once, then each importing the other's: points
+    /// merge point by point.
+    mod two_people {
+        use super::*;
+        use automation::{AutomationAction as A, Envelope, EnvelopeId, PointId};
+
+        fn shared() -> (LoroProject, LoroProject) {
+            let mut one = LoroProject::new(1);
+            one.execute_all(&[
+                track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+                A::AddEnvelope {
+                    envelope: Envelope {
+                        points: vec![curve::Point::new(0.0, 1.0), curve::Point::new(4.0, 0.5)],
+                        ..Envelope::new(EnvelopeId(1), automation::Target::Volume(TrackId(1)))
+                    },
+                }
+                .into(),
+            ])
+            .unwrap();
+            let mut two = LoroProject::new(2);
+            two.import_all(&[one.snapshot()]).unwrap();
+            (one, two)
+        }
+
+        fn merged(mut one: LoroProject, mut two: LoroProject) -> ProjectState {
+            let (from_one, from_two) = (one.snapshot(), two.snapshot());
+            one.import_all(&[from_two]).unwrap();
+            two.import_all(&[from_one]).unwrap();
+            assert_eq!(one.state(), two.state(), "both copies come out the same");
+            one.state()
+        }
+
+        fn points(state: &ProjectState) -> Vec<(u64, f64, f64)> {
+            let envelope = state.automation.get(EnvelopeId(1)).unwrap();
+            envelope.identified().map(|(id, point)| (id.0, point.at, point.value)).collect()
+        }
+
+        #[test]
+        fn concurrent_point_adds_both_stay() {
+            let (mut one, mut two) = shared();
+            let (mine, theirs) = (PointId::of_person(1, 1), PointId::of_person(2, 1));
+            one.execute_all(&[A::PlacePoint { id: EnvelopeId(1), point_id: mine, point: curve::Point::new(1.0, 0.8) }.into()]).unwrap();
+            two.execute_all(&[A::PlacePoint { id: EnvelopeId(1), point_id: theirs, point: curve::Point::new(2.0, 0.6) }.into()]).unwrap();
+            let state = merged(one, two);
+            assert_eq!(points(&state), [(1, 0.0, 1.0), (mine.0, 1.0, 0.8), (theirs.0, 2.0, 0.6), (2, 4.0, 0.5)]);
+        }
+
+        #[test]
+        fn a_delete_beats_a_move() {
+            let (mut one, mut two) = shared();
+            one.execute_all(&[A::DeletePoint { id: EnvelopeId(1), point: PointId(2) }.into()]).unwrap();
+            two.execute_all(&[A::MovePoint { id: EnvelopeId(1), point: PointId(2), to: curve::Point::new(5.0, 0.25) }.into()]).unwrap();
+            let state = merged(one, two);
+            assert_eq!(points(&state), [(1, 0.0, 1.0)], "the deleted point stays deleted");
+        }
+
+        #[test]
+        fn two_moves_of_one_point_keep_each_ones_change() {
+            let (mut one, mut two) = shared();
+            // One moves the point in time, the other changes its value.
+            one.execute_all(&[A::MovePoint { id: EnvelopeId(1), point: PointId(2), to: curve::Point::new(6.0, 0.5) }.into()]).unwrap();
+            two.execute_all(&[A::MovePoint { id: EnvelopeId(1), point: PointId(2), to: curve::Point::new(4.0, 0.2) }.into()]).unwrap();
+            let state = merged(one, two);
+            assert_eq!(points(&state), [(1, 0.0, 1.0), (2, 6.0, 0.2)], "the time from one, the value from the other");
+        }
+    }
+
+    /// A track's mode, the master's, and an envelope's point ids (out of
+    /// their first order after a move) read back whole in another copy.
+    #[test]
+    fn track_modes_and_point_ids_read_back_in_another_copy() {
+        use automation::{AutomationAction as A, Envelope, EnvelopeId, Mode, ModeOwner, PointId};
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[
+                track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+                A::AddEnvelope {
+                    envelope: Envelope {
+                        points: vec![curve::Point::new(0.0, 0.5), curve::Point::new(2.0, 1.0)],
+                        bypassed: true,
+                        ..Envelope::new(EnvelopeId(1), automation::Target::Volume(TrackId(1)))
+                    },
+                }
+                .into(),
+                A::MovePoint { id: EnvelopeId(1), point: PointId(1), to: curve::Point::new(3.0, 0.25) }.into(),
+                A::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Latch }.into(),
+                A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::Write }.into(),
+            ])
+            .unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        let read = copy.state().automation;
+        assert_eq!(read, project.state().automation);
+        assert_eq!(read.get(EnvelopeId(1)).unwrap().point_ids, [PointId(2), PointId(1)]);
+        assert_eq!((read.mode_of(ModeOwner::Track(TrackId(1))), read.mode_of(ModeOwner::Master)), (Mode::Latch, Mode::Write));
+        // Set back to the default, the mode's record goes.
+        project.execute_all(&[A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::TrimRead }.into()]).unwrap();
+        let mut again = LoroProject::new(3);
+        again.import_all(&[project.snapshot()]).unwrap();
+        assert_eq!(again.state().automation.mode_of(ModeOwner::Master), Mode::TrimRead);
     }
 }
 

@@ -31,7 +31,9 @@ use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 
 pub mod fader;
+pub mod entry;
 pub mod gesture;
+pub mod hit;
 pub mod input;
 
 /// A track's automation mode as old Studio drew it. **Unavailable**: the
@@ -55,8 +57,10 @@ pub struct Strip {
     /// Where it is, from the top (0 is first); the master's is 0.
     pub index: u32,
     pub name: String,
-    /// **Unavailable**: the `track` contract has no colour yet. Always `None`.
+    /// `0xRRGGBB`, or none (the theme's).
     pub color: Option<u32>,
+    /// Its icon's name or file, or none.
+    pub icon: Option<String>,
     pub muted: bool,
     pub soloed: bool,
     pub armed: bool,
@@ -68,6 +72,18 @@ pub struct Strip {
     pub pan: f64,
     /// Polarity inverted.
     pub phase_inverted: bool,
+    /// Stereo width: 1 as recorded, 0 mono, −1 swapped.
+    pub width: f64,
+    /// Its input trim, dB (0 on the master, which has none).
+    pub trim: f64,
+    /// What someone wrote about it, or none.
+    pub notes: Option<String>,
+    /// How its pan places the signal; `None` is the project's default.
+    pub pan_mode: Option<mixer::PanMode>,
+    /// Each side's place, in dual pan.
+    pub dual: mixer::DualPan,
+    /// Kept sounding when another track is soloed.
+    pub solo_safe: bool,
     pub automation_mode: AutomationMode,
     pub input_monitor: Monitoring,
     /// What it records from, if anything.
@@ -108,6 +124,7 @@ impl Strip {
             index,
             name: name.into(),
             color: None,
+            icon: None,
             muted: defaults.muted,
             soloed: defaults.soloed,
             armed: defaults.armed,
@@ -115,6 +132,12 @@ impl Strip {
             volume: defaults.gain,
             pan: defaults.pan,
             phase_inverted: defaults.inverted,
+            width: defaults.width,
+            trim: defaults.trim,
+            notes: None,
+            pan_mode: defaults.pan_mode,
+            dual: defaults.dual,
+            solo_safe: defaults.solo_safe,
             automation_mode: AutomationMode::Unavailable,
             input_monitor: defaults.monitoring,
             record_input: defaults.input,
@@ -130,6 +153,14 @@ impl Strip {
             silenced_by_solo: false,
             height: None,
         }
+    }
+}
+
+impl Strip {
+    /// A track's strip, not the master's.
+    #[must_use]
+    pub fn is_track(&self) -> bool {
+        matches!(self.id, StripId::Track(_))
     }
 }
 
@@ -180,6 +211,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 index: index as u32,
                 name: track.name.clone(),
                 color: project.mixer.look(track.id).color,
+                icon: project.mixer.look(track.id).icon,
                 muted: strip.muted,
                 soloed: strip.soloed,
                 armed: strip.armed,
@@ -187,6 +219,12 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 volume: strip.gain,
                 pan: strip.pan,
                 phase_inverted: strip.inverted,
+                width: strip.width,
+                trim: strip.trim,
+                notes: project.mixer.look(track.id).notes,
+                pan_mode: strip.pan_mode,
+                dual: strip.dual,
+                solo_safe: strip.solo_safe,
                 automation_mode: AutomationMode::Unavailable,
                 input_monitor: strip.monitoring,
                 record_input: strip.input,
@@ -215,6 +253,7 @@ pub fn master(project: &ProjectState) -> Strip {
         index: 0,
         name: "MASTER".to_owned(),
         color: None,
+        icon: None,
         muted: strip.muted,
         soloed: false,
         armed: false,
@@ -222,6 +261,12 @@ pub fn master(project: &ProjectState) -> Strip {
         volume: strip.gain,
         pan: strip.pan,
         phase_inverted: strip.inverted,
+        width: strip.width,
+        trim: 0.0,
+        notes: None,
+        pan_mode: strip.pan_mode,
+        dual: strip.dual,
+        solo_safe: false,
         automation_mode: AutomationMode::Unavailable,
         input_monitor: Monitoring::Off,
         record_input: None,
@@ -363,6 +408,12 @@ fn block_count(project: &ProjectState, chain: effect_chains::Owner) -> usize {
 
 impl From<mixer::MixerAction> for Edit {
     fn from(action: mixer::MixerAction) -> Edit {
+        Edit::Project(action.into())
+    }
+}
+
+impl From<track::TrackAction> for Edit {
+    fn from(action: track::TrackAction) -> Edit {
         Edit::Project(action.into())
     }
 }

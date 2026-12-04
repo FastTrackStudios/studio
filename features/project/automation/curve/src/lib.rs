@@ -1,6 +1,7 @@
 //! A curve over time: an envelope's points, how each segment goes to the
 //! next ([`Shape`], REAPER's six), and the value they give at any time
-//! ([`value_at`]). Values and one pure function, so an envelope plays the
+//! ([`value_at`]), and [`thin`]: which points a curve can lose and stay
+//! within a tolerance. Values and pure functions, so an envelope plays the
 //! same wherever it's played (a strip's fader, an item's player) and is
 //! drawn as it plays.
 //!
@@ -11,7 +12,14 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
+mod cursor;
 mod maths;
+mod thin;
+
+pub use self::cursor::{Cursor, fill};
+pub use self::thin::thin;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -120,3 +128,6 @@ pub fn value_at(points: &[Point], at: f64) -> Option<f64> {
     }
 }
 
+
+#[cfg(test)]
+mod tests;

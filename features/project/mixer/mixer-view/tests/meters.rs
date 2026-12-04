@@ -9,7 +9,6 @@ use std::cell::RefCell;
 use dioxus::prelude::*;
 use mixer::Levels;
 use mixer_store::{Meters, use_meters};
-use mixer_view::controls::TrackMeter;
 
 thread_local! {
     static MADE: RefCell<Option<Meters>> = const { RefCell::new(None) };
@@ -30,7 +29,6 @@ fn app() -> Element {
     rsx! {
         Probe { guid: "a" }
         Probe { guid: "b" }
-        TrackMeter { track: "a" }
     }
 }
 

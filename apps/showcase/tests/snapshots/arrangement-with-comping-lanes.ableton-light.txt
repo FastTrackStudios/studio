@@ -1,17 +1,15 @@
-                          div [data-track=10 data-track-name=Vocal] @343,615 11497x51
-                            div [data-take-lane=1] @343,615 11497x25
-                            div [data-take-lane=2] @343,640 11497x25
-                            div [data-comp-area=0:8-16 data-comp-lane=1] @1143,615 800x25
-                            div [data-comp-area=1:16-24 data-comp-lane=2] @1943,640 800x25
-                          div [data-item=1001 data-item-name=Vocal Verse take 1 data-item-track-name=Vocal data-selected=false] @1143,616 1600x47
-                            div [data-edge=start] @1143,616 6x47
-                            div [data-edge=end] @2737,616 6x47
-                            div [data-fade=in] @1143,616 8x6
-                            div [data-fade=out] @2735,616 8x6
-                            div [data-waveform=1024] @1143,628 1600x34
-                          div [data-item=1002 data-item-name=Vocal Verse take 2 data-item-track-name=Vocal data-selected=false] @1143,616 1600x47
-                            div [data-edge=start] @1143,616 6x47
-                            div [data-edge=end] @2737,616 6x47
-                            div [data-fade=in] @1143,616 8x6
-                            div [data-fade=out] @2735,616 8x6
-                            div [data-waveform=1024] @1143,628 1600x34
+                      anchor [data-anchor=lane data-anchor-id=lane:10 data-track=10 data-name=Vocal] @343,615 8937x81
+                        anchor [data-anchor=take-lane data-anchor-id=take:10:1 data-lane=1 data-number=1] @343,665 8937x16
+                        anchor [data-anchor=take-lane data-anchor-id=take:10:2 data-lane=2 data-number=2] @343,681 8937x16
+                        anchor [data-anchor=comp-area data-anchor-id=comp:10:0:8-16 data-lane=0 data-number=1] @1143,665 800x16
+                        anchor [data-anchor=comp-area data-anchor-id=comp:10:1:16-24 data-lane=1 data-number=2] @1943,681 800x16
+                        anchor [data-anchor=item data-anchor-id=item:1001 data-selected=false data-name=Vocal Verse take 1 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,666 1600x14
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1001@fade-out data-area=fade-out] @2735,666 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1001@fade-in data-area=fade-in] @1143,666 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1001@end data-area=end] @2737,666 6x14
+                          anchor [data-anchor=item@start data-anchor-id=item:1001@start data-area=start] @1143,666 6x14
+                        anchor [data-anchor=item data-anchor-id=item:1002 data-selected=false data-name=Vocal Verse take 2 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,682 1600x14
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1002@fade-out data-area=fade-out] @2735,682 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1002@fade-in data-area=fade-in] @1143,682 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1002@end data-area=end] @2737,682 6x14
+                          anchor [data-anchor=item@start data-anchor-id=item:1002@start data-area=start] @1143,682 6x14

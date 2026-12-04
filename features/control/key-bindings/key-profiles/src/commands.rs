@@ -140,8 +140,9 @@ mod tests {
         assert!(unlisted.is_empty(), "bound, but neither a command nor listed as not yet: {unlisted:#?}");
         assert!(counts["command"] >= 100, "{counts:?}");
         // 682: the zoom group dropped REAPER's preferences, marquee and
-        // item-only toggle, which Studio has no command for.
-        assert_eq!(counts.values().sum::<usize>(), 682, "every shipped binding counted: {counts:?}");
+        // item-only toggle, which Studio has no command for; 684 with the
+        // setlist's next and previous song (Alt+Right, Alt+Left).
+        assert_eq!(counts.values().sum::<usize>(), 684, "every shipped binding counted: {counts:?}");
     }
 
     #[test]

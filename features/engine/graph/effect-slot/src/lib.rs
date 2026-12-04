@@ -91,12 +91,31 @@ pub struct EffectSlotController {
 /// Where envelopes go to the slot, and where the ones it's done with come back.
 type LanesOut = (rtrb::Producer<Box<Lanes>>, Collector<Box<Lanes>>);
 
-/// An effect's envelopes as its slot plays them: each parameter's number
-/// and points, and the value last told.
+/// An effect's envelopes as its slot plays them: each parameter's place
+/// and points, where it was last read, and what was last told.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lanes {
-    lanes: Vec<(u32, Vec<Point>, Option<f64>)>,
+    lanes: Vec<Lane>,
+    /// Along a moving segment, tell the effect only every this many frames
+    /// (1: every frame the value changes). See [`Lanes::stepped`].
+    step: u32,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+struct Lane {
+    index: u32,
+    points: Vec<Point>,
+    cursor: curve::Cursor,
+    /// The value last told, the frame it was told on (the slot's own count),
+    /// and the segment it was on.
+    told: Option<(f64, u64, usize)>,
+}
+
+/// The step a hosted plug-in's ramp is told in ([`Lanes::stepped`]): one
+/// event every 32 frames (0.67 ms at 48 kHz) along a moving segment,
+/// valued at the step's middle, so a ramp is never further from the curve
+/// than half a step's travel; one at every point; none on a flat stretch.
+pub const HOSTED_STEP: u32 = 32;
 
 impl Lanes {
     /// Envelopes on parameters by number (normalized values, the effect's
@@ -107,9 +126,21 @@ impl Lanes {
             lanes: lanes
                 .into_iter()
                 .filter(|(_, points)| !points.is_empty())
-                .map(|(index, points)| (index, points, None))
+                .map(|(index, points)| Lane { index, points, cursor: curve::Cursor::new(), told: None })
                 .collect(),
+            step: 1,
         }
+    }
+
+    /// Told in steps of `frames` along a moving segment (old Studio's
+    /// scheduler): an event where a segment starts (every point, every
+    /// jump), then every `frames` frames while the value moves, each valued
+    /// at the middle of the step it starts, and nothing where the value
+    /// holds. What a hosted plug-in is sent, so a ramp is at most one event
+    /// every `frames` frames, never one a frame.
+    #[must_use]
+    pub fn stepped(self, frames: u32) -> Lanes {
+        Lanes { step: frames.max(1), ..self }
     }
 
     #[must_use]
@@ -120,8 +151,8 @@ impl Lanes {
 
 /// How many envelope sets may be on their way at once.
 const IN_FLIGHT: usize = 4;
-/// How many runs of a block are told apart.
-const RUNS: usize = 64;
+/// How many runs of a block are told apart (as many as a fader's).
+const RUNS: usize = 512;
 
 impl EffectSlotController {
     /// Follow the slot: on and `wet`, or bypassed. Never waits.
@@ -458,8 +489,8 @@ impl EffectSlot {
         if self.runs.is_empty() {
             return;
         }
-        let (rate, effect, runs) = (self.rate, &mut self.effect, &self.runs);
-        for (index, points, told) in &mut self.playing.lanes {
+        let (rate, effect, runs, step) = (self.rate, &mut self.effect, &self.runs, u64::from(self.playing.step));
+        for lane in &mut self.playing.lanes {
             let mut run = 0;
             for k in 0..block.frames as usize {
                 while run + 1 < runs.len() && runs[run + 1].offset as usize <= k {
@@ -468,13 +499,28 @@ impl EffectSlot {
                 let at = runs[run];
                 let into = (k as i64 - i64::from(at.offset)).max(0);
                 let position = if at.playing { at.position.0 + into } else { at.position.0 };
-                let Some(value) = curve::value_at(points, position as f64 / rate) else {
+                let seconds = position as f64 / rate;
+                let Some(value) = lane.cursor.value(&lane.points, seconds) else {
                     continue;
                 };
-                if *told != Some(value) {
-                    effect.automate(block.start + k as u64, *index, value);
-                    *told = Some(value);
-                }
+                let frame = block.start + k as u64;
+                let segment = lane.cursor.segment();
+                let told = match lane.told {
+                    Some((told, _, _)) if told == value => continue,
+                    // Stepped: on the same segment, wait out the step.
+                    Some((_, when, on)) if step > 1 && on == segment && frame < when + step => continue,
+                    _ => {
+                        if step > 1 && at.playing && segment < lane.points.len() && segment > 0 {
+                            // The middle of the step, not past the segment's end.
+                            let middle = (seconds + (step as f64 / 2.0) / rate).min(lane.points[segment].at);
+                            curve::value_at(&lane.points, middle).unwrap_or(value)
+                        } else {
+                            value
+                        }
+                    }
+                };
+                effect.automate(frame, lane.index, told);
+                lane.told = Some((value, frame, segment));
             }
         }
     }

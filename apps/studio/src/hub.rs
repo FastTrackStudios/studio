@@ -6,7 +6,12 @@
 //! engine is told directly (the command line, HTTP, MCP) goes out to every
 //! window on the next frame.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
+
+use setlist::{EntryId, PerformAction, SetlistId};
 
 use project::Project as _;
 
@@ -45,6 +50,35 @@ pub struct Hub {
     /// Signal Live on this engine: started at launch (`studio signal`) or
     /// when its screenset is first shown, the same for every window.
     signal_live: crate::signal_live::Rig,
+    /// The windows that follow the engine's session to another song.
+    following: Following,
+    /// The setlists open here, and the one shown.
+    sets: crate::sets::Sets,
+    /// Each song's outline, by its session folder, as its text was read.
+    outlines: BTreeMap<String, Option<setlist_bar::model::Outline>>,
+}
+
+/// How a window gets back into the session: a carrier of its own as
+/// `peer`, and the invite it joined by.
+pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
+
+/// A window following the engine's session, and how its copy is made.
+type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
+
+/// The windows following the engine's session, how each gets a new copy
+/// and carrier, and the session (folder and song) they follow now.
+#[derive(Default)]
+struct Following {
+    windows: Vec<FollowingWindow>,
+    rejoin: Option<Rejoin>,
+    session: Option<(Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>)>,
+    /// Counted up whenever what the setlist bar shows changes.
+    revision: u64,
+    /// How many times the windows have rejoined: each rejoin's carrier is
+    /// a peer the session hasn't seen (a carrier's id reused, the old
+    /// one's leaving, arriving after, would take the new one off the
+    /// engine's list of peers, and it would never be answered).
+    rejoins: u64,
 }
 
 impl Hub {
@@ -80,7 +114,191 @@ impl Hub {
             rendered: Vec::new(),
             apart: None,
             signal_live: crate::signal_live::Rig::default(),
+            following: Following::default(),
+            sets: crate::sets::Sets::default(),
+            outlines: BTreeMap::new(),
         }
+    }
+
+    // ── the setlists, and the windows following the engine's song ───────
+
+    /// Windows rejoin the session through `rejoin` when the engine opens
+    /// another song (the app's carrier into its own session).
+    pub fn rejoin_with(&mut self, rejoin: Rejoin) {
+        self.following.rejoin = Some(rejoin);
+    }
+
+    /// `studio` follows the engine to every song it opens, its copy made
+    /// by `copy` (reading apart or in place, as the window's first was).
+    pub fn add_window(&mut self, studio: Rc<RefCell<crate::studio::Studio>>, copy: fn(u64) -> studio_assembly::ProjectCopy) {
+        self.following.windows.push((studio, copy));
+    }
+
+    /// The setlists open, and the one shown.
+    pub fn sets(&self) -> &crate::sets::Sets {
+        &self.sets
+    }
+
+    /// Counted up whenever what the setlist bar shows changes (a song or
+    /// setlist switched to, one opened or closed).
+    pub fn sets_revision(&self) -> u64 {
+        self.following.revision
+    }
+
+    /// Where the engine's playhead is, seconds.
+    fn position(&self) -> f64 {
+        use transport::Transport as _;
+        f64::from(crate::screen::playhead_seconds(&self.engine.transport.state(), self.engine.transport.now()))
+    }
+
+    /// Do a setlist's `action` (`perform.*`) on the engine, as the bar, a
+    /// key or the menu asks: opening one open already switches to it,
+    /// loading its song from where it was left; closing the one shown
+    /// shows the last other one open. The windows follow at once.
+    ///
+    /// # Errors
+    ///
+    /// No setlists' folder, or the performer's refusal (the words).
+    pub fn perform(&mut self, action: PerformAction, now_ms: f64) -> Result<(), String> {
+        self.perform_typed(action, now_ms).map_err(|why| why.to_string())
+    }
+
+    /// [`Hub::perform`], its refusal typed: the set's own, or not served
+    /// when there are no setlists to play.
+    pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
+        use setlist::SetPerformer as _;
+        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        let performer = self.engine.performer().ok_or_else(not_here)?;
+        let started = std::time::Instant::now();
+        self.sets.leave(self.position());
+        let seek = match self.sets.before(action.clone()) {
+            crate::sets::Before::Perform(action) => {
+                performer.perform(action.clone()).map_err(actions::Refusal::Perform)?;
+                self.sets.after(&action, performer.performance().as_ref())
+            }
+            crate::sets::Before::CloseThenOpen(open) => {
+                performer.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
+                self.sets.after(&PerformAction::CloseSetlist, None);
+                performer.perform(open.clone()).map_err(actions::Refusal::Perform)?;
+                self.sets.after(&open, performer.performance().as_ref())
+            }
+        };
+        if let Some(seconds) = seek {
+            use transport::Transport as _;
+            if let Err(why) = self.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
+                tracing::warn!(error = %why, "the song wasn't put back where it was left");
+            }
+        }
+        self.following.revision += 1;
+        self.follow(now_ms);
+        tracing::info!(action = ?action, ms = started.elapsed().as_secs_f64() * 1e3, "setlist: performed and followed");
+        Ok(())
+    }
+
+    /// When the engine has opened another session (a song switched to,
+    /// by the bar, a key, MCP or a hand-over; another folder opened), every
+    /// window drops its copy of the old one and takes an empty copy and a
+    /// carrier of its own into the session, which the engine fills: two
+    /// songs' documents are never merged. Called first in each frame,
+    /// before any window takes in what arrived. Whether they followed.
+    pub fn follow(&mut self, now_ms: f64) -> bool {
+        use setlist::SetPerformer as _;
+        let performance = self.engine.performer().and_then(|performer| performer.performance());
+        let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
+        let now = (self.engine.session_folder(), song);
+        let Some(was) = self.following.session.replace(now.clone()) else { return false };
+        if was == now {
+            return false;
+        }
+        // Another song of the same session (a part of the show): a seek, no
+        // document replaced, nothing for the windows to follow.
+        let replaced = was.0 != now.0;
+        // Switched to by someone else (MCP, a hand-over): the sets follow too.
+        if let Some(performance) = &performance
+            && (self.sets.shown.as_ref() != Some(&performance.setlist) || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
+        {
+            self.sets.after(&PerformAction::GoToSong { entry: performance.current }, Some(performance));
+            self.following.revision += 1;
+        }
+        if !replaced {
+            return false;
+        }
+        let Some(rejoin) = &self.following.rejoin else { return false };
+        self.following.rejoins += 1;
+        let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
+        let mut followed = true;
+        for (studio, copy) in &self.following.windows {
+            let Ok(mut studio) = studio.try_borrow_mut() else {
+                followed = false;
+                continue;
+            };
+            let peer = studio.who().author.peer();
+            let fresh = copy(peer);
+            tracing::debug!(carrier = fresh_carrier(peer), "a window rejoins the session");
+            match rejoin(fresh_carrier(peer)) {
+                Ok((carrier, invite)) => studio.follow_session(
+                    crate::studio::Parts {
+                        project: fresh.project,
+                        shared: fresh.shared,
+                        carrier,
+                        invite,
+                        transport: self.engine.transport.clone(),
+                    },
+                    now_ms,
+                ),
+                Err(why) => {
+                    tracing::warn!(error = %why, "a window couldn't rejoin the session");
+                    followed = false;
+                }
+            }
+        }
+        if !followed {
+            // Tried again next frame.
+            self.following.session = Some(was);
+        }
+        // Whatever the engine had announced was for the old copies.
+        self.host.announce();
+        followed
+    }
+
+    /// What the setlist bar shows: the setlist shown, its songs, and each
+    /// song's outline (its session's regions, read once a folder).
+    pub fn bar(&mut self) -> Option<(setlist_bar::model::Set, BTreeMap<EntryId, setlist_bar::model::Outline>)> {
+        use setlist::{SetPerformer as _, SetlistStore as _};
+        let shown = self.sets.shown.clone()?;
+        let store = self.engine.setlist_store()?;
+        let resolved = store.resolve(shown).ok()?;
+        let performance = self.engine.performer().and_then(|performer| performer.performance());
+        let set = setlist_bar::model::Set::of(&resolved, &store.library(), performance.as_ref());
+        let mut outlines = BTreeMap::new();
+        for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
+            let setlist::Availability::Here { folder, .. } = available else { continue };
+            // A part of a show is cut to its part by the bar (`Song::part`).
+            let outline = self.outlines.entry(folder.clone()).or_insert_with(|| outline_of(std::path::Path::new(folder)));
+            if let Some(outline) = outline {
+                outlines.insert(entry.id, outline.clone());
+            }
+        }
+        Some((set, outlines))
+    }
+
+    /// Every setlist in the library, for the switcher: its id, name, and
+    /// whether it's open here and shown.
+    pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
+        use setlist::SetlistStore as _;
+        let Some(store) = self.engine.setlist_store() else { return Vec::new() };
+        let mut listed: Vec<setlist_bar::model::Listed> = store
+            .setlists()
+            .setlists()
+            .map(|setlist| setlist_bar::model::Listed {
+                id: setlist.id.clone(),
+                name: setlist.name.clone(),
+                open: self.sets.open.iter().any(|open| open.id == setlist.id),
+                shown: self.sets.shown.as_ref() == Some(&setlist.id),
+            })
+            .collect();
+        listed.sort_by(|a, b| (!a.open, a.name.to_lowercase()).cmp(&(!b.open, b.name.to_lowercase())));
+        listed
     }
 
     /// Start Signal Live as `plan` says when it's first asked for (instead
@@ -215,6 +433,21 @@ impl Hub {
             tracing::warn!(error = %why, "the offline engine didn't render");
         }
     }
+}
+
+/// A song's outline from the session text in `folder` (the first
+/// `.session` there), read as the session would open it; None when there's
+/// none, it doesn't read, or it has no regions.
+fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
+    let file = std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|e| e == "session"))?;
+    let text = std::fs::read_to_string(&file).ok()?;
+    let actions = session_text::import(&text, &project::ProjectState::default()).ok()?;
+    let project = project::ProjectState::default().apply_all(&actions).ok()?;
+    setlist_bar::model::outline(&project)
 }
 
 /// Tracks renamed since `names` was taken get their name's colour (the

@@ -150,6 +150,16 @@ pub const SIGNAL_LIVE: &str = "Signal Live";
 /// under the progress bar, every row's height for the staves (no mixer).
 pub const SCORE: &str = "Score";
 
+/// The stage desk's right-hand window (`studio --stage-desk`): the mixer,
+/// and Ignition while the song loaded has lighting (the window switches
+/// itself when the song does: `Screen::follow_the_lights`).
+pub const STAGE_RIGHT: &str = "Stage right";
+
+/// The stage desk: the windows `studio --stage-desk` opens, one person on
+/// the one engine, each its screenset and its title (what the desktop
+/// places by: `apps/studio/docs/stage-desk.kwin.js`), the main one first.
+pub const STAGE_DESK: [(&str, &str); 3] = [("Stage middle", SCORE), ("Stage left", MUSIC_STAND), ("Stage right", STAGE_RIGHT)];
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";
@@ -201,7 +211,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 8),
             name: Some(SCORE.into()),
         })
-        .expect("Score is a new name and a new id");
+        .expect("Score is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 9),
+            name: Some(STAGE_RIGHT.into()),
+        })
+        .expect("Stage right is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
@@ -245,6 +260,36 @@ impl Studio {
         studio.prune();
         studio.heartbeat(now_ms);
         studio
+    }
+
+    /// Follow another session the engine opened (a song of the setlist
+    /// switched to, another folder opened): this window's copy of the old
+    /// one is dropped with its carrier, and it takes `parts` (an empty copy
+    /// and a carrier of its own into the same session), which the engine
+    /// fills on the next exchange. Its view (screenset, zoom, tool) stays.
+    /// Never merged into the old copy: two songs' documents would become one.
+    pub fn follow_session(&mut self, parts: Parts, now_ms: f64) {
+        let me = Me {
+            author: self.who.author,
+            name: self.who.name.clone(),
+            role: self.who.role,
+            device: self.who.device,
+        };
+        // The old host, its link and its carrier go here, before the new one connects.
+        self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
+        self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
+        self.project = parts.project;
+        self.shared = parts.shared;
+        self.transport = parts.transport;
+        self.gesture = None;
+        self.shut_once.clear();
+        self.shut_looked = None;
+        self.prune();
+        // Who we are, now; what we have (nothing) waits for the next
+        // heartbeat: the engine sends the song to everyone as it opens it,
+        // and a version said before our carrier's arrival reaches it would
+        // be answered to a peer it doesn't know yet.
+        self.host.set_presence(self.presence(), now_ms);
     }
 
     pub fn who(&self) -> &Who {
@@ -346,6 +391,8 @@ impl Studio {
             pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
             playhead: None,
             gesture: self.gesture.clone(),
+            // The MIDI editor's selection isn't published from here yet.
+            midi: Default::default(),
         }
     }
 

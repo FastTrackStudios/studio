@@ -1,10 +1,12 @@
 //! A setlist note made the library's and the setlists' own actions: a
 //! song for each line (in the folder named for its title, its session
 //! there when it has one), and a setlist with a section for each set and an
-//! entry for each song. The app runs them through the setlist store, which
-//! writes the files.
+//! entry for each song. A song that is a stretch of a show kept as one
+//! session is an entry of the show's own song with its title and its part
+//! (`from`, `to`), the show put in the library once. The app runs them
+//! through the setlist store, which writes the files.
 
-use setlist::{Details, Kind, Piece, SetlistAction, SetlistId};
+use setlist::{Details, Kind, Part, Piece, SetlistAction, SetlistId};
 use song::{LibraryAction, RelativePath, Song, SongId};
 use song_key::Key;
 
@@ -20,13 +22,32 @@ pub struct Planned {
     pub has_session: bool,
 }
 
+/// What a line's song is made of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shape {
+    /// A session of its own, in its folder.
+    Own,
+    /// A stretch of the show's session.
+    PartOf(Part),
+    /// No session here.
+    Nothing,
+}
+
 /// The library's and the setlist's actions for `note`, its setlist `id`.
 /// `has_session(line)` says whether a line's song has a session to import.
 pub fn plan(note: &Note, id: &SetlistId, has_session: &dyn Fn(&Line) -> bool) -> (Vec<Planned>, Vec<LibraryAction>, Vec<SetlistAction>) {
+    plan_shaped(note, id, None, &|line| if has_session(line) { Shape::Own } else { Shape::Nothing })
+}
+
+/// [`plan`], each line's song shaped as `shape` says; the show (its song
+/// and its folder under the songs' root) for the lines that are parts of it.
+pub fn plan_shaped(note: &Note, id: &SetlistId, show: Option<&Planned>, shape: &dyn Fn(&Line) -> Shape) -> (Vec<Planned>, Vec<LibraryAction>, Vec<SetlistAction>) {
+    let shapes: Vec<Shape> = note.songs().map(shape).collect();
     let songs: Vec<Planned> = note
         .songs()
-        .map(|line| {
-            let has = has_session(line);
+        .zip(&shapes)
+        .map(|(line, shape)| {
+            let has = *shape == Shape::Own;
             let mut song = Song::titled(&line.title);
             song.id = SongId::from_title(&line.title).unwrap_or(song.id);
             song.artist.clone_from(&line.artist);
@@ -44,8 +65,13 @@ pub fn plan(note: &Note, id: &SetlistId, has_session: &dyn Fn(&Line) -> bool) ->
             }
         })
         .collect();
+    let show = show.filter(|_| shapes.iter().any(|shape| matches!(shape, Shape::PartOf(_))));
     let library = songs
         .iter()
+        .zip(&shapes)
+        .filter(|(_, shape)| !matches!(shape, Shape::PartOf(_)))
+        .map(|(planned, _)| planned)
+        .chain(show)
         .map(|planned| LibraryAction::PutSong {
             song: planned.song.clone(),
             folder: RelativePath::new(&planned.folder).ok(),
@@ -56,7 +82,7 @@ pub fn plan(note: &Note, id: &SetlistId, has_session: &dyn Fn(&Line) -> bool) ->
         name: note.title.clone(),
         details: Details { kind: Kind::Show, ..Details::default() },
     }];
-    let mut planned = songs.iter();
+    let mut planned = songs.iter().zip(&shapes);
     for set in &note.sets {
         if !set.name.is_empty() && note.sets.len() > 1 {
             setlist.push(SetlistAction::AddEntry {
@@ -66,12 +92,20 @@ pub fn plan(note: &Note, id: &SetlistId, has_session: &dyn Fn(&Line) -> bool) ->
             });
         }
         for _ in &set.songs {
-            let song = &planned.next().expect("one planned song a line").song;
-            setlist.push(SetlistAction::AddEntry {
-                setlist: id.clone(),
-                piece: Piece::song(song.id.clone(), &song.title),
-                at: None,
-            });
+            let (planned, shape) = planned.next().expect("one planned song a line");
+            let song = &planned.song;
+            let piece = match (shape, show) {
+                (Shape::PartOf(part), Some(show)) => Piece::Song {
+                    song: show.song.id.clone(),
+                    title: song.title.clone(),
+                    arrangement: None,
+                    key: song.key,
+                    tempo: None,
+                    part: Some(*part),
+                },
+                _ => Piece::song(song.id.clone(), &song.title),
+            };
+            setlist.push(SetlistAction::AddEntry { setlist: id.clone(), piece, at: None });
         }
     }
     (songs, library, setlist)

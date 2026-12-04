@@ -24,6 +24,7 @@ group.workspace = true
 effect-chains.workspace = true
 plugin-host.workspace = true
 automation.workspace = true
+parameters.workspace = true
 item.workspace = true
 comping.workspace = true
 audio-item.workspace = true

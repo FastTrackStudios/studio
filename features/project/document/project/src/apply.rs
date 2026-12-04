@@ -273,11 +273,18 @@ impl ProjectState {
             ProjectAction::Automation(action) => {
                 let target = match action {
                     AutomationAction::AddEnvelope { envelope } => Some(&envelope.target),
-                    AutomationAction::SetEnvelopeTarget { target, .. } => Some(target),
+                    AutomationAction::RemapEnvelope { to: target, .. }
+                    | AutomationAction::CopySpan { to: target, .. }
+                    | AutomationAction::Automate { address: target, .. } => Some(target),
                     _ => None,
                 };
                 if let Some(target) = target.filter(|target| !self.has_target(target)) {
                     return Err(ProjectRefusal::NoSuchTarget { target: target.clone() }.into());
+                }
+                if let AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(track), .. } = action
+                    && self.tracks.get(*track).is_none()
+                {
+                    return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
                 }
                 next.automation = self.automation.apply(action)?;
                 next.let_go();

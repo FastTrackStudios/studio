@@ -21,3 +21,4 @@ pub(crate) mod template;
 pub(crate) mod recolour;
 pub(crate) mod mix;
 pub(crate) mod footswitch;
+pub(crate) mod writing;

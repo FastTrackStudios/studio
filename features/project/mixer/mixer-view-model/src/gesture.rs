@@ -7,7 +7,7 @@
 //! landed on, so a click can't disagree with the control under it.
 //! `None` is a press that asks for nothing (the master has no solo).
 
-use mixer::{MAX_GAIN, MixerAction, Monitoring, StripId};
+use mixer::{MAX_GAIN, MixerAction, Monitoring, PanMode, StripId};
 use routing::RoutingAction;
 
 use crate::{Edit, Strip, fader};
@@ -25,6 +25,12 @@ pub fn toggle_mute(strip: &Strip) -> Edit {
 pub fn toggle_solo(strip: &Strip) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };
     Some(MixerAction::SetSolo { id, soloed: !strip.soloed }.into())
+}
+
+/// Keep it sounding through another's solo, or not. The master has none.
+pub fn toggle_solo_safe(strip: &Strip) -> Option<Edit> {
+    let StripId::Track(id) = strip.id else { return None };
+    Some(MixerAction::SetSoloSafe { id, safe: !strip.solo_safe }.into())
 }
 
 /// Arm to record, or disarm. The master doesn't record.
@@ -80,6 +86,106 @@ pub fn set_volume(id: StripId, gain: f64) -> Edit {
 pub fn set_pan(id: StripId, pan: f64) -> Edit {
     let pan = if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
     MixerAction::SetPan { id, pan }.into()
+}
+
+/// Set the trim to `db`, brought into its range. The master has none.
+pub fn set_trim(strip: &Strip, db: f64) -> Option<Edit> {
+    trim_of(strip.id, db)
+}
+
+/// Set strip `id`'s trim to `db`; the master has none.
+pub fn trim_of(id: StripId, db: f64) -> Option<Edit> {
+    let StripId::Track(id) = id else { return None };
+    let db = if db.is_nan() { 0.0 } else { db.clamp(mixer::MIN_TRIM, mixer::MAX_TRIM) };
+    Some(MixerAction::SetTrim { id, db }.into())
+}
+
+/// The trim a drag reaches: up raises it, a whole travel is the whole range.
+pub fn drag_trim_value(grab_db: f64, grab_y: f32, y: f32, fine: bool, feel: Feel) -> f64 {
+    let moved = -((y - grab_y) / feel.span(fine)) as f64 * (mixer::MAX_TRIM - mixer::MIN_TRIM);
+    (grab_db + moved).clamp(mixer::MIN_TRIM, mixer::MAX_TRIM)
+}
+
+/// Set the width to `width`, brought into −1 to 1.
+pub fn set_width(id: StripId, width: f64) -> Edit {
+    let width = if width.is_nan() { 1.0 } else { width.clamp(-1.0, 1.0) };
+    MixerAction::SetWidth { id, width }.into()
+}
+
+/// The width a drag reaches: up widens it, a whole travel is −1 to 1.
+pub fn drag_width_value(grab_width: f64, grab_y: f32, y: f32, fine: bool, feel: Feel) -> f64 {
+    drag_pan_value(grab_width, grab_y, y, fine, feel)
+}
+
+/// Place each side, in dual pan.
+pub fn set_dual_pan(id: StripId, left: f64, right: f64) -> Edit {
+    let side = |pan: f64| if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
+    MixerAction::SetDualPan { id, left: side(left), right: side(right) }.into()
+}
+
+/// The pan mode a press steps to: the project's, then balance, classic,
+/// stereo pan, dual pan, and back (REAPER's menu's order).
+pub fn next_pan_mode(mode: Option<PanMode>) -> Option<PanMode> {
+    match mode {
+        None => Some(PanMode::Balance),
+        Some(PanMode::Balance) => Some(PanMode::Classic),
+        Some(PanMode::Classic) => Some(PanMode::StereoPan),
+        Some(PanMode::StereoPan) => Some(PanMode::DualPan),
+        Some(PanMode::DualPan) => None,
+    }
+}
+
+/// Give the strip `mode`, or (none) the project's.
+pub fn set_pan_mode(id: StripId, mode: Option<PanMode>) -> Edit {
+    MixerAction::SetPanMode { id, mode }.into()
+}
+
+/// A track's colour (`0xRRGGBB`), or none. The master has none.
+pub fn set_color(strip: &Strip, color: Option<u32>) -> Option<Edit> {
+    let StripId::Track(id) = strip.id else { return None };
+    Some(MixerAction::SetColor { id, color: color.map(|c| c & 0x00ff_ffff) }.into())
+}
+
+/// A track's icon, or none. The master has none.
+pub fn set_icon(strip: &Strip, icon: Option<String>) -> Option<Edit> {
+    let StripId::Track(id) = strip.id else { return None };
+    Some(MixerAction::SetIcon { id, icon: icon.filter(|icon| !icon.trim().is_empty()) }.into())
+}
+
+/// The value a held control has when it's grabbed on `strip`: its gain,
+/// pan, width or trim (dB).
+pub fn grabbed(control: crate::hit::Drag, strip: &Strip) -> f64 {
+    use crate::hit::Drag;
+    match control {
+        Drag::Volume => strip.volume,
+        Drag::Pan => strip.pan,
+        Drag::Width => strip.width,
+        Drag::Trim => strip.trim,
+    }
+}
+
+/// The value a held control reaches, grabbed at `grab` with the pointer at
+/// `grab_y`, now at `y`.
+pub fn dragged(control: crate::hit::Drag, grab: f64, grab_y: f32, y: f32, fine: bool, feel: Feel) -> f64 {
+    use crate::hit::Drag;
+    match control {
+        Drag::Volume => drag_gain(grab, grab_y, y, fine, feel),
+        Drag::Pan => drag_pan_value(grab, grab_y, y, fine, feel),
+        Drag::Width => drag_width_value(grab, grab_y, y, fine, feel),
+        Drag::Trim => drag_trim_value(grab, grab_y, y, fine, feel),
+    }
+}
+
+/// What a double-click on a continuous control puts back: the fader to
+/// 0 dB, the pan to the centre, the width to as recorded, the trim to 0.
+pub fn reset(control: crate::hit::Drag, strip: &Strip) -> Option<Edit> {
+    use crate::hit::Drag;
+    match control {
+        Drag::Volume => Some(set_volume(strip.id, 1.0)),
+        Drag::Pan => Some(set_pan(strip.id, 0.0)),
+        Drag::Width => Some(set_width(strip.id, 1.0)),
+        Drag::Trim => set_trim(strip, 0.0),
+    }
 }
 
 /// How far a drag must go for the whole of a control's travel: the

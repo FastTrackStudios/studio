@@ -91,7 +91,6 @@ use editing::{EditOutcome, Editor, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
 use dmx_out::DmxOutRef;
-use metronome::Metronome;
 use midi::Midi;
 use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
@@ -305,6 +304,8 @@ pub struct Engine {
     /// Buffer Guard, when the engine has it.
     guard: Option<Guard>,
     mix: Arc<Mutex<Mix>>,
+    /// Automation written by hand: the writer, and what faders hold.
+    writing: parts::writing::Writing,
     /// Every strip's levels, as readers read them.
     meters: Meters,
     device: Mutex<Device>,
@@ -407,7 +408,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     );
     let master = Fader::new(master);
     let meters = Meters::default();
-    let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
+    // The click follows the project's tempo map (`Mix::follow`).
+    let (metronome, metronome_processor) = metronome::metronome(config.rate);
+    let nodes = wire(&mut graph, transport_processor, metronome_processor, master_processor, &meters, f64::from(config.rate.hz()))
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
     // The recorder: its capture follows the transport's timeline; the
@@ -598,7 +601,10 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         applied: project_graph::fixed(),
         nodes,
         master,
+        metronome,
         faders: BTreeMap::new(),
+        pre_faders: BTreeMap::new(),
+        trims: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
         players: BTreeMap::new(),
@@ -690,6 +696,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         audio_priority,
         guard,
         mix,
+        writing: parts::writing::Writing::default(),
         meters,
         device: warmed(device),
         setlists: warmed(None),
@@ -790,6 +797,7 @@ impl Engine {
             | Action::EditRead(_)
             | Action::Watch(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) => self.run_transport(&action, asked),
+            Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) => self.run_video(&action, asked),
@@ -821,6 +829,7 @@ impl Engine {
             | Action::Connection(_)
             | Action::Read(ReadAction::GetSession | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
+            | Action::MidiSelection(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)

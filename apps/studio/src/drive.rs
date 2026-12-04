@@ -6,7 +6,7 @@
 //! taken in and drawn between commands too.
 //!
 //! ```text
-//! {"cmd": "status"}                     what's playing and where, the device, what's shown
+//! {"cmd": "status"}                     what's playing and where, the device, what's shown, the lights lit
 //! {"cmd": "do", "action": {…}}          the window runs an action, as a press would
 //! {"cmd": "until", "shows": {…}, "within_ms": n}
 //!                                       tick until the window shows it, or n ms pass
@@ -226,6 +226,8 @@ fn status(window: &Window, platform: &Platform, engine: &Engine) -> Value {
         "items": project.items.all().len(),
         "others": platform.studio.borrow().others().len(),
         "waveforms": waveforms(engine, &project),
+        // How many of universe 1's channels the engine's lights are sending above 0.
+        "lit": engine.lights().and_then(|lights| lights.universe(1).map(|levels| levels.iter().filter(|level| **level > 0).count())).unwrap_or(0),
     })
 }
 

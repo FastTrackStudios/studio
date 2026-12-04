@@ -138,6 +138,15 @@ impl ProjectState {
                     .into(),
                 );
             }
+            if look.notes.is_some() {
+                actions.push(
+                    MixerAction::SetNotes {
+                        id,
+                        notes: look.notes.clone(),
+                    }
+                    .into(),
+                );
+            }
         }
         actions.extend(
             Mixer::default()
@@ -159,6 +168,12 @@ impl ProjectState {
             }
             .into()
         }));
+        actions.extend(
+            self.automation
+                .modes()
+                .iter()
+                .map(|owned| AutomationAction::SetTrackMode { owner: owned.owner, mode: owned.mode }.into()),
+        );
         actions.extend(
             RecordingSettings::default()
                 .actions_to(&self.recording)
@@ -377,6 +392,13 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::RemoveEnvelope { id: envelope.id }.into()),
         );
+        actions.extend(self.automation.modes().iter().map(|owned| {
+            AutomationAction::SetTrackMode {
+                owner: owned.owner,
+                mode: automation::Mode::TrimRead,
+            }
+            .into()
+        }));
         actions.extend(self.effects.chains().iter().map(|owned| {
             EffectsAction {
                 owner: owned.owner,
@@ -495,6 +517,9 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
         });
     }
     if let StripId::Track(track) = id {
+        if from.trim != to.trim {
+            actions.push(MixerAction::SetTrim { id: track, db: to.trim });
+        }
         if from.solo_safe != to.solo_safe {
             actions.push(MixerAction::SetSoloSafe {
                 id: track,

@@ -412,6 +412,8 @@ pub const TOKENS: &[Token] = &[
     color("automation.touch", To("meter.warn"), "automation mode: touch"),
     color("automation.latch", Is("#bd62db"), "automation mode: latch"),
     color("automation.preview", To("accent"), "automation mode: latch preview"),
+    color("automation.trim", To("text"), "automation mode: trim-read (the control trims the envelope)"),
+    color("automation.off", Is("#4b5160"), "automation off, or an envelope bypassed"),
 ];
 
 const fn page(name: &'static str, doc: &'static str) -> Part {
@@ -490,7 +492,25 @@ const MCP_STRIP: &[&str] = &[
     "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
     "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
     "ui.pressed",
+    // Every control the mixer epic (#839) names, listed once so a pack's
+    // strip is written once; a field the mixer doesn't serve yet is handed
+    // missing, and the page hides what it binds.
+    "track.trim", "track.trim_label", "track.width", "track.pan_mode", "track.pan_left", "track.pan_right", "track.solo_safe",
+    "track.automation", "track.output", "track.notes", "track.has_notes", "track.icon", "track.group", "track.vca", "track.held_by",
+    "track.held_color", "meter.rms_left", "meter.rms_right", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak",
+    "meter.correlation", "meter.gr",
 ];
+
+/// Where a mixer strip is hit: the mixer view model's `hit::Control`
+/// names, every one.
+const MCP_TARGETS: &[&str] = &[
+    "input", "trim", "phase", "fx", "sends", "routing", "output", "pan-mode", "pan", "width", "clip", "fader", "readout", "mute", "solo",
+    "solo-safe", "arm", "monitor", "automation", "group", "icon", "name", "notes", "folder",
+];
+
+/// What the mixer fills in a strip: its inserts, its sends, its channel
+/// EQ's thumbnail, and who is holding one of its controls.
+const MCP_SLOTS: &[&str] = &["inserts", "sends", "eq", "presence"];
 
 /// What a track panel row binds.
 const TCP_ROW: &[&str] = &[
@@ -521,7 +541,7 @@ const ITEM_TARGETS: &[&str] = &["start", "end", "fade-in", "fade-out"];
 /// Every part.
 pub const PARTS: &[Part] = &[
     // ── the mixer ─────────────────────────────────────────────────────
-    drawn("mcp.strip", "one mixer channel strip, the mixer's height", MCP_STRIP, &["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"], &[]),
+    drawn("mcp.strip", "one mixer channel strip, the mixer's height", MCP_STRIP, MCP_TARGETS, MCP_SLOTS),
     page("mcp.rackback", "behind a strip's FX rack"),
     drawn("mcp.step", "one folder step over a nested strip", &["folder.tint", "folder.level"], &[], &[]),
     page("rails", "the mixer's rails"),
@@ -589,6 +609,28 @@ pub const PARTS: &[Part] = &[
     drawn("selection.track", "along the lane of a track someone has selected", SELECTED_TRACK, &[], &[]),
     drawn("drag.ghost", "where an item someone is dragging would land (moved, copied, trimmed, faded, slipped, or a swipe on a take lane)", GHOST, &[], &[]),
     drawn("drag.tracks", "where tracks someone is dragging in the track panel would land: a line between rows, as deep as the folder they'd go in (drop.depth), its name (drop.into) and whether it's the row above (drop.inside)", DROP, &[], &[]),
+    // ── the setlist in the title bar (old Studio's top bar), and its navigator ──
+    drawn("setlist.bar", "the setlist's part of the window's title bar: its ground", &[], &[], &[]),
+    drawn("setlist.navigator", "the navigator's switch at the setlist's left: lit while the column is open", &["button.on", "button.hover"], &[], &[]),
+    drawn("setlist.rule", "the hairline between the setlist's parts in the title bar", &[], &[], &[]),
+    drawn(
+        "setlist.song",
+        "one song of the set as a tab: its colour, its title, raised when it's the song loaded, a line along its foot filled as far as the set has got",
+        &["song.title", "song.color", "song.current", "song.here", "song.divider", "song.dot_x", "song.progress", "button.hover"],
+        &[],
+        &[],
+    ),
+    drawn("setlist.switcher", "the setlist shown, by the navigator's switch: pressed, the switcher's menu", &["setlist.name", "button.on", "button.hover"], &[], &[]),
+    drawn(
+        "setlist.menu.row",
+        "one setlist in the switcher's menu: shown, open or the library's",
+        &["setlist.name", "setlist.open", "setlist.shown", "button.hover"],
+        &[],
+        &[],
+    ),
+    drawn("setlist.step", "the song before or after, beside the setlist's tabs", &["button.label", "button.enabled", "button.hover"], &[], &[]),
+    drawn("setlist.nav.bar", "a song (or a section of the one playing) in the navigator, filled as far as the set has got", &["nav.label", "nav.color", "nav.progress", "nav.lit"], &[], &[]),
+    drawn("setlist.nav.edge", "the song playing's progress down the navigator's edge", &["nav.color", "nav.progress"], &[], &[]),
     drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
     drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
     drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
@@ -623,13 +665,14 @@ pub const PARTS: &[Part] = &[
         "editor.note",
         "a note: note.color its pitch class's hue, note.velocity 0 to 1, its name when there's room",
         &["note.color", "note.velocity", "note.selected", "note.muted", "note.label", "note.labelled"],
-        &[],
+        &["start", "end"],
         &[],
     ),
     drawn("editor.stem", "a note's velocity in the velocity lane: a stem as tall as it's loud", &["note.color", "note.velocity", "note.selected"], &[], &[]),
     drawn("editor.point", "a controller lane's point", &["point.selected"], &[], &[]),
     drawn("editor.hold", "a controller lane's value held from a point to the next", &[], &[], &[]),
     drawn("editor.marquee", "the box a marquee drag sweeps over the notes", &[], &[], &[]),
+    drawn("editor.empty", "the whole editor when there's no MIDI item to edit, saying so", &["empty.text"], &[], &[]),
     // ── a pack's own pages of components ──────────────────────────────
     page("controls", "a page holding the shared components"),
     // ── the shared controls ───────────────────────────────────────────
@@ -780,6 +823,7 @@ pub const FIELDS: &[Field] = &[
     field("note.muted"),
     field("note.label"),
     field("note.labelled"),
+    field("empty.text"),
     field("roll.black"),
     field("roll.octave"),
     field("grid.kind"),
@@ -814,8 +858,31 @@ pub const FIELDS: &[Field] = &[
     field("typed"),
     field("status.text"),
     field("chip.label"),
+    field("setlist.name"),
+    field("setlist.open"),
+    field("setlist.shown"),
+    field("song.title"),
+    field("song.color"),
+    field("song.current"),
+    field("song.here"),
+    field("song.divider"),
+    field("song.dot_x"),
+    field("song.progress"),
+    field("nav.label"),
+    field("nav.color"),
+    field("nav.progress"),
+    field("nav.lit"),
     field("button.tint"),
     field("button.has_tint"),
+    // A mixer strip's (#839), set rarely.
+    field("track.output"),
+    field("track.notes"),
+    field("track.has_notes"),
+    field("track.icon"),
+    field("track.group"),
+    field("track.vca"),
+    field("track.held_by"),
+    field("track.held_color"),
     layout("mixer.h"),
     layout("ui.mixing"),
     layout("ui.recording"),
@@ -840,6 +907,24 @@ pub const FIELDS: &[Field] = &[
     live("meter.peak"),
     live("track.volume_label"),
     live("track.volume_label_w"),
+    // A mixer strip's (#839): what an edit or a gesture changes is live,
+    // painted over the strip's recording.
+    live("track.trim"),
+    live("track.trim_label"),
+    live("track.width"),
+    live("track.pan_mode"),
+    live("track.pan_left"),
+    live("track.pan_right"),
+    live("track.solo_safe"),
+    live("track.automation"),
+    live("meter.rms_left"),
+    live("meter.rms_right"),
+    live("meter.lufs_m"),
+    live("meter.lufs_s"),
+    live("meter.lufs_i"),
+    live("meter.true_peak"),
+    live("meter.correlation"),
+    live("meter.gr"),
 ];
 
 /// The token named `name`.

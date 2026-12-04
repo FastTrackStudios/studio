@@ -31,6 +31,12 @@ fn ootb() -> Arc<ProjectState> {
     Arc::new(imported.project)
 }
 
+/// Every tile and frame `pictures` was asked for made, within half a
+/// minute (an evaluator's build and a few chunks take a second or two).
+fn settled(pictures: &Pictures) {
+    pictures.settle_within(std::time::Duration::from_secs(30)).unwrap_or_else(|waiting| panic!("{waiting}"));
+}
+
 /// The item on the track named `track` playing at `seconds`.
 fn item_at(project: &ProjectState, track: &str, seconds: f64) -> item::ItemId {
     let track = project.tracks.all().iter().find(|t| t.name == track).unwrap_or_else(|| panic!("a {track} track")).id;
@@ -92,7 +98,7 @@ fn a_picture_makes_its_tiles_off_the_callers_thread() {
     let pictures = Pictures::new();
     let picture = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
     assert!(picture.tile(-2, 0).is_none(), "asked for, not made yet");
-    pictures.settle();
+    settled(&pictures);
     let (made, current) = picture.tile(-2, 0).expect("made");
     assert!(current);
     let item = project.items.get(id).unwrap().clone();
@@ -114,13 +120,13 @@ fn an_edited_item_keeps_its_last_tile_until_the_new_one_is_made() {
     let pictures = Pictures::new();
     let before = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
     let _ = before.tile(-2, 0);
-    pictures.settle();
+    settled(&pictures);
     let (was, _) = before.tile(-2, 0).expect("made");
     let after = pictures.picture(project, id, (1, 8)).expect("a lighting item");
     let (shown, current) = after.tile(-2, 0).expect("the last tile, while the new one is made");
     assert!(!current, "a stand-in");
     assert_eq!(shown.data.id(), was.data.id());
-    pictures.settle();
+    settled(&pictures);
     assert!(after.tile(-2, 0).expect("made").1);
 }
 
@@ -155,4 +161,54 @@ fn picture_cost() {
         }
     }
     println!("every lighting item ({}) at 1 s a column: {tiles} tiles in {:?}", lighting.len(), started.elapsed());
+}
+
+/// A stage frame is the stage from above at that moment: the item's
+/// fixtures as dots in the colours the show plays then, the others faint.
+#[test]
+fn a_stage_frame_shows_the_items_fixtures_in_their_colours_then() {
+    let project = ootb();
+    let item = project.items.get(item_at(&project, "Key + Fill", 53.0)).unwrap().clone();
+    let mut show = Show::of(project.clone());
+    let rows = rows(&show, &item);
+    let frame = 15 * 2; // two seconds in
+    let made = lighting_pictures::stage_frame(&mut show, &item, &rows, frame);
+    assert_eq!((made.width, made.height), lighting_pictures::STAGE_SIZE);
+    let mut column = Vec::new();
+    show.column(item.position + 2.0, &mut column);
+    let pixels: std::collections::HashSet<[u8; 3]> = made.rgba.chunks(4).map(|p| [p[0], p[1], p[2]]).collect();
+    for row in &rows {
+        let colour = column[*row];
+        if colour.iter().any(|v| *v >= 24) {
+            assert!(pixels.contains(&colour), "tree par {row}'s colour {colour:?} is drawn");
+        }
+    }
+}
+
+/// Asked for while it plays, an item's stage frame is made off the caller's
+/// thread with the one after it (each ask that finds its frame made asks
+/// for the next); a frame not made yet shows the newest made before it.
+#[test]
+fn an_items_stage_frames_are_made_ahead_and_the_last_shown_meanwhile() {
+    let project = ootb();
+    let id = item_at(&project, "Key + Fill", 53.0);
+    let pictures = Pictures::new();
+    let picture = pictures.picture(project.clone(), id, (1, 7)).expect("a lighting item");
+    assert!(picture.frame(30).is_none(), "asked for, nothing made yet");
+    settled(&pictures);
+    let (first, current) = picture.frame(30).expect("made");
+    assert!(current);
+    let (next, current) = picture.frame(31).expect("made ahead");
+    assert!(current, "the frame after was made with it");
+    let item = project.items.get(id).unwrap().clone();
+    let mut show = Show::of(project);
+    let rows = rows(&show, &item);
+    assert_eq!(first.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 30).rgba.as_slice());
+    assert_eq!(next.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 31).rgba.as_slice());
+    // 31 found made asked for 32: made before anything else is asked (a
+    // worker may make it at once, or later), so the newest before 90 is 32.
+    settled(&pictures);
+    let (shown, current) = picture.frame(90).expect("the newest made, meanwhile");
+    assert!(!current, "90 isn't made yet");
+    assert_eq!(shown.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 32).rgba.as_slice(), "the newest made before 90: 32");
 }

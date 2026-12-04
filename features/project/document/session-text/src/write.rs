@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use automation::{Envelope, Mode, Target};
+use automation::{Envelope, EnvelopeTime, Placement, Target};
 use curve::{Point, Shape};
 use comping::{Area, Choice, Comp, Lane};
 use effect_chains::old::Slot;
@@ -186,6 +186,7 @@ fn strip(line: &mut Line, strip: &Strip) {
         armed,
         monitoring,
         input,
+        trim,
         width,
         pan_mode,
         pan_law,
@@ -213,6 +214,7 @@ fn strip(line: &mut Line, strip: &Strip) {
             }
             None => unreachable!("only written when it isn't the default"),
         })
+        .unless("trim", trim, 0.0, number)
         .unless("width", width, 1.0, number)
         .unless("pan-mode", pan_mode, None, |mode| mode.map_or_else(String::new, |mode| mode.word().into()))
         .unless("pan-law", pan_law, None, |law| law.map_or_else(String::new, number))
@@ -236,7 +238,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
         track: Track { id, name, parent, height },
         strip: track_strip,
-        look: Look { color: shade, icon },
+        look: Look { color: shade, icon, notes },
         timebase,
     } = entry;
     let mut line = Line::new();
@@ -246,6 +248,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     line.unless("parent-send", parent_send, true, flag)
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
+        .unless("notes", notes.as_deref(), None, |notes| notes.map_or_else(String::new, quoted))
         .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()
@@ -792,23 +795,69 @@ fn point(point: &Point) -> String {
     format!("({})", parts.join(" "))
 }
 
+/// A track's (or the master's) automation mode: `{owner @track(1), mode latch}`.
+fn automation_mode(owned: &automation::OwnedMode) -> String {
+    let automation::OwnedMode { owner, mode } = *owned;
+    let owner = match owner {
+        automation::ModeOwner::Track(track) => format!("@track({})", track.0),
+        automation::ModeOwner::Master => "@master".into(),
+    };
+    let mut line = Line::new();
+    line.field("owner", owner).field("mode", mode.word());
+    line.done()
+}
+
 fn envelope(envelope: &Envelope) -> String {
     let Envelope {
         id,
         target: moved,
         points,
-        mode,
+        point_ids,
+        time,
+        bypassed,
+        default_shape,
         visible,
+        placement,
         armed,
         height,
+        colour,
+        order,
+        authors,
+        // Read from old texts only, and folded into the track's mode.
+        saved_mode: _,
     } = envelope;
+    // Ids are written only when they aren't 1, 2, 3… in time order.
+    let numbered = point_ids.iter().enumerate().all(|(n, id)| id.0 == n as u64 + 1);
     let mut line = Line::new();
     line.field("id", id.0.to_string())
         .field("target", target(moved))
-        .unless("mode", *mode, Mode::TrimRead, |mode| mode.word().into())
+        .unless("time", *time, EnvelopeTime::Seconds, |time| time.word().into())
+        .unless("bypass", *bypassed, false, flag)
+        .unless("default-shape", *default_shape, Shape::Linear, |shape| shape.word().into())
         .unless("visible", *visible, false, flag)
+        .unless("placement", *placement, Placement::Lane, |placement| placement.word().into())
         .unless("arm", *armed, false, flag)
-        .unless("height", *height, None, |h| h.map_or_else(String::new, |h| h.to_string()));
+        .unless("height", *height, None, |h| h.map_or_else(String::new, |h| h.to_string()))
+        .unless("colour", *colour, None, |c| c.map_or_else(String::new, |c| c.to_string()))
+        .unless("order", *order, 0, |order| order.to_string());
+    if !numbered {
+        let ids: Vec<String> = point_ids.iter().map(|id| id.0.to_string()).collect();
+        line.field("point-ids", format!("({})", ids.join(" ")));
+    }
+    // Who wrote the points that aren't the user's: (5 leveler) (6 plugin 7) (8 agent "name").
+    if !authors.is_empty() {
+        let written: Vec<String> = authors
+            .iter()
+            .map(|(point, author)| match author {
+                automation::Author::User => format!("({} user)", point.0),
+                automation::Author::Leveler => format!("({} leveler)", point.0),
+                automation::Author::Sections => format!("({} sections)", point.0),
+                automation::Author::Plugin(block) => format!("({} plugin {block})", point.0),
+                automation::Author::Agent(name) => format!("({} agent {})", point.0, text(name)),
+            })
+            .collect();
+        line.field("authors", format!("({})", written.join(" ")));
+    }
     let points: Vec<String> = points.iter().map(point).collect();
     line.field("points", format!("({})", points.join(" ")));
     line.done()
@@ -890,6 +939,7 @@ pub fn to_text(project: &ProjectState) -> String {
         // The same flat chains as slots: `effects` is what's written.
         fx: _,
         envelopes,
+        automation_modes,
         compings,
         recording,
         mixing,
@@ -945,6 +995,7 @@ pub fn to_text(project: &ProjectState) -> String {
         list(&mut out, "signal-chains", layered);
     }
     list(&mut out, "envelopes", envelopes.iter().map(envelope));
+    list(&mut out, "automation-modes", automation_modes.iter().map(automation_mode));
     list(&mut out, "groups", groups.all().map(|(id, slot)| group(id, slot)));
     list(&mut out, "editing", editing.groups().iter().map(edit_group));
     list(

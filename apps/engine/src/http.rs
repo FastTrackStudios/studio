@@ -18,7 +18,9 @@
 //! GET  /stats     every processor's meter
 //! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output);
 //!                 {}: the whole song, from 0 to where its last item ends
-//! POST /mcp       MCP over HTTP: one tool per action (its bare name), `new`, `open`, `save`, `import` and `status`
+//! POST /mcp       MCP, streamable HTTP (`studio-mcp`): the generic tools (actions, describe, run, batch,
+//!                 watch, tools), every action a tool in its set (`core` by default; `all`), reads as
+//!                 resources, refusals structured; `studio mcp` is the same server over stdio
 //! ```
 
 use std::{
@@ -111,8 +113,8 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             .route("/actions", get(|| async { Json(studio_engine::catalog()) }))
             .route("/stats", get(stats))
             .route("/render", post(render))
-            .route("/mcp", post(mcp))
-            .with_state(engine);
+            .with_state(engine.clone())
+            .merge(Router::new().route("/mcp", axum::routing::any(mcp)).with_state(Arc::new(mcp_server(engine))));
         axum::serve(listener, app).await.map_err(|why| why.to_string())
     })
 }
@@ -294,199 +296,119 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
 
 // ── MCP ─────────────────────────────────────────────────────────────────
 
-/// MCP over HTTP, the smallest correct form: each POST is one JSON-RPC
-/// message answered with one JSON response (notifications get 202 and no
-/// body). The tools are the actions, from the same schema `/actions` serves,
-/// plus `status`; calling an action's tool calls `execute` with it.
-async fn mcp(State(engine): State<Arc<Engine>>, Json(request): Json<Value>) -> Response {
-    let Some(id) = request.get("id").cloned() else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let result = match request["method"].as_str().unwrap_or_default() {
-        "initialize" => Ok(json!({
-            "protocolVersion": request["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "studio-engine", "version": env!("CARGO_PKG_VERSION") },
-        })),
-        "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" if request["params"]["name"] == "render" => {
-            // It runs the whole graph: on a thread that may block, as `/render`.
-            let params = request["params"].clone();
-            let engine = engine.clone();
-            Ok(tokio::task::spawn_blocking(move || rendered_tool(&engine, &params))
-                .await
-                .unwrap_or_else(|panicked| json!({ "content": [{ "type": "text", "text": panicked.to_string() }], "isError": true })))
-        }
-        "tools/call" => Ok(call(&engine, &request["params"])),
-        other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
-    };
-    let reply = match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
-    };
-    Json(reply).into_response()
+/// The engine as the action surface's runner: every request through `run`.
+struct Engined(Arc<Engine>);
+
+impl action_surface::Runner for Engined {
+    fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
+        self.0.run(request)
+    }
 }
 
-/// One tool per action in the catalog (its bare name, which one contract
-/// has; its fields the input, from its contract's schema; whether it reads
-/// or destroys as MCP's hints), and `new`, `open`, `save`, `import`,
-/// `batch`, `render` and `status`.
-fn tools() -> Vec<Value> {
-    let mut tools: Vec<Value> = actions::CATALOG
-        .iter()
-        .filter_map(|entry| {
-            let schema = serde_json::to_value((entry.schema)()).unwrap_or_default();
-            let mut variants = Vec::new();
-            collect_variants(&schema, &mut variants);
-            let mut input = variants
-                .into_iter()
-                .find(|variant| variant["properties"]["action"]["const"] == entry.name.action)?;
-            input["properties"].as_object_mut()?.remove("action");
-            if let Some(required) = input["required"].as_array_mut() {
-                required.retain(|field| field != "action");
+/// What this binary does that no action does yet, as ops beside the
+/// actions: opening a REAPER project or a description (and preparing it),
+/// importing session text, running an offline engine on (`render`), and
+/// the status line. Each is what its HTTP
+/// route runs. They belong in `project_file` as actions; until they are,
+/// an agent reaches them here.
+struct Commands {
+    engine: Arc<Engine>,
+    ops: Vec<architect_surface::Op>,
+}
+
+impl Commands {
+    fn new(engine: Arc<Engine>) -> Commands {
+        use architect_surface::{Effect, Op};
+        let path = |more: Value| {
+            let mut properties = json!({ "path": { "type": "string", "description": "A path on the engine's machine." } });
+            if let (Some(into), Some(from)) = (properties.as_object_mut(), more.as_object()) {
+                into.extend(from.clone());
             }
-            let description = input.as_object_mut()?.remove("description").unwrap_or_default();
-            // Fields that name a shared type (a track, an item) point into these.
-            input["$defs"] = schema.get("$defs").cloned().unwrap_or_else(|| json!({}));
-            Some(json!({
-                "name": entry.name.action,
-                "title": entry.name.to_string(),
-                "description": description,
-                "inputSchema": input,
-                "annotations": {
-                    "readOnlyHint": entry.effect == actions::Effect::Reads,
-                    "destructiveHint": entry.effect == actions::Effect::Destroys,
-                },
-            }))
-        })
-        .collect();
-    let path = json!({ "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] });
-    tools.push(json!({
-        "name": "new",
-        "description": "Make a new, empty session folder at a path on the engine's machine, and open it.",
-        "inputSchema": path,
-    }));
-    tools.push(json!({
-        "name": "open",
-        "description": "Open a session folder (its history, with its .session text imported on top if it was edited since the last save), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet. With `prepare`, then prepare it with the golden template (old Studio's prepare on open: tracks filed into the template's folders and buses, chains, returns, levels found by listening) as one more undo step.",
-        "inputSchema": { "type": "object", "properties": { "path": { "type": "string" }, "prepare": { "type": "boolean" } }, "required": ["path"] },
-    }));
-    tools.push(json!({
-        "name": "save",
-        "description": "Write the open session's text, <folder>/<name>.session, from its history.",
-        "inputSchema": { "type": "object", "properties": {} },
-    }));
-    tools.push(json!({
-        "name": "import",
-        "description": "Import session text (a .session file): its differences from the project now, applied as one undo step.",
-        "inputSchema": path,
-    }));
-    tools.push(json!({
-        "name": "batch",
-        "description": "Several actions as one undo step, all or nothing: each checked against what the ones before leave; if one is refused none is applied and the answer names its step. At most 64. `if_revision` (from changes_since) runs it only if the document hasn't moved on.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "actions": { "type": "array", "items": { "type": "object" }, "maxItems": actions::MAX_BATCH },
-                "label": { "type": "string" },
-                "if_revision": { "type": "integer", "minimum": 0 }
-            },
-            "required": ["actions"]
-        },
-    }));
-    tools.push(json!({
-        "name": "render",
-        "description": "Run the engine `seconds` on (more than 0, at most an hour) as fast as it can, from where it is, as the offline output renders: time moves on an offline engine only while it renders, so play and render to hear or light what's programmed (`lights_read.frame` then reads the lights). The audio isn't returned; `/render` gives it as a WAV.",
-        "inputSchema": { "type": "object", "properties": { "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 } }, "required": ["seconds"] },
-    }));
-    tools.push(json!({
-        "name": "status",
-        "description": "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.",
-        "inputSchema": { "type": "object", "properties": {} },
-    }));
-    tools
+            json!({ "type": "object", "properties": properties, "required": ["path"], "additionalProperties": false })
+        };
+        let ops = vec![
+            Op::new(
+                "engine.open",
+                Effect::Changes,
+                "Open a session folder (its history, with its .session text imported on top if it was edited since), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet. With `prepare`, then prepare it with the golden template as one more undo step.",
+                path(json!({ "prepare": { "type": "boolean" } })),
+            ),
+            Op::new("engine.import", Effect::Changes, "Import session text (a .session file): its differences from the project now, as one undo step.", path(json!({}))),
+            Op::new(
+                "engine.render",
+                Effect::Changes,
+                "Run the engine `seconds` on (more than 0, at most an hour) as fast as it can, from where it is, as the offline output renders: an offline engine's time moves only while it renders, so play and render to hear or light what's programmed (`lights_read.frame` then reads the lights). The audio isn't returned; `/render` gives it as a WAV.",
+                json!({ "type": "object", "properties": { "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 } }, "required": ["seconds"], "additionalProperties": false }),
+            ),
+            Op::new("engine.status", Effect::Reads, "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.", json!({ "type": "object", "properties": {}, "additionalProperties": false })),
+        ];
+        Commands { engine, ops }
+    }
 }
 
-/// The `render` tool: `seconds` of the engine run (its audio dropped),
-/// answered with how long that took.
-fn rendered_tool(engine: &Engine, params: &Value) -> Value {
+impl architect_surface::Surface for Commands {
+    fn ops(&self) -> &[architect_surface::Op] {
+        &self.ops
+    }
+
+    fn call(&self, op: &str, args: Value) -> Result<Value, architect_surface::Fault> {
+        let name = self.op(op)?.name.clone();
+        let path = std::path::PathBuf::from(args["path"].as_str().unwrap_or_default());
+        let done = match name.as_str() {
+            "engine.status" => return Ok(status_of(&self.engine)),
+            "engine.render" => return rendered_op(&self.engine, &args),
+            "engine.open" if args["prepare"] == json!(true) => opened_prepared(&self.engine, &path),
+            "engine.open" => opened(&self.engine, &path),
+            "engine.import" => imported(&self.engine, &path),
+            other => unreachable!("{other} is in the list"),
+        };
+        done.map_err(|why| architect_surface::Fault::refused(&why))
+    }
+}
+
+/// The `engine.render` op: `seconds` of the engine run (its audio
+/// dropped), answered with how long that took.
+fn rendered_op(engine: &Engine, args: &Value) -> Result<Value, architect_surface::Fault> {
     let rate = f64::from(engine.config.rate.hz());
-    let Some(seconds) = params["arguments"]["seconds"].as_f64().filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 3600.0) else {
-        return json!({ "content": [{ "type": "text", "text": "give {\"seconds\": n}, more than 0 and at most 3600" }], "isError": true });
-    };
+    let seconds = args["seconds"]
+        .as_f64()
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 3600.0)
+        .ok_or_else(|| architect_surface::Fault::refused(&"give {\"seconds\": n}, more than 0 and at most 3600"))?;
     let began = Instant::now();
-    match engine.render_wav((seconds * rate) as u64) {
-        Ok(_) => {
-            let answer = json!({ "seconds": seconds, "render_ms": began.elapsed().as_secs_f64() * 1_000.0 });
-            json!({ "content": [{ "type": "text", "text": answer.to_string() }], "structuredContent": answer, "isError": false })
-        }
-        Err(why) => json!({ "content": [{ "type": "text", "text": why.to_string() }], "isError": true }),
-    }
+    engine.render_wav((seconds * rate) as u64).map_err(|why| architect_surface::Fault::refused(&why.to_string()))?;
+    Ok(json!({ "seconds": seconds, "render_ms": began.elapsed().as_secs_f64() * 1_000.0 }))
 }
 
-/// Every object in `schema` with a constant `action` property.
-fn collect_variants(schema: &Value, into: &mut Vec<Value>) {
-    match schema {
-        Value::Object(fields)
-            if fields
-                .get("properties")
-                .and_then(|p| p.get("action"))
-                .and_then(|a| a.get("const"))
-                .is_some() =>
-        {
-            into.push(schema.clone());
-        }
-        Value::Object(fields) => fields.values().for_each(|value| collect_variants(value, into)),
-        Value::Array(values) => values.iter().for_each(|value| collect_variants(value, into)),
-        _ => {}
-    }
+/// Studio's MCP server over this engine (`studio-mcp`): every action a
+/// tool in a set, search, describe, run, batch (one undo step), watch,
+/// reads as resources, refusals structured; and this binary's commands.
+pub fn mcp_server(engine: Arc<Engine>) -> studio_mcp::Server {
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
+    let commands: Arc<dyn architect_surface::Surface> = Arc::new(Commands::new(engine));
+    studio_mcp::server(Arc::new(architect_surface::Joined::new(vec![actions, commands])), None)
 }
 
-fn call(engine: &Engine, params: &Value) -> Value {
-    let name = params["name"].as_str().unwrap_or_default();
-    if name == "status" {
-        return json!({ "content": [{ "type": "text", "text": status_of(engine).to_string() }], "isError": false });
-    }
-    if name == "batch" {
-        let ran = serde_json::from_value::<action_call::Value>(params["arguments"].clone())
-            .map_err(|why| why.to_string())
-            .and_then(|body| batched(engine, body).map_err(|why| why.to_string()));
-        return match ran {
-            Ok(revision) => json!({ "content": [{ "type": "text", "text": json!({ "revision": revision }).to_string() }], "isError": false }),
-            Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
-        };
-    }
-    let command: Option<fn(&Engine, &std::path::Path) -> Result<Value, EngineError>> = match name {
-        "new" => Some(made),
-        "open" if params["arguments"]["prepare"] == json!(true) => Some(opened_prepared),
-        "open" => Some(opened),
-        "save" => Some(saved),
-        "import" => Some(imported),
-        _ => None,
+/// Streamable HTTP at `/mcp`: each POST one JSON-RPC message answered with
+/// JSON (`Mcp-Session-Id` kept), a web page's origin refused. The server
+/// runs the engine's calls on a blocking thread.
+async fn mcp(State(server): State<Arc<studio_mcp::Server>>, method: axum::http::Method, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    let request = studio_mcp::HttpRequest {
+        method: method.to_string(),
+        headers: headers
+            .iter()
+            .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+            .collect(),
+        body: body.to_vec(),
     };
-    if let Some(command) = command {
-        let path = std::path::PathBuf::from(params["arguments"]["path"].as_str().unwrap_or_default());
-        return match command(engine, &path) {
-            Ok(answer) => json!({ "content": [{ "type": "text", "text": answer.to_string() }], "structuredContent": answer, "isError": false }),
-            Err(why) => json!({ "content": [{ "type": "text", "text": why.to_string() }], "isError": true }),
-        };
-    }
-    let mut action = params["arguments"].as_object().cloned().unwrap_or_default();
-    action.insert("action".into(), json!(name));
-    let outcome = serde_json::from_value::<action_call::Value>(Value::Object(action))
-        .map_err(|why| why.to_string())
-        .and_then(|body| ran(engine, body).map_err(|why| why.to_string()));
-    match outcome {
-        Ok(None) => json!({ "content": [{ "type": "text", "text": "done" }], "isError": false }),
-        Ok(Some(answer)) => {
-            let mut result = json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": false });
-            // MCP's structured content is an object; a list goes as text only.
-            if answer.is_object() {
-                result["structuredContent"] = answer;
-            }
-            result
+    let reply = match tokio::task::spawn_blocking(move || server.handle_http(request)).await {
+        Ok(reply) => reply,
+        Err(panicked) => return (StatusCode::INTERNAL_SERVER_ERROR, panicked.to_string()).into_response(),
+    };
+    let mut response = (StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), reply.body).into_response();
+    for (name, value) in reply.headers {
+        if let (Ok(name), Ok(value)) = (axum::http::HeaderName::try_from(name), axum::http::HeaderValue::try_from(value)) {
+            response.headers_mut().insert(name, value);
         }
-        Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
     }
+    response
 }

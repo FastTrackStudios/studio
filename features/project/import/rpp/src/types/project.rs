@@ -190,6 +190,10 @@ pub struct ReaperProject {
     pub ruler_lanes: Vec<RulerLane>,
     /// Ruler height (v7.62+): (total_height, secondary)
     pub ruler_height: Option<(i32, i32)>,
+    /// The project's automation item pools (`<POOLEDENV>`), read from the
+    /// text ([`PooledEnvelope::all_in`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pooled_envelopes: Vec<crate::types::envelope::PooledEnvelope>,
 }
 
 /// A ruler lane definition (v7.62+)
@@ -1144,6 +1148,7 @@ impl Default for ReaperProject {
             tempo_envelope: None,
             ruler_lanes: vec![],
             ruler_height: None,
+            pooled_envelopes: vec![],
         }
     }
 }
@@ -1169,6 +1174,7 @@ impl ReaperProject {
             tempo_envelope: None,
             ruler_lanes: Vec::new(),
             ruler_height: None,
+            pooled_envelopes: Vec::new(),
         };
 
         // Copy ruler lanes from parsed properties

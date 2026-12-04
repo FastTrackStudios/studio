@@ -25,7 +25,20 @@ impl Engine {
             Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => self
                 .run_recorder(recording::RecorderAction::StopRecording, request.by)
                 .map_err(Refusal::Recording),
-            Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
+            Action::Transport(action) => {
+                self.move_transport(action.clone()).map_err(Refusal::from)?;
+                // The writer hears what the transport did.
+                let moved = match action {
+                    TransportAction::Play => Some(automation_writing::Transport::Play),
+                    TransportAction::Stop => Some(automation_writing::Transport::Stop),
+                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } => Some(automation_writing::Transport::Locate),
+                    _ => None,
+                };
+                if let Some(moved) = moved {
+                    self.writer_heard(moved);
+                }
+                Ok(None)
+            }
             // Keeping time with the outside over MIDI.
             Action::TransportLink(change) => self.transport_link(change).map(|link| answer(serde_json::to_value(link))),
             _ => unreachable!("routed here by `run`"),
