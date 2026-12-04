@@ -1784,6 +1784,7 @@ actions! {
     AutomationWriting("automation_writing", automation_writing::WritingAction, automation_writing::WritingAction) {
         BeginTouch "begin_touch" Changes,
         TouchValue "touch_value" Changes,
+        UntouchedValue "untouched_value" Changes,
         EndTouch "end_touch" Changes,
         PunchPreview "punch_preview" Changes,
         SetModeOverride "set_mode_override" Changes,

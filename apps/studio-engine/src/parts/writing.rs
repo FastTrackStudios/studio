@@ -22,13 +22,15 @@ use strip_fader::{Held, Hold};
 pub(crate) struct Writing {
     pub(crate) writer: AutomationWriter,
     holds: Mutex<BTreeMap<FaderOf, Hold>>,
+    /// Each hosted plug-in parameter its own editor holds, and its touch.
+    editors: Mutex<BTreeMap<Address, automation_writing::Touch>>,
     settings: automation_writing::Writing,
 }
 
 impl Default for Writing {
     fn default() -> Writing {
         let settings = automation_writing::Writing::default();
-        Writing { writer: AutomationWriter::new(settings), holds: Mutex::default(), settings }
+        Writing { writer: AutomationWriter::new(settings), holds: Mutex::default(), editors: Mutex::default(), settings }
     }
 }
 
@@ -38,6 +40,42 @@ enum FaderOf {
     Track(TrackId),
     Master,
     Send(routing::SendId),
+}
+
+/// What a hosted plug-in's own editor did to block `block`'s parameters,
+/// to the writer at `at`: a gesture's begin and end bracket a touch on the
+/// parameter (by its stable id); a value outside a gesture is a value with
+/// no touch sense. A refused touch (someone else holds it) leaves the
+/// plug-in's own value as it is.
+fn editor_changes(
+    writer: &AutomationWriter,
+    editing: &mut BTreeMap<Address, automation_writing::Touch>,
+    block: u64,
+    changes: Vec<plugin_host::ParameterChange>,
+    at: f64,
+) {
+    use plugin_host::ParameterChange;
+    for change in changes {
+        let _ = match change {
+            ParameterChange::Begin { parameter } => {
+                let address = Address::new(Holder::Slot(block), parameter);
+                writer.begin(address.clone(), at).map(|touch| {
+                    editing.insert(address, touch);
+                })
+            }
+            ParameterChange::Value { parameter, value } => {
+                let address = Address::new(Holder::Slot(block), parameter);
+                match editing.get(&address) {
+                    Some(touch) => writer.value(*touch, value.get(), at),
+                    None => writer.untouched(address, value.get(), at),
+                }
+            }
+            ParameterChange::End { parameter } => match editing.remove(&Address::new(Holder::Slot(block), parameter)) {
+                Some(touch) => writer.end(touch, at),
+                None => Ok(()),
+            },
+        };
+    }
 }
 
 /// The fader and which of its two holds (volume 0, pan 1) `address` is.
@@ -73,6 +111,11 @@ impl Engine {
                 writer.value(*touch, *value, now(*at))?;
                 None
             }
+            WritingAction::UntouchedValue { address, value, at } => {
+                self.follow_writer();
+                writer.untouched(address.clone(), *value, now(*at))?;
+                None
+            }
             WritingAction::EndTouch { touch, at } => {
                 writer.end(*touch, now(*at))?;
                 None
@@ -89,6 +132,41 @@ impl Engine {
         };
         self.deliver_writing()?;
         Ok(answer)
+    }
+
+    /// Once every few milliseconds, from the app's control loop (through
+    /// `surface_tick`): what hosted plug-ins' own editors did to their
+    /// parameters (each gesture a touch on that block's parameter, by its
+    /// stable id), and the quiet touches of controllers without touch
+    /// sense ended.
+    pub fn writing_tick(&self) {
+        use plugin_host::{ParameterChange, PluginHost as _};
+        let at = self.playhead();
+        let changed: Vec<(u64, Vec<ParameterChange>)> = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let hosting = mix.hosting.as_deref();
+            mix.effects
+                .iter()
+                .filter_map(|(effect, node)| match (effect, node.instance, hosting) {
+                    (project_graph::Effect::Block(block), Some(instance), Some(hosting)) => {
+                        hosting.host.changes(instance).ok().filter(|changes| !changes.is_empty()).map(|changes| (*block, changes))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        if !changed.is_empty() {
+            self.follow_writer();
+        }
+        let writer = &self.writing.writer;
+        let mut editing = self.writing.editors.lock().unwrap_or_else(PoisonError::into_inner);
+        for (block, changes) in changed {
+            editor_changes(writer, &mut editing, block, changes, at);
+        }
+        drop(editing);
+        writer.expire(at);
+        // A refused write is the project's own refusal, reported there.
+        let _ = self.deliver_writing();
     }
 
     /// The transport moved: the writer hears it (a pass ends at a stop or
@@ -158,5 +236,56 @@ impl Engine {
             controller.hold(hold);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Mode};
+    use automation_writing::{Transport, Writer as _, Writing};
+    use automation_writer::{AutomationWriter, Written};
+    use parameters::{Address, Holder, Normalized, ParameterId};
+    use plugin_host::ParameterChange;
+
+    use super::editor_changes;
+
+    /// A plug-in's own knob, turned at its editor in touch while playing,
+    /// writes its envelope: the gesture is one pass, one write_points.
+    #[test]
+    fn a_plug_ins_own_knob_writes_its_envelope() {
+        let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
+        let writer = AutomationWriter::new(Writing::default());
+        let envelope = Envelope { points: vec![curve::Point::new(0.0, 0.5)], armed: true, ..Envelope::new(EnvelopeId(1), gain.clone()) };
+        writer.follow(Automation::from_envelopes([envelope]), [(gain.clone(), Mode::Touch)]);
+        writer.transport(Transport::Play, 0.0);
+        let mut editing = BTreeMap::new();
+        let value = |v: f64| ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(v) };
+        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Begin { parameter: ParameterId::Number(0) }, value(0.6)], 1.0);
+        editor_changes(&writer, &mut editing, 10, vec![value(0.8)], 1.5);
+        assert_eq!(writer.writing(), [gain.clone()], "held at its editor");
+        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::End { parameter: ParameterId::Number(0) }], 2.0);
+        let actions: Vec<AutomationAction> = writer.take().into_iter().filter_map(|w| match w {
+            Written::Action(action) => Some(action),
+            Written::Engine { .. } => None,
+        }).collect();
+        let [AutomationAction::WritePoints { id, points }] = actions.as_slice() else { panic!("{actions:?}") };
+        assert_eq!(*id, EnvelopeId(1));
+        assert!(points.iter().any(|p| p.at == 1.5 && (p.value - 0.8).abs() < 1e-12), "{points:?}");
+        assert!(editing.is_empty());
+    }
+
+    /// A value from the editor outside a gesture is a touch with no touch
+    /// sense: it ends a moment after its last value.
+    #[test]
+    fn a_value_outside_a_gesture_ends_after_the_timeout() {
+        let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
+        let writer = AutomationWriter::new(Writing::default());
+        let mut editing = BTreeMap::new();
+        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(0.3) }], 1.0);
+        assert_eq!(writer.writing(), [gain]);
+        writer.expire(1.6);
+        assert!(writer.writing().is_empty());
     }
 }

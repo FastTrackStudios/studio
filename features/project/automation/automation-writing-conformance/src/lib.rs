@@ -41,6 +41,21 @@ pub fn an_unknown_touch_is_refused<W: Writer>(new: impl Fn() -> W) {
     assert_eq!(writer.end(touch, 2.0), Err(Refused::NoSuchTouch { touch }));
 }
 
+/// A controller with no touch sense: its first value begins a touch, and
+/// the touch ends once it's been quiet for the timeout (0.5 s by default),
+/// not before.
+pub fn a_controller_without_touch_ends_after_the_timeout<W: Writer>(new: impl Fn() -> W) {
+    let writer = new();
+    writer.untouched(fader(1), 0.5, 1.0).expect("a first value");
+    assert_eq!(writer.writing(), [fader(1)], "touched by its first value");
+    writer.untouched(fader(1), 0.4, 1.2).expect("one more");
+    writer.expire(1.5);
+    assert_eq!(writer.writing(), [fader(1)], "0.3 s quiet: still touched");
+    writer.expire(1.8);
+    assert!(writer.writing().is_empty(), "0.6 s quiet: let go");
+    assert!(writer.begin(fader(1), 2.0).is_ok(), "free for a hand again");
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it `Fn() -> impl Writer`.
 #[macro_export]
@@ -59,6 +74,11 @@ macro_rules! suite {
             #[test]
             fn one_hand_at_a_time() {
                 $crate::one_hand_at_a_time($new);
+            }
+
+            #[test]
+            fn a_controller_without_touch_ends_after_the_timeout() {
+                $crate::a_controller_without_touch_ends_after_the_timeout($new);
             }
 
             #[test]

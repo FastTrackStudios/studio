@@ -19,3 +19,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 architect = { workspace = true, features = ["fake"] }
+
+[features]
+# The service's generated fake (`FakeWriter`), for views and surfaces in their tests.
+fake = ["architect/fake"]

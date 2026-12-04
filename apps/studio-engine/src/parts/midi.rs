@@ -176,6 +176,8 @@ impl Engine {
     /// every surface said, run; what each must show, sent.
     pub fn surface_tick(&self) {
         use midi_device::MidiDevice as _;
+        // What plug-ins' own editors did, and quiet controllers, to the writer (automation 08).
+        self.writing_tick();
         let heard: Vec<(String, Vec<Vec<u8>>)> = {
             let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
             hosted.heard.iter().map(|(id, from)| (id.clone(), from.try_iter().map(|(_, bytes)| bytes).collect())).collect()

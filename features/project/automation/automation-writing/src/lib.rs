@@ -244,11 +244,19 @@ pub struct Writing {
     pub write_on_stop: OnStop,
     /// A touch while stopped also writes a point at the playhead.
     pub record_when_stopped: bool,
+    /// How long after its last value a touch from a source with no touch
+    /// sense (a MIDI controller, OSC, an encoder) ends, in seconds.
+    #[serde(default = "half_a_second")]
+    pub untouched_seconds: f64,
+}
+
+fn half_a_second() -> f64 {
+    0.5
 }
 
 impl Default for Writing {
     fn default() -> Writing {
-        Writing { return_seconds: 0.25, thin_tolerance: 0.1, write_on_stop: OnStop::Nothing, record_when_stopped: false }
+        Writing { return_seconds: 0.25, thin_tolerance: 0.1, write_on_stop: OnStop::Nothing, record_when_stopped: false, untouched_seconds: 0.5 }
     }
 }
 
@@ -312,6 +320,16 @@ pub trait Writer {
     /// What the transport did, at `at`.
     fn transport(&self, event: Transport, at: f64);
 
+    /// A value from a source with no touch sense (a MIDI controller, OSC,
+    /// an encoder): it begins a touch on `address` when none of its own is
+    /// open, and that touch ends `untouched_seconds` after its last value
+    /// ([`expire`](Writer::expire)). Refused `Held` while a hand holds it.
+    fn untouched(&self, address: Address, value: f64, at: f64) -> Result<(), Refused>;
+
+    /// End, as at `at`, the touches of sources with no touch sense that
+    /// have been quiet for their timeout.
+    fn expire(&self, at: f64);
+
     /// The touches open now, by parameter (what a view lights).
     #[traced(skip)]
     fn writing(&self) -> Vec<Address>;
@@ -333,6 +351,14 @@ pub enum WritingAction {
     /// The hand's value.
     TouchValue {
         touch: Touch,
+        value: f64,
+        #[serde(default)]
+        at: Option<f64>,
+    },
+    /// A value from a controller with no touch sense: a touch begins on
+    /// its first and ends a moment after its last.
+    UntouchedValue {
+        address: Address,
         value: f64,
         #[serde(default)]
         at: Option<f64>,

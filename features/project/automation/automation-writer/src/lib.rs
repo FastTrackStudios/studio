@@ -50,6 +50,9 @@ struct Inner {
     override_mode: Option<Mode>,
     playing: bool,
     touches: BTreeMap<Touch, Address>,
+    /// The touches of sources with no touch sense: each one's touch and the
+    /// time of its last value.
+    untouched: BTreeMap<Address, (Touch, f64)>,
     open: BTreeMap<Address, Open>,
     next_touch: u64,
     out: Vec<Written>,
@@ -279,6 +282,43 @@ impl Writer for AutomationWriter {
         }
         for address in addresses {
             inner.step(&address, event, at);
+        }
+    }
+
+    fn untouched(&self, address: Address, value: f64, at: f64) -> Result<(), Refused> {
+        let mut inner = self.lock();
+        let open = inner.untouched.get(&address).map(|(touch, _)| *touch);
+        let touch = match open {
+            Some(touch) => touch,
+            None => {
+                if inner.touches.values().any(|held| *held == address) {
+                    return Err(Refused::Held);
+                }
+                inner.next_touch += 1;
+                let touch = Touch(inner.next_touch);
+                inner.touches.insert(touch, address.clone());
+                inner.step(&address, Event::Begin, at);
+                touch
+            }
+        };
+        inner.untouched.insert(address.clone(), (touch, at));
+        inner.step(&address, Event::Value(value), at);
+        Ok(())
+    }
+
+    fn expire(&self, at: f64) {
+        let mut inner = self.lock();
+        let timeout = inner.settings.untouched_seconds;
+        let quiet: Vec<(Address, Touch, f64)> = inner
+            .untouched
+            .iter()
+            .filter(|(_, (_, last))| at - last >= timeout)
+            .map(|(address, (touch, last))| (address.clone(), *touch, *last))
+            .collect();
+        for (address, touch, last) in quiet {
+            inner.untouched.remove(&address);
+            inner.touches.remove(&touch);
+            inner.step(&address, Event::End, last + timeout);
         }
     }
 
