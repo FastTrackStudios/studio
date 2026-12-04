@@ -1,164 +1,156 @@
             div [data-mixer=] @0,0 1280x779
-                h2 [] @12,6 29x16 "Mixer"
-                span [] @1227,7 41x15 "13 tracks"
-                    div [data-testid=mcp-1] @0,29 80x750
-                        div [data-testid=folder-Drums] @0,29 80x22
-                      div [data-strip=1 data-track-name=Drums] @0,51 80x728
-                          object [data-drawn=1] @0,51 80x728
-                        div [data-control=fader] @0,219 44x131
-                        div [data-control=pan] @24,119 32x32
-                        div [data-control=mute] @42,193 24x16
-                        div [data-control=solo] @14,193 24x16
-                        div [data-control=arm] @42,173 24x16
-                        div [data-control=monitor] @14,173 24x16
-                        div [data-control=routing] @4,96 71x15
-                        div [data-control=name] @0,376 80x18
-                        div [data-control=folder] @0,376 14x18
-                        div [data-control=clip] @46,215 12x5
-                    div [data-testid=mcp-2] @80,29 80x750
-                      div [data-strip=2 data-track-name=Kick] @80,51 80x728
-                          object [data-drawn=1] @80,51 80x728
-                        div [data-control=fader] @80,219 44x131
-                        div [data-control=pan] @104,119 32x32
-                        div [data-control=mute] @122,193 24x16
-                        div [data-control=solo] @94,193 24x16
-                        div [data-control=arm] @122,173 24x16
-                        div [data-control=monitor] @94,173 24x16
-                        div [data-control=routing] @84,96 71x15
-                        div [data-control=name] @80,376 80x18
-                        div [data-control=clip] @126,215 12x5
-                    div [data-testid=mcp-3] @160,29 80x750
-                      div [data-strip=3 data-track-name=Snare] @160,51 80x728
-                          object [data-drawn=1] @160,51 80x728
-                        div [data-control=fader] @160,219 44x131
-                        div [data-control=pan] @184,119 32x32
-                        div [data-control=mute] @202,193 24x16
-                        div [data-control=solo] @174,193 24x16
-                        div [data-control=arm] @202,173 24x16
-                        div [data-control=monitor] @174,173 24x16
-                        div [data-control=routing] @164,96 71x15
-                        div [data-control=name] @160,376 80x18
-                        div [data-control=clip] @206,215 12x5
-                    div [data-testid=mcp-4] @240,29 80x750
-                      div [data-strip=4 data-track-name=Overheads] @240,51 80x728
-                          object [data-drawn=1] @240,51 80x728
-                        div [data-control=fader] @240,219 44x131
-                        div [data-control=pan] @264,119 32x32
-                        div [data-control=mute] @282,193 24x16
-                        div [data-control=solo] @254,193 24x16
-                        div [data-control=arm] @282,173 24x16
-                        div [data-control=monitor] @254,173 24x16
-                        div [data-control=routing] @244,96 71x15
-                        div [data-control=name] @240,376 80x18
-                        div [data-control=clip] @286,215 12x5
-                    div [data-testid=mcp-5] @320,29 80x750
-                      div [data-strip=5 data-track-name=Bass] @320,51 80x728
-                          object [data-drawn=1] @320,51 80x728
-                        div [data-control=fader] @320,219 44x131
-                        div [data-control=pan] @344,119 32x32
-                        div [data-control=mute] @362,193 24x16
-                        div [data-control=solo] @334,193 24x16
-                        div [data-control=arm] @362,173 24x16
-                        div [data-control=monitor] @334,173 24x16
-                        div [data-control=routing] @324,96 71x15
-                        div [data-control=name] @320,376 80x18
-                        div [data-control=clip] @366,215 12x5
-                    div [data-testid=mcp-6] @400,29 80x750
-                        div [data-testid=folder-Guitars] @400,29 80x22
-                      div [data-strip=6 data-track-name=Guitars] @400,51 80x728
-                          object [data-drawn=1] @400,51 80x728
-                        div [data-control=fader] @400,219 44x131
-                        div [data-control=pan] @424,119 32x32
-                        div [data-control=mute] @442,193 24x16
-                        div [data-control=solo] @414,193 24x16
-                        div [data-control=arm] @442,173 24x16
-                        div [data-control=monitor] @414,173 24x16
-                        div [data-control=routing] @404,96 71x15
-                        div [data-control=name] @400,376 80x18
-                        div [data-control=folder] @400,376 14x18
-                        div [data-control=clip] @446,215 12x5
-                    div [data-testid=mcp-7] @480,29 80x750
-                      div [data-strip=7 data-track-name=Guitar L] @480,51 80x728
-                          object [data-drawn=1] @480,51 80x728
-                        div [data-control=fader] @480,219 44x131
-                        div [data-control=pan] @504,119 32x32
-                        div [data-control=mute] @522,193 24x16
-                        div [data-control=solo] @494,193 24x16
-                        div [data-control=arm] @522,173 24x16
-                        div [data-control=monitor] @494,173 24x16
-                        div [data-control=routing] @484,96 71x15
-                        div [data-control=name] @480,376 80x18
-                        div [data-control=clip] @526,215 12x5
-                    div [data-testid=mcp-8] @560,29 80x750
-                      div [data-strip=8 data-track-name=Guitar R] @560,51 80x728
-                          object [data-drawn=1] @560,51 80x728
-                        div [data-control=fader] @560,219 44x131
-                        div [data-control=pan] @584,119 32x32
-                        div [data-control=mute] @602,193 24x16
-                        div [data-control=solo] @574,193 24x16
-                        div [data-control=arm] @602,173 24x16
-                        div [data-control=monitor] @574,173 24x16
-                        div [data-control=routing] @564,96 71x15
-                        div [data-control=name] @560,376 80x18
-                        div [data-control=clip] @606,215 12x5
-                    div [data-testid=mcp-9] @640,29 80x750
-                      div [data-strip=9 data-track-name=Keys] @640,51 80x728
-                          object [data-drawn=1] @640,51 80x728
-                        div [data-control=fader] @640,219 44x131
-                        div [data-control=pan] @664,119 32x32
-                        div [data-control=mute] @682,193 24x16
-                        div [data-control=solo] @654,193 24x16
-                        div [data-control=arm] @682,173 24x16
-                        div [data-control=monitor] @654,173 24x16
-                        div [data-control=routing] @644,96 71x15
-                        div [data-control=name] @640,376 80x18
-                        div [data-control=clip] @686,215 12x5
-                    div [data-testid=mcp-10] @720,29 80x750
-                      div [data-strip=10 data-track-name=Vocal] @720,51 80x728
-                          object [data-drawn=1] @720,51 80x728
-                        div [data-control=fader] @720,219 44x131
-                        div [data-control=pan] @744,119 32x32
-                        div [data-control=mute] @762,193 24x16
-                        div [data-control=solo] @734,193 24x16
-                        div [data-control=arm] @762,173 24x16
-                        div [data-control=monitor] @734,173 24x16
-                        div [data-control=routing] @724,96 71x15
-                        div [data-control=name] @720,376 80x18
-                        div [data-control=clip] @766,215 12x5
-                    div [data-testid=mcp-11] @800,29 80x750
-                      div [data-strip=11 data-track-name=Harmony] @800,51 80x728
-                          object [data-drawn=1] @800,51 80x728
-                        div [data-control=fader] @800,219 44x131
-                        div [data-control=pan] @824,119 32x32
-                        div [data-control=mute] @842,193 24x16
-                        div [data-control=solo] @814,193 24x16
-                        div [data-control=arm] @842,173 24x16
-                        div [data-control=monitor] @814,173 24x16
-                        div [data-control=routing] @804,96 71x15
-                        div [data-control=name] @800,376 80x18
-                        div [data-control=clip] @846,215 12x5
-                    div [data-testid=mcp-12] @880,29 80x750
-                      div [data-strip=12 data-track-name=Click] @880,51 80x728
-                          object [data-drawn=1] @880,51 80x728
-                        div [data-control=fader] @880,219 44x131
-                        div [data-control=pan] @904,119 32x32
-                        div [data-control=mute] @922,193 24x16
-                        div [data-control=solo] @894,193 24x16
-                        div [data-control=arm] @922,173 24x16
-                        div [data-control=monitor] @894,173 24x16
-                        div [data-control=routing] @884,96 71x15
-                        div [data-control=name] @880,376 80x18
-                        div [data-control=clip] @926,215 12x5
-                    div [data-testid=mcp-1201] @960,29 80x750
-                      div [data-strip=1201 data-track-name=Lights] @960,51 80x728
-                          object [data-drawn=1] @960,51 80x728
-                        div [data-control=fader] @960,219 44x131
-                        div [data-control=pan] @984,119 32x32
-                        div [data-control=mute] @1002,193 24x16
-                        div [data-control=solo] @974,193 24x16
-                        div [data-control=arm] @1002,173 24x16
-                        div [data-control=monitor] @974,173 24x16
-                        div [data-control=routing] @964,96 71x15
-                        div [data-control=name] @960,376 80x18
-                        div [data-control=clip] @1006,215 12x5
+                object [data-strips-canvas=] @0,0 1280x779
+                div [data-strips=origin data-geometry=mixer] @0,0 1280x779
+                  anchor [data-anchor=strip data-anchor-id=strip:1 data-name=Drums data-track=1] @0,22 80x757
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:1@folder data-area=folder] @0,755 14x18
+                    anchor [data-anchor=strip@name data-anchor-id=strip:1@name data-area=name] @0,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:1@clip data-area=clip] @46,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:1@fader data-area=fader] @0,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:1@mute data-area=mute] @42,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:1@solo data-area=solo] @14,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:1@arm data-area=arm] @42,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:1@monitor data-area=monitor] @14,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:1@pan data-area=pan] @24,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:1@routing data-area=routing] @4,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:1@fx data-area=fx] @0,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:1 data-name=Drums] @0,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:2 data-name=Kick data-track=2] @80,22 80x757
+                    anchor [data-anchor=strip@name data-anchor-id=strip:2@name data-area=name] @80,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:2@clip data-area=clip] @126,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:2@fader data-area=fader] @80,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:2@mute data-area=mute] @122,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:2@solo data-area=solo] @94,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:2@arm data-area=arm] @122,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:2@monitor data-area=monitor] @94,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:2@pan data-area=pan] @104,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:2@routing data-area=routing] @84,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:2@fx data-area=fx] @80,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:2 data-name=Kick] @80,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:3 data-name=Snare data-track=3] @160,22 80x757
+                    anchor [data-anchor=strip@name data-anchor-id=strip:3@name data-area=name] @160,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:3@clip data-area=clip] @206,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:3@fader data-area=fader] @160,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:3@mute data-area=mute] @202,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:3@solo data-area=solo] @174,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:3@arm data-area=arm] @202,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:3@monitor data-area=monitor] @174,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:3@pan data-area=pan] @184,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:3@routing data-area=routing] @164,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:3@fx data-area=fx] @160,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:3 data-name=Snare] @160,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:4 data-name=Overheads data-track=4] @240,22 80x757
+                    anchor [data-anchor=strip@name data-anchor-id=strip:4@name data-area=name] @240,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:4@clip data-area=clip] @286,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:4@fader data-area=fader] @240,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:4@mute data-area=mute] @282,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:4@solo data-area=solo] @254,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:4@arm data-area=arm] @282,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:4@monitor data-area=monitor] @254,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:4@pan data-area=pan] @264,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:4@routing data-area=routing] @244,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:4@fx data-area=fx] @240,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:4 data-name=Overheads] @240,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:5 data-name=Bass data-track=5] @320,0 80x779
+                    anchor [data-anchor=strip@name data-anchor-id=strip:5@name data-area=name] @320,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:5@clip data-area=clip] @366,366 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:5@fader data-area=fader] @320,370 44x359
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:5@mute data-area=mute] @362,344 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:5@solo data-area=solo] @334,344 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:5@arm data-area=arm] @362,324 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:5@monitor data-area=monitor] @334,324 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:5@pan data-area=pan] @344,270 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:5@routing data-area=routing] @324,247 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:5@fx data-area=fx] @320,14 80x101
+                  anchor [data-anchor=strip data-anchor-id=strip:6 data-name=Guitars data-track=6] @400,22 80x757
+                    anchor [data-anchor=strip@folder data-anchor-id=strip:6@folder data-area=folder] @400,755 14x18
+                    anchor [data-anchor=strip@name data-anchor-id=strip:6@name data-area=name] @400,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:6@clip data-area=clip] @446,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:6@fader data-area=fader] @400,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:6@mute data-area=mute] @442,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:6@solo data-area=solo] @414,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:6@arm data-area=arm] @442,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:6@monitor data-area=monitor] @414,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:6@pan data-area=pan] @424,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:6@routing data-area=routing] @404,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:6@fx data-area=fx] @400,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:6 data-name=Guitars] @400,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:7 data-name=Guitar L data-track=7] @480,22 80x757
+                    anchor [data-anchor=strip@name data-anchor-id=strip:7@name data-area=name] @480,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:7@clip data-area=clip] @526,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:7@fader data-area=fader] @480,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:7@mute data-area=mute] @522,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:7@solo data-area=solo] @494,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:7@arm data-area=arm] @522,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:7@monitor data-area=monitor] @494,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:7@pan data-area=pan] @504,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:7@routing data-area=routing] @484,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:7@fx data-area=fx] @480,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:7 data-name=Guitar L] @480,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:8 data-name=Guitar R data-track=8] @560,22 80x757
+                    anchor [data-anchor=strip@name data-anchor-id=strip:8@name data-area=name] @560,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:8@clip data-area=clip] @606,388 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:8@fader data-area=fader] @560,392 44x337
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:8@mute data-area=mute] @602,366 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:8@solo data-area=solo] @574,366 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:8@arm data-area=arm] @602,346 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:8@monitor data-area=monitor] @574,346 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:8@pan data-area=pan] @584,292 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:8@routing data-area=routing] @564,269 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:8@fx data-area=fx] @560,36 80x101
+                  anchor [data-anchor=step data-anchor-id=step:8 data-name=Guitar R] @560,0 80x22
+                  anchor [data-anchor=strip data-anchor-id=strip:9 data-name=Keys data-track=9] @640,0 80x779
+                    anchor [data-anchor=strip@name data-anchor-id=strip:9@name data-area=name] @640,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:9@clip data-area=clip] @686,366 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:9@fader data-area=fader] @640,370 44x359
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:9@mute data-area=mute] @682,344 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:9@solo data-area=solo] @654,344 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:9@arm data-area=arm] @682,324 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:9@monitor data-area=monitor] @654,324 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:9@pan data-area=pan] @664,270 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:9@routing data-area=routing] @644,247 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:9@fx data-area=fx] @640,14 80x101
+                  anchor [data-anchor=strip data-anchor-id=strip:10 data-name=Vocal data-track=10] @720,0 80x779
+                    anchor [data-anchor=strip@name data-anchor-id=strip:10@name data-area=name] @720,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:10@clip data-area=clip] @766,366 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:10@fader data-area=fader] @720,370 44x359
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:10@mute data-area=mute] @762,344 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:10@solo data-area=solo] @734,344 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:10@arm data-area=arm] @762,324 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:10@monitor data-area=monitor] @734,324 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:10@pan data-area=pan] @744,270 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:10@routing data-area=routing] @724,247 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:10@fx data-area=fx] @720,14 80x101
+                  anchor [data-anchor=strip data-anchor-id=strip:11 data-name=Harmony data-track=11] @800,0 80x779
+                    anchor [data-anchor=strip@name data-anchor-id=strip:11@name data-area=name] @800,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:11@clip data-area=clip] @846,366 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:11@fader data-area=fader] @800,370 44x359
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:11@mute data-area=mute] @842,344 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:11@solo data-area=solo] @814,344 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:11@arm data-area=arm] @842,324 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:11@monitor data-area=monitor] @814,324 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:11@pan data-area=pan] @824,270 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:11@routing data-area=routing] @804,247 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:11@fx data-area=fx] @800,14 80x101
+                  anchor [data-anchor=strip data-anchor-id=strip:12 data-name=Click data-track=12] @880,0 80x779
+                    anchor [data-anchor=strip@name data-anchor-id=strip:12@name data-area=name] @880,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:12@clip data-area=clip] @926,366 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:12@fader data-area=fader] @880,370 44x359
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:12@mute data-area=mute] @922,344 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:12@solo data-area=solo] @894,344 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:12@arm data-area=arm] @922,324 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:12@monitor data-area=monitor] @894,324 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:12@pan data-area=pan] @904,270 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:12@routing data-area=routing] @884,247 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:12@fx data-area=fx] @880,14 80x101
+                  anchor [data-anchor=strip data-anchor-id=strip:1201 data-name=Lights data-track=1201] @960,0 80x779
+                    anchor [data-anchor=strip@name data-anchor-id=strip:1201@name data-area=name] @960,755 80x18
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:1201@clip data-area=clip] @1006,366 12x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:1201@fader data-area=fader] @960,370 44x359
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:1201@mute data-area=mute] @1002,344 24x16
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:1201@solo data-area=solo] @974,344 24x16
+                    anchor [data-anchor=strip@arm data-anchor-id=strip:1201@arm data-area=arm] @1002,324 24x16
+                    anchor [data-anchor=strip@monitor data-anchor-id=strip:1201@monitor data-area=monitor] @974,324 24x16
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:1201@pan data-area=pan] @984,270 32x32
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:1201@routing data-area=routing] @964,247 71x15
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:1201@fx data-area=fx] @960,14 80x101
           div [] @0,779 1280x21 "mixer · measuring…"

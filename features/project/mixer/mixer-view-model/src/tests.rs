@@ -381,3 +381,73 @@ fn a_strip_is_its_tracks_colour() {
         .unwrap();
     assert_eq!(crate::strips(&song, None)[0].color, Some(0xB91C1C));
 }
+
+mod hit {
+    use crate::Strip;
+    use crate::hit::{Control, Drag, Entry, Menu, Press, press};
+    use mixer::{MixerAction, StripId};
+    use track::TrackId;
+
+    fn kick() -> Strip {
+        Strip::new(TrackId(2), 1, "Kick")
+    }
+
+    fn master() -> Strip {
+        Strip { id: StripId::MASTER, ..kick() }
+    }
+
+    #[test]
+    fn every_hit_area_maps_to_a_gesture() {
+        let kick = kick();
+        let table: &[(Control, Press)] = &[
+            (Control::Fader, Press::Hold(Drag::Volume)),
+            (Control::Pan, Press::Hold(Drag::Pan)),
+            (Control::Width, Press::Hold(Drag::Width)),
+            (Control::Trim, Press::Hold(Drag::Trim)),
+            (Control::Mute, Press::Edit(MixerAction::SetMute { id: kick.id, muted: true }.into())),
+            (Control::Solo, Press::Edit(MixerAction::SetSolo { id: TrackId(2), soloed: true }.into())),
+            (Control::SoloSafe, Press::Edit(MixerAction::SetSoloSafe { id: TrackId(2), safe: true }.into())),
+            (Control::Arm, Press::Edit(MixerAction::SetRecordArm { id: TrackId(2), armed: true }.into())),
+            (Control::Monitor, Press::Edit(MixerAction::SetMonitoring { id: TrackId(2), monitoring: mixer::Monitoring::On }.into())),
+            (Control::Phase, Press::Edit(MixerAction::SetPolarity { id: kick.id, inverted: true }.into())),
+            (Control::Routing, Press::Edit(routing::RoutingAction::SetParentSend { track: TrackId(2), on: false }.into())),
+            (Control::Fx, Press::Open(Menu::Fx)),
+            (Control::Sends, Press::Open(Menu::Sends)),
+            (Control::Input, Press::Open(Menu::Input)),
+            (Control::Output, Press::Open(Menu::Output)),
+            (Control::PanMode, Press::Open(Menu::PanMode)),
+            (Control::Automation, Press::Open(Menu::Automation)),
+            (Control::Group, Press::Open(Menu::Group)),
+            (Control::Icon, Press::Open(Menu::Icon)),
+            (Control::Name, Press::Type(Entry::Name)),
+            (Control::Notes, Press::Type(Entry::Notes)),
+            (Control::Readout, Press::Type(Entry::Volume)),
+            (Control::Folder, Press::Nothing),
+            (Control::Clip, Press::Nothing),
+        ];
+        assert_eq!(table.len(), Control::ALL.len(), "the table names every control");
+        for (control, expected) in table {
+            assert_eq!(press(*control, &kick), *expected, "@{}", control.name());
+            assert_eq!(Control::named(control.name()), Some(*control), "{} reads back", control.name());
+        }
+    }
+
+    #[test]
+    fn a_folder_folds_and_a_leaf_doesnt() {
+        let folder = Strip { is_folder: true, ..kick() };
+        assert_eq!(press(Control::Folder, &folder), Press::Fold);
+        assert_eq!(press(Control::Folder, &kick()), Press::Nothing);
+    }
+
+    #[test]
+    fn the_master_has_no_solo_arm_input_or_name() {
+        for control in [Control::Solo, Control::SoloSafe, Control::Arm, Control::Monitor, Control::Input, Control::Name, Control::Notes, Control::Group, Control::Icon, Control::Routing] {
+            assert_eq!(press(control, &master()), Press::Nothing, "the master's @{}", control.name());
+        }
+    }
+
+    #[test]
+    fn a_name_no_strip_has_is_none() {
+        assert_eq!(Control::named("cowbell"), None);
+    }
+}

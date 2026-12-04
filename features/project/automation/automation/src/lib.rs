@@ -1,11 +1,15 @@
 //! Automation: envelopes that move a parameter over time. Values and pure
 //! functions, so the engine plays the same curve a lane draws.
 //!
-//! - [`Target`]: the parameter an envelope moves, by address: a track's
-//!   volume, pan, width or mute (before or after its effects), a send's,
-//!   an item's, the master's, or an effect's parameter (the old
-//!   `EnvelopeType`, `SendEnvelopeKind` and `TakeEnvelopeKind`,
-//!   `automation/envelope.rs` at `6985ad98f`). Each has its range.
+//! - An envelope moves the parameter at a [`parameters::Address`]: any
+//!   holder's (a strip, a send, an item or take, the master, an effect
+//!   block, a signal chain's block or macro knob, the project, the lighting
+//!   and video systems), by the rules in `parameters`' README. What is
+//!   there, its unit, range and typed entry, is the catalogue's
+//!   ([`parameters::Catalogue`]); [`range`] and [`point_value`] are the
+//!   rules this crate needs without one. [`Target`] is a typed builder for
+//!   the strip addresses (the old `EnvelopeType`, `SendEnvelopeKind` and
+//!   `TakeEnvelopeKind`, `automation/envelope.rs` at `6985ad98f`).
 //! - [`Envelope`]: its points in time order, its [`Mode`], whether it's
 //!   shown and armed. [`Envelope::value_at`]: what it plays at a time, each
 //!   segment bent by its point's [`Shape`] (`automation/play.rs`, ported).
@@ -14,9 +18,13 @@
 //!   Whether a target's track, send, item or effect exists is the
 //!   project's to check: this crate knows addresses, not what they point at.
 //!
-//! **Units** are the parameter's own: volume a gain (1 is 0 dB, up to 4),
-//! pan −1 left to 1 right, width −1 to 1, mute 1 muted and 0 playing, an
-//! effect parameter normalized 0 to 1, pitch in semitones (±48). REAPER's
+//! **Units**: a strip's envelope holds plain values (volume a gain, 1 is
+//! 0 dB, up to 4; pan −1 left to 1 right; width −1 to 1; mute 1 muted and 0
+//! playing; pitch in semitones, ±48), as `parameters::strip` describes
+//! them. **Every other holder's envelope holds normalized values, 0 to 1**
+//! (an effect's, a macro knob's, a lighting control's), so a point never
+//! needs the catalogue to be checked, and a plug-in swapped for another
+//! keeps envelopes that mean "this far along the range". REAPER's
 //! file has mute the other way up (1 plays): the importer turns it over,
 //! as the old loader did (`project_loader.rs:1096`).
 //!
@@ -49,7 +57,7 @@ pub use self::items::{
 
 use alloc::{string::String, vec::Vec};
 
-use parameters::{Address, Holder};
+use parameters::{Address, Holder, Parameter, ParameterId, names, strip};
 
 use effect_chains::BlockId;
 use item::ItemId;
@@ -98,7 +106,7 @@ pub enum Target {
 }
 
 /// The largest gain a volume envelope reaches: 4, about +12 dB.
-pub const MAX_GAIN: f64 = 4.0;
+pub const MAX_GAIN: f64 = parameters::strip::MAX_GAIN;
 
 impl Target {
     /// The lowest and highest value it takes.
@@ -187,22 +195,58 @@ pub enum Mode {
     Off,
 }
 
-/// The range of values a parameter takes at `address`: a strip's volume
-/// 0 to its most, pan and width -1 to 1, mute 0 to 1, pitch -48 to 48, an
-/// effect's parameter 0 to 1 (normalized); anything else is unbounded.
+/// The range of values an envelope on `address` holds: a strip
+/// parameter's own range (`parameters::strip::describe`), 0 to 1 for every
+/// other holder's (normalized), and unbounded for a REAPER envelope kept by
+/// its chunk's name (`other/…`) or anything a strip doesn't have.
 #[must_use]
 pub fn range(address: &Address) -> (f64, f64) {
-    match Target::from_address(address) {
-        Some(target) => target.range(),
-        None if matches!(address.holder, Holder::Slot(_)) => (0.0, 1.0),
-        None => (f64::MIN, f64::MAX),
+    if strip::names(address.holder).is_empty() {
+        return (0.0, 1.0);
+    }
+    match &address.parameter {
+        ParameterId::Name(name) => strip::describe(address.holder, name).map_or((f64::MIN, f64::MAX), |parameter| (parameter.min, parameter.max)),
+        ParameterId::Number(_) => (f64::MIN, f64::MAX),
     }
 }
 
-/// The value the parameter at `address` rests at with no automation.
+/// The value the parameter at `address` rests at with no automation, as
+/// its envelope holds it: a strip parameter's default; 0 otherwise (a
+/// processor's own default is its catalogue's).
 #[must_use]
 pub fn neutral(address: &Address) -> f64 {
-    Target::from_address(address).map_or(0.0, |target| target.neutral())
+    match &address.parameter {
+        ParameterId::Name(name) => strip::describe(address.holder, name).map_or(0.0, |parameter| parameter.default),
+        ParameterId::Number(_) => 0.0,
+    }
+}
+
+/// Whether an envelope may be put on `address` at all, by its form: a
+/// strip holder takes only its own parameters by name (and `other/…`, a
+/// REAPER envelope kept by name); any other holder takes any id, since
+/// what it has is its catalogue's to say, and an envelope on an id it
+/// lacks is kept, unresolved, rather than refused.
+pub fn check_address(address: &Address) -> Result<(), AutomationError> {
+    if strip::names(address.holder).is_empty() {
+        return Ok(());
+    }
+    let automatable = match &address.parameter {
+        ParameterId::Name(name) => strip::describe(address.holder, name).is_some() || name.starts_with(names::OTHER),
+        ParameterId::Number(_) => false,
+    };
+    if automatable { Ok(()) } else { Err(AutomationError::NotAutomatable) }
+}
+
+/// The value a point on `address` holds for `text` typed in `parameter`'s
+/// unit (`-6 dB`, `2.5 kHz`, `30 %`): the plain value on a strip, its
+/// normalized position on anything else. Refused when it isn't a value of
+/// the parameter, or the parameter can't be automated.
+pub fn point_value(address: &Address, parameter: &Parameter, text: &str) -> Result<f64, AutomationError> {
+    if !parameter.automatable {
+        return Err(AutomationError::NotAutomatable);
+    }
+    let plain = parameter.parse(text).map_err(|_| AutomationError::Unreadable)?;
+    Ok(if strip::names(address.holder).is_empty() { parameter.normalize(plain).get() } else { plain })
 }
 
 /// The track the parameter at `address` belongs to, when it belongs to one directly.
@@ -210,7 +254,14 @@ pub fn neutral(address: &Address) -> f64 {
 pub fn track_of(address: &Address) -> Option<TrackId> {
     match address.holder {
         Holder::Track(track) => Some(TrackId(track)),
-        Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_) | Holder::Take { .. } => None,
+        Holder::Send(_)
+        | Holder::Item(_)
+        | Holder::Master
+        | Holder::Slot(_)
+        | Holder::Take { .. }
+        | Holder::Project
+        | Holder::Lighting
+        | Holder::Video => None,
     }
 }
 
@@ -281,6 +332,7 @@ impl Envelope {
     }
 
     fn check(&self) -> Result<(), AutomationError> {
+        check_address(&self.target)?;
         for point in &self.points {
             check_point(&self.target, point)?;
         }
@@ -317,13 +369,14 @@ pub struct Automation {
 
 impl Automation {
     /// The envelopes to play from whatever a merged document or an
-    /// importer holds: a repeated id or target keeps its first, points are
+    /// importer holds: an address no envelope may have ([`check_address`])
+    /// is left out, a repeated id or target keeps its first, points are
     /// put in time order (stable), points that aren't times dropped and
     /// values brought into the target's range.
     pub fn from_envelopes(envelopes: impl IntoIterator<Item = Envelope>) -> Automation {
         let mut kept = Automation::default();
         for mut envelope in envelopes {
-            if kept.get(envelope.id).is_some() || kept.on(&envelope.target).is_some() {
+            if kept.get(envelope.id).is_some() || kept.on(&envelope.target).is_some() || check_address(&envelope.target).is_err() {
                 continue;
             }
             let (low, high) = range(&envelope.target);
@@ -396,12 +449,12 @@ impl Automation {
                 next.envelopes.retain(|envelope| envelope.id != *id);
             }
             AutomationAction::SetEnvelopeMode { id, mode } => next.envelope_mut(*id)?.mode = *mode,
-            AutomationAction::SetEnvelopeTarget { id, target } => {
-                if let Some(other) = self.on(target).filter(|other| other.id != *id) {
+            AutomationAction::RemapEnvelope { id, to } => {
+                if let Some(other) = self.on(to).filter(|other| other.id != *id) {
                     return Err(AutomationError::TargetTaken { id: other.id });
                 }
                 let envelope = next.envelope_mut(*id)?;
-                envelope.target = target.clone();
+                envelope.target = to.clone();
                 // Its points stay, so they must be values the new parameter takes.
                 envelope.check()?;
             }
@@ -475,12 +528,16 @@ pub enum AutomationAction {
     RemoveEnvelope { id: EnvelopeId },
     /// Set how an envelope plays and writes.
     SetEnvelopeMode { id: EnvelopeId, mode: Mode },
-    /// Make an envelope move another parameter, its points kept (they must
-    /// be in the new one's range). One envelope per parameter.
-    SetEnvelopeTarget {
+    /// Point an envelope at another parameter, its points kept (they must
+    /// be in the new one's range). One envelope per parameter. What a
+    /// replaced processor's envelopes are moved by, and how an unresolved
+    /// one is pointed somewhere that is there. Read from its old name,
+    /// `set_envelope_target` with a `target`, too.
+    #[serde(alias = "set_envelope_target")]
+    RemapEnvelope {
         id: EnvelopeId,
-        #[serde(deserialize_with = "saved_target")]
-        target: Address,
+        #[serde(deserialize_with = "saved_target", alias = "target")]
+        to: Address,
     },
     /// Show an envelope in a lane of its own, or hide it.
     ShowEnvelope { id: EnvelopeId, visible: bool },
@@ -532,6 +589,10 @@ pub enum AutomationError {
     OutOfOrder,
     #[error("from {from} s to {to} s runs backwards")]
     BackwardsRange { from: f64, to: f64 },
+    #[error("that parameter can't be automated")]
+    NotAutomatable,
+    #[error("that isn't a value of the parameter")]
+    Unreadable,
 }
 
 /// The JSON Schema of [`AutomationAction`], for the command line's and MCP's lists.

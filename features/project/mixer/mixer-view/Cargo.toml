@@ -33,7 +33,6 @@ mixer-canvas.workspace = true
 tool.workspace = true
 kurbo.workspace = true
 dioxus.workspace = true
-lucide-dioxus.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

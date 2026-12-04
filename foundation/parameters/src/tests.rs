@@ -213,3 +213,80 @@ fn a_description_reads_back_as_itself() {
         assert_eq!(serde_json::from_str::<Parameter>(&json).unwrap(), spec);
     }
 }
+
+#[test]
+fn a_gain_reads_and_prints_in_decibels() {
+    let volume = strip::describe(Holder::Track(1), strip::VOLUME).expect("a track has a volume");
+    assert_eq!(volume.text(1.0), "0.0 dB");
+    assert_eq!(volume.text(0.0), "-inf dB");
+    assert!(close(volume.parse("-6 dB").unwrap(), 0.501_187_233_627_272_2));
+    assert!(close(volume.parse("+6").unwrap(), 1.995_262_314_968_879_5));
+    assert_eq!(volume.parse("-inf dB").unwrap(), 0.0);
+    // Held in range: +20 dB is past the most a strip takes.
+    assert_eq!(volume.parse("20 dB").unwrap(), strip::MAX_GAIN);
+    assert!(volume.parse("loud").is_err());
+}
+
+#[test]
+fn a_balance_reads_and_prints_by_side() {
+    let pan = strip::describe(Holder::Track(1), strip::PAN).expect("a track has a pan");
+    assert_eq!(pan.text(0.0), "C");
+    assert_eq!(pan.text(-0.3), "30%L");
+    assert_eq!(pan.text(1.0), "100%R");
+    for text in ["30%L", "30L", "L30", "-0.3"] {
+        assert!(close(pan.parse(text).unwrap(), -0.3), "{text}");
+    }
+    assert_eq!(pan.parse("c").unwrap(), 0.0);
+    assert!(close(pan.parse("45%R").unwrap(), 0.45));
+}
+
+#[test]
+fn every_strip_parameter_is_described_and_round_trips_its_text() {
+    let holders = [
+        Holder::Track(1),
+        Holder::Send(2),
+        Holder::Master,
+        Holder::Item(3),
+        Holder::Take { item: 3, lane: 1 },
+    ];
+    for holder in holders {
+        let listed = strip::list(holder);
+        assert_eq!(listed.len(), strip::names(holder).len(), "{holder:?}");
+        for parameter in listed {
+            parameter.check().unwrap();
+            for plain in [parameter.min, parameter.default, parameter.max] {
+                let text = parameter.text(plain);
+                assert_eq!(parameter.text(parameter.parse(&text).unwrap()), text, "{holder:?} {}", parameter.name);
+            }
+        }
+    }
+    // Not a strip: nothing listed, nothing described.
+    for holder in [Holder::Slot(4), Holder::Project, Holder::Lighting, Holder::Video] {
+        assert!(strip::list(holder).is_empty());
+        assert_eq!(strip::describe(holder, strip::VOLUME), None);
+    }
+    // A take has a volume and nothing else; an item a pitch, a track none.
+    assert_eq!(strip::describe(Holder::Take { item: 1, lane: 1 }, strip::PAN), None);
+    assert!(strip::describe(Holder::Item(1), strip::PITCH).is_some());
+    assert_eq!(strip::describe(Holder::Track(1), strip::PITCH), None);
+}
+
+#[test]
+fn a_macro_knob_is_named_by_its_number() {
+    assert_eq!(names::macro_knob(3), ParameterId::name("macro/3"));
+    assert_eq!(names::macro_number(&names::macro_knob(8)), Some(8));
+    assert_eq!(names::macro_number(&ParameterId::name("macro/9")), None);
+    assert_eq!(names::macro_number(&ParameterId::name("macro/0")), None);
+    assert_eq!(names::macro_number(&ParameterId::Number(3)), None);
+    assert!(names::is_block_parameter(&ParameterId::name("Main|amp.1|gain")));
+    assert!(!names::is_block_parameter(&names::macro_knob(1)));
+    assert!(!names::is_block_parameter(&ParameterId::name(strip::VOLUME)));
+}
+
+#[test]
+fn the_new_holders_read_and_write_as_plain_names() {
+    for (holder, json) in [(Holder::Project, r#""project""#), (Holder::Lighting, r#""lighting""#), (Holder::Video, r#""video""#)] {
+        assert_eq!(serde_json::to_string(&holder).unwrap(), json);
+        assert_eq!(serde_json::from_str::<Holder>(json).unwrap(), holder);
+    }
+}

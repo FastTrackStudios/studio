@@ -27,6 +27,12 @@ pub fn toggle_solo(strip: &Strip) -> Option<Edit> {
     Some(MixerAction::SetSolo { id, soloed: !strip.soloed }.into())
 }
 
+/// Keep it sounding through another's solo, or not. The master has none.
+pub fn toggle_solo_safe(strip: &Strip) -> Option<Edit> {
+    let StripId::Track(id) = strip.id else { return None };
+    Some(MixerAction::SetSoloSafe { id, safe: !strip.solo_safe }.into())
+}
+
 /// Arm to record, or disarm. The master doesn't record.
 pub fn toggle_arm(strip: &Strip) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };
