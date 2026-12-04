@@ -590,7 +590,7 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
 /// scroll-to 280                 this person's view scrolled to 280 s
 /// zoom 160                      this person's view at 160 pixels a second
 /// rows 0.8                      the rows drawn 0.8 times the look's height
-/// height Harp 120               a track drawn 120 px tall
+/// height Harp 120               a track 120 px tall (at a rows' zoom of 1), saved
 /// show 285 "Violin 1"           scrolled across and down so that place is on screen
 /// hold ctrl                     keys held for the moves and presses after (hold: none)
 /// key-down Control / key-up Control   a key pressed and held, let go
@@ -798,7 +798,8 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
         "height" => {
             let track = harness.track(who, word(&words, 1, "the track")?)?;
             let height = number(words.get(2), "the height")?;
-            harness.timeline(who, TimelineAction::SetTrackHeight { track, height: Some(height.round() as u32) })
+            // Saved with the song, as REAPER's track height is.
+            harness.run(who, serde_json::json!({"action": "track.set_height", "id": track.0, "height": height.round() as u32}))
         }
         "hold" => {
             // Keys held for the pointer's moves and presses after this.

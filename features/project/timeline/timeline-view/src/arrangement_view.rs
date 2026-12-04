@@ -121,7 +121,7 @@ pub enum ArrangeRowKind {
 pub fn plan_rows(
     tracks: &[Track],
     lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
-    row_h: f32,
+    (row_h, rows): (f32, f32),
     takes: &HashMap<String, usize>,
 ) -> Vec<(ArrangeRowKind, f32, f32)> {
     let mut out = Vec::new();
@@ -130,7 +130,9 @@ pub fn plan_rows(
         // A track whose take lanes show grows by them, under its head
         // (old Studio's lane stack: the view model's `lane_stack`).
         let count = takes.get(&track.guid).copied().unwrap_or(0);
-        let row_h = row_h * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
+        // Its own height (saved with the song) times the rows' zoom, or the look's.
+        let own = track.height.map_or(row_h, |height| height as f32 * rows);
+        let row_h = own * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
         out.push((ArrangeRowKind::Track(i), top, row_h));
         top += row_h + 1.0;
         if let Some(track_lanes) = lanes.get(&track.guid) {
@@ -671,9 +673,9 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
     let take_counts = take_lane_counts(&project, &view);
-    let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h, &take_counts);
+    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
-    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, crate::tcp::row_height(&look), &take_counts);
+    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -2108,7 +2110,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
     let derived = Derived::of(project, &timeline, look, &tracks, shut, 1, &mut timeline_view_model::ItemsMemo::default());
     let env_lanes = timeline_view_model::envelope_lanes(project);
-    let base_plan = plan_rows(&tracks, &env_lanes, crate::tcp::row_height(look), &take_lane_counts(project, &view));
+    let base_plan = plan_rows(&tracks, &env_lanes, (crate::tcp::row_height(look), 1.0), &take_lane_counts(project, &view));
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
         .iter()
         .filter_map(|track| {

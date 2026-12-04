@@ -303,7 +303,7 @@ fn band() -> ProjectState {
     ] {
         project = project
             .apply(&ProjectAction::Track(TrackAction::AddTrack {
-                track: track::Track { id: TrackId(id), name: name.into(), parent: parent.map(TrackId) },
+                track: track::Track { parent: parent.map(TrackId), ..track::Track::new(TrackId(id), name) },
             }))
             .unwrap();
     }

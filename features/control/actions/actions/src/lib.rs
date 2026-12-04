@@ -899,6 +899,7 @@ actions! {
         RemoveTrack "remove_track" Destroys,
         RenameTrack "rename_track" Changes,
         MoveTrack "move_track" Changes,
+        SetHeight "set_height" Changes,
     }
     Item("item", item::ItemAction, item::ItemAction) {
         AddItem "add_item" Changes,

@@ -91,6 +91,9 @@ pub struct Strip {
     /// Not sounding while something else is soloed (the `mixer` contract's
     /// solo rule): what an implied-solo strip dims by.
     pub silenced_by_solo: bool,
+    /// How tall its track is drawn at a rows' zoom of 1, pixels, when
+    /// not the look's height (saved with the song).
+    pub height: Option<u32>,
 }
 
 impl Strip {
@@ -125,6 +128,7 @@ impl Strip {
             fx_count: 0,
             input_fx_count: 0,
             silenced_by_solo: false,
+            height: None,
         }
     }
 }
@@ -196,6 +200,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 fx_count: block_count(project, effect_chains::Owner::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
+                height: track.height,
             }
         })
         .collect()
@@ -230,6 +235,7 @@ pub fn master(project: &ProjectState) -> Strip {
         fx_count: block_count(project, effect_chains::Owner::Master) as u32,
         input_fx_count: 0,
         silenced_by_solo: false,
+        height: None,
     }
 }
 

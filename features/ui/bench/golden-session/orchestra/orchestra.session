@@ -9,23 +9,23 @@ recording {}
 master {}
 mixing {}
 tracks (
-    {id 1, name Orchestra, color #57534e}
-    {id 2, name Woodwinds, parent 1, color #3b82f6}
+    {id 1, name Orchestra, color #57534e, height 18}
+    {id 2, name Woodwinds, parent 1, color #3b82f6, height 18}
     {id 3, name Flute, parent 2, color #bae6fd}
     {id 4, name Oboe, parent 2, color #7dd3fc}
     {id 5, name Clarinet, parent 2, color #38bdf8}
     {id 6, name Bassoon, parent 2, color #0ea5e9}
-    {id 7, name Brass, parent 1, color #eab308}
+    {id 7, name Brass, parent 1, color #eab308, height 18}
     {id 8, name Horns, parent 7, color #fbbf24}
     {id 9, name Trumpet, parent 7, color #fbbf24}
     {id 10, name Trombone, parent 7, color #d97706}
     {id 11, name "Bass Trombone", parent 7, color #d97706}
     {id 12, name Tuba, parent 7, color #b45309}
-    {id 13, name Percussion, parent 1, color #ea580c}
+    {id 13, name Percussion, parent 1, color #ea580c, height 18}
     {id 14, name Timpani, parent 13, color #ea580c}
     {id 15, name "Orchestral Percussion", parent 13, color #ea580c}
     {id 16, name Harp, parent 1, color #c084fc}
-    {id 17, name Strings, parent 1, color #16a34a}
+    {id 17, name Strings, parent 1, color #16a34a, height 18}
     {id 18, name "Violin 1", parent 17, color #b45309}
     {id 19, name "Violin 2", parent 17, color #b45309}
     {id 20, name Viola, parent 17, color #92400e}

@@ -27,6 +27,8 @@ fn actions() -> Vec<track::TrackAction> {
             id: id(3),
             name: "Bass DI".into(),
         },
+        SetHeight { id: id(1), height: Some(20) },
+        SetHeight { id: id(3), height: None },
         MoveTrack {
             id: id(3),
             to: 0,
@@ -82,6 +84,8 @@ pub fn a_refused_action_changes_nothing<T: TrackList>(new: impl Fn() -> T) {
             },
             TrackError::TrackExists { id: id(2) },
         ),
+        (SetHeight { id: id(1), height: Some(0) }, TrackError::BadHeight { height: 0 }),
+        (SetHeight { id: id(9), height: Some(20) }, TrackError::NoSuchTrack { id: id(9) }),
     ];
     for (action, why) in refusals {
         assert_eq!(list.execute(action.clone()), Err(why), "{action:?}");

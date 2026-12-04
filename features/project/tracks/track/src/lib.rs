@@ -12,7 +12,9 @@
 //!
 //! A track's volume, pan, mute, solo, polarity, record arm, input and
 //! monitoring are its channel strip's (`mixer`); its sends and parent send
-//! are `routing`'s; selection, folding and height are the `timeline`'s.
+//! are `routing`'s; selection and folding are the `timeline`'s. Its height
+//! is saved with the song, as REAPER's is: each window draws it times its
+//! rows' zoom.
 //!
 //! **Not here yet** (today's Tracks service has them): colour, channel
 //! count, groups and VCAs (`mixer`), lanes and comping (`take`),
@@ -41,7 +43,14 @@ pub struct Track {
     /// The folder track it's in, if it's in one.
     #[serde(default)]
     pub parent: Option<TrackId>,
+    /// How tall it's drawn, pixels at a rows' zoom of 1; none: the look's
+    /// track height. Saved with the song (REAPER's `TRACKHEIGHT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
 }
+
+/// The tallest a track can be drawn, pixels.
+pub const MAX_HEIGHT: u32 = 2000;
 
 impl Track {
     /// A track in no folder.
@@ -50,6 +59,7 @@ impl Track {
             id,
             name: name.into(),
             parent: None,
+            height: None,
         }
     }
 }
@@ -158,6 +168,12 @@ impl Tracks {
                 next.list.remove(at);
             }
             TrackAction::RenameTrack { id, name } => next.track_mut(*id)?.name.clone_from(name),
+            TrackAction::SetHeight { id, height } => {
+                if let Some(height) = height.filter(|height| !(1..=MAX_HEIGHT).contains(height)) {
+                    return Err(TrackError::BadHeight { height });
+                }
+                next.track_mut(*id)?.height = *height;
+            }
             TrackAction::MoveTrack { id, to, parent } => {
                 let from = self.index_of(*id).ok_or(TrackError::NoSuchTrack { id: *id })?;
                 let to = *to as usize;
@@ -189,6 +205,13 @@ pub enum TrackAction {
     RemoveTrack { id: TrackId },
     /// Rename a track.
     RenameTrack { id: TrackId, name: String },
+    /// Draw a track `height` pixels tall (at a rows' zoom of 1), or the
+    /// look's height (none). Saved with the song.
+    SetHeight {
+        id: TrackId,
+        #[serde(default)]
+        height: Option<u32>,
+    },
     /// Move a track to position `to` from the top (0 is first), in a folder or none.
     MoveTrack {
         id: TrackId,
@@ -212,6 +235,8 @@ pub enum TrackError {
     FolderLoop { id: TrackId, parent: TrackId },
     #[error("position {to} is past the last of {count} tracks")]
     OutOfRange { to: u32, count: u32 },
+    #[error("a track can't be {height} pixels tall: 1 to {MAX_HEIGHT}")]
+    BadHeight { height: u32 },
 }
 
 /// The tracks, as everything outside the document sees them. Whatever

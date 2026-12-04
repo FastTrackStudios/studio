@@ -10,7 +10,7 @@ zoom 170
 scroll-to 0
 frames 60
 shot orchestra-score.png
-rows 0.78
+rows 0.9
 frames 60
 shot orchestra-whole.png
 # As the players read their parts: clarinet and trumpet a tone up, horns a fifth.
