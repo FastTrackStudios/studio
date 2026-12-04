@@ -73,3 +73,52 @@ fn a_setlist_opened_shows_in_the_shells_title_bar() {
     assert!(bar.1 < 1.0, "from the window's top: {bar:?}");
     assert_eq!(harness.people[0].screen.setlist_bar_height(), 0.0, "no row of its own under the title bar");
 }
+
+/// The stage desk's right-hand window ("Stage right"): the mixer, and
+/// Ignition while the song loaded has lighting; it switches itself when
+/// the song does. Two songs made up, the second lit.
+#[test]
+fn the_stage_desks_right_window_shows_ignition_for_a_lit_song() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/stage-right");
+    let _ = std::fs::remove_dir_all(&base);
+    let (songs, setlists) = (base.join("Songs"), base.join("Setlists"));
+    for (title, lit) in [("One", false), ("Two", true)] {
+        let folder = songs.join(title);
+        std::fs::create_dir_all(&folder).expect("a song's folder");
+        let track = track::TrackId(1);
+        let item = if lit {
+            lighting_item::LightingItem::default().item(item::ItemId(1), track, 0.0, 30.0)
+        } else {
+            audio_item::AudioItem::new("not-here.wav").item(item::ItemId(1), track, 0.0, 30.0)
+        };
+        let project = project::ProjectState::default()
+            .apply_all(&[
+                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Lights") }),
+                project::ProjectAction::Item(item::ItemAction::AddItem { item }),
+            ])
+            .expect("a song");
+        std::fs::write(folder.join(format!("{title}.session")), session_text::to_text(&project)).expect("its session");
+    }
+    std::fs::create_dir_all(&setlists).expect("the setlists' folder");
+    std::fs::write(
+        setlists.join("set.setlist"),
+        "version 1\nid set\nname \"Set\"\nentries (\n    {id 1, song one, title \"One\"}\n    {id 2, song two, title \"Two\"}\n)\n",
+    )
+    .expect("the setlist");
+    let options = studio::harness::Options { size: (1600, 900), screenset: studio::studio::STAGE_RIGHT.into(), ..studio::harness::Options::default() };
+    let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
+    harness.join("Cody").expect("a window");
+    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness.frames(10);
+    let shown = |harness: &studio::harness::Harness| harness.people[0].screen.screenset();
+    assert_eq!(shown(&harness).as_deref(), Some(studio::studio::STAGE_RIGHT), "an unlit song: the mixer");
+    let script = r#"Cody: do {"action": "perform.next_song"}"#;
+    studio::harness::script(&mut harness, script, &base).expect("the next song");
+    harness.settle_on_the_engines().expect("the windows follow");
+    harness.frames(10);
+    assert_eq!(shown(&harness).as_deref(), Some(studio::studio::IGNITION), "a lit song: Ignition");
+    studio::harness::script(&mut harness, r#"Cody: do {"action": "perform.previous_song"}"#, &base).expect("back");
+    harness.settle_on_the_engines().expect("the windows follow");
+    harness.frames(10);
+    assert_eq!(shown(&harness).as_deref(), Some(studio::studio::STAGE_RIGHT), "back to the mixer");
+}

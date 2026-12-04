@@ -100,6 +100,9 @@ struct Options {
     /// given): the last one shown, its first song's session loaded; the
     /// others open in the setlist bar's switcher.
     setlists: Vec<String>,
+    /// The stage desk (`--stage-desk`): three windows of one person on the
+    /// one engine (`studio::studio::STAGE_DESK`), placed by the desktop.
+    stage_desk: bool,
 }
 
 impl Options {
@@ -115,6 +118,7 @@ impl Options {
             import_to: None,
             dmx_to: None,
             setlists: Vec::new(),
+            stage_desk: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -137,6 +141,7 @@ impl Options {
                     options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
+                "--stage-desk" => options.stage_desk = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -324,10 +329,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.borrow_mut().receive_apart(now_ms);
     }
     let me = accounts.state();
-    let platforms = (0..options.people)
+    // The stage desk: three windows, all me; else a window a person.
+    let windows = if options.stage_desk { studio::studio::STAGE_DESK.len() } else { options.people };
+    let platforms = (0..windows)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
-            let (person, name) = studio::library::window(&me, n, seed, PEOPLE[n]);
+            let (person, name) = if options.stage_desk {
+                let (me_person, _) = studio::library::window(&me, 0, seed, PEOPLE[0]);
+                (me_person, studio::studio::STAGE_DESK[n].0.to_owned())
+            } else {
+                studio::library::window(&me, n, seed, PEOPLE[n])
+            };
             let author = Author {
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
@@ -366,7 +378,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 presents: false,
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
-                screenset: options.screenset.clone().unwrap_or_else(|| {
+                screenset: if options.stage_desk { Some(studio::studio::STAGE_DESK[n].1.to_owned()) } else { options.screenset.clone() }.unwrap_or_else(|| {
                     (if signal.is_some() {
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {

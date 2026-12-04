@@ -118,6 +118,23 @@ setlist id="merry-and-bright" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio --setlist {{id}} {{args}}
 
+# The stage desk: Studio on a setlist in three windows of the one engine (the arrangement with the setlist in its
+# title bar, the chart and its lyrics, the mixer or Ignition when the song is lit), then placed on this desk's
+# three monitors by `just stage-desk-place`. `just stage-desk recital --dmx-to 127.0.0.1`
+stage-desk id="merry-and-bright" *args="":
+    just setlist {{id}} --stage-desk {{args}}
+
+# KDE: put the stage desk's windows on their monitors, fullscreen, now and whenever they open again
+# (apps/studio/docs/stage-desk.kwin.js, loaded over D-Bus; nothing in the desktop's settings changes).
+# `just stage-desk-unplace` takes the script away.
+stage-desk-place:
+    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript studio-stage-desk >/dev/null 2>&1 || true
+    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$(pwd)/apps/studio/docs/stage-desk.kwin.js" studio-stage-desk
+    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.start
+
+stage-desk-unplace:
+    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript studio-stage-desk
+
 # The same, optimised (release-fast: what `just golden-bench` measures): what to
 # judge speed on. `just studio-fast <folder>`
 studio-fast path="" *args="": helpers

@@ -150,6 +150,16 @@ pub const SIGNAL_LIVE: &str = "Signal Live";
 /// under the progress bar, every row's height for the staves (no mixer).
 pub const SCORE: &str = "Score";
 
+/// The stage desk's right-hand window (`studio --stage-desk`): the mixer,
+/// and Ignition while the song loaded has lighting (the window switches
+/// itself when the song does: `Screen::follow_the_lights`).
+pub const STAGE_RIGHT: &str = "Stage right";
+
+/// The stage desk: the windows `studio --stage-desk` opens, one person on
+/// the one engine, each its screenset and its title (what the desktop
+/// places by: `apps/studio/docs/stage-desk.kwin.js`), the main one first.
+pub const STAGE_DESK: [(&str, &str); 3] = [("Stage middle", SCORE), ("Stage left", MUSIC_STAND), ("Stage right", STAGE_RIGHT)];
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";
@@ -201,7 +211,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 8),
             name: Some(SCORE.into()),
         })
-        .expect("Score is a new name and a new id");
+        .expect("Score is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 9),
+            name: Some(STAGE_RIGHT.into()),
+        })
+        .expect("Stage right is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
