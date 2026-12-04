@@ -82,9 +82,11 @@
          staff lines in $score.staff; a stripe of the track's colour along
          the top says whose it is. Zoomed out too far to read, the slot shows
          the notes as bars. Its name only where the item is too short for a
-         staff: the instrument's name is in the track panel. -->
-    <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1" clip=true>
-      <Rectangle name="Body" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha($score.paper, item.in_lane ? 0.7 : 0.9)" />
+         staff: the instrument's name is in the track panel. Not clipped, and
+         its ground nearly clear: ledger lines, slurs and words past its
+         row's edges show over the rows beside it, as on a page. -->
+    <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1">
+      <Rectangle name="Body" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha($score.paper, item.in_lane ? 0.15 : 0.25)" />
       <Rectangle name="Tint" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha(item.color, 0.07)" />
       <Rectangle name="Stripe" w=160 h=2 bind:w="w" bind:fill="alpha(item.color, 0.85)" />
       <Rectangle name="%staff" w=160 h=67 bind:w="w" bind:h="h" arg:ink="item.color" />

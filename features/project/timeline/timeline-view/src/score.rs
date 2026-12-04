@@ -39,6 +39,8 @@ type Key = (u64, i32, i32);
 
 struct Job {
     staff: Arc<Staff>,
+    /// Transposing parts at concert pitch.
+    concert: bool,
     geometry: Geometry,
     inks: Inks,
 }
@@ -106,7 +108,11 @@ impl Engravings {
                 }
             };
             let _span = tracing::info_span!("score.engrave", bars = job.geometry.widths.len(), width = job.geometry.width() as u64).entered();
-            let score = score_items::written::score(&job.staff);
+            let score = if job.concert {
+                score_items::written::score(&Staff { instrument: job.staff.instrument.at_concert(), ..(*job.staff).clone() })
+            } else {
+                score_items::written::score(&job.staff)
+            };
             let made = score_items::engrave(&score, &job.geometry, Some(job.inks));
             let Ok(mut state) = self.state.lock() else { return };
             state.queued.remove(&key);
@@ -145,16 +151,18 @@ pub(crate) struct ScoreDetail {
     inks: Inks,
     /// What a staff's start is drawn on when it stays at the left.
     paper: peniko::Color,
+    /// Transposing parts at concert pitch (the window's view).
+    concert: bool,
     /// What it holds and how it's inked, as a number.
     content: u64,
     length: f64,
 }
 
 impl ScoreDetail {
-    pub(crate) fn new(preview: Arc<ScorePreview>, (inks, paper): (Inks, peniko::Color), length: f64) -> ScoreDetail {
+    pub(crate) fn new(preview: Arc<ScorePreview>, (inks, paper): (Inks, peniko::Color), (length, concert): (f64, bool)) -> ScoreDetail {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (preview.key, format!("{inks:?}")).hash(&mut hasher);
-        ScoreDetail { content: hasher.finish(), preview, inks, paper, length }
+        (preview.key, format!("{inks:?}"), concert).hash(&mut hasher);
+        ScoreDetail { content: hasher.finish(), preview, inks, paper, concert, length }
     }
 
     fn staff(&self) -> &Staff {
@@ -213,7 +221,7 @@ impl ScoreDetail {
             spatium: tall / self.spaces(),
             staves: self.staff().instrument.staves(),
         };
-        engravings.ask(key, Job { staff: self.preview.staff.clone(), geometry, inks: self.inks });
+        engravings.ask(key, Job { staff: self.preview.staff.clone(), concert: self.concert, geometry, inks: self.inks });
         (engravings.nearest(key).map(|(_, made)| made), false)
     }
 }
@@ -234,6 +242,9 @@ impl arrangement_canvas::Detail for ScoreDetail {
         }
         let t = self.engraved(pixels_per_second, height);
         let clip = slot.rect.to_path(0.1);
+        // The staff past the row's edges (ledger lines, slurs, words) over
+        // the rows beside it, as on a page, not cut off.
+        let past = Rect::new(slot.rect.x0, slot.rect.y0 - height / 2.0, slot.rect.x1, slot.rect.y1 + height / 2.0);
         let (engraving, ready) = if t > 0.0 { self.engraving(pixels_per_second, height) } else { (None, true) };
         // Its bars, fading out as the staff fades in (whole while there's no staff yet).
         let bars = if engraving.is_some() { 1.0 - t } else { 1.0 };
@@ -246,8 +257,8 @@ impl arrangement_canvas::Detail for ScoreDetail {
             canvas.pop();
         }
         if let Some(engraving) = engraving.filter(|_| t > 0.01) {
-            canvas.push_opacity(slot.at, t as f32, &clip);
-            engraving.paint(canvas, self.bars_span(whole, pixels_per_second), slot.rect, slot.at);
+            canvas.push_opacity(slot.at, t as f32, &past.to_path(0.1));
+            engraving.paint(canvas, self.bars_span(whole, pixels_per_second), past, slot.at);
             canvas.pop();
         }
         ready

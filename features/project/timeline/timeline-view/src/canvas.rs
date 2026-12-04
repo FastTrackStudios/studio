@@ -261,7 +261,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
                 (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
                 (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
-                (below.fields.get(&*item.guid), below.tempo, version, look_key),
+                (below.fields.get(&*item.guid), below.tempo, version, look_key, below.concert),
             ))
         });
         if let Some(key) = drawn_from
@@ -290,7 +290,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     own.mix(white, t)
                 });
                 let inks = score_items::Inks { notes: ::theme::pages::paint_of(notes), staff: ::theme::pages::paint_of(look.items.score_staff) };
-                Some(Arc::new(crate::score::ScoreDetail::new(score.clone(), (inks, ::theme::pages::paint_of(look.items.score_paper)), item.length.as_seconds())))
+                Some(Arc::new(crate::score::ScoreDetail::new(score.clone(), (inks, ::theme::pages::paint_of(look.items.score_paper)), (item.length.as_seconds(), below.concert))))
             }
             _ => None,
         };
@@ -467,6 +467,8 @@ pub(crate) struct Below<'a> {
     /// key: what an item drew from that its row doesn't say.
     pub fields: &'a HashMap<std::sync::Arc<str>, u64>,
     pub tempo: u64,
+    /// Transposing parts at concert pitch (the window's view).
+    pub concert: bool,
 }
 
 /// What each item was drawn as last time, by its guid, and the key of

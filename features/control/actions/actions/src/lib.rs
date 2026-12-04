@@ -1247,6 +1247,7 @@ actions! {
         ShowLanes "show_lanes" Changes,
         SetSnap "set_snap" Changes,
         SetFollow "set_follow" Changes,
+        SetConcertPitch "set_concert_pitch" Changes,
     }
     Chart("chart", chart::ChartAction, chart::ChartAction) {
         SetChord "set_chord" Changes,

@@ -135,7 +135,7 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
     let _span = tracing::info_span!("arrangement.build", items = job.project.items.all().len()).entered();
     let derived = Derived::of(&job.project, &job.timeline, &job.look, &job.tracks, &job.shut, revision, items);
     let (row_of, lane_height) = crate::canvas::row_index(&job.tracks, &job.plan, &job.envelopes, &job.takes);
-    let below = Below { takes: &job.takes, envelopes: &job.envelopes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo };
+    let below = Below { takes: &job.takes, envelopes: &job.envelopes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, concert: job.timeline.view.concert };
     let waves = job.waves.as_ref().map(|(store, media, version)| (Stores { store, media: media.as_ref() }, *version));
     let from = ItemsFrom { look: &job.look, tracks: &job.tracks, row_of: &row_of, lane_height: &lane_height, items: &derived.items, spans: &derived.spans, previews: &derived.previews, below: &below, waves, renders: None };
     let (drawn, runs) = crate::canvas::draw_items(&from, shown);

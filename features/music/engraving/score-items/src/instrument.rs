@@ -43,6 +43,15 @@ pub struct Instrument {
 }
 
 impl Instrument {
+    /// As a score at concert pitch shows it: only an octave's transposition
+    /// kept (a contrabass, a piccolo still read an octave from where they
+    /// sound), so every other part is in the song's key.
+    #[must_use]
+    pub const fn at_concert(self) -> Instrument {
+        let octaves = self.written.semitones.div_euclid(12);
+        Instrument { written: Interval::new(7 * octaves, 12 * octaves), ..self }
+    }
+
     /// One staff in `clef`, at concert pitch.
     pub const fn plain(clef: StaffClef) -> Instrument {
         Instrument { clefs: [Some(clef), None], written: Interval::UNISON }
