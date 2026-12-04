@@ -33,6 +33,22 @@ pub enum Shape {
     Nothing,
 }
 
+impl Shape {
+    /// A song's shape: a part of the show when the show marks it (a
+    /// session of its own besides, a light show, is laid into the show
+    /// there: [`crate::show::lay_in`]), else its own session when it has
+    /// one, else none. The show first: a song of the show is never a
+    /// session apart from it.
+    #[must_use]
+    pub fn of(part: Option<Part>, own: bool) -> Shape {
+        match (part, own) {
+            (Some(part), _) => Shape::PartOf(part),
+            (None, true) => Shape::Own,
+            (None, false) => Shape::Nothing,
+        }
+    }
+}
+
 /// The library's and the setlist's actions for `note`, its setlist `id`.
 /// `has_session(line)` says whether a line's song has a session to import.
 pub fn plan(note: &Note, id: &SetlistId, has_session: &dyn Fn(&Line) -> bool) -> (Vec<Planned>, Vec<LibraryAction>, Vec<SetlistAction>) {
