@@ -11,10 +11,15 @@
 //! profile) whose Signal fx holds the profile's patches: a session's tracks
 //! are left as they are.
 
-use std::{path::PathBuf, rc::Rc, sync::Arc};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
+use actions::Request;
 use signal_live_view::Live;
+use signal_performance::{FootController, LiveRig, Profile, ProfileDocument, RigError, RigFiles};
 use studio_engine::Engine;
+use track::TrackId;
+
+use crate::studio::Studio;
 
 /// The profile Signal Live opens when none is named.
 pub const PROFILE: &str = "Worship Bass";
@@ -29,6 +34,9 @@ pub struct Plan {
     pub channel: Option<u32>,
     pub home: Option<PathBuf>,
     pub foot_controller: bool,
+    /// Every edit saved to the library too (Signal Live with no session:
+    /// his profile file kept current, as `signal-live` kept it).
+    pub autosaves: bool,
 }
 
 impl Default for Plan {
@@ -38,6 +46,7 @@ impl Default for Plan {
             channel: None,
             home: None,
             foot_controller: true,
+            autosaves: false,
         }
     }
 }
@@ -96,39 +105,123 @@ impl Options {
     }
 }
 
-/// The rig started on `engine` as `plan` says: the profile opened, the rig
-/// built on a track of its own hearing its input, the foot controller
-/// listened for.
+/// Signal Live started on an engine: the rig's track and handle, the
+/// library its profile came from, the foot controller, the device. The
+/// same for every window; each window makes its own screen from it
+/// ([`Started::live`]), editing through its own copy of the session.
+#[derive(Clone)]
+pub struct Started {
+    pub track: TrackId,
+    rig: Arc<dyn LiveRig>,
+    files: Arc<dyn RigFiles>,
+    footswitch: Option<Arc<dyn FootController>>,
+    device: String,
+    block: u32,
+    /// The profile as it was loaded: the screen's until the session's is read.
+    loaded: Profile,
+    starter: Profile,
+    autosaves: bool,
+}
+
+impl Started {
+    /// The screen for the window whose person is `studio`: its edits go
+    /// into the session through that window (each undone by them).
+    #[must_use]
+    pub fn live(&self, studio: Rc<RefCell<Studio>>, now_ms: fn() -> f64) -> Live {
+        let document = SessionProfile {
+            track: self.track,
+            studio,
+            now_ms,
+            library: self.autosaves.then(|| self.files.clone()),
+        };
+        let profile = document.profile().unwrap_or_else(|| self.loaded.clone());
+        let mut live = Live::new(
+            self.rig.clone(),
+            Rc::new(document),
+            self.files.clone(),
+            self.footswitch.clone(),
+            self.device.clone(),
+            self.block,
+            profile,
+            self.starter.clone(),
+        );
+        live.autosaves = self.autosaves;
+        live
+    }
+}
+
+/// The profile on the rig's track as one window's copy of the session has
+/// it, edited through that window: one action per edit, undone by the
+/// person who made it. With `library`, each edit is saved there too (Signal
+/// Live on its own keeps his profile file current, as `signal-live` did).
+struct SessionProfile {
+    track: TrackId,
+    studio: Rc<RefCell<Studio>>,
+    now_ms: fn() -> f64,
+    library: Option<Arc<dyn RigFiles>>,
+}
+
+impl ProfileDocument for SessionProfile {
+    fn profile(&self) -> Option<Profile> {
+        studio_engine::rig::profile_on(&self.studio.borrow().project(), self.track)
+    }
+
+    fn edit(&self, profile: &Profile) -> Result<(), RigError> {
+        let refused = |why: String| RigError::Refused { why };
+        let edit = studio_engine::rig::profile_edit(&self.studio.borrow().project(), self.track, profile).ok_or_else(|| refused("the track holds no rig".into()))?;
+        let by = self.studio.borrow().who().author;
+        let now = (self.now_ms)();
+        self.studio
+            .borrow_mut()
+            .execute(Request { by, action: actions::Action::Effects(edit) }, now)
+            .map_err(|why| refused(format!("{why:?}")))?;
+        if let Some(library) = &self.library {
+            library.save_profile(profile);
+        }
+        Ok(())
+    }
+}
+
+/// The rig started on `engine` as `plan` says: the profile loaded from the
+/// library onto a track (copied whole into its Signal fx), hearing its
+/// input, the foot controller listened for.
 ///
 /// # Errors
 ///
 /// The rig didn't build (a block that couldn't be made, say).
-pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Live, String> {
+pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
     let home = plan.home.clone().unwrap_or_else(studio_engine::rig::home);
     let setup = studio_engine::rig::open_setup(&home);
     let channel = plan.channel.unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
     let (path, profile) = studio_engine::rig::open_profile(&home, &plan.profile);
-    let rig = engine.start_rig(&profile.name, &profile.rig_patches(), channel).map_err(|why| format!("the rig didn't build: {why}"))?;
+    let (track, rig) = engine.load_profile(&profile, None, channel).map_err(|why| format!("the rig didn't build: {why}"))?;
     let footswitch = setup.controller.clone().filter(|_| plan.foot_controller).and_then(|controller| engine.listen_footswitch(controller));
-    let status = engine.device_status();
-    let block = status.config.map_or(0, |config| config.block_frames);
     tracing::info!(
         device = %engine.device_name(),
-        block,
         input = channel + 1,
         profile = %profile.name,
         playing = %rig.playing(),
         "signal live is playing"
     );
-    Ok(Live::new(rig, studio_engine::rig::files(&home, path), footswitch, engine.device_name(), block, profile, studio_engine::rig::starter_in(&home)))
+    Ok(Started {
+        track,
+        rig,
+        files: studio_engine::rig::files(&home, path),
+        footswitch,
+        device: engine.device_name(),
+        block: engine.device_status().config.map_or(0, |config| config.block_frames),
+        loaded: profile,
+        starter: studio_engine::rig::starter_in(&home),
+        autosaves: plan.autosaves,
+    })
 }
 
 /// Signal Live on one engine: started once (at launch, or when first
-/// shown), the same for every window.
+/// shown), and any track whose Signal fx holds a profile opened on.
 #[derive(Default)]
 pub struct Rig {
     plan: Plan,
-    started: Option<Result<Rc<Live>, String>>,
+    started: Option<Result<Started, String>>,
 }
 
 impl Rig {
@@ -144,9 +237,39 @@ impl Rig {
     /// # Errors
     ///
     /// Why it didn't start.
-    pub fn live(&mut self, engine: &Arc<Engine>) -> Result<Rc<Live>, String> {
+    pub fn started(&mut self, engine: &Arc<Engine>) -> Result<Started, String> {
         let plan = &self.plan;
-        self.started.get_or_insert_with(|| start(engine, plan).map(Rc::new)).clone()
+        self.started.get_or_insert_with(|| start(engine, plan)).clone()
+    }
+
+    /// Signal Live on `track`, whose Signal fx holds a profile already (a
+    /// session that has one, opened from the mixer or the arrangement): the
+    /// started rig's foot controller and library, that track's rig. None
+    /// when the track holds no rig the engine has made.
+    pub fn on_track(&mut self, engine: &Arc<Engine>, track: TrackId) -> Option<Started> {
+        if let Some(Ok(started)) = &self.started
+            && started.track == track
+        {
+            return Some(started.clone());
+        }
+        let rig = engine.rig_handle(track)?;
+        let loaded = engine.profile_on(track)?;
+        let home = self.plan.home.clone().unwrap_or_else(studio_engine::rig::home);
+        let footswitch = match &self.started {
+            Some(Ok(started)) => started.footswitch.clone(),
+            _ => None,
+        };
+        Some(Started {
+            track,
+            rig,
+            files: studio_engine::rig::files(&home, studio_engine::rig::profile_path(&home, &loaded.name)),
+            footswitch,
+            device: engine.device_name(),
+            block: engine.device_status().config.map_or(0, |config| config.block_frames),
+            starter: studio_engine::rig::starter_in(&home),
+            loaded,
+            autosaves: false,
+        })
     }
 
     /// Whether it has started.

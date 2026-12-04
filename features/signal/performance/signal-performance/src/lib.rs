@@ -20,7 +20,7 @@ pub mod presets;
 mod rig;
 pub mod setup;
 mod starter;
-pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, RigError, RigFiles, TUNER_WINDOW, patch_id};
+pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
 pub use starter::worship_bass;
 
 /// How many footswitches a row has.

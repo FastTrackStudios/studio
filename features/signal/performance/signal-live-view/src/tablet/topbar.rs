@@ -33,6 +33,19 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>) -> Element {
             span { style: "align-self: center; {label}", "{block} @ {rate / 1000} kHz" }
             span { style: "align-self: center; {label}", "{round_trip}" }
             span { style: "align-self: center; {label} color: {pick(health.ok(), INK_3, VOID)};", "{xruns} xruns" }
+            if !rig.live.autosaves {
+                {
+                    let saving = rig.clone();
+                    rsx! {
+                        button {
+                            "data-save-to-library": "",
+                            style: "align-self: center; margin: 0 8px; padding: 6px 12px; border: 1px solid {RULE_STRONG}; border-radius: {R}; background: transparent; color: {INK_2}; font-size: 13px; font-weight: 650; cursor: pointer;",
+                            onclick: move |_| saving.save_to_library(),
+                            "Save to library"
+                        }
+                    }
+                }
+            }
             Rule {}
             Indicator { kind: "midi", tone: pick(health.midi, LIVE, INK_3), onclick: move |_| {} }
             Indicator { kind: "audio", tone: audio, onclick: move |_| {} }

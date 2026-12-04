@@ -94,8 +94,14 @@ impl Hub {
     /// # Errors
     ///
     /// Why it didn't start (said once, not tried again).
-    pub fn signal_live(&mut self) -> Result<std::rc::Rc<signal_live_view::Live>, String> {
-        self.signal_live.live(&self.engine)
+    pub fn signal_live(&mut self) -> Result<crate::signal_live::Started, String> {
+        self.signal_live.started(&self.engine)
+    }
+
+    /// Signal Live on `track`, whose Signal fx holds a profile already;
+    /// none when it holds no rig the engine has made.
+    pub fn signal_live_on(&mut self, track: track::TrackId) -> Option<crate::signal_live::Started> {
+        self.signal_live.on_track(&self.engine, track)
     }
 
     /// Take in what arrives for the engine on a thread of its own from now

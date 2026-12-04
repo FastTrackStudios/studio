@@ -82,6 +82,9 @@ pub enum RigError {
     /// The engine didn't put the rig in its graph.
     #[error("the rig didn't start: {why}")]
     NotStarted { why: String },
+    /// The session refused an edit of the profile (its track or fx is gone).
+    #[error("the session refused it: {why}")]
+    Refused { why: String },
 }
 
 impl From<PatchesError> for RigError {
@@ -244,5 +247,32 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn rate(&self) -> u32 {
         (**self).rate()
+    }
+}
+
+/// The profile as the session holds it, on the rig's track's Signal fx:
+/// what the screen reads, and where its edits go (each one action, undone
+/// as one by the person who made it, seen by everyone in the session).
+/// Switching patches and tapping the tempo are playing, not editing: they
+/// don't come here. Used on a screen's thread only (it edits through that
+/// window's copy of the session), so neither `Send` nor `Sync`.
+pub trait ProfileDocument {
+    /// The profile on the track now, as the session has it (another
+    /// person's edits included); none when the track holds none.
+    fn profile(&self) -> Option<Profile>;
+    /// `profile` edited: the track's Signal fx holds it from now on.
+    ///
+    /// # Errors
+    ///
+    /// The session refused it (the track or its fx is gone).
+    fn edit(&self, profile: &Profile) -> Result<(), RigError>;
+}
+
+impl<T: ProfileDocument + ?Sized> ProfileDocument for alloc::rc::Rc<T> {
+    fn profile(&self) -> Option<Profile> {
+        (**self).profile()
+    }
+    fn edit(&self, profile: &Profile) -> Result<(), RigError> {
+        (**self).edit(profile)
     }
 }
