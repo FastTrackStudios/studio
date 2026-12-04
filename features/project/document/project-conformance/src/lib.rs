@@ -548,9 +548,9 @@ fn desk_actions() -> Vec<ProjectAction> {
     vec![
         D::AddColumn { column: wash, index: 0 }.into(),
         D::AddColumn { column: looks, index: 1 }.into(),
-        D::AddEntry { column: ColumnId(1), entry: entry(3, "Accent", colour("Accent")), index: 1 }.into(),
-        D::SetEntry { column: ColumnId(1), entry: entry(3, "Accent 2", colour("Crimson")) }.into(),
-        D::MoveEntry { column: ColumnId(1), entry: EntryId(2), index: 0 }.into(),
+        D::AddDeskEntry { column: ColumnId(1), entry: entry(3, "Accent", colour("Accent")), index: 1 }.into(),
+        D::SetDeskEntry { column: ColumnId(1), entry: entry(3, "Accent 2", colour("Crimson")) }.into(),
+        D::MoveDeskEntry { column: ColumnId(1), entry: EntryId(2), index: 0 }.into(),
         D::SetColumn { id: ColumnId(1), fields: ColumnFields { name: "Front colour".into(), target: Some(Target::Group("Front".into())), family: Family::Colour, exclusive: Exclusive::One, tier: Tier::Look, protected: false } }.into(),
         D::MoveColumn { id: ColumnId(2), index: 0 }.into(),
         D::AddColumn { column: Column::new(ColumnId(3), "Spare", None, Family::Special), index: 9 }.into(),

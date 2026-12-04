@@ -1602,10 +1602,10 @@ actions! {
         SetColumn "set_column" Changes,
         RemoveColumn "remove_column" Destroys,
         MoveColumn "move_column" Changes,
-        AddEntry "add_entry" Changes,
-        SetEntry "set_entry" Changes,
-        RemoveEntry "remove_entry" Destroys,
-        MoveEntry "move_entry" Changes,
+        AddDeskEntry "add_desk_entry" Changes,
+        SetDeskEntry "set_desk_entry" Changes,
+        RemoveDeskEntry "remove_desk_entry" Destroys,
+        MoveDeskEntry "move_desk_entry" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
@@ -1857,15 +1857,15 @@ actions! {
         Picture "picture" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
-        Select "select" Changes,
-        Release "release" Changes,
-        Flash "flash" Changes,
-        SetParam "set_param" Changes,
-        Lock "lock" Changes,
+        SelectEntry "select_entry" Changes,
+        ReleaseColumn "release_column" Changes,
+        FlashEntry "flash_entry" Changes,
+        SetColumnParam "set_column_param" Changes,
+        LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
-        State "state" Reads,
+        DeskState "desk_state" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,

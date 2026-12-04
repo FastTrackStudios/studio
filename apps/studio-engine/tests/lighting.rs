@@ -687,12 +687,12 @@ fn a_desk_column_colours_its_target_from_the_next_frame_and_lets_go() {
     let engine = desk_engine();
     let red = par_one(&engine, 2.5);
     assert!(red[1] > 200 && red[3] < 30, "the timeline's red cue on Left: {red:?}");
-    press(&engine, serde_json::json!({ "action": "playback.select", "column": 1, "entry": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
     let blue = par_one(&engine, 0.05);
     assert!(blue[3] > 200 && blue[1] < 30, "the desk's Blue over it, the next frame: {blue:?}");
-    let state = press(&engine, serde_json::json!({ "action": "playback_read.state" }));
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
     assert_eq!(state["columns"]["1"]["live"], serde_json::json!([1]), "{state}");
-    press(&engine, serde_json::json!({ "action": "playback.release", "column": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
     let again = par_one(&engine, 0.05);
     assert!(again[1] > 200 && again[3] < 30, "released: the timeline's red again: {again:?}");
 }
@@ -703,8 +703,8 @@ fn a_desk_column_colours_its_target_from_the_next_frame_and_lets_go() {
 fn two_desk_columns_on_one_group_compose() {
     let engine = desk_engine();
     par_one(&engine, 2.5);
-    press(&engine, serde_json::json!({ "action": "playback.select", "column": 1, "entry": 1 }));
-    press(&engine, serde_json::json!({ "action": "playback.select", "column": 2, "entry": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 2, "entry": 1 }));
     let both = par_one(&engine, 0.05);
     assert!(both[3] > 200, "Blue: {both:?}");
     assert!((i32::from(both[0]) - 128).abs() <= 3, "at Half: {both:?}");
@@ -715,11 +715,11 @@ fn two_desk_columns_on_one_group_compose() {
 fn a_hit_is_over_the_look_and_lets_go_of_it() {
     let engine = desk_engine();
     par_one(&engine, 2.5);
-    press(&engine, serde_json::json!({ "action": "playback.select", "column": 1, "entry": 1 }));
-    press(&engine, serde_json::json!({ "action": "playback.flash", "column": 3, "entry": 1, "down": true }));
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
     let white = par_one(&engine, 0.05);
     assert!(white[1] > 200 && white[2] > 200 && white[3] > 200, "the White hit: {white:?}");
-    press(&engine, serde_json::json!({ "action": "playback.flash", "column": 3, "entry": 1, "down": false }));
+    press(&engine, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
     let look = par_one(&engine, 0.05);
     assert!(look[3] > 200 && look[1] < 30, "let go: the desk's Blue look: {look:?}");
 }

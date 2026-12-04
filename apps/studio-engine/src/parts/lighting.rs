@@ -66,7 +66,7 @@ impl Engine {
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now.
-            Action::PlaybackRead(playback::PlaybackRead::State) => {
+            Action::PlaybackRead(playback::PlaybackRead::DeskState) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 Ok(answer(serde_json::to_value(lighting.live())))
             }

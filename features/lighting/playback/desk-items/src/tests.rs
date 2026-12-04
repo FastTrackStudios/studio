@@ -58,7 +58,7 @@ fn pressed(presses: &[PlaybackAction]) -> Live {
 }
 
 fn select(column: ColumnId, entry: u32) -> PlaybackAction {
-    PlaybackAction::Select { column, entry: EntryId(entry) }
+    PlaybackAction::SelectEntry { column, entry: EntryId(entry) }
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn a_lane_a_column_and_nothing_played_until_something_is_selected() {
 
 #[test]
 fn each_live_entry_is_a_clip_on_its_column_at_its_tier() {
-    let live = pressed(&[select(COLOUR, 1), select(LEVEL, 1), select(FX, 1), PlaybackAction::Flash { column: HITS, entry: EntryId(1), down: true }, select(AUTO, 1)]);
+    let live = pressed(&[select(COLOUR, 1), select(LEVEL, 1), select(FX, 1), PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: true }, select(AUTO, 1)]);
     let lights = lights(&desk(), &live, &book());
     let on = |lane: u32| lights.clips.values().find(|c| c.lane == LaneId(lane)).cloned();
     let colour = on(1).expect("the colour");
@@ -89,7 +89,7 @@ fn each_live_entry_is_a_clip_on_its_column_at_its_tier() {
     assert!(matches!(&on(3).expect("the FX").content, ClipContent::Effect { effect, bars: Some(bars), .. } if effect == "chase" && *bars == 2.0));
     assert_eq!(on(4).expect("the held flash").priority, HIT_PRIORITY, "a hit over everything");
     assert!(on(5).is_none(), "the automation's button plays nothing");
-    let up = pressed(&[select(COLOUR, 1), PlaybackAction::Flash { column: HITS, entry: EntryId(1), down: true }, PlaybackAction::Flash { column: HITS, entry: EntryId(1), down: false }]);
+    let up = pressed(&[select(COLOUR, 1), PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: true }, PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: false }]);
     assert!(lights_on(&up, 4).is_none(), "let go: the look again");
 }
 
@@ -107,7 +107,7 @@ fn an_off_is_dark_or_nothing_by_its_column() {
 
 #[test]
 fn a_columns_parameters_are_its_clips() {
-    let live = pressed(&[select(FX, 1), PlaybackAction::SetParam { column: FX, param: Param::Level, value: 0.25 }, PlaybackAction::SetParam { column: FX, param: Param::Rate, value: 2.0 }, PlaybackAction::SetParam { column: FX, param: Param::Phase, value: 90.0 }]);
+    let live = pressed(&[select(FX, 1), PlaybackAction::SetColumnParam { column: FX, param: Param::Level, value: 0.25 }, PlaybackAction::SetColumnParam { column: FX, param: Param::Rate, value: 2.0 }, PlaybackAction::SetColumnParam { column: FX, param: Param::Phase, value: 90.0 }]);
     let fx = lights_on(&live, 3).expect("the FX");
     assert_eq!((fx.intensity, fx.speed, fx.phase), (0.25, 2.0, 0.25));
 }
@@ -115,7 +115,7 @@ fn a_columns_parameters_are_its_clips() {
 #[test]
 fn a_palette_the_show_doesnt_have_plays_nothing() {
     let mut desk = desk();
-    desk = desk.apply(&playback::DeskAction::AddEntry { column: LEVEL, entry: entry(3, "Gone", palette(PaletteKind::Intensity, "Gone")), index: 9 }).unwrap();
+    desk = desk.apply(&playback::DeskAction::AddDeskEntry { column: LEVEL, entry: entry(3, "Gone", palette(PaletteKind::Intensity, "Gone")), index: 9 }).unwrap();
     let live = Live::default().apply(&desk, &select(LEVEL, 3), &Owner::Timeline).unwrap();
     assert!(lights(&desk, &live, &book()).clips.is_empty());
 }

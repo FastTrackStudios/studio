@@ -220,12 +220,12 @@ pub enum DeskAction {
     /// To `index` among the columns.
     MoveColumn { id: ColumnId, index: usize },
     /// An entry of `column`, at `index` among its entries.
-    AddEntry { column: ColumnId, entry: Entry, index: usize },
+    AddDeskEntry { column: ColumnId, entry: Entry, index: usize },
     /// Entry `entry.id` of `column` becomes `entry`.
-    SetEntry { column: ColumnId, entry: Entry },
-    RemoveEntry { column: ColumnId, entry: EntryId },
+    SetDeskEntry { column: ColumnId, entry: Entry },
+    RemoveDeskEntry { column: ColumnId, entry: EntryId },
     /// To `index` among its column's entries.
-    MoveEntry { column: ColumnId, entry: EntryId, index: usize },
+    MoveDeskEntry { column: ColumnId, entry: EntryId, index: usize },
 }
 
 /// Why a desk or playback action was refused.
@@ -350,7 +350,7 @@ impl Desk {
                 let index = (*index).min(next.columns.len());
                 next.columns.insert(index, column);
             }
-            DeskAction::AddEntry { column, entry, index } => {
+            DeskAction::AddDeskEntry { column, entry, index } => {
                 let at = self.at(*column)?;
                 let into = &self.columns[at];
                 if into.entry(entry.id).is_some() {
@@ -360,19 +360,19 @@ impl Desk {
                 let entries = &mut next.columns[at].entries;
                 entries.insert((*index).min(entries.len()), entry.clone());
             }
-            DeskAction::SetEntry { column, entry } => {
+            DeskAction::SetDeskEntry { column, entry } => {
                 let at = self.at(*column)?;
                 let into = &self.columns[at];
                 let place = into.entries.iter().position(|e| e.id == entry.id).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.id.0 })?;
                 Desk::check_entry(into, entry, Some(entry.id))?;
                 next.columns[at].entries[place] = entry.clone();
             }
-            DeskAction::RemoveEntry { column, entry } => {
+            DeskAction::RemoveDeskEntry { column, entry } => {
                 let at = self.at(*column)?;
                 let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
                 next.columns[at].entries.remove(place);
             }
-            DeskAction::MoveEntry { column, entry, index } => {
+            DeskAction::MoveDeskEntry { column, entry, index } => {
                 let at = self.at(*column)?;
                 let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
                 let entries = &mut next.columns[at].entries;
@@ -505,15 +505,15 @@ pub struct Live {
 pub enum PlaybackAction {
     /// `entry` of `column` live (in an exclusive column, alone): the same
     /// press twice is the same state.
-    Select { column: ColumnId, entry: EntryId },
+    SelectEntry { column: ColumnId, entry: EntryId },
     /// Nothing of `column` live, and its hold let go.
-    Release { column: ColumnId },
+    ReleaseColumn { column: ColumnId },
     /// A flash entry held (`down`) or let go.
-    Flash { column: ColumnId, entry: EntryId, down: bool },
+    FlashEntry { column: ColumnId, entry: EntryId, down: bool },
     /// One parameter of `column`'s live entries.
-    SetParam { column: ColumnId, param: Param, value: f32 },
+    SetColumnParam { column: ColumnId, param: Param, value: f32 },
     /// Whether a hand's hold of `column` outlasts the next clip.
-    Lock { column: ColumnId, on: bool },
+    LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
 }
@@ -523,7 +523,7 @@ pub enum PlaybackAction {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PlaybackRead {
     /// Every column's state ([`Live`]).
-    State,
+    DeskState,
 }
 
 impl Live {
@@ -540,7 +540,7 @@ impl Live {
         let entry = |column: &Column, id: EntryId| column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry { column: column.id.0, entry: id.0 });
         let pinned = |column: &Column| *by == Owner::Auto && column.tier == Tier::Pin;
         match action {
-            PlaybackAction::Select { column: id, entry: which } => {
+            PlaybackAction::SelectEntry { column: id, entry: which } => {
                 let column = column(*id)?;
                 let chosen = entry(column, *which)?;
                 if chosen.mode == Mode::Flash {
@@ -560,7 +560,7 @@ impl Live {
                 }
                 state.owner = by.clone();
             }
-            PlaybackAction::Release { column: id } => {
+            PlaybackAction::ReleaseColumn { column: id } => {
                 let column = column(*id)?;
                 if pinned(column) {
                     return Err(PlaybackError::PinnedColumn { column: id.0 });
@@ -570,7 +570,7 @@ impl Live {
                 state.locked = false;
                 state.owner = by.clone();
             }
-            PlaybackAction::Flash { column: id, entry: which, down } => {
+            PlaybackAction::FlashEntry { column: id, entry: which, down } => {
                 let column = column(*id)?;
                 if entry(column, *which)?.mode == Mode::Latch {
                     return Err(PlaybackError::LatchFlashed { column: id.0, entry: which.0 });
@@ -582,7 +582,7 @@ impl Live {
                     state.held.push(*which);
                 }
             }
-            PlaybackAction::SetParam { column: id, param, value } => {
+            PlaybackAction::SetColumnParam { column: id, param, value } => {
                 let column = column(*id)?;
                 if !param.holds(*value) {
                     return Err(PlaybackError::ParamOutOfRange { param: *param, value: *value });
@@ -594,7 +594,7 @@ impl Live {
                 state.params.set(*param, *value);
                 state.owner = by.clone();
             }
-            PlaybackAction::Lock { column: id, on } => {
+            PlaybackAction::LockColumn { column: id, on } => {
                 column(*id)?;
                 next.columns.entry(*id).or_default().locked = *on;
             }
