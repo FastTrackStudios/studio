@@ -32,6 +32,8 @@ serde_json.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 
 [dev-dependencies]
+# A virtual MIDI port a clock is sent through (tests/follow.rs).
+midir = "0.11.1"
 # Builds the plug-in scan's helper as the recipes do (tests/helpers.rs).
 test-plugins.workspace = true
 hound.workspace = true

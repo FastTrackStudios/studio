@@ -29,6 +29,7 @@ pub mod benchrun;
 pub mod control;
 pub mod crowd;
 pub mod fakes;
+pub mod follow_table;
 pub mod freezes;
 pub mod devices;
 #[cfg(feature = "window")]
