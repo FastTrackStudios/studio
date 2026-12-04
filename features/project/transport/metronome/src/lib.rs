@@ -1,56 +1,107 @@
-//! The metronome: a click on every beat, starting on the beat's own frame.
+//! The metronome: a click on every beat of the song, starting on the beat's
+//! own frame, the first beat of each bar accented.
 //!
-//! It follows the transport's [`Timeline`] port, so it knows where every
-//! frame of the block sits on the timeline, through seeks, loops and tempo
-//! changes, and clicks only while playing with the metronome on. Beat `n`
-//! falls at `n` × the samples in a beat; when that isn't a whole sample, the
-//! click starts on the first frame at or after it. A click that's sounding
-//! when the transport stops dies away as usual.
+//! A controller/processor pair, as `midi-item-player` is. The
+//! **controller** follows the project's [`TempoMap`], the one the ruler, the
+//! grid and MIDI playback count bars with: it works out a [`Grid`] (every
+//! beat as a timeline frame) on the control side and publishes it, so an
+//! edit to the map is heard from the next block. The **processor** follows
+//! the transport's [`Timeline`] port, so it knows where every frame of the
+//! block sits, through seeks and loops, and clicks only while playing with
+//! the metronome on. A beat that isn't on a whole sample clicks on the
+//! first frame at or after it. A click that's sounding when the transport
+//! stops dies away as usual.
+//!
+//! **Which tempo.** Once a project is followed its tempo map wins: the
+//! transport's own `bpm` (`transport.set_tempo`) doesn't move the click.
+//! Until then (the metronome alone, or an engine with no project yet) it
+//! clicks at the transport's `bpm`, in 4/4, from frame 0.
+
+mod grid;
 
 use audio::Audio;
 use processor::{Inputs, Outputs, Port, Processor};
+use tempo_map::TempoMap;
 use time::{Block, SampleRate};
-use transport::{Follow, Run, Timeline};
+use transport::{Follow, Timeline};
+
+pub use grid::{Click, Grid, Place, Steady};
 
 /// How loud a click starts, from 0 to 1.
 pub const LEVEL: f32 = 0.5;
-/// Its pitch, in hertz.
+/// A beat's pitch, in hertz.
 pub const PITCH: f64 = 1_000.0;
+/// A bar's first beat's pitch, in hertz: higher, as REAPER's is.
+pub const ACCENT_PITCH: f64 = 1_500.0;
 /// How long it lasts, in seconds.
 pub const SECONDS: f64 = 0.02;
 
-/// Sample `n` of a click `length` frames long, at `rate`: a tone that dies
-/// away in a straight line, at full level on its first frame.
-pub fn click_sample(n: usize, length: usize, rate: SampleRate) -> f32 {
+/// Sample `n` of a click at `pitch`, `length` frames long, at `rate`: a
+/// tone that dies away in a straight line, at full level on its first frame.
+pub fn click_sample(n: usize, length: usize, pitch: f64, rate: SampleRate) -> f32 {
     let fade = 1.0 - n as f64 / length as f64;
-    let tone = (std::f64::consts::TAU * PITCH * n as f64 / f64::from(rate.hz())).cos();
+    let tone = (std::f64::consts::TAU * pitch * n as f64 / f64::from(rate.hz())).cos();
     (f64::from(LEVEL) * fade * tone) as f32
 }
 
-/// The metronome processor.
+/// A whole click at `pitch`, worked out once.
+fn click(pitch: f64, rate: SampleRate) -> Box<[f32]> {
+    let length = (SECONDS * f64::from(rate.hz())) as usize;
+    (0..length).map(|n| click_sample(n, length, pitch, rate)).collect()
+}
+
+/// A click sounding: which one, and how far into it.
+#[derive(Debug, Clone, Copy)]
+struct Sounding {
+    accent: bool,
+    at: usize,
+}
+
+/// The metronome.
+#[architect::processor(name = "metronome")]
 pub struct Metronome {
-    /// The click, worked out once.
-    click: Box<[f32]>,
-    /// How far into the click it's sounding, if it is.
-    sounding: Option<usize>,
+    /// Where the clicks fall: the followed project's tempo map, worked out
+    /// on the control side. `None` until a project is followed.
+    #[value]
+    grid: Option<Grid>,
+    /// The map the grid was worked out from, and the rate it's for.
+    #[control]
+    followed: (Option<TempoMap>, SampleRate),
+    /// The rate the processor runs at.
+    rate: SampleRate,
+    /// A beat's click and a downbeat's, worked out once.
+    beat: Box<[f32]>,
+    accent: Box<[f32]>,
+    #[init(None)]
+    sounding: Option<Sounding>,
+    #[init(Follow::default())]
     follow: Follow,
 }
 
-impl Metronome {
-    /// A metronome for an engine running at `rate`. Allocates the click.
-    pub fn new(rate: SampleRate) -> Metronome {
-        let length = (SECONDS * f64::from(rate.hz())) as usize;
-        Metronome {
-            click: (0..length).map(|n| click_sample(n, length, rate)).collect(),
-            sounding: None,
-            follow: Follow::default(),
+/// A metronome for an engine running at `rate`, following no project yet.
+/// Allocates the clicks.
+pub fn metronome(rate: SampleRate) -> (MetronomeController, MetronomeProcessor) {
+    Metronome::pair(None, (None, rate), rate, click(PITCH, rate), click(ACCENT_PITCH, rate))
+}
+
+impl MetronomeController {
+    /// Click on `map`'s beats from the next block on. Works the grid out
+    /// here, on the control side, and only when the map changed. Never waits
+    /// on the real-time side.
+    pub fn follow(&self, map: &TempoMap) {
+        let mut followed = self.followed.lock();
+        if followed.0.as_ref() == Some(map) {
+            return;
         }
+        let grid = Grid::of(map, followed.1);
+        self.set_grid(Some(grid));
+        followed.0 = Some(map.clone());
     }
 }
 
 const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
 
-impl Processor for Metronome {
+impl Processor for MetronomeProcessor {
     fn name(&self) -> &'static str {
         "metronome"
     }
@@ -64,55 +115,39 @@ impl Processor for Metronome {
         let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
-        let Metronome { click, sounding, follow } = self;
-        follow.block(timeline, block.frames, |run| {
-            let mut beats = Beats::from(&run, block.rate);
-            for frame in run.offset..run.offset + run.frames {
-                if beats.next == Some(run.position.0 + i64::from(frame - run.offset)) {
-                    *sounding = Some(0);
-                    beats.advance();
+        let (rate, beat, accent, sounding) = (self.rate, &self.beat, &self.accent, &mut self.sounding);
+        let published = self.grid.read();
+        self.follow.block(timeline, block.frames, |run| {
+            // No project followed: the transport's tempo (a grid with no
+            // list allocates nothing).
+            let unfollowed;
+            let grid = match published {
+                Some(grid) => grid,
+                None => {
+                    unfollowed = Grid::steady(run.bpm, rate);
+                    &unfollowed
                 }
-                let Some(n) = *sounding else { continue };
-                let sample = click.get(n).copied().unwrap_or(0.0);
+            };
+            let mut next = if run.playing && run.metronome { grid.first_at_or_after(run.position.0) } else { None };
+            for frame in run.offset..run.offset + run.frames {
+                let at = run.position.0 + i64::from(frame - run.offset);
+                if let Some(place) = next {
+                    let click = grid.click(place);
+                    if click.frame == at {
+                        *sounding = Some(Sounding { accent: click.accent, at: 0 });
+                        next = Some(grid.after(place));
+                    }
+                }
+                let Some(Sounding { accent: accented, at: n }) = *sounding else { continue };
+                let samples = if accented { accent } else { beat };
+                let sample = samples.get(n).copied().unwrap_or(0.0);
                 for channel in out.channels_mut() {
                     if let Some(out) = channel.get_mut(frame as usize) {
                         *out += sample;
                     }
                 }
-                *sounding = (n + 1 < click.len()).then_some(n + 1);
+                *sounding = (n + 1 < samples.len()).then_some(Sounding { accent: accented, at: n + 1 });
             }
         });
-    }
-}
-
-/// The beats in one run: the frame of the next on the timeline.
-struct Beats {
-    samples_per_beat: f64,
-    beat: i64,
-    next: Option<i64>,
-}
-
-impl Beats {
-    /// The first beat at or after the run's first frame, if the run clicks.
-    fn from(run: &Run, rate: SampleRate) -> Beats {
-        let samples_per_beat = 60.0 * f64::from(rate.hz()) / run.bpm;
-        let mut beats = Beats {
-            samples_per_beat,
-            beat: (run.position.0 as f64 / samples_per_beat).floor() as i64 - 1,
-            next: None,
-        };
-        if run.playing && run.metronome && samples_per_beat.is_finite() && samples_per_beat > 0.0 {
-            beats.advance();
-            while beats.next.is_some_and(|next| next < run.position.0) {
-                beats.advance();
-            }
-        }
-        beats
-    }
-
-    /// On to the next beat.
-    fn advance(&mut self) {
-        self.beat += 1;
-        self.next = Some((self.beat as f64 * self.samples_per_beat).ceil() as i64);
     }
 }
