@@ -480,3 +480,38 @@ fn a_lighting_item_is_named_by_what_it_plays() {
     let project = lighting(0.0, 0.0);
     assert_eq!(crate::item_name(&project.items.all()[0]), "Chorus");
 }
+
+/// A project whose track 1 holds `profile` on its Signal fx, with a patch
+/// change item asking for `sound`.
+fn rig_with_a_patch_change(profile: &signal_performance::Profile, sound: &str) -> ProjectState {
+    let mut block = signal::Block::signal("40", "signal");
+    block.state = Some(serde_json::to_string(profile).unwrap());
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: Track::new(TrackId(1), "Bass") }.into(),
+        ProjectAction::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(TrackId(1)),
+            action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Bass", vec![block]) },
+        }),
+        ItemAction::AddItem { item: patch_change::PatchChange::of(sound).item(ItemId(7), TrackId(1), 2.0, 4.0) }.into(),
+    ];
+    ProjectState::default().apply_all(&actions).expect("a rig and a patch change")
+}
+
+/// A patch change item is drawn as its patch: the patch's name, its
+/// stack's colour; renamed, the item says the new name; a sound the rig
+/// hasn't is shown as asked, in no colour of its own.
+#[test]
+fn a_patch_change_is_drawn_as_its_patch_and_follows_a_rename() {
+    let mut profile = signal_performance::worship_bass("/made/up/captures");
+    let stack = profile.stacks[1].clone();
+    let id = signal_performance::patch_id(&stack.id.0, &stack.patches[0].id.0);
+    let mut memo = crate::ItemsMemo::default();
+    let rows = memo.items(&rig_with_a_patch_change(&profile, &id), None);
+    assert_eq!(&*rows[0].name, stack.patches[0].name.as_str());
+    assert_eq!(rows[0].color, u32::from_str_radix(stack.colour.trim_start_matches('#'), 16).ok());
+    profile.stacks[1].patches[0].name = "Renamed Patch".into();
+    let rows = memo.items(&rig_with_a_patch_change(&profile, &id), None);
+    assert_eq!(&*rows[0].name, "Renamed Patch", "named again when the patch is renamed");
+    let rows = crate::items(&rig_with_a_patch_change(&profile, "No Such Sound"), None);
+    assert_eq!((&*rows[0].name, rows[0].color), ("No Such Sound", None));
+}

@@ -18,6 +18,10 @@ tool.workspace = true
 # scenes, in their colours (the show library's colour pool, read as JSON:
 # no dependency on the colour engine, so editing it rebuilds no view).
 lighting-item.workspace = true
+# Patch change items, named and coloured by their rig's patch (a track's Signal profile).
+patch-change.workspace = true
+signal-performance.workspace = true
+signal.workspace = true
 show.workspace = true
 # The chord band: the chart's page (the chart view's), and its edits.
 # The editing tools asked of the engine.

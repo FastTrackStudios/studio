@@ -1,0 +1,50 @@
+<Document>
+  <!-- The setlist bar across the window's top: old Studio's song tabs
+       (`kit/panels/src/shell.rs` `SongTabs` at 6985ad98f), the whole set
+       one glance, a tab a song sharing the width, the current one raised.
+       Each tab: its song's colour as a dot, its title, and along its foot
+       its sections (the view paints them in `%sections`, each in its
+       colour, filled as far as the set has got through the song). -->
+  <Page name="setlist.bar">
+    <Frame name="Setlist bar" w=1200 h=34>
+      <Rectangle name="Ground" w=1200 h=34 bind:w="w" bind:h="h" bind:fill="$surface" />
+      <Rectangle name="Rule" y=33 w=1200 h=1 bind:y="h - 1" bind:w="w" bind:fill="$border" />
+    </Frame>
+  </Page>
+  <Page name="setlist.song">
+    <Frame name="Song" w=200 h=34>
+      <Rectangle name="Raised" w=200 h=34 bind:w="w" bind:h="h" bind:visible="song.current" bind:fill="$surface.raised" />
+      <Rectangle name="Hover" w=200 h=34 bind:w="w" bind:h="h" bind:visible="!song.current && button.hover" bind:fill="alpha($surface.raised, 0.5)" />
+      <Rectangle name="Divider" w=1 y=9 h=16 bind:h="max(h - 18, 1)" bind:visible="song.divider" bind:fill="$border" />
+      <Ellipse name="Dot" x=12 y=11 w=9 h=9 bind:x="song.dot_x" bind:y="h / 2 - 7" bind:fill="song.here ? song.color : alpha($text.faint, 0.6)" />
+      <Text name="Title" x=27 y=8 w=160 h=16 size=12 truncate="end" bind:x="song.dot_x + 15" bind:w="max(w - song.dot_x - 21, 0)" bind:y="h / 2 + 4 - 0.8 * 12 - 3" bind:text="song.title" bind:fill="song.current ? $text.bright : (song.here ? $text.dim : alpha($text.faint, 0.7))">Song</Text>
+      <Rectangle name="%sections" y=30 w=200 h=4 bind:y="h - 4" bind:w="w" arg:ink="song.color" />
+    </Frame>
+  </Page>
+  <Page name="setlist.switcher">
+    <!-- The setlist shown, at the bar's left: pressed, the setlists to
+         switch to, open or close. -->
+    <Frame name="Switcher" w=220 h=34>
+      <Rectangle name="Lit" w=220 h=34 bind:w="w" bind:h="h" bind:visible="button.on || button.hover" bind:fill="button.on ? $surface.raised : alpha($surface.raised, 0.5)" />
+      <Text name="Name" x=12 y=8 w=180 h=16 size=12 truncate="end" bind:w="max(w - 24, 0)" bind:y="h / 2 + 4 - 0.8 * 12 - 3" bind:text="setlist.name" bind:fill="$text.bright">Setlist</Text>
+      <Rectangle name="Rule" w=1 y=9 h=16 bind:x="w - 1" bind:h="max(h - 18, 1)" bind:fill="$border" />
+    </Frame>
+  </Page>
+  <Page name="setlist.menu.row">
+    <!-- One setlist in the switcher's menu: the one shown marked, those
+         open in bright ink, the library's others dim. -->
+    <Frame name="Row" w=280 h=30>
+      <Rectangle name="Ground" w=280 h=30 bind:w="w" bind:h="h" bind:fill="button.hover ? $surface.raised : $surface" />
+      <Ellipse name="Shown" x=12 y=12 w=6 h=6 bind:y="h / 2 - 3" bind:visible="setlist.shown" bind:fill="$accent" />
+      <Text name="Name" x=26 y=7 w=220 h=16 size=12 truncate="end" bind:w="max(w - 60, 0)" bind:y="h / 2 + 4 - 0.8 * 12 - 3" bind:text="setlist.name" bind:fill="setlist.open ? $text.bright : $text.dim">Setlist</Text>
+      <Text name="Close" w=20 y=7 h=16 size=13 text-align="center" bind:x="w - 28" bind:y="h / 2 + 4 - 0.8 * 13 - 3" bind:visible="setlist.shown" bind:fill="$text.dim">×</Text>
+    </Frame>
+  </Page>
+  <Page name="setlist.step">
+    <!-- The song before or after, either side of the tabs. -->
+    <Frame name="Step" w=40 h=34>
+      <Rectangle name="Hover" w=40 h=34 bind:w="w" bind:h="h" bind:visible="button.hover && button.enabled" bind:fill="alpha($surface.raised, 0.5)" />
+      <Text name="Arrow" w=40 y=7 h=18 size=16 text-align="center" bind:w="w" bind:y="h / 2 + 5 - 0.8 * 16 - 3" bind:text="button.label" bind:fill="button.enabled ? $text : alpha($text.faint, 0.5)">‹</Text>
+    </Frame>
+  </Page>
+</Document>

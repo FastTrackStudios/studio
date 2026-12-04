@@ -1,0 +1,217 @@
+use std::collections::BTreeMap;
+
+use marker::{MarkId, MarkerAction, Region};
+use project::{ProjectAction, ProjectState};
+use setlist::{Availability, Entry, EntryId, Hearing, NotHere, Performance, PerformAction, Piece, Resolved, Setlist, SetlistId, Transition};
+use song::{Library, LibraryAction, Song, SongId};
+
+use crate::model::{self, Outline, Set, Span};
+
+fn entry(id: u64, piece: Piece) -> Entry {
+    Entry { id: EntryId(id), piece, notes: String::new(), colour: None, transition: Transition::Stop }
+}
+
+fn here() -> Availability {
+    Availability::Here { folder: "/songs/x".into(), chart: None, length: None, key: None }
+}
+
+/// A set of a section and four songs, the third not on this machine.
+fn resolved() -> Resolved {
+    let song = |id: &str, title: &str| Piece::song(SongId(id.into()), title);
+    Resolved {
+        setlist: Setlist {
+            id: SetlistId("set".into()),
+            name: "Set".into(),
+            details: Default::default(),
+            entries: vec![
+                entry(1, Piece::Section { name: "Top".into() }),
+                entry(2, song("one", "One")),
+                entry(3, song("two", "Two")),
+                entry(4, song("gone", "Gone")),
+                entry(5, song("four", "Four")),
+            ],
+        },
+        availability: vec![Availability::NotASong, here(), here(), Availability::NotHere(NotHere::NoSession), here()],
+    }
+}
+
+fn performance(current: u64) -> Performance {
+    Performance {
+        setlist: SetlistId("set".into()),
+        current: EntryId(current),
+        live: false,
+        hearing: Hearing::default(),
+        playable: vec![EntryId(2), EntryId(3), EntryId(5)],
+    }
+}
+
+fn library() -> Library {
+    let mut one = Song::titled("One");
+    one.colour = Some(0x112233);
+    Library::default().apply(&LibraryAction::PutSong { song: one, folder: None }).unwrap()
+}
+
+fn set(current: u64) -> Set {
+    Set::of(&resolved(), &library(), Some(&performance(current)))
+}
+
+#[test]
+fn the_set_is_its_songs_in_order_coloured_and_marked_here_or_not() {
+    let set = set(3);
+    let titles: Vec<&str> = set.songs.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["One", "Two", "Gone", "Four"], "sections aren't tabs");
+    assert_eq!(set.songs[0].colour, 0x112233, "the song's own colour");
+    assert_eq!(set.songs[1].colour, song::title_colour("Two"), "else its title's");
+    assert_eq!(set.songs.iter().map(|s| s.here).collect::<Vec<_>>(), [true, true, false, true]);
+    assert_eq!(set.current, Some(EntryId(3)));
+}
+
+#[test]
+fn another_setlists_performance_marks_no_song() {
+    let mut other = performance(3);
+    other.setlist = SetlistId("other".into());
+    assert_eq!(Set::of(&resolved(), &library(), Some(&other)).current, None);
+}
+
+#[test]
+fn a_press_on_a_tab_loads_that_song() {
+    assert_eq!(model::press(&set(2), EntryId(5)), Some(PerformAction::GoToSong { entry: EntryId(5) }));
+}
+
+#[test]
+fn a_press_on_the_song_loaded_or_one_not_here_does_nothing() {
+    assert_eq!(model::press(&set(2), EntryId(2)), None);
+    assert_eq!(model::press(&set(2), EntryId(4)), None);
+    assert_eq!(model::press(&set(2), EntryId(99)), None);
+}
+
+#[test]
+fn the_arrows_step_to_the_next_and_previous_song_here() {
+    assert_eq!(model::step(&set(3), true), Some(PerformAction::NextSong));
+    assert_eq!(model::step(&set(3), false), Some(PerformAction::PreviousSong));
+    // The song after Two that's here is Four (Gone is skipped, as the performer skips it).
+    assert!(model::can_step(&set(3), true));
+}
+
+#[test]
+fn the_arrows_do_nothing_at_the_ends() {
+    assert_eq!(model::step(&set(2), false), None);
+    assert_eq!(model::step(&set(5), true), None);
+    assert!(!model::can_step(&set(5), true));
+}
+
+fn outline(start: f64, end: f64, sections: &[(f64, f64)]) -> Outline {
+    Outline {
+        start,
+        end,
+        sections: sections.iter().map(|&(s, e)| Span { name: "S".into(), start: s, end: e, colour: 0xff0000 }).collect(),
+    }
+}
+
+#[test]
+fn each_tab_shows_its_sections_and_how_far_the_set_has_got() {
+    let set = set(3);
+    let mut outlines = BTreeMap::new();
+    outlines.insert(EntryId(2), outline(0.0, 100.0, &[(0.0, 50.0), (50.0, 100.0)]));
+    outlines.insert(EntryId(3), outline(10.0, 110.0, &[(10.0, 60.0), (60.0, 110.0)]));
+    let left = BTreeMap::from([(EntryId(2), 75.0)]);
+    let tabs = model::tabs(&set, &outlines, None, 35.0, &left, 0);
+    assert_eq!(tabs.len(), 4);
+    assert_eq!(tabs[0].progress, 0.75, "where it was left");
+    assert_eq!(tabs[0].sections, [(0.0, 0.5, 0xff0000), (0.5, 1.0, 0xff0000)]);
+    assert!(tabs[1].current && (tabs[1].progress - 0.25).abs() < 1e-12, "the playhead in the song loaded");
+    assert_eq!(tabs[1].playing, Some(0));
+    assert_eq!(tabs[3].progress, 0.0, "not played yet");
+    assert!(tabs[2].sections.is_empty(), "a song not here has no outline");
+}
+
+#[test]
+fn the_song_loaded_reads_its_outline_from_the_project_open() {
+    let set = set(3);
+    let live = outline(0.0, 10.0, &[(0.0, 10.0)]);
+    let tabs = model::tabs(&set, &BTreeMap::new(), Some(&live), 5.0, &BTreeMap::new(), 0);
+    assert_eq!(tabs[1].progress, 0.5);
+    assert_eq!(tabs[1].sections.len(), 1);
+}
+
+#[test]
+fn a_hairline_divides_two_tabs_neither_raised() {
+    let tabs = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0);
+    assert_eq!(tabs.iter().map(|t| t.divider).collect::<Vec<_>>(), [false, false, false, true]);
+}
+
+#[test]
+fn a_long_set_shows_the_tabs_around_the_song_loaded() {
+    assert_eq!(model::shown(12, 6, 5), 4..9);
+    assert_eq!(model::shown(12, 0, 5), 0..5);
+    assert_eq!(model::shown(12, 11, 5), 7..12);
+    assert_eq!(model::shown(4, 3, 0), 0..4);
+    assert_eq!(model::shown(4, 3, 2), 2..4, "on a phone: the current and the next");
+    assert_eq!(model::max_shown(5120.0), 45);
+    assert_eq!(model::max_shown(400.0), 2);
+}
+
+fn region(id: u64, start: f64, end: f64, name: &str, lane: Option<u32>) -> ProjectAction {
+    ProjectAction::Marker(MarkerAction::AddRegion { region: Region { lane, color: Some(0x00ff00), ..Region::new(MarkId(id), start, end, name) } })
+}
+
+#[test]
+fn a_songs_outline_is_its_song_region_and_its_sections_lane() {
+    let project = ProjectState::default()
+        .apply_all(&[region(1, 0.0, 200.0, "Song", Some(0)), region(2, 10.0, 50.0, "VS 1", Some(1)), region(3, 50.0, 90.0, "CH 1", Some(1)), region(4, 5.0, 9.0, "other", None)])
+        .unwrap();
+    let outline = model::outline(&project).unwrap();
+    assert_eq!((outline.start, outline.end), (0.0, 200.0));
+    assert_eq!(outline.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["VS 1", "CH 1"]);
+    assert_eq!(outline.current(60.0), Some(1));
+    assert_eq!(outline.current(5.0), None);
+}
+
+#[test]
+fn a_reaper_projects_regions_on_no_lane_are_its_sections() {
+    let project = ProjectState::default().apply_all(&[region(2, 30.0, 40.0, "Chorus", None), region(1, 10.0, 30.0, "Verse", None)]).unwrap();
+    let outline = model::outline(&project).unwrap();
+    assert_eq!((outline.start, outline.end), (10.0, 40.0));
+    assert_eq!(outline.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Verse", "Chorus"]);
+}
+
+#[test]
+fn a_session_with_no_regions_has_no_outline() {
+    assert_eq!(model::outline(&ProjectState::default()), None);
+}
+
+/// FTS draws the bar's pages from its own Frame file: a tab names its
+/// song, the song loaded raised, and an arrow its direction.
+#[test]
+fn fts_draws_every_page_of_the_bar() {
+    let pages = theme::pages::Pages::fts();
+    for page in [crate::BAR, crate::SONG, crate::STEP_PAGE, crate::SWITCHER, crate::MENU_ROW] {
+        assert!(pages.has(page), "{page}");
+    }
+    let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
+    let values = crate::tab_values(&tab, false, false);
+    let mut painted = 0;
+    let drawn = pages
+        .draw(crate::SONG, (200.0, crate::HEIGHT), &values, "k", theme::Color::rgb(255, 255, 255), &mut |canvas, slot| {
+            painted += 1;
+            crate::paint_sections(canvas, slot, &[(0.0, 0.5, 0xff0000), (0.5, 1.0, 0x00ff00)], 0.25);
+        })
+        .expect("FTS draws a song's tab");
+    assert!(drawn.svg.contains("Two"), "{}", drawn.svg);
+    assert_eq!(painted, 1, "its sections' slot painted once");
+    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
+    assert!(arrow.expect("FTS draws an arrow").svg.contains('›'));
+}
+
+#[test]
+fn picking_a_setlist_in_the_switcher_shows_it_and_the_x_closes_the_one_shown() {
+    let listed = |shown: bool| model::Listed { id: SetlistId("recital".into()), name: "Recital".into(), open: true, shown };
+    assert_eq!(model::pick_setlist(&listed(false)), Some(PerformAction::OpenSetlist { setlist: SetlistId("recital".into()), from: None }));
+    assert_eq!(model::pick_setlist(&listed(true)), None, "the one shown already");
+    assert_eq!(model::close_setlist(), PerformAction::CloseSetlist);
+    let pages = theme::pages::Pages::fts();
+    let row = pages.draw(crate::MENU_ROW, (300.0, 30.0), &crate::row_values(&listed(true), false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
+    assert!(row.expect("FTS draws a row").svg.contains("Recital"));
+    let switcher = pages.draw(crate::SWITCHER, (220.0, crate::HEIGHT), &crate::switcher_values("Merry", false, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
+    assert!(switcher.expect("FTS draws the switcher").svg.contains("Merry"));
+}
