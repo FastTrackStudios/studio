@@ -47,8 +47,11 @@ const WHOLE: usize = 12;
 const PIECE: usize = 8;
 
 /// Which engraving: the item's content, its zoom bucket, its height (2 px),
-/// which piece of it.
+/// which piece of it ([`FORM`] set: a chart's form for it).
 type Key = (u64, i32, i32, usize);
+
+/// Set in a [`Key`]'s piece: the piece of a chart engraved as its form.
+const FORM: usize = 1 << 40;
 
 /// One piece of an item: the bars engraved (`engraved`, from a bar before
 /// its own after the first) and the bars it draws (`drawn`).
@@ -74,6 +77,8 @@ fn pieces(bars: usize) -> Vec<Piece> {
 
 struct Job {
     staff: Arc<Staff>,
+    /// A chord chart's form, not its bars (`engrave_chart_form`).
+    form: bool,
     /// The bars of it engraved.
     bars: (usize, usize),
     /// Transposing parts at concert pitch.
@@ -157,6 +162,7 @@ impl Engravings {
             }
             let made = match staff.chart_text.clone() {
                 // A chord chart: the chart engraver's own bars.
+                Some(text) if job.form => score_items::engrave_chart_form(&text, &staff.chart, &job.geometry, Some(job.inks)),
                 Some(text) => score_items::engrave_chart(&text, &staff.chart, &job.geometry, Some(job.inks)),
                 None => score_items::engrave(&score_items::written::score(&staff), &job.geometry, Some(job.inks)),
             };
@@ -282,7 +288,16 @@ impl ScoreDetail {
     /// Piece `n` engraved for this zoom and height: made (or made a
     /// bucket away), else asked for and none (false).
     fn engraving(&self, (n, piece): (usize, Piece), pixels_per_second: f64, height: f64) -> (Option<Arc<Engraved>>, bool) {
-        let key = self.key(pixels_per_second, height, n);
+        self.engraved_as((n, piece), pixels_per_second, height, false)
+    }
+
+    /// A chord chart's piece `n` as its form, for this zoom and height.
+    fn form(&self, (n, piece): (usize, Piece), pixels_per_second: f64, height: f64) -> (Option<Arc<Engraved>>, bool) {
+        self.engraved_as((n, piece), pixels_per_second, height, true)
+    }
+
+    fn engraved_as(&self, (n, piece): (usize, Piece), pixels_per_second: f64, height: f64, form: bool) -> (Option<Arc<Engraved>>, bool) {
+        let key = self.key(pixels_per_second, height, if form { n | FORM } else { n });
         let engravings = engravings();
         if let Some(made) = engravings.get(key) {
             return (Some(made), true);
@@ -304,7 +319,7 @@ impl ScoreDetail {
             staves: self.staff().instrument.staves(),
             chart: self.staff().is_chart(),
         };
-        engravings.ask(key, Job { staff: self.preview.staff.clone(), bars: piece.engraved, concert: self.concert, geometry, inks: self.inks });
+        engravings.ask(key, Job { staff: self.preview.staff.clone(), form, bars: piece.engraved, concert: self.concert, geometry, inks: self.inks });
         (None, false)
     }
 }
@@ -333,12 +348,29 @@ impl arrangement_canvas::Detail for ScoreDetail {
         } else {
             Vec::new()
         };
-        let ready = shown.iter().all(|(_, made)| made.is_some());
+        let mut ready = shown.iter().all(|(_, made)| made.is_some());
         let engraved = !shown.is_empty() && ready;
         // Its bars, fading out as the staff fades in (whole while a piece in
         // view has no staff yet).
         let bars = if engraved { 1.0 - t } else { 1.0 };
-        if bars > 0.01 {
+        // A chord chart has no notes to stand in: its form does, too far out
+        // to read its bars (a whole song across the window), so its row is
+        // never empty: its sections, its barlines, its chords where they fit.
+        if self.staff().is_chart() && bars > 0.01 {
+            let form: Vec<(Piece, Option<Arc<Engraved>>)> =
+                self.pieces_within((slot.rect.x0, slot.rect.x1), whole, pixels_per_second).into_iter().map(|(n, piece)| (piece, self.form((n, piece), pixels_per_second, height).0)).collect();
+            ready &= form.iter().all(|(_, made)| made.is_some());
+            canvas.push_opacity(slot.at, bars as f32, &past.to_path(0.1));
+            for (piece, made) in &form {
+                let Some(engraving) = made else { continue };
+                let own = self.span_of(piece.drawn, whole, pixels_per_second);
+                let clip = Rect::new(own.x0.max(past.x0), past.y0, own.x1.min(past.x1), past.y1);
+                if clip.width() > 0.0 {
+                    engraving.paint(canvas, self.span_of(piece.engraved, whole, pixels_per_second), clip, slot.at);
+                }
+            }
+            canvas.pop();
+        } else if bars > 0.01 {
             let clip = slot.rect.to_path(0.1);
             canvas.push_opacity(slot.at, bars as f32, &clip);
             let at = SlotAt { rect: whole, ..*slot };

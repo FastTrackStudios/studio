@@ -150,3 +150,30 @@ fn a_tempo_point_a_hair_past_a_barline_leaves_no_bar_and_the_chart_engraves() {
     let engraved = score_items::engrave_chart(text, &staff.chart, &geometry, None).expect("engraved");
     assert!(engraved.staff_top.is_some(), "its staff drawn");
 }
+
+/// How many of `engraved`'s pixels are ink, drawn on a dark ground.
+fn ink_pixels(engraved: &score_items::Engraved) -> usize {
+    let (w, h) = (engraved.width.ceil() as u32, engraved.height.ceil() as u32);
+    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+    let mut pixels = Vec::new();
+    renderer.render_to_vec(|painter| painter.append_scene(engraved.scene.clone(), kurbo::Affine::IDENTITY), &mut pixels);
+    pixels.chunks(4).filter(|px| px[3] > 128 && (px[0] > 128 || px[1] > 128 || px[2] > 128)).count()
+}
+
+/// A whole song across a window (14 and 30 px a second, a bar 40 to 80 px):
+/// too far out for its bars, the chart's row draws its form, never nothing:
+/// its sections' labels, its barlines, its chords where they fit.
+#[test]
+fn a_chart_too_far_out_to_read_draws_its_form() {
+    let text = include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf");
+    let layout = chart_apply::layout(text).expect("the chart lays out");
+    let played: Vec<(f64, usize, usize)> = layout.bars.iter().map(|bar| (bar.at, bar.section, bar.index)).collect();
+    let staff = Staff::of_chart(std::sync::Arc::from(text), &played, (0.0, layout.song_end), &layout.tempo, "Chart");
+    let inks = score_items::Inks { notes: peniko::Color::from_rgb8(250, 250, 250), staff: peniko::Color::from_rgba8(212, 212, 216, 110) };
+    for pps in [14.0, 30.0] {
+        let geometry = Geometry { widths: staff.bars.iter().map(|bar| (bar.seconds.1 - bar.seconds.0) * pps).collect(), height: 138.0, spatium: 138.0 / 21.0, staves: 1, chart: true };
+        let form = score_items::engrave_chart_form(text, &staff.chart, &geometry, Some(inks)).expect("its form");
+        picture(&format!("chart-form-{pps}"), &form);
+        assert!(ink_pixels(&form) > 2_000, "{pps} px/s: its form drawn ({} ink pixels)", ink_pixels(&form));
+    }
+}

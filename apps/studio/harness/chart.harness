@@ -3,7 +3,13 @@
 join Cody
 as Cody
 frames 10
-# The whole song across the window, as a setlist opens it.
+# Fitted to the window as a setlist opens a song (a bar ~40 px): the
+# chart's form, its sections, barlines and chords where they fit.
+zoom 14
+scroll-to 0
+frames 60
+shot chart-fit.png
+# The whole song across a wide window.
 zoom 30
 scroll-to 0
 frames 60
