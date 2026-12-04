@@ -14,6 +14,7 @@ use rpp::{reapeaks::ReaPeaks, sessionpeaks};
 pub mod harmony;
 pub mod keys;
 pub mod orchestra;
+pub mod orchestra_session;
 pub mod score;
 pub mod tidy;
 

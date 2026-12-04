@@ -28,6 +28,30 @@ pub fn fixture_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture")
 }
 
+/// Where the orchestra session is: the golden session's Orchestra folder
+/// with its three scores, as a small session of its own (`orchestra/README.md`).
+pub fn orchestra_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("orchestra")
+}
+
+/// The orchestra session's text, in [`orchestra_folder`].
+pub const ORCHESTRA_FILE: &str = "orchestra.session";
+
+/// The orchestra project, read once and shared.
+///
+/// # Panics
+/// The committed orchestra session doesn't read: a broken tree.
+pub fn orchestra() -> Arc<ProjectState> {
+    static ORCHESTRA: OnceLock<Arc<ProjectState>> = OnceLock::new();
+    ORCHESTRA
+        .get_or_init(|| {
+            let path = orchestra_folder().join(ORCHESTRA_FILE);
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
+            Arc::new(session_text::from_text(&text).unwrap_or_else(|why| panic!("the orchestra session: {why}")))
+        })
+        .clone()
+}
+
 /// The session text. Kept as text, not compressed: git stores it
 /// compressed (about 1.4 MB), a rebuild that changes a few lines is a
 /// small delta, and the change reads in a diff.

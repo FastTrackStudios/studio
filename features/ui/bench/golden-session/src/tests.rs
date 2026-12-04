@@ -290,3 +290,38 @@ mod orchestra {
         assert_eq!(rebuild::without_lyrics(text), "<note></note><lyric-font name=\"verse\"/>");
     }
 }
+
+/// The orchestra session: the Ode alone on the golden session's 17
+/// instrument tracks, in their folders and colours, from the start.
+mod orchestra_session {
+    use super::*;
+
+    /// It opens: 22 tracks (the Orchestra folder, its four family folders
+    /// and the 17 instruments), every instrument but the harp playing, the Ode's
+    /// region from 0, its tempo and key.
+    #[test]
+    fn the_committed_orchestra_opens_with_every_instrument_playing_the_ode() {
+        let project = orchestra();
+        let tracks = project.tracks.all();
+        assert_eq!(tracks.len(), 22);
+        assert_eq!(tracks.iter().filter(|track| track.parent.is_none()).map(|track| track.name.as_str()).collect::<Vec<_>>(), ["Orchestra"]);
+        for (_, name, _) in rebuild::orchestra::ORCHESTRA {
+            let track = tracks.iter().find(|track| track.name == name).unwrap_or_else(|| panic!("a track {name}"));
+            // The Ode is orchestrated without a harp (Going Home has one): its track is there, tacet.
+            assert_eq!(project.items.on(track.id).count() >= 1, name != "Harp", "{name}");
+        }
+        assert_eq!(project.items.all().len(), 44, "an item a phrase (8 bars) where each instrument plays in it");
+        let regions: Vec<(&str, f64)> = project.marks.regions().iter().map(|region| (region.name.as_str(), region.start)).collect();
+        assert_eq!(regions, [("Ode to Joy (Beethoven, orchestrated here)", 0.0)]);
+        assert_eq!(project.tempo.points().first().map(|point| point.bpm), Some(120.0));
+    }
+
+    /// The committed session is what the scores make today, byte for byte,
+    /// on every machine (it needs no source).
+    #[test]
+    fn the_committed_orchestra_is_what_the_ode_makes_today() {
+        let built = rebuild::orchestra_session::from_fixture(&fixture_folder()).unwrap_or_else(|why| panic!("{why}"));
+        let committed = std::fs::read_to_string(orchestra_folder().join(ORCHESTRA_FILE)).expect("the committed orchestra session");
+        assert!(session_text::to_text(&built) == committed, "the orchestra session differs from what the Ode makes: run `just golden`");
+    }
+}
