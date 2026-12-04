@@ -161,7 +161,7 @@ pub fn fit(now: Framed, lanes: &Lanes, time: Option<(f64, f64)>, rows: Option<(f
 }
 
 /// Where the song ends: its last item, region or marker, a second at least.
-fn song_end(project: &project::ProjectState) -> f64 {
+pub fn song_end(project: &project::ProjectState) -> f64 {
     let items = project.items.all().iter().map(item::Item::end);
     let regions = project.marks.regions().iter().map(|region| region.end);
     let markers = project.marks.markers().iter().map(|marker| marker.at);

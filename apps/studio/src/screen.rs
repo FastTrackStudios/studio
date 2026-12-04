@@ -216,6 +216,9 @@ pub struct Screen {
     typed_in: Rc<RefCell<key_bindings::Context>>,
     /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
     zooms: Rc<RefCell<crate::keys::zoom::History>>,
+    /// Each song's view of the arrangement as this window left it, for the
+    /// run: a song shown first fits across the lanes (`crate::song_views`).
+    song_views: Rc<RefCell<crate::song_views::SongViews>>,
     /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
     /// While a sequence waits for its next key, what can follow it: shown
@@ -354,6 +357,7 @@ impl Screen {
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
             zooms: Rc::default(),
+            song_views: Rc::default(),
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
@@ -806,6 +810,27 @@ impl Screen {
         self.show_which_key(&context);
     }
 
+    /// The song shown's view: fitted across the lanes the first time it's
+    /// shown in this run, as it was left after (`crate::song_views`).
+    fn follow_song_view(&self) {
+        let set = self.set.peek();
+        let key = set.current;
+        let part = key.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part);
+        drop(set);
+        let geometry = self.geometry.borrow().clone();
+        let to = {
+            let studio = self.platform.studio.borrow();
+            let timeline = studio.timeline();
+            let now = crate::keys::zoom::Framed::of(&timeline.view);
+            let lanes = geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
+            let span = crate::song_views::span_of(part, &studio.project());
+            self.song_views.borrow_mut().follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
+        };
+        if let Some(actions) = to.filter(|actions| !actions.is_empty()) {
+            self.run_actions(actions.into_iter().map(Action::from).collect());
+        }
+    }
+
     /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
     /// lanes as last drawn, run as the timeline's view actions.
     fn frame(&self, zoom: key_bindings::Zoom) {
@@ -1153,18 +1178,12 @@ impl Screen {
             (hub.listed(), hub.bar(), left_at)
         };
         let (set, outlines) = bar.unwrap_or_default();
-        let (mut a, mut b, mut c, mut d) = (self.setlists, self.set, self.outlines, self.left_at);
-        if *a.peek() != listed {
-            a.set(listed);
-        }
-        if *b.peek() != set {
-            b.set(set);
-        }
-        if *c.peek() != outlines {
-            c.set(outlines);
-        }
-        if *d.peek() != left_at {
-            d.set(left_at);
+        // Each written only when it changed, and never while something up
+        // the stack is reading it (a press handler that asked for this
+        // switch): one that's busy is written on the next frame.
+        let all = put(self.setlists, listed) & put(self.set, set) & put(self.outlines, outlines) & put(self.left_at, left_at);
+        if !all {
+            self.sets_seen.set(None);
         }
         if followed {
             self.redraw();
@@ -1218,9 +1237,12 @@ impl Screen {
         let frame = self.frames.get() + 1;
         self.frames.set(frame);
         let now = self.now();
+        // The song shown's view as it is, before a switch swaps its copy.
+        self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
+        self.follow_song_view();
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
             {
@@ -1447,6 +1469,24 @@ impl Screen {
 /// What's drawn of everyone else: who, and what they're doing.
 fn drawn(others: &[Device]) -> Vec<(Author, Presence)> {
     others.iter().map(|device| (device.author, device.presence.clone())).collect()
+}
+
+/// `signal` holding `value`: written when it differs. False, and left as
+/// it is, while it's borrowed (a reader up the stack): it's written on a
+/// later frame instead of panicking (`AlreadyBorrowed`).
+fn put<T: PartialEq + 'static>(mut signal: Signal<T>, value: T) -> bool {
+    match signal.try_peek() {
+        Ok(now) if *now == value => return true,
+        Ok(_) => {}
+        Err(_) => return false,
+    }
+    match signal.try_write() {
+        Ok(mut held) => {
+            *held = value;
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Where the playhead is, in seconds, on frame `now` of the engine's clock.

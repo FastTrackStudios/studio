@@ -46,8 +46,10 @@
 //! person on the same project (their own undo, their pointer in the other
 //! window). `--offline` renders nowhere instead of the sound card;
 //! `--null` plays in real time to the null device (no sound card).
-//! `--dmx-to <ip>` sends the lighting's universe 1 as sACN to that address
-//! (a 3D viewer on this machine: `--dmx-to 127.0.0.1`); `--dmx-usb <port>`
+//! `--dmx-to <ip>[:<port>]` sends the lighting's universe 1 as sACN to that
+//! address (a 3D viewer on this machine: `--dmx-to 127.0.0.1`; one beside
+//! another, `stage-viz --sacn-port 15568`: `--dmx-to 127.0.0.1:15568`), on
+//! sACN's port 5568 unless a port is given; `--dmx-usb <port>`
 //! sends it out of a USB DMX converter ("Open DMX": a path such as
 //! `/dev/ttyUSB0` or `/dev/cu.usbserial-A10KXYZ1`, or `serial:<number>`).
 //! Either, or both at once, starts the engine's outputs' sender
@@ -110,7 +112,7 @@ struct Options {
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
-    dmx_to: Option<std::net::Ipv4Addr>,
+    dmx_to: Option<std::net::SocketAddrV4>,
     /// The USB DMX port universe 1 goes out of, if any (`--dmx-usb <port>`).
     dmx_usb: Option<dmx_out::UsbDevice>,
     /// The setlists opened at the start (`--setlist <id>`, as many as
@@ -166,8 +168,8 @@ impl Options {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
                 "--dmx-to" => {
-                    let ip = args.next().and_then(|ip| ip.parse().ok());
-                    options.dmx_to = Some(ip.ok_or("--dmx-to takes an IPv4 address (127.0.0.1 for a viewer on this machine)")?);
+                    let to = args.next().and_then(|to| dmx_destination(to));
+                    options.dmx_to = Some(to.ok_or("--dmx-to takes an IPv4 address, and a port if not sACN's 5568 (127.0.0.1 for a viewer on this machine, 127.0.0.1:15568 for one on another port)")?);
                 }
                 "--dmx-usb" => {
                     let port = args.next().and_then(|port| dmx_out::UsbDevice::named(port));
@@ -179,7 +181,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>] [--dmx-usb <port | serial:N>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -630,11 +632,16 @@ fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
 /// Universe 1 as the launch's flags ask: sACN to `to` (unicast, priority
 /// 100), out of the USB port `usb` (its default rate and timing), or both;
 /// a changed frame at most 40 times a second, a keepalive a second.
-fn universe_one(to: Option<std::net::Ipv4Addr>, usb: Option<dmx_out::UsbDevice>) -> Option<dmx_out::Output> {
-    let sacn = to.map(|ip| {
+/// Where `--dmx-to` sends: `<ip>`, on sACN's port, or `<ip>:<port>`.
+fn dmx_destination(to: &str) -> Option<std::net::SocketAddrV4> {
+    to.parse().ok().or_else(|| to.parse().ok().map(|ip| std::net::SocketAddrV4::new(ip, 5568)))
+}
+
+fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevice>) -> Option<dmx_out::Output> {
+    let sacn = to.map(|to| {
         dmx_out::OutputKind::Sacn(dmx_out::Sacn {
             multicast: false,
-            unicast: vec![dmx_out::Destination { ip: ip.octets(), port: 5568 }],
+            unicast: vec![dmx_out::Destination { ip: to.ip().octets(), port: to.port() }],
             ..dmx_out::Sacn::default()
         })
     });
@@ -812,5 +819,22 @@ mod tests {
         assert!(universe_one(None, None).is_none(), "no flag, no output");
         assert!(parsed(&["--dmx-usb"]).is_err());
         assert!(parsed(&["--dmx-usb", "serial:"]).is_err());
+    }
+
+    /// `--dmx-to <ip>` is sACN's port; `<ip>:<port>` reaches a viewer
+    /// beside another (`stage-viz --sacn-port 15568`).
+    #[test]
+    fn dmx_goes_to_an_address_on_sacns_port_or_the_port_given() {
+        let sacn_to = |args: &[&str]| -> Vec<dmx_out::Destination> {
+            let options = parsed(args).unwrap();
+            match &universe_one(options.dmx_to, None).expect("universe 1 goes out").kinds[0] {
+                dmx_out::OutputKind::Sacn(sacn) => sacn.unicast.clone(),
+                other => panic!("sACN, not {other:?}"),
+            }
+        };
+        assert_eq!(sacn_to(&["--dmx-to", "127.0.0.1"]), [dmx_out::Destination { ip: [127, 0, 0, 1], port: 5568 }]);
+        assert_eq!(sacn_to(&["--dmx-to", "127.0.0.1:15568"]), [dmx_out::Destination { ip: [127, 0, 0, 1], port: 15568 }]);
+        assert!(parsed(&["--dmx-to", "the viewer"]).is_err());
+        assert!(parsed(&["--dmx-to", "127.0.0.1:"]).is_err());
     }
 }
