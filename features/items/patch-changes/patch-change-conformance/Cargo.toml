@@ -1,0 +1,13 @@
+[package]
+name = "patch-change-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The patch change mapping's promises, as tests every SoundTarget runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+patch-change.workspace = true

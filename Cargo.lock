@@ -14251,6 +14251,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "patch-change"
+version = "0.1.0"
+dependencies = [
+ "curve",
+ "item",
+ "parameters",
+ "signal",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
+name = "patch-change-conformance"
+version = "0.1.0"
+dependencies = [
+ "patch-change",
+]
+
+[[package]]
+name = "patch-change-fake"
+version = "0.1.0"
+dependencies = [
+ "curve",
+ "item",
+ "parameters",
+ "patch-change",
+ "patch-change-conformance",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
+name = "patch-change-local"
+version = "0.1.0"
+dependencies = [
+ "effect-chains",
+ "parameters",
+ "patch-change",
+ "patch-change-conformance",
+ "project",
+ "serde_json",
+ "signal",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
 name = "pathfinder_geometry"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19067,6 +19114,8 @@ dependencies = [
  "old-session",
  "parameters",
  "patch",
+ "patch-change",
+ "patch-change-local",
  "peak-store",
  "performance-meter",
  "pitch",
@@ -20427,12 +20476,15 @@ dependencies = [
  "mixer",
  "mixer-view-model",
  "parameters",
+ "patch-change",
  "project",
  "recording",
  "rustc-hash 2.1.3",
  "score-items",
  "serde_json",
  "show",
+ "signal",
+ "signal-performance",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",

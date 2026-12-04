@@ -6,6 +6,12 @@
 //! trims the fader (trim-read) or replaces it (read, and the writing modes,
 //! which play what was written as read does).
 //!
+//! An effect's envelopes are its lanes; where its track's patch change
+//! items resolve to one of its parameters (a live rig's Signal fx: the
+//! `patch-change` mapping to the track's own fx), their stepped points are
+//! that parameter's lane instead: the same lanes, played the same way
+//! (#1145).
+//!
 //! Not played yet: automation items (pooled curves placed on an
 //! envelope), width.
 
@@ -89,6 +95,16 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64) -> Vec<(u32, Vec<
             _ => None,
         })
         .collect();
+    // Patch changes on the block's track, mapped to its own Signal fx.
+    if let Some((effect_chains::Owner::Track(track), _, _)) = project.effects.block(block)
+        && let Some(rig) = patch_change_local::LocalRig::on_track(project, track).filter(|rig| rig.block == block)
+    {
+        for (address, points) in patch_change::points(project.items.on(track), &rig) {
+            let Some(Target::Parameter { index, .. }) = Target::from_address(&address) else { continue };
+            lanes.retain(|(each, _)| *each != index);
+            lanes.push((index, points));
+        }
+    }
     lanes.sort_by_key(|(index, _)| *index);
     lanes
 }

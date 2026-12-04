@@ -246,6 +246,10 @@ offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
+patch-change = { path = "features/items/patch-changes/patch-change" }
+patch-change-conformance = { path = "features/items/patch-changes/patch-change-conformance" }
+patch-change-fake = { path = "features/items/patch-changes/patch-change-fake" }
+patch-change-local = { path = "features/items/patch-changes/patch-change-local" }
 peak-store = { path = "features/project/media/peak-store" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
