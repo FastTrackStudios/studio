@@ -1586,6 +1586,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "automation-writer"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "automation-writing",
+ "automation-writing-conformance",
+ "curve",
+ "parameters",
+ "track",
+]
+
+[[package]]
+name = "automation-writing"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "automation",
+ "parameters",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "automation-writing-conformance"
+version = "0.1.0"
+dependencies = [
+ "automation-writing",
+ "parameters",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -108,7 +108,10 @@ pub fn generate(generator: &Generator, length: f64) -> Result<Vec<Point>, Genera
             _ => None,
         };
         for &(at, value, shape) in &one {
-            let at = (f64::from(n) + at - phase).rem_euclid(f64::from(*cycles)) * cycle;
+            // Wrapped round the whole length (`core` has no `rem_euclid`).
+            let whole = f64::from(*cycles);
+            let wrapped = (f64::from(n) + at - phase) % whole;
+            let at = if wrapped < 0.0 { wrapped + whole } else { wrapped } * cycle;
             points.push(Point { shape, ..Point::new(at, held.unwrap_or(value)) });
         }
     }

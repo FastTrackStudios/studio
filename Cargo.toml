@@ -60,6 +60,9 @@ audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 automation = { path = "features/project/automation/automation" }
 automation-conformance = { path = "features/project/automation/automation-conformance" }
+automation-writer = { path = "features/project/automation/automation-writer" }
+automation-writing = { path = "features/project/automation/automation-writing" }
+automation-writing-conformance = { path = "features/project/automation/automation-writing-conformance" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
