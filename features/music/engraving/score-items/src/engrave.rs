@@ -11,8 +11,8 @@ use finale_import::score::model::Event;
 use finale_import::score::layout::{ExplicitLayout, ExplicitSystem, LayoutOptions, Margins, MeasureNumberMode, MeasureNumbers, layout_part};
 use finale_import::score::model::Score;
 use finale_import::score::section_marks::MarkStyle;
-use frame::render::canvas::Canvas;
-use kurbo::{Affine, Rect};
+use frame::render::canvas::{Canvas, Cmd, Recording};
+use kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
 
 /// Where a staff is engraved: each bar's width and the slot's height,
 /// pixels, and the staff space.
@@ -120,6 +120,68 @@ pub struct Engraved {
     pub heads: Vec<Head>,
     /// Where its top staff line is drawn, pixels from the slot's top.
     pub staff_top: Option<f64>,
+    /// The music as canvas calls, its glyphs already outlines: what is
+    /// painted, every frame, with nothing read from a font.
+    drawn: Vec<Piece>,
+}
+
+/// One canvas call of an engraving, with what painting it stretched needs.
+struct Piece {
+    cmd: Cmd,
+    /// Its box, engraved pixels (none for a clip or a pop).
+    bounds: Option<Rect>,
+    /// How it stretches: a glyph keeps its shape, a slur its shape nearly.
+    stretch: Stretch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stretch {
+    /// A line, a stem, a beam, a barline: as wide as the bars make it.
+    Exact,
+    /// A glyph (a notehead, a clef, an accidental, a dynamic): moved where
+    /// the bars put it, its shape as engraved.
+    Kept,
+    /// A slur or tie: its width in steps, about its middle, so its outline
+    /// is one glyph through the many frames of a zoom.
+    Stepped,
+}
+
+/// How finely a slur's stretch and a glyph's size are stepped: a
+/// sixty-fourth, under a pixel at either end of a slur 128 pixels long.
+const STEPS: f64 = 64.0;
+
+impl Piece {
+    fn of(cmd: Cmd, glyph: f64) -> Piece {
+        let (bounds, stretch) = match &cmd {
+            Cmd::Fill { transform, shape, .. } => {
+                let bounds = transform.transform_rect_bbox(shape.bounding_box());
+                let stretch = if is_polygon(shape) {
+                    Stretch::Exact
+                } else if bounds.width() <= glyph {
+                    Stretch::Kept
+                } else {
+                    Stretch::Stepped
+                };
+                (Some(bounds), stretch)
+            }
+            Cmd::Stroke { transform, style, shape, .. } => (Some(transform.transform_rect_bbox(shape.bounding_box()).inflate(style.width, style.width)), Stretch::Exact),
+            Cmd::FillRect { transform, rect, .. } | Cmd::StrokeRect { transform, rect, .. } => (Some(transform.transform_rect_bbox(rect.rect())), Stretch::Exact),
+            _ => (None, Stretch::Exact),
+        };
+        Piece { cmd, bounds, stretch }
+    }
+}
+
+/// Whether `shape` is a few straight sides (a stem, a beam, a box).
+fn is_polygon(shape: &BezPath) -> bool {
+    shape.elements().len() <= 6 && shape.elements().iter().all(|el| matches!(el, PathEl::MoveTo(_) | PathEl::LineTo(_) | PathEl::ClosePath))
+}
+
+/// `scene`'s calls, glyph runs as their outlines, ready to paint.
+fn drawn(scene: &anyrender::Scene, spatium: f64) -> Vec<Piece> {
+    let mut recording = Recording::new();
+    engraving_canvas::replay(scene, &mut recording, Affine::IDENTITY);
+    recording.cmds.into_iter().map(|cmd| Piece::of(cmd, 3.0 * spatium)).collect()
 }
 
 /// One chord's noteheads on the engraving.
@@ -327,17 +389,45 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     let staff_top = staff_top_of(&root, width);
     let heads = heads(&root, score, geometry);
     let scene = engraving_canvas::record(&root, inks.and_then(Inks::map))?;
-    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top })
+    let drawn = drawn(&scene, geometry.spatium);
+    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top, drawn })
 }
 
 impl Engraved {
     /// Painted in `slot` (the item's whole span, in the canvas's units under
     /// `at`), scaled from the size it was engraved at, clipped to `clip`.
+    ///
+    /// Stretched across, only the bars and lines stretch: each glyph keeps
+    /// its engraved shape at the place the bars put it, and a slur's width
+    /// moves in steps, so a zoom between two engravings draws the same
+    /// outlines frame after frame (a glyph atlas keeps them) and nothing
+    /// past `clip` is drawn at all.
     pub fn paint(&self, canvas: &mut dyn Canvas, slot: Rect, clip: Rect, at: Affine) {
-        use kurbo::Shape as _;
         canvas.push_clip(at, &clip.to_path(0.1));
-        let fit = Affine::translate(slot.origin().to_vec2()) * Affine::scale_non_uniform(slot.width() / self.width.max(1e-9), slot.height() / self.height.max(1e-9));
-        engraving_canvas::replay(&self.scene, canvas, at * fit);
+        let (sx, sy) = (slot.width() / self.width.max(1e-9), slot.height() / self.height.max(1e-9));
+        let fit = Affine::translate(slot.origin().to_vec2()) * Affine::scale_non_uniform(sx, sy);
+        let whole = at * fit;
+        // What of it the clip shows, engraved pixels across.
+        let (from, to) = ((clip.x0 - slot.x0) / sx, (clip.x1 - slot.x0) / sx);
+        // A row's height changes the glyphs' size in steps too.
+        let tall = (sy * STEPS).round() / STEPS;
+        let stepped = (sx * STEPS).round() / STEPS;
+        for piece in &self.drawn {
+            if let Some(bounds) = piece.bounds
+                && (bounds.x1 < from || bounds.x0 > to)
+            {
+                continue;
+            }
+            match (&piece.cmd, piece.stretch, piece.bounds) {
+                (Cmd::Fill { transform, rule, brush, brush_transform, shape }, Stretch::Kept | Stretch::Stepped, Some(bounds)) => {
+                    let wide = if piece.stretch == Stretch::Kept { tall } else { stepped };
+                    let middle = bounds.center();
+                    let placed = at * Affine::translate((fit * middle).to_vec2()) * Affine::scale_non_uniform(wide, tall) * Affine::translate(-middle.to_vec2()) * *transform;
+                    canvas.fill(placed, *rule, brush, *brush_transform, shape);
+                }
+                (cmd, _, _) => cmd.replay(canvas, whole),
+            }
+        }
         canvas.pop();
     }
 }

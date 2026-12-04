@@ -74,7 +74,7 @@ impl Staff {
                 number,
                 start: tick_of(start),
                 length: tick_of(next) - tick_of(start),
-                meter: (u32::from(signature.numerator), u32::from(signature.denominator)),
+                meter: (signature.numerator, signature.denominator),
                 seconds: (seconds_of(start), seconds_of(next)),
             });
             number += 1;

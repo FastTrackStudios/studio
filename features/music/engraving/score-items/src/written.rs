@@ -213,12 +213,11 @@ pub fn score(staff: &Staff) -> Score {
         measures: staff
             .bars
             .iter()
-            .enumerate()
-            .map(|(i, bar)| Measure {
+            .map(|bar| Measure {
                 number: bar.number.to_string(),
                 divisions: TICKS_PER_QUARTER as u32,
                 len_ticks: bar.length.max(1) as u32,
-                barline: if i + 1 == staff.bars.len() { BarStyle::Regular } else { BarStyle::Regular },
+                barline: BarStyle::Regular,
                 ..Measure::default()
             })
             .collect(),
