@@ -45,6 +45,7 @@ mod authored;
 pub mod by_section;
 mod items;
 pub mod edits;
+pub mod follow;
 pub mod generate;
 mod modes;
 pub mod timebase;

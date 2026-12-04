@@ -937,3 +937,94 @@ mod authored {
         assert_eq!(automation().apply(&leveled(&[(2.0, 0.1), (1.0, 0.1)], false)), Err(AutomationError::OutOfOrder));
     }
 }
+
+// ── points that move with items (automation 11, #1122) ───────────────────
+
+mod following {
+    use super::*;
+    use crate::edits::Span;
+    use crate::follow::{ItemMove, follow};
+
+    /// Track 1's volume: a ride from 2 to 4 s under an item there (1.0 →
+    /// 0.25 → 1.0), flat at 1 elsewhere; track 2's volume flat at 0.5.
+    fn two_tracks() -> Automation {
+        Automation::from_envelopes([
+            Envelope {
+                points: vec![pt(0.0, 1.0), pt(2.0, 1.0), pt(3.0, 0.25), pt(4.0, 1.0), pt(10.0, 1.0)],
+                ..Envelope::new(e(1), Target::Volume(TrackId(1)))
+            },
+            Envelope { points: vec![pt(0.0, 0.5)], ..Envelope::new(e(2), Target::Volume(TrackId(2))) },
+        ])
+    }
+
+    fn applied(automation: &Automation, actions: &[AutomationAction]) -> Automation {
+        actions.iter().fold(automation.clone(), |next, action| next.apply(action).unwrap_or_else(|why| panic!("{action:?}: {why}")))
+    }
+
+    fn at(automation: &Automation, id: u64, seconds: f64) -> f64 {
+        automation.get(e(id)).unwrap().value_at(seconds).unwrap()
+    }
+
+    #[test]
+    fn moving_an_item_carries_the_points_under_it_and_leaves_the_rest_exact() {
+        let start = two_tracks();
+        let moved = ItemMove { from_track: 1, span: Span { from: 2.0, to: 4.0 }, to_track: 1, by: 4.0, copy: false };
+        let after = applied(&start, &follow(&start, &moved).actions);
+        // The ride is now 6 to 8 s, the same curve shifted.
+        for t in [6.0, 6.5, 7.0, 7.5, 8.0] {
+            assert!((at(&after, 1, t) - at(&start, 1, t - 4.0)).abs() < 1e-9, "at {t}");
+        }
+        // Where it was, the curve is what it was at the span's edges (1.0 flat).
+        assert!((at(&after, 1, 3.0) - 1.0).abs() < 1e-9);
+        // Outside both spans, untouched.
+        for t in [0.0, 1.0, 9.0, 10.0] {
+            assert!((at(&after, 1, t) - at(&start, 1, t)).abs() < 1e-9, "at {t}");
+        }
+    }
+
+    #[test]
+    fn a_copy_leaves_the_source_points() {
+        let start = two_tracks();
+        let copied = ItemMove { from_track: 1, span: Span { from: 2.0, to: 4.0 }, to_track: 1, by: 5.0, copy: true };
+        let after = applied(&start, &follow(&start, &copied).actions);
+        assert!((at(&after, 1, 3.0) - 0.25).abs() < 1e-9, "the source ride stays");
+        assert!((at(&after, 1, 8.0) - 0.25).abs() < 1e-9, "and is laid again");
+    }
+
+    #[test]
+    fn a_move_to_another_track_carries_strip_points_to_the_same_parameter() {
+        let start = two_tracks();
+        let moved = ItemMove { from_track: 1, span: Span { from: 2.0, to: 4.0 }, to_track: 2, by: 0.0, copy: false };
+        let followed = follow(&start, &moved);
+        let after = applied(&start, &followed.actions);
+        assert!((at(&after, 2, 3.0) - 0.25).abs() < 1e-9, "the ride on track 2's volume");
+        assert!((at(&after, 1, 3.0) - 1.0).abs() < 1e-9, "gone from track 1's");
+        // A track with no such envelope: the points stay and are listed.
+        let nowhere = ItemMove { to_track: 9, ..moved };
+        assert_eq!(follow(&start, &nowhere).left_behind, [e(1)]);
+        assert!(follow(&start, &nowhere).actions.is_empty());
+    }
+
+    #[test]
+    fn a_short_move_over_its_own_span_keeps_the_ride_whole() {
+        let start = two_tracks();
+        // Half a second later: the source and destination spans overlap.
+        let moved = ItemMove { from_track: 1, span: Span { from: 2.0, to: 4.0 }, to_track: 1, by: 0.5, copy: false };
+        let after = applied(&start, &follow(&start, &moved).actions);
+        for t in [2.5, 3.0, 3.5, 4.0, 4.5] {
+            assert!((at(&after, 1, t) - at(&start, 1, t - 0.5)).abs() < 1e-9, "at {t}: {} against {}", at(&after, 1, t), at(&start, 1, t - 0.5));
+        }
+    }
+
+    #[test]
+    fn ripple_delete_closes_the_gap_in_every_envelope_and_insert_opens_one() {
+        use crate::follow::{Ripple, ripple};
+        let start = two_tracks();
+        let deleted = applied(&start, &ripple(&start, None, Ripple::Delete(Span { from: 2.0, to: 4.0 })));
+        assert!((at(&deleted, 1, 2.0) - 1.0).abs() < 1e-9 && (at(&deleted, 1, 8.0) - 1.0).abs() < 1e-9);
+        assert_eq!(deleted.get(e(1)).unwrap().points.last().map(|p| p.at), Some(8.0), "10 s pulled back to 8 s");
+        let inserted = applied(&start, &ripple(&start, Some(&[1]), Ripple::Insert { at: 2.0, length: 1.0 }));
+        assert!((at(&inserted, 1, 4.0) - 0.25).abs() < 1e-9, "the ride a second later");
+        assert_eq!(inserted.get(e(2)), start.get(e(2)), "track 2 not named: untouched");
+    }
+}
