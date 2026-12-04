@@ -40,9 +40,17 @@ impl Ports for NoPorts {
 
 /// The wall clock, waiting by sleeping (short waits: a break, a mark) or
 /// parking (long ones, so a stop wakes it).
-struct WallPace {
+pub struct WallPace {
     start: Instant,
     shared: Arc<Shared>,
+}
+
+impl WallPace {
+    /// From now, stopping its waits when `shared` is stopped.
+    #[must_use]
+    pub fn new(shared: Arc<Shared>) -> WallPace {
+        WallPace { start: Instant::now(), shared }
+    }
 }
 
 impl Pace for WallPace {
@@ -126,10 +134,7 @@ impl UsbPorts {
             universe,
             usb.clone(),
             Arc::clone(&self.ports),
-            WallPace {
-                start: Instant::now(),
-                shared: Arc::clone(&shared),
-            },
+            WallPace::new(Arc::clone(&shared)),
             Arc::clone(&shared),
         );
         let thread = thread::Builder::new()
