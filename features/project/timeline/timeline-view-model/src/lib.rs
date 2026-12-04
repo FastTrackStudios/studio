@@ -777,16 +777,29 @@ pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
 /// to engrave (not the song's chord chart, which the chart lane shows).
 fn preview(project: &ProjectState, item: &item::Item, midi: &midi_item::MidiItem, notes: Vec<NotePreview>) -> ItemPreview {
     let track = project.tracks.get(item.track).map_or("", |track| track.name.as_str());
-    // The song's chord chart: its page as a Master Rhythm staff.
-    if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) {
-        let text = match item.data.get(midi_conventions::chart::SOURCE) {
-            Some(item::KindValue::Text(text)) => text.clone(),
-            _ => return ItemPreview::Notes(notes),
-        };
-        return match ScorePreview::of_chart(&text, (item.position, item.length), &project.tempo, track, notes.clone()) {
+    let role = midi_conventions::Role::of(&item.data);
+    // The whole chart, on its folder: a Master Rhythm staff from its text.
+    if role == Some(midi_conventions::Role::ChartPart)
+        && let Some(item::KindValue::Text(text)) = item.data.get(midi_conventions::chart::SOURCE)
+    {
+        return match ScorePreview::of_chart(text, (item.position, item.length), &project.tempo, track, notes.clone()) {
             Some(score) => ItemPreview::Score(std::sync::Arc::new(score)),
             None => ItemPreview::Notes(notes),
         };
+    }
+    // The chart's own item, its chords part: the chord tones alone (its
+    // lines are the Melodies' and the Bass's).
+    if role == Some(midi_conventions::Role::Chart) {
+        let mut chords = midi.clone();
+        chords.notes.retain(|_, note| note.channel == 0);
+        let ids: std::collections::HashSet<_> = chords.notes.keys().copied().collect();
+        chords.notation.retain(|id, _| ids.contains(id));
+        // Cues are the instruments' tracks' and the folder's chart's.
+        chords.events.retain(|_, event| !matches!(&event.body, midi_item::Body::Notation { notation } if notation.values.first().map(String::as_str) == Some("cue")));
+        if chords.notes.is_empty() {
+            return ItemPreview::Notes(notes);
+        }
+        return ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(&chords, (item.position, item.length), &project.tempo, track, notes)));
     }
     // No notes and nothing written at a place (an instrument's cues are words): its bars.
     if midi.notes.is_empty() && !midi.events.values().any(|event| matches!(event.body, midi_item::Body::Notation { .. })) {

@@ -37,13 +37,10 @@ pub const FOLDER: &str = "Keyflow";
 /// The track the chart's item is on, in the Keyflow folder.
 pub const CHORD_TRACK: &str = "CHORD";
 
-/// How tall the chart's track is made, pixels at a rows' zoom of 1: twice
-/// a row (the look's 70), for its Master Rhythm staff and the chords'
-/// symbols above it (#1139).
-pub const CHART_HEIGHT: u32 = 140;
-
-/// How tall the chart's folder is made: thin, its name and buttons.
-pub const FOLDER_HEIGHT: u32 = 18;
+/// How tall the chart's folder is made, pixels at a rows' zoom of 1: twice
+/// a row (the look's 70), for the whole chart drawn on it, its Master
+/// Rhythm staff in the bottom half and the chords' symbols above (#1139).
+pub const FOLDER_HEIGHT: u32 = 140;
 
 /// One chord as the item sounds it, in quarter notes from 0.
 #[derive(Debug, Clone, PartialEq)]

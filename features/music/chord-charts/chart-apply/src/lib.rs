@@ -258,6 +258,8 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
     let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
     let chart_actions = chart_item(&layout, text, &charted, folder, &mut fresh_once);
     actions.extend(chart_actions);
+    let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
+    actions.extend(folder_view(&layout, text, &charted, folder, &mut fresh_once));
     // Its parts beside it, each on a track of its own (#1139).
     if let Ok(chart) = parse_chart(text) {
         let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
@@ -649,7 +651,7 @@ fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<
         return (Vec::new(), folder);
     }
     let folder = TrackId(fresh_id(state, fresh));
-    // Thin: it holds no music of its own, its tracks do (#1139).
+    // Twice a row: the whole chart is drawn on it, its parts on its tracks (#1139).
     let made = vec![
         ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) }),
         ProjectAction::Track(TrackAction::SetHeight { id: folder, height: Some(midi::FOLDER_HEIGHT) }),
@@ -706,16 +708,26 @@ fn one_item(
 fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
     let Ok(chart) = parse_chart(text) else { return Vec::new() };
     let content = chart_midi::write(&chart, &layout.bars);
-    let mut actions = one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh);
-    // Made now: twice a row's height, its Master Rhythm staff in the bottom
-    // half and its chords' symbols above (a height someone set is kept).
-    let made = actions.iter().find_map(|action| match action {
-        ProjectAction::Track(TrackAction::AddTrack { track }) if track.name == midi::CHORD_TRACK => Some(track.id),
-        _ => None,
-    });
-    if let Some(id) = made {
-        actions.push(ProjectAction::Track(TrackAction::SetHeight { id, height: Some(midi::CHART_HEIGHT) }));
+    one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh)
+}
+
+/// The whole chart drawn on its folder (#1139): an item of the folder's
+/// own holding the chart's text and no notes (its Master Rhythm row),
+/// across the song; its tracks hold its parts.
+fn folder_view(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+    let mut wanted = midi_item::MidiItem::new().item(ItemId(0), folder, 0.0, layout.song_end);
+    midi_conventions::Role::ChartPart.write_into(&mut wanted.data);
+    wanted.data.insert(midi_conventions::chart::SOURCE.into(), item::KindValue::Text(text.to_string()));
+    let mine: Vec<&item::Item> = state.items.on(folder).filter(|i| midi_conventions::Role::of(&i.data) == Some(midi_conventions::Role::ChartPart)).collect();
+    if let [one] = mine.as_slice()
+        && one.position == wanted.position
+        && one.length == wanted.length
+        && one.data == wanted.data
+    {
+        return Vec::new();
     }
+    let mut actions: Vec<ProjectAction> = mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })).collect();
+    actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(fresh_id(state, fresh)), ..wanted } }));
     actions
 }
 

@@ -56,11 +56,17 @@ fn a_chart_writes_its_hits_lines_bass_and_cues_each_on_a_track_of_its_own() {
 }
 
 #[test]
-fn the_charts_track_is_made_twice_a_row_and_its_folder_thin() {
+fn the_whole_chart_is_drawn_on_its_folder_twice_a_row() {
     let song = laid();
-    let height = |name: &str| song.tracks.all().iter().find(|track| track.name == name).and_then(|track| track.height);
-    assert_eq!(height(midi::CHORD_TRACK), Some(midi::CHART_HEIGHT));
-    assert_eq!(height(midi::FOLDER), Some(midi::FOLDER_HEIGHT));
+    let folder = song.tracks.all().iter().find(|track| track.name == midi::FOLDER).expect("the chart's folder");
+    assert_eq!(folder.height, Some(midi::FOLDER_HEIGHT));
+    let view: Vec<&item::Item> = song.items.on(folder.id).collect();
+    assert_eq!(view.len(), 1, "one view of the chart on the folder");
+    assert_eq!(Role::of(&view[0].data), Some(Role::ChartPart));
+    assert_eq!(view[0].data.get(midi_conventions::chart::SOURCE), Some(&item::KindValue::Text(CHART.to_owned())), "the chart's text");
+    assert!(midi_item::MidiItem::of(view[0]).expect("MIDI").notes.is_empty(), "nothing it sounds");
+    let chords = song.tracks.all().iter().find(|track| track.name == midi::CHORD_TRACK).expect("the chords' track");
+    assert_eq!(chords.height, None, "the chords' track a row");
 }
 
 #[test]
