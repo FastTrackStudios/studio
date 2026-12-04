@@ -29,3 +29,47 @@ fn a_script_run_twice_ends_the_same() {
         assert_eq!(std::fs::read(first.join(shot)).expect("pictured"), std::fs::read(second.join(shot)).expect("pictured"), "{shot} the same");
     }
 }
+
+/// The window as the desktop mounts it (`hosted::Hosted`, the screen
+/// inside app-shell's `AppShell`): a setlist opened shows its songs in the
+/// shell's own title bar, and nothing that asks for the shell's context
+/// above it (a hook outside `AppShell` panics the window when a setlist
+/// opens: it did on the owner's desk). Two songs made up here.
+#[cfg(feature = "window")]
+#[test]
+fn a_setlist_opened_shows_in_the_shells_title_bar() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/title-bar");
+    let _ = std::fs::remove_dir_all(&base);
+    let (songs, setlists) = (base.join("Songs"), base.join("Setlists"));
+    for title in ["One", "Two"] {
+        let folder = songs.join(title);
+        std::fs::create_dir_all(&folder).expect("a song's folder");
+        let track = track::TrackId(1);
+        let item = audio_item::AudioItem::new("not-here.wav").item(item::ItemId(1), track, 0.0, 30.0);
+        let project = project::ProjectState::default()
+            .apply_all(&[
+                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") }),
+                project::ProjectAction::Item(item::ItemAction::AddItem { item }),
+            ])
+            .expect("a song");
+        std::fs::write(folder.join(format!("{title}.session")), session_text::to_text(&project)).expect("its session");
+    }
+    std::fs::create_dir_all(&setlists).expect("the setlists' folder");
+    std::fs::write(
+        setlists.join("set.setlist"),
+        "version 1\nid set\nname \"Set\"\nentries (\n    {id 1, song one, title \"One\"}\n    {id 2, song two, title \"Two\"}\n)\n",
+    )
+    .expect("the setlist");
+    let options = studio::harness::Options { size: (1600, 900), shell: true, ..studio::harness::Options::default() };
+    let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
+    harness.join("Cody").expect("a window in the shell");
+    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness.frames(10);
+    harness.shot("Cody", &base.join("shell.png")).expect("pictured");
+    let window = &harness.people[0].window;
+    let tab = window.find("[data-setlist-song]").expect("a song's tab is drawn");
+    let bar = window.find("[data-setlist-bar]").expect("the setlist's part of the bar");
+    assert!(tab.1 + tab.3 <= app_shell::ui::TOP_BAR_H as f32 + 0.5, "the tabs in the shell's title bar (its top {} px): {tab:?}", app_shell::ui::TOP_BAR_H);
+    assert!(bar.1 < 1.0, "from the window's top: {bar:?}");
+    assert_eq!(harness.people[0].screen.setlist_bar_height(), 0.0, "no row of its own under the title bar");
+}

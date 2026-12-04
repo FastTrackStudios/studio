@@ -29,6 +29,8 @@ pub mod crowd;
 pub mod fakes;
 pub mod freezes;
 pub mod devices;
+#[cfg(feature = "window")]
+pub mod hosted;
 pub mod hub;
 pub mod keys;
 pub mod library;
