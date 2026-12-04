@@ -58,7 +58,10 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
         }
     }
     let mut out = Vec::new();
-    for folder in shut.iter().copied() {
+    // A folder holding the whole of a chart shows the chart, shut: its
+    // tracks are the chart's parts, already in it (#1139).
+    let holds_chart = |folder: TrackId| project.items.on(folder).any(|item| item.data.contains_key(midi_conventions::chart::SOURCE));
+    for folder in shut.iter().copied().filter(|folder| !holds_chart(*folder)) {
         let mut items = each.remove(&folder).unwrap_or_default();
         items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut current: Option<Span> = None;

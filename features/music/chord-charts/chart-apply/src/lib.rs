@@ -273,7 +273,9 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
             })
             .collect();
         let bass_at = |tick: i64| bass_bars.iter().take_while(|(at, _)| *at <= tick).last().is_some_and(|(_, bass)| *bass);
-        actions.extend(parts::items(&chart_midi::write(&chart, &layout.bars), &bass_at, layout.song_end, &charted, folder, &mut fresh_once));
+        let bars: Vec<i64> = bass_bars.iter().map(|(at, _)| *at).collect();
+        let seconds = |tick: i64| layout.tempo.seconds_at(time::Beats(tick as f64 / midi_item::TICKS_PER_QUARTER as f64)).0;
+        actions.extend(parts::items(&chart_midi::write(&chart, &layout.bars), (&bass_at, &bars, &seconds), &charted, folder, &mut fresh_once));
     }
     if let Some(lrc) = lrc {
         let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
@@ -700,6 +702,38 @@ fn one_item(
     actions.push(ProjectAction::Item(ItemAction::AddItem {
         item: item::Item { id: ItemId(fresh_id(state, fresh)), ..wanted },
     }));
+    actions
+}
+
+/// `wanted` (their ids and track aside) as the items of `role` on the
+/// track called `name` in `folder` (made when missing): nothing when
+/// they're there so, else every item of that role there replaced by them.
+fn some_items(state: &ProjectState, folder: TrackId, name: &str, role: midi_conventions::Role, wanted: Vec<item::Item>, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+    let mut actions = Vec::new();
+    let track = track_named(state, Some(folder), name).unwrap_or_else(|| {
+        let track = TrackId(fresh_id(state, fresh));
+        actions.push(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track { parent: Some(folder), ..Track::new(track, name) },
+        }));
+        track
+    });
+    let mine: Vec<&item::Item> = state.items.on(track).filter(|i| midi_conventions::Role::of(&i.data) == Some(role)).collect();
+    let same = mine.len() == wanted.len() && mine.iter().zip(&wanted).all(|(have, want)| have.position == want.position && have.length == want.length && have.data == want.data);
+    if same {
+        return actions;
+    }
+    actions.extend(mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })));
+    let mut taken: Vec<u64> = Vec::new();
+    for want in wanted {
+        let id = loop {
+            let id = fresh_id(state, fresh);
+            if !taken.contains(&id) {
+                taken.push(id);
+                break id;
+            }
+        };
+        actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(id), track, ..want } }));
+    }
     actions
 }
 
