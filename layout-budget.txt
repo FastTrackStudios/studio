@@ -217,7 +217,9 @@
    3 null-device
    3 offline-device
    4 old-session
- 154 parameters
+ 156 parameters
+   1 parameters-conformance
+   0 parameters-fake
   77 patch
   19 patch-change
    2 patch-change-conformance

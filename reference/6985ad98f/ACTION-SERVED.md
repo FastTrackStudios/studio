@@ -153,7 +153,7 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `automation.add_envelope` | changes | document |
 | `automation.remove_envelope` | changes | document |
 | `automation.set_envelope_mode` | changes | document |
-| `automation.set_envelope_target` | changes | document |
+| `automation.remap_envelope` | changes | document |
 | `automation.show_envelope` | changes | document |
 | `automation.set_envelope_armed` | changes | document |
 | `automation.set_lane_height` | changes | document |

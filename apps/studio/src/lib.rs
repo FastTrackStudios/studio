@@ -38,6 +38,7 @@ pub mod presses;
 pub mod screen;
 pub mod setlist_import;
 pub mod sets;
+pub mod sync_check;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;

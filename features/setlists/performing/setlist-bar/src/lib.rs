@@ -1,26 +1,40 @@
-//! The setlist bar: old Studio's song tabs across the window's top
-//! (`kit/panels/src/shell.rs` `SongTabs` at `6985ad98f`), the whole set
-//! one glance. A tab a song in the set's order sharing the width, the song
-//! loaded raised; each with its song's colour, its title, and along its
-//! foot its sections, filled as far as the set has got through it (the
-//! playhead in the song loaded, where it was left in the others). A press
-//! on a tab loads that song; the arrows either side step to the song
-//! before or after. What a press does is the setlist contract's own
-//! action ([`model::press`], [`model::step`]), handed to `on_perform`, so a
-//! key, the menu and a script do the same by name.
+//! The setlist in the window's title bar, and its navigator: old Studio's
+//! top bar (`kit/panels/src/shell.rs` `TopBar` and `SongTabs`,
+//! `navigator.rs` at `6985ad98f`), which app-shell drew inside its own
+//! title bar, to the right of the window's buttons (`use_top_bar_span`,
+//! the bar's centre: `apps/studio/src/session.rs` `SetBar`).
 //!
-//! Drawn from the look's Frame pages (`setlist.bar`, `setlist.song`,
-//! `setlist.step`; FTS's in `themes/console/setlist.frame`): a pack
-//! restyles the bar, and the view only hands each page its fields and
-//! paints a song's sections into its `%sections` slot.
+//! [`SetlistTitle`], left to right as old Studio's bar: the navigator's
+//! switch (48 px), a hairline, the setlist switcher (new: the setlists
+//! open, the library's others, close the one shown), the song before
+//! (40 px), the set's songs as tabs sharing the width as Safari lays tabs
+//! out (each its colour as a dot, its title, a 2 px line along its foot
+//! filled as far as the set has got through it; the song loaded raised; a
+//! hairline between two tabs neither raised; as many as fit at 110 px), the
+//! song after, a hairline. Every empty part of it moves the window (the
+//! title bar's), so nothing here takes a drag.
 //!
-//! **What moved, and why.** Old Studio's tab drew a progress line along
-//! its foot; here the line is the song's sections (old Studio showed a
-//! song's sections only in the navigator, for the song playing), so each
-//! song's shape reads at a glance. Old Studio's colour picker on the dot,
-//! its pending tabs and the peers' dots aren't here: songs aren't
-//! recoloured from the bar yet, there's no loading in the background, and
-//! who is in which song isn't in the session yet.
+//! [`Navigator`], the column the switch opens down the window's left
+//! (300 px): every song a bar (50 px) filled as far as the set has got, the
+//! song loaded opened into its sections (40 px, set in 12), each filled as
+//! it plays, with the song's progress down the column's very edge (6 px).
+//! A song pressed is loaded; a section pressed plays from its start.
+//!
+//! What a press does is the setlist contract's own action ([`model::press`],
+//! [`model::step`], [`model::pick_setlist`], [`model::close_setlist`]),
+//! handed to `on_perform`, so a key, the menu and a script do the same by
+//! name; a section pressed hands its start to `on_seek`.
+//!
+//! Drawn from the look's Frame pages (`setlist.*`, FTS's in
+//! `themes/console/setlist.frame`), so a theme restyles it; the colours old
+//! Studio wrote are the theme's tokens (`BAR_BG` the surface, `RAISED` the
+//! raised surface, `RULE` the border, `TEXT`/`DIM` the text).
+//!
+//! **Not carried from old Studio's bar:** recolouring a song from its dot
+//! (songs aren't recoloured from the bar yet), tabs for songs still
+//! loading (nothing loads in the background), the peers' dots (who is in
+//! which song isn't in the session), Save and the checkpoints and the
+//! badges at the bar's right (the rewrite has them elsewhere).
 
 pub mod model;
 
@@ -28,25 +42,44 @@ pub mod model;
 mod tests;
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
 
 use dioxus::prelude::*;
-use kurbo::{Rect, Shape as _};
-use peniko::{Brush, Fill};
 use project::ProjectState;
 use setlist::{EntryId, PerformAction};
-use theme::pages::{Canvas, SlotAt, Values};
-use theme_widget::{Page, Slots};
+use theme::pages::Values;
+use theme_widget::Page;
 
 use model::{Outline, Set, Tab};
 
-/// The bar's height, logical pixels: old Studio's top bar's tab row.
-pub const HEIGHT: f64 = 34.0;
-/// An arrow's width.
+/// The bar's height when the window draws it as a row of its own (no
+/// title bar of the shell's to sit in): old Studio's `BAR_H`.
+pub const HEIGHT: f64 = 40.0;
+/// The navigator's switch, an arrow, the switcher, the column, logical px.
+const SWITCH: f64 = 48.0;
 const STEP: f64 = 40.0;
-/// Where a tab's dot is, when it has room; a narrow tab keeps it in view.
+const SWITCHER_WIDTH: f64 = 200.0;
+pub const NAVIGATOR_WIDTH: f64 = 300.0;
+/// A tab's dot, inset: 12, a crowded bar's 4 (old Studio's padding).
 const DOT_X: f64 = 12.0;
-const DOT_X_NARROW: f64 = 5.0;
+const DOT_X_NARROW: f64 = 4.0;
+/// A row of the switcher's menu.
+const ROW: (f64, f64) = (300.0, 30.0);
+/// The navigator's song and section bars, and how far a section is set in.
+const NAV_SONG: f64 = 50.0;
+const NAV_SECTION: f64 = 40.0;
+const NAV_INDENT: f64 = 12.0;
+const NAV_EDGE: f64 = 6.0;
+
+/// The page names.
+pub const BAR: &str = "setlist.bar";
+pub const SONG: &str = "setlist.song";
+pub const STEP_PAGE: &str = "setlist.step";
+pub const SWITCHER: &str = "setlist.switcher";
+pub const MENU_ROW: &str = "setlist.menu.row";
+pub const NAVIGATOR_SWITCH: &str = "setlist.navigator";
+pub const RULE: &str = "setlist.rule";
+pub const NAV_BAR: &str = "setlist.nav.bar";
+pub const NAV_EDGE_PAGE: &str = "setlist.nav.edge";
 
 /// What the pointer is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,27 +88,7 @@ enum Over {
     Step { forward: bool },
     Switcher,
     Row(usize),
-}
-
-/// The page names.
-pub const BAR: &str = "setlist.bar";
-pub const SONG: &str = "setlist.song";
-pub const STEP_PAGE: &str = "setlist.step";
-pub const SWITCHER: &str = "setlist.switcher";
-pub const MENU_ROW: &str = "setlist.menu.row";
-
-/// The switcher's width, and a row of its menu.
-const SWITCHER_WIDTH: f64 = 220.0;
-const ROW: (f64, f64) = (300.0, 30.0);
-
-/// What the switcher's page binds.
-pub fn switcher_values(name: &str, open: bool, hover: bool) -> Values {
-    Values::new().text("setlist.name", name).flag("button.on", open).flag("button.hover", hover)
-}
-
-/// What a row of the switcher's menu binds.
-pub fn row_values(listed: &model::Listed, hover: bool) -> Values {
-    Values::new().text("setlist.name", &listed.name).flag("setlist.open", listed.open).flag("setlist.shown", listed.shown).flag("button.hover", hover)
+    Navigator,
 }
 
 /// A colour as the look's.
@@ -92,6 +105,7 @@ pub fn tab_values(tab: &Tab, narrow: bool, hover: bool) -> Values {
         .flag("song.here", tab.here)
         .flag("song.divider", tab.divider)
         .num("song.dot_x", if narrow { DOT_X_NARROW } else { DOT_X })
+        .num("song.progress", tab.progress)
         .flag("button.hover", hover)
 }
 
@@ -100,49 +114,37 @@ pub fn step_values(forward: bool, enabled: bool, hover: bool) -> Values {
     Values::new().text("button.label", if forward { "›" } else { "‹" }).flag("button.enabled", enabled).flag("button.hover", hover)
 }
 
-/// A tab's sections painted into its `%sections` slot: a faint ground the
-/// width of the song, each section in its colour (faint ahead, full where
-/// the set has got to); a song with no sections, its own colour (the slot's
-/// ink) filled to its progress, as old Studio's line.
-pub fn paint_sections(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, sections: &[(f64, f64, u32)], progress: f64) {
-    let r = slot.rect;
-    let fill = |canvas: &mut dyn Canvas, from: f64, to: f64, color: peniko::Color| {
-        if to > from {
-            let shape = Rect::new(r.x0 + from * r.width(), r.y0, r.x0 + to * r.width(), r.y1).to_path(0.1);
-            canvas.fill(slot.at, Fill::NonZero, &Brush::Solid(color), None, &shape);
-        }
-    };
-    fill(canvas, 0.0, 1.0, peniko::Color::from_rgba8(255, 255, 255, 20));
-    if sections.is_empty() {
-        fill(canvas, 0.0, progress, slot.ink);
-        return;
-    }
-    for &(from, to, rgb) in sections {
-        let color = peniko::Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-        // A hairline between sections: each drawn a little short.
-        let gap = 1.0 / r.width().max(1.0);
-        let to = (to - gap).max(from);
-        fill(canvas, from, to, color.multiply_alpha(0.3));
-        fill(canvas, from, to.min(progress), color);
-    }
+/// What the switcher's page binds.
+pub fn switcher_values(name: &str, open: bool, hover: bool) -> Values {
+    Values::new().text("setlist.name", name).flag("button.on", open).flag("button.hover", hover)
 }
 
-/// The bar. `setlists` is the library's, for the switcher at its left
-/// (which open, which shown); `set` is the one shown (no setlist open: the
-/// bar takes no room),
-/// `outlines` each song's as its session was read, `project` the song
-/// loaded (its outline read again only when it changes), `playhead` where
-/// it plays, `left_at` where each other song was left. `width` is the
-/// window's, logical pixels: how many tabs fit. A press hands its action
-/// to `on_perform`.
+/// What a row of the switcher's menu binds.
+pub fn row_values(listed: &model::Listed, hover: bool) -> Values {
+    Values::new().text("setlist.name", &listed.name).flag("setlist.open", listed.open).flag("setlist.shown", listed.shown).flag("button.hover", hover)
+}
+
+/// What a bar of the navigator binds.
+pub fn nav_values(label: &str, rgb: u32, progress: f64, lit: bool) -> Values {
+    Values::new().text("nav.label", label).color("nav.color", colour(rgb)).num("nav.progress", progress).flag("nav.lit", lit)
+}
+
+/// The setlist's part of the title bar. `setlists` is the library's (which
+/// open, which shown; none shown: nothing drawn), `set` the one shown,
+/// `outlines` each song's, `project` the song loaded (its outline read
+/// again only when it changes), `playhead` where it plays, `left_at` where
+/// each other song was left, `navigator` whether the column is open (the
+/// switch toggles it). `width` is the window's, logical px: how many tabs
+/// fit. A press hands its action to `on_perform`.
 #[component]
-pub fn SetlistBar(
+pub fn SetlistTitle(
     setlists: Signal<Vec<model::Listed>>,
     set: Signal<Set>,
     outlines: Signal<BTreeMap<EntryId, Outline>>,
     project: Signal<ProjectState>,
     playhead: Signal<f32>,
     left_at: Signal<BTreeMap<EntryId, f64>>,
+    navigator: Signal<bool>,
     width: f64,
     on_perform: EventHandler<PerformAction>,
 ) -> Element {
@@ -154,23 +156,40 @@ pub fn SetlistBar(
     });
     let mut hover = use_signal(|| None::<Over>);
     let mut menu = use_signal(|| false);
+    let mut navigator = navigator;
     let shown_name = setlists.read().iter().find(|listed| listed.shown).map(|listed| listed.name.clone());
     let Some(shown_name) = shown_name else {
         return rsx! {};
     };
     let ink = theme::pages::paint_of(look.chrome.text);
-    // As many as fit beside the switcher, round the song loaded.
     let all = tabs.read();
     let at = all.iter().position(|tab| tab.current).unwrap_or(0);
-    let tabs: Vec<Tab> = all[model::shown(all.len(), at, model::max_shown(width - SWITCHER_WIDTH))].to_vec();
-    let narrow = tabs.len() > 5;
-    let (back, forward) = { let set = set.read(); (model::can_step(&set, false), model::can_step(&set, true)) };
+    let tabs: Vec<Tab> = all[model::shown(all.len(), at, model::tabs_shown(width))].to_vec();
+    // A crowded bar keeps its dots in view (old Studio: more than five).
+    let narrow = all.len() > 5;
+    let room = tabs.len() * 24 + 6;
+    let (back, forward) = {
+        let set = set.read();
+        (model::can_step(&set, false), model::can_step(&set, true))
+    };
+    let page = |role: &str, values: Values| {
+        rsx! {
+            Page { pages: look.pages.clone(), role: role.to_owned(), values, ink, style: "position:absolute; inset:0;" }
+        }
+    };
+    let rule = || {
+        rsx! {
+            div { style: "position:relative; flex:none; width:1px; height:100%;", {page(RULE, Values::new())} }
+        }
+    };
     let arrow = |go: bool, enabled: bool| {
         let lit = hover() == Some(Over::Step { forward: go });
         rsx! {
             div {
                 "data-setlist-step": if go { "next" } else { "previous" },
+                title: if go { "The song after" } else { "The song before" },
                 style: "position:relative; flex:none; width:{STEP}px; height:100%; cursor:pointer;",
+                onmousedown: move |event| event.stop_propagation(),
                 onmouseenter: move |_| hover.set(Some(Over::Step { forward: go })),
                 onmouseleave: move |_| hover.set(None),
                 onclick: move |_| {
@@ -178,13 +197,7 @@ pub fn SetlistBar(
                         on_perform.call(action);
                     }
                 },
-                Page {
-                    pages: look.pages.clone(),
-                    role: STEP_PAGE.to_owned(),
-                    values: step_values(go, enabled, lit),
-                    ink,
-                    style: "position:absolute; inset:0;",
-                }
+                {page(STEP_PAGE, step_values(go, enabled, lit))}
             }
         }
     };
@@ -192,33 +205,40 @@ pub fn SetlistBar(
     rsx! {
         div {
             "data-setlist-bar": "",
-            style: "position:relative; flex:none; height:{HEIGHT}px; display:flex; align-items:stretch; z-index:40;",
-            Page { pages: look.pages.clone(), role: BAR.to_owned(), values: Values::new(), ink, style: "position:absolute; inset:0;" }
+            style: "position:relative; flex:1 1 0px; min-width:0; height:100%; display:flex; align-items:stretch; z-index:40;",
+            {page(BAR, Values::new())}
+            div {
+                "data-setlist-navigator-switch": "",
+                title: "The navigator: every song in the set, and the sections of the one playing",
+                style: "position:relative; flex:none; width:{SWITCH}px; height:100%; cursor:pointer;",
+                onmousedown: move |event| event.stop_propagation(),
+                onmouseenter: move |_| hover.set(Some(Over::Navigator)),
+                onmouseleave: move |_| hover.set(None),
+                onclick: move |_| navigator.toggle(),
+                {page(NAVIGATOR_SWITCH, Values::new().flag("button.on", navigator()).flag("button.hover", hover() == Some(Over::Navigator)))}
+            }
+            {rule()}
             div {
                 "data-setlist-switcher": "",
                 title: "The setlists: switch to one, open another, close this one",
                 style: "position:relative; flex:none; width:{SWITCHER_WIDTH}px; height:100%; cursor:pointer;",
+                onmousedown: move |event| event.stop_propagation(),
                 onmouseenter: move |_| hover.set(Some(Over::Switcher)),
                 onmouseleave: move |_| hover.set(None),
                 onclick: move |_| menu.toggle(),
-                Page {
-                    pages: look.pages.clone(),
-                    role: SWITCHER.to_owned(),
-                    values: switcher_values(&shown_name, menu(), hover() == Some(Over::Switcher)),
-                    ink,
-                    style: "position:absolute; inset:0;",
-                }
+                {page(SWITCHER, switcher_values(&shown_name, menu(), hover() == Some(Over::Switcher)))}
             }
             if menu() {
                 div {
                     "data-setlist-menu": "",
-                    style: "position:absolute; left:0; top:{HEIGHT}px; width:{ROW.0}px; display:flex; flex-direction:column; \
+                    style: "position:absolute; left:{SWITCH + 1.0}px; top:100%; width:{ROW.0}px; display:flex; flex-direction:column; \
                             box-shadow:0 8px 24px rgba(0,0,0,0.5); z-index:41;",
                     for (index, listed) in listed.into_iter().enumerate() {
                         div {
                             key: "{listed.id.0}",
                             "data-setlist": "{listed.id.0}",
-                            style: "position:relative; flex:none; height:{ROW.1}px;",
+                            style: "position:relative; flex:none; height:{ROW.1}px; cursor:pointer;",
+                            onmousedown: move |event| event.stop_propagation(),
                             onmouseenter: move |_| hover.set(Some(Over::Row(index))),
                             onmouseleave: move |_| hover.set(None),
                             onclick: {
@@ -233,53 +253,114 @@ pub fn SetlistBar(
                                     }
                                 }
                             },
-                            Page {
-                                pages: look.pages.clone(),
-                                role: MENU_ROW.to_owned(),
-                                values: row_values(&listed, hover() == Some(Over::Row(index))),
-                                ink,
-                                style: "position:absolute; inset:0;",
-                            }
+                            {page(MENU_ROW, row_values(&listed, hover() == Some(Over::Row(index))))}
                         }
                     }
                 }
             }
+            {rule()}
             {arrow(false, back)}
-            for tab in tabs.into_iter() {
-                {
-                    let entry = tab.entry;
-                    let lit = hover() == Some(Over::Song(entry));
-                    // Repainted only when what it shows changes: progress to a thousandth.
-                    let name = format!("{}:{}:{:?}", entry.0, (tab.progress * 1000.0).round(), tab.sections.len());
-                    let (sections, progress) = (Rc::new(tab.sections.clone()), tab.progress);
-                    let slots = Slots { name, paint: Rc::new(move |canvas: &mut dyn Canvas, slot: &SlotAt<'_>| paint_sections(canvas, slot, &sections, progress)) };
-                    rsx! {
-                        div {
-                            key: "{entry.0}",
-                            "data-setlist-song": "{entry.0}",
-                            "data-current": if tab.current { "true" } else { "false" },
-                            title: "{tab.title}",
-                            style: "position:relative; flex:1 1 0; min-width:24px; height:100%; cursor:pointer;",
-                            onmouseenter: move |_| hover.set(Some(Over::Song(entry))),
-                            onmouseleave: move |_| hover.set(None),
-                            onclick: move |_| {
-                                if let Some(action) = model::press(&set.peek(), entry) {
-                                    on_perform.call(action);
-                                }
-                            },
-                            Page {
-                                pages: look.pages.clone(),
-                                role: SONG.to_owned(),
-                                values: tab_values(&tab, narrow, lit),
-                                ink,
-                                slots,
-                                style: "position:absolute; inset:0;",
+            div {
+                style: "position:relative; flex:1 1 0px; min-width:{room}px; height:100%; display:flex; align-items:stretch;",
+                for tab in tabs.into_iter() {
+                    {
+                        let entry = tab.entry;
+                        let lit = hover() == Some(Over::Song(entry));
+                        rsx! {
+                            div {
+                                key: "{entry.0}",
+                                "data-setlist-song": "{entry.0}",
+                                "data-current": if tab.current { "true" } else { "false" },
+                                title: "{tab.title}",
+                                style: "position:relative; flex:1 1 0px; min-width:0; height:100%; cursor:pointer;",
+                                onmousedown: move |event| event.stop_propagation(),
+                                onmouseenter: move |_| hover.set(Some(Over::Song(entry))),
+                                onmouseleave: move |_| hover.set(None),
+                                onclick: move |_| {
+                                    if let Some(action) = model::press(&set.peek(), entry) {
+                                        on_perform.call(action);
+                                    }
+                                },
+                                {page(SONG, tab_values(&tab, narrow, lit))}
                             }
                         }
                     }
                 }
             }
             {arrow(true, forward)}
+            {rule()}
+        }
+    }
+}
+
+/// The navigator, down the window's left while its switch is on: every
+/// song a bar filled as far as the set has got, the one loaded opened into
+/// its sections with its progress down the very edge. A song pressed hands
+/// its action to `on_perform`; a section pressed, its start to `on_seek`.
+#[component]
+pub fn Navigator(
+    set: Signal<Set>,
+    outlines: Signal<BTreeMap<EntryId, Outline>>,
+    project: Signal<ProjectState>,
+    playhead: Signal<f32>,
+    left_at: Signal<BTreeMap<EntryId, f64>>,
+    navigator: Signal<bool>,
+    on_perform: EventHandler<PerformAction>,
+    on_seek: EventHandler<f64>,
+) -> Element {
+    let look = theme::current::use_look();
+    let current = use_memo(move || model::outline(&project.read()));
+    if !navigator() || set.read().songs.is_empty() {
+        return rsx! {};
+    }
+    let rows = model::navigator(&set.read(), &outlines.read(), current.read().as_ref(), f64::from(playhead()), &left_at.read());
+    let ink = theme::pages::paint_of(look.chrome.text);
+    let ground = look.chrome.surface.css();
+    let border = look.chrome.border.css();
+    let page = |role: &str, values: Values| {
+        rsx! {
+            Page { pages: look.pages.clone(), role: role.to_owned(), values, ink, style: "position:absolute; inset:0;" }
+        }
+    };
+    rsx! {
+        div {
+            "data-setlist-navigator": "",
+            style: "position:relative; flex:none; width:{NAVIGATOR_WIDTH}px; height:100%; background:{ground}; border-right:1px solid {border}; \
+                    box-sizing:border-box; overflow-y:auto; display:flex; flex-direction:column;",
+            for song in rows {
+                div {
+                    key: "{song.entry.0}",
+                    style: "flex:none; display:flex; align-items:stretch; border-bottom:1px solid {border};",
+                    if song.open {
+                        div { style: "position:relative; flex:none; width:{NAV_EDGE}px;", {page(NAV_EDGE_PAGE, nav_values("", song.colour, song.progress, true))} }
+                    }
+                    div {
+                        style: "flex:1; min-width:0; display:flex; flex-direction:column; gap:1px;",
+                        div {
+                            "data-nav-song": "{song.entry.0}",
+                            style: "position:relative; flex:none; height:{NAV_SONG}px; cursor:pointer;",
+                            onclick: {
+                                let entry = song.entry;
+                                move |_| {
+                                    if let Some(action) = model::press(&set.peek(), entry) {
+                                        on_perform.call(action);
+                                    }
+                                }
+                            },
+                            {page(NAV_BAR, nav_values(&song.title, song.colour, song.progress, song.open))}
+                        }
+                        for (n, section) in song.sections.into_iter().enumerate() {
+                            div {
+                                key: "{n}",
+                                "data-nav-section": "{n}",
+                                style: "position:relative; flex:none; height:{NAV_SECTION}px; margin-left:{NAV_INDENT}px; cursor:pointer;",
+                                onclick: move |_| on_seek.call(section.start),
+                                {page(NAV_BAR, nav_values(&section.name, section.colour, section.progress, section.lit))}
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

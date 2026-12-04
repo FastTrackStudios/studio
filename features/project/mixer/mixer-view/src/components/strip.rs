@@ -14,6 +14,7 @@ use ::theme::pages::Values;
 use mixer::Levels;
 use mixer_view_model::Strip as Track;
 use mixer_view_model::gesture::{self, Feel};
+use mixer_view_model::hit::{self, Control, Drag, Press};
 use mixer_view_model::input::record_input_name;
 
 use crate::controls::{Held, commit, run, use_execute, use_live_track, use_track_store};
@@ -29,9 +30,15 @@ pub struct FaderHeld(pub Signal<Option<(String, f32, f64)>>);
 /// The page a strip is drawn by.
 const STRIP: &str = "mcp.strip";
 
-/// What a strip's controls are called in its page (`@name`) and to a script
-/// (`data-control`): the same word.
-const CONTROLS: &[&str] = &["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"];
+/// The strip's fields no mixer value fills yet: handed missing, so a page
+/// hides what binds them. Each goes when the child of #839 that serves it
+/// lands (trim and output #853, the loudness meters #854, automation #907,
+/// groups and VCAs #906, who holds a control #930).
+#[cfg(test)]
+pub(crate) const ABSENT: &[&str] = &[
+    "track.trim", "track.trim_label", "track.automation", "track.output", "track.notes", "track.has_notes", "track.group", "track.vca",
+    "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
+];
 
 /// A strip's width: the pack's `mcp.strip` as it drew it.
 #[must_use]
@@ -54,7 +61,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     let db = if track.volume > 0.0 { 20.0 * track.volume.log10() } else { f64::NEG_INFINITY };
     let label = if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() };
     let peak = levels.hold_left.max(levels.hold_right);
-    Values::new()
+    let values = Values::new()
         .text("track.name", &track.name)
         .text("track.label", &track.name)
         .num("track.label_size", 11.0)
@@ -104,8 +111,19 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .num("meter.hold_right", travel(levels.hold_right))
         .num("meter.peak", travel(peak))
         .flag("meter.clip", levels.clips > 0)
+        .num("meter.rms_left", travel(levels.rms_left))
+        .num("meter.rms_right", travel(levels.rms_right))
+        .num("track.width", track.width)
+        .num("track.pan_mode", f64::from(track.pan_mode.map_or(-1, mixer::PanMode::to_reaper)))
+        .num("track.pan_left", track.dual.left)
+        .num("track.pan_right", track.dual.right)
+        .flag("track.solo_safe", track.solo_safe)
         .text("ui.hover", hover.unwrap_or(""))
-        .text("ui.pressed", "")
+        .text("ui.pressed", "");
+    match &track.icon {
+        Some(icon) => values.text("track.icon", icon),
+        None => values,
+    }
 }
 
 /// One channel strip, drawn by the pack's `mcp.strip`: painted by Frame into
@@ -181,45 +199,35 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                 style: "position:absolute; left:0; top:0; width:100%; height:100%;",
                 onsize: move |at: (f64, f64)| painted.set(at),
             }
-            for name in CONTROLS.iter().copied().filter(|name| places.target(name).is_some()) {
+            for control in Control::ALL.iter().copied().filter(|control| places.target(control.name()).is_some()) {
                 {
+                    let name = control.name();
                     let at = places.target(name).unwrap_or_default();
                     let track = track.clone();
                     rsx! {
                         div {
                             key: "{name}",
                             "data-control": "{name}",
-                            style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; cursor:{cursor(name)};",
+                            style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; cursor:{control.cursor().css()};",
                             onmouseenter: move |_| hover.set(Some(name)),
                             onmouseleave: move |_| hover.set(None),
-                            onmousedown: move |evt: MouseEvent| match name {
-                                "fader" => held.set(Some((track.guid.clone(), evt.client_coordinates().y as f32, track.volume))),
-                                "mute" => run(execute, "mute", gesture::toggle_mute(&track)),
-                                "solo" => run(execute, "solo", gesture::toggle_solo(&track)),
-                                "arm" => run(execute, "arm", gesture::toggle_arm(&track)),
-                                "monitor" => run(execute, "monitor", gesture::step_monitoring(&track)),
-                                "routing" => run(execute, "routing", gesture::toggle_parent_send(&track)),
-                                "folder" => {
+                            onmousedown: move |evt: MouseEvent| match hit::press(control, &track) {
+                                Press::Edit(edit) => run(execute, name, edit),
+                                Press::Hold(Drag::Volume) => held.set(Some((track.guid.clone(), evt.client_coordinates().y as f32, track.volume))),
+                                Press::Fold => {
                                     if let Some(toggle) = onfoldertoggle {
                                         toggle.call(());
                                     }
                                 }
-                                _ => {}
+                                // Pan, width and trim drags, the lists and typed
+                                // entry: their hosts land with #853, #856 and #904.
+                                Press::Hold(_) | Press::Open(_) | Press::Type(_) | Press::Nothing => {}
                             },
                         }
                     }
                 }
             }
         }
-    }
-}
-
-/// The pointer over a control.
-fn cursor(name: &str) -> &'static str {
-    match name {
-        "fader" | "pan" => "ns-resize",
-        "name" => "text",
-        _ => "pointer",
     }
 }
 
@@ -230,14 +238,70 @@ mod tests {
     #[test]
     fn every_control_and_field_is_one_the_spec_lists_for_the_strip() {
         let part = ::theme::spec::part(STRIP).expect("the spec's strip");
-        for name in CONTROLS {
-            assert!(part.targets.contains(name), "@{name} is not in the spec's mcp.strip");
+        for control in Control::ALL {
+            assert!(part.targets.contains(&control.name()), "@{} is not in the spec's mcp.strip", control.name());
+        }
+        for target in part.targets {
+            assert!(Control::named(target).is_some(), "the spec's @{target} is no control of the mixer's");
         }
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
             assert!(part.fields.contains(&name), "the strip hands {name}, which the spec doesn't list for mcp.strip");
         }
+    }
+
+    /// Every field the spec lists for the strip is handed, or is one the
+    /// mixer doesn't serve yet (and the page hides).
+    #[test]
+    fn every_strip_field_is_bound() {
+        let part = ::theme::spec::part(STRIP).expect("the spec's strip");
+        let look = ::theme::Look::fts();
+        let track = Track { icon: Some("kick".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let values = strip_values(&look, &track, 371.0, Levels::default(), None);
+        let bound = values.named();
+        for field in part.fields {
+            assert!(bound.contains(field) != ABSENT.contains(field), "{field}: bound and absent both, or neither");
+        }
+    }
+
+    #[test]
+    fn uses_check_passes_and_names_every_field_the_strip_hands() {
+        assert_eq!(crate::USES.check(), Vec::new(), "the mixer draws with names the spec has");
+        let look = ::theme::Look::fts();
+        let track = Track { icon: Some("kick".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
+            assert!(crate::USES.fields.contains(&name), "the strip hands {name}, which USES doesn't declare");
+        }
+    }
+
+    /// A pack whose strip has no section for a control places no hit area
+    /// for it, and the host adds none: no gap, no dead box.
+    #[test]
+    fn a_theme_without_a_section_draws_no_gap() {
+        let pack = r##"<Document><Page name="mcp.strip"><Frame name="Strip" w=60 h=300 bind:h="h"><Rectangle name="Ground" w=60 h=300 bind:h="h" fill="#202020" /><Frame name="@mute" x=0 y=0 w=60 h=20 /><Frame name="@fader" x=0 y=20 w=60 h=200 /></Frame></Page></Document>"##;
+        let pages = ::theme::pages::Pages::compile(&[("mine.frame", pack)], None).expect("compiles over FTS");
+        let look = ::theme::Look::fts();
+        let values = strip_values(&look, &Track::new(track::TrackId(1), 0, "Kick"), 300.0, Levels::default(), None);
+        let places = pages.places(STRIP, (60.0, 300.0), &values);
+        let placed: Vec<&str> = Control::ALL.iter().map(|c| c.name()).filter(|name| places.target(name).is_some()).collect();
+        assert_eq!(placed, ["fader", "mute"], "only what the page places");
+        let fader = places.target("fader").expect("its fader");
+        assert_eq!((fader.y0, fader.height()), (20.0, 200.0), "straight under the mute: no room kept for the pan or the sends");
+    }
+
+    /// FTS's tall strip opens its channel section: every control the
+    /// mixer has a hit area for is placed.
+    #[test]
+    fn a_tall_fts_strip_places_every_control() {
+        let look = ::theme::Look::fts();
+        let mut track = Track { is_folder: true, ..Track::new(track::TrackId(1), 0, "Kick") };
+        track.armed = true;
+        track.record_input = Some(mixer::Input::Audio { channel: 0 });
+        let values = strip_values(&look, &track, 900.0, Levels::default(), None);
+        let places = look.pages.places(STRIP, (86.0, 900.0), &values);
+        let missing: Vec<&str> = Control::ALL.iter().map(|c| c.name()).filter(|name| places.target(name).is_none()).collect();
+        assert_eq!(missing, Vec::<&str>::new());
     }
 
     #[test]

@@ -183,6 +183,10 @@ setlist.workspace = true
 setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
+# `studio sync-check`: a session's sound at each of a REAPER project's regions.
+rpp.workspace = true
+hound.workspace = true
+time.workspace = true
 song.workspace = true
 session-text.workspace = true
 
@@ -194,14 +198,11 @@ fontique = { workspace = true, optional = true }
 signal-performance-conformance.workspace = true
 # A chart laid over a song, its folder shut on open (src/studio.rs).
 chart-apply.workspace = true
-# A transport state to check each press against (src/presses.rs).
-time.workspace = true
 # What the library test reads back (tests/library.rs).
 setlist.workspace = true
 audio-item.workspace = true
 tempfile = "3"
-# The R1 fixture's media, written for the two-process test (tests/two_processes.rs).
-hound.workspace = true
+# The R1 fixture's media, written for the two-process test (tests/two_processes.rs): hound, a dependency already.
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true

@@ -4,7 +4,8 @@
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
-use mixer_view_model::{Edit, Refusal, Strip as Track, gesture};
+use mixer_view_model::hit::{self, Control, Drag, Press};
+use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
 
@@ -171,7 +172,7 @@ pub fn MixerPanel(
     };
 
     rsx! {
-        div { "data-mixer": "", class: "h-full w-full flex flex-col bg-zinc-900 overflow-hidden",
+        div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:hidden; background:{look.mixer.strip.css()};",
             onmousemove: move |evt: MouseEvent| follow(evt.client_coordinates().y as f32, evt.modifiers().shift()),
             onmouseup: move |evt: MouseEvent| release(evt.client_coordinates().y as f32, evt.modifiers().shift()),
             onmouseleave: move |evt: MouseEvent| release(evt.client_coordinates().y as f32, evt.modifiers().shift()),
@@ -181,12 +182,6 @@ pub fn MixerPanel(
                 MeterFeed { levels }
             }
             MeterCopy { guids: shown.iter().map(|(track, ..)| track.guid.clone()).collect::<Vec<_>>(), meters: meters.clone() }
-
-            // Header
-            div { class: "px-3 py-1.5 border-b border-zinc-700 flex items-center justify-between flex-shrink-0",
-                h2 { class: "text-xs font-semibold text-zinc-300", "Mixer" }
-                span { class: "text-[10px] text-zinc-500", "{track_list.len()} tracks" }
-            }
 
             // The tracks' effects, REAPER's MCP FX lists, over their strips:
             // a row of their own, only when a track has any.
@@ -251,7 +246,7 @@ pub fn MixerPanel(
                         // take no pointer): the strips' coordinates, scrolled.
                         let on = evt.element_coordinates();
                         let (x, y) = (on.x + scroll.get(), on.y);
-                        hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), control_of(name.as_deref()?)?))));
+                        hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));
                     }
                 },
                 onmousedown: {
@@ -281,18 +276,17 @@ pub fn MixerPanel(
                             }
                             return;
                         }
-                        match name.as_deref() {
-                            Some("fader") => {
+                        let Some(control) = name.as_deref().and_then(Control::named) else { return };
+                        match hit::press(control, &track) {
+                            Press::Edit(edit) => run(execute, control.name(), edit),
+                            Press::Hold(Drag::Volume) => {
                                 let mut held = held.0;
                                 held.set(Some((track.guid.clone(), evt.client_coordinates().y as f32, track.volume)));
                             }
-                            Some("mute") => run(execute, "mute", gesture::toggle_mute(&track)),
-                            Some("solo") => run(execute, "solo", gesture::toggle_solo(&track)),
-                            Some("arm") => run(execute, "arm", gesture::toggle_arm(&track)),
-                            Some("monitor") => run(execute, "monitor", gesture::step_monitoring(&track)),
-                            Some("routing") => run(execute, "routing", gesture::toggle_parent_send(&track)),
-                            Some("folder") => toggle_folder(),
-                            _ => {}
+                            Press::Fold => toggle_folder(),
+                            // Pan, width and trim drags, the lists and typed
+                            // entry: their hosts land with #853, #856 and #904.
+                            Press::Hold(_) | Press::Open(_) | Press::Type(_) | Press::Nothing => {}
                         }
                     }
                 },
@@ -325,11 +319,6 @@ pub fn MixerPanel(
 
 /// How far a wheel's line scrolls the strips, pixels.
 const WHEEL_PX: f64 = 48.0;
-
-/// A page's hit area as one the surface acts on.
-fn control_of(name: &str) -> Option<&'static str> {
-    ["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"].into_iter().find(|control| *control == name)
-}
 
 fn hash_of(text: &str) -> u64 {
     use std::hash::{Hash as _, Hasher as _};

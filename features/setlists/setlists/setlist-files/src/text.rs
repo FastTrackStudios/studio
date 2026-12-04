@@ -285,6 +285,7 @@ fn entry_text(entry: &Entry) -> String {
             arrangement,
             key: entry_key,
             tempo,
+            part,
         } => {
             fields.push(format!("song {}", text(&song.0)));
             if !title.is_empty() {
@@ -298,6 +299,10 @@ fn entry_text(entry: &Entry) -> String {
             }
             if let Some(bpm) = tempo {
                 fields.push(format!("tempo {}", number(*bpm)));
+            }
+            if let Some(part) = part {
+                fields.push(format!("from {}", number(part.start)));
+                fields.push(format!("to {}", number(part.end)));
             }
         }
         Piece::Section { name } => fields.push(format!("section {}", quoted(name))),
@@ -661,6 +666,17 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
             arrangement: fields.take("arrangement").map(|v| reader.text(v)).transpose()?,
             key: fields.take("key").map(|v| reader.key(v)).transpose()?,
             tempo: fields.take("tempo").map(|v| reader.number(v, "a tempo in BPM")).transpose()?,
+            part: match (fields.take("from"), fields.take("to")) {
+                (None, None) => None,
+                (Some(from), Some(to)) => {
+                    let part = setlist::Part { start: reader.number(from, "where its part starts, seconds")?, end: reader.number(to, "where its part ends, seconds")? };
+                    if !part.is_valid() {
+                        return Err(reader.expected(to, "a part's end after its start (seconds, from 0)"));
+                    }
+                    Some(part)
+                }
+                (Some(only), None) | (None, Some(only)) => return Err(reader.expected(only, "a part as both `from` and `to`")),
+            },
         }
     } else if let Some(section) = fields.take("section") {
         Piece::Section { name: reader.text(section)? }

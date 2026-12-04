@@ -281,3 +281,82 @@ pub fn step(set: &Set, forward: bool) -> Option<PerformAction> {
 pub fn can_step(set: &Set, forward: bool) -> bool {
     set.neighbour(forward).is_some()
 }
+
+/// One song in the navigator (old Studio's `navigator.rs`): a bar filled as
+/// far as the set has got through it; the one loaded opened into its
+/// sections.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavSong {
+    pub entry: EntryId,
+    pub title: String,
+    pub colour: u32,
+    pub here: bool,
+    /// 0 to 1.
+    pub progress: f64,
+    /// The song loaded: its sections under it.
+    pub open: bool,
+    pub sections: Vec<NavSection>,
+}
+
+/// A section of the song loaded, in the navigator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavSection {
+    pub name: String,
+    pub colour: u32,
+    /// How far through the section the playhead is, 0 to 1.
+    pub progress: f64,
+    /// Where it starts: a press plays from here.
+    pub start: f64,
+    /// The section playing.
+    pub lit: bool,
+}
+
+/// The navigator's rows: every song of the set, each filled as far as the
+/// set has got through it (the playhead in the song loaded, where each
+/// other was left), the one loaded opened into its sections.
+pub fn navigator(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Option<&Outline>, playhead: f64, left_at: &BTreeMap<EntryId, f64>) -> Vec<NavSong> {
+    tabs(set, outlines, current, playhead, left_at, 0)
+        .into_iter()
+        .map(|tab| {
+            let outline = if tab.current { current.or_else(|| outlines.get(&tab.entry)) } else { None };
+            let sections = outline.map_or_else(Vec::new, |outline| {
+                outline
+                    .sections
+                    .iter()
+                    .enumerate()
+                    .map(|(n, span)| NavSection {
+                        name: span.name.clone(),
+                        colour: span.colour,
+                        progress: ((playhead - span.start) / (span.end - span.start).max(f64::EPSILON)).clamp(0.0, 1.0),
+                        start: span.start,
+                        lit: tab.playing == Some(n),
+                    })
+                    .collect()
+            });
+            NavSong {
+                entry: tab.entry,
+                title: tab.title,
+                colour: tab.colour,
+                here: tab.here,
+                progress: tab.progress,
+                open: tab.current,
+                sections,
+            }
+        })
+        .collect()
+}
+
+/// How many tabs the title bar shows (old Studio's `tabs_shown`): with a
+/// mouse, as many as fit at 110 px beside the bar's other controls (560 px
+/// of them), never fewer than three; a phone's width, two.
+pub fn tabs_shown(width: f64) -> usize {
+    const TAB_MIN: f64 = 110.0;
+    const CONTROLS: f64 = 560.0;
+    if width < 700.0 {
+        2
+    } else {
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a tab count")]
+        let fit = ((width - CONTROLS) / TAB_MIN).floor().max(3.0) as usize;
+        fit
+    }
+}

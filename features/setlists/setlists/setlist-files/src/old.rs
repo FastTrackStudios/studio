@@ -234,7 +234,7 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
                 title,
                 arrangement: arrangement.map(Into::into),
                 key: None,
-                tempo: None,
+                tempo: None, part: None,
             });
         }
     }
@@ -369,7 +369,7 @@ sleeptalker
                 title: "Know Me".into(),
                 arrangement: Some("Live".into()),
                 key: None,
-                tempo: None
+                tempo: None, part: None
             }
         );
         assert_eq!(pieces[3], &Piece::song(SongId("amazing-grace".into()), "Amazing Grace"));
