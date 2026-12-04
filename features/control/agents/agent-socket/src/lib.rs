@@ -125,32 +125,46 @@ pub trait Host: Send + Sync {
 }
 
 /// What a look asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Look {
-    #[serde(default = "Look::width")]
-    pub width: u32,
-    #[serde(default = "Look::height")]
-    pub height: u32,
-    /// A picture (PNG) as well as the anchors.
-    #[serde(default)]
+    /// A picture (PNG), not only the elements.
+    #[serde(default = "yes")]
     pub picture: bool,
+    /// The elements on screen (attributes, text, box): the anchor tree.
+    #[serde(default)]
+    pub elements: bool,
+    /// Only this element: a selector of its attributes
+    /// (`[data-anchor=mixer]`, `[data-strip][data-track-name=Bass]`).
+    #[serde(default)]
+    pub anchor: Option<String>,
+    /// Only this region, in the window's points: `[x, y, width, height]`.
+    #[serde(default)]
+    pub crop: Option<[f64; 4]>,
+    /// Scaled down by this much (0 to 1; 1 is the window's own pixels).
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// The size to draw at where a window has none of its own to give (a
+    /// headless one): points.
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
 }
 
-impl Look {
-    fn width() -> u32 {
-        1440
-    }
-    fn height() -> u32 {
-        900
-    }
+fn yes() -> bool {
+    true
 }
 
 impl Default for Look {
     fn default() -> Look {
         Look {
-            width: Look::width(),
-            height: Look::height(),
-            picture: false,
+            picture: true,
+            elements: false,
+            anchor: None,
+            crop: None,
+            scale: None,
+            width: None,
+            height: None,
         }
     }
 }

@@ -75,23 +75,49 @@ impl Windows {
             Op::new(
                 "studio.use_window",
                 Effect::Changes,
-                "Send this connection's calls to window `window` (0 is the first) from now on; none: the first, or the engine for what no window runs.",
-                object(json!({ "window": { "type": ["integer", "null"], "minimum": 0 } })),
+                "Send this connection's calls to a window from now on: by its number (0 is the main one), its id (`main`, `person-1`) or its title, as studio.windows lists them; none: the main one, or the engine for what no window runs.",
+                object(json!({ "window": { "type": ["integer", "string", "null"] } })),
             ),
             Op::new(
                 "studio.look",
                 Effect::Reads,
-                "What a window shows, drawn off screen from its state: every element and anchor on screen (attributes, text, box) and, unless `picture` is false, a PNG of it. Look after acting to see what changed.",
+                "A picture of a window as it is now, wherever it is on the desktop (covered, minimised, on another workspace or monitor, the screen locked): Studio's own drawing at the window's real size, never a screen capture. The main window on screen is its live document painted again (open menus included); a pop-out or a headless window is drawn again from its state. `anchor` crops to one element by a selector of its attributes (`[data-anchor=mixer]`, `[data-strip][data-track-name=Bass]`), `crop` to a region in points [x, y, w, h], `scale` shrinks it (0.25 is a quarter), `elements` adds the anchor tree. Not in it: what a panel draws only into a GPU texture of its own, a video frame, the stage viewer (a program of its own).",
                 object(json!({
-                    "window": { "type": "integer", "minimum": 0 },
-                    "width": { "type": "integer", "minimum": 320, "maximum": 3840 },
-                    "height": { "type": "integer", "minimum": 240, "maximum": 2160 },
+                    "window": { "type": ["integer", "string"] },
+                    "anchor": { "type": "string" },
+                    "crop": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                    "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                    "elements": { "type": "boolean" },
                     "picture": { "type": "boolean" },
-                    "elements": { "type": "boolean", "description": "Include the elements (default true)." },
+                    "width": { "type": "integer", "minimum": 320, "maximum": 7680 },
+                    "height": { "type": "integer", "minimum": 240, "maximum": 4320 },
                 })),
             ),
         ];
         Windows { client, ops }
+    }
+}
+
+impl Windows {
+    /// A window named by its number, id or title (`studio.windows`'s).
+    fn window_of(&self, named: &Value) -> Result<Option<usize>, Fault> {
+        match named {
+            Value::Null => Ok(None),
+            Value::Number(number) => Ok(number.as_u64().map(|n| n as usize)),
+            Value::String(name) => {
+                let windows = self.client.windows().map_err(|why| Fault::new(Class::Failed, why.to_string()))?;
+                let wanted = name.trim().to_lowercase();
+                windows
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|window| [&window["id"], &window["title"], &window["name"]].iter().any(|said| said.as_str().is_some_and(|said| said.to_lowercase() == wanted)))
+                    .and_then(|window| window["window"].as_u64())
+                    .map(|n| Some(n as usize))
+                    .ok_or_else(|| Fault::new(Class::NotFound, format!("no window is called {name}")).with_see(["studio.windows"]))
+            }
+            other => Err(Fault::bad_arguments("window", format!("{other} isn't a window's number, id or title"))),
+        }
     }
 }
 
@@ -105,26 +131,19 @@ impl Surface for Windows {
         match name.as_str() {
             "studio.windows" => self.client.windows().map_err(|why| Fault::new(Class::Failed, why.to_string())),
             "studio.use_window" => {
-                let window = args["window"].as_u64().map(|window| window as usize);
+                let window = self.window_of(&args["window"])?;
                 self.client.use_window(window);
                 Ok(json!({ "window": window }))
             }
             "studio.look" => {
                 let before = self.client.window();
-                if let Some(window) = args["window"].as_u64() {
-                    self.client.use_window(Some(window as usize));
+                if !args["window"].is_null() {
+                    self.client.use_window(self.window_of(&args["window"])?);
                 }
-                let look = Look {
-                    width: args["width"].as_u64().map_or(1440, |w| w as u32),
-                    height: args["height"].as_u64().map_or(900, |h| h as u32),
-                    picture: args["picture"].as_bool().unwrap_or(true),
-                };
+                let look: Look = serde_json::from_value(args.clone()).map_err(|why| Fault::bad_arguments("studio.look", why))?;
                 let seen = self.client.look(look);
                 self.client.use_window(before);
                 let mut seen = seen.map_err(|why| Fault::new(Class::Failed, why))?;
-                if args["elements"] == json!(false) {
-                    seen.as_object_mut().map(|fields| fields.remove("elements"));
-                }
                 if let Some(png) = seen.as_object_mut().and_then(|fields| fields.remove("png_base64")) {
                     seen[architect_mcp_images()] = json!([{ "data": png, "mimeType": "image/png" }]);
                 }
@@ -335,8 +354,10 @@ fn answer_without_pictures(mut answer: Value) -> Value {
     answer
 }
 
-/// `studio look [--out picture.png] [--window n] [--width w] [--height h]`:
-/// what a window shows: its elements as JSON on stdout, its picture to `--out`.
+/// `studio look [--out picture.png] [--window <n|id|title>] [--anchor <selector>]
+/// [--crop x,y,w,h] [--scale 0.5] [--elements]`: what a window shows: the
+/// answer as JSON on stdout (the elements with `--elements`), its picture
+/// to `--out`.
 pub fn look(args: &[String]) -> i32 {
     let client = match connect(&which(args)) {
         Ok(client) => client,
@@ -345,19 +366,29 @@ pub fn look(args: &[String]) -> i32 {
             return exit::NO_STUDIO;
         }
     };
-    if let Some(window) = flag(args, "--window").and_then(|window| window.parse().ok()) {
-        client.use_window(Some(window));
+    let windows = Windows::new(client);
+    let mut asked = serde_json::Map::new();
+    if let Some(window) = flag(args, "--window") {
+        asked.insert("window".into(), window.parse::<u64>().map_or_else(|_| json!(window), |n| json!(n)));
     }
+    if let Some(anchor) = flag(args, "--anchor") {
+        asked.insert("anchor".into(), json!(anchor));
+    }
+    if let Some(crop) = flag(args, "--crop") {
+        let numbers: Vec<f64> = crop.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        asked.insert("crop".into(), json!(numbers));
+    }
+    if let Some(scale) = flag(args, "--scale").and_then(|s| s.parse::<f64>().ok()) {
+        asked.insert("scale".into(), json!(scale));
+    }
+    asked.insert("elements".into(), json!(args.iter().any(|arg| arg == "--elements")));
     let out = flag(args, "--out");
-    let look = Look {
-        width: flag(args, "--width").and_then(|w| w.parse().ok()).unwrap_or(1440),
-        height: flag(args, "--height").and_then(|h| h.parse().ok()).unwrap_or(900),
-        picture: out.is_some(),
-    };
-    match client.look(look) {
+    asked.insert("picture".into(), json!(out.is_some()));
+    match windows.call("studio.look", Value::Object(asked)) {
         Ok(mut seen) => {
-            if let (Some(out), Some(png)) = (&out, seen.as_object_mut().and_then(|fields| fields.remove("png_base64"))) {
-                let bytes = base64::engine::general_purpose::STANDARD.decode(png.as_str().unwrap_or_default()).unwrap_or_default();
+            let image = seen.as_object_mut().and_then(|fields| fields.remove(architect_mcp_images()));
+            if let (Some(out), Some(image)) = (&out, image) {
+                let bytes = base64::engine::general_purpose::STANDARD.decode(image[0]["data"].as_str().unwrap_or_default()).unwrap_or_default();
                 if let Err(why) = std::fs::write(out, bytes) {
                     eprintln!("studio look: {out}: {why}");
                     return exit::REFUSED;
@@ -366,8 +397,8 @@ pub fn look(args: &[String]) -> i32 {
             println!("{seen}");
             0
         }
-        Err(why) => {
-            eprintln!("studio look: {why}");
+        Err(fault) => {
+            eprintln!("studio look: {fault}");
             exit::REFUSED
         }
     }

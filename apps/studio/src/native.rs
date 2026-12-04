@@ -31,12 +31,24 @@ pub fn run(platforms: Vec<Platform>) {
         title: "Studio".into(),
         size: (1440.0, 900.0),
         app_id: Some("studio".into()),
-        // STUDIO_CONTROL=<name>: answer `shot <path.png>` on a local socket
-        // (app-shell's; the window paints itself to a file, for tools).
-        control: std::env::var("STUDIO_CONTROL").ok(),
+        // The main window paints itself to a file when asked (`shot
+        // <path.png>`, app-shell's socket, this user's alone): what an
+        // agent's look takes (`control.rs`). Named STUDIO_CONTROL, or for
+        // this process.
+        control: Some(shot_name()),
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(main_window, popout, config);
+}
+
+/// The main window's shot socket's name (app-shell's control).
+fn shot_name() -> String {
+    std::env::var("STUDIO_CONTROL").unwrap_or_else(|_| format!("studio-{}", std::process::id()))
+}
+
+/// Where the main window answers `shot <path.png>`.
+pub fn shot_socket() -> std::path::PathBuf {
+    app_shell_native::shot::socket_path(&shot_name())
 }
 
 fn platform(n: usize) -> Option<Platform> {

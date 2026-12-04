@@ -12,7 +12,7 @@ The app side lives in `apps/studio/src/control.rs` and `apps/studio/src/agent.rs
 
 ## Using it
 
-Studio must be running (`studio …`); every Studio serves the socket unless `STUDIO_CONTROL=0` is set. Without a running Studio, `studio mcp --start` starts a headless one.
+Studio must be running (`studio …`); every Studio serves the socket unless `STUDIO_AGENTS=0` is set. Without a running Studio, `studio mcp --start` starts a headless one.
 
 An MCP client (Claude Code's `.mcp.json`, or any client that starts a server on stdio):
 

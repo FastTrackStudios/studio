@@ -29,7 +29,7 @@
 //! hosting isn't handed on; start Studio on the folder again to host it.
 //!
 //! **Agents.** Every Studio serves a control socket, this user's alone,
-//! behind a pass on a card beside it (`agent-socket`; `STUDIO_CONTROL=0`
+//! behind a pass on a card beside it (`agent-socket`; `STUDIO_AGENTS=0`
 //! turns it off): `studio mcp`, `studio do` and `studio look` act through
 //! it on this session and its windows, as a press would (`agent.rs`,
 //! `control.rs`). `--headless --keep` keeps a headless Studio running for
@@ -322,7 +322,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     let me = accounts.state();
     // Requests from outside (an agent's tools) wait here for the windows.
-    let control = (env("STUDIO_CONTROL").as_deref() != Some("0")).then(studio::control::Inbox::default);
+    let control = (env("STUDIO_AGENTS").as_deref() != Some("0")).then(studio::control::Inbox::default);
     let platforms = (0..options.people)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
@@ -387,7 +387,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // requests in; gone (socket and card) when the app ends.
     let _control = match control {
         Some(inbox) => {
-            let host = Arc::new(studio::control::Host { inbox, windows: platforms.len(), engine: engine.clone() });
+            // A window on screen answers shots of itself (app-shell's).
+            #[cfg(feature = "window")]
+            let shots = (!options.headless).then(native::shot_socket);
+            #[cfg(not(feature = "window"))]
+            let shots = None;
+            let host = Arc::new(studio::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots });
             match agent_socket::serve(host, "Studio", &agent_socket::runtime_path(), folder.as_deref()) {
                 Ok(serving) => {
                     eprintln!("studio: agents reach this Studio with `studio mcp` (control socket {})", serving.socket().display());
