@@ -1,5 +1,5 @@
 # The orchestra session as a full score (#1139): run with
-# `just harness apps/studio/harness/orchestra.harness --session features/ui/bench/golden-session/orchestra --size 5120x1440`
+# `just harness apps/studio/harness/orchestra.harness --session features/ui/bench/golden-session/orchestra --size 5120x1440 --screenset Score`
 join Cody
 as Cody
 frames 10
@@ -13,6 +13,12 @@ shot orchestra-score.png
 rows 0.78
 frames 60
 shot orchestra-whole.png
+# Scrolled into the phrases: each staff's clef, key and time kept at the left.
+scroll-to 5
+frames 60
+shot orchestra-scrolled.png
+scroll-to 0
+frames 30
 play
 frames 150
 shot orchestra-playing.png

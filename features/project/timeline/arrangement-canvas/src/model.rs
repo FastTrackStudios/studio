@@ -44,6 +44,12 @@ pub trait Detail: Send + Sync {
     /// the item's whole span across and of its height down, lit by the
     /// look's `score.playing` page while it plays. None by default.
     fn playing(&self, _at: f64, _pixels_per_second: f64, _height: f64, _out: &mut Vec<kurbo::Rect>) {}
+
+    /// What stays at the view's left edge (`left`, under `at`) once the
+    /// item's start has scrolled past it, over the items: `whole` its whole
+    /// span there (its slot's height). A staff's clef, key and time. Nothing
+    /// by default.
+    fn start(&self, _canvas: &mut dyn PageCanvas, _at: (kurbo::Affine, f64), _whole: kurbo::Rect, _pixels_per_second: f64) {}
 }
 
 /// The page that lights a note while it sounds (#1139).

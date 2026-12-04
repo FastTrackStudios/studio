@@ -751,6 +751,24 @@ impl Painter {
             }
         }
 
+        // Over the items, each staff's start at the left where its own has
+        // scrolled away (a score's continuous view keeps them).
+        if !(self.instanced.is_some() && self.keep_items) {
+            for (detail, whole) in starts(lanes, camera, (&plan, y0)) {
+                match &self.instanced {
+                    Some(instanced) => {
+                        let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+                        instanced.borrow_mut().detail_start(detail, (device, 0.0), whole, camera.zoom, clip);
+                    }
+                    None => {
+                        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, lanes.top, camera.width, camera.height));
+                        detail.start(&mut frame::theme::runtime::AnyRender(scene), (device, 0.0), whole, camera.zoom);
+                        scene.pop_layer();
+                    }
+                }
+            }
+        }
+
         if self.chunked && !lanes.runs.is_empty() {
             self.grow_overview(lanes, (&plan, rows.clone()), camera, &mut painted);
             // What this frame wants, soonest first, to the threads; another
@@ -1786,6 +1804,26 @@ fn grid(bars: &[f64], beats: u32, (from, to): (f64, f64), zoom: f64) -> Vec<(f64
         }
         if with_beats {
             out.extend((1..beats).map(|beat| (start + length(i) * f64::from(beat) / f64::from(beats), false)));
+        }
+    }
+    out
+}
+
+/// The score items on screen whose start is left of the view, each with
+/// its whole span (pixels from the lanes' left; `y0` the rows' top).
+fn starts<'l>(lanes: &'l Lanes, camera: &Camera, (plan, y0): (&crate::model::Plan<'_>, f64)) -> Vec<(&'l Arc<dyn crate::Detail>, Rect)> {
+    let mut out = Vec::new();
+    let (left_s, _) = camera.seconds();
+    for index in plan.between(camera.top, camera.top + (camera.height - lanes.top).max(0.0)) {
+        let (row_top, row_height) = plan.span(index);
+        for shown in &lanes.items[lanes.items_on(index)] {
+            let Some(detail) = &shown.detail else { continue };
+            if shown.start >= left_s || shown.start + shown.length <= left_s {
+                continue;
+            }
+            let x0 = camera.x_of(shown.start);
+            let top = y0 + row_top + 1.0;
+            out.push((detail, Rect::new(x0, top, x0 + shown.length * camera.zoom, top + (row_height - 3.0).max(1.0))));
         }
     }
     out

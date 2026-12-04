@@ -99,7 +99,7 @@ studio-orchestra *args="": helpers
     OTEL_SDK_DISABLED=true \
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
-    target/release-fast/studio target/golden-open/orchestra {{args}}
+    target/release-fast/studio target/golden-open/orchestra --screenset Score {{args}}
 
 # The golden bench headless under samply (no frame pointers needed): the
 # profile (open it with `samply load target/profiles/golden-bench.json.gz`,

@@ -143,13 +143,17 @@ pub const STAGE: &str = "Stage";
 /// over the lighting timeline.
 pub const IGNITION: &str = "Ignition";
 
+/// The window's own screenset for reading a score: the arrangement alone
+/// under the progress bar, every row's height for the staves (no mixer).
+pub const SCORE: &str = "Score";
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";
 
 /// The window's workspace as it starts: the contract's shipped screensets
-/// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`], [`MIDI`]
-/// and [`MUSIC_STAND`].
+/// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`], [`MIDI`],
+/// [`MUSIC_STAND`], [`STAGE`], [`IGNITION`] and [`SCORE`].
 pub fn starting_workspace() -> workspace::Workspace {
     use workspace::{ScreensetId, WorkspaceAction};
     let shipped = workspace::Workspace::default();
@@ -184,7 +188,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 6),
             name: Some(IGNITION.into()),
         })
-        .expect("Ignition is a new name and a new id");
+        .expect("Ignition is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 7),
+            name: Some(SCORE.into()),
+        })
+        .expect("Score is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours

@@ -143,16 +143,18 @@ fn ramp(x: f64, from: f64, to: f64) -> f64 {
 pub(crate) struct ScoreDetail {
     preview: Arc<ScorePreview>,
     inks: Inks,
+    /// What a staff's start is drawn on when it stays at the left.
+    paper: peniko::Color,
     /// What it holds and how it's inked, as a number.
     content: u64,
     length: f64,
 }
 
 impl ScoreDetail {
-    pub(crate) fn new(preview: Arc<ScorePreview>, inks: Inks, length: f64) -> ScoreDetail {
+    pub(crate) fn new(preview: Arc<ScorePreview>, (inks, paper): (Inks, peniko::Color), length: f64) -> ScoreDetail {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (preview.key, format!("{inks:?}")).hash(&mut hasher);
-        ScoreDetail { content: hasher.finish(), preview, inks, length }
+        ScoreDetail { content: hasher.finish(), preview, inks, paper, length }
     }
 
     fn staff(&self) -> &Staff {
@@ -249,6 +251,19 @@ impl arrangement_canvas::Detail for ScoreDetail {
             canvas.pop();
         }
         ready
+    }
+
+    fn start(&self, canvas: &mut dyn Canvas, (at, left): (Affine, f64), whole: Rect, pixels_per_second: f64) {
+        let t = self.engraved(pixels_per_second, whole.height());
+        if t <= 0.01 {
+            return;
+        }
+        let span = self.bars_span(whole, pixels_per_second);
+        let Some(engraving) = self.engraving(pixels_per_second, whole.height()).0.filter(|_| span.x0 < left && span.x1 > left) else { return };
+        let shown = Rect::new(left, whole.y0, whole.x1, whole.y1);
+        canvas.push_opacity(at, t as f32, &shown.to_path(0.1));
+        engraving.paint_start(canvas, (span, shown), at, self.paper);
+        canvas.pop();
     }
 
     fn playing(&self, at: f64, pixels_per_second: f64, height: f64, out: &mut Vec<Rect>) {

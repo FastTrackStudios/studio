@@ -12,7 +12,7 @@ use finale_import::score::layout::{ExplicitLayout, ExplicitSystem, LayoutOptions
 use finale_import::score::model::Score;
 use finale_import::score::section_marks::MarkStyle;
 use frame::render::canvas::{Canvas, Cmd, Recording};
-use kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
 
 /// Where a staff is engraved: each bar's width and the slot's height,
 /// pixels, and the staff space.
@@ -120,6 +120,8 @@ pub struct Engraved {
     pub heads: Vec<Head>,
     /// Where its top staff line is drawn, pixels from the slot's top.
     pub staff_top: Option<f64>,
+    /// How wide its clef, key and time are, from its left, pixels.
+    pub prefix: f64,
     /// The music as canvas calls, its glyphs already outlines: what is
     /// painted, every frame, with nothing read from a font.
     drawn: Vec<Piece>,
@@ -358,15 +360,17 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     let bars = geometry.widths.len();
     let width = geometry.width();
     let (mut root, mut found) = lay(score, geometry, &geometry.widths);
+    let mut prefix = None;
     // The prefix's width from where the first bar ended: the first bar
     // ended at P + w1·(W − P)/W.
     let w1 = geometry.widths.first().copied().unwrap_or(width);
     if bars > 1
         && let Some(first_end) = found.iter().copied().find(|x| *x > 1.0)
     {
-        let prefix = ((first_end - w1) / (1.0 - w1 / width.max(1e-9))).clamp(0.0, w1 * 0.9);
+        let wide = ((first_end - w1) / (1.0 - w1 / width.max(1e-9))).clamp(0.0, w1 * 0.9);
         let mut widths = geometry.widths.clone();
-        widths[0] = (w1 - prefix).max(1.0);
+        widths[0] = (w1 - wide).max(1.0);
+        prefix = Some(wide);
         (root, found) = lay(score, geometry, &widths);
     }
     // Where the bars should end, and how far the layout put them from it.
@@ -390,7 +394,9 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     let heads = heads(&root, score, geometry);
     let scene = engraving_canvas::record(&root, inks.and_then(Inks::map))?;
     let drawn = drawn(&scene, geometry.spatium);
-    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top, drawn })
+    // One bar: its clef, key and time end a space before its first note.
+    let prefix = prefix.or_else(|| heads.iter().flat_map(|head| &head.boxes).map(|b| b.x0).reduce(f64::min).map(|x| x - geometry.spatium)).unwrap_or(0.0).max(0.0);
+    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top, prefix, drawn })
 }
 
 impl Engraved {
@@ -405,17 +411,47 @@ impl Engraved {
     pub fn paint(&self, canvas: &mut dyn Canvas, slot: Rect, clip: Rect, at: Affine) {
         canvas.push_clip(at, &clip.to_path(0.1));
         let (sx, sy) = (slot.width() / self.width.max(1e-9), slot.height() / self.height.max(1e-9));
-        let fit = Affine::translate(slot.origin().to_vec2()) * Affine::scale_non_uniform(sx, sy);
-        let whole = at * fit;
         // What of it the clip shows, engraved pixels across.
-        let (from, to) = ((clip.x0 - slot.x0) / sx, (clip.x1 - slot.x0) / sx);
+        let shown = ((clip.x0 - slot.x0) / sx, (clip.x1 - slot.x0) / sx);
+        self.draw(canvas, at, (slot.origin(), sx, sy), |_, bounds| bounds.is_none_or(|b| b.x1 >= shown.0 && b.x0 <= shown.1));
+        canvas.pop();
+    }
+
+    /// Its clef, key and time drawn at the left of `clip` (the canvas's
+    /// units under `at`) on `paper`, over what's there: the start of a staff whose own
+    /// start has scrolled away, as a score's continuous view keeps them.
+    /// `slot` is the item's whole span and `clip` what of it shows, as
+    /// [`Engraved::paint`] has them.
+    pub fn paint_start(&self, canvas: &mut dyn Canvas, (slot, clip): (Rect, Rect), at: Affine, paper: peniko::Color) {
+        let sy = slot.height() / self.height.max(1e-9);
+        let tall = (sy * STEPS).round() / STEPS;
+        let wide = (self.prefix * tall).min(clip.width());
+        if wide < 1.0 {
+            return;
+        }
+        let strip = Rect::new(clip.x0, clip.y0, clip.x0 + wide, clip.y1);
+        canvas.push_clip(at, &strip.to_path(0.1));
+        canvas.fill(at, peniko::Fill::NonZero, &peniko::Brush::Solid(paper), None, &strip.to_path(0.1));
+        let prefix = self.prefix;
+        self.draw(canvas, at, (Point::new(clip.x0, slot.y0), tall, sy), |piece, bounds| match (piece.stretch, bounds) {
+            (Stretch::Exact, Some(b)) => b.x0 < prefix,
+            (Stretch::Kept, Some(b)) => b.x1 <= prefix,
+            (_, None) => true,
+            _ => false,
+        });
+        canvas.pop();
+    }
+
+    /// The pieces `keep` passes, at `origin` stretched `sx` across and `sy`
+    /// down (glyphs at their own shape, slurs' width in steps).
+    fn draw(&self, canvas: &mut dyn Canvas, at: Affine, (origin, sx, sy): (Point, f64, f64), keep: impl Fn(&Piece, Option<Rect>) -> bool) {
+        let fit = Affine::translate(origin.to_vec2()) * Affine::scale_non_uniform(sx, sy);
+        let whole = at * fit;
         // A row's height changes the glyphs' size in steps too.
         let tall = (sy * STEPS).round() / STEPS;
         let stepped = (sx * STEPS).round() / STEPS;
         for piece in &self.drawn {
-            if let Some(bounds) = piece.bounds
-                && (bounds.x1 < from || bounds.x0 > to)
-            {
+            if !keep(piece, piece.bounds) {
                 continue;
             }
             match (&piece.cmd, piece.stretch, piece.bounds) {
@@ -428,6 +464,5 @@ impl Engraved {
                 (cmd, _, _) => cmd.replay(canvas, whole),
             }
         }
-        canvas.pop();
     }
 }

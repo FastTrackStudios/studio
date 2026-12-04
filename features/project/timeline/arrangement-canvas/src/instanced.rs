@@ -881,6 +881,12 @@ impl Instanced {
         self.to_overlay = false;
     }
 
+    /// `detail`'s start kept at `left` (under `at`) over the items placed
+    /// so far ([`crate::Detail::start`]).
+    pub(crate) fn detail_start(&mut self, detail: &Arc<dyn crate::Detail>, (at, left): (Affine, f64), whole: Rect, zoom: f64, clip: Rect) {
+        detail.start(&mut Instancing::new(self, clip, 1.0), (at, left), whole, zoom);
+    }
+
     /// The play cursor over the items ([`crate::cursor::paint_play`]'s, a
     /// primitive each): its trail and glow fading left from `x`, then its
     /// line; target pixels, `scale` of them a logical one.

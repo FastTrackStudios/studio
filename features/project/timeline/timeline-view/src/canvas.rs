@@ -290,7 +290,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     own.mix(white, t)
                 });
                 let inks = score_items::Inks { notes: ::theme::pages::paint_of(notes), staff: ::theme::pages::paint_of(look.items.score_staff) };
-                Some(Arc::new(crate::score::ScoreDetail::new(score.clone(), inks, item.length.as_seconds())))
+                Some(Arc::new(crate::score::ScoreDetail::new(score.clone(), (inks, ::theme::pages::paint_of(look.items.score_paper)), item.length.as_seconds())))
             }
             _ => None,
         };
