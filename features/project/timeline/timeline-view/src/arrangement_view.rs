@@ -989,6 +989,15 @@ pub fn ArrangementView(
         let (published, scene, rows_laid) = (published.clone(), scene.clone(), rows_laid.clone());
         std::rc::Rc::new(move || as_drawn(published.borrow().as_ref()?, &scene.borrow(), rows_laid.get(), &kept))
     };
+    // The envelope lanes as drawn (their points, their items), by track in
+    // order: a point added, moved or removed is laid out again. (Read from
+    // the map in its own order the key changed at random, so an edit to a
+    // lane was published only when the order happened to differ.)
+    let envelopes_drawn = {
+        let mut lanes: Vec<(&String, &Vec<EnvelopeLaneView>)> = env_lanes_snapshot.iter().collect();
+        lanes.sort_by(|a, b| a.0.cmp(b.0));
+        key_of_parts(format!("{lanes:?}"))
+    };
     // Published again only when what it's laid out from changed: an edit's
     // first render (the build asked for not made yet) lays out nothing new.
     let publish_from = key_of_parts(format!(
@@ -1007,7 +1016,7 @@ pub fn ArrangementView(
         tracks.iter().map(|track| (track.id, track.color, track.selected, &track.name)).collect::<Vec<_>>(),
         (&regions, &markers),
         (renaming.peek().as_ref().map(|typing| typing.track), retyping.peek().as_ref().map(|typing| typing.typed.clone())),
-        (shown_lanes.len(), env_lanes_snapshot.iter().map(|(guid, lanes)| (guid, lanes.len())).collect::<Vec<_>>()),
+        (shown_lanes.len(), envelopes_drawn),
         wave_version,
         key_and_chords,
         std::sync::Arc::as_ptr(&look) as usize,
