@@ -180,8 +180,8 @@ fn a_stage_frame_shows_the_items_fixtures_in_their_colours_then() {
 }
 
 /// Asked for while it plays, an item's stage frame is made off the caller's
-/// thread with the one after it; the next ask shows the last made until
-/// its own is.
+/// thread with the one after it (each ask that finds its frame made asks
+/// for the next); a frame not made yet shows the newest made before it.
 #[test]
 fn an_items_stage_frames_are_made_ahead_and_the_last_shown_meanwhile() {
     let project = ootb();
@@ -199,7 +199,10 @@ fn an_items_stage_frames_are_made_ahead_and_the_last_shown_meanwhile() {
     let rows = rows(&show, &item);
     assert_eq!(first.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 30).rgba.as_slice());
     assert_eq!(next.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 31).rgba.as_slice());
-    let (shown, current) = picture.frame(90).expect("the last made, meanwhile");
-    assert!(!current);
-    assert!(shown.data.id() == next.data.id() || shown.data.id() == first.data.id());
+    // 31 found made asked for 32: made before anything else is asked (a
+    // worker may make it at once, or later), so the newest before 90 is 32.
+    pictures.settle();
+    let (shown, current) = picture.frame(90).expect("the newest made, meanwhile");
+    assert!(!current, "90 isn't made yet");
+    assert_eq!(shown.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 32).rgba.as_slice(), "the newest made before 90: 32");
 }
