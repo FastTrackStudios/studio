@@ -944,6 +944,7 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("arrange.snare", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
+    ("editor.empty", "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)"),
     (
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
@@ -1050,12 +1051,15 @@ mod tests {
             .filter(|n| n.starts_with("editor."));
         // Presence pages (they bind the person) are shown by the people
         // shot, not the editor's (#1137).
-        let pages: Vec<&str> = spec::PARTS
+        // The editor with nothing open (`editor.empty`) is no shot's: it
+        // is explained in UNSHOWN.
+        let all: Vec<&str> = spec::PARTS
             .iter()
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(pages.len(), 20, "the spec's editor pages");
+        assert_eq!(all.len(), 21, "the spec's editor pages");
+        let pages: Vec<&str> = all.into_iter().filter(|name| *name != "editor.empty").collect();
         for name in tokens.chain(pages) {
             assert!(
                 SHOTS.iter().any(|s| s.shows(name)),
