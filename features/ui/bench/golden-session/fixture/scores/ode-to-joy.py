@@ -8,7 +8,9 @@ for this tree so that every instrument of the orchestra plays: it is not
 Beethoven's scoring (his finale has no tuba and a different texture).
 
 24 bars at quarter = 120, 4/4:
-  1-8   D major, p: woodwinds and strings, Violin 2 divisi, horns holding.
+  1-8   D major, p: woodwinds and strings, Violin 2 divisi, horns holding,
+        the rest of the brass under them pp (held chords, every staff of
+        the orchestra written from bar 1).
   9-16  mf, crescendo: Violin 1 takes the tune, Violin 2 and Viola in
         triplet eighths (the tuplets), the brass entering at bar 13.
   17-24 F major (the key change), ff: everyone, tutti, to a held F chord.
@@ -273,8 +275,16 @@ for bar in range(8):
         TIM.voice(bar, 1, [([root + ("2" if root in "AG" else "3" if root == "D" else "2")], W, {"orn": ['<tremolo type="single">3</tremolo>']})])
     if bar in (0, 4):
         PERC.voice(bar, 1, [(["TRI"], Q, {}), (None, Q, {}), (None, H, {})])
+    # The brass under the horns, held: the trumpet on the chord's fifth,
+    # the trombones its third and fifth, the bass trombone and tuba its root.
+    TP.voice(bar, 1, [([chord_pitch(bar, 0, 2, 4)], H, {"art": ["tenuto"]}), ([chord_pitch(bar, 1, 2, 4)], H, {"art": ["tenuto"]})])
+    TB.voice(bar, 1, [([chord_pitch(bar, 0, 1, 3), chord_pitch(bar, 0, 2, 3)], H, {}), ([chord_pitch(bar, 1, 1, 3), chord_pitch(bar, 1, 2, 3)], H, {})])
+    roots(BTB, bar, 2, [(0, H), (1, H)])
+    TU.voice(bar, 1, [([chord_pitch(bar, 0, 0, 1)], W, {})])
 for part in (FL, OB, CL, BN, HN, VN1, VN2, VA, VC, CB, TIM, PERC):
     part.say(0, dynamic("p"))
+for part in (TP, TB, BTB, TU):
+    part.say(0, dynamic("pp"))
 VN2.say(0, words("div."))
 CB.say(0, words("pizz."))
 # Section 2: bars 9-16, mf, crescendo from 13.

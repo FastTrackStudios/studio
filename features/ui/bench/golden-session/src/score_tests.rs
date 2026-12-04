@@ -24,7 +24,7 @@ fn staves_of(name: &str) -> Vec<Staff> {
 /// `staff` at `pps` pixels a second in a slot `height` tall.
 fn geometry(staff: &Staff, pps: f64, height: f64) -> Geometry {
     let staves = staff.instrument.staves();
-    Geometry { widths: staff.bars.iter().map(|bar| (bar.seconds.1 - bar.seconds.0) * pps).collect(), height, spatium: height / if staves > 1 { 20.0 } else { 11.0 }, staves }
+    Geometry { widths: staff.bars.iter().map(|bar| (bar.seconds.1 - bar.seconds.0) * pps).collect(), height, spatium: height / if staves > 1 { 20.0 } else { 11.0 }, staves, chart: false }
 }
 
 fn out(name: &str) -> PathBuf {
@@ -35,13 +35,26 @@ fn out(name: &str) -> PathBuf {
 
 /// A picture of `engraved` on a light ground, to look at.
 fn picture(name: &str, engraved: &score_items::Engraved) {
+    picture_of(name, engraved, engraved.scene.clone());
+}
+
+/// A picture of `engraved` as the arrangement paints it ([`score_items::Engraved::paint`]
+/// onto a Frame canvas): the same as its recording.
+fn painted(name: &str, engraved: &score_items::Engraved) {
+    let mut scene = anyrender::Scene::new();
+    let whole = kurbo::Rect::new(0.0, 0.0, engraved.width, engraved.height);
+    engraved.paint(&mut frame::theme::runtime::AnyRender(&mut scene), whole, whole, kurbo::Affine::IDENTITY);
+    picture_of(name, engraved, scene);
+}
+
+fn picture_of(name: &str, engraved: &score_items::Engraved, scene: anyrender::Scene) {
     let (w, h) = (engraved.width.ceil() as u32, engraved.height.ceil() as u32);
     let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
     let mut pixels = Vec::new();
     renderer.render_to_vec(
         |painter| {
             painter.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::from_rgb8(24, 34, 44), None, &kurbo::Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
-            painter.append_scene(engraved.scene.clone(), kurbo::Affine::IDENTITY);
+            painter.append_scene(scene, kurbo::Affine::IDENTITY);
         },
         &mut pixels,
     );
@@ -87,4 +100,29 @@ fn a_parts_phrases_put_their_staff_at_one_height() {
         .collect();
     assert_eq!(tops.len(), 3);
     assert!(tops.windows(2).all(|w| (w[0] - w[1]).abs() < 0.01), "{tops:?}");
+}
+
+/// A chord chart's bars along the timeline, engraved by the chart
+/// engraver itself (its fonts, slashes, symbols, cues), each where the
+/// song's tempo map puts it: "Harbor Lights", keyflow-lang's made-up
+/// master rhythm chart (pushes, hits, a key and a meter change).
+#[test]
+fn a_chord_charts_bars_engrave_along_the_timeline_as_its_pages_draw_them() {
+    let text = include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf");
+    let layout = chart_apply::layout(text).expect("the chart lays out");
+    let played: Vec<(f64, usize, usize)> = layout.bars.iter().map(|bar| (bar.at, bar.section, bar.index)).collect();
+    let staff = Staff::of_chart(std::sync::Arc::from(text), &played, (0.0, layout.song_end), &layout.tempo, "CHORD");
+    assert!(staff.bars.len() > 8, "the song's bars");
+    assert!(staff.chart.iter().filter(|bar| bar.is_some()).count() + 2 >= staff.bars.len(), "every bar but the count-in the chart's: {:?}", staff.chart);
+    let piece = staff.window(0, 12);
+    let geometry = Geometry { widths: piece.bars.iter().map(|bar| (bar.seconds.1 - bar.seconds.0) * 120.0).collect(), height: 140.0, spatium: 140.0 / 21.0, staves: 1, chart: true };
+    let inks = score_items::Inks { notes: peniko::Color::from_rgb8(250, 250, 250), staff: peniko::Color::from_rgba8(212, 212, 216, 110) };
+    let engraved = score_items::engrave_chart(text, &piece.chart, &geometry, Some(inks)).expect("engraved");
+    picture("chart", &engraved);
+    painted("chart-painted", &engraved);
+    // As the chart's own pages ink it.
+    painted("chart-paper", &score_items::engrave_chart(text, &piece.chart, &geometry, None).expect("engraved"));
+    assert_eq!(engraved.barlines.len(), 12);
+    assert!(engraved.staff_top.is_some_and(|top| (top - geometry.staff_top()).abs() < 1.0), "the staff where the row puts it: {:?}", engraved.staff_top);
+    assert!(engraved.prefix > 0.0, "a clef, key and time at its start");
 }

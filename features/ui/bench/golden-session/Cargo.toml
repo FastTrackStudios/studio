@@ -55,6 +55,11 @@ routing.workspace = true
 # The Ode's items engraved (score-items' tests live here, so its own
 # manifest reaches no further than the engraver), and pictures of them.
 score-items.workspace = true
+# A chart laid over an empty song (examples/chart_session.rs): its
+# Master Rhythm row seen in the arrangement.
+chart-apply.workspace = true
+midi-conventions.workspace = true
+frame.workspace = true
 finale-import = { workspace = true, default-features = false }
 anyrender.workspace = true
 anyrender_vello_cpu.workspace = true

@@ -23,12 +23,18 @@ pub struct Geometry {
     pub spatium: f64,
     /// How many staves (two for a grand staff).
     pub staves: u8,
+    /// A chord chart's (the Master Rhythm): its staff in the bottom half,
+    /// the top half for its chords' symbols and sections' names.
+    pub chart: bool,
 }
 
 impl Geometry {
     /// The top staff's top line, from the slot's top: the staves in the
     /// middle, a little high, so dynamics and hairpins have the room below.
     pub fn staff_top(&self) -> f64 {
+        if self.chart {
+            return (self.height - 7.0 * self.spatium).max(self.spatium);
+        }
         let tall = if self.staves > 1 { 14.0 } else { 4.0 } * self.spatium;
         ((self.height - tall) / 2.0 - 0.5 * self.spatium).max(self.spatium)
     }
@@ -54,6 +60,19 @@ impl Inks {
     fn map(self) -> Option<InkMap> {
         InkMap::from_render_config(&RenderConfig {
             background_color: peniko::Color::TRANSPARENT,
+            staff_color: self.notes,
+            foreground_color: self.notes,
+            accents: vec![(STAFF_MARK, self.staff)],
+            ..RenderConfig::default()
+        })
+    }
+
+    /// [`Self::map`] for a chord chart: its white stays white (the chart
+    /// engraver draws no paper behind its words; its white is a section
+    /// capsule's text).
+    fn chart_map(self) -> Option<InkMap> {
+        InkMap::from_render_config(&RenderConfig {
+            background_color: peniko::Color::WHITE,
             staff_color: self.notes,
             foreground_color: self.notes,
             accents: vec![(STAFF_MARK, self.staff)],
@@ -125,6 +144,17 @@ pub struct Engraved {
     /// The music as canvas calls, its glyphs already outlines: what is
     /// painted, every frame, with nothing read from a font.
     drawn: Vec<Piece>,
+}
+
+/// The faces a part's text is set in that the chart bundle doesn't carry
+/// (finale-import's FreeSerif, by family): measured in them by the layout,
+/// so drawn in them too. The renderer picks a face by family alone, so
+/// bold and italic text is drawn in the regular face, at its own widths.
+fn text_faces() -> [(&'static str, std::sync::Arc<Vec<u8>>); 1] {
+    // layout:allow(static) the one copy of the face every engraving shares
+    static SERIF: std::sync::OnceLock<std::sync::Arc<Vec<u8>>> = std::sync::OnceLock::new();
+    let serif = SERIF.get_or_init(|| std::sync::Arc::new(finale_import::score::fonts::serif_regular().to_vec()));
+    [(finale_import::score::fonts::SERIF_FAMILY, serif.clone())]
 }
 
 /// One canvas call of an engraving, with what painting it stretched needs.
@@ -392,11 +422,61 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     }
     let staff_top = staff_top_of(&root, width);
     let heads = heads(&root, score, geometry);
-    let scene = engraving_canvas::record(&root, inks.and_then(Inks::map))?;
+    let scene = engraving_canvas::record_with(&root, inks.and_then(Inks::map), &text_faces())?;
     let drawn = drawn(&scene, geometry.spatium);
     // One bar: its clef, key and time end a space before its first note.
     let prefix = prefix.or_else(|| heads.iter().flat_map(|head| &head.boxes).map(|b| b.x0).reduce(f64::min).map(|x| x - geometry.spatium)).unwrap_or(0.0).max(0.0);
     Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top, prefix, drawn })
+}
+
+/// The chord chart `text` engraved along its bars (#1139): `bars` the
+/// written bar each of `geometry`'s plays (its section's index in the
+/// chart, its own in the section; none: a count-in), laid out by the chart
+/// engraver itself, as the chart's own pages are (its Page preset, its
+/// fonts: the same code draws each bar), scaled to `geometry`'s staff
+/// space, every barline where `geometry` puts it.
+///
+/// # Errors
+/// The text doesn't read, or the engraver's fonts didn't load.
+pub fn engrave_chart(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry, inks: Option<Inks>) -> Result<Engraved, String> {
+    use engraver::api::pipeline::{ChartPipeline, Preset, PresetOptions};
+    use engraver::layout::chart::BarAlong;
+    let chart = keyflow_lang::text::chart::parse_chart(text).map_err(|why| why.to_string())?;
+    let pipeline = ChartPipeline::shared().map_err(|why| why.to_string())?;
+    let (_, config) = ChartPipeline::resolve_preset(Preset::Page, PresetOptions::for_export());
+    // The chart's own units to the slot's pixels.
+    let scale = geometry.spatium / config.spatium.max(1e-9);
+    let mut x = 0.0;
+    let along: Vec<BarAlong> = geometry
+        .widths
+        .iter()
+        .enumerate()
+        .map(|(n, width)| {
+            // A count-in bar (a compact section's) is drawn as an empty bar.
+            let bar = bars.get(n).copied().flatten().filter(|(section, _)| chart.sections.get(*section).is_some_and(|s| !s.section.section_type.is_compact()));
+            let laid = BarAlong { x: x / scale, width: width / scale, bar };
+            x += width;
+            laid
+        })
+        .collect();
+    let laid = pipeline.engine().layout_chart_along_with_config(&chart, &along, geometry.staff_top() / scale, &config);
+    let mut root = laid.scene;
+    let width = geometry.width();
+    // Its staff lines found in the chart's own units, then scaled.
+    if inks.is_some() {
+        mark_staff_lines(&mut root, width / scale);
+    }
+    let staff_top = staff_top_of(&root, width / scale).map(|top| top * scale);
+    root.transform = Affine::scale(scale) * root.transform;
+    let mut ends = Vec::with_capacity(geometry.widths.len());
+    let mut end = 0.0;
+    for w in &geometry.widths {
+        end += w;
+        ends.push(end);
+    }
+    let scene = engraving_canvas::record(&root, inks.and_then(Inks::chart_map))?;
+    let drawn = drawn(&scene, geometry.spatium);
+    Ok(Engraved { scene, width, height: geometry.height, barlines: ends, off: 0.0, heads: Vec::new(), staff_top, prefix: laid.prefix_width * scale, drawn })
 }
 
 impl Engraved {

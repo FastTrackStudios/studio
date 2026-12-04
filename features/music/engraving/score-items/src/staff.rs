@@ -50,38 +50,51 @@ pub struct Staff {
     pub places: Vec<(i64, Notation)>,
     /// How long the item is, seconds.
     pub seconds: f64,
+    /// A chord chart's staff (the Master Rhythm): its Keyflow text, and
+    /// for each bar the written bar that plays there (its section's index
+    /// in the chart, its own in the section; none: a count-in). Empty for a
+    /// part of notes.
+    pub chart: Vec<Option<(usize, usize)>>,
+    pub chart_text: Option<std::sync::Arc<str>>,
+}
+
+/// The bars from `begin` to `end` quarter notes on `tempo`, ticks and
+/// seconds from `position` seconds.
+fn bars_of(tempo: &TempoMap, (position, length): (f64, f64)) -> Vec<Bar> {
+    let tpq = TICKS_PER_QUARTER as f64;
+    let begin = tempo.beats_at(Seconds(position)).0;
+    let end = tempo.beats_at(Seconds(position + length)).0;
+    let tick_of = |beats: f64| ((beats - begin) * tpq).round() as i64;
+    let seconds_of = |beats: f64| tempo.seconds_at(Beats(beats)).0 - position;
+    let mut bars = Vec::new();
+    let mut number = tempo.bar_at_beats(Beats(begin)).bar;
+    loop {
+        let start = tempo.beats_at_bar(BarPosition { bar: number, beat: 1, fraction: 0.0 }).0;
+        if start >= end - 1e-6 {
+            break;
+        }
+        let next = tempo.beats_at_bar(BarPosition { bar: number + 1, beat: 1, fraction: 0.0 }).0;
+        let signature = tempo.signature_at(Seconds(tempo.seconds_at(Beats(start)).0 + 1e-6));
+        bars.push(Bar {
+            number,
+            start: tick_of(start),
+            length: tick_of(next) - tick_of(start),
+            meter: (signature.numerator, signature.denominator),
+            seconds: (seconds_of(start), seconds_of(next)),
+        });
+        number += 1;
+        if bars.len() > 4096 {
+            break;
+        }
+    }
+    bars
 }
 
 impl Staff {
     /// `midi`, an item at `position` seconds lasting `length`, on a track
     /// named `track`, its bars from `tempo`.
     pub fn of_item(midi: &MidiItem, (position, length): (f64, f64), tempo: &TempoMap, track: &str) -> Staff {
-        let tpq = TICKS_PER_QUARTER as f64;
-        let begin = tempo.beats_at(Seconds(position)).0;
-        let end = tempo.beats_at(Seconds(position + length)).0;
-        let tick_of = |beats: f64| ((beats - begin) * tpq).round() as i64;
-        let seconds_of = |beats: f64| tempo.seconds_at(Beats(beats)).0 - position;
-        let mut bars = Vec::new();
-        let mut number = tempo.bar_at_beats(Beats(begin)).bar;
-        loop {
-            let start = tempo.beats_at_bar(BarPosition { bar: number, beat: 1, fraction: 0.0 }).0;
-            if start >= end - 1e-6 {
-                break;
-            }
-            let next = tempo.beats_at_bar(BarPosition { bar: number + 1, beat: 1, fraction: 0.0 }).0;
-            let signature = tempo.signature_at(Seconds(tempo.seconds_at(Beats(start)).0 + 1e-6));
-            bars.push(Bar {
-                number,
-                start: tick_of(start),
-                length: tick_of(next) - tick_of(start),
-                meter: (signature.numerator, signature.denominator),
-                seconds: (seconds_of(start), seconds_of(next)),
-            });
-            number += 1;
-            if bars.len() > 4096 {
-                break;
-            }
-        }
+        let bars = bars_of(tempo, (position, length));
         let notes: Vec<StaffNote> = midi
             .notes
             .iter()
@@ -100,6 +113,66 @@ impl Staff {
         keys.sort_by_key(|(at, _, _)| *at);
         places.sort_by_key(|(at, _)| *at);
         let pitches: Vec<u8> = notes.iter().map(|note| note.pitch).collect();
-        Staff { name: track.to_owned(), instrument: Instrument::for_track(track, &pitches), bars, notes, keys, places, seconds: length }
+        Staff { name: track.to_owned(), instrument: Instrument::for_track(track, &pitches), bars, notes, keys, places, seconds: length, chart: Vec::new(), chart_text: None }
+    }
+
+    /// The chord chart `text` as a Master Rhythm staff, for its item at
+    /// `position` seconds lasting `length` on a track named `track`:
+    /// `played` is each bar the chart plays, where it starts (quarter notes
+    /// on `tempo`) and the written bar it is (section, bar in it).
+    pub fn of_chart(text: std::sync::Arc<str>, played: &[(f64, usize, usize)], (position, length): (f64, f64), tempo: &TempoMap, track: &str) -> Staff {
+        let bars = bars_of(tempo, (position, length));
+        let chart = bars
+            .iter()
+            .map(|bar| {
+                let at = tempo.beats_at(Seconds(position + bar.seconds.0)).0;
+                played.iter().find(|(start, _, _)| (start - at).abs() < 1e-3).map(|(_, section, measure)| (*section, *measure))
+            })
+            .collect();
+        Staff {
+            name: track.to_owned(),
+            instrument: Instrument::plain(crate::instrument::StaffClef::Treble),
+            bars,
+            notes: Vec::new(),
+            keys: Vec::new(),
+            places: Vec::new(),
+            seconds: length,
+            chart,
+            chart_text: Some(text),
+        }
+    }
+
+    /// Whether it's a chord chart's staff.
+    pub fn is_chart(&self) -> bool {
+        !self.chart.is_empty()
+    }
+
+    /// Bars `from` to `to` (not including it) as a staff of their own, from
+    /// the first's start: what a long item is engraved in, a piece at a
+    /// time. A note held into the first bar starts there; the key in force
+    /// there is its key.
+    #[must_use]
+    pub fn window(&self, from: usize, to: usize) -> Staff {
+        let to = to.min(self.bars.len());
+        let from = from.min(to);
+        let Some(first) = self.bars.get(from) else { return Staff { bars: Vec::new(), notes: Vec::new(), places: Vec::new(), chart: Vec::new(), ..self.clone() } };
+        let (base, base_seconds) = (first.start, first.seconds.0);
+        let end = self.bars[to - 1].start + self.bars[to - 1].length;
+        let bars: Vec<Bar> = self.bars[from..to].iter().map(|bar| Bar { start: bar.start - base, seconds: (bar.seconds.0 - base_seconds, bar.seconds.1 - base_seconds), ..*bar }).collect();
+        let notes = self
+            .notes
+            .iter()
+            .filter(|note| note.start < end && note.start + note.length > base)
+            .map(|note| {
+                let start = note.start.max(base);
+                StaffNote { start: start - base, length: note.start + note.length - start, ..note.clone() }
+            })
+            .collect();
+        let mut keys: Vec<(i64, i8, bool)> = self.keys.iter().rfind(|(at, _, _)| *at <= base).map(|(_, sharps, minor)| (0, *sharps, *minor)).into_iter().collect();
+        keys.extend(self.keys.iter().filter(|(at, _, _)| *at > base && *at < end).map(|(at, sharps, minor)| (at - base, *sharps, *minor)));
+        let places = self.places.iter().filter(|(at, _)| *at >= base && *at < end).map(|(at, notation)| (at - base, notation.clone())).collect();
+        let chart = if self.chart.is_empty() { Vec::new() } else { self.chart[from..to].to_vec() };
+        let seconds = bars.last().map_or(0.0, |bar| bar.seconds.1);
+        Staff { name: self.name.clone(), instrument: self.instrument, bars, notes, keys, places, seconds, chart, chart_text: self.chart_text.clone() }
     }
 }

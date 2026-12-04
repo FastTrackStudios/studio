@@ -56,8 +56,23 @@ impl Painted {
 ///
 /// The engraver's fonts didn't load.
 pub fn record(root: &SceneNode, ink: Option<InkMap>) -> Result<Scene, String> {
+    record_with(root, ink, &[])
+}
+
+/// [`record`], with `faces` (a family's name and its font) beside the
+/// bundle's: what a layout set its text in that the bundle doesn't carry
+/// (a part's FreeSerif), or its text falls back to the bundle's own face,
+/// measured in one font and drawn in another.
+///
+/// # Errors
+///
+/// The engraver's fonts didn't load.
+pub fn record_with(root: &SceneNode, ink: Option<InkMap>, faces: &[(&str, std::sync::Arc<Vec<u8>>)]) -> Result<Scene, String> {
     let fonts = ChartFontBundle::shared()?;
     let mut renderer = fonts.configure_renderer(VelloSceneRenderer::new()).with_ink_map(ink);
+    for (family, font) in faces {
+        renderer = renderer.with_named_font_arc(family, font.clone());
+    }
     let mut scene = Scene::new();
     renderer.render(&mut scene, root);
     Ok(scene)
