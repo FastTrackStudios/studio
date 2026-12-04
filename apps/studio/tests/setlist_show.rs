@@ -5,7 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, Target};
+use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem};
+use palette::Target;
 use project::ProjectAction;
 
 /// The light show: 159 bpm with a bar of 3/4 at 27.17 s, an Ignition folder

@@ -14,6 +14,8 @@ dioxus.workspace = true
 # What it edits: a lighting item, the show's cues, the project they're in.
 lighting-item.workspace = true
 show.workspace = true
+# The show's typed palettes: a colour drawn and recoloured.
+palette.workspace = true
 fixture.workspace = true
 item.workspace = true
 project.workspace = true

@@ -93,3 +93,51 @@ fn the_project_round_trips_through_the_engines_document() {
 
 /// The takes of the recital show with a fade.
 const FADED: usize = 9;
+
+/// The show's colours, colour pool and beams come across as typed
+/// palettes (#868): the whites with their colour temperature, the focus
+/// points, the beam presets; and what the cue engine reads of the show
+/// (its named colours, its pool's colours, splits and focus points, its
+/// beams) is what it read from the library before they moved, name for
+/// name.
+#[test]
+fn the_shows_palettes_are_typed_and_play_as_the_library_did() {
+    use light_show::contract::{beams_from_contract, lay_palettes, library_from_contract, library_to_contract};
+    let imported = imported();
+    let show = &imported.project.show;
+    let kinds = |kind: palette::PaletteKind| show.palettes.palettes.iter().filter(|p| p.kind() == kind).count();
+    assert!(kinds(palette::PaletteKind::Colour) > 10, "the colours: {:?}", show.palettes.palettes.iter().map(|p| &p.name).collect::<Vec<_>>());
+    assert!(kinds(palette::PaletteKind::Beam) > 0, "the beam presets");
+    assert!(
+        show.palettes.palettes.iter().any(|p| matches!(&p.body, palette::Body::Colour(c) if matches!(c.intent, Some(palette::Intent::Cct { .. })))),
+        "a white keeps its colour temperature"
+    );
+
+    // The library as the import made it before its palettes moved.
+    let mut before = library_to_contract(&imported.stage.profile, Some(&imported.stage.palettes));
+    before.beams = imported.stage.beams.iter().map(|(name, beam)| (name.clone(), show::Json(serde_json::to_string(beam).unwrap()))).collect();
+    // The cue engine's reading of a library with typed palettes over it,
+    // each pool by name, each entry as JSON.
+    let read = |library: &show::Library, typed: &palette::Palettes| {
+        let (mut profile, mut pool) = library_from_contract(library).unwrap();
+        let mut beams = beams_from_contract(library).unwrap();
+        lay_palettes(typed, &mut profile, &mut pool, &mut beams);
+        let named = |items: Vec<(String, String)>| items.into_iter().collect::<std::collections::BTreeMap<_, _>>();
+        (
+            named(profile.colors.iter().map(|c| (c.name.clone(), serde_json::to_string(c).unwrap())).collect()),
+            named(pool.colors.iter().map(|c| (c.name.clone(), serde_json::to_string(c).unwrap())).collect()),
+            named(pool.splits.iter().map(|s| (s.name.clone(), serde_json::to_string(s).unwrap())).collect()),
+            named(pool.focus.iter().map(|f| (f.name.clone(), serde_json::to_string(f).unwrap())).collect()),
+            named(beams.iter().map(|(name, beam)| (name.clone(), serde_json::to_string(beam).unwrap())).collect()),
+        )
+    };
+    let was = read(&before, &palette::Palettes::default());
+    let now = read(&show.library, &show.palettes);
+    assert_eq!(now.1, was.1, "the pool's colours");
+    assert_eq!(now.2, was.2, "the splits");
+    assert_eq!(now.3, was.3, "the focus points");
+    assert_eq!(now.4, was.4, "the beams");
+    for (name, colour) in &was.0 {
+        assert_eq!(now.0.get(name), Some(colour), "named colour {name}");
+    }
+}

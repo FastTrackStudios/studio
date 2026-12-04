@@ -2,11 +2,11 @@
 //! editing two clips (or two fields of one) both keep their change:
 //!
 //! ```text
-//! lane.<id>.name  .order  .target  .muted  .locked
+//! lane.<id>.name  .order  .target  .muted  .locked  .column
 //! clip.<id>.lane  .start  .length  .offset  .fade_in  .fade_out  .speed
 //!          .phase .intensity .blend .priority .looped .loop_beats .muted
-//!          .content (cue|look|effect|preset|item)
-//!          .list .cue | .name | .name .bars .param.<p> | .preset .name | .item
+//!          .content (cue|look|effect|preset|item|press)
+//!          .list .cue | .name | .name .bars .param.<p> | .preset .name | .item | .entry
 //!          .colour .position .beam .level .fx.<i>.name .fx.<i>.bars
 //!          .fx.<i>.param.<p> (a preset of kind set)  .target .tracks
 //!          .fan.fade.from .fan.fade.to .fan.delay.from .fan.delay.to .fan.tricks
@@ -418,6 +418,9 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
         if let Some(target) = &lane.target {
             put(k("target"), KindValue::Text(target_text(target)));
         }
+        if let Some(column) = lane.column {
+            put(k("column"), number(u64::from(column.0)));
+        }
     }
     for clip in lighting.clips.values() {
         let k = |field: &str| format!("clip.{}.{field}", clip.id.0);
@@ -536,6 +539,10 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
                 put(k("item"), number(item.0));
                 "item"
             }
+            ClipContent::Press { entry } => {
+                put(k("entry"), KindValue::Text(entry.clone()));
+                "press"
+            }
         };
         put(k("content"), KindValue::Text(kind.to_string()));
     }
@@ -571,6 +578,10 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
             target,
             muted: flag(fields.get("muted")?)?,
             locked: flag(fields.get("locked")?)?,
+            column: match fields.get("column") {
+                None => None,
+                Some(value) => Some(playback::ColumnId(u32::try_from(whole(value)?).ok()?)),
+            },
         };
         ordered.push((whole(fields.get("order")?)?, lane));
     }
@@ -618,6 +629,9 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
             },
             "item" => ClipContent::Item {
                 item: ItemId(whole(get("item")?)?),
+            },
+            "press" => ClipContent::Press {
+                entry: text(get("entry")?)?.to_string(),
             },
             _ => return None,
         };

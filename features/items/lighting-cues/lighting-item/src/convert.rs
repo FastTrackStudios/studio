@@ -152,7 +152,7 @@ pub fn to_cue_list(item: &LightingItem, lane: LaneId, list: CueListId, tempo: &T
                 };
                 (effect.clone(), Part::Effect(part))
             }
-            ClipContent::Cue { .. } | ClipContent::Effect { .. } | ClipContent::Preset { .. } | ClipContent::Item { .. } => {
+            ClipContent::Cue { .. } | ClipContent::Effect { .. } | ClipContent::Preset { .. } | ClipContent::Item { .. } | ClipContent::Press { .. } => {
                 skipped.push(clip.id);
                 continue;
             }

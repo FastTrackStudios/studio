@@ -333,15 +333,7 @@ pub fn lay_palettes(typed: &palette::Palettes, profile: &mut crate::profile::Pro
             None => into.push(entry),
         }
     }
-    let colour = |name: &str, c: &palette::Colour| light_colour::ColorPreset {
-        name: name.to_string(),
-        red: c.red,
-        green: c.green,
-        blue: c.blue,
-        intent: None,
-        quality: None,
-        scope: light_colour::preset::Scope::default(),
-    };
+    let colour = |name: &str, c: &palette::Colour| preset_of(name, c);
     let split = |name: &str, split: &palette::Split| light_colour::ColorSplit {
         name: name.to_string(),
         colors: split.colours.iter().map(|c| light_colour::Ref::Named(c.clone())).collect(),
@@ -370,6 +362,100 @@ pub fn lay_palettes(typed: &palette::Palettes, profile: &mut crate::profile::Pro
             lay(slot, &entry.body, profile, venue);
         }
     }
+}
+
+/// Colour palette `name` as the cue engine's colour preset: the same
+/// fields, so exactly (its triple alone if they somehow don't read).
+fn preset_of(name: &str, colour: &palette::Colour) -> light_colour::ColorPreset {
+    let mut json = serde_json::to_value(colour).unwrap_or_default();
+    if let Some(fields) = json.as_object_mut() {
+        fields.insert("name".into(), serde_json::Value::String(name.to_string()));
+    }
+    serde_json::from_value(json).unwrap_or_else(|_| light_colour::ColorPreset {
+        name: name.to_string(),
+        red: colour.red,
+        green: colour.green,
+        blue: colour.blue,
+        intent: None,
+        quality: None,
+        scope: light_colour::preset::Scope::default(),
+    })
+}
+
+/// A library's colours, colour pool and beams as typed palettes, and the
+/// library left (#868, #1149 step 1c): what moves is what [`lay_palettes`]
+/// puts back exactly, so the show plays the same either way.
+///
+/// - Each named colour of the venue's pool (`palettes`) and the profile's
+///   (`colours`): one colour palette, unless the two pools hold different
+///   values under one name (both kept as they are: a palette puts one
+///   value in both).
+/// - Each split all of whose members are names (one with an inline colour
+///   stays); each focus point; each beam preset.
+/// - The rest stays in the library as it was (effects, looks, scenes…).
+///
+/// # Errors
+/// An entry whose JSON doesn't read, named.
+pub fn split_library(library: &show::Library) -> Result<(show::Library, palette::Palettes), FromContractError> {
+    use light_colour::Ref;
+    use palette::{Body, Colour, Distribute, Palette, Position, Split};
+    let (profile, venue) = library_from_contract(library)?;
+    let beams = beams_from_contract(library)?;
+    let as_colour = |preset: &light_colour::ColorPreset| -> Option<Colour> {
+        let mut json = serde_json::to_value(preset).ok()?;
+        json.as_object_mut()?.remove("name");
+        serde_json::from_value(json).ok()
+    };
+    let pooled = library.palettes.is_some();
+    let clashes = |name: &str| {
+        let a = profile.colors.iter().find(|c| c.name == name);
+        let b = venue.colors.iter().find(|c| c.name == name);
+        pooled && matches!((a, b), (Some(a), Some(b)) if a != b)
+    };
+    let mut typed = palette::Palettes::default();
+    let mut moved: Vec<String> = Vec::new();
+    let pool = if pooled { &venue.colors } else { &profile.colors };
+    for preset in pool.iter().chain(profile.colors.iter().filter(|c| pooled && !venue.colors.iter().any(|v| v.name == c.name))) {
+        if clashes(&preset.name) || moved.contains(&preset.name) {
+            continue;
+        }
+        if let Some(colour) = as_colour(preset) {
+            typed.palettes.push(Palette::new(preset.name.clone(), Body::Colour(colour)));
+            moved.push(preset.name.clone());
+        }
+    }
+    let mut kept_splits = Vec::new();
+    for split in &venue.splits {
+        let names: Option<Vec<String>> = split.colors.iter().map(|c| if let Ref::Named(name) = c { Some(name.clone()) } else { None }).collect();
+        match names {
+            Some(colours) if !colours.is_empty() && !moved.contains(&split.name) => {
+                let distribute = match split.distribute {
+                    light_colour::Distribute::Cycle => Distribute::Cycle,
+                    light_colour::Distribute::Spread => Distribute::Spread,
+                    light_colour::Distribute::Block => Distribute::Block,
+                };
+                typed.palettes.push(Palette::new(split.name.clone(), Body::Split(Split { colours, distribute })));
+            }
+            _ => kept_splits.push(split.clone()),
+        }
+    }
+    for point in &venue.focus {
+        typed.palettes.push(Palette::new(point.name.clone(), Body::Position(Position::FocusPoint { x: point.target.x, y: point.target.y, z: point.target.z })));
+    }
+    for (name, beam) in &beams {
+        let meta = palette::Meta { about: beam.meta.about.clone(), tags: beam.meta.tags.clone(), folder: beam.meta.folder.clone() };
+        typed.palettes.push(Palette { name: name.clone(), body: Body::Beam(palette::Beam { values: beam.values.clone() }), meta });
+    }
+    let mut rest = library.clone();
+    rest.beams.clear();
+    rest.colours = profile.colors.iter().filter(|c| !moved.contains(&c.name)).map(|c| Json(serde_json::to_string(c).expect("a colour serializes"))).collect();
+    let left = light_colour::Palettes {
+        colors: venue.colors.iter().filter(|c| !moved.contains(&c.name)).cloned().collect(),
+        splits: kept_splits,
+        focus: Vec::new(),
+    };
+    rest.palettes = (pooled && (!left.colors.is_empty() || !left.splits.is_empty())).then(|| Json(serde_json::to_string(&left).expect("a pool serializes")));
+    Ok((rest, typed))
 }
 
 /// The trick presets a library carries, as the cue engine reads them: an

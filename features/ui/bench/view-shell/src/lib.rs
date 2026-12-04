@@ -479,6 +479,7 @@ impl Bench {
                 action.to_item_actions(&source.project().items).map(|edits| edits.into_iter().map(project::ProjectAction::from).collect()).map_err(|why| why.to_string())
             }
             Change::Show(actions) => Ok(actions.into_iter().map(project::ProjectAction::from).collect()),
+            Change::Palette(actions) => Ok(actions.into_iter().map(project::ProjectAction::from).collect()),
             // The bench has no engine to play the cue list by hand.
             Change::Hand(_) => Err("the cue list by hand is played by the engine, and the bench has none".to_owned()),
         };

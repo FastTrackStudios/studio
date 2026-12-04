@@ -3,7 +3,7 @@ use alloc::{string::ToString, vec, vec::Vec};
 use super::*;
 
 fn colour(name: &str, red: f32, green: f32, blue: f32) -> Palette {
-    Palette::new(name, Body::Colour(Colour { red, green, blue }))
+    Palette::new(name, Body::Colour(Colour::rgb(red, green, blue)))
 }
 
 fn split(name: &str, colours: &[&str]) -> Palette {
@@ -39,7 +39,7 @@ fn desk() -> Palettes {
 #[test]
 fn a_slot_of_the_scheme_in_use_is_among_the_colours() {
     let desk = desk();
-    assert_eq!(desk.colour("Primary"), Some(Colour { red: 1.0, green: 0.0, blue: 0.0 }));
+    assert_eq!(desk.colour("Primary"), Some(Colour::rgb(1.0, 0.0, 0.0)));
     assert_eq!(desk.colour("Amber").map(|c| c.green), Some(0.5));
     let other = desk
         .apply(&PaletteAction::AddScheme { scheme: scheme("Ice", &[("Primary", "Amber")]) })
@@ -150,7 +150,7 @@ fn schemes_name_colour_palettes_only() {
 fn a_swatch_shows_what_a_control_shows() {
     let desk = desk();
     let swatch = |kind, name: &str| desk.get(kind, name).unwrap().swatch(&desk);
-    assert_eq!(swatch(PaletteKind::Colour, "Embers"), Swatch::Colours(vec![Colour { red: 1.0, green: 0.0, blue: 0.0 }, Colour { red: 1.0, green: 0.5, blue: 0.0 }]));
+    assert_eq!(swatch(PaletteKind::Colour, "Embers"), Swatch::Colours(vec![Colour::rgb(1.0, 0.0, 0.0), Colour::rgb(1.0, 0.5, 0.0)]));
     assert_eq!(swatch(PaletteKind::Intensity, "Half"), Swatch::Level(0.5));
     assert_eq!(swatch(PaletteKind::Fx, "Chase"), Swatch::Fx("chase".into()));
 }
@@ -202,4 +202,18 @@ fn a_palette_reads_and_writes_as_its_kind() {
     }))
     .unwrap();
     assert!(matches!(action, PaletteAction::AddPalette { palette } if palette.kind() == PaletteKind::Position));
+}
+
+/// A colour reads as `light_colour::ColorPreset` writes one (its name
+/// aside): a white's colour temperature, a quality, per-type values.
+#[test]
+fn a_colour_reads_as_a_colour_preset_writes_it() {
+    // Values an f32 holds exactly, so they write back as written.
+    let preset = serde_json::json!({ "red": 1.0, "green": 0.875, "blue": 0.75, "intent": { "cct": { "kelvin": 3200.0, "tint": 0.0 } }, "quality": 0.5, "scope": { "global": { "Acme Par": { "red": 1.0, "green": 0.75, "blue": 0.625 } } } });
+    let colour: Colour = serde_json::from_value(preset.clone()).unwrap();
+    assert_eq!(colour.intent, Some(Intent::Cct { kelvin: 3200.0, tint: 0.0 }));
+    assert_eq!(colour.quality, Some(0.5));
+    assert!(matches!(&colour.scope, Scope::Global(types) if types.contains_key("Acme Par")));
+    assert_eq!(serde_json::to_value(&colour).unwrap(), preset, "written back the same");
+    assert_eq!(serde_json::to_value(Colour::rgb(1.0, 0.0, 0.0)).unwrap(), serde_json::json!({ "red": 1.0, "green": 0.0, "blue": 0.0 }), "a plain triple stays plain");
 }

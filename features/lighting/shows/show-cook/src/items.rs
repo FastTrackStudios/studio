@@ -139,7 +139,7 @@ type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 /// What one contribution sets, before its level and blend.
 fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &Stage, elapsed: f32, clock: f32) -> Option<Output> {
     let beams = &stage.beams;
-    let target = contribution.target.as_ref().map(lighting_item::Target::selection);
+    let target = contribution.target.as_ref().map(palette::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match &contribution.content {
         ClipContent::Preset { kind: PresetKind::Set, .. } => palettes_cue(stage.set_of(&contribution.content)?, target.clone().unwrap_or_else(everyone), contribution.phase, show, stage),
@@ -186,7 +186,8 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &
                 }
             }
         }
-        ClipContent::Item { .. } => return None,
+        // A press is the desk's to play (`desk-items` resolves it).
+        ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![fanned(cue, contribution.fan.as_ref())]);
     // Taken at the clip's start: its one-shot effects count from there.
@@ -531,7 +532,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
         let lane = read.lanes.iter().find(|lane| lane.id == clip.lane).and_then(|lane| lane.target.as_ref());
         clip.target.as_ref().or(lane).map_or_else(
             || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect()),
-            lighting_item::Target::selection,
+            palette::Target::selection,
         )
     };
     for clip in by_lane {

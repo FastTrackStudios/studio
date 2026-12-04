@@ -714,7 +714,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 && read.follows(clip).is_some()
             {
                 let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
-                let on = c.target.map_or_else(everyone, lighting_item::Target::selection);
+                let on = c.target.map_or_else(everyone, palette::Target::selection);
                 let bpm = tempo.tempo_at(tempo.seconds_at(time::Beats(origin + clip.start)));
                 let (cues, from) = chain(read, clip, &on, &show, stage, bpm);
                 let mut player = CuePlayer::new(cues.clone());
@@ -757,7 +757,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
 /// that names nothing there is.
 fn taken(c: &ContributionRef<'_>, lists: &Lists, show: &Show<'_>, stage: &Stage, take_at: f32) -> Option<(CuePlayer, Option<Vec<ChanId>>)> {
     let beams = &stage.beams;
-    let target = c.target.map(lighting_item::Target::selection);
+    let target = c.target.map(palette::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match c.content {
         ClipContent::Preset { kind: PresetKind::Set, .. } => crate::items::palettes_cue(stage.set_of(c.content)?, target.clone().unwrap_or_else(everyone), c.phase, show, stage),
@@ -804,7 +804,8 @@ fn taken(c: &ContributionRef<'_>, lists: &Lists, show: &Show<'_>, stage: &Stage,
                 }
             }
         }
-        ClipContent::Item { .. } => return None,
+        // A press is the desk's to play (`desk-items` resolves it).
+        ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![crate::matricks::fanned(cue, c.fan)]);
     player.set_clock(take_at);

@@ -1,0 +1,632 @@
+//! **The desk and its presses** (#1149 step 2, the column part of #871's
+//! playback): a show's control surface as data, and the rule for pressing
+//! it. The timeline, a generated show and (later) live auto-busk don't
+//! write lights: they select entries and set their parameters, as a hand
+//! does, and the evaluator turns what's selected into frames (step 3).
+//!
+//! - A [`Column`] is one target × one attribute [`Family`] (front colour,
+//!   wall FX, movers position…) holding its [`Entry`]s: palettes, a scene,
+//!   an explicit off, or nothing (a button for the automation). An
+//!   [`Exclusive::One`] column has at most one live entry; its [`Tier`]
+//!   (look, pin, hit) says what it overrides.
+//! - [`Desk`]: the columns, in order, as the show keeps them
+//!   ([`DeskAction`], `desk.*`: added, changed, removed, undone).
+//! - [`Live`]: what's selected and with what parameters, who chose it
+//!   ([`Owner`]), whether a hand holds it ([`PlaybackAction`],
+//!   `playback.*`: the engine's, never stored in the document).
+//!
+//! The rules ([`Desk::apply`], [`Live::apply`]): names unique (a column in
+//! the desk, an entry in its column); an entry's palette is of its
+//! column's family (a hit holds no position: on release everything returns
+//! to the look, movers where they were); a flash entry is held, never
+//! selected; a selected entry in an exclusive column releases the others,
+//! and one that `releases_all` releases every column but the protected.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+#[cfg(test)]
+mod tests;
+
+use alloc::{
+    collections::BTreeMap,
+    string::{String, ToString},
+    vec::Vec,
+};
+
+use palette::{PaletteKind, PaletteRef, Target};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A column, by number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ColumnId(pub u32);
+
+/// An entry of a column, by number (unique within its column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct EntryId(pub u32);
+
+/// What a column's entries set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Family {
+    Colour,
+    Intensity,
+    Fx,
+    Position,
+    Beam,
+    /// Anything a special does (a zone, the hazer): any palette or scene.
+    Special,
+    /// One-shots over everything: colour and intensity only, never a
+    /// position, so release returns to the look and movers stay put.
+    Hit,
+    /// Whole looks: scenes (or off); one that releases all is a section's base.
+    Look,
+    /// The automation's own buttons: entries that hold no light.
+    Auto,
+}
+
+impl Family {
+    /// Whether a palette of `kind` may be an entry of a column of this family.
+    #[must_use]
+    pub fn takes(self, kind: PaletteKind) -> bool {
+        match self {
+            Family::Colour => kind == PaletteKind::Colour,
+            Family::Intensity => kind == PaletteKind::Intensity,
+            Family::Fx => kind == PaletteKind::Fx,
+            Family::Position => kind == PaletteKind::Position,
+            Family::Beam => kind == PaletteKind::Beam,
+            Family::Special => true,
+            Family::Hit => matches!(kind, PaletteKind::Colour | PaletteKind::Intensity | PaletteKind::Fx),
+            Family::Look | Family::Auto => false,
+        }
+    }
+}
+
+/// How many of a column's entries may be live at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Exclusive {
+    /// One: selecting an entry releases the one before (a desk's column).
+    #[default]
+    One,
+    /// Any number (specials, zones, hits): they stack.
+    Any,
+}
+
+/// What a column overrides: a column takes an attribute only from one at
+/// its tier or below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    /// The looks: the columns a show is built from.
+    #[default]
+    Look,
+    /// What a person pins over them (a zone, a soloist's spot, "front
+    /// never dark"): never changed by automation.
+    Pin,
+    /// Hits and overrides, over everything.
+    Hit,
+}
+
+/// What an entry plays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "content", rename_all = "snake_case")]
+pub enum Content {
+    /// A palette, on the column's target.
+    Palette { palette: PaletteRef },
+    /// A scene of the show's library by name (a look, a song's layer).
+    Scene { scene: String },
+    /// The column's family put to its rest (dark, no FX, home): the
+    /// explicit OFF or FULL a column needs to be busked.
+    Off,
+    /// No light: a button for the automation (AUTO, NEXT SECTION…).
+    Nothing,
+}
+
+/// Held or toggled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Selected, it stays until something else is (or it's released).
+    #[default]
+    Latch,
+    /// Live only while held (a blinder, a strobe): never selected.
+    Flash,
+}
+
+/// One button of a column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Entry {
+    pub id: EntryId,
+    pub name: String,
+    pub content: Content,
+    #[serde(default)]
+    pub mode: Mode,
+    /// Selecting it releases every other column but the protected ones (a
+    /// blackout, walk-in, bows).
+    #[serde(default)]
+    pub releases_all: bool,
+}
+
+/// One target × one attribute family, holding its entries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Column {
+    pub id: ColumnId,
+    pub name: String,
+    /// Who its entries play on; none for looks and the automation's
+    /// buttons (a scene names its own targets).
+    #[serde(default)]
+    pub target: Option<Target>,
+    pub family: Family,
+    #[serde(default)]
+    pub exclusive: Exclusive,
+    #[serde(default)]
+    pub tier: Tier,
+    /// A release of everything leaves it as it is (the automation's
+    /// buttons, zones, "hazer off").
+    #[serde(default)]
+    pub protected: bool,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+}
+
+impl Column {
+    /// A column with no entries, exclusive, at the look tier.
+    #[must_use]
+    pub fn new(id: ColumnId, name: impl Into<String>, target: Option<Target>, family: Family) -> Column {
+        Column { id, name: name.into(), target, family, exclusive: Exclusive::One, tier: Tier::Look, protected: false, entries: Vec::new() }
+    }
+
+    #[must_use]
+    pub fn entry(&self, id: EntryId) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+}
+
+/// A show's desk: its columns, in order.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Desk {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<Column>,
+}
+
+/// A column's fields besides its entries, changed together.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ColumnFields {
+    pub name: String,
+    #[serde(default)]
+    pub target: Option<Target>,
+    pub family: Family,
+    #[serde(default)]
+    pub exclusive: Exclusive,
+    #[serde(default)]
+    pub tier: Tier,
+    #[serde(default)]
+    pub protected: bool,
+}
+
+/// A change to the desk (the show's, stored and undone): `desk.*`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DeskAction {
+    /// A column, at `index` among them (last when past the end).
+    AddColumn { column: Column, index: usize },
+    /// Its name, target, family, exclusivity, tier and protection.
+    SetColumn { id: ColumnId, fields: ColumnFields },
+    /// Gone, with its entries.
+    RemoveColumn { id: ColumnId },
+    /// To `index` among the columns.
+    MoveColumn { id: ColumnId, index: usize },
+    /// An entry of `column`, at `index` among its entries.
+    AddDeskEntry { column: ColumnId, entry: Entry, index: usize },
+    /// Entry `entry.id` of `column` becomes `entry`.
+    SetDeskEntry { column: ColumnId, entry: Entry },
+    RemoveDeskEntry { column: ColumnId, entry: EntryId },
+    /// To `index` among its column's entries.
+    MoveDeskEntry { column: ColumnId, entry: EntryId, index: usize },
+}
+
+/// Why a desk or playback action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum PlaybackError {
+    #[error("there's no column {column}")]
+    UnknownColumn { column: u32 },
+    #[error("column {column} has no entry {entry}")]
+    UnknownEntry { column: u32, entry: u32 },
+    #[error("there's already a column {column}")]
+    ColumnTaken { column: u32 },
+    #[error("column {column} already has an entry {entry}")]
+    EntryTaken { column: u32, entry: u32 },
+    #[error("there's already a column named {name}")]
+    DuplicateColumn { name: String },
+    #[error("column {column} already has an entry named {name}")]
+    DuplicateEntry { column: u32, name: String },
+    #[error("a column or an entry needs a name")]
+    NoName,
+    #[error("a {family:?} column can't hold {what}")]
+    WrongContent { family: Family, what: String },
+    #[error("entry {entry} of column {column} is a flash: hold it, don't select it")]
+    FlashSelected { column: u32, entry: u32 },
+    #[error("entry {entry} of column {column} latches: select it, don't flash it")]
+    LatchFlashed { column: u32, entry: u32 },
+    #[error("a pin column is a hand's: the automation can't change column {column}")]
+    PinnedColumn { column: u32 },
+    #[error("{param:?} of {value} is outside its range")]
+    ParamOutOfRange { param: Param, value: f32 },
+}
+
+impl Desk {
+    #[must_use]
+    pub fn column(&self, id: ColumnId) -> Option<&Column> {
+        self.columns.iter().find(|c| c.id == id)
+    }
+
+    fn at(&self, id: ColumnId) -> Result<usize, PlaybackError> {
+        self.columns.iter().position(|c| c.id == id).ok_or(PlaybackError::UnknownColumn { column: id.0 })
+    }
+
+    /// Whether `content` may be an entry of a column of `family`.
+    fn check_content(family: Family, content: &Content) -> Result<(), PlaybackError> {
+        let wrong = |what: &str| Err(PlaybackError::WrongContent { family, what: what.to_string() });
+        match content {
+            Content::Palette { palette } if !family.takes(palette.kind) => wrong(&alloc::format!("a {:?} palette", palette.kind)),
+            Content::Scene { .. } if !matches!(family, Family::Look | Family::Special) => wrong("a scene"),
+            Content::Nothing if family != Family::Auto => wrong("an entry that holds no light"),
+            Content::Off if family == Family::Auto => wrong("an off"),
+            _ => Ok(()),
+        }
+    }
+
+    fn check_entry(column: &Column, entry: &Entry, replacing: Option<EntryId>) -> Result<(), PlaybackError> {
+        if entry.name.trim().is_empty() {
+            return Err(PlaybackError::NoName);
+        }
+        Desk::check_content(column.family, &entry.content)?;
+        if column.entries.iter().any(|e| Some(e.id) != replacing && e.name == entry.name) {
+            return Err(PlaybackError::DuplicateEntry { column: column.id.0, name: entry.name.clone() });
+        }
+        Ok(())
+    }
+
+    /// What `action` makes of this desk, or why it's refused.
+    ///
+    /// # Errors
+    /// [`PlaybackError`]: an unknown column or entry, an id or name taken,
+    /// no name, an entry its column's family can't hold.
+    pub fn apply(&self, action: &DeskAction) -> Result<Desk, PlaybackError> {
+        let mut next = self.clone();
+        match action {
+            DeskAction::AddColumn { column, index } => {
+                if column.name.trim().is_empty() {
+                    return Err(PlaybackError::NoName);
+                }
+                if self.column(column.id).is_some() {
+                    return Err(PlaybackError::ColumnTaken { column: column.id.0 });
+                }
+                if self.columns.iter().any(|c| c.name == column.name) {
+                    return Err(PlaybackError::DuplicateColumn { name: column.name.clone() });
+                }
+                let mut seen: Vec<EntryId> = Vec::new();
+                let mut checking = Column { entries: Vec::new(), ..column.clone() };
+                for entry in &column.entries {
+                    if seen.contains(&entry.id) {
+                        return Err(PlaybackError::EntryTaken { column: column.id.0, entry: entry.id.0 });
+                    }
+                    Desk::check_entry(&checking, entry, None)?;
+                    seen.push(entry.id);
+                    checking.entries.push(entry.clone());
+                }
+                next.columns.insert((*index).min(next.columns.len()), column.clone());
+            }
+            DeskAction::SetColumn { id, fields } => {
+                let at = self.at(*id)?;
+                if fields.name.trim().is_empty() {
+                    return Err(PlaybackError::NoName);
+                }
+                if self.columns.iter().any(|c| c.id != *id && c.name == fields.name) {
+                    return Err(PlaybackError::DuplicateColumn { name: fields.name.clone() });
+                }
+                for entry in &self.columns[at].entries {
+                    Desk::check_content(fields.family, &entry.content)?;
+                }
+                let column = &mut next.columns[at];
+                column.name = fields.name.clone();
+                column.target = fields.target.clone();
+                column.family = fields.family;
+                column.exclusive = fields.exclusive;
+                column.tier = fields.tier;
+                column.protected = fields.protected;
+            }
+            DeskAction::RemoveColumn { id } => {
+                let at = self.at(*id)?;
+                next.columns.remove(at);
+            }
+            DeskAction::MoveColumn { id, index } => {
+                let at = self.at(*id)?;
+                let column = next.columns.remove(at);
+                let index = (*index).min(next.columns.len());
+                next.columns.insert(index, column);
+            }
+            DeskAction::AddDeskEntry { column, entry, index } => {
+                let at = self.at(*column)?;
+                let into = &self.columns[at];
+                if into.entry(entry.id).is_some() {
+                    return Err(PlaybackError::EntryTaken { column: column.0, entry: entry.id.0 });
+                }
+                Desk::check_entry(into, entry, None)?;
+                let entries = &mut next.columns[at].entries;
+                entries.insert((*index).min(entries.len()), entry.clone());
+            }
+            DeskAction::SetDeskEntry { column, entry } => {
+                let at = self.at(*column)?;
+                let into = &self.columns[at];
+                let place = into.entries.iter().position(|e| e.id == entry.id).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.id.0 })?;
+                Desk::check_entry(into, entry, Some(entry.id))?;
+                next.columns[at].entries[place] = entry.clone();
+            }
+            DeskAction::RemoveDeskEntry { column, entry } => {
+                let at = self.at(*column)?;
+                let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
+                next.columns[at].entries.remove(place);
+            }
+            DeskAction::MoveDeskEntry { column, entry, index } => {
+                let at = self.at(*column)?;
+                let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
+                let entries = &mut next.columns[at].entries;
+                let moved = entries.remove(place);
+                let index = (*index).min(entries.len());
+                entries.insert(index, moved);
+            }
+        }
+        Ok(next)
+    }
+
+    /// The actions that make this desk from none.
+    #[must_use]
+    pub fn actions(&self) -> Vec<DeskAction> {
+        Desk::default().actions_to(self)
+    }
+
+    /// The actions that take this desk to `to`, each accepted in turn:
+    /// columns alike from the first stay; the rest go and `to`'s come, in
+    /// its order, whole.
+    #[must_use]
+    pub fn actions_to(&self, to: &Desk) -> Vec<DeskAction> {
+        let keep = self.columns.iter().zip(&to.columns).take_while(|(a, b)| a == b).count();
+        let mut out: Vec<DeskAction> = self.columns[keep..].iter().map(|c| DeskAction::RemoveColumn { id: c.id }).collect();
+        out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn { column: column.clone(), index: keep + n }));
+        out
+    }
+}
+
+/// A live entry's parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Param {
+    /// Its intensity, 0 to 1.
+    Level,
+    /// Its speed against the tempo: 1 as written, ½ half time, 2 double
+    /// (an eighth to eight).
+    Rate,
+    /// How far an effect spreads or swings, 0 to 1.
+    Size,
+    /// Its spread across the target, degrees (0 to 360).
+    Phase,
+    /// How long it fades in when selected, seconds (0 to 60).
+    Fade,
+}
+
+impl Param {
+    /// Whether `value` is in its range.
+    #[must_use]
+    pub fn holds(self, value: f32) -> bool {
+        value.is_finite()
+            && match self {
+                Param::Level | Param::Size => (0.0..=1.0).contains(&value),
+                Param::Rate => (0.125..=8.0).contains(&value),
+                Param::Phase => (0.0..=360.0).contains(&value),
+                Param::Fade => (0.0..=60.0).contains(&value),
+            }
+    }
+}
+
+/// A live entry's parameters, as set.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Params {
+    pub level: f32,
+    pub rate: f32,
+    pub size: f32,
+    pub phase: f32,
+    pub fade: f32,
+}
+
+impl Default for Params {
+    fn default() -> Params {
+        Params { level: 1.0, rate: 1.0, size: 1.0, phase: 0.0, fade: 0.0 }
+    }
+}
+
+impl Params {
+    fn set(&mut self, param: Param, value: f32) {
+        match param {
+            Param::Level => self.level = value,
+            Param::Rate => self.rate = value,
+            Param::Size => self.size = value,
+            Param::Phase => self.phase = value,
+            Param::Fade => self.fade = value,
+        }
+    }
+}
+
+/// Who chose what a column plays.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "owner", rename_all = "snake_case")]
+pub enum Owner {
+    /// The lighting items at the playhead (derived each frame; step 4).
+    #[default]
+    Timeline,
+    /// Live auto-busk.
+    Auto,
+    /// A person, by name.
+    Hand { by: String },
+}
+
+/// One column, live.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ColumnState {
+    /// Its entries selected, in the order selected (at most one in an
+    /// exclusive column).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live: Vec<EntryId>,
+    /// Flash entries held down now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<EntryId>,
+    pub params: Params,
+    pub owner: Owner,
+    /// A hand's hold that the next clip doesn't take back (#1149's lock).
+    #[serde(default)]
+    pub locked: bool,
+}
+
+/// Every column, live: what's selected, by whom, with what.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Live {
+    #[serde(default)]
+    pub columns: BTreeMap<ColumnId, ColumnState>,
+}
+
+/// A press on the desk (the engine's, not the document's): `playback.*`.
+/// Each says who presses ([`Owner`]); a person's press takes the column.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PlaybackAction {
+    /// `entry` of `column` live (in an exclusive column, alone): the same
+    /// press twice is the same state.
+    SelectEntry { column: ColumnId, entry: EntryId },
+    /// Nothing of `column` live, and its hold let go.
+    ReleaseColumn { column: ColumnId },
+    /// A flash entry held (`down`) or let go.
+    FlashEntry { column: ColumnId, entry: EntryId, down: bool },
+    /// One parameter of `column`'s live entries.
+    SetColumnParam { column: ColumnId, param: Param, value: f32 },
+    /// Whether a hand's hold of `column` outlasts the next clip.
+    LockColumn { column: ColumnId, on: bool },
+    /// Every column but the protected released.
+    ReleaseAll,
+}
+
+/// What anyone can read of the desk live: `playback_read.*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PlaybackRead {
+    /// Every column's state ([`Live`]).
+    DeskState,
+}
+
+impl Live {
+    /// What `action`, pressed by `by`, makes of this state on `desk`, or
+    /// why it's refused.
+    ///
+    /// # Errors
+    /// [`PlaybackError`]: an unknown column or entry, a flash selected or a
+    /// latch flashed, the automation on a pin column, a parameter out of
+    /// its range.
+    pub fn apply(&self, desk: &Desk, action: &PlaybackAction, by: &Owner) -> Result<Live, PlaybackError> {
+        let mut next = self.clone();
+        let column = |id: ColumnId| desk.column(id).ok_or(PlaybackError::UnknownColumn { column: id.0 });
+        let entry = |column: &Column, id: EntryId| column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry { column: column.id.0, entry: id.0 });
+        let pinned = |column: &Column| *by == Owner::Auto && column.tier == Tier::Pin;
+        match action {
+            PlaybackAction::SelectEntry { column: id, entry: which } => {
+                let column = column(*id)?;
+                let chosen = entry(column, *which)?;
+                if chosen.mode == Mode::Flash {
+                    return Err(PlaybackError::FlashSelected { column: id.0, entry: which.0 });
+                }
+                if pinned(column) {
+                    return Err(PlaybackError::PinnedColumn { column: id.0 });
+                }
+                if chosen.releases_all {
+                    next.release_all(desk);
+                }
+                let state = next.columns.entry(*id).or_default();
+                match column.exclusive {
+                    Exclusive::One => state.live = alloc::vec![*which],
+                    Exclusive::Any if !state.live.contains(which) => state.live.push(*which),
+                    Exclusive::Any => {}
+                }
+                state.owner = by.clone();
+            }
+            PlaybackAction::ReleaseColumn { column: id } => {
+                let column = column(*id)?;
+                if pinned(column) {
+                    return Err(PlaybackError::PinnedColumn { column: id.0 });
+                }
+                let state = next.columns.entry(*id).or_default();
+                state.live.clear();
+                state.locked = false;
+                state.owner = by.clone();
+            }
+            PlaybackAction::FlashEntry { column: id, entry: which, down } => {
+                let column = column(*id)?;
+                if entry(column, *which)?.mode == Mode::Latch {
+                    return Err(PlaybackError::LatchFlashed { column: id.0, entry: which.0 });
+                }
+                // A flash never changes who owns the column.
+                let state = next.columns.entry(*id).or_default();
+                state.held.retain(|e| e != which);
+                if *down {
+                    state.held.push(*which);
+                }
+            }
+            PlaybackAction::SetColumnParam { column: id, param, value } => {
+                let column = column(*id)?;
+                if !param.holds(*value) {
+                    return Err(PlaybackError::ParamOutOfRange { param: *param, value: *value });
+                }
+                if pinned(column) {
+                    return Err(PlaybackError::PinnedColumn { column: id.0 });
+                }
+                let state = next.columns.entry(*id).or_default();
+                state.params.set(*param, *value);
+                state.owner = by.clone();
+            }
+            PlaybackAction::LockColumn { column: id, on } => {
+                column(*id)?;
+                next.columns.entry(*id).or_default().locked = *on;
+            }
+            PlaybackAction::ReleaseAll => next.release_all(desk),
+        }
+        next.columns.retain(|_, state| *state != ColumnState::default());
+        Ok(next)
+    }
+
+    /// Every column but the protected: nothing live, no hold, back to the
+    /// timeline.
+    fn release_all(&mut self, desk: &Desk) {
+        for column in desk.columns.iter().filter(|c| !c.protected) {
+            if let Some(state) = self.columns.get_mut(&column.id) {
+                state.live.clear();
+                state.held.clear();
+                state.locked = false;
+                state.owner = Owner::Timeline;
+            }
+        }
+    }
+}
+
+/// The JSON Schemas of [`DeskAction`], [`PlaybackAction`] and [`PlaybackRead`].
+pub fn desk_schema() -> schemars::Schema {
+    schemars::schema_for!(DeskAction)
+}
+
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(PlaybackAction)
+}
+
+pub fn read_schema() -> schemars::Schema {
+    schemars::schema_for!(PlaybackRead)
+}

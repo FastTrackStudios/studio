@@ -61,6 +61,8 @@ dmx-out.workspace = true
 lights.workspace = true
 # The show's typed palettes (`palette.*`, #868).
 palette.workspace = true
+# The desk and its presses (`desk.*`, `playback.*`, #1149).
+playback.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true

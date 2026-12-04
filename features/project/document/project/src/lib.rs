@@ -61,6 +61,7 @@ use render_ahead::{LiveTrackAction, LiveTracks};
 use song_chart::{SongChart, SongChartAction, SongChartError};
 use light_safety::{SafetyAction, SafetyError, SafetyRules};
 use palette::{PaletteAction, PaletteError};
+use playback::{DeskAction, PlaybackError};
 use song_key::{SongKey, SongKeyAction, SongKeyError};
 use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
@@ -370,6 +371,8 @@ pub enum ProjectAction {
     Safety(SafetyAction),
     /// The show's typed palettes and schemes (`palette.*`).
     Palette(PaletteAction),
+    /// The show's desk: its columns and entries (`desk.*`).
+    Desk(DeskAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
@@ -446,6 +449,7 @@ from_actions!(
     SongChart(SongChartAction),
     Safety(SafetyAction),
     Palette(PaletteAction),
+    Desk(DeskAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction)
@@ -550,6 +554,8 @@ pub enum ProjectError {
     Safety(#[from] SafetyError),
     #[error(transparent)]
     Palette(#[from] PaletteError),
+    #[error(transparent)]
+    Desk(#[from] PlaybackError),
     #[error(transparent)]
     Levelers(#[from] LevelerError),
     #[error(transparent)]

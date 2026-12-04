@@ -298,6 +298,7 @@ impl Action {
             Action::SongChart(action) => P::SongChart(action.clone()),
             Action::LightSafety(action) => P::Safety(action.clone()),
             Action::Palette(action) => P::Palette(action.clone()),
+            Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
@@ -337,6 +338,9 @@ impl Action {
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
             | Action::LightsRead(_)
+            | Action::Playback(_)
+            | Action::PlaybackRead(_)
+            | Action::LightingItemRead(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::MixRead(_)
@@ -599,6 +603,9 @@ pub enum Refusal {
     /// A palette's (an unknown one, a name taken, a colour still named).
     #[error(transparent)]
     Palette(palette::PaletteError),
+    /// The desk's or a press's (an unknown column, a flash selected…).
+    #[error(transparent)]
+    Playback(playback::PlaybackError),
     /// A read of the lights' (a stage picture of no size).
     #[error(transparent)]
     LightsRead(lights::LightsReadError),
@@ -682,6 +689,7 @@ impl From<project::ProjectError> for Refusal {
             E::SongChart(why) => Refusal::SongChart(why),
             E::Safety(why) => Refusal::LightSafety(why),
             E::Palette(why) => Refusal::Palette(why),
+            E::Desk(why) => Refusal::Playback(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
             E::AutomationItems(why) => Refusal::AutomationItems(why),
             E::Project(why) => Refusal::Project(why),
@@ -720,6 +728,7 @@ from_errors!(
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
+    Playback(playback::PlaybackError),
     LightsRead(lights::LightsReadError),
     Hand(show::HandError),
     Setlist(setlist::SetlistError),
@@ -868,6 +877,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "song_chart",
         "light_safety",
         "palette",
+        "desk",
         "vocal_leveling",
         "automation_items",
         "live_tracks",
@@ -1588,6 +1598,16 @@ actions! {
         RemoveScheme "remove_scheme" Destroys,
         SetScheme "set_scheme" Changes,
     }
+    Desk("desk", playback::DeskAction, playback::DeskAction) {
+        AddColumn "add_column" Changes,
+        SetColumn "set_column" Changes,
+        RemoveColumn "remove_column" Destroys,
+        MoveColumn "move_column" Changes,
+        AddDeskEntry "add_desk_entry" Changes,
+        SetDeskEntry "set_desk_entry" Changes,
+        RemoveDeskEntry "remove_desk_entry" Destroys,
+        MoveDeskEntry "move_desk_entry" Changes,
+    }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
         RemoveLeveledItem "remove_leveled_item" Destroys,
@@ -1836,6 +1856,20 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+    }
+    Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
+        SelectEntry "select_entry" Changes,
+        ReleaseColumn "release_column" Changes,
+        FlashEntry "flash_entry" Changes,
+        SetColumnParam "set_column_param" Changes,
+        LockColumn "lock_column" Changes,
+        ReleaseAll "release_all" Changes,
+    }
+    PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
+        DeskState "desk_state" Reads,
+    }
+    LightingItemRead("lighting_item_read", lighting_item::LightingItemRead, lighting_item::LightingItemRead) {
+        Unreachable "unreachable" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,

@@ -2045,6 +2045,10 @@ impl Plan {
         for action in self.state.show.palettes.actions_to(&to.show.palettes) {
             self.push(action);
         }
+        // The show's desk, by its own steps.
+        for action in self.state.show.desk.actions_to(&to.show.desk) {
+            self.push(action);
+        }
         self.levelers(to);
         self.automation_items(to);
         let tracks: Vec<TrackId> = self.state.tracks.all().iter().map(|t| t.id).collect();

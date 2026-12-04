@@ -10,6 +10,8 @@ description = "Projects built in memory from plain values, by name (empty, one-t
 kind = "library"
 
 [dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 # The golden fixture's lights: a made-up rig (fixture types, a patch), a show, a lighting item.
 fixture.workspace = true
 patch.workspace = true

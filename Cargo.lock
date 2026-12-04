@@ -224,6 +224,7 @@ dependencies = [
  "palette 0.1.0",
  "patch",
  "performance-meter",
+ "playback",
  "plugin-host",
  "project",
  "project-export",
@@ -5462,6 +5463,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "lighting-item",
+ "palette 0.1.0",
  "roxmltree 0.21.2",
  "serde_json",
  "thiserror 2.0.21",
@@ -5687,6 +5689,18 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
  "unicode-xid",
+]
+
+[[package]]
+name = "desk-items"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "lighting-item",
+ "palette 0.1.0",
+ "patch",
+ "playback",
+ "track",
 ]
 
 [[package]]
@@ -11117,7 +11131,9 @@ version = "0.1.0"
 dependencies = [
  "fixture",
  "item",
+ "palette 0.1.0",
  "patch",
+ "playback",
  "schemars",
  "serde",
  "serde_json",
@@ -11142,6 +11158,7 @@ name = "lighting-item-player"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "desk-items",
  "dmx",
  "dmx-encode",
  "fixture",
@@ -11151,7 +11168,9 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
+ "palette 0.1.0",
  "patch",
+ "playback",
  "processor",
  "processor-conformance",
  "show",
@@ -11173,6 +11192,7 @@ dependencies = [
  "fixture",
  "item",
  "lighting-item",
+ "palette 0.1.0",
  "project",
  "serde_json",
  "show",
@@ -14269,6 +14289,7 @@ name = "palette"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "patch",
  "schemars",
  "serde",
  "serde_json",
@@ -14992,6 +15013,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "playback"
+version = "0.1.0"
+dependencies = [
+ "palette 0.1.0",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "plist"
 version = "1.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15550,6 +15582,7 @@ dependencies = [
  "palette 0.1.0",
  "parameters",
  "patch",
+ "playback",
  "recording",
  "render",
  "render-ahead",
@@ -15588,6 +15621,7 @@ dependencies = [
  "mixer",
  "palette 0.1.0",
  "patch",
+ "playback",
  "project",
  "render-ahead",
  "routing",
@@ -17854,6 +17888,7 @@ dependencies = [
  "palette 0.1.0",
  "parameters",
  "patch",
+ "playback",
  "plugin-host",
  "project",
  "project-conformance",
@@ -18078,6 +18113,7 @@ dependencies = [
  "fixture",
  "palette 0.1.0",
  "patch",
+ "playback",
  "schemars",
  "serde",
  "serde_json",
@@ -18102,6 +18138,7 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
+ "palette 0.1.0",
  "patch",
  "processor",
  "rtrb 0.4.1",
@@ -18157,6 +18194,7 @@ dependencies = [
  "lighting-item",
  "loro-project",
  "marker",
+ "palette 0.1.0",
  "patch",
  "project",
  "serde",
@@ -19307,6 +19345,7 @@ dependencies = [
  "mixer-view",
  "mixer-view-model",
  "notation-view",
+ "palette 0.1.0",
  "png 0.17.16",
  "progress-view",
  "progress-view-model",
@@ -19429,6 +19468,7 @@ dependencies = [
  "curve",
  "delay",
  "delay-engine",
+ "desk-items",
  "device-input",
  "device-settings",
  "device-settings-file",
@@ -19501,6 +19541,7 @@ dependencies = [
  "null-device",
  "offline-device",
  "old-session",
+ "palette 0.1.0",
  "parameters",
  "patch",
  "patch-change",
@@ -19509,6 +19550,7 @@ dependencies = [
  "performance-meter",
  "pitch",
  "pitch-engine",
+ "playback",
  "plugin-host",
  "plugin-host-fake",
  "plugin-instance",
@@ -20879,6 +20921,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "mixer-view-model",
+ "palette 0.1.0",
  "parameters",
  "patch-change",
  "project",
@@ -22779,6 +22822,7 @@ dependencies = [
  "marker",
  "midi-item",
  "mixer",
+ "palette 0.1.0",
  "patch",
  "project",
  "serde_json",

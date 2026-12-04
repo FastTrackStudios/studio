@@ -10,6 +10,8 @@ description = "Old Studio's light shows brought into the arrangement: a song's c
 kind = "library"
 
 [dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
 lighting-item.workspace = true
 item.workspace = true
 track.workspace = true

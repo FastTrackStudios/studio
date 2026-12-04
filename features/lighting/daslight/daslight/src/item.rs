@@ -200,7 +200,7 @@ mod tests {
         let lane = LaneId(1);
         let mut item = LightingItem {
             lanes: vec![Lane {
-                target: Some(lighting_item::Target::Group("Movers".into())),
+                target: Some(palette::Target::Group("Movers".into())),
                 ..Lane::new(lane, "0")
             }],
             ..LightingItem::default()

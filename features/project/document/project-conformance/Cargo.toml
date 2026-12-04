@@ -24,6 +24,7 @@ song-key.workspace = true
 song-chart.workspace = true
 light-safety.workspace = true
 palette.workspace = true
+playback.workspace = true
 vocal-leveling.workspace = true
 render-ahead.workspace = true
 lighting-item.workspace = true
