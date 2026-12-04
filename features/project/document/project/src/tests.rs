@@ -3,7 +3,7 @@ use std::string::ToString;
 
 use std::{collections::BTreeSet, vec, vec::Vec};
 
-use automation::EnvelopeId;
+use automation::{EnvelopeId, Target};
 use curve::Point;
 use effect_chains::old::{EffectId, Slot};
 use effect_chains::{BlockId, Owner as Chain};
@@ -1012,12 +1012,12 @@ fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
         )
         .unwrap();
     let moved = with
-        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)).into() }.into())
+        .apply(&AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: Target::Pan(TrackId(2)).into() }.into())
         .unwrap();
     assert!(moved.automation.on(&Target::Pan(TrackId(2)).address()).is_some());
     let nowhere = Target::Pan(TrackId(9));
     assert_eq!(
-        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone().into() }.into()),
+        with.apply(&AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: nowhere.clone().into() }.into()),
         Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
 }

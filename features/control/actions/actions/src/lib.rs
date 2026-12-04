@@ -1012,7 +1012,7 @@ actions! {
         AddEnvelope "add_envelope" Changes,
         RemoveEnvelope "remove_envelope" Changes,
         SetEnvelopeMode "set_envelope_mode" Changes,
-        SetEnvelopeTarget "set_envelope_target" Changes,
+        RemapEnvelope "remap_envelope" Changes,
         ShowEnvelope "show_envelope" Changes,
         SetEnvelopeArmed "set_envelope_armed" Changes,
         SetLaneHeight "set_lane_height" Changes,

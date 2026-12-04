@@ -307,9 +307,9 @@ fn small_actions() -> Vec<ProjectAction> {
             block: "1".into(),
             parameter: "3".into(),
         }),
-        AutomationAction::SetEnvelopeTarget {
+        AutomationAction::RemapEnvelope {
             id: EnvelopeId(1),
-            target: Target::Pan(TrackId(2)).into(),
+            to: Target::Pan(TrackId(2)).into(),
         }
         .into(),
         RoutingAction::SetSendRoute {

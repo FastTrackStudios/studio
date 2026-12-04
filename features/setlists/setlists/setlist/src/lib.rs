@@ -151,6 +151,22 @@ pub struct Details {
     pub from: Option<SetlistId>,
 }
 
+/// A stretch of a session, seconds: where an entry starts and ends when
+/// its song is part of a longer session (old Studio's songs of one
+/// project, each between its markers).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Part {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Part {
+    /// Whether it's a stretch: finite, from 0 on, ending after it starts.
+    pub fn is_valid(&self) -> bool {
+        self.start.is_finite() && self.end.is_finite() && self.start >= 0.0 && self.end > self.start
+    }
+}
+
 /// What isn't a song but takes a place in the running order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -169,7 +185,9 @@ pub enum ItemKind {
 pub enum Piece {
     /// A song of the library, by id; `title` is its title when it was
     /// added (what's shown when the song isn't here). In this set: `key`,
-    /// `arrangement` and `tempo` when they differ from the song's.
+    /// `arrangement` and `tempo` when they differ from the song's; `part`,
+    /// when the entry plays only a stretch of the song's session (a show
+    /// kept as one session, a song a part of it).
     Song {
         song: SongId,
         #[serde(default)]
@@ -180,6 +198,8 @@ pub enum Piece {
         key: Option<Key>,
         #[serde(default)]
         tempo: Option<f64>,
+        #[serde(default)]
+        part: Option<Part>,
     },
     /// Starts a named run of the set: an act, a Top Set, an encore.
     Section { name: String },
@@ -201,6 +221,7 @@ impl Piece {
             arrangement: None,
             key: None,
             tempo: None,
+            part: None,
         }
     }
 }

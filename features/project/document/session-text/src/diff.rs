@@ -1076,9 +1076,9 @@ impl Plan {
                 let free = self.state.automation.on(&envelope.target).is_none();
                 let changes = self.state.automation.get(envelope.id).is_some_and(|now| now.target != envelope.target);
                 if changes && free {
-                    let retarget = AutomationAction::SetEnvelopeTarget {
+                    let retarget = AutomationAction::RemapEnvelope {
                         id: envelope.id,
-                        target: envelope.target.clone(),
+                        to: envelope.target.clone(),
                     };
                     moved |= self.attempt(vec![retarget.into()], |_| true);
                 }
@@ -1570,7 +1570,7 @@ fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {
     let id = to.id;
     let mut edits: Vec<AutomationAction> = Vec::new();
     if now.target != to.target {
-        edits.push(AutomationAction::SetEnvelopeTarget { id, target: to.target.clone() });
+        edits.push(AutomationAction::RemapEnvelope { id, to: to.target.clone() });
     }
     if now.mode != to.mode {
         edits.push(AutomationAction::SetEnvelopeMode { id, mode: to.mode });

@@ -182,6 +182,24 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
+    if let Some(("sync-check", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        const USAGE: &str = "studio sync-check <song.rpp> <session folder> [--playing] [--rate <hz>]";
+        let mut words = rest.iter();
+        let (mut paths, mut playing_on, mut rate) = (Vec::new(), false, 48_000u32);
+        while let Some(word) = words.next() {
+            match word.as_str() {
+                "--playing" => playing_on = true,
+                "--rate" => rate = words.next().and_then(|hz| hz.parse().ok()).ok_or(USAGE)?,
+                path => paths.push(path),
+            }
+        }
+        let [rpp, folder] = paths.as_slice() else { return Err(USAGE.into()) };
+        let rate = time::SampleRate::constant(rate);
+        let engine = studio_engine::start(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
+        print!("{}", studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
+        return Ok(());
+    }
     // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
     if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = studio::setlist_import::Options::parse(rest)?;

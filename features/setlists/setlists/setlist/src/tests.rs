@@ -252,7 +252,7 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
         title: String::new(),
         arrangement: Some("Acoustic".into()),
         key: None,
-        tempo: None,
+        tempo: None, part: None,
     };
     assert!(matches!(
         refused(&state, add(acoustic, None)),
@@ -270,7 +270,7 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
         title: String::new(),
         arrangement: None,
         key: None,
-        tempo: Some(1000.0),
+        tempo: Some(1000.0), part: None,
     };
     assert_eq!(refused(&state, add(fast, None)), SetlistError::NotATempo { bpm: 1000.0 });
 }

@@ -88,7 +88,7 @@ fn sunday() -> Setlist {
                     title: "Know Me".into(),
                     arrangement: Some("Live".into()),
                     key: Some(Key::major(2)),
-                    tempo: None,
+                    tempo: None, part: None,
                 })
             },
             entry(3, Piece::song(SongId("drive-to-la".into()), "Drive To LA")),
@@ -98,7 +98,7 @@ fn sunday() -> Setlist {
                 title: "Sleeptalker".into(),
                 arrangement: None,
                 key: Some(Key { root: 6, minor: true, sharps: true }),
-                tempo: Some(128.5),
+                tempo: Some(128.5), part: None,
             }),
         ],
     }
@@ -271,7 +271,7 @@ fn times() -> impl Strategy<Value = TimeOfDay> {
 fn pieces() -> impl Strategy<Value = Piece> {
     prop_oneof![
         (ids(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of("[A-Za-z]{1,6}"), proptest::option::of(keys()), proptest::option::of(1.0..999.0f64))
-            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song { song: SongId(song), title, arrangement, key, tempo }),
+            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song { song: SongId(song), title, arrangement, key, tempo, part: None }),
         words().prop_map(|name| Piece::Section { name }),
         (
             prop_oneof![Just(ItemKind::Break), Just(ItemKind::Reading), Just(ItemKind::Announcement), Just(ItemKind::Prayer), Just(ItemKind::Video), Just(ItemKind::Other)],

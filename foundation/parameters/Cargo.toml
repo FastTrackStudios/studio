@@ -10,6 +10,7 @@ description = "What a parameter is, for any processor: its id, name, unit, range
 kind = "contract"
 
 [dependencies]
+architect.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

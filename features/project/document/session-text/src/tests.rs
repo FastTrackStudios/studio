@@ -1362,7 +1362,7 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
     );
     assert_eq!(
         one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
-        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)).into() }.into()
+        AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: Target::Pan(TrackId(1)).into() }.into()
     );
     assert_eq!(
         one("{id 1, from 1, to @track(3),", "{id 1, from 2, to @track(3),"),

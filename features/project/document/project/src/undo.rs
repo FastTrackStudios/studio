@@ -255,7 +255,7 @@ impl ProjectAction {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
                 A::SetEnvelopeMode { .. } => "Automation mode",
-                A::SetEnvelopeTarget { .. } => "Envelope target",
+                A::RemapEnvelope { .. } => "Envelope target",
                 A::ShowEnvelope { .. } | A::SetLaneHeight { .. } => "Automation lane",
                 A::SetEnvelopeArmed { .. } => "Arm envelope",
                 A::AddPoint { .. } | A::RemovePoint { .. } | A::SetPoint { .. } => "Edit automation",
