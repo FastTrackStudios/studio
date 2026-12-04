@@ -177,6 +177,20 @@ impl ItemLights {
     /// (found by evaluating a spread of them here, on a copy).
     #[must_use]
     pub fn build(playing: &PlayingItems<'_>) -> ItemLights {
+        ItemLights::make(playing, true)
+    }
+
+    /// [`ItemLights::build`] for a caller that isn't real-time (a picture
+    /// worked out off the window thread): its working memory starts small
+    /// and grows as frames need, so building doesn't first evaluate a
+    /// spread of the show's frames to size it (most of `build`'s time on a
+    /// whole show: about 2,000 frames).
+    #[must_use]
+    pub fn build_growing(playing: &PlayingItems<'_>) -> ItemLights {
+        ItemLights::make(playing, false)
+    }
+
+    fn make(playing: &PlayingItems<'_>, sized: bool) -> ItemLights {
         let PlayingItems { stage, lists, items, tempo, rate, hz, hand } = playing;
         let items: Vec<(Item, LightingItem)> = items
             .iter()
@@ -225,6 +239,10 @@ impl ItemLights {
             arena: Arena::new(),
             frame: frame.clone(),
         };
+        if !sized {
+            // Off the audio thread: its working memory grows as frames need.
+            return trial;
+        }
         let frames = crate::list::frames_for(end, *rate, *hz) + 1;
         let stride = (frames / 2_000).max(4);
         let mut most = 0;

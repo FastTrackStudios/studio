@@ -72,7 +72,7 @@ impl Show {
         let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
         let items: Vec<item::Item> = project.items.all().iter().filter(|i| i.kind == lighting_item::KIND).cloned().collect();
         let lists = show_cook::items::lists(&project.show.lists);
-        let lights = ItemLights::build(&PlayingItems {
+        let lights = ItemLights::build_growing(&PlayingItems {
             stage: stage.clone(),
             lists: &lists,
             items: &items,
