@@ -195,7 +195,6 @@ dependencies = [
  "audio-device",
  "audio-item",
  "automation",
- "automation-writing",
  "carrier",
  "changes",
  "chart",
@@ -212,7 +211,6 @@ dependencies = [
  "key-bindings",
  "light-safety",
  "lighting-item",
- "lights",
  "marker",
  "media-streaming",
  "midi-device",
@@ -221,7 +219,6 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 0.1.0",
  "patch",
  "performance-meter",
  "plugin-host",
@@ -1117,7 +1114,7 @@ checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
 [[package]]
 name = "architect"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
 dependencies = [
  "architect-macros",
  "futures-core",
@@ -1132,7 +1129,7 @@ dependencies = [
 [[package]]
 name = "architect-macros"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1142,7 +1139,7 @@ dependencies = [
 [[package]]
 name = "architect-mcp"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
 dependencies = [
  "architect-surface",
  "serde_json",
@@ -1151,7 +1148,7 @@ dependencies = [
 [[package]]
 name = "architect-surface"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
 dependencies = [
  "futures-core",
  "schemars",
@@ -1231,6 +1228,18 @@ dependencies = [
  "timeline-view",
  "track",
  "winit 0.30.13",
+]
+
+[[package]]
+name = "arrangement-table"
+version = "0.1.0"
+dependencies = [
+ "ableton",
+ "flate2",
+ "serde_json",
+ "setlist",
+ "song",
+ "transport-link",
 ]
 
 [[package]]
@@ -1640,48 +1649,6 @@ dependencies = [
  "project",
  "tempo-map",
  "track",
-]
-
-[[package]]
-name = "automation-lane"
-version = "0.1.0"
-dependencies = [
- "automation",
- "curve",
- "parameters",
- "track",
-]
-
-[[package]]
-name = "automation-writer"
-version = "0.1.0"
-dependencies = [
- "automation",
- "automation-writing",
- "automation-writing-conformance",
- "curve",
- "parameters",
- "track",
-]
-
-[[package]]
-name = "automation-writing"
-version = "0.1.0"
-dependencies = [
- "architect",
- "automation",
- "parameters",
- "schemars",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "automation-writing-conformance"
-version = "0.1.0"
-dependencies = [
- "automation-writing",
- "parameters",
 ]
 
 [[package]]
@@ -6138,7 +6105,7 @@ dependencies = [
  "dioxus-sdk-time",
  "lazy-js-bundle 0.7.10",
  "num-integer",
- "palette 0.7.7",
+ "palette",
  "serde",
  "time 0.3.55",
  "tracing",
@@ -6466,7 +6433,6 @@ version = "0.1.0"
 dependencies = [
  "dmx-out",
  "dmx-out-conformance",
- "libc",
  "serde",
  "serde_json",
 ]
@@ -7042,9 +7008,8 @@ dependencies = [
  "actions",
  "architect-surface",
  "axum",
- "base64 0.22.1",
  "hound",
- "png 0.17.16",
+ "midir",
  "project",
  "reqwest 0.13.5",
  "serde_json",
@@ -10726,7 +10691,7 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
+source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
 dependencies = [
  "serde_json",
 ]
@@ -11066,7 +11031,6 @@ dependencies = [
  "light-colour",
  "light-patch",
  "lighting-data",
- "palette 0.1.0",
  "patch",
  "serde",
  "serde_json",
@@ -11185,16 +11149,6 @@ dependencies = [
  "show-import",
  "stage-picture",
  "time 0.1.0",
-]
-
-[[package]]
-name = "lights"
-version = "0.1.0"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -14251,17 +14205,6 @@ dependencies = [
 
 [[package]]
 name = "palette"
-version = "0.1.0"
-dependencies = [
- "fixture",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ddeed8580d347d2abf3dcf06a5f0b3dc020258338526b277847cd4248a70fc64"
@@ -15532,7 +15475,6 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 0.1.0",
  "parameters",
  "patch",
  "recording",
@@ -15571,7 +15513,6 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 0.1.0",
  "patch",
  "project",
  "render-ahead",
@@ -15669,8 +15610,6 @@ name = "project-graph"
 version = "0.1.0"
 dependencies = [
  "audio",
- "automation",
- "curve",
  "dmx",
  "effect-chains",
  "graph",
@@ -16908,7 +16847,6 @@ dependencies = [
  "media",
  "midi-item",
  "mixer",
- "parameters",
  "plugin-host",
  "project",
  "routing",
@@ -17836,7 +17774,6 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 0.1.0",
  "parameters",
  "patch",
  "plugin-host",
@@ -18058,7 +17995,6 @@ name = "show"
 version = "0.1.0"
 dependencies = [
  "fixture",
- "palette 0.1.0",
  "patch",
  "schemars",
  "serde",
@@ -18971,7 +18907,6 @@ dependencies = [
  "dmx-encode",
  "fixture",
  "patch",
- "png 0.17.16",
 ]
 
 [[package]]
@@ -19224,6 +19159,7 @@ dependencies = [
 name = "studio"
 version = "0.1.0"
 dependencies = [
+ "ableton",
  "account",
  "action-call",
  "action-surface",
@@ -19235,6 +19171,7 @@ dependencies = [
  "app-shell-native",
  "architect-surface",
  "arrangement-canvas",
+ "arrangement-table",
  "audio-device",
  "audio-files",
  "audio-item",
@@ -19333,6 +19270,7 @@ dependencies = [
  "track",
  "transport",
  "transport-bar",
+ "transport-link",
  "video-view",
  "view-fixtures",
  "which-key",
@@ -19382,9 +19320,6 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "automation",
- "automation-writer",
- "automation-writing",
- "base64 0.22.1",
  "benchmark-scenarios",
  "carrier",
  "carrier-fake",
@@ -19444,7 +19379,6 @@ dependencies = [
  "lighting-item",
  "lighting-item-document",
  "lighting-item-player",
- "lights",
  "limiter",
  "limiter-engine",
  "live-tap",
@@ -19539,7 +19473,6 @@ dependencies = [
  "song",
  "song-key",
  "sound-card",
- "stage-picture",
  "streaming-store",
  "strip-fader",
  "strip-meter",

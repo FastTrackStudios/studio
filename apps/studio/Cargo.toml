@@ -192,6 +192,11 @@ setlist.workspace = true
 setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
+# `studio follow-table`: an outside player's set read into the table
+# following it reads (#1158), and given to the engine with its setlist.
+ableton.workspace = true
+arrangement-table.workspace = true
+transport-link.workspace = true
 # `studio sync-check`: a session's sound at each of a REAPER project's regions.
 rpp.workspace = true
 hound.workspace = true

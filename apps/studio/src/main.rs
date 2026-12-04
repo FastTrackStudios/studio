@@ -226,6 +226,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         print!("{}", studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
         return Ok(());
     }
+    // `studio follow-table <set.als> <setlist id>`: the table following an
+    // outside player reads, from its own set, kept beside the setlist.
+    if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::follow_table::Options::parse(rest)?;
+        let engine = start(Output::Offline, false, None)?;
+        let (config, _) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        print!("{}", studio::follow_table::run(&engine, &config, &options)?);
+        return Ok(());
+    }
     // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
     if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = studio::setlist_import::Options::parse(rest)?;
@@ -324,6 +333,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if joining.is_none() {
         for setlist in &options.setlists {
             open_setlist(&mut hub.borrow_mut(), setlist)?;
+            // Its outside player's table, when one was written beside it.
+            if studio::follow_table::load(&engine, &config, setlist)? {
+                eprintln!("studio: setlist {setlist}: following an outside player reads {}", studio::follow_table::table_file(&config, setlist).display());
+            }
         }
     }
     // Signal Live, asked for: the rig started now, before the window, so it

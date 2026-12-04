@@ -601,6 +601,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         applied: project_graph::fixed(),
         nodes,
         master,
+        following: false,
         metronome,
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
@@ -796,7 +797,7 @@ impl Engine {
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Watch(_) => self.run_project(&action, asked),
-            Action::Transport(_) | Action::TransportLink(_) => self.run_transport(&action, asked),
+            Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),

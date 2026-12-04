@@ -45,13 +45,17 @@ use transport::Transport;
 pub struct Options {
     pub addr: String,
     pub config: Config,
+    /// Open the computer's MIDI ports (`--midi`): a clock or timecode to
+    /// follow (`transport_link.follow_clock`), control surfaces.
+    pub midi: bool,
 }
 
 impl Options {
     /// `--addr`, `--output card|offline`, `--block <frames>`, `--dmx
     /// network` (the lighting outlet sends sACN/Art-Net, each universe once
-    /// `dmx_output.add_output` patches it); `STUDIO_ENGINE_ADDR` when
-    /// there's no `--addr`. Anything else is ignored.
+    /// `dmx_output.add_output` patches it), `--midi` (the computer's MIDI
+    /// ports opened); `STUDIO_ENGINE_ADDR` when there's no `--addr`.
+    /// Anything else is ignored.
     pub fn parse(args: &[String]) -> Options {
         let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|n| args.get(n + 1)).cloned();
         let mut config = Config::default();
@@ -67,7 +71,7 @@ impl Options {
         let addr = flag("--addr")
             .or_else(|| std::env::var("STUDIO_ENGINE_ADDR").ok())
             .unwrap_or_else(|| crate::DEFAULT_ADDR.into());
-        Options { addr, config }
+        Options { addr, config, midi: args.iter().any(|arg| arg == "--midi") }
     }
 }
 
@@ -91,6 +95,12 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             "engine listening"
         );
         tokio::spawn(report(engine.clone()));
+        if options.midi
+            && let Err(why) = engine.open_system_midi()
+        {
+            tracing::warn!(%why, "the computer's MIDI didn't open: nothing is followed or heard over MIDI");
+        }
+        drive_devices(engine.clone());
         let app = Router::new()
             .route("/action", post(action))
             .route("/batch", post(batch))
@@ -117,6 +127,26 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             .merge(Router::new().route("/mcp", axum::routing::any(mcp)).with_state(Arc::new(mcp_server(engine))));
         axum::serve(listener, app).await.map_err(|why| why.to_string())
     })
+}
+
+/// How often the devices are ticked, as the window does: what a followed
+/// clock said, and the control surfaces.
+const DEVICES_EVERY: Duration = Duration::from_millis(4);
+
+/// The control surfaces and the transport link ticked on a thread of their
+/// own for as long as the process runs (a song of the setlist gone to while
+/// following may load a session, so not on the server's tasks).
+fn drive_devices(engine: Arc<Engine>) {
+    let spawned = std::thread::Builder::new().name("engine devices".into()).spawn(move || {
+        loop {
+            engine.surface_tick();
+            engine.link_tick(engine.midi_now_us());
+            std::thread::sleep(DEVICES_EVERY);
+        }
+    });
+    if let Err(why) = spawned {
+        tracing::warn!(%why, "no thread for the devices: nothing is followed over MIDI");
+    }
 }
 
 /// The real-time thread can't log. Every five seconds, say what each
