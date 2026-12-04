@@ -28,6 +28,9 @@ tracing.workspace = true
 axum = { workspace = true, features = ["http1", "json", "tokio"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
 serde_json.workspace = true
+# The lights read back over MCP: the stage picture decoded (tests/engine.rs).
+base64.workspace = true
+png.workspace = true
 # The command line's client: already built for the OTLP exporter.
 reqwest = { workspace = true, features = ["blocking"] }
 
@@ -37,3 +40,6 @@ test-plugins.workspace = true
 hound.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 serde_json.workspace = true
+# The lights read back over MCP: the stage picture decoded (tests/engine.rs).
+base64.workspace = true
+png.workspace = true

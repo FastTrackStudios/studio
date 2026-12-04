@@ -25,6 +25,8 @@ mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
 light-safety.workspace = true
+# The show's palettes checked as their own actions rebuild them.
+palette.workspace = true
 vocal-leveling.workspace = true
 render-ahead.workspace = true
 effect-chains.workspace = true

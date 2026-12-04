@@ -381,6 +381,7 @@ impl ProjectState {
             }
             ProjectAction::SongChart(action) => next.chart = self.chart.apply(action)?,
             ProjectAction::Safety(action) => next.safety = self.safety.apply(action)?,
+            ProjectAction::Palette(action) => next.show.palettes = self.show.palettes.apply(action)?,
             ProjectAction::Levelers(action) => {
                 let track = match action {
                     LevelerAction::SetLeveledItem { track, leveled } => {
@@ -437,6 +438,7 @@ impl ProjectState {
             | ProjectAction::SongKey(_)
             | ProjectAction::SongChart(_)
             | ProjectAction::Safety(_)
+            | ProjectAction::Palette(_)
             | ProjectAction::Levelers(_)
             | ProjectAction::AutomationItems(_)
             | ProjectAction::LiveTracks(_)

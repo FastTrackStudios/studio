@@ -212,6 +212,7 @@ dependencies = [
  "key-bindings",
  "light-safety",
  "lighting-item",
+ "lights",
  "marker",
  "media-streaming",
  "midi-device",
@@ -220,6 +221,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "patch",
  "performance-meter",
  "plugin-host",
@@ -6136,7 +6138,7 @@ dependencies = [
  "dioxus-sdk-time",
  "lazy-js-bundle 0.7.10",
  "num-integer",
- "palette",
+ "palette 0.7.7",
  "serde",
  "time 0.3.55",
  "tracing",
@@ -7040,7 +7042,9 @@ dependencies = [
  "actions",
  "architect-surface",
  "axum",
+ "base64 0.22.1",
  "hound",
+ "png 0.17.16",
  "project",
  "reqwest 0.13.5",
  "serde_json",
@@ -11062,6 +11066,7 @@ dependencies = [
  "light-colour",
  "light-patch",
  "lighting-data",
+ "palette 0.1.0",
  "patch",
  "serde",
  "serde_json",
@@ -11180,6 +11185,16 @@ dependencies = [
  "show-import",
  "stage-picture",
  "time 0.1.0",
+]
+
+[[package]]
+name = "lights"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -14236,6 +14251,17 @@ dependencies = [
 
 [[package]]
 name = "palette"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ddeed8580d347d2abf3dcf06a5f0b3dc020258338526b277847cd4248a70fc64"
@@ -15506,6 +15532,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "parameters",
  "patch",
  "recording",
@@ -15544,6 +15571,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "patch",
  "project",
  "render-ahead",
@@ -17808,6 +17836,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "palette 0.1.0",
  "parameters",
  "patch",
  "plugin-host",
@@ -18029,6 +18058,7 @@ name = "show"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "palette 0.1.0",
  "patch",
  "schemars",
  "serde",
@@ -18941,6 +18971,7 @@ dependencies = [
  "dmx-encode",
  "fixture",
  "patch",
+ "png 0.17.16",
 ]
 
 [[package]]
@@ -19353,6 +19384,7 @@ dependencies = [
  "automation",
  "automation-writer",
  "automation-writing",
+ "base64 0.22.1",
  "benchmark-scenarios",
  "carrier",
  "carrier-fake",
@@ -19412,6 +19444,7 @@ dependencies = [
  "lighting-item",
  "lighting-item-document",
  "lighting-item-player",
+ "lights",
  "limiter",
  "limiter-engine",
  "live-tap",
@@ -19506,6 +19539,7 @@ dependencies = [
  "song",
  "song-key",
  "sound-card",
+ "stage-picture",
  "streaming-store",
  "strip-fader",
  "strip-meter",

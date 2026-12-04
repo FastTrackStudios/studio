@@ -621,3 +621,90 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     assert_eq!(remove["title"], "track.remove_track");
     assert_eq!(remove["annotations"]["destructiveHint"], true);
 }
+
+/// `tools/call` of `name` with `arguments`, which must succeed; its answer
+/// (the structured content's `result`, else the structured content, else
+/// the text read as JSON, else the text).
+fn tool(engine: &Engine, name: &str, arguments: Value) -> Value {
+    let called = engine.mcp(1, "tools/call", json!({ "name": name, "arguments": arguments }));
+    assert_eq!(called["result"]["isError"], false, "{name}: {called}");
+    let result = &called["result"];
+    // The server's structured answer: `{"result": …}` around the action's.
+    let structured = &result["structuredContent"];
+    if let Some(answer) = structured.as_object().filter(|fields| fields.len() == 1).and_then(|fields| fields.get("result")) {
+        return answer.clone();
+    }
+    if !structured.is_null() {
+        return structured.clone();
+    }
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    serde_json::from_str(text).unwrap_or_else(|_| json!(text))
+}
+
+/// The walk of #1151, over `/mcp` only, as an agent does it, on a fresh
+/// engine's empty project: a par's type; two pars patched, hung and grouped; a red in the show's
+/// library; a lighting item with one lane on the group and one clip of
+/// red at half; play, and a second of it rendered. Then the lights read
+/// back: both pars red at half (`lights_read.frame`), and the stage drawn
+/// (`lights_read.picture`) red at half where a par hangs. The same walk,
+/// for a person to watch: `apps/engine/examples/light_a_rig.sh`.
+#[test]
+fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
+    let engine = Engine::start();
+    assert_eq!(tool(&engine, "lights_read_frame", json!({})), Value::Null, "no lighting yet: nothing to read");
+    let colour = |offset: u8, channel: &str| json!([offset, { "ColorAdd": { "channel": channel } }]);
+    tool(&engine, "fixture_add_type", json!({ "fixture_type": {
+        "name": "Par",
+        "modes": { "4ch": { "channels": { "footprint": 4, "channels": [[0, "Dimmer"], colour(1, "Red"), colour(2, "Green"), colour(3, "Blue")] } } },
+        "colour": {}, "beam": {}, "confidence": "guessed"
+    } }));
+    for (chan, start, x) in [(1, 1, -1.0), (2, 5, 1.0)] {
+        tool(&engine, "patch_add_fixture", json!({ "fixture": { "chan": chan, "fixture_type": "Par", "mode": "4ch", "name": format!("Par {chan}") }, "address": null, "force": true }));
+        tool(&engine, "patch_set_addresses", json!({ "chan": chan, "addresses": [{ "universe": 1, "start_channel": start }], "force": true }));
+        tool(&engine, "patch_set_placement", json!({ "chan": chan, "placement": { "position": { "x": x, "y": 0.0, "z": 3.0 }, "orientation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 } } }));
+    }
+    tool(&engine, "patch_add_fixture_group", json!({ "group": { "name": "Front", "chans": [1, 2] } }));
+    tool(&engine, "show_set_library", json!({ "library": { "colours": [r#"{"name": "Red", "red": 1.0, "green": 0.0, "blue": 0.0}"#] } }));
+    tool(&engine, "track_add_track", json!({ "track": { "id": 1, "name": "Lights" } }));
+    tool(&engine, "item_add_item", json!({ "item": { "id": 1, "track": 1, "kind": "lighting", "position": 0.0, "length": 8.0 } }));
+    tool(&engine, "lighting_item_edit_lighting", json!({ "id": 1, "edit": { "edit": "add_lane", "lane": 1, "name": "Front", "index": 0 } }));
+    tool(&engine, "lighting_item_edit_lighting", json!({ "id": 1, "edit": { "edit": "set_lane_target", "lane": 1, "target": { "group": "Front" } } }));
+    tool(&engine, "lighting_item_edit_lighting", json!({ "id": 1, "edit": { "edit": "add_clip", "clip": {
+        "id": 1, "lane": 1, "start": 0.0, "length": 8.0, "offset": 0.0, "fade_in": 0.0, "fade_out": 0.0,
+        "speed": 1.0, "phase": 0.0, "intensity": 0.5, "blend": "ltp", "priority": 2, "looped": false,
+        "loop_beats": null, "muted": false, "target": null, "tracks": false,
+        "content": { "content": "preset", "kind": "set", "name": "red at half", "palettes": { "colour": "Red", "level": 1.0 } }
+    } } }));
+    tool(&engine, "transport_play", json!({}));
+    tool(&engine, "engine_render", json!({ "seconds": 1.0 }));
+
+    let frame = tool(&engine, "lights_read_frame", json!({ "bytes": true }));
+    let pars = frame["fixtures"].as_array().expect("the patched fixtures");
+    assert_eq!(pars.len(), 2, "{frame}");
+    for par in pars {
+        assert_eq!(par["groups"], json!(["Front"]), "{par}");
+        let level = par["level"].as_f64().unwrap_or_default();
+        assert!((level - 0.5).abs() < 0.01, "at half: {par}");
+        let rgb: Vec<f64> = par["colour"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+        assert!(rgb[0] > 0.99 && rgb[1] < 0.15 && rgb[2] < 0.15, "red: {par}");
+    }
+    assert_eq!(frame["universes"][0]["universe"], 1);
+    assert_eq!(frame["universes"][0]["bytes"][1], 255, "par 1's red on the wire");
+    assert_eq!(tool(&engine, "lights_read_frame", json!({ "universe": 7 }))["fixtures"], json!([]), "nothing patched there");
+
+    let picture = tool(&engine, "lights_read_picture", json!({ "width": 400, "height": 200 }));
+    use base64::Engine as _;
+    let file = base64::engine::general_purpose::STANDARD.decode(picture["png_base64"].as_str().unwrap_or_default()).expect("base64");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(file)).read_info().expect("a PNG");
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut pixels).expect("its pixels");
+    assert_eq!((info.width, info.height), (400, 200));
+    // The plan spans x -2..2 m across 400 px: par 1 (x -1) at 100, 100.
+    let at = (100 * 400 + 100) * 4;
+    let (r, g, b) = (pixels[at], pixels[at + 1], pixels[at + 2]);
+    assert!(r.abs_diff(128) <= 2 && g < 20 && b < 20, "par 1 drawn red at half: {:?}", (r, g, b));
+
+    let refused = engine.mcp(9, "tools/call", json!({ "name": "lights_read_picture", "arguments": { "width": 0, "height": 10 } }));
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("1 to 4096"), "{refused}");
+}

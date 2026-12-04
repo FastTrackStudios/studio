@@ -307,7 +307,8 @@ impl action_surface::Runner for Engined {
 
 /// What this binary does that no action does yet, as ops beside the
 /// actions: opening a REAPER project or a description (and preparing it),
-/// importing session text, and the status line. Each is what its HTTP
+/// importing session text, running an offline engine on (`render`), and
+/// the status line. Each is what its HTTP
 /// route runs. They belong in `project_file` as actions; until they are,
 /// an agent reaches them here.
 struct Commands {
@@ -333,6 +334,12 @@ impl Commands {
                 path(json!({ "prepare": { "type": "boolean" } })),
             ),
             Op::new("engine.import", Effect::Changes, "Import session text (a .session file): its differences from the project now, as one undo step.", path(json!({}))),
+            Op::new(
+                "engine.render",
+                Effect::Changes,
+                "Run the engine `seconds` on (more than 0, at most an hour) as fast as it can, from where it is, as the offline output renders: an offline engine's time moves only while it renders, so play and render to hear or light what's programmed (`lights_read.frame` then reads the lights). The audio isn't returned; `/render` gives it as a WAV.",
+                json!({ "type": "object", "properties": { "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 } }, "required": ["seconds"], "additionalProperties": false }),
+            ),
             Op::new("engine.status", Effect::Reads, "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.", json!({ "type": "object", "properties": {}, "additionalProperties": false })),
         ];
         Commands { engine, ops }
@@ -349,6 +356,7 @@ impl architect_surface::Surface for Commands {
         let path = std::path::PathBuf::from(args["path"].as_str().unwrap_or_default());
         let done = match name.as_str() {
             "engine.status" => return Ok(status_of(&self.engine)),
+            "engine.render" => return rendered_op(&self.engine, &args),
             "engine.open" if args["prepare"] == json!(true) => opened_prepared(&self.engine, &path),
             "engine.open" => opened(&self.engine, &path),
             "engine.import" => imported(&self.engine, &path),
@@ -356,6 +364,19 @@ impl architect_surface::Surface for Commands {
         };
         done.map_err(|why| architect_surface::Fault::refused(&why))
     }
+}
+
+/// The `engine.render` op: `seconds` of the engine run (its audio
+/// dropped), answered with how long that took.
+fn rendered_op(engine: &Engine, args: &Value) -> Result<Value, architect_surface::Fault> {
+    let rate = f64::from(engine.config.rate.hz());
+    let seconds = args["seconds"]
+        .as_f64()
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 3600.0)
+        .ok_or_else(|| architect_surface::Fault::refused(&"give {\"seconds\": n}, more than 0 and at most 3600"))?;
+    let began = Instant::now();
+    engine.render_wav((seconds * rate) as u64).map_err(|why| architect_surface::Fault::refused(&why.to_string()))?;
+    Ok(json!({ "seconds": seconds, "render_ms": began.elapsed().as_secs_f64() * 1_000.0 }))
 }
 
 /// Studio's MCP server over this engine (`studio-mcp`): every action a

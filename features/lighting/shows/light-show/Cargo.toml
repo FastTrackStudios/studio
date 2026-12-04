@@ -11,6 +11,8 @@ kind = "library"
 
 [dependencies]
 show.workspace = true
+# The show's typed palettes, laid over its library (`contract::lay_palettes`).
+palette.workspace = true
 light-arena.workspace = true
 fixture.workspace = true
 patch.workspace = true

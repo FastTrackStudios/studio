@@ -187,8 +187,10 @@ impl Stage {
                 })
                 .collect(),
         );
-        let (profile, palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
-        let beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
+        let (mut profile, mut palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
+        let mut beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
+        // The show's typed palettes over its library, by name (#868).
+        light_show::contract::lay_palettes(&show.palettes, &mut profile, &mut palettes, &mut beams);
         let trick_presets = light_show::contract::trick_presets_from_contract(&show.library).unwrap_or_default();
         let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
         Stage {

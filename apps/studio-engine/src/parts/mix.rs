@@ -481,6 +481,7 @@ impl Mix {
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
+            self.lighting.set_safety(&project.safety);
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();

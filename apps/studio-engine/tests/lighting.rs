@@ -350,3 +350,85 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
     assert!(listed.to_string().contains("\"universe\":2"), "{listed}");
     assert!(run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(), "no universe 0");
 }
+
+/// Flashes on par 1 over two seconds of an 8 Hz strobe on the Left pars
+/// (the item starts at 1 s; the wire read each frame from 1 s to 3 s), with
+/// the show's strobe ceiling at `ceiling` Hz (none: the default).
+fn flashes_under(ceiling: Option<f32>) -> usize {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    // Cue 1 (the pars at full) a sixteenth of a second every eighth: 8 Hz.
+    for n in 0..24 {
+        let flash = Clip::new(ClipId(n + 1), LaneId(1), n as f64 * 0.125, 0.0625, ClipContent::Cue { list: CueListId(1), cue: CueId(1) });
+        item = item.apply(&Edit::AddClip { clip: flash }).unwrap();
+    }
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    if let Some(max_hz) = ceiling {
+        let ceiling: project::ProjectAction = serde_json::from_value(serde_json::json!({ "action": "set_strobe", "max_hz": max_hz, "enabled": true })).expect("light_safety.set_strobe");
+        engine.project.execute(ceiling).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    let (mut rendered, mut was, mut flashes) = (Vec::new(), 0u8, 0);
+    engine.render_into(u64::from(RATE.hz()), &mut rendered).unwrap();
+    for _ in 0..(2 * HZ) {
+        engine.render_into(u64::from(RATE.hz() / HZ), &mut rendered).unwrap();
+        let now = engine.lights().and_then(|lights| lights.universe(1).map(|u| u[0])).unwrap_or(0);
+        flashes += usize::from(was < 64 && now >= 128);
+        was = now;
+    }
+    flashes
+}
+
+/// The show's strobe ceiling reaches the wire (`light_safety`): a strobe
+/// flashing at 8 Hz is held to the ceiling's flashes in the bytes the
+/// engine sends.
+#[test]
+fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
+    let free = flashes_under(None);
+    assert!(free >= 6, "the strobe flashes several times a second under the default ceiling: {free} in 2 s");
+    let held = flashes_under(Some(1.0));
+    assert!(held <= 3, "at most a flash a second (and one at the start): {held} in 2 s");
+}
+
+/// The Left pars' bytes (dimmer, red, green, blue of par 1) after `seconds`
+/// more of `engine`.
+fn par_one(engine: &studio_engine::Engine, seconds: f64) -> [u8; 4] {
+    let mut rendered = Vec::new();
+    engine.render_into((f64::from(RATE.hz()) * seconds) as u64, &mut rendered).unwrap();
+    let lights = engine.lights().expect("a project with lighting has lights");
+    let universe = lights.universe(1).expect("universe 1 is patched");
+    [universe[0], universe[1], universe[2], universe[3]]
+}
+
+/// The show's typed palettes reach the wire (`palette`, #868): a clip that
+/// names the slot `Primary` plays the scheme in use's colour for it, and
+/// choosing another scheme re-colours it from the next frame.
+#[test]
+fn a_scheme_in_use_colours_what_names_its_slot() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    let primary = ClipContent::Preset { kind: lighting_item::PresetKind::Set, name: "primary".into(), palettes: lighting_item::Palettes { colour: Some("Primary".into()), level: Some(1.0), ..lighting_item::Palettes::default() } };
+    item = item.apply(&Edit::AddClip { clip: Clip::new(ClipId(1), LaneId(1), 0.0, 8.0, primary) }).unwrap();
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a palette action") };
+    for json in [
+        serde_json::json!({ "action": "add_palette", "palette": { "name": "Red", "body": { "kind": "colour", "red": 1.0, "green": 0.0, "blue": 0.0 } } }),
+        serde_json::json!({ "action": "add_palette", "palette": { "name": "Blue", "body": { "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 } } }),
+        serde_json::json!({ "action": "add_scheme", "scheme": { "name": "Fire", "slots": { "Primary": "Red" } } }),
+        serde_json::json!({ "action": "add_scheme", "scheme": { "name": "Ice", "slots": { "Primary": "Blue" } } }),
+        serde_json::json!({ "action": "set_scheme", "scheme": "Fire" }),
+    ] {
+        engine.project.execute(action(json)).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    // The item starts at 1 s; half a second into it.
+    let fire = par_one(&engine, 1.5);
+    assert!(fire[0] > 200 && fire[1] > 200 && fire[3] < 30, "Fire's Primary, red: {fire:?}");
+    engine.project.execute(action(serde_json::json!({ "action": "set_scheme", "scheme": "Ice" }))).unwrap();
+    let ice = par_one(&engine, 0.1);
+    assert!(ice[3] > 200 && ice[1] < 30, "Ice's Primary, blue: {ice:?}");
+}
