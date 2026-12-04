@@ -20,5 +20,3 @@ dioxus.workspace = true
 # Drawn from the look's Frame pages.
 theme.workspace = true
 theme-widget.workspace = true
-kurbo.workspace = true
-peniko.workspace = true

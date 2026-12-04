@@ -80,6 +80,20 @@ setlist-import *args="":
 setlist-charts:
     just setlist-import --charts | tee "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/import-report.txt"
 
+# Each region of the owner's .rpp, heard where the imported session plays it: the audio at each region's start
+# cross-correlated with his recording (0 ms: in sync), and where the session's region of that name is.
+# `just setlist-sync-check "Silent Night"` (add `--playing` to seek while playing, `--rate 44100` for another rate).
+# Checks a copy: the data folder may be open in a Studio.
+setlist-sync-check song *args="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build -q --profile release-fast -p studio
+    data="${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}"
+    vault="${MERRY_AND_BRIGHT_SONGS:-/run/media/Development/setlists/merry-and-bright/vault/Libraries/Christmas}"
+    copy="$(mktemp -d)"; mkdir -p "$copy/{{song}}"; cp "$data/Songs/{{song}}/{{song}}.session" "$copy/{{song}}/"
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio sync-check "$vault/{{song}}/{{song}}.RPP" "$copy/{{song}}" {{args}}
+    rm -rf "$copy"
+
 # Studio on the imported setlist (`just setlist-import` first): its first song loaded, every song a switch away
 setlist id="merry-and-bright" *args="": helpers
     cargo build --profile release-fast -p studio

@@ -20,6 +20,10 @@ chart-apply.workspace = true
 item.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
+time.workspace = true
+# A chart's lyrics item, re-timed to the session's map.
+midi-item.workspace = true
+midi-conventions.workspace = true
 # What the import comes to: the library's songs and the setlist.
 song.workspace = true
 setlist.workspace = true

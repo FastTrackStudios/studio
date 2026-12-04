@@ -5,7 +5,22 @@
 //! markers, the synced lyrics), and how its sections line up with the
 //! regions the session had before.
 //!
-//! **Bar 1 on the session's `SONGSTART`.** `chart_apply` lays a chart from
+//! **The session is the truth** (the owner's recording, and his
+//! markers, regions and tempo map made against it): a session that has a
+//! tempo map or regions keeps every one of them, untouched. The chart
+//! conforms to it: its bars are placed on the session's tempo map, bar 1
+//! on the session's `SONGSTART` (each thing it places at its beat in the
+//! chart, moved by the beats between the chart's bar 1 and the session's,
+//! read off the session's map: its MIDI items' notes are in the project's
+//! quarter notes, so they fall on the session's beats), its key changes
+//! the same way, and its synced lyrics at their own seconds from
+//! `SONGSTART` (an `.lrc` is timed against the recording). The chart's
+//! regions, markers and tempo map are not laid; a chart tempo that
+//! disagrees with the session's is reported, not applied.
+//!
+//! **A session with nothing in it** (no tempo map, no regions): the chart
+//! lays it out, as `chart_apply` does for an empty song, its bar 1 on
+//! `SONGSTART` when there is one. `chart_apply` lays a chart from
 //! 0 (its count-in, then bar 1), as old Studio did for a song with nothing
 //! in it. A session made from a recording has its song start where the
 //! recording has it (Silent Night's is 28 s in, after a free intro), so
@@ -20,7 +35,8 @@ use item::{Item, ItemAction};
 use marker::{Marker, MarkerAction, Region};
 use project::{ProjectAction, ProjectState};
 use song_key::{KeyChange, SongKeyAction};
-use tempo_map::{TempoAction, TempoPoint};
+use tempo_map::{TempoAction, TempoMap, TempoPoint};
+use time::{Beats, Seconds};
 
 /// The chart laid, and how it lines up.
 #[derive(Debug, Clone)]
@@ -34,6 +50,9 @@ pub struct Charted {
     pub tempo: (f64, f64),
     /// How much later than `chart_apply` lays it the chart was put, seconds.
     pub moved: f64,
+    /// Conformed to the session (its tempo map, regions and markers kept),
+    /// rather than laying the song out.
+    pub conformed: bool,
 }
 
 /// One chart section and the session region it was compared with.
@@ -84,6 +103,9 @@ pub fn lay(project: &ProjectState, kf: &str, lrc: Option<&str>, title: &str) -> 
         next
     };
     let applied = chart_apply::apply_with_lyrics(kf, lrc, title, project, &mut fresh)?;
+    if has_a_timeline(project) {
+        return conformed(project, applied, before, song_start);
+    }
     let moved = song_start.map_or(0.0, |at| at - applied.layout.song_start).max(0.0);
     let actions = if moved > MOVED_AT_LEAST { later(applied.actions, moved, &applied.layout) } else { applied.actions };
     let laid = project.apply_all(&actions).map_err(|why| NotLaid::Refused(why.to_string()))?;
@@ -105,7 +127,89 @@ pub fn lay(project: &ProjectState, kf: &str, lrc: Option<&str>, title: &str) -> 
         song_start: (applied.layout.song_start + moved, song_start),
         tempo: (applied.layout.tempo.bpm, project.tempo.bpm),
         moved,
+        conformed: false,
     })
+}
+
+/// Whether the session has a timeline of its own: a tempo map or regions.
+fn has_a_timeline(project: &ProjectState) -> bool {
+    !project.tempo.points().is_empty() || !project.marks.regions().is_empty()
+}
+
+/// `applied` made to fit `project`, which keeps its tempo map, regions and
+/// markers: see the module's documentation.
+fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<(String, f64)>, song_start: Option<f64>) -> Result<Charted, NotLaid> {
+    let chart = &applied.layout.tempo;
+    let session = &project.tempo;
+    // Bar 1: the chart's, on the session's SONGSTART (else where the chart has it).
+    let bar_one = song_start.unwrap_or(applied.layout.song_start);
+    let shift = session.beats_at(Seconds(bar_one)).0 - chart.beats_at(Seconds(applied.layout.song_start)).0;
+    let place = |at: f64| session.seconds_at(Beats(chart.beats_at(Seconds(at.max(0.0))).0 + shift)).0;
+    let seconds_after = bar_one - applied.layout.song_start;
+    let actions: Vec<ProjectAction> = applied
+        .actions
+        .into_iter()
+        .filter_map(|action| match action {
+            // The session's timeline is the truth: never replaced.
+            ProjectAction::Tempo(_) | ProjectAction::Marker(_) => None,
+            ProjectAction::SongKey(SongKeyAction::SetKeyChange { change }) if change.at > 0.0 => {
+                Some(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: place(change.at), ..change } }))
+            }
+            ProjectAction::Item(ItemAction::AddItem { item }) => Some(ProjectAction::Item(ItemAction::AddItem { item: fitted(item, chart, session, &place, seconds_after) })),
+            other => Some(other),
+        })
+        .collect();
+    let laid = project.apply_all(&actions).map_err(|why| NotLaid::Refused(why.to_string()))?;
+    let sections = applied
+        .layout
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(n, section)| Lined {
+            chart: section.name.clone(),
+            chart_start: place(section.start),
+            session: before.get(n).cloned(),
+        })
+        .collect();
+    Ok(Charted {
+        project: laid,
+        sections,
+        song_start: (place(applied.layout.song_start), song_start),
+        tempo: (applied.layout.tempo.bpm, session.tempo_at(Seconds(bar_one))),
+        moved: 0.0,
+        conformed: true,
+    })
+}
+
+/// A chart item placed on the session's map: from and to the places its
+/// start and end beats come to (`place`); its notes, in the project's
+/// quarter notes, fall on the session's beats. The lyrics are the
+/// exception: an `.lrc` is timed in seconds against the recording, so each
+/// line is put at its own time from SONGSTART (`seconds_after` later than
+/// the chart has it) and written in the session's quarter notes.
+fn fitted(item: Item, chart: &TempoMap, session: &TempoMap, place: &dyn Fn(f64) -> f64, seconds_after: f64) -> Item {
+    let start = place(item.position);
+    let end = place(item.position + item.length);
+    let lyrics = midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Lyrics);
+    let data = match (lyrics, midi_item::MidiItem::from_data(&item.data)) {
+        (true, Some(mut content)) => {
+            let tpq = midi_item::TICKS_PER_QUARTER as f64;
+            let chart_start = chart.beats_at(Seconds(item.position.max(0.0))).0;
+            let session_start = session.beats_at(Seconds(start)).0;
+            for event in content.events.values_mut() {
+                let seconds = chart.seconds_at(Beats(chart_start + event.at as f64 / tpq)).0 + seconds_after;
+                event.at = ((session.beats_at(Seconds(seconds)).0 - session_start) * tpq).round().max(0.0) as i64;
+            }
+            content.write_into(&item.data)
+        }
+        _ => item.data.clone(),
+    };
+    Item {
+        position: start,
+        length: (end - start).max(0.0),
+        data,
+        ..item
+    }
 }
 
 /// Less than this apart, a chart is laid where it is: a millisecond.

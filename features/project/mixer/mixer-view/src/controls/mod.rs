@@ -1,61 +1,12 @@
-//! The controls a mixing engineer actually clicks.
-//!
-//! [`daw_theme_art`] draws the chrome and knows nothing else: props in, SVG
-//! out, no `daw` dependency, no context, no pointer state, no branch on
-//! render target. That is not tidiness — it is what lets the theme exporter
-//! rasterise the same components into REAPER's PNGs. A component that could
-//! ask "am I being exported?" would eventually answer differently in the two
-//! renderings, and the app and the theme would quietly become two themes.
-//!
-//! Everything that art layer refuses to know lives here, one thin wrapper
-//! per control:
-//!
-//! - **pointer state as Signals.** Hover has to be a *prop*, not a CSS
-//!   pseudo-class: every non-browser target hands the `<svg>` subtree to a
-//!   parser where `:hover` is inert, so nothing inside a control can know it
-//!   is hovered. The same prop that drives live hover is what makes the
-//!   exporter's three-cell sprite strip possible at all.
-//! - **the track**, read from [`TrackStore`] rather than passed down, so a
-//!   strip does not have to thread state through every control it holds.
-//! - **the size**, in explicit inline pixels off the art's own source box.
-//!   No stylesheet is assumed to arrive: these render in Blitz inside a
-//!   REAPER panel, where external CSS does not load reliably.
-//!
-//! The strip's controls all live here now: [`MuteButton`], [`SoloButton`],
-//! [`RecordArmButton`], [`PhaseButton`], [`MonitorButton`], [`FxButton`],
-//! [`VolumeFader`], [`PanKnob`] and [`TrackName`].
-//!
-//! A continuous control adds a fourth: the value under the pointer is the
-//! UI's, not the engine's, so it never waits on a round trip. That lives in
-//! [`Drafts`], written once on release by [`commit`].
+//! What the strips share that isn't drawn by the pack: the plug-in GUIs an
+//! insert opens in place (the FX row over the strips; its Frame page is
+//! #856's), and the mixer's state on screen (`mixer-store`), named here
+//! under the paths the strip uses.
 
-mod collapse;
-mod combo;
-mod fader;
-mod fx;
 #[allow(dead_code)] // the plug-in GUIs' registry: nothing registers one yet
 mod fx_slots;
-mod meters;
-mod mute;
-mod pan;
-mod toggles;
 
-// Which of REAPER's two control families to draw is the art layer's
-// (`crate::art::dress::Panel`), as are the collapse thresholds
-// (`crate::art::collapse`): named there, not re-exported here.
-pub use collapse::{Collapse, PanAnchor, VolumeWidget};
-pub use combo::Caret;
-pub use fader::VolumeFader;
-pub use fx::FxButton;
-pub use fx_slots::{
-    EMBED_H, EmbeddedFx, EmbeddedFxGuis, EmbeddedFxRenderer, FxSlotStack, use_embedded_fx_guis,
-};
-pub use meters::TrackMeter;
-pub use mute::MuteButton;
-pub use pan::{PanKnob, RecordInputLabel, TrackName};
-pub use toggles::{
-    EnvelopeButton, IoButton, MonitorButton, PhaseButton, RecordArmButton, SoloButton,
-};
+pub use fx_slots::{EMBED_H, EmbeddedFx, EmbeddedFxGuis, EmbeddedFxRenderer, FxSlotStack, use_embedded_fx_guis};
 // The mixer's state, shared with the arrangement's track panel: its own
 // crate (`mixer-store`), named here under the paths the controls use.
-pub(crate) use mixer_store::{Execute, Held, MeterFeed, commit, run, use_execute, use_live_track, use_strips, use_track, use_track_store};
+pub(crate) use mixer_store::{Execute, Held, MeterFeed, commit, run, use_execute, use_live_track, use_strips, use_track_store};
