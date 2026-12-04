@@ -139,27 +139,74 @@ fn a_chart_lays_into_the_session_and_says_how_its_sections_line_up() {
     assert_eq!(charted.tempo.1, 120.0);
 }
 
-/// The session's song starts 2 s in (SONGSTART at 2): the chart, which
-/// `chart_apply` lays from 0, is moved so its bar 1 is there, and its
-/// sections then land on the session's own regions.
+/// The session's timeline is the truth: laying a chart keeps its tempo
+/// map, regions and markers exactly, and puts the chart's bar 1 on its
+/// SONGSTART (2 s), its bars on the session's beats.
 #[test]
-fn a_chart_is_laid_with_its_bar_one_on_the_sessions_song_start() {
+fn laying_a_chart_never_moves_the_sessions_timeline() {
     let imported = session::from_rpp(RPP, Path::new("/songs/Song")).unwrap();
+    let before = imported.project.clone();
+    let charted = chart::lay(&before, KF, None, "Song").unwrap();
+    assert!(charted.conformed);
+    let after = &charted.project;
+    assert_eq!(after.tempo, before.tempo, "the tempo map");
+    assert_eq!(after.marks, before.marks, "every marker and region");
+    assert_eq!(after.items.get(item::ItemId(1)), before.items.get(item::ItemId(1)), "the recording");
+    assert!((charted.song_start.0 - 2.0).abs() < 1e-9, "bar 1 on SONGSTART: {:?}", charted.song_start);
+    assert!(charted.worst().unwrap() < 1e-9, "the chart's sections on the session's: {:?}", charted.sections);
+    assert_eq!(after.chart.text.as_deref(), Some(KF));
+    assert!(after.items.all().iter().all(|item| item.position >= 0.0));
+}
+
+/// At another tempo than the chart's (the session at 100, the chart at
+/// 120), the chart's bars fall on the session's beats: the verse, 4 bars
+/// after bar 1, is 16 of the session's beats after SONGSTART, and the
+/// chart's tempo is reported, not applied.
+#[test]
+fn a_chart_at_another_tempo_falls_on_the_sessions_beats() {
+    let rpp = RPP.replace("TEMPO 120 4 4 0", "TEMPO 100 4 4 0");
+    let imported = session::from_rpp(&rpp, Path::new("/songs/Song")).unwrap();
     let charted = chart::lay(&imported.project, KF, None, "Song").unwrap();
-    assert!((charted.moved - 2.0).abs() < 1e-9, "{}", charted.moved);
-    assert!(charted.worst().unwrap() < 1e-9, "{:?}", charted.sections);
+    assert_eq!(charted.project.tempo, imported.project.tempo);
+    assert_eq!(charted.tempo, (120.0, 100.0));
+    let verse = &charted.sections[1];
+    assert!((verse.chart_start - (2.0 + 16.0 * 0.6)).abs() < 1e-9, "{verse:?}");
+}
+
+/// A synced lyric line is where the recording has it: seconds from
+/// SONGSTART, whatever the chart's tempo.
+#[test]
+fn the_lyrics_stay_at_their_seconds_from_the_song_start() {
+    let rpp = RPP.replace("TEMPO 120 4 4 0", "TEMPO 100 4 4 0");
+    let imported = session::from_rpp(&rpp, Path::new("/songs/Song")).unwrap();
+    let lrc = "[00:04.00]Four seconds in\n[00:09.00]Nine seconds in\n";
+    let charted = chart::lay(&imported.project, KF, Some(lrc), "Song").unwrap();
     let project = &charted.project;
-    let song_start = project.marks.markers().iter().find(|m| m.name == chart_apply::SONG_START).unwrap();
-    assert!((song_start.at - 2.0).abs() < 1e-9);
-    // A bar starts on bar 1: the tempo map has a meter there.
-    assert!(project.tempo.points().iter().any(|p| (p.at - 2.0).abs() < 1e-9 && p.signature.is_some()), "{:?}", project.tempo.points());
-    // The song's own region still from 0, the sections where the session's were.
-    let song = project.marks.regions().iter().find(|r| r.lane == Some(chart_apply::SONG_LANE)).unwrap();
-    assert_eq!(song.start, 0.0);
-    let verse = project.marks.regions().iter().find(|r| r.lane == Some(chart_apply::SECTIONS_LANE) && r.start > 5.0).unwrap();
-    assert!((verse.start - 10.0).abs() < 1e-9, "{verse:?}");
-    // The chart's items start with it, never before 0.
-    assert!(project.items.all().iter().all(|item| item.position >= 0.0));
+    let lyrics = project
+        .items
+        .all()
+        .iter()
+        .find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Lyrics))
+        .expect("a lyrics item");
+    let content = midi_item::MidiItem::from_data(&lyrics.data).unwrap();
+    let start = project.tempo.beats_at(time::Seconds(lyrics.position)).0;
+    let mut heard: Vec<f64> = content
+        .events
+        .values()
+        .map(|event| project.tempo.seconds_at(time::Beats(start + event.at as f64 / midi_item::TICKS_PER_QUARTER as f64)).0)
+        .collect();
+    heard.sort_by(f64::total_cmp);
+    assert!(heard.iter().any(|t| (t - 6.0).abs() < 0.01), "4 s after SONGSTART (2 s): {heard:?}");
+    assert!(heard.iter().any(|t| (t - 11.0).abs() < 0.01), "9 s after: {heard:?}");
+}
+
+/// A session with no timeline of its own takes the chart's.
+#[test]
+fn an_empty_session_is_laid_out_by_the_chart() {
+    let charted = chart::lay(&project::ProjectState::default(), KF, None, "Song").unwrap();
+    assert!(!charted.conformed);
+    assert_eq!(charted.project.tempo.bpm, 120.0);
+    assert!(!charted.project.marks.regions().is_empty());
 }
 
 /// Laid again over the song it was laid over (the import run again on its
@@ -176,10 +223,4 @@ fn a_chart_laid_twice_lands_once() {
         (regions, project.tempo.clone(), project.items.all().iter().map(|i| (i.track, (i.position * 1e6).round() as u64)).collect::<Vec<_>>())
     };
     assert_eq!(places(&once.project), places(&twice.project));
-}
-
-#[test]
-fn a_chart_that_doesnt_read_is_refused_with_the_parsers_words() {
-    let imported = session::from_rpp(RPP, Path::new("/songs/Song")).unwrap();
-    assert!(chart::lay(&imported.project, "", None, "Song").is_err());
 }

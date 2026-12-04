@@ -17662,6 +17662,8 @@ dependencies = [
  "chart-apply",
  "item",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "project",
  "rpp",
  "rpp-to-project",
@@ -17670,6 +17672,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -18957,6 +18960,7 @@ dependencies = [
  "project",
  "recording",
  "render",
+ "rpp",
  "serde",
  "serde_json",
  "session",

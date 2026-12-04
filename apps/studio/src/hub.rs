@@ -62,11 +62,14 @@ pub struct Hub {
 /// `peer`, and the invite it joined by.
 pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
 
+/// A window following the engine's session, and how its copy is made.
+type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
+
 /// The windows following the engine's session, how each gets a new copy
 /// and carrier, and the session (folder and song) they follow now.
 #[derive(Default)]
 struct Following {
-    windows: Vec<(Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy)>,
+    windows: Vec<FollowingWindow>,
     rejoin: Option<Rejoin>,
     session: Option<(Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>)>,
     /// Counted up whenever what the setlist bar shows changes.
