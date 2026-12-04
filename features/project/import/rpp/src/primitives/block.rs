@@ -38,7 +38,7 @@ impl BlockType {
             "TRACK" => BlockType::Track,
             "ITEM" => BlockType::Item,
             "VOLENV" | "VOLENV2" | "VOLENV3" | "PANENV" | "PANENV2" | "MUTEENV" | "MUTEENV2" | "WIDTHENV" | "WIDTHENV2" | "AUXVOLENV"
-            | "AUXPANENV" | "AUXMUTEENV" | "PARMENV" => BlockType::Envelope,
+            | "AUXPANENV" | "AUXMUTEENV" | "PARMENV" | "TRIMVOLENV" => BlockType::Envelope,
             "FXCHAIN" => BlockType::FxChain,
             "SOURCE" => BlockType::Source,
             "TAKE" => BlockType::Take,

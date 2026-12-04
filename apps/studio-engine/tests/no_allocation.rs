@@ -16,6 +16,12 @@
 //! block is processed is a failure, reported with the call site (its
 //! backtrace, our frames).
 //!
+//! A strip's fader playing automation is swept on its own
+//! ([`sweep_fader`]): every envelope moving, through loop wraps and locates
+//! (many runs a block), while the control thread hands it edited envelopes
+//! again and again (each a crossfade, the old set given back). A track's
+//! fader, its pre-FX node and a send are all this processor.
+//!
 //! The metronome is swept on its own ([`sweep_metronome`]): clicking on the
 //! golden session's tempo map (a ramp-free map with tempo and meter changes)
 //! through seeks and loops going round, while the control thread publishes
@@ -486,6 +492,99 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
     Ok(found)
 }
 
+/// A strip's fader with every envelope moving, through loop wraps and
+/// locates, while the control thread sends edited envelopes: `None` when
+/// nothing allocated on this thread, else the call site.
+fn sweep_fader() -> Option<String> {
+    use curve::{Point, Shape};
+    use strip_fader::{Lane, Lanes, Settings, StripFader};
+    let shapes = [Shape::Linear, Shape::Square, Shape::SlowStartEnd, Shape::FastStart, Shape::FastEnd, Shape::Bezier];
+    let lanes = |n: u32| -> Lanes {
+        let lane = |scale: f64, offset: f64| {
+            Some(Lane {
+                points: (0..400)
+                    .map(|k| Point {
+                        shape: shapes[(k + n as usize) % shapes.len()],
+                        tension: 0.3,
+                        ..Point::new(f64::from(k as u32) * 0.05, offset + scale * (f64::from(k as u32 + n) * 0.7).sin())
+                    })
+                    .collect(),
+            })
+        };
+        Lanes {
+            volume: lane(0.5, 1.0),
+            volume_pre_fx: lane(0.2, 0.8),
+            pan: lane(0.9, 0.0),
+            pan_pre_fx: lane(0.1, 0.0),
+            mute: lane(0.6, 0.0),
+            volume_replaces: n % 2 == 0,
+            pan_replaces: n % 3 == 0,
+        }
+    };
+    let sets: Vec<Lanes> = (0..200).map(lanes).collect();
+    let settings = Settings { gain: 0.8, pan: 0.1, inverted: false, silent: false };
+    let (controller, mut fader) = StripFader::new(settings, RATE);
+    let blocks = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let started = std::time::Instant::now();
+    let control = {
+        let (blocks, done) = (blocks.clone(), done.clone());
+        thread::spawn(move || {
+            for (n, set) in sets.into_iter().enumerate() {
+                // Busy while sets are still on their way: freed and tried again.
+                let mut set = Some(set);
+                while let Some(next) = set.take() {
+                    controller.collect();
+                    if controller.play(next.clone()).is_err() && !done.load(Ordering::Relaxed) {
+                        set = Some(next);
+                        thread::yield_now();
+                    }
+                }
+                let seen = blocks.load(Ordering::Acquire);
+                while n < 100 && blocks.load(Ordering::Acquire) < seen + 2 && !done.load(Ordering::Relaxed) {
+                    thread::yield_now();
+                }
+            }
+            controller.collect();
+            done.store(true, Ordering::Release);
+        })
+    };
+    let mut rig = Rig::new(&fader, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut found = None;
+    let mut n: i64 = 0;
+    while !done.load(Ordering::Acquire) || n < 4_000 {
+        rig.clear_inputs(FRAMES);
+        if let Some(input) = rig.input::<Audio>(0) {
+            for channel in 0..input.channels() {
+                input.channel_mut(channel)[..FRAMES as usize].fill(0.25);
+            }
+        }
+        if let Some(timeline) = rig.input::<Timeline>(1) {
+            // Playing along, sought every 300 blocks, and a loop going round
+            // every 4 frames in every 37th block (as many runs as fit).
+            let position = (n / 300) * 1_200_017 % 900_000 + (n % 300) * i64::from(FRAMES);
+            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: false };
+            let _ = timeline.push(event(0, position));
+            if n % 37 == 36 {
+                for k in 1..FRAMES / 4 {
+                    let _ = timeline.push(event(k * 4, position - 2_000));
+                }
+            }
+        }
+        if let Some(trace) = watched(|| rig.run(&mut fader, &block)) {
+            found = Some(ours(trace));
+            done.store(true, Ordering::Release);
+        }
+        block = block.next();
+        n += 1;
+        blocks.fetch_add(1, Ordering::Release);
+    }
+    let _ = control.join();
+    eprintln!("fader: 200 envelope sets, {n} blocks, {:.1} s", started.elapsed().as_secs_f64());
+    found
+}
+
 /// The metronome, clicking on the golden session's tempo map, through seeks
 /// and loops going round, while the control thread follows that map edited:
 /// `None` when nothing allocated on this thread, else the call site.
@@ -597,6 +696,12 @@ fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_move
             Ok(None) => {}
             Ok(Some(site)) => failures.push(("signal patches".into(), format!("round {round}:\n      {site}"))),
             Err(why) => failures.push(("signal patches".into(), why)),
+        }
+    }
+    // A strip's fader playing automation, every round.
+    for round in 0..rounds {
+        if let Some(site) = sweep_fader() {
+            failures.push(("strip fader".into(), format!("round {round}:\n      {site}")));
         }
     }
     // The metronome on the song's tempo map, every round.

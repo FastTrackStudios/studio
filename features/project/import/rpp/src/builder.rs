@@ -471,6 +471,7 @@ impl EnvelopeBuilder {
                 points: vec![],
                 automation_items: vec![],
                 extension_data: vec![],
+                receive: None,
             },
         }
     }
@@ -1625,6 +1626,7 @@ impl ReaperProjectBuilder {
             tempo_envelope: self.tempo_envelope,
             ruler_lanes: vec![],
             ruler_height: None,
+            pooled_envelopes: vec![],
         }
     }
 }

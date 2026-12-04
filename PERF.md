@@ -837,3 +837,24 @@ A one-line edit of the editor (`edit-loop.sh view-bench midi 4`, a tool
 bar button's padding in `view.rs`, now that the notes are the pack's):
 5.97, 8.78, 3.61, 3.31 s, median 4.8 s, 3 crates (`midi-editor-view`,
 `view-shell`, `view-bench`), load average 25 to 38.
+
+## Automation: the fader walks a cursor (2026-12-04, rw/automation, #1097)
+
+Measured on voyager (the owner's MacBook, Apple silicon) **with the machine
+busy**: load average 8.8 (1 min) to 15.9 (15 min), GigPerformer running.
+A strip fader, 256-frame blocks at 48 kHz, ten seconds played, all five
+lanes moving (volume, pre-FX volume, pan, pre-FX pan, mute), slow
+start/end segments. "Searching every frame" is the per-frame
+`curve::value_at` the fader used before, timed alone (no buffers); the
+first column is the whole processor.
+
+| Points a lane | Through the processor (cursors) | Searching every frame (before) | Command |
+|---|---|---|---|
+| 2 | 6.63 µs a block | 6.63 µs a block | `cargo test --release -p strip-fader --test automation -- --ignored --nocapture cost_per_block` |
+| 8 | 7.77 µs | 8.37 µs | same |
+| 64 | 8.18 µs | 13.26 µs | same |
+| 4,096 | 8.34 µs | 30.82 µs | same |
+
+The cursor's cost hardly moves with the number of points; the search's
+grows with its logarithm and the cache misses. To be measured again on
+thebattleship with the machine quiet.

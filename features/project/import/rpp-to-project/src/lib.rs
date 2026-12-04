@@ -193,9 +193,13 @@ pub fn open(file: &ReaperProject) -> Opened {
     );
     parts.effects.push(master_chain);
     parts.envelopes.extend(master_envelopes);
+    // The sends first (their ids don't depend on anything after), so a
+    // receive's envelopes can land on the send it became.
+    let (sends, receives) = carry::sends(file, &mut notes);
+    let mut items = Vec::new();
     parts
         .envelopes
-        .extend(carry::envelopes(None, &file.envelopes, &mut numbers, &Place::Master, &mut notes));
+        .extend(carry::envelopes(None, &file.envelopes, &[], &mut numbers, &Place::Master, &mut notes, &mut items));
     for (n, from) in file.tracks.iter().enumerate() {
         let id = track_id(n);
         let place = Place::Track {
@@ -221,9 +225,27 @@ pub fn open(file: &ReaperProject) -> Opened {
             parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
-        parts
-            .envelopes
-            .extend(carry::envelopes(Some(id), &from.envelopes, &mut numbers, &place, &mut notes));
+        parts.envelopes.extend(carry::envelopes(
+            Some(id),
+            &from.envelopes,
+            receives.get(n).map_or(&[][..], Vec::as_slice),
+            &mut numbers,
+            &place,
+            &mut notes,
+            &mut items,
+        ));
+        // AUTOMODE: the track's automation mode.
+        let mode = carry::mode(match from.automation_mode {
+            rpp::types::track::AutomationMode::TrimRead => 0,
+            rpp::types::track::AutomationMode::Read => 1,
+            rpp::types::track::AutomationMode::Touch => 2,
+            rpp::types::track::AutomationMode::Write => 3,
+            rpp::types::track::AutomationMode::Latch => 4,
+            rpp::types::track::AutomationMode::Unknown(number) => number,
+        });
+        if mode != automation::Mode::TrimRead {
+            parts.automation_modes.push(automation::OwnedMode { owner: automation::ModeOwner::Track(id), mode });
+        }
         for item in &from.items {
             let place = Place::Item {
                 track: n + 1,
@@ -245,7 +267,16 @@ pub fn open(file: &ReaperProject) -> Opened {
             }
         }
     }
-    parts.sends = carry::sends(file, &mut notes);
+    parts.sends = sends;
+    // Automation items, on the pools the project holds (an item whose pool
+    // isn't there is left out, and noted).
+    let pools = carry::pools(file);
+    let kept = automation::AutomationItems::from_parts(pools, items.iter().copied());
+    let lost = items.len() - kept.items().len();
+    if lost > 0 {
+        notes.add(&Place::Project, What::AutomationItems { count: lost });
+    }
+    parts.automation_items = kept;
     parts.parent_send_off = carry::parent_send_off(file);
     parts.groups = carry::groups(file, &parts.tracks);
     let asked = parts.sends.len();

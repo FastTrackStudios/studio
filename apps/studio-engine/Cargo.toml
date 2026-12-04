@@ -38,6 +38,8 @@ device-input.workspace = true
 live-tap.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
+automation-writing.workspace = true
+automation-writer.workspace = true
 automation.workspace = true
 # Each send's level and pan.
 routing.workspace = true

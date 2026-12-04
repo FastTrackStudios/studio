@@ -91,7 +91,7 @@ fn player(id: u64) -> Role {
 /// What feeds `role`: every connection into it (but a fader's, a send's,
 /// an effect's or the master's timeline: every one hears it, their own tests).
 fn into(description: &Description<Role>, role: Role) -> Vec<Role> {
-    let fader = matches!(role, Role::Fader(_) | Role::Send(_) | Role::Master | Role::Effect(_));
+    let fader = matches!(role, Role::Fader(_) | Role::PreFx(_) | Role::Send(_) | Role::Master | Role::Effect(_));
     description
         .into_node(&role)
         .filter(|connection| !(fader && matches!(connection.input, "timeline" | "declick")))
@@ -213,6 +213,34 @@ fn a_tracks_effects_sit_between_its_players_and_its_fader_in_chain_order() {
     assert_eq!(into(&described, Role::Effect(Effect::Block(10))), [player(1)]);
     assert_eq!(into(&described, Role::Effect(Effect::Block(11))), [Role::Effect(Effect::Block(10))]);
     assert_eq!(into(&described, fader(1)), [Role::Effect(Effect::Block(11))]);
+}
+
+/// A pre-FX volume envelope that plays puts a node of its own between the
+/// track's sound and its effects (or its fader, with none); bypassed, the
+/// node goes and the graph is as it was.
+#[test]
+fn a_pre_fx_envelope_puts_its_node_before_the_effects() {
+    let pre = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 0.5)],
+        ..automation::Envelope::new(automation::EnvelopeId(1), automation::Target::VolumePreFx(TrackId(1)))
+    };
+    let with = |envelope: automation::Envelope, effects: Vec<signal::Block>| {
+        project(Parts {
+            tracks: vec![track(1, None)],
+            effects: if effects.is_empty() { Vec::new() } else { vec![owned(Chain::Track(TrackId(1)), effects)] },
+            envelopes: vec![envelope],
+            ..Parts::default()
+        })
+    };
+    let described = describe(&with(pre.clone(), vec![slot(10, "clap:eq")]), &makes());
+    assert_eq!(into(&described, Role::PreFx(TrackId(1))), [player(1)]);
+    assert_eq!(into(&described, Role::Effect(Effect::Block(10))), [Role::PreFx(TrackId(1))]);
+    assert!(described.into_node(&Role::PreFx(TrackId(1))).any(|c| c.from == Role::Transport && c.input == "timeline"));
+    let no_effects = describe(&with(pre.clone(), Vec::new()), &makes());
+    assert_eq!(into(&no_effects, fader(1)), [Role::PreFx(TrackId(1))]);
+    let bypassed = describe(&with(automation::Envelope { bypassed: true, ..pre }, vec![slot(10, "clap:eq")]), &makes());
+    assert!(!bypassed.nodes().contains(&Role::PreFx(TrackId(1))));
+    assert_eq!(into(&bypassed, Role::Effect(Effect::Block(10))), [player(1)]);
 }
 
 #[test]
@@ -553,7 +581,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Metronome => METRONOME,
         Role::Outlet => AUDIO_THROUGH,
         Role::Effect(_) => FADER,
-        Role::Master | Role::Fader(_) | Role::Trim(_) | Role::Send(_) => FADER,
+        Role::Master | Role::Fader(_) | Role::PreFx(_) | Role::Trim(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,
         Role::Player { .. } => PLAYER_AUDIO,
         Role::MidiOutlet(_) => MIDI_THROUGH,
@@ -699,7 +727,7 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
             Role::Effect(Effect::Block(12)) => RIG,
             Role::Effect(_) => EFFECT,
             Role::MidiOutlet(_) => MIDI_THROUGH,
-            Role::Master | Role::Fader(_) | Role::Trim(_) | Role::Send(_) => FADER,
+            Role::Master | Role::Fader(_) | Role::PreFx(_) | Role::Trim(_) | Role::Send(_) => FADER,
             Role::Meter(_) | Role::MasterMeter => METER,
             _ => THROUGH,
         })

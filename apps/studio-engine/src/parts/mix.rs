@@ -31,6 +31,8 @@ pub(crate) struct Mix {
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
+    /// Each track's pre-FX volume and pan, while it has an envelope on one.
+    pub(crate) pre_faders: BTreeMap<TrackId, Fader>,
     /// Each trimmed track's trim (a fader of its own at the centre: one
     /// gain both sides, ramped as a fader is).
     pub(crate) trims: BTreeMap<TrackId, Fader>,
@@ -99,6 +101,10 @@ pub(crate) struct EffectNode {
     pub(crate) collect: effects::Collect,
     /// The envelopes on its parameters, as last sent to its slot.
     pub(crate) lanes: Vec<(u32, Vec<curve::Point>)>,
+    /// Its parameters' ids in its own order (a hosted plug-in's stable ids,
+    /// a built-in's names): what an envelope's address is resolved to its
+    /// place with.
+    pub(crate) ids: Vec<parameters::ParameterId>,
     /// Its hosted instance, released when the slot goes.
     pub(crate) instance: Option<InstanceId>,
     pub(crate) status: EffectStatus,
@@ -399,6 +405,9 @@ impl Mix {
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
+        for (id, fader) in &mut self.pre_faders {
+            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
+        }
         for (id, trim) in &mut self.trims {
             trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
         }
@@ -411,11 +420,14 @@ impl Mix {
                 controller.follow(run.on, run.wet);
                 // Its automation, sent when it changed (a busy queue: the next follow).
                 let lanes = match id {
-                    Effect::Block(block) => automate::effect_lanes(project, *block),
+                    Effect::Block(block) => automate::effect_lanes(project, *block, &node.ids),
                     Effect::Chain(_) => Vec::new(),
                 };
                 controller.collect();
-                if lanes != node.lanes && controller.play(effect_slot::Lanes::new(lanes.clone())).is_ok() {
+                // A hosted plug-in is told its ramps in steps, not on every frame.
+                let made = effect_slot::Lanes::new(lanes.clone());
+                let made = if node.instance.is_some() { made.stepped(effect_slot::HOSTED_STEP) } else { made };
+                if lanes != node.lanes && controller.play(made).is_ok() {
                     node.lanes = lanes;
                 }
             }
@@ -559,6 +571,9 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::PreFx(track) => {
+                    self.pre_faders.remove(&track);
+                }
                 Role::Trim(track) => {
                     self.trims.remove(&track);
                 }
@@ -623,6 +638,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = StripFader::new(strip_fader::Settings::SILENT, self.rate);
                 self.faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::PreFx(track) => {
+                let (fader, processor) = StripFader::new(automate::PRE_FX, self.rate);
+                self.pre_faders.insert(track, Fader::new(fader));
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
@@ -722,6 +742,14 @@ impl Mix {
                 let (processor, node) = match made {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
+                        // Hosted: the plug-in's own ids, as its host lists them;
+                        // built in: its contract's.
+                        let ids: Vec<parameters::ParameterId> = match (made.instance, hosting) {
+                            (Some(instance), Some(hosting)) => {
+                                hosting.host.parameters(instance).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default()
+                            }
+                            _ => effects::parameters_of(&block).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
+                        };
                         let (controller, processor) =
                             EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
                         let status = EffectStatus::Ready {
@@ -740,6 +768,7 @@ impl Mix {
                             on: run.on,
                             collect: made.collect,
                             lanes: Vec::new(),
+                            ids,
                             instance: made.instance,
                             status,
                             patches,
@@ -755,6 +784,7 @@ impl Mix {
                             on: run.on,
                             collect: Box::new(|| {}),
                             lanes: Vec::new(),
+                            ids: Vec::new(),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                             patches: None,

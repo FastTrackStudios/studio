@@ -515,3 +515,29 @@ fn a_patch_change_is_drawn_as_its_patch_and_follows_a_rename() {
     let rows = crate::items(&rig_with_a_patch_change(&profile, "No Such Sound"), None);
     assert_eq!((&*rows[0].name, rows[0].color), ("No Such Sound", None));
 }
+
+/// An automation item on a shown envelope reaches its lane (automation 06,
+/// drawn by the lane's existing item art): where it is, whether it's
+/// pooled, and its curve as it plays.
+#[test]
+fn an_automation_item_is_drawn_on_its_envelopes_lane() {
+    use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId, Target};
+    let project = project::ProjectState::default()
+        .apply_all(&[
+            track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Vox") }.into(),
+            AutomationAction::AddEnvelope {
+                envelope: Envelope { points: vec![curve::Point::new(0.0, 0.0)], visible: true, ..Envelope::new(EnvelopeId(1), Target::Pan(track::TrackId(1))) },
+            }
+            .into(),
+            AutomationItemAction::AddPool { pool: Pool { id: PoolId(4), length: 1.0, points: vec![curve::Point::new(0.0, -1.0), curve::Point::new(1.0, 1.0)] } }.into(),
+            AutomationItemAction::AddAutomationItem { item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(4), 2.0, 2.0) }.into(),
+        ])
+        .expect("a pan envelope with an item");
+    let lanes = crate::envelope_lanes(&project);
+    let lane = &lanes.values().next().expect("the track's lanes")[0];
+    let [item] = lane.automation_items.as_slice() else { panic!("one item: {:?}", lane.automation_items) };
+    assert_eq!((item.start, item.length, item.pooled, item.name.as_str()), (2.0, 2.0, false, "Pool 4"));
+    assert_eq!(item.points.first().map(|p| p.0), Some(2.0));
+    assert_eq!(item.points.last().map(|p| p.0), Some(4.0));
+    assert!(item.points.len() >= 4, "two loops of the ramp: {:?}", item.points);
+}

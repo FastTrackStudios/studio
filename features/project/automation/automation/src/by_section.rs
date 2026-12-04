@@ -166,15 +166,7 @@ pub fn pooled(plan: &[SectionSet], envelope: EnvelopeId, rest: f64, mut new_id: 
                 pool
             }
         };
-        out.items.push(AutomationItem {
-            id: AutomationItemId(new_id()),
-            envelope,
-            pool,
-            at: set.start,
-            length,
-            offset: 0.0,
-            loops: true,
-        });
+        out.items.push(AutomationItem::new(AutomationItemId(new_id()), envelope, pool, set.start, length));
     }
     out
 }

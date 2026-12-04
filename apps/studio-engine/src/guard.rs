@@ -149,7 +149,9 @@ pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) ->
 pub(crate) fn asked_ahead(role: &Role, project: &ProjectState, live: &BTreeSet<TrackId>) -> bool {
     let ahead = |track: TrackId| project.tracks.get(track).is_some() && !live.contains(&track);
     match role {
-        Role::Player { track, .. } | Role::Fader(track) | Role::Click(track) | Role::MidiOutlet(track) => ahead(*track),
+        Role::Player { track, .. } | Role::Fader(track) | Role::PreFx(track) | Role::Click(track) | Role::MidiOutlet(track) => {
+            ahead(*track)
+        }
         Role::Send(send) => project.routing.sends().iter().find(|s| s.id == *send).is_some_and(|s| ahead(s.from)),
         Role::Effect(effect) => effect_track(project, effect).is_some_and(ahead),
         _ => false,

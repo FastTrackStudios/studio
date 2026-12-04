@@ -332,6 +332,7 @@ impl Action {
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
             | Action::Hand(_)
+            | Action::AutomationWriting(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -592,6 +593,9 @@ pub enum Refusal {
     /// The cue list by hand's: no cue to take there.
     #[error(transparent)]
     Hand(show::HandError),
+    /// A touch's: someone else holds the parameter, no such touch.
+    #[error(transparent)]
+    AutomationWriting(automation_writing::Refused),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -721,6 +725,7 @@ from_errors!(
     ProjectHistory(history::HistoryError),
     ProjectFile(project_file::ProjectFileError),
     Jobs(jobs::JobError),
+    AutomationWriting(automation_writing::Refused),
     Action(ActionError)
 );
 
@@ -1034,6 +1039,28 @@ actions! {
         RemovePoint "remove_point" Changes,
         SetPoint "set_point" Changes,
         WritePoints "write_points" Changes,
+        MovePoints "move_points" Changes,
+        StretchPoints "stretch_points" Changes,
+        ScalePoints "scale_points" Changes,
+        OffsetPoints "offset_points" Changes,
+        CompressPoints "compress_points" Changes,
+        TiltPoints "tilt_points" Changes,
+        SetShapes "set_shapes" Changes,
+        RampBetween "ramp_between" Destroys,
+        ThinPoints "thin_points" Destroys,
+        ShiftSpan "shift_span" Changes,
+        CutSpan "cut_span" Destroys,
+        CopySpan "copy_span" Changes,
+        PasteSpan "paste_span" Changes,
+        ClearEnvelope "clear_envelope" Destroys,
+        WriteAuthored "write_authored" Changes,
+        ShowEnvelopes "show_envelopes" Changes,
+        ArmEnvelopes "arm_envelopes" Changes,
+        BypassEnvelopes "bypass_envelopes" Changes,
+        RemoveEmptyEnvelopes "remove_empty_envelopes" Destroys,
+        Automate "automate" Changes,
+        Unautomate "unautomate" Destroys,
+        ClearAuthored "clear_authored" Destroys,
         ClearPoints "clear_points" Changes,
     }
     Comping("comping", lanes::LaneAction => action, comping::CompingAction) {
@@ -1550,6 +1577,15 @@ actions! {
         SetAutomationItemBounds "set_automation_item_bounds" Changes,
         SetAutomationItemLoops "set_automation_item_loops" Changes,
         RemoveAutomationItem "remove_automation_item" Destroys,
+        GeneratePool "generate_pool" Changes,
+        SetAutomationItemRate "set_automation_item_rate" Changes,
+        SetAutomationItemLevel "set_automation_item_level" Changes,
+        SetAutomationItemCombine "set_automation_item_combine" Changes,
+        SetAutomationItemMuted "set_automation_item_muted" Changes,
+        SplitAutomationItem "split_automation_item" Changes,
+        DuplicateAutomationItem "duplicate_automation_item" Changes,
+        Unpool "unpool" Changes,
+        MoveAutomationItemToEnvelope "move_automation_item_to_envelope" Changes,
     }
     LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
         SetTrackRenderLive "set_track_render_live" Changes,
@@ -1750,6 +1786,14 @@ actions! {
         RemoveOutput "remove_output" Changes,
         SetUniverseEnabled "set_universe_enabled" Changes,
         SetEnabled "set_enabled" Changes,
+    }
+    AutomationWriting("automation_writing", automation_writing::WritingAction, automation_writing::WritingAction) {
+        BeginTouch "begin_touch" Changes,
+        TouchValue "touch_value" Changes,
+        UntouchedValue "untouched_value" Changes,
+        EndTouch "end_touch" Changes,
+        PunchPreview "punch_preview" Changes,
+        SetModeOverride "set_mode_override" Changes,
     }
     Hand("hand", show::HandAction, show::HandAction) {
         Go "go" Changes,

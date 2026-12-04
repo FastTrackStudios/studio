@@ -28,8 +28,12 @@
   43 audio-item
    3 audio-item-document
    3 audio-item-player
-  62 automation
+  66 automation
    2 automation-conformance
+   0 automation-lane
+   3 automation-writer
+   9 automation-writing
+   1 automation-writing-conformance
    1 benchmark-scenarios
   27 carrier
    3 carrier-conformance
@@ -52,12 +56,12 @@
   43 color-palette
   43 comp
    3 comp-engine
- 132 comping
+ 136 comping
    4 comping-dsp
   14 components
    8 control-surface
    0 cradle-mix
- 131 curve
+ 135 curve
    0 daslight
   37 delay
   28 delay-dsp
@@ -90,7 +94,7 @@
    2 editing-conformance
    3 editing-engine
    0 editing-fake
-  67 effect-chains
+  71 effect-chains
    3 effect-slot
   23 effect-stack
    0 engine
@@ -127,7 +131,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
- 130 item
+ 134 item
    3 job-board
   13 jobs
    2 jobs-conformance
@@ -221,7 +225,7 @@
    3 null-device
    3 offline-device
    4 old-session
- 160 parameters
+ 164 parameters
    1 parameters-conformance
    0 parameters-fake
   81 patch
@@ -239,7 +243,7 @@
   21 plugin-core
   16 plugin-editor
   12 plugin-faces
-  90 plugin-host
+  94 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
   11 plugin-instance
@@ -247,7 +251,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 187 processor
+ 191 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -279,7 +283,7 @@
    2 room-conformance
    0 room-fake
    3 room-files
-  74 routing
+  78 routing
   12 rpp
    8 rpp-to-project
   13 sample-stream
@@ -317,7 +321,7 @@
   11 show-player
    0 showcase
    3 showcase-kit
-  85 signal
+  89 signal
    2 signal-conformance
    4 signal-dsp
    3 signal-engine
@@ -370,13 +374,13 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
- 136 tempo-map
+ 140 tempo-map
    3 test-plugins
   40 theme
   12 theme-widget
- 199 time
+ 203 time
    2 time-conformance
- 131 timebase
+ 135 timebase
    5 timecode
   36 timeline
   14 timeline-editing
@@ -386,7 +390,7 @@
   22 tool
    3 tool-conformance
   13 tool-host
- 148 track
+ 152 track
    3 track-colours
    2 track-conformance
    3 track-fader

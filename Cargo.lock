@@ -195,6 +195,7 @@ dependencies = [
  "audio-device",
  "audio-item",
  "automation",
+ "automation-writing",
  "carrier",
  "changes",
  "chart",
@@ -1637,6 +1638,48 @@ dependencies = [
  "project",
  "tempo-map",
  "track",
+]
+
+[[package]]
+name = "automation-lane"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "curve",
+ "parameters",
+ "track",
+]
+
+[[package]]
+name = "automation-writer"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "automation-writing",
+ "automation-writing-conformance",
+ "curve",
+ "parameters",
+ "track",
+]
+
+[[package]]
+name = "automation-writing"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "automation",
+ "parameters",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "automation-writing-conformance"
+version = "0.1.0"
+dependencies = [
+ "automation-writing",
+ "parameters",
 ]
 
 [[package]]
@@ -15597,6 +15640,8 @@ name = "project-graph"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "automation",
+ "curve",
  "dmx",
  "effect-chains",
  "graph",
@@ -16834,6 +16879,7 @@ dependencies = [
  "media",
  "midi-item",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",
@@ -19304,6 +19350,8 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "automation",
+ "automation-writer",
+ "automation-writing",
  "benchmark-scenarios",
  "carrier",
  "carrier-fake",

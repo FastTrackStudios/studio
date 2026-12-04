@@ -280,6 +280,7 @@ mod tests {
             tempo_envelope: None,
             ruler_lanes: Vec::new(),
             ruler_height: None,
+            pooled_envelopes: Vec::new(),
         }
     }
 

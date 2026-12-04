@@ -272,6 +272,18 @@ impl ProjectAction {
                 | A::PlacePoint { .. }
                 | A::DeletePoint { .. } => "Edit automation",
                 A::WritePoints { .. } => "Write automation",
+                A::MovePoints { .. } | A::StretchPoints { .. } | A::TiltPoints { .. } => "Move automation",
+                A::ScalePoints { .. } | A::OffsetPoints { .. } | A::CompressPoints { .. } => "Scale automation",
+                A::SetShapes { .. } | A::RampBetween { .. } => "Automation shape",
+                A::ThinPoints { .. } => "Thin automation",
+                A::ShiftSpan { .. } | A::CutSpan { .. } => "Cut automation",
+                A::CopySpan { .. } | A::PasteSpan { .. } => "Paste automation",
+                A::ClearEnvelope { .. } => "Clear automation",
+                A::WriteAuthored { .. } => "Write automation",
+                A::ShowEnvelopes { .. } | A::ArmEnvelopes { .. } | A::BypassEnvelopes { .. } => "Automation lanes",
+                A::RemoveEmptyEnvelopes { .. } | A::Unautomate { .. } => "Remove envelopes",
+                A::Automate { .. } => "Automate",
+                A::ClearAuthored { .. } => "Clear written automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
             ProjectAction::Recording(action) => match action {

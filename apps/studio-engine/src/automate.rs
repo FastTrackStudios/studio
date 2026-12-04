@@ -12,10 +12,13 @@
 //! that parameter's lane instead: the same lanes, played the same way
 //! (#1145).
 //!
-//! Not played yet: automation items (pooled curves placed on an
-//! envelope), width.
+//! Automation items play into their envelope's curve (`automation::flatten`,
+//! on the control side): what a lane draws is what a fader plays. Not
+//! played yet: width (the engine plays the balance law, not the mixer's pan
+//! modes, where width means something).
 
 use automation::{Mode, Target};
+use parameters::{Holder, ParameterId};
 use project::ProjectState;
 use routing::SendId;
 use strip_fader::{Lane, Lanes, Settings, StripFaderController};
@@ -49,7 +52,13 @@ impl Fader {
 /// Whether `envelope` plays: it has points, isn't bypassed, and its
 /// track's mode isn't off.
 fn plays(project: &ProjectState, envelope: &automation::Envelope) -> bool {
-    !envelope.points.is_empty() && !envelope.bypassed && project.mode_for(&envelope.target) != Mode::Off
+    project.plays(envelope)
+}
+
+/// What `envelope` plays, in seconds: its points with its automation items
+/// played into them (`automation::flatten`), through the tempo map.
+fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve::Point> {
+    automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo)
 }
 
 /// The envelope on `target`, if it plays: its lane (its points in seconds,
@@ -62,7 +71,7 @@ fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
     }
     Some((
         Lane {
-            points: envelope.points_in_seconds(&project.tempo),
+            points: played(project, envelope),
         },
         project.mode_for(&envelope.target) != Mode::TrimRead,
     ))
@@ -89,18 +98,32 @@ fn lanes(
     }
 }
 
-/// The envelopes on block `block`'s numbered parameters that play
-/// (`Holder::Slot(block)`), by number, in number order.
-pub(crate) fn effect_lanes(project: &ProjectState, block: u64) -> Vec<(u32, Vec<curve::Point>)> {
+/// Where the parameter `id` sits in an effect whose parameters are `ids`
+/// (in its own order): by its id (a hosted plug-in's stable id, a
+/// built-in's name). A number no parameter has is read as a place, as
+/// REAPER's files and the saves before stable ids number them (and as it
+/// is for every plug-in whose ids are its places). `None`: unresolved, not
+/// played (the envelope is kept).
+pub(crate) fn place_of(id: &ParameterId, ids: &[ParameterId]) -> Option<u32> {
+    if let Some(place) = ids.iter().position(|each| each == id) {
+        return u32::try_from(place).ok();
+    }
+    match id {
+        ParameterId::Number(place) if ids.is_empty() || (*place as usize) < ids.len() => Some(*place),
+        ParameterId::Number(_) | ParameterId::Name(_) => None,
+    }
+}
+
+/// The envelopes on block `block`'s parameters that play
+/// (`Holder::Slot(block)`), each at its parameter's place among `ids`
+/// ([`place_of`]), in place order.
+pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterId]) -> Vec<(u32, Vec<curve::Point>)> {
     let mut lanes: Vec<(u32, Vec<curve::Point>)> = project
         .automation
         .envelopes()
         .iter()
-        .filter(|envelope| plays(project, envelope))
-        .filter_map(|envelope| match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points_in_seconds(&project.tempo))),
-            _ => None,
-        })
+        .filter(|envelope| envelope.target.holder == Holder::Slot(block) && plays(project, envelope))
+        .filter_map(|envelope| Some((place_of(&envelope.target.parameter, ids)?, played(project, envelope))))
         .collect();
     // Patch changes on the block's track, mapped to its own Signal fx.
     if let Some((effect_chains::Owner::Track(track), _, _)) = project.effects.block(block)
@@ -141,15 +164,32 @@ pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings 
     }
 }
 
+/// A track's fader's envelopes: its volume, pan and mute. Its pre-FX
+/// volume and pan play on a node of their own, before its effects
+/// ([`pre_fx_lanes`]).
 pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
-    lanes(
-        project,
-        Some(Target::Volume(track)),
-        Some(Target::VolumePreFx(track)),
-        Some(Target::Pan(track)),
-        Some(Target::PanPreFx(track)),
-        Some(Target::Mute(track)),
-    )
+    lanes(project, Some(Target::Volume(track)), None, Some(Target::Pan(track)), None, Some(Target::Mute(track)))
+}
+
+/// What a track's pre-FX node is set to: unity, centred, its envelopes the
+/// only thing it plays.
+pub(crate) const PRE_FX: Settings = Settings {
+    gain: 1.0,
+    pan: 0.0,
+    inverted: false,
+    silent: false,
+};
+
+/// A track's pre-FX volume and pan envelopes, as its pre-FX node plays
+/// them: each multiplies (volume) or adds (pan) whatever the mode, as they
+/// did at the fader.
+pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
+    let get = |target: Target| lane(project, target).map(|(lane, _)| lane);
+    Lanes {
+        volume: get(Target::VolumePreFx(track)),
+        pan: get(Target::PanPreFx(track)),
+        ..Lanes::default()
+    }
 }
 
 /// The master's fader's settings.
@@ -215,7 +255,7 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         };
         let Some(item) = project.items.get(id) else { continue };
         let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
-        let points = envelope.points.clone();
+        let points = played(project, envelope);
         match target {
             Target::ItemVolume(_) => curves.volume = points,
             Target::ItemPan(_) => curves.pan = points,
@@ -236,4 +276,28 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use parameters::ParameterId;
+
+    use super::place_of;
+
+    #[test]
+    fn a_parameter_is_found_by_its_stable_id_or_name_and_a_number_no_parameter_has_is_a_place() {
+        // A plug-in whose ids aren't its places (CLAP ids 1000, 7, 42).
+        let hosted = [ParameterId::Number(1000), ParameterId::Number(7), ParameterId::Number(42)];
+        assert_eq!(place_of(&ParameterId::Number(42), &hosted), Some(2), "by its stable id");
+        assert_eq!(place_of(&ParameterId::Number(7), &hosted), Some(1));
+        // REAPER's files number parameters by place: one no parameter has as an id.
+        assert_eq!(place_of(&ParameterId::Number(0), &hosted), Some(0), "a place, as REAPER saves it");
+        assert_eq!(place_of(&ParameterId::Number(5), &hosted), None, "past the end: unresolved, kept, not played");
+        let built_in = [ParameterId::name("threshold"), ParameterId::name("ratio")];
+        assert_eq!(place_of(&ParameterId::name("ratio"), &built_in), Some(1), "a built-in by name");
+        assert_eq!(place_of(&ParameterId::name("cutoff"), &built_in), None);
+        // Nothing listed (an effect the engine has no list for): numbers are places.
+        assert_eq!(place_of(&ParameterId::Number(3), &[]), Some(3));
+        assert_eq!(place_of(&ParameterId::name("gain"), &[]), None);
+    }
 }

@@ -265,6 +265,24 @@ impl ProjectState {
         }
     }
 
+    /// Whether `envelope` plays: it has points, isn't bypassed, and its
+    /// track's mode isn't off. What the engine plays and the graph places
+    /// nodes for.
+    pub fn plays(&self, envelope: &Envelope) -> bool {
+        let has_curve = !envelope.points.is_empty() || self.automation_items.on(envelope.id).any(|item| !item.muted);
+        has_curve && !envelope.bypassed && self.mode_for(&envelope.target) != automation::Mode::Off
+    }
+
+    /// Whether `track` has a pre-FX volume or pan envelope that plays: it
+    /// then has a node of its own before its effects.
+    pub fn pre_fx_automated(&self, track: TrackId) -> bool {
+        [parameters::strip::VOLUME_PRE_FX, parameters::strip::PAN_PRE_FX].iter().any(|name| {
+            self.automation
+                .on(&parameters::Address::new(parameters::Holder::Track(track.0), *name))
+                .is_some_and(|envelope| self.plays(envelope))
+        })
+    }
+
     /// The mode the envelope on `address` plays by (trim-read where no
     /// track owns it).
     pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {

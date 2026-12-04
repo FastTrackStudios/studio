@@ -1344,6 +1344,28 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("order") {
             envelope.order = self.whole(v, "a lane's place")?;
         }
+        if let Some(v) = fields.take("authors") {
+            const WHAT: &str = "an author ((5 leveler) (6 plugin 7) (8 agent \"name\"))";
+            for entry in self.sequence(v, "authors ((point who) …)")? {
+                let parts = self.sequence(entry, WHAT)?;
+                let author = match parts {
+                    [point, who] => (point, self.text(who)?, None),
+                    [point, who, what] => (point, self.text(who)?, Some(what)),
+                    _ => return Err(self.expected(entry, WHAT)),
+                };
+                let (point, who, what) = author;
+                let point = automation::PointId(self.whole(point, "a point's id")?);
+                let author = match (who.as_str(), what) {
+                    ("user", None) => automation::Author::User,
+                    ("leveler", None) => automation::Author::Leveler,
+                    ("sections", None) => automation::Author::Sections,
+                    ("plugin", Some(block)) => automation::Author::Plugin(self.whole(block, "a block's id")?),
+                    ("agent", Some(name)) => automation::Author::Agent(self.text(name)?),
+                    _ => return Err(self.expected(entry, WHAT)),
+                };
+                envelope.authors.insert(point, author);
+            }
+        }
         if let Some(v) = fields.take("point-ids") {
             for id in self.sequence(v, "point ids (1 2 …)")? {
                 envelope.point_ids.push(automation::PointId(self.whole(id, "a point's id")?));

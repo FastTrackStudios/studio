@@ -44,7 +44,9 @@ pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds:
     let envelope = project.automation.get(id)?;
     let old = envelope.points.get(index)?;
     let point = Point { at: seconds.max(0.0), value: value_at_lane(&envelope.target, lane), ..*old };
-    (point != *old).then(|| Edit::Project(AutomationAction::SetPoint { id, index: index as u32, point }.into()))
+    // By its id, so it stays the same point whoever else edits the lane.
+    let moved = *envelope.point_ids.get(index)?;
+    (point != *old).then(|| Edit::Project(AutomationAction::MovePoint { id, point: moved, to: point }.into()))
 }
 
 /// The envelope button on `track`'s panel: its volume and pan lanes
@@ -125,7 +127,7 @@ mod tests {
         let added = add_point(&song, EnvelopeId(7), 2.0, 1.0).expect("added");
         assert_eq!(added, Edit::Project(AutomationAction::AddPoint { id: EnvelopeId(7), point: Point::new(2.0, 1.0) }.into()), "the top is hard right");
         let moved = move_point(&song, EnvelopeId(7), 1, 4.0, 0.0).expect("moved");
-        assert_eq!(moved, Edit::Project(AutomationAction::SetPoint { id: EnvelopeId(7), index: 1, point: Point::new(4.0, -1.0) }.into()));
+        assert_eq!(moved, Edit::Project(AutomationAction::MovePoint { id: EnvelopeId(7), point: automation::PointId(2), to: Point::new(4.0, -1.0) }.into()));
         assert_eq!(move_point(&song, EnvelopeId(7), 1, 3.0, 0.75), None, "where it was");
     }
 }

@@ -304,6 +304,8 @@ pub struct Engine {
     /// Buffer Guard, when the engine has it.
     guard: Option<Guard>,
     mix: Arc<Mutex<Mix>>,
+    /// Automation written by hand: the writer, and what faders hold.
+    writing: parts::writing::Writing,
     /// Every strip's levels, as readers read them.
     meters: Meters,
     device: Mutex<Device>,
@@ -601,6 +603,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         master,
         metronome,
         faders: BTreeMap::new(),
+        pre_faders: BTreeMap::new(),
         trims: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
@@ -693,6 +696,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         audio_priority,
         guard,
         mix,
+        writing: parts::writing::Writing::default(),
         meters,
         device: warmed(device),
         setlists: warmed(None),
@@ -792,6 +796,7 @@ impl Engine {
             | Action::EditRead(_)
             | Action::Watch(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) => self.run_transport(&action, asked),
+            Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) => self.run_video(&action, asked),
