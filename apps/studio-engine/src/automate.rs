@@ -6,6 +6,12 @@
 //! trims the fader (trim-read) or replaces it (read, and the writing modes,
 //! which play what was written as read does).
 //!
+//! An effect's envelopes are its lanes; where its track's patch change
+//! items resolve to one of its parameters (a live rig's Signal fx: the
+//! `patch-change` mapping to the track's own fx), their stepped points are
+//! that parameter's lane instead: the same lanes, played the same way
+//! (#1145).
+//!
 //! Not played yet: automation items (pooled curves placed on an
 //! envelope), width.
 
@@ -40,18 +46,25 @@ impl Fader {
     }
 }
 
-/// The envelope on `target`, if it plays: its lane, and whether it
-/// replaces the fader's value (anything but trim-read).
+/// Whether `envelope` plays: it has points, isn't bypassed, and its
+/// track's mode isn't off.
+fn plays(project: &ProjectState, envelope: &automation::Envelope) -> bool {
+    !envelope.points.is_empty() && !envelope.bypassed && project.mode_for(&envelope.target) != Mode::Off
+}
+
+/// The envelope on `target`, if it plays: its lane (its points in seconds,
+/// a beats envelope through the tempo map), and whether it replaces the
+/// fader's value (its track's mode is anything but trim-read).
 fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
     let envelope = project.automation.on(&target.address())?;
-    if envelope.mode == Mode::Off || envelope.points.is_empty() {
+    if !plays(project, envelope) {
         return None;
     }
     Some((
         Lane {
-            points: envelope.points.clone(),
+            points: envelope.points_in_seconds(&project.tempo),
         },
-        envelope.mode != Mode::TrimRead,
+        project.mode_for(&envelope.target) != Mode::TrimRead,
     ))
 }
 
@@ -83,12 +96,22 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64) -> Vec<(u32, Vec<
         .automation
         .envelopes()
         .iter()
-        .filter(|envelope| envelope.mode != Mode::Off && !envelope.points.is_empty())
+        .filter(|envelope| plays(project, envelope))
         .filter_map(|envelope| match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points.clone())),
+            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points_in_seconds(&project.tempo))),
             _ => None,
         })
         .collect();
+    // Patch changes on the block's track, mapped to its own Signal fx.
+    if let Some((effect_chains::Owner::Track(track), _, _)) = project.effects.block(block)
+        && let Some(rig) = patch_change_local::LocalRig::on_track(project, track).filter(|rig| rig.block == block)
+    {
+        for (address, points) in patch_change::points(project.items.on(track), &rig) {
+            let Some(Target::Parameter { index, .. }) = Target::from_address(&address) else { continue };
+            lanes.retain(|(each, _)| *each != index);
+            lanes.push((index, points));
+        }
+    }
     lanes.sort_by_key(|(index, _)| *index);
     lanes
 }
@@ -104,6 +127,17 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
         silent: project.tracks.get(track).is_none()
             || strip.muted
             || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+    }
+}
+
+/// A track's trim as a fader's settings: its gain, at the centre (the
+/// balance law leaves both sides at that gain), never silent.
+pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
+    Settings {
+        gain: 10f64.powf(project.mixer.strip(track).trim / 20.0),
+        pan: 0.0,
+        inverted: false,
+        silent: false,
     }
 }
 
@@ -171,7 +205,7 @@ pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
 pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
     let mut out = item::ItemEnvelopes::new();
     for envelope in project.automation.envelopes() {
-        if envelope.mode == Mode::Off || envelope.points.is_empty() {
+        if !plays(project, envelope) {
             continue;
         }
         let Some(target) = Target::from_address(&envelope.target) else { continue };

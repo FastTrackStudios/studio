@@ -53,7 +53,7 @@ mod undo;
 pub use parts::{Parts};
 pub use building::{strip_actions, list_building_actions};
 
-use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope, Target};
+use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
 use comping::{CompHoldAction, CompHoldError, CompHolds};
 use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, TrackMarkAction, TrackMarkError, TrackMarks};
 use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
@@ -216,30 +216,59 @@ impl ProjectState {
         .into()
     }
 
-    /// Whether the parameter an envelope moves is there.
-    /// Whether the parameter at `address` is there: a strip's, a send's,
-    /// an item's, the master's, or an effect's numbered parameter (what an
-    /// envelope may move today; an address no `Target` names is not).
+    /// Whether what holds the parameter at `address` is there: the track,
+    /// send, item (or the item's take), or effect block, by its id; the
+    /// master, the project and the lighting and video systems always are.
+    /// Whether the holder has that parameter is its catalogue's
+    /// (`parameters::Catalogue`): an envelope on one it lacks is kept,
+    /// unresolved, and `automation` refuses the forms no strip has.
     pub fn has_target(&self, address: &parameters::Address) -> bool {
-        let Some(target) = Target::from_address(address) else { return false };
-        match &target {
-            Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => self.routing.send(*send).is_some(),
-            Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => {
-                self.items.get(*item).is_some()
-            }
+        use parameters::Holder;
+        match address.holder {
+            Holder::Track(track) => self.tracks.get(TrackId(track)).is_some(),
+            Holder::Send(send) => self.routing.send(routing::SendId(send)).is_some(),
+            Holder::Item(item) => self.items.get(item::ItemId(item)).is_some(),
             // A take's envelope is there while the item has that take.
-            Target::TakeVolume { item, lane } => self.items.get(*item).is_some_and(|item| item.takes.iter().any(|take| take.lane == *lane)),
-            Target::Parameter { slot, .. } => self.effects.block(slot.0).is_some(),
-            Target::MasterVolume | Target::MasterPan => true,
-            Target::Volume(_)
-            | Target::VolumePreFx(_)
-            | Target::Pan(_)
-            | Target::PanPreFx(_)
-            | Target::Width(_)
-            | Target::WidthPreFx(_)
-            | Target::Mute(_)
-            | Target::Other { .. } => target.track().is_some_and(|track| self.tracks.get(track).is_some()),
+            Holder::Take { item, lane } => self
+                .items
+                .get(item::ItemId(item))
+                .is_some_and(|item| item.takes.iter().any(|take| take.lane == comping::LaneId(lane))),
+            Holder::Slot(block) => self.effects.block(block).is_some(),
+            Holder::Master | Holder::Project | Holder::Lighting | Holder::Video => true,
         }
+    }
+
+    /// Whose automation mode the envelope on `address` plays and writes by:
+    /// a strip's own track (or the master); a send's, its source track's;
+    /// an effect block's, the track whose chain holds it (an item's chain,
+    /// that item's track); an item's or take's, the item's track. `None`
+    /// for what no track owns (the project, lighting, video) or what isn't
+    /// there: such an envelope plays as read.
+    pub fn mode_owner(&self, address: &parameters::Address) -> Option<automation::ModeOwner> {
+        use automation::ModeOwner;
+        use parameters::Holder;
+        let item_track = |item: u64| self.items.get(item::ItemId(item)).map(|item| ModeOwner::Track(item.track));
+        match address.holder {
+            Holder::Track(_) | Holder::Master => automation::mode_owner_of(address),
+            Holder::Send(send) => self.routing.send(routing::SendId(send)).map(|send| ModeOwner::Track(send.from)),
+            Holder::Item(item) | Holder::Take { item, .. } => item_track(item),
+            Holder::Slot(block) => {
+                let (owner, _, _) = self.effects.block(block)?;
+                match owner {
+                    effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(ModeOwner::Track(track)),
+                    effect_chains::Owner::Master => Some(ModeOwner::Master),
+                    effect_chains::Owner::Item(item) => item_track(item.0),
+                    effect_chains::Owner::Monitoring => None,
+                }
+            }
+            Holder::Project | Holder::Lighting | Holder::Video => None,
+        }
+    }
+
+    /// The mode the envelope on `address` plays by (trim-read where no
+    /// track owns it).
+    pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {
+        self.mode_owner(address).map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
     }
 
     /// Whether both lanes an edit works between are `track`'s.
@@ -513,6 +542,8 @@ pub enum ProjectRefusal {
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]
     NoSuchTarget { target: parameters::Address },
+    #[error("there's no track {} to have an automation mode", track.0)]
+    NoTrackForMode { track: TrackId },
     #[error("there's no {owner:?} to have lanes")]
     NoSuchOwner { owner: Owner },
     #[error("{owner:?} has no lane {}", lane.0)]

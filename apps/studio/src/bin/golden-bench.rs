@@ -3,7 +3,7 @@
 //! scroll) while it plays, printed as one table (`studio::bench`).
 //!
 //! ```text
-//! golden-bench [--size 5120x1440] [--hz 120] [--screensets Session,Mix] [--rounds 1] [--frames frames.tsv] [--probe <dir>] [--trace trace.json] [--session <fixture folder>]
+//! golden-bench [--size 5120x1440] [--hz 120] [--screensets Session,Mix] [--rounds 1] [--frames frames.tsv] [--probe <dir>] [--trace trace.json] [--session <fixture folder>] [--setlist]
 //! ```
 
 use std::path::Path;
@@ -50,6 +50,8 @@ fn run(args: &[String]) -> Result<(), String> {
         options.rounds = rounds.parse().map_err(|_| "--rounds takes a number")?;
     }
     options.probe = value(args, "--probe").map(std::path::PathBuf::from);
+    // `--setlist`: the session opened as a setlist's song, its bar drawn.
+    options.setlist = args.iter().any(|arg| arg == "--setlist");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // `--session <fixture folder>`: another fixture (the orchestra), else the golden session.
     let fixture = value(args, "--session").map_or_else(|| root.join("features/ui/bench/golden-session/fixture"), std::path::PathBuf::from);

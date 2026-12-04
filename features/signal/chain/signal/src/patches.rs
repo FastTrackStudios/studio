@@ -18,6 +18,10 @@ use crate::chain::Chain;
 /// The value that picks the patch playing: the patch's place, from 0.
 pub const PATCH: &str = "patch";
 
+/// The highest [`PATCH`] value: a MIDI value's range, so a controller's
+/// message can pick a patch; an envelope's 0 to 1 spans 0 to this.
+pub const LAST_PATCH: f64 = 127.0;
+
 /// A patch switch's fade: old Signal's.
 pub const FADE_MS: f64 = 8.0;
 

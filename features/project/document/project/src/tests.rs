@@ -3,7 +3,7 @@ use std::string::ToString;
 
 use std::{collections::BTreeSet, vec, vec::Vec};
 
-use automation::EnvelopeId;
+use automation::{EnvelopeId, Target};
 use curve::Point;
 use effect_chains::old::{EffectId, Slot};
 use effect_chains::{BlockId, Owner as Chain};
@@ -254,11 +254,13 @@ fn full() -> ProjectState {
         pan_law: Some(0.5),
         solo_safe: true,
         parent_offset: 2,
+        trim: -6.5,
         ..Strip::default()
     };
     parts.tracks[1].look = Look {
         color: Some(0xFF_00_00),
         icon: Some("kick.png".into()),
+        notes: Some("the 47, a foot off the hole".into()),
     };
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,
@@ -1010,12 +1012,12 @@ fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
         )
         .unwrap();
     let moved = with
-        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)).into() }.into())
+        .apply(&AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: Target::Pan(TrackId(2)).into() }.into())
         .unwrap();
     assert!(moved.automation.on(&Target::Pan(TrackId(2)).address()).is_some());
     let nowhere = Target::Pan(TrackId(9));
     assert_eq!(
-        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone().into() }.into()),
+        with.apply(&AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: nowhere.clone().into() }.into()),
         Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
 }
@@ -1351,6 +1353,8 @@ use curve::Point;
         let mut envelope = Envelope::new(EnvelopeId(1), Target::TakeVolume { item: ItemId(10), lane: LaneId(6) });
         envelope.points = vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)];
         let leveled = kick().apply(&AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()).unwrap();
+        // Kept as added, its points numbered from 1.
+        envelope.point_ids = vec![automation::PointId(1), automation::PointId(2)];
         assert_eq!(leveled.automation.get(EnvelopeId(1)), Some(&envelope));
         let nowhere = Target::TakeVolume { item: ItemId(10), lane: LaneId(9) };
         assert_eq!(

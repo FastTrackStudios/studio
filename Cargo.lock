@@ -215,6 +215,7 @@ dependencies = [
  "media-streaming",
  "midi-device",
  "midi-item",
+ "midi-selection",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -1113,7 +1114,7 @@ checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
 [[package]]
 name = "architect"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "architect-macros",
  "futures-core",
@@ -1128,7 +1129,7 @@ dependencies = [
 [[package]]
 name = "architect-macros"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1138,7 +1139,7 @@ dependencies = [
 [[package]]
 name = "architect-mcp"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "architect-surface",
  "serde_json",
@@ -1147,7 +1148,7 @@ dependencies = [
 [[package]]
 name = "architect-surface"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "futures-core",
  "schemars",
@@ -1619,7 +1620,22 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
+ "track",
+]
+
+[[package]]
+name = "automation-conformance"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "curve",
+ "parameters",
+ "project",
+ "tempo-map",
  "track",
 ]
 
@@ -10662,7 +10678,7 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "serde_json",
 ]
@@ -11463,6 +11479,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -11966,6 +11983,7 @@ dependencies = [
  "audio",
  "processor",
  "processor-conformance",
+ "tempo-map",
  "time 0.1.0",
  "transport",
 ]
@@ -12099,11 +12117,11 @@ dependencies = [
  "item",
  "midi-editor-canvas",
  "midi-item",
+ "midi-selection",
  "project",
  "proptest",
  "showcase-kit",
  "spelling",
- "strip-art",
  "tempo-map",
  "theme",
  "time 0.1.0",
@@ -12189,6 +12207,18 @@ dependencies = [
  "time 0.1.0",
  "transport",
  "transport-link",
+]
+
+[[package]]
+name = "midi-selection"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "midi-item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -12378,7 +12408,6 @@ dependencies = [
  "effect-chains",
  "kurbo 0.13.1",
  "level-scale",
- "lucide-dioxus",
  "mixer",
  "mixer-canvas",
  "mixer-store",
@@ -14220,10 +14249,26 @@ dependencies = [
 name = "parameters"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "parameters-conformance"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "parameters-fake"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "parameters-conformance",
 ]
 
 [[package]]
@@ -14374,6 +14419,53 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "patch-change"
+version = "0.1.0"
+dependencies = [
+ "curve",
+ "item",
+ "parameters",
+ "signal",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
+name = "patch-change-conformance"
+version = "0.1.0"
+dependencies = [
+ "patch-change",
+]
+
+[[package]]
+name = "patch-change-fake"
+version = "0.1.0"
+dependencies = [
+ "curve",
+ "item",
+ "parameters",
+ "patch-change",
+ "patch-change-conformance",
+ "signal-performance",
+ "track",
+]
+
+[[package]]
+name = "patch-change-local"
+version = "0.1.0"
+dependencies = [
+ "effect-chains",
+ "parameters",
+ "patch-change",
+ "patch-change-conformance",
+ "project",
+ "serde_json",
+ "signal",
+ "signal-performance",
+ "track",
 ]
 
 [[package]]
@@ -15438,6 +15530,7 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
+ "automation-conformance",
  "comping",
  "editing",
  "fixture",
@@ -17552,6 +17645,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "carrier",
+ "midi-selection",
  "schemars",
  "serde",
  "serde_json",
@@ -17585,6 +17679,7 @@ dependencies = [
 name = "session-history"
 version = "0.1.0"
 dependencies = [
+ "automation-conformance",
  "history",
  "history-conformance",
  "item",
@@ -17748,6 +17843,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-bar"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "marker",
+ "project",
+ "setlist",
+ "song",
+ "theme",
+ "theme-widget",
+]
+
+[[package]]
 name = "setlist-conformance"
 version = "0.1.0"
 dependencies = [
@@ -17786,6 +17894,8 @@ dependencies = [
  "chart-apply",
  "item",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "project",
  "rpp",
  "rpp-to-project",
@@ -17794,6 +17904,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -18967,6 +19078,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "mixer",
  "processor",
  "processor-conformance",
@@ -19066,6 +19178,7 @@ dependencies = [
  "effect-chains",
  "face",
  "face-form",
+ "flate2",
  "fontique 0.12.0",
  "fts-audio-ui",
  "fts-theme",
@@ -19079,6 +19192,7 @@ dependencies = [
  "key-sequence",
  "keyboard-focus",
  "libc",
+ "light-fixture",
  "lighting-item",
  "lighting-item-view",
  "marker",
@@ -19098,6 +19212,7 @@ dependencies = [
  "recording",
  "render",
  "rmcp",
+ "rpp",
  "serde",
  "serde_json",
  "session",
@@ -19105,8 +19220,10 @@ dependencies = [
  "session-people",
  "session-text",
  "setlist",
+ "setlist-bar",
  "setlist-import",
  "show",
+ "show-import",
  "showcase-kit",
  "signal",
  "signal-live-view",
@@ -19264,6 +19381,7 @@ dependencies = [
  "midi-item-document",
  "midi-item-player",
  "midi-ports",
+ "midi-selection",
  "midi-sync",
  "midir",
  "mix-snapshot",
@@ -19277,6 +19395,8 @@ dependencies = [
  "old-session",
  "parameters",
  "patch",
+ "patch-change",
+ "patch-change-local",
  "peak-store",
  "performance-meter",
  "pitch",
@@ -20651,12 +20771,15 @@ dependencies = [
  "mixer",
  "mixer-view-model",
  "parameters",
+ "patch-change",
  "project",
  "recording",
  "rustc-hash 2.1.3",
  "score-items",
  "serde_json",
  "show",
+ "signal",
+ "signal-performance",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",

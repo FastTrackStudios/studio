@@ -251,6 +251,10 @@ pub struct Presence {
     /// on its way): sent with the pointer, at its rate, while it lasts.
     #[serde(default)]
     pub gesture: Option<timeline::Gesture>,
+    /// What they've selected in the MIDI editor (`midi-selection`): drawn
+    /// in their colour on everyone else's editor, never saved.
+    #[serde(default)]
+    pub midi: midi_selection::MidiSelection,
 }
 
 /// One person on one device.

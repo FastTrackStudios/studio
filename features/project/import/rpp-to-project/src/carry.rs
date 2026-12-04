@@ -152,6 +152,7 @@ pub(crate) fn look(from: &rpp::Track) -> Look {
     Look {
         color: from.peak_color.and_then(color),
         icon: None,
+        notes: None,
     }
 }
 
@@ -438,7 +439,10 @@ pub(crate) fn chain(
             let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
             envelopes.push(Envelope {
                 points: from.points.iter().map(|point| Point::new(point.time, point.value / scale)).collect(),
-                mode: if from.active { mode(from.mode) } else { Mode::Off },
+                // REAPER's envelope mode is the track's in Studio: the
+                // most frequent of a track's becomes its mode.
+                saved_mode: Some(mode(from.mode)),
+                bypassed: !from.active,
                 visible: from.visible,
                 armed: from.armed,
                 ..Envelope::new(
@@ -523,7 +527,7 @@ pub(crate) fn envelopes(
                     tension: point.bezier_tension.unwrap_or(0.0),
                 })
                 .collect(),
-            mode: if envelope.active { Mode::TrimRead } else { Mode::Off },
+            bypassed: !envelope.active,
             visible: envelope.visible,
             armed: envelope.armed,
             height: u32::try_from(envelope.lane_height).ok().filter(|height| *height > 0),

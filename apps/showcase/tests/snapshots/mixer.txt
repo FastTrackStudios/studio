@@ -1,156 +1,323 @@
             div [data-mixer=] @0,0 1280x779
-                h2 [] @12,6 29x16 "Mixer"
-                span [] @1227,7 41x15 "13 tracks"
-                object [data-strips-canvas=] @0,29 1280x750
-                div [data-strips=origin data-geometry=mixer] @0,29 1280x750
-                  anchor [data-anchor=strip data-anchor-id=strip:1 data-name=Drums data-track=1] @0,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:1@solo data-area=solo] @32,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:1@mute data-area=mute] @32,125 21x20
+                object [data-strips-canvas=] @0,0 1280x779
+                div [data-strips=origin data-geometry=mixer] @0,0 1280x779
+                  anchor [data-anchor=strip data-anchor-id=strip:1 data-name=Drums data-track=1] @0,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:1@solo data-area=solo] @32,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:1@mute data-area=mute] @32,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:1@icon data-area=icon] @72,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:1@readout data-area=readout] @6,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:1@notes data-area=notes] @44,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:1@group data-area=group] @6,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:1@solo-safe data-area=solo-safe] @44,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:1@automation data-area=automation] @6,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:1@sends data-area=sends] @6,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:1@output data-area=output] @6,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:1@width data-area=width] @44,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:1@pan-mode data-area=pan-mode] @6,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:1@phase data-area=phase] @44,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:1@trim data-area=trim] @6,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:1@arm data-area=arm] @33,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:1@routing data-area=routing] @29,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:1@fx data-area=fx] @7,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:1@pan data-area=pan] @31,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:1@clip data-area=clip] @28,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:1@fader data-area=fader] @28,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:1@routing data-area=routing] @29,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:1@fx data-area=fx] @7,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:1@pan data-area=pan] @31,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:1@clip data-area=clip] @28,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:1@fader data-area=fader] @28,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:1@folder data-area=folder] @0,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:1@name data-area=name] @0,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:1 data-name=Drums] @0,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:2 data-name=Kick data-track=2] @86,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:2@solo data-area=solo] @118,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:2@mute data-area=mute] @118,125 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:1@input data-area=input] @6,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:1 data-name=Drums] @0,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:2 data-name=Kick data-track=2] @86,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:2@solo data-area=solo] @118,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:2@mute data-area=mute] @118,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:2@icon data-area=icon] @158,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:2@readout data-area=readout] @92,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:2@notes data-area=notes] @130,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:2@group data-area=group] @92,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:2@solo-safe data-area=solo-safe] @130,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:2@automation data-area=automation] @92,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:2@sends data-area=sends] @92,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:2@output data-area=output] @92,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:2@width data-area=width] @130,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:2@pan-mode data-area=pan-mode] @92,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:2@phase data-area=phase] @130,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:2@trim data-area=trim] @92,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:2@arm data-area=arm] @119,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:2@routing data-area=routing] @115,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:2@fx data-area=fx] @93,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:2@pan data-area=pan] @117,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:2@clip data-area=clip] @114,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:2@fader data-area=fader] @114,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:2@routing data-area=routing] @115,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:2@fx data-area=fx] @93,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:2@pan data-area=pan] @117,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:2@clip data-area=clip] @114,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:2@fader data-area=fader] @114,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:2@folder data-area=folder] @86,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:2@name data-area=name] @86,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:2 data-name=Kick] @86,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:3 data-name=Snare data-track=3] @172,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:3@solo data-area=solo] @204,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:3@mute data-area=mute] @204,125 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:2@input data-area=input] @92,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:2 data-name=Kick] @86,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:3 data-name=Snare data-track=3] @172,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:3@solo data-area=solo] @204,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:3@mute data-area=mute] @204,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:3@icon data-area=icon] @244,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:3@readout data-area=readout] @178,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:3@notes data-area=notes] @216,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:3@group data-area=group] @178,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:3@solo-safe data-area=solo-safe] @216,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:3@automation data-area=automation] @178,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:3@sends data-area=sends] @178,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:3@output data-area=output] @178,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:3@width data-area=width] @216,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:3@pan-mode data-area=pan-mode] @178,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:3@phase data-area=phase] @216,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:3@trim data-area=trim] @178,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:3@arm data-area=arm] @205,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:3@routing data-area=routing] @201,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:3@fx data-area=fx] @179,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:3@pan data-area=pan] @203,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:3@clip data-area=clip] @200,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:3@fader data-area=fader] @200,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:3@routing data-area=routing] @201,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:3@fx data-area=fx] @179,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:3@pan data-area=pan] @203,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:3@clip data-area=clip] @200,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:3@fader data-area=fader] @200,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:3@folder data-area=folder] @172,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:3@name data-area=name] @172,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:3 data-name=Snare] @172,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:4 data-name=Overheads data-track=4] @258,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:4@solo data-area=solo] @290,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:4@mute data-area=mute] @290,125 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:3@input data-area=input] @178,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:3 data-name=Snare] @172,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:4 data-name=Overheads data-track=4] @258,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:4@solo data-area=solo] @290,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:4@mute data-area=mute] @290,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:4@icon data-area=icon] @330,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:4@readout data-area=readout] @264,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:4@notes data-area=notes] @302,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:4@group data-area=group] @264,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:4@solo-safe data-area=solo-safe] @302,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:4@automation data-area=automation] @264,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:4@sends data-area=sends] @264,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:4@output data-area=output] @264,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:4@width data-area=width] @302,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:4@pan-mode data-area=pan-mode] @264,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:4@phase data-area=phase] @302,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:4@trim data-area=trim] @264,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:4@arm data-area=arm] @291,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:4@routing data-area=routing] @287,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:4@fx data-area=fx] @265,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:4@pan data-area=pan] @289,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:4@clip data-area=clip] @286,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:4@fader data-area=fader] @286,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:4@routing data-area=routing] @287,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:4@fx data-area=fx] @265,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:4@pan data-area=pan] @289,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:4@clip data-area=clip] @286,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:4@fader data-area=fader] @286,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:4@folder data-area=folder] @258,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:4@name data-area=name] @258,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:4 data-name=Overheads] @258,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:5 data-name=Bass data-track=5] @344,29 86x750
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:5@solo data-area=solo] @376,81 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:5@mute data-area=mute] @376,103 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:4@input data-area=input] @264,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:4 data-name=Overheads] @258,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:5 data-name=Bass data-track=5] @344,0 86x779
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:5@solo data-area=solo] @376,208 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:5@mute data-area=mute] @376,230 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:5@icon data-area=icon] @416,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:5@readout data-area=readout] @350,182 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:5@notes data-area=notes] @388,160 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:5@group data-area=group] @350,160 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:5@solo-safe data-area=solo-safe] @388,138 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:5@automation data-area=automation] @350,138 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:5@sends data-area=sends] @350,116 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:5@output data-area=output] @350,94 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:5@width data-area=width] @388,72 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:5@pan-mode data-area=pan-mode] @350,72 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:5@phase data-area=phase] @388,50 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:5@trim data-area=trim] @350,50 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:5@arm data-area=arm] @377,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:5@routing data-area=routing] @373,57 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:5@fx data-area=fx] @351,33 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:5@pan data-area=pan] @375,130 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:5@clip data-area=clip] @372,157 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:5@fader data-area=fader] @372,157 30x544
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:5@routing data-area=routing] @373,28 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:5@fx data-area=fx] @351,4 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:5@pan data-area=pan] @375,257 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:5@clip data-area=clip] @372,284 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:5@fader data-area=fader] @372,284 30x417
                     anchor [data-anchor=strip@folder data-anchor-id=strip:5@folder data-area=folder] @344,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:5@name data-area=name] @344,741 86x26
-                  anchor [data-anchor=strip data-anchor-id=strip:6 data-name=Guitars data-track=6] @430,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:6@solo data-area=solo] @462,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:6@mute data-area=mute] @462,125 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:5@input data-area=input] @350,706 74x16
+                  anchor [data-anchor=strip data-anchor-id=strip:6 data-name=Guitars data-track=6] @430,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:6@solo data-area=solo] @462,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:6@mute data-area=mute] @462,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:6@icon data-area=icon] @502,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:6@readout data-area=readout] @436,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:6@notes data-area=notes] @474,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:6@group data-area=group] @436,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:6@solo-safe data-area=solo-safe] @474,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:6@automation data-area=automation] @436,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:6@sends data-area=sends] @436,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:6@output data-area=output] @436,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:6@width data-area=width] @474,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:6@pan-mode data-area=pan-mode] @436,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:6@phase data-area=phase] @474,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:6@trim data-area=trim] @436,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:6@arm data-area=arm] @463,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:6@routing data-area=routing] @459,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:6@fx data-area=fx] @437,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:6@pan data-area=pan] @461,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:6@clip data-area=clip] @458,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:6@fader data-area=fader] @458,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:6@routing data-area=routing] @459,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:6@fx data-area=fx] @437,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:6@pan data-area=pan] @461,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:6@clip data-area=clip] @458,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:6@fader data-area=fader] @458,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:6@folder data-area=folder] @430,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:6@name data-area=name] @430,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:6 data-name=Guitars] @430,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:7 data-name=Guitar L data-track=7] @516,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:7@solo data-area=solo] @548,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:7@mute data-area=mute] @548,125 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:6@input data-area=input] @436,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:6 data-name=Guitars] @430,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:7 data-name=Guitar L data-track=7] @516,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:7@solo data-area=solo] @548,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:7@mute data-area=mute] @548,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:7@icon data-area=icon] @588,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:7@readout data-area=readout] @522,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:7@notes data-area=notes] @560,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:7@group data-area=group] @522,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:7@solo-safe data-area=solo-safe] @560,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:7@automation data-area=automation] @522,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:7@sends data-area=sends] @522,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:7@output data-area=output] @522,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:7@width data-area=width] @560,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:7@pan-mode data-area=pan-mode] @522,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:7@phase data-area=phase] @560,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:7@trim data-area=trim] @522,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:7@arm data-area=arm] @549,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:7@routing data-area=routing] @545,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:7@fx data-area=fx] @523,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:7@pan data-area=pan] @547,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:7@clip data-area=clip] @544,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:7@fader data-area=fader] @544,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:7@routing data-area=routing] @545,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:7@fx data-area=fx] @523,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:7@pan data-area=pan] @547,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:7@clip data-area=clip] @544,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:7@fader data-area=fader] @544,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:7@folder data-area=folder] @516,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:7@name data-area=name] @516,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:7 data-name=Guitar L] @516,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:8 data-name=Guitar R data-track=8] @602,51 86x728
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:8@solo data-area=solo] @634,103 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:8@mute data-area=mute] @634,125 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:7@input data-area=input] @522,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:7 data-name=Guitar L] @516,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:8 data-name=Guitar R data-track=8] @602,22 86x757
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:8@solo data-area=solo] @634,230 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:8@mute data-area=mute] @634,252 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:8@icon data-area=icon] @674,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:8@readout data-area=readout] @608,204 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:8@notes data-area=notes] @646,182 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:8@group data-area=group] @608,182 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:8@solo-safe data-area=solo-safe] @646,160 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:8@automation data-area=automation] @608,160 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:8@sends data-area=sends] @608,138 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:8@output data-area=output] @608,116 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:8@width data-area=width] @646,94 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:8@pan-mode data-area=pan-mode] @608,94 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:8@phase data-area=phase] @646,72 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:8@trim data-area=trim] @608,72 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:8@arm data-area=arm] @635,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:8@routing data-area=routing] @631,79 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:8@fx data-area=fx] @609,55 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:8@pan data-area=pan] @633,152 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:8@clip data-area=clip] @630,179 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:8@fader data-area=fader] @630,179 30x522
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:8@routing data-area=routing] @631,50 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:8@fx data-area=fx] @609,26 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:8@pan data-area=pan] @633,279 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:8@clip data-area=clip] @630,306 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:8@fader data-area=fader] @630,306 30x395
                     anchor [data-anchor=strip@folder data-anchor-id=strip:8@folder data-area=folder] @602,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:8@name data-area=name] @602,741 86x26
-                  anchor [data-anchor=step data-anchor-id=step:8 data-name=Guitar R] @602,29 86x22
-                  anchor [data-anchor=strip data-anchor-id=strip:9 data-name=Keys data-track=9] @688,29 86x750
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:9@solo data-area=solo] @720,81 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:9@mute data-area=mute] @720,103 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:8@input data-area=input] @608,706 74x16
+                  anchor [data-anchor=step data-anchor-id=step:8 data-name=Guitar R] @602,0 86x22
+                  anchor [data-anchor=strip data-anchor-id=strip:9 data-name=Keys data-track=9] @688,0 86x779
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:9@solo data-area=solo] @720,208 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:9@mute data-area=mute] @720,230 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:9@icon data-area=icon] @760,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:9@readout data-area=readout] @694,182 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:9@notes data-area=notes] @732,160 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:9@group data-area=group] @694,160 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:9@solo-safe data-area=solo-safe] @732,138 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:9@automation data-area=automation] @694,138 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:9@sends data-area=sends] @694,116 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:9@output data-area=output] @694,94 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:9@width data-area=width] @732,72 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:9@pan-mode data-area=pan-mode] @694,72 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:9@phase data-area=phase] @732,50 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:9@trim data-area=trim] @694,50 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:9@arm data-area=arm] @721,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:9@routing data-area=routing] @717,57 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:9@fx data-area=fx] @695,33 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:9@pan data-area=pan] @719,130 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:9@clip data-area=clip] @716,157 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:9@fader data-area=fader] @716,157 30x544
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:9@routing data-area=routing] @717,28 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:9@fx data-area=fx] @695,4 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:9@pan data-area=pan] @719,257 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:9@clip data-area=clip] @716,284 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:9@fader data-area=fader] @716,284 30x417
                     anchor [data-anchor=strip@folder data-anchor-id=strip:9@folder data-area=folder] @688,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:9@name data-area=name] @688,741 86x26
-                  anchor [data-anchor=strip data-anchor-id=strip:10 data-name=Vocal data-track=10] @774,29 86x750
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:10@solo data-area=solo] @806,81 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:10@mute data-area=mute] @806,103 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:9@input data-area=input] @694,706 74x16
+                  anchor [data-anchor=strip data-anchor-id=strip:10 data-name=Vocal data-track=10] @774,0 86x779
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:10@solo data-area=solo] @806,208 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:10@mute data-area=mute] @806,230 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:10@icon data-area=icon] @846,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:10@readout data-area=readout] @780,182 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:10@notes data-area=notes] @818,160 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:10@group data-area=group] @780,160 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:10@solo-safe data-area=solo-safe] @818,138 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:10@automation data-area=automation] @780,138 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:10@sends data-area=sends] @780,116 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:10@output data-area=output] @780,94 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:10@width data-area=width] @818,72 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:10@pan-mode data-area=pan-mode] @780,72 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:10@phase data-area=phase] @818,50 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:10@trim data-area=trim] @780,50 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:10@arm data-area=arm] @807,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:10@routing data-area=routing] @803,57 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:10@fx data-area=fx] @781,33 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:10@pan data-area=pan] @805,130 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:10@clip data-area=clip] @802,157 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:10@fader data-area=fader] @802,157 30x544
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:10@routing data-area=routing] @803,28 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:10@fx data-area=fx] @781,4 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:10@pan data-area=pan] @805,257 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:10@clip data-area=clip] @802,284 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:10@fader data-area=fader] @802,284 30x417
                     anchor [data-anchor=strip@folder data-anchor-id=strip:10@folder data-area=folder] @774,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:10@name data-area=name] @774,741 86x26
-                  anchor [data-anchor=strip data-anchor-id=strip:11 data-name=Harmony data-track=11] @860,29 86x750
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:11@solo data-area=solo] @892,81 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:11@mute data-area=mute] @892,103 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:10@input data-area=input] @780,706 74x16
+                  anchor [data-anchor=strip data-anchor-id=strip:11 data-name=Harmony data-track=11] @860,0 86x779
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:11@solo data-area=solo] @892,208 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:11@mute data-area=mute] @892,230 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:11@icon data-area=icon] @932,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:11@readout data-area=readout] @866,182 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:11@notes data-area=notes] @904,160 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:11@group data-area=group] @866,160 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:11@solo-safe data-area=solo-safe] @904,138 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:11@automation data-area=automation] @866,138 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:11@sends data-area=sends] @866,116 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:11@output data-area=output] @866,94 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:11@width data-area=width] @904,72 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:11@pan-mode data-area=pan-mode] @866,72 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:11@phase data-area=phase] @904,50 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:11@trim data-area=trim] @866,50 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:11@arm data-area=arm] @893,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:11@routing data-area=routing] @889,57 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:11@fx data-area=fx] @867,33 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:11@pan data-area=pan] @891,130 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:11@clip data-area=clip] @888,157 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:11@fader data-area=fader] @888,157 30x544
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:11@routing data-area=routing] @889,28 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:11@fx data-area=fx] @867,4 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:11@pan data-area=pan] @891,257 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:11@clip data-area=clip] @888,284 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:11@fader data-area=fader] @888,284 30x417
                     anchor [data-anchor=strip@folder data-anchor-id=strip:11@folder data-area=folder] @860,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:11@name data-area=name] @860,741 86x26
-                  anchor [data-anchor=strip data-anchor-id=strip:12 data-name=Click data-track=12] @946,29 86x750
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:12@solo data-area=solo] @978,81 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:12@mute data-area=mute] @978,103 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:11@input data-area=input] @866,706 74x16
+                  anchor [data-anchor=strip data-anchor-id=strip:12 data-name=Click data-track=12] @946,0 86x779
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:12@solo data-area=solo] @978,208 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:12@mute data-area=mute] @978,230 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:12@icon data-area=icon] @1018,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:12@readout data-area=readout] @952,182 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:12@notes data-area=notes] @990,160 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:12@group data-area=group] @952,160 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:12@solo-safe data-area=solo-safe] @990,138 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:12@automation data-area=automation] @952,138 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:12@sends data-area=sends] @952,116 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:12@output data-area=output] @952,94 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:12@width data-area=width] @990,72 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:12@pan-mode data-area=pan-mode] @952,72 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:12@phase data-area=phase] @990,50 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:12@trim data-area=trim] @952,50 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:12@arm data-area=arm] @979,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:12@routing data-area=routing] @975,57 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:12@fx data-area=fx] @953,33 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:12@pan data-area=pan] @977,130 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:12@clip data-area=clip] @974,157 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:12@fader data-area=fader] @974,157 30x544
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:12@routing data-area=routing] @975,28 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:12@fx data-area=fx] @953,4 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:12@pan data-area=pan] @977,257 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:12@clip data-area=clip] @974,284 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:12@fader data-area=fader] @974,284 30x417
                     anchor [data-anchor=strip@folder data-anchor-id=strip:12@folder data-area=folder] @946,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:12@name data-area=name] @946,741 86x26
-                  anchor [data-anchor=strip data-anchor-id=strip:1201 data-name=Lights data-track=1201] @1032,29 86x750
-                    anchor [data-anchor=strip@solo data-anchor-id=strip:1201@solo data-area=solo] @1064,81 21x20
-                    anchor [data-anchor=strip@mute data-anchor-id=strip:1201@mute data-area=mute] @1064,103 21x20
+                    anchor [data-anchor=strip@input data-anchor-id=strip:12@input data-area=input] @952,706 74x16
+                  anchor [data-anchor=strip data-anchor-id=strip:1201 data-name=Lights data-track=1201] @1032,0 86x779
+                    anchor [data-anchor=strip@solo data-anchor-id=strip:1201@solo data-area=solo] @1064,208 21x20
+                    anchor [data-anchor=strip@mute data-anchor-id=strip:1201@mute data-area=mute] @1064,230 21x20
+                    anchor [data-anchor=strip@icon data-anchor-id=strip:1201@icon data-area=icon] @1104,767 14x12
+                    anchor [data-anchor=strip@readout data-anchor-id=strip:1201@readout data-area=readout] @1038,182 74x20
+                    anchor [data-anchor=strip@notes data-anchor-id=strip:1201@notes data-area=notes] @1076,160 36x20
+                    anchor [data-anchor=strip@group data-anchor-id=strip:1201@group data-area=group] @1038,160 36x20
+                    anchor [data-anchor=strip@solo-safe data-anchor-id=strip:1201@solo-safe data-area=solo-safe] @1076,138 36x20
+                    anchor [data-anchor=strip@automation data-anchor-id=strip:1201@automation data-area=automation] @1038,138 36x20
+                    anchor [data-anchor=strip@sends data-anchor-id=strip:1201@sends data-area=sends] @1038,116 74x20
+                    anchor [data-anchor=strip@output data-anchor-id=strip:1201@output data-area=output] @1038,94 74x20
+                    anchor [data-anchor=strip@width data-anchor-id=strip:1201@width data-area=width] @1076,72 36x20
+                    anchor [data-anchor=strip@pan-mode data-anchor-id=strip:1201@pan-mode data-area=pan-mode] @1038,72 36x20
+                    anchor [data-anchor=strip@phase data-anchor-id=strip:1201@phase data-area=phase] @1076,50 36x20
+                    anchor [data-anchor=strip@trim data-anchor-id=strip:1201@trim data-area=trim] @1038,50 36x20
                     anchor [data-anchor=strip@arm data-anchor-id=strip:1201@arm data-area=arm] @1065,725 20x20
-                    anchor [data-anchor=strip@routing data-anchor-id=strip:1201@routing data-area=routing] @1061,57 28x22
-                    anchor [data-anchor=strip@fx data-anchor-id=strip:1201@fx data-area=fx] @1039,33 72x22
-                    anchor [data-anchor=strip@pan data-anchor-id=strip:1201@pan data-area=pan] @1063,130 24x25
-                    anchor [data-anchor=strip@clip data-anchor-id=strip:1201@clip data-area=clip] @1060,157 30x5
-                    anchor [data-anchor=strip@fader data-anchor-id=strip:1201@fader data-area=fader] @1060,157 30x544
+                    anchor [data-anchor=strip@routing data-anchor-id=strip:1201@routing data-area=routing] @1061,28 28x22
+                    anchor [data-anchor=strip@fx data-anchor-id=strip:1201@fx data-area=fx] @1039,4 72x22
+                    anchor [data-anchor=strip@pan data-anchor-id=strip:1201@pan data-area=pan] @1063,257 24x25
+                    anchor [data-anchor=strip@clip data-anchor-id=strip:1201@clip data-area=clip] @1060,284 30x5
+                    anchor [data-anchor=strip@fader data-anchor-id=strip:1201@fader data-area=fader] @1060,284 30x417
                     anchor [data-anchor=strip@folder data-anchor-id=strip:1201@folder data-area=folder] @1032,767 14x12
                     anchor [data-anchor=strip@name data-anchor-id=strip:1201@name data-area=name] @1032,741 86x26
+                    anchor [data-anchor=strip@input data-anchor-id=strip:1201@input data-area=input] @1038,706 74x16
           div [] @0,779 1280x21 "mixer · measuring…"

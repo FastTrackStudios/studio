@@ -1,0 +1,10 @@
+<Document>
+  <Page name="editor.note">
+    <Frame name="Note" w=60 h=12 bind:w="w" bind:h="h">
+      <Rectangle name="Disc" w=60 h=12 radius=6 bind:w="w" bind:h="h" bind:radius="min(w, h) / 2" fill="#ff00ff" />
+      <Text name="Says" w=60 h=10 size=8 weight=700 text-align="center" bind:w="w" bind:y="h / 2 - 5" fill="#00ff00">ABSURD</Text>
+      <Frame name="@start" w=24 h=12 bind:w="w * 0.4" bind:h="h" />
+      <Frame name="@end" x=50 w=10 h=12 bind:x="w - 10" bind:h="h" />
+    </Frame>
+  </Page>
+</Document>

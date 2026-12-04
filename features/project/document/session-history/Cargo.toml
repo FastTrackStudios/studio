@@ -39,6 +39,7 @@ serde_json.workspace = true
 sync-conformance.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
+automation-conformance.workspace = true
 track-conformance.workspace = true
 mixer.workspace = true
 item.workspace = true

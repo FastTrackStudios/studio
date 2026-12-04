@@ -63,7 +63,7 @@ pub const SETS: &[Set] = &[
     Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
     Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
     Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
-    Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_device"] },
+    Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
     Set { name: "lighting", about: "Fixtures, the patch, the show and its cues, lighting items, safety and DMX output", ops: &["fixture", "patch", "show", "lighting_item", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
@@ -78,6 +78,24 @@ pub const SETS: &[Set] = &[
 /// engine binary's `engine.open`, `engine.import`, `engine.status`; the
 /// running app's `studio.windows`, `studio.use_window`, `studio.look`.
 pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look"];
+
+/// The set made of every module no set in [`SETS`] names: a contract added
+/// by another feature is a tool set's at once, before anyone files it.
+pub const MORE: &str = "more";
+
+/// The modules of `ops` no set in [`SETS`] names (`read`, whose reads the
+/// sets name one by one, aside).
+pub fn unsorted(ops: &[architect_surface::Op]) -> Vec<String> {
+    architect_surface::modules(ops)
+        .into_iter()
+        .filter(|module| *module != "read")
+        .filter(|module| {
+            let named = |name: &&str| *name == *module || name.rsplit_once('.').is_some_and(|(of, _)| of == *module);
+            !SETS.iter().filter(|set| set.name != "core").any(|set| set.ops.iter().any(named))
+        })
+        .map(str::to_owned)
+        .collect()
+}
 
 /// The sets a session starts with.
 pub const DEFAULT_SETS: &[&str] = &["core"];
@@ -186,7 +204,11 @@ Reads are resources too (studio://read.get_project). `script` runs Luau against 
 
 /// Studio's server over `surface` (and `scripts` for the `script` tool).
 pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
-    let sets = SETS.iter().map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
+    let mut sets: Vec<ToolSet> = SETS.iter().map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
+    let more = unsorted(surface.ops());
+    if !more.is_empty() {
+        sets.push(ToolSet::new(MORE, "Every module no other set names yet (a contract new since the sets were written)", more));
+    }
     let server = Server::new("Studio", env!("CARGO_PKG_VERSION"), surface)
         .with_scheme("studio")
         .with_sets(sets)

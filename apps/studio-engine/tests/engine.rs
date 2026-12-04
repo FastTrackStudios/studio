@@ -146,7 +146,7 @@ fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
     assert_eq!(content(&engine).notes.get(&NoteId(1)), Some(&note));
     // Refused by the MIDI contract's own rule: no such item.
     assert!(engine
-        .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes { id: ItemId(9), notes: vec![NoteId(1)] }))
+        .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes { id: ItemId(9), notes: vec![NoteId(1)].into() }))
         .is_err());
     project(ProjectAction::History(HistoryAction::Undo));
     assert!(content(&engine).notes.is_empty(), "one undo takes the edit back");
@@ -361,4 +361,94 @@ fn the_owners_song_opens_in_an_engine_made_for_fewer_processors() {
     assert!(!wav.is_empty());
     // Ours, made above.
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Where clicks start, and whether each is a bar's first beat (its second
+/// sample is the accent's): loud after silence.
+fn clicks(left: &[f32]) -> Vec<(usize, bool)> {
+    let length = (metronome::SECONDS * 48_000.0) as usize;
+    let accent = metronome::click_sample(1, length, metronome::ACCENT_PITCH, SampleRate::constant(48_000));
+    onsets(left).into_iter().map(|n| (n, left.get(n + 1) == Some(&accent))).collect()
+}
+
+/// Play `seconds` from `from` and give the clicks heard, as frames of the
+/// timeline.
+fn clicks_from(engine: &Engine, from: f64, seconds: f64) -> Vec<(i64, bool)> {
+    engine.transport.execute(Seek { seconds: from }).unwrap();
+    engine.transport.execute(Play).unwrap();
+    let played = left(engine.render_wav((seconds * 48_000.0) as u64).unwrap());
+    engine.transport.execute(Stop).unwrap();
+    let start = (from * 48_000.0).round() as i64;
+    clicks(&played).into_iter().map(|(n, accent)| (start + n as i64, accent)).collect()
+}
+
+/// The golden session's click is on its beats (#1146): it clicked at the
+/// transport's 120 bpm over a song at 160 that goes to 120 and through 3/4,
+/// 2/4 and 6/8 to 77. Opened as a session holding only its tempo map (its
+/// parts would sound over the click), played offline from the start and
+/// across every change: each click within a sample of the tempo map's own
+/// time for that beat (bar by bar, beat by beat, in each bar's meter, eighths
+/// in 6/8), a bar's first beat accented, none missing or extra. The
+/// transport's own tempo stays 120: the project's map wins.
+#[test]
+fn the_golden_sessions_click_lands_on_its_beats() {
+    use tempo_map::BarPosition;
+    use time::Seconds;
+    let tempo = golden_session::project().tempo.clone();
+    assert!(tempo.points().len() >= 8, "the golden session's tempo map: {tempo:?}");
+    let engine = offline();
+    let folder = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("golden-click-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("tempo.json");
+    let song = project::ProjectState { tempo: tempo.clone(), ..project::ProjectState::default() };
+    std::fs::write(&path, serde_json::to_string(&song).unwrap()).unwrap();
+    engine.open(&path).expect("the session opens");
+    assert_eq!(engine.transport.state().bpm, 120.0, "the transport's tempo is untouched");
+
+    // Every beat of the map, as (time in frames, downbeat), up to 360 s.
+    let mut beats = Vec::new();
+    for bar in 1.. {
+        let downbeat = tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        if downbeat > 360.0 {
+            break;
+        }
+        let next = tempo.seconds_at_bar(BarPosition { bar: bar + 1, beat: 1, fraction: 0.0 }).0;
+        let signature = tempo.signature_at(Seconds(downbeat + 1e-6));
+        for beat in 1..=signature.numerator as i32 {
+            let at = tempo.seconds_at_bar(BarPosition { bar, beat, fraction: 0.0 }).0;
+            assert!(at < next, "bar {bar} holds {} beats", signature.numerator);
+            beats.push((at * 48_000.0, beat == 1));
+        }
+    }
+    for (from, seconds) in [(0.0, 8.0), (276.0, 80.0)] {
+        let (start, end) = (from * 48_000.0, (from + seconds) * 48_000.0);
+        let wanted: Vec<&(f64, bool)> = beats.iter().filter(|(at, _)| *at >= start - 1.0 && at.ceil() < end).collect();
+        let heard = clicks_from(&engine, from, seconds);
+        assert_eq!(heard.len(), wanted.len(), "from {from} s: heard {heard:?}");
+        for ((frame, accent), (at, downbeat)) in heard.iter().zip(wanted) {
+            let late = *frame as f64 - at;
+            assert!((0.0..1.0).contains(&late), "a click {late} frames from its beat at {} s", at / 48_000.0);
+            assert_eq!(accent, downbeat, "the accent at {} s", at / 48_000.0);
+        }
+    }
+    // The 6/8 bars (286.5 s to 291 s at 120): six eighths a bar, 12,000 frames apart.
+    let six_eight: Vec<(i64, bool)> = clicks_from(&engine, 286.5, 4.5);
+    assert_eq!(six_eight.len(), 18);
+    assert!(six_eight.windows(2).all(|pair| pair[1].0 - pair[0].0 == 12_000), "{six_eight:?}");
+    assert_eq!(six_eight.iter().filter(|(_, accent)| *accent).count(), 3);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// An edit to the tempo map is the click's from the next block: the song's
+/// tempo set to 90, a beat every 32,000 frames.
+#[test]
+fn a_tempo_map_edit_moves_the_click() {
+    use project::Project as _;
+    let engine = offline();
+    assert_eq!(clicks_from(&engine, 0.0, 1.5), [(0, true), (24_000, false), (48_000, false)]);
+    engine
+        .project
+        .execute_all(vec![tempo_map::TempoAction::SetSongTempo { bpm: 90.0 }.into()])
+        .expect("a tempo of 90");
+    assert_eq!(clicks_from(&engine, 0.0, 1.5), [(0, true), (32_000, false), (64_000, false)]);
 }

@@ -5,6 +5,7 @@
 pub mod camera;
 pub mod gesture;
 pub mod grid;
+pub mod index;
 pub mod lanes;
 pub mod layout;
 pub mod measure;

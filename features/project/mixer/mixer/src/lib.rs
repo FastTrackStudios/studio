@@ -65,6 +65,14 @@ pub use solo::Pass;
 /// The loudest a strip's volume goes: 4 is about +12 dB.
 pub const MAX_GAIN: f64 = 4.0;
 
+/// The lowest and highest input trim, dB: a console's preamp range around
+/// unity (old Studio had no trim; ±24 dB covers a quiet DI to a hot bus).
+pub const MIN_TRIM: f64 = -24.0;
+pub const MAX_TRIM: f64 = 24.0;
+
+/// The most characters a track's notes hold.
+pub const MAX_NOTES: usize = 4096;
+
 /// How an armed track hears its input: REAPER's `I_RECMON`. Monitoring is
 /// an armed track's only (the owner, 2026-12-02: "you shouldn't be able to
 /// monitor something without it being record enabled"): a track not armed
@@ -155,6 +163,12 @@ pub struct Strip {
     /// What it records from, or nothing. A track's only.
     #[serde(default)]
     pub input: Option<Input>,
+    /// Its input trim, dB ([`MIN_TRIM`] to [`MAX_TRIM`]): a gain on what
+    /// the track itself plays and hears (its items, its input), before its
+    /// chain, so a hot or quiet source is levelled before it meets a
+    /// plug-in. Not on what other tracks send it. A track's only.
+    #[serde(default)]
+    pub trim: f64,
     /// Stereo width, −1 (sides swapped) to 1 (as it is), 0 mono: REAPER's
     /// `D_WIDTH`. Acts in [`PanMode::StereoPan`].
     #[serde(default = "unity")]
@@ -214,7 +228,7 @@ fn unity() -> f64 {
     1.0
 }
 
-/// A track's look: its colour and icon.
+/// A track's look: its colour, its icon and its notes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Look {
     /// `0xRRGGBB`, or none (the theme's).
@@ -224,6 +238,10 @@ pub struct Look {
     /// `TRACKIMGFN`), or none.
     #[serde(default)]
     pub icon: Option<String>,
+    /// What someone wrote about it (a mic, a take, what to fix), up to
+    /// [`MAX_NOTES`] characters, or none.
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 /// One of the master's hardware outputs (REAPER's `MASTERHWOUT`).
@@ -276,6 +294,7 @@ impl Default for Strip {
             armed: false,
             monitoring: Monitoring::Off,
             input: None,
+            trim: 0.0,
             width: 1.0,
             pan_mode: None,
             pan_law: None,
@@ -296,6 +315,7 @@ impl Strip {
         self.input = self.input.filter(|input| check_input(*input).is_ok());
         self.midi_output = self.midi_output.filter(|output| check_midi_output(*output).is_ok());
         self.width = if self.width.is_nan() { 1.0 } else { self.width.clamp(-1.0, 1.0) };
+        self.trim = if self.trim.is_nan() { 0.0 } else { self.trim.clamp(MIN_TRIM, MAX_TRIM) };
         self.pan_law = self.pan_law.filter(|law| check_pan_law(*law).is_ok());
         let side = |pan: f64| if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
         self.dual = DualPan {
@@ -785,6 +805,22 @@ impl Mixer {
                 }
                 next.set_look(*id, Look { color: *color, ..self.look(*id) });
             }
+            MixerAction::SetTrim { id, db } => {
+                if !(MIN_TRIM..=MAX_TRIM).contains(db) {
+                    return Err(MixerError::TrimOutOfRange { db: *db });
+                }
+                let at = StripId::Track(*id);
+                put(at, Strip { trim: *db, ..track_strip(*id)? });
+            }
+            MixerAction::SetNotes { id, notes } => {
+                track_strip(*id)?;
+                let length = notes.as_ref().map_or(0, |notes| notes.chars().count());
+                if length > MAX_NOTES {
+                    return Err(MixerError::NotesTooLong { length });
+                }
+                let notes = notes.clone().filter(|notes| !notes.trim().is_empty());
+                next.set_look(*id, Look { notes, ..self.look(*id) });
+            }
             MixerAction::SetIcon { id, icon } => {
                 track_strip(*id)?;
                 if icon.as_ref().is_some_and(|icon| icon.trim().is_empty()) {
@@ -894,6 +930,9 @@ pub enum MixerAction {
     },
     /// Set a strip's stereo width: −1 sides swapped, 0 mono, 1 as it is.
     SetWidth { id: StripId, width: f64 },
+    /// Set a track's input trim, dB, −24 to 24: a gain on what the track
+    /// plays and records, before its chain.
+    SetTrim { id: TrackId, db: f64 },
     /// Give a strip its own pan mode, or (none) the project's.
     SetPanMode {
         id: StripId,
@@ -931,6 +970,12 @@ pub enum MixerAction {
         #[serde(default)]
         icon: Option<String>,
     },
+    /// A track's notes, or none (empty text is none).
+    SetNotes {
+        id: TrackId,
+        #[serde(default)]
+        notes: Option<String>,
+    },
     /// Where the master goes: its hardware outputs, each with its gain and
     /// mute. None is nowhere.
     SetMasterOutputs { outputs: Vec<MasterOutput> },
@@ -952,6 +997,10 @@ pub enum MixerError {
     BadMidiOutput { output: MidiOutput },
     #[error("a width of {width} is outside −1 to 1")]
     WidthOutOfRange { width: f64 },
+    #[error("a trim of {db} dB is outside {MIN_TRIM} to {MAX_TRIM}")]
+    TrimOutOfRange { db: f64 },
+    #[error("notes of {length} characters are longer than {MAX_NOTES}")]
+    NotesTooLong { length: usize },
     #[error("a pan law of {law} is outside {MIN_PAN_LAW} to {MAX_PAN_LAW} (the gain at the centre)")]
     PanLawOutOfRange { law: f64 },
     #[error("a parent channel of {offset} is past the last pair")]
@@ -986,11 +1035,30 @@ pub struct Levels {
     /// Blocks that went over full scale on either side, so far.
     #[serde(default)]
     pub clips: u64,
+    /// How alike the two sides were over the last block: 1 the same, 0
+    /// unrelated (or silent), −1 one the other turned over.
+    #[serde(default)]
+    pub correlation: f32,
+    /// Its loudness, where the strip measures it (the master always).
+    #[serde(default)]
+    pub loudness: Option<Loudness>,
 }
 
 /// How much a hold falls each block: about half a second after a transient
 /// at a hundred blocks a second (the old `metering::HOLD_DECAY`).
 pub const HOLD_DECAY: f32 = 0.96;
+
+/// A strip's loudness (EBU R128, ITU-R BS.1770): momentary (400 ms),
+/// short-term (3 s) and integrated (gated, since it was last reset) in
+/// LUFS, and the true peak (oversampled, the louder side) in dBTP.
+/// −200 is silence or nothing measured yet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Loudness {
+    pub momentary: f32,
+    pub short_term: f32,
+    pub integrated: f32,
+    pub true_peak: f32,
+}
 
 impl Levels {
     /// The reading after a block whose peaks were `left` and `right`: the

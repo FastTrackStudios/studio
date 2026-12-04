@@ -201,7 +201,7 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     let gain = state.automation.on(&Target::Parameter { slot: id, index: 2 }.address()).expect("the parameter's envelope");
     assert_eq!(gain.value_at(1.0), Some(0.5));
     let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume envelope");
-    assert_eq!((volume.value_at(2.0), volume.mode), (Some(0.75), automation::Mode::TrimRead));
+    assert_eq!((volume.value_at(2.0), state.mode_for(&volume.target)), (Some(0.75), automation::Mode::TrimRead));
     let mute = state.automation.on(&Target::Mute(TrackId(1)).address()).expect("the mute envelope");
     assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
 }

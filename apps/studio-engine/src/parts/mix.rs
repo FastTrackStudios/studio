@@ -28,7 +28,12 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// The click, on the project's tempo map.
+    pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
+    /// Each trimmed track's trim (a fader of its own at the centre: one
+    /// gain both sides, ramped as a fader is).
+    pub(crate) trims: BTreeMap<TrackId, Fader>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
@@ -225,11 +230,13 @@ impl Live {
 pub(crate) fn wire(
     graph: &mut GraphController,
     transport: transport_engine::TransportProcessor,
-    metronome: Metronome,
+    metronome: metronome::MetronomeProcessor,
     master: strip_fader::StripFaderProcessor,
     meters: &Meters,
+    rate: f64,
 ) -> Result<BTreeMap<Role, NodeId>, GraphError> {
-    let (master_meter, master_meter_processor) = strip_meter::StripMeter::new();
+    // The master's meter measures loudness always (LUFS, true peak).
+    let (master_meter, master_meter_processor) = strip_meter::StripMeter::with_loudness(rate);
     meters.set_master(master_meter);
     let nodes = BTreeMap::from([
         (Role::Transport, graph.add(transport)?),
@@ -385,11 +392,15 @@ impl Mix {
             self.uncommitted = false;
         }
         self.live.follow(project);
+        self.metronome.follow(&project.tempo);
         self.master
             .follow(automate::master_settings(project), automate::master_lanes(project));
         self.follow_inputs(project);
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
+        }
+        for (id, trim) in &mut self.trims {
+            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
         }
         for (id, send) in &mut self.sends {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
@@ -548,6 +559,9 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::Trim(track) => {
+                    self.trims.remove(&track);
+                }
                 Role::MidiInput(track) => self.live.untap(track),
                 Role::Input(track) => {
                     // Silent at once: the node leaves the graph at the
@@ -609,6 +623,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = StripFader::new(strip_fader::Settings::SILENT, self.rate);
                 self.faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::Trim(track) => {
+                let (trim, processor) = StripFader::new(automate::trim_settings(project, track), self.rate);
+                self.trims.insert(track, Fader::new(trim));
                 self.graph.add(processor)
             }
             Role::Meter(track) => {

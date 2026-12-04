@@ -68,6 +68,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.sends(to);
     plan.effects(to);
     plan.envelopes(to);
+    plan.automation_modes(to);
     plan.groups(to);
     plan.snapshots(to);
     plan.editing(to);
@@ -332,6 +333,9 @@ impl Plan {
             }
             if now.icon != will.icon {
                 self.push(MixerAction::SetIcon { id: track.id, icon: will.icon.clone() });
+            }
+            if now.notes != will.notes {
+                self.push(MixerAction::SetNotes { id: track.id, notes: will.notes.clone() });
             }
         }
     }
@@ -1065,6 +1069,16 @@ impl Plan {
         }
     }
 
+    fn automation_modes(&mut self, to: &ProjectState) {
+        let owners: Vec<_> = self.state.automation.modes().iter().chain(to.automation.modes().iter()).map(|owned| owned.owner).collect();
+        for owner in owners {
+            let mode = to.automation.mode_of(owner);
+            if self.state.automation.mode_of(owner) != mode {
+                self.push(AutomationAction::SetTrackMode { owner, mode });
+            }
+        }
+    }
+
     fn envelopes(&mut self, to: &ProjectState) {
         // Retargets first, in waves: each onto a parameter free by then.
         loop {
@@ -1073,9 +1087,9 @@ impl Plan {
                 let free = self.state.automation.on(&envelope.target).is_none();
                 let changes = self.state.automation.get(envelope.id).is_some_and(|now| now.target != envelope.target);
                 if changes && free {
-                    let retarget = AutomationAction::SetEnvelopeTarget {
+                    let retarget = AutomationAction::RemapEnvelope {
                         id: envelope.id,
-                        target: envelope.target.clone(),
+                        to: envelope.target.clone(),
                     };
                     moved |= self.attempt(vec![retarget.into()], |_| true);
                 }
@@ -1107,7 +1121,7 @@ impl Plan {
                 continue;
             }
             let done = |state: &ProjectState| state.automation.get(envelope.id) == Some(envelope);
-            if !self.attempt(envelope_edits(&now, envelope), done) {
+            if !self.attempt(envelope_edits(&now, envelope, &to.tempo), done) {
                 self.attempt(
                     vec![
                         AutomationAction::RemoveEnvelope { id: envelope.id }.into(),
@@ -1563,17 +1577,27 @@ fn as_chain_changes(state: &ProjectState, actions: Vec<FxAction>) -> Option<Vec<
     Some(out)
 }
 
-fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {
+fn envelope_edits(now: &Envelope, to: &Envelope, tempo: &tempo_map::TempoMap) -> Vec<ProjectAction> {
     let id = to.id;
     let mut edits: Vec<AutomationAction> = Vec::new();
     if now.target != to.target {
-        edits.push(AutomationAction::SetEnvelopeTarget { id, target: to.target.clone() });
+        edits.push(AutomationAction::RemapEnvelope { id, to: to.target.clone() });
     }
-    if now.mode != to.mode {
-        edits.push(AutomationAction::SetEnvelopeMode { id, mode: to.mode });
+    if now.time != to.time {
+        // The points are written below as they are, in the new count.
+        edits.push(AutomationAction::SetEnvelopeTime { id, time: to.time, tempo: tempo.clone() });
+    }
+    if now.bypassed != to.bypassed {
+        edits.push(AutomationAction::SetEnvelopeBypassed { id, bypassed: to.bypassed });
+    }
+    if now.default_shape != to.default_shape {
+        edits.push(AutomationAction::SetDefaultShape { id, shape: to.default_shape });
     }
     if now.visible != to.visible {
         edits.push(AutomationAction::ShowEnvelope { id, visible: to.visible });
+    }
+    if now.placement != to.placement {
+        edits.push(AutomationAction::SetEnvelopePlacement { id, placement: to.placement });
     }
     if now.armed != to.armed {
         edits.push(AutomationAction::SetEnvelopeArmed { id, armed: to.armed });
@@ -1581,23 +1605,24 @@ fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {
     if now.height != to.height {
         edits.push(AutomationAction::SetLaneHeight { id, height: to.height });
     }
-    if now.points != to.points {
-        if now.points.len() == to.points.len() {
-            for (index, (a, b)) in now.points.iter().zip(&to.points).enumerate() {
-                if a != b {
-                    edits.push(AutomationAction::SetPoint {
-                        id,
-                        index: index as u32,
-                        point: *b,
-                    });
-                }
+    if now.colour != to.colour {
+        edits.push(AutomationAction::SetEnvelopeColour { id, colour: to.colour });
+    }
+    if now.order != to.order {
+        edits.push(AutomationAction::SetEnvelopeOrder { id, order: to.order });
+    }
+    if now.points != to.points || now.point_ids != to.point_ids || now.time != to.time {
+        // By id: gone ones deleted, changed ones moved, new ones placed
+        // under their own ids (so the ids in the text are the ones kept).
+        for (point, _) in now.identified().filter(|(point, _)| to.index_of(*point).is_none()) {
+            edits.push(AutomationAction::DeletePoint { id, point });
+        }
+        for (point, value) in to.identified() {
+            match now.index_of(point) {
+                Some(index) if now.points[index] != *value => edits.push(AutomationAction::MovePoint { id, point, to: *value }),
+                Some(_) => {}
+                None => edits.push(AutomationAction::PlacePoint { id, point_id: point, point: *value }),
             }
-        } else {
-            edits.push(AutomationAction::ClearPoints { id, from: None, to: None });
-            edits.push(AutomationAction::WritePoints {
-                id,
-                points: to.points.clone(),
-            });
         }
     }
     edits.into_iter().map(ProjectAction::from).collect()

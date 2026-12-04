@@ -14,6 +14,11 @@ pub fn commit(execute: Execute, mut drafts: Drafts, guid: &str, what: Held) {
     let edit = match what {
         Held::Volume => gesture::set_volume(id, value),
         Held::Pan => gesture::set_pan(id, value),
+        Held::Width => gesture::set_width(id, value),
+        Held::Trim => match gesture::trim_of(id, value) {
+            Some(edit) => edit,
+            None => return,
+        },
     };
     if let Err(why) = execute.0.call(edit) {
         tracing::warn!("{what:?}: {why}");

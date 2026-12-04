@@ -241,14 +241,20 @@ impl agent_socket::Host for Host {
             return Err(format!("nothing on screen matches {anchor} (studio.look with elements: true lists what is)"));
         }
         let source = if live.is_some() { "live window" } else { "drawn from its state" };
+        let described = match self.ask(window, Ask::Describe) {
+            Some(Answer::Described(described)) => described,
+            _ => Value::Null,
+        };
         let picture = live.map(|(picture, _)| picture).or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
         let crop = look.crop.or_else(|| drawn.as_ref().and_then(|drawn| drawn.anchor));
         let mut seen = json!({
             "window": window,
-            "source": source,
+            "id": described["id"],
+            "title": described["title"],
             "size": [size.0, size.1],
             "scale": scale,
-            "screenset": drawn.as_ref().and_then(|drawn| drawn.screenset.clone()),
+            "screenset": described["screenset"].as_str().map(str::to_owned).or_else(|| drawn.as_ref().and_then(|drawn| drawn.screenset.clone())),
+            "source": source,
             "crop": crop,
         });
         if let Some(picture) = picture {
@@ -330,21 +336,35 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
     let began = Instant::now();
     let (width, height) = (size.0.clamp(320, 7680), size.1.clamp(240, 4320));
     let shown = Platform {
-        // Drawn, not run: no engine work, no control, a slot of its own.
-        hub: None,
+        // Drawn, not run: no control, a slot of its own; the window's hub, so
+        // what it draws from the engine (peaks, meters, the lights) is there.
         control: None,
         screen: Rc::new(RefCell::new(None)),
         screenset: screen.screenset().unwrap_or_else(|| platform.screenset.clone()),
         ..platform.clone()
     };
     let slot = shown.screen.clone();
-    let vdom = VirtualDom::new(crate::screen::App)
-        .with_root_context(shown)
-        .with_root_context(crate::screen::WindowSize(width, height));
+    let title = format!("Studio — {}", platform.studio.borrow().who().name);
+    // As the window is: inside the shell (its title bar, the setlist in it),
+    // laid out at the window's size (an ultrawide's own layout).
+    #[cfg(feature = "window")]
+    let vdom = VirtualDom::new_with_props(Shelled, ShelledProps { platform: shown.clone(), title, size: (f64::from(width), f64::from(height)) });
+    #[cfg(not(feature = "window"))]
+    let vdom = {
+        let _ = title;
+        VirtualDom::new(crate::screen::App)
+    };
+    let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height));
     let mut drawn = headless_window::Headless::new(vdom, (width, height), 0.0);
     drawn.frame_cost(0.0);
     drawn.settle(0.0);
     let handles = slot.borrow().clone().ok_or("the window didn't build")?;
+    // One frame of the window's own: what it takes from the engine (peaks,
+    // the media's details) taken in, then drawn.
+    drawn.in_runtime(|| handles.tick());
+    drawn.settle(0.0);
+    drawn.in_runtime(|| handles.redraw());
+    drawn.settle(0.0);
     let tree = [handles.geometry.borrow().clone(), handles.mixer_geometry.borrow().clone(), handles.midi_geometry.borrow().clone()]
         .into_iter()
         .flatten()
@@ -376,6 +396,37 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
         screenset: handles.screenset(),
         took: began.elapsed(),
     })
+}
+
+#[cfg(feature = "window")]
+use shelled::{Shelled, ShelledProps};
+
+/// A window drawn as the desktop hosts it: in the shell, at its size.
+#[cfg(feature = "window")]
+mod shelled {
+    use dioxus::prelude::*;
+
+    use crate::screen::Platform;
+
+    #[derive(Props, Clone)]
+    pub struct ShelledProps {
+        pub platform: Platform,
+        pub title: String,
+        pub size: (f64, f64),
+    }
+
+    impl PartialEq for ShelledProps {
+        fn eq(&self, other: &Self) -> bool {
+            self.title == other.title && self.size == other.size
+        }
+    }
+
+    #[allow(non_snake_case)]
+    pub fn Shelled(props: ShelledProps) -> Element {
+        let size = props.size;
+        use_context_provider(|| app_shell::ui::ViewportSize(Signal::new(size)));
+        rsx! { crate::hosted::Hosted { platform: props.platform.clone(), title: props.title.clone() } }
+    }
 }
 
 /// `points` (x, y, w, h in the window's points) of `picture` at `scale`

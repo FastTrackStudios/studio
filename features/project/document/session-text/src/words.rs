@@ -2,7 +2,7 @@
 //! exhaustive `match`, so a new variant doesn't compile until it has a
 //! word; reading looks the word up among every variant.
 
-use automation::Mode;
+use automation::{EnvelopeTime, Mode, Placement};
 use curve::Shape;
 use group::{Family, Modifier, Role};
 use mix_snapshot::Category;
@@ -116,6 +116,28 @@ impl Word for Mode {
             Mode::LatchPreview => "latch-preview",
             Mode::Write => "write",
             Mode::Off => "off",
+        }
+    }
+}
+
+impl Word for EnvelopeTime {
+    const ALL: &'static [Self] = &[EnvelopeTime::Seconds, EnvelopeTime::Beats];
+    const WHAT: &'static str = "what an envelope's times count (seconds or beats)";
+    fn word(self) -> &'static str {
+        match self {
+            EnvelopeTime::Seconds => "seconds",
+            EnvelopeTime::Beats => "beats",
+        }
+    }
+}
+
+impl Word for Placement {
+    const ALL: &'static [Self] = &[Placement::Lane, Placement::OverMedia];
+    const WHAT: &'static str = "where an envelope is drawn (lane or over-media)";
+    fn word(self) -> &'static str {
+        match self {
+            Placement::Lane => "lane",
+            Placement::OverMedia => "over-media",
         }
     }
 }

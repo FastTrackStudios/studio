@@ -104,6 +104,8 @@ impl ProjectAction {
                 X::SetParentOffset { .. } => "Parent channel",
                 X::SetColor { .. } => "Track colour",
                 X::SetIcon { .. } => "Track icon",
+                X::SetTrim { .. } => "Track trim",
+                X::SetNotes { .. } => "Track notes",
                 X::SetMasterOutputs { .. } => "Master outputs",
             },
             ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),
@@ -252,11 +254,23 @@ impl ProjectAction {
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
-                A::SetEnvelopeMode { .. } => "Automation mode",
-                A::SetEnvelopeTarget { .. } => "Envelope target",
-                A::ShowEnvelope { .. } | A::SetLaneHeight { .. } => "Automation lane",
+                A::SetEnvelopeMode { .. } | A::SetTrackMode { .. } => "Automation mode",
+                A::SetEnvelopeBypassed { .. } => "Bypass envelope",
+                A::RemapEnvelope { .. } => "Envelope target",
+                A::SetEnvelopeTime { .. } => "Envelope time base",
+                A::ShowEnvelope { .. }
+                | A::SetLaneHeight { .. }
+                | A::SetEnvelopePlacement { .. }
+                | A::SetEnvelopeColour { .. }
+                | A::SetEnvelopeOrder { .. } => "Automation lane",
+                A::SetDefaultShape { .. } => "Default shape",
                 A::SetEnvelopeArmed { .. } => "Arm envelope",
-                A::AddPoint { .. } | A::RemovePoint { .. } | A::SetPoint { .. } => "Edit automation",
+                A::AddPoint { .. }
+                | A::RemovePoint { .. }
+                | A::SetPoint { .. }
+                | A::MovePoint { .. }
+                | A::PlacePoint { .. }
+                | A::DeletePoint { .. } => "Edit automation",
                 A::WritePoints { .. } => "Write automation",
                 A::ClearPoints { .. } => "Clear automation",
             },

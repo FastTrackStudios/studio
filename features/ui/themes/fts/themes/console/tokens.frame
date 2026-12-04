@@ -222,5 +222,7 @@
     <Var name="automation.touch" value="#ffcb40" />
     <Var name="automation.latch" value="#bd62db" />
     <Var name="automation.preview" value="#16a9fe" />
+    <Var name="automation.trim" value="#a1a1aa" />
+    <Var name="automation.off" value="#4b5160" />
   </Variables>
 </Document>

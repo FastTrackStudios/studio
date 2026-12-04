@@ -17,6 +17,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("themes/console/notation.frame", include_str!("../themes/console/notation.frame")),
     ("themes/console/rack.frame", include_str!("../themes/console/rack.frame")),
     ("themes/console/rails.frame", include_str!("../themes/console/rails.frame")),
+    ("themes/console/setlist.frame", include_str!("../themes/console/setlist.frame")),
     ("themes/console/strip.frame", include_str!("../themes/console/strip.frame")),
     ("themes/console/tcp.frame", include_str!("../themes/console/tcp.frame")),
     ("themes/console/tokens.frame", include_str!("../themes/console/tokens.frame")),

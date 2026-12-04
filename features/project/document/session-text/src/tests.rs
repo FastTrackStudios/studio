@@ -174,7 +174,6 @@ fn song() -> ProjectState {
         .into(),
         AutomationAction::AddEnvelope {
             envelope: Envelope {
-                mode: Mode::Latch,
                 visible: true,
                 height: Some(40),
                 points: vec![Point::new(0.0, 0.5), Point {
@@ -184,6 +183,11 @@ fn song() -> ProjectState {
                 }],
                 ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
             },
+        }
+        .into(),
+        AutomationAction::SetTrackMode {
+            owner: automation::ModeOwner::Track(TrackId(1)),
+            mode: Mode::Latch,
         }
         .into(),
         AutomationAction::AddEnvelope {
@@ -1184,6 +1188,7 @@ fn the_view_isnt_written() {
         "sends",
         "effects",
         "envelopes",
+        "automation-modes",
         "groups",
         "editing",
         "edit-events",
@@ -1362,7 +1367,7 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
     );
     assert_eq!(
         one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
-        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)).into() }.into()
+        AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: Target::Pan(TrackId(1)).into() }.into()
     );
     assert_eq!(
         one("{id 1, from 1, to @track(3),", "{id 1, from 2, to @track(3),"),
@@ -1533,10 +1538,11 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
             prop_oneof![Just(0u32), 0u32..8],
             proptest::option::of((0u8..=31, proptest::option::of(1u8..=16)).prop_map(|(device, channel)| mixer::MidiOutput { device, channel })),
             prop_oneof![Just(mixer::Record::Input), Just(mixer::Record::MonitorOnly)],
+            prop_oneof![Just(0.0), mixer::MIN_TRIM..=mixer::MAX_TRIM],
         ),
     )
         .prop_map(
-            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record))| Strip {
+            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record, trim))| Strip {
                 gain,
                 pan,
                 muted,
@@ -1545,6 +1551,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 armed: armed && track,
                 monitoring: if track { monitoring } else { Monitoring::Off },
                 input: if track { input } else { None },
+                trim: if track { trim } else { 0.0 },
                 width,
                 pan_mode,
                 pan_law,
@@ -1663,7 +1670,8 @@ fn item_extras() -> impl Strategy<Value = ItemExtras> {
 
 /// A track's look.
 fn look() -> impl Strategy<Value = mixer::Look> {
-    (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png")).prop_map(|(color, icon)| mixer::Look { color, icon })
+    (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png"), proptest::option::of("[a-z][a-z \"\n]{0,20}"))
+        .prop_map(|(color, icon, notes)| mixer::Look { color, icon, notes })
 }
 
 fn parts() -> impl Strategy<Value = Parts> {
@@ -1900,15 +1908,9 @@ fn parts() -> impl Strategy<Value = Parts> {
                     _ => Target::MasterVolume,
                 };
                 parts.envelopes.push(Envelope {
-                    mode: [
-                        Mode::TrimRead,
-                        Mode::Read,
-                        Mode::Touch,
-                        Mode::Latch,
-                        Mode::LatchPreview,
-                        Mode::Write,
-                        Mode::Off,
-                    ][mode as usize],
+                    bypassed: mode == 6,
+                    placement: if mode == 3 { automation::Placement::OverMedia } else { automation::Placement::Lane },
+                    time: if mode == 2 { automation::EnvelopeTime::Beats } else { automation::EnvelopeTime::Seconds },
                     visible,
                     armed,
                     height,
@@ -2814,4 +2816,39 @@ effects (
         .expect("built by chain actions");
     assert_eq!(opened.effects, built.effects);
     assert_eq!(from_text(&to_text(&opened)), Ok(opened), "and it writes back to itself");
+}
+
+#[test]
+fn an_old_texts_envelope_mode_becomes_its_tracks_mode() {
+    let song = song();
+    let text = to_text(&song);
+    assert!(text.contains("automation-modes (\n    {owner @track(1), mode latch}\n)"), "{text}");
+    // As written before modes were the track's: on the envelope itself.
+    let old = text
+        .replacen("automation-modes (\n    {owner @track(1), mode latch}\n)\n", "", 1)
+        .replacen("{id 1, target @volume(1),", "{id 1, target @volume(1), mode latch,", 1);
+    assert_eq!(from_text(&old), Ok(song.clone()));
+    assert_eq!(import(&old, &song), Ok(vec![]), "nothing to change");
+}
+
+#[test]
+fn point_ids_out_of_their_first_order_are_written_and_read_back() {
+    use automation::{PointId, Placement};
+    let moved = song()
+        .apply_all(&[
+            AutomationAction::MovePoint { id: EnvelopeId(1), point: PointId(1), to: Point::new(3.0, 0.25) }.into(),
+            AutomationAction::SetEnvelopePlacement { id: EnvelopeId(1), placement: Placement::OverMedia }.into(),
+            AutomationAction::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: true }.into(),
+        ])
+        .expect("the moves fit");
+    let text = to_text(&moved);
+    assert!(text.contains("point-ids (2 1)") && text.contains("placement over-media") && text.contains("bypass true"), "{text}");
+    assert_eq!(from_text(&text), Ok(moved.clone()));
+    // Moving the point back in the text is one action on that point.
+    let back = to_text(&song());
+    assert_eq!(
+        import(&back, &moved).map(|actions| actions.len()),
+        Ok(3),
+        "the placement, the bypass and the point (its ids back in order)"
+    );
 }
