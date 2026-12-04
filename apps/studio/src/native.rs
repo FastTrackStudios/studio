@@ -112,6 +112,17 @@ fn Hosted(props: HostedProps) -> Element {
     if let Some(app_shell::ui::ViewportSize(size)) = try_use_context() {
         use_context_provider(|| studio::screen::Viewport(size));
     }
+    // The setlist in the window's own title bar, to the right of the
+    // window's buttons (the bar's centre, as old Studio's `SetBar` had it:
+    // the whole middle beside the tab tools panicked dioxus' placement).
+    let screen = use_hook(|| {
+        let screen = studio::screen::Screen::of(&props.platform);
+        screen.in_title_bar.set(true);
+        screen
+    });
+    app_shell::ui::use_top_bar_span("studio/setlist", app_shell::ui::BarSpan::Center, move || {
+        rsx! { studio::screen::SetlistTitleHere { screen: studio::screen::ScreenHandle(screen.clone()) } }
+    });
     rsx! {
         div { style: "position:absolute; inset:0; display:flex;",
             AppShell { title: props.title.clone(), window: props.window.clone(),

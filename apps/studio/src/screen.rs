@@ -264,6 +264,11 @@ pub struct Screen {
     pub left_at: Signal<std::collections::BTreeMap<setlist::EntryId, f64>>,
     /// The hub's setlist revision when they were last read.
     sets_seen: Rc<Cell<Option<u64>>>,
+    /// The setlist's navigator down the window's left, open.
+    pub navigator: Signal<bool>,
+    /// The setlist is drawn in the window's own title bar (the shell's,
+    /// `native.rs`), not as a row of the window's.
+    pub in_title_bar: Rc<Cell<bool>>,
 }
 
 /// How often the window looks at its theme's files, by its clock: four
@@ -363,6 +368,8 @@ impl Screen {
             outlines: Signal::new(std::collections::BTreeMap::new()),
             left_at: Signal::new(std::collections::BTreeMap::new()),
             sets_seen: Rc::new(Cell::new(None)),
+            navigator: Signal::new(false),
+            in_title_bar: Rc::new(Cell::new(false)),
             platform,
         }
     }
@@ -1133,9 +1140,28 @@ impl Screen {
         }
     }
 
-    /// How tall the setlist bar is (0: no setlist open).
+    /// The window's screen for `platform`: the one made already (the
+    /// shell's title bar asks before the window's body does), else made now.
+    pub fn of(platform: &Platform) -> Screen {
+        if let Some(screen) = platform.screen.borrow().as_ref() {
+            return screen.clone();
+        }
+        let screen = Screen::new(platform.clone());
+        *platform.screen.borrow_mut() = Some(screen.clone());
+        screen
+    }
+
+    /// How tall the setlist's row in the window is: none when it's in the
+    /// title bar or no setlist is open.
     pub fn setlist_bar_height(&self) -> f32 {
-        if self.setlists.read().iter().any(|listed| listed.shown) { setlist_bar::HEIGHT as f32 } else { 0.0 }
+        let shown = self.setlists.read().iter().any(|listed| listed.shown);
+        if shown && !self.in_title_bar.get() { setlist_bar::HEIGHT as f32 } else { 0.0 }
+    }
+
+    /// How wide the navigator is (0: shut).
+    pub fn navigator_width(&self) -> f32 {
+        let open = (self.navigator)() && !self.set.read().songs.is_empty();
+        if open { setlist_bar::NAVIGATOR_WIDTH as f32 } else { 0.0 }
     }
 
     pub fn tick(&self) {
@@ -1378,11 +1404,7 @@ pub fn playhead_seconds(state: &TransportState, now: u64) -> f32 {
 #[component]
 pub fn App() -> Element {
     let platform: Platform = use_context();
-    let screen = use_hook(|| {
-        let screen = Screen::new(platform.clone());
-        *platform.screen.borrow_mut() = Some(screen.clone());
-        screen
-    });
+    let screen = use_hook(|| Screen::of(&platform));
     use_context_provider(|| screen.clone());
     // Every view draws in the window's look.
     use_context_provider(|| theme::current::CurrentLook(screen.look));
@@ -1468,7 +1490,10 @@ pub fn App() -> Element {
                 }
             },
             SetlistBarHere {}
-            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
+                NavigatorHere {}
+                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+            }
             RefusedLine {}
             KeyLine {}
             PerfLine {}
@@ -1476,11 +1501,24 @@ pub fn App() -> Element {
     }
 }
 
-/// The setlist bar across the top, over every screenset (old Studio's top
-/// bar): nothing when no setlist is open.
+/// The window's screen, handed to what the shell draws outside the
+/// window's body (its title bar): always equal, it's one window's.
+#[derive(Clone)]
+pub struct ScreenHandle(pub Screen);
+
+impl PartialEq for ScreenHandle {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// The setlist's part of the window's title bar (the shell's, to the right
+/// of the window's buttons: `native.rs` puts it there), in the window's
+/// look: old Studio's top bar. Nothing when no setlist is open.
 #[component]
-fn SetlistBarHere() -> Element {
-    let screen: Screen = use_context();
+pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
     let viewport: Option<Viewport> = try_use_context();
     let given: Option<WindowSize> = try_use_context();
     let width = match (viewport, given) {
@@ -1491,15 +1529,54 @@ fn SetlistBarHere() -> Element {
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     rsx! {
-        setlist_bar::SetlistBar {
+        setlist_bar::SetlistTitle {
             setlists: screen.setlists,
             set: screen.set,
             outlines: screen.outlines,
             project: screen.project,
             playhead: screen.playhead,
             left_at: screen.left_at,
+            navigator: screen.navigator,
             width,
             on_perform,
+        }
+    }
+}
+
+/// The setlist as a row across the window's top, where there's no title
+/// bar of the shell's to put it in (a headless window, the harness): the
+/// same as the title bar's, at old Studio's bar height.
+#[component]
+fn SetlistBarHere() -> Element {
+    let screen: Screen = use_context();
+    if screen.in_title_bar.get() || screen.setlist_bar_height() == 0.0 {
+        return rsx! {};
+    }
+    rsx! {
+        div { style: "flex:none; height:{setlist_bar::HEIGHT}px; display:flex;",
+            SetlistTitleHere { screen: ScreenHandle(screen.clone()) }
+        }
+    }
+}
+
+/// The setlist's navigator down the window's left, while its switch is on.
+#[component]
+fn NavigatorHere() -> Element {
+    let screen: Screen = use_context();
+    let performing = screen.clone();
+    let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
+    let seeking = screen.clone();
+    let on_seek = use_callback(move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()));
+    rsx! {
+        setlist_bar::Navigator {
+            set: screen.set,
+            outlines: screen.outlines,
+            project: screen.project,
+            playhead: screen.playhead,
+            left_at: screen.left_at,
+            navigator: screen.navigator,
+            on_perform,
+            on_seek,
         }
     }
 }
@@ -2375,7 +2452,7 @@ fn ChartPanel() -> Element {
     let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "chart");
     let share = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
     let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 } + screen.setlist_bar_height();
-    let (width, height) = (w as f32, ((h as f32 - top) * share).max(120.0));
+    let (width, height) = ((w as f32 - screen.navigator_width()).max(120.0), ((h as f32 - top) * share).max(120.0));
     let reading = screen.clone();
     // Read again only when the song changes, not each frame it plays.
     let read = use_memo(move || {
@@ -2410,7 +2487,7 @@ fn StagePanel() -> Element {
     let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage");
     let tall = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
     let wide = holds.and_then(|holds| holds.beside).map_or(1.0, |(_, share)| 1.0 - share);
-    let (width, height) = ((w as f32 * wide).max(120.0), ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0));
+    let (width, height) = (((w as f32 - screen.navigator_width()) * wide).max(120.0), ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0));
     let look = ::theme::current::use_look();
     let look = stage_view::StageLook {
         ground: look.chrome.surface_deep.css(),

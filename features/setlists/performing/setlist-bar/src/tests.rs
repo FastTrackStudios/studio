@@ -180,27 +180,23 @@ fn a_session_with_no_regions_has_no_outline() {
     assert_eq!(model::outline(&ProjectState::default()), None);
 }
 
-/// FTS draws the bar's pages from its own Frame file: a tab names its
-/// song, the song loaded raised, and an arrow its direction.
+/// FTS draws every page of the setlist's title bar and navigator from its
+/// own Frame file: a tab names its song, an arrow its direction, a
+/// navigator bar its song.
 #[test]
 fn fts_draws_every_page_of_the_bar() {
     let pages = theme::pages::Pages::fts();
-    for page in [crate::BAR, crate::SONG, crate::STEP_PAGE, crate::SWITCHER, crate::MENU_ROW] {
+    for page in [crate::BAR, crate::SONG, crate::STEP_PAGE, crate::SWITCHER, crate::MENU_ROW, crate::NAVIGATOR_SWITCH, crate::RULE, crate::NAV_BAR, crate::NAV_EDGE_PAGE] {
         assert!(pages.has(page), "{page}");
     }
+    let white = theme::Color::rgb(255, 255, 255);
     let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
-    let values = crate::tab_values(&tab, false, false);
-    let mut painted = 0;
-    let drawn = pages
-        .draw(crate::SONG, (200.0, crate::HEIGHT), &values, "k", theme::Color::rgb(255, 255, 255), &mut |canvas, slot| {
-            painted += 1;
-            crate::paint_sections(canvas, slot, &[(0.0, 0.5, 0xff0000), (0.5, 1.0, 0x00ff00)], 0.25);
-        })
-        .expect("FTS draws a song's tab");
+    let drawn = pages.draw(crate::SONG, (200.0, crate::HEIGHT), &crate::tab_values(&tab, false, false), "k", white, &mut |_, _| {}).expect("FTS draws a song's tab");
     assert!(drawn.svg.contains("Two"), "{}", drawn.svg);
-    assert_eq!(painted, 1, "its sections' slot painted once");
-    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
+    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true, false), "k", white, &mut |_, _| {});
     assert!(arrow.expect("FTS draws an arrow").svg.contains('›'));
+    let bar = pages.draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Silent Night", 0x39d052, 0.4, true), "k", white, &mut |_, _| {});
+    assert!(bar.expect("FTS draws a navigator bar").svg.contains("Silent Night"));
 }
 
 #[test]
@@ -214,4 +210,27 @@ fn picking_a_setlist_in_the_switcher_shows_it_and_the_x_closes_the_one_shown() {
     assert!(row.expect("FTS draws a row").svg.contains("Recital"));
     let switcher = pages.draw(crate::SWITCHER, (220.0, crate::HEIGHT), &crate::switcher_values("Merry", false, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
     assert!(switcher.expect("FTS draws the switcher").svg.contains("Merry"));
+}
+
+#[test]
+fn the_navigator_opens_the_song_loaded_into_its_sections() {
+    let set = set(3);
+    let loaded = outline(0.0, 100.0, &[(0.0, 40.0), (40.0, 100.0)]);
+    let rows = model::navigator(&set, &BTreeMap::new(), Some(&loaded), 70.0, &BTreeMap::from([(EntryId(2), 10.0)]));
+    assert_eq!(rows.len(), 4);
+    assert!(rows[1].open && !rows[0].open);
+    assert!(rows[0].sections.is_empty(), "only the song loaded is opened");
+    assert_eq!(rows[1].sections.len(), 2);
+    assert_eq!((rows[1].sections[0].progress, rows[1].sections[1].progress), (1.0, 0.5));
+    assert!(rows[1].sections[1].lit && !rows[1].sections[0].lit);
+    assert_eq!(rows[1].sections[1].start, 40.0, "a press plays from here");
+    assert!((rows[1].progress - 0.7).abs() < 1e-12);
+}
+
+#[test]
+fn the_title_bar_shows_as_many_tabs_as_fit_at_110_px() {
+    assert_eq!(model::tabs_shown(5120.0), 41);
+    assert_eq!(model::tabs_shown(1440.0), 8);
+    assert_eq!(model::tabs_shown(800.0), 3);
+    assert_eq!(model::tabs_shown(600.0), 2);
 }
