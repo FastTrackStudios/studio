@@ -165,6 +165,12 @@ signal.workspace = true
 # screen reaches it through), the rig on the audio thread, and its files.
 signal-performance.workspace = true
 signal-performance-store.workspace = true
+# Patch change items: their contract, and the mapping to a track's own
+# Signal fx. They play through `automate` (the lanes envelopes use), not a
+# player, so the kind has no document part in the item registry either:
+# the mapping reads and checks their fields.
+patch-change.workspace = true
+patch-change-local.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
 # Each media file's peaks, for the arrangement's waveforms.
