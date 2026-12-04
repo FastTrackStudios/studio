@@ -102,7 +102,7 @@
   19 face
   22 face-form
   18 finale-import
-  77 fixture
+  78 fixture
   29 fts-audio-ui
   41 fts-theme
   32 gate
@@ -218,6 +218,7 @@
    3 null-device
    3 offline-device
    4 old-session
+   0 palette
  149 parameters
   75 patch
    3 peak-store

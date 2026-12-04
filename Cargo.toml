@@ -246,6 +246,7 @@ notation-view = { path = "features/music/notation/notation-view" }
 null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
+palette = { path = "features/lighting/palettes/palette" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
 peak-store = { path = "features/project/media/peak-store" }
