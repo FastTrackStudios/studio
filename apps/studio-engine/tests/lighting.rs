@@ -350,3 +350,44 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
     assert!(listed.to_string().contains("\"universe\":2"), "{listed}");
     assert!(run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(), "no universe 0");
 }
+
+/// Flashes on par 1 over two seconds of an 8 Hz strobe on the Left pars
+/// (the item starts at 1 s; the wire read each frame from 1 s to 3 s), with
+/// the show's strobe ceiling at `ceiling` Hz (none: the default).
+fn flashes_under(ceiling: Option<f32>) -> usize {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    // Cue 1 (the pars at full) a sixteenth of a second every eighth: 8 Hz.
+    for n in 0..24 {
+        let flash = Clip::new(ClipId(n + 1), LaneId(1), n as f64 * 0.125, 0.0625, ClipContent::Cue { list: CueListId(1), cue: CueId(1) });
+        item = item.apply(&Edit::AddClip { clip: flash }).unwrap();
+    }
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    if let Some(max_hz) = ceiling {
+        let ceiling: project::ProjectAction = serde_json::from_value(serde_json::json!({ "action": "set_strobe", "max_hz": max_hz, "enabled": true })).expect("light_safety.set_strobe");
+        engine.project.execute(ceiling).unwrap();
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    let (mut rendered, mut was, mut flashes) = (Vec::new(), 0u8, 0);
+    engine.render_into(u64::from(RATE.hz()), &mut rendered).unwrap();
+    for _ in 0..(2 * HZ) {
+        engine.render_into(u64::from(RATE.hz() / HZ), &mut rendered).unwrap();
+        let now = engine.lights().and_then(|lights| lights.universe(1).map(|u| u[0])).unwrap_or(0);
+        flashes += usize::from(was < 64 && now >= 128);
+        was = now;
+    }
+    flashes
+}
+
+/// The show's strobe ceiling reaches the wire (`light_safety`): a strobe
+/// flashing at 8 Hz is held to the ceiling's flashes in the bytes the
+/// engine sends.
+#[test]
+fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
+    let free = flashes_under(None);
+    assert!(free >= 6, "the strobe flashes several times a second under the default ceiling: {free} in 2 s");
+    let held = flashes_under(Some(1.0));
+    assert!(held <= 3, "at most a flash a second (and one at the start): {held} in 2 s");
+}

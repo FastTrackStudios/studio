@@ -310,6 +310,14 @@ async fn mcp(State(engine): State<Arc<Engine>>, Json(request): Json<Value>) -> R
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" if request["params"]["name"] == "render" => {
+            // It runs the whole graph: on a thread that may block, as `/render`.
+            let params = request["params"].clone();
+            let engine = engine.clone();
+            Ok(tokio::task::spawn_blocking(move || rendered_tool(&engine, &params))
+                .await
+                .unwrap_or_else(|panicked| json!({ "content": [{ "type": "text", "text": panicked.to_string() }], "isError": true })))
+        }
         "tools/call" => Ok(call(&engine, &request["params"])),
         other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
     };
@@ -322,7 +330,8 @@ async fn mcp(State(engine): State<Arc<Engine>>, Json(request): Json<Value>) -> R
 
 /// One tool per action in the catalog (its bare name, which one contract
 /// has; its fields the input, from its contract's schema; whether it reads
-/// or destroys as MCP's hints), and `new`, `open`, `save`, `import` and `status`.
+/// or destroys as MCP's hints), and `new`, `open`, `save`, `import`,
+/// `batch`, `render` and `status`.
 fn tools() -> Vec<Value> {
     let mut tools: Vec<Value> = actions::CATALOG
         .iter()
@@ -387,11 +396,33 @@ fn tools() -> Vec<Value> {
         },
     }));
     tools.push(json!({
+        "name": "render",
+        "description": "Run the engine `seconds` on (more than 0, at most an hour) as fast as it can, from where it is, as the offline output renders: time moves on an offline engine only while it renders, so play and render to hear or light what's programmed (`lights_read.frame` then reads the lights). The audio isn't returned; `/render` gives it as a WAV.",
+        "inputSchema": { "type": "object", "properties": { "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 } }, "required": ["seconds"] },
+    }));
+    tools.push(json!({
         "name": "status",
         "description": "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.",
         "inputSchema": { "type": "object", "properties": {} },
     }));
     tools
+}
+
+/// The `render` tool: `seconds` of the engine run (its audio dropped),
+/// answered with how long that took.
+fn rendered_tool(engine: &Engine, params: &Value) -> Value {
+    let rate = f64::from(engine.config.rate.hz());
+    let Some(seconds) = params["arguments"]["seconds"].as_f64().filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 3600.0) else {
+        return json!({ "content": [{ "type": "text", "text": "give {\"seconds\": n}, more than 0 and at most 3600" }], "isError": true });
+    };
+    let began = Instant::now();
+    match engine.render_wav((seconds * rate) as u64) {
+        Ok(_) => {
+            let answer = json!({ "seconds": seconds, "render_ms": began.elapsed().as_secs_f64() * 1_000.0 });
+            json!({ "content": [{ "type": "text", "text": answer.to_string() }], "structuredContent": answer, "isError": false })
+        }
+        Err(why) => json!({ "content": [{ "type": "text", "text": why.to_string() }], "isError": true }),
+    }
 }
 
 /// Every object in `schema` with a constant `action` property.

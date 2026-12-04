@@ -54,6 +54,11 @@ const HEARD: &[(&str, &str)] = &[
     ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
     ("effects", "chains.rs: a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not"),
     ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
+    // Seen: what goes out to the lights (#1151).
+    ("lighting_item", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
+    ("show", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
+    ("patch", "lighting.rs: the_lighting_reaches_the_dmx_output_a_universe_is_patched_to"),
+    ("light_safety", "lighting.rs: a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes"),
 ];
 
 /// Whether the test a [`HEARD`] line names is there.
@@ -79,8 +84,8 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("listen.measure_sections", "which tracks are sung: the song says no track's part (render engine: a section's sung part)"),
     // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
     // the engine here has none (tests/lighting.rs serves them with one).
-    ("dmx_output", "a DMX output (sACN or Art-Net) set for the engine"),
-    ("dmx_output_read", "a DMX output (sACN or Art-Net) set for the engine"),
+    ("dmx_output", "a DMX output (sACN or Art-Net) set for the engine: `engine serve --dmx network` serves it"),
+    ("dmx_output_read", "a DMX output (sACN or Art-Net) set for the engine: `engine serve --dmx network` serves it"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

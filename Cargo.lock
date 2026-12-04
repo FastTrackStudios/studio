@@ -197,6 +197,7 @@ dependencies = [
  "key-bindings",
  "light-safety",
  "lighting-item",
+ "lights",
  "marker",
  "media-streaming",
  "midi-device",
@@ -6890,7 +6891,9 @@ dependencies = [
  "action-call",
  "actions",
  "axum",
+ "base64 0.22.1",
  "hound",
+ "png 0.17.16",
  "project",
  "reqwest 0.13.5",
  "serde_json",
@@ -11019,6 +11022,16 @@ dependencies = [
  "show-import",
  "stage-picture",
  "time 0.1.0",
+]
+
+[[package]]
+name = "lights"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -18633,6 +18646,7 @@ dependencies = [
  "dmx-encode",
  "fixture",
  "patch",
+ "png 0.17.16",
 ]
 
 [[package]]
@@ -19028,6 +19042,7 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "automation",
+ "base64 0.22.1",
  "benchmark-scenarios",
  "carrier",
  "carrier-fake",
@@ -19087,6 +19102,7 @@ dependencies = [
  "lighting-item",
  "lighting-item-document",
  "lighting-item-player",
+ "lights",
  "limiter",
  "limiter-engine",
  "live-tap",
@@ -19178,6 +19194,7 @@ dependencies = [
  "song",
  "song-key",
  "sound-card",
+ "stage-picture",
  "streaming-store",
  "strip-fader",
  "strip-meter",

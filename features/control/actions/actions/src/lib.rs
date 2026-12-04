@@ -330,6 +330,7 @@ impl Action {
             | Action::AudioOutput(_)
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
+            | Action::LightsRead(_)
             | Action::Hand(_)
             | Action::MixRead(_)
             | Action::Edit(_)
@@ -586,6 +587,9 @@ pub enum Refusal {
     /// A DMX output's (a bad universe, a rate DMX can't carry, …).
     #[error(transparent)]
     DmxOutput(dmx_out::OutputError),
+    /// A read of the lights' (a stage picture of no size).
+    #[error(transparent)]
+    LightsRead(lights::LightsReadError),
     /// The cue list by hand's: no cue to take there.
     #[error(transparent)]
     Hand(show::HandError),
@@ -698,6 +702,7 @@ from_errors!(
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
+    LightsRead(lights::LightsReadError),
     Hand(show::HandError),
     Setlist(setlist::SetlistError),
     Perform(setlist::PerformError),
@@ -1711,6 +1716,10 @@ actions! {
     DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
         ListOutputs "list_outputs" Reads,
         OutputStatus "output_status" Reads,
+    }
+    LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
+        Frame "frame" Reads,
+        Picture "picture" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,
