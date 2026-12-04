@@ -6517,9 +6517,11 @@ dependencies = [
  "dmx",
  "dmx-out",
  "dmx-out-fake",
+ "light-safety",
  "processor",
  "processor-conformance",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]

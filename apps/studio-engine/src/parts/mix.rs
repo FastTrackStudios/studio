@@ -326,6 +326,9 @@ impl Mix {
     /// (only what changed), tell each fader its track's mix and each player
     /// its items.
     pub(crate) fn follow(&mut self, project: &ProjectState) {
+        // What the rig does when the transport stops (#1159): the lighting
+        // outlet applies it from the stop's block, for every output.
+        self.lights.set_on_stop(project.safety.on_stop);
         let plays: Vec<Plays> = self
             .kinds
             .players()
