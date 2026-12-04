@@ -816,7 +816,9 @@ fn envelopes(
                     tension: point.tension,
                 })
                 .collect(),
-            mode: mode(&envelope.mode),
+            // Old Studio's mode was the envelope's: folded into its
+            // track's (`off` bypasses the envelope instead).
+            saved_mode: Some(mode(&envelope.mode)),
             visible: envelope.visible,
             armed: envelope.armed,
             height: (envelope.own_lane && envelope.lane_height > 0).then_some(envelope.lane_height),

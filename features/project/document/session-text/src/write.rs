@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use automation::{Envelope, Mode, Target};
+use automation::{Envelope, EnvelopeTime, Placement, Target};
 use curve::{Point, Shape};
 use comping::{Area, Choice, Comp, Lane};
 use effect_chains::old::Slot;
@@ -792,23 +792,54 @@ fn point(point: &Point) -> String {
     format!("({})", parts.join(" "))
 }
 
+/// A track's (or the master's) automation mode: `{owner @track(1), mode latch}`.
+fn automation_mode(owned: &automation::OwnedMode) -> String {
+    let automation::OwnedMode { owner, mode } = *owned;
+    let owner = match owner {
+        automation::ModeOwner::Track(track) => format!("@track({})", track.0),
+        automation::ModeOwner::Master => "@master".into(),
+    };
+    let mut line = Line::new();
+    line.field("owner", owner).field("mode", mode.word());
+    line.done()
+}
+
 fn envelope(envelope: &Envelope) -> String {
     let Envelope {
         id,
         target: moved,
         points,
-        mode,
+        point_ids,
+        time,
+        bypassed,
+        default_shape,
         visible,
+        placement,
         armed,
         height,
+        colour,
+        order,
+        // Read from old texts only, and folded into the track's mode.
+        saved_mode: _,
     } = envelope;
+    // Ids are written only when they aren't 1, 2, 3… in time order.
+    let numbered = point_ids.iter().enumerate().all(|(n, id)| id.0 == n as u64 + 1);
     let mut line = Line::new();
     line.field("id", id.0.to_string())
         .field("target", target(moved))
-        .unless("mode", *mode, Mode::TrimRead, |mode| mode.word().into())
+        .unless("time", *time, EnvelopeTime::Seconds, |time| time.word().into())
+        .unless("bypass", *bypassed, false, flag)
+        .unless("default-shape", *default_shape, Shape::Linear, |shape| shape.word().into())
         .unless("visible", *visible, false, flag)
+        .unless("placement", *placement, Placement::Lane, |placement| placement.word().into())
         .unless("arm", *armed, false, flag)
-        .unless("height", *height, None, |h| h.map_or_else(String::new, |h| h.to_string()));
+        .unless("height", *height, None, |h| h.map_or_else(String::new, |h| h.to_string()))
+        .unless("colour", *colour, None, |c| c.map_or_else(String::new, |c| c.to_string()))
+        .unless("order", *order, 0, |order| order.to_string());
+    if !numbered {
+        let ids: Vec<String> = point_ids.iter().map(|id| id.0.to_string()).collect();
+        line.field("point-ids", format!("({})", ids.join(" ")));
+    }
     let points: Vec<String> = points.iter().map(point).collect();
     line.field("points", format!("({})", points.join(" ")));
     line.done()
@@ -890,6 +921,7 @@ pub fn to_text(project: &ProjectState) -> String {
         // The same flat chains as slots: `effects` is what's written.
         fx: _,
         envelopes,
+        automation_modes,
         compings,
         recording,
         mixing,
@@ -945,6 +977,7 @@ pub fn to_text(project: &ProjectState) -> String {
         list(&mut out, "signal-chains", layered);
     }
     list(&mut out, "envelopes", envelopes.iter().map(envelope));
+    list(&mut out, "automation-modes", automation_modes.iter().map(automation_mode));
     list(&mut out, "groups", groups.all().map(|(id, slot)| group(id, slot)));
     list(&mut out, "editing", editing.groups().iter().map(edit_group));
     list(

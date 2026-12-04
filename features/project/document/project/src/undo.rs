@@ -252,11 +252,23 @@ impl ProjectAction {
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
-                A::SetEnvelopeMode { .. } => "Automation mode",
+                A::SetEnvelopeMode { .. } | A::SetTrackMode { .. } => "Automation mode",
+                A::SetEnvelopeBypassed { .. } => "Bypass envelope",
                 A::RemapEnvelope { .. } => "Envelope target",
-                A::ShowEnvelope { .. } | A::SetLaneHeight { .. } => "Automation lane",
+                A::SetEnvelopeTime { .. } => "Envelope time base",
+                A::ShowEnvelope { .. }
+                | A::SetLaneHeight { .. }
+                | A::SetEnvelopePlacement { .. }
+                | A::SetEnvelopeColour { .. }
+                | A::SetEnvelopeOrder { .. } => "Automation lane",
+                A::SetDefaultShape { .. } => "Default shape",
                 A::SetEnvelopeArmed { .. } => "Arm envelope",
-                A::AddPoint { .. } | A::RemovePoint { .. } | A::SetPoint { .. } => "Edit automation",
+                A::AddPoint { .. }
+                | A::RemovePoint { .. }
+                | A::SetPoint { .. }
+                | A::MovePoint { .. }
+                | A::PlacePoint { .. }
+                | A::DeletePoint { .. } => "Edit automation",
                 A::WritePoints { .. } => "Write automation",
                 A::ClearPoints { .. } => "Clear automation",
             },

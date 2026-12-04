@@ -1566,7 +1566,22 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
+ "track",
+]
+
+[[package]]
+name = "automation-conformance"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "curve",
+ "parameters",
+ "project",
+ "tempo-map",
  "track",
 ]
 
@@ -11362,6 +11377,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -15388,6 +15404,7 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
+ "automation-conformance",
  "comping",
  "editing",
  "fixture",
@@ -17510,6 +17527,7 @@ dependencies = [
 name = "session-history"
 version = "0.1.0"
 dependencies = [
+ "automation-conformance",
  "history",
  "history-conformance",
  "item",

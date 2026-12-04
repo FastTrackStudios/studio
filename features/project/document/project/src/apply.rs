@@ -279,6 +279,11 @@ impl ProjectState {
                 if let Some(target) = target.filter(|target| !self.has_target(target)) {
                     return Err(ProjectRefusal::NoSuchTarget { target: target.clone() }.into());
                 }
+                if let AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(track), .. } = action
+                    && self.tracks.get(*track).is_none()
+                {
+                    return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
+                }
                 next.automation = self.automation.apply(action)?;
                 next.let_go();
             }

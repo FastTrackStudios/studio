@@ -1351,6 +1351,8 @@ use curve::Point;
         let mut envelope = Envelope::new(EnvelopeId(1), Target::TakeVolume { item: ItemId(10), lane: LaneId(6) });
         envelope.points = vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)];
         let leveled = kick().apply(&AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()).unwrap();
+        // Kept as added, its points numbered from 1.
+        envelope.point_ids = vec![automation::PointId(1), automation::PointId(2)];
         assert_eq!(leveled.automation.get(EnvelopeId(1)), Some(&envelope));
         let nowhere = Target::TakeVolume { item: ItemId(10), lane: LaneId(9) };
         assert_eq!(

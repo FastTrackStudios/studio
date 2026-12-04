@@ -102,6 +102,9 @@ const CHART: &str = "chart";
 const SAFETY: &str = "light-safety";
 const LEVELERS: &str = "levelers";
 const POOLS: &str = "automation-pools";
+/// Each track's automation mode that isn't trim-read, by track id (`master`
+/// for the master's).
+const AUTOMATION_MODES: &str = "automation-modes";
 const AUTOMATION_ITEMS: &str = "automation-items";
 const LIVE_TRACKS: &str = "live-tracks";
 const SIGNAL_CHAINS: &str = "signal-chains";
@@ -750,6 +753,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         effects: tracing::info_span!("project.parts.effects").in_scope(|| read_owned_chains(doc)),
         fx: Vec::new(),
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
+        automation_modes: read_records::<automation::OwnedMode>(doc, AUTOMATION_MODES).into_iter().map(|(_, mode)| mode).collect(),
         compings: tracing::info_span!("project.parts.compings").in_scope(|| read_records::<comping::Comping>(doc, COMPINGS))
             .into_iter()
             .filter_map(|(key, comping)| Some(project::lanes::OwnedComping { owner: owner(&key)?, comping }))
@@ -1417,6 +1421,21 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     if before.automation != after.automation {
         let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
         write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
+        let modes = |project: &ProjectState| -> BTreeMap<String, Fields> {
+            project
+                .automation
+                .modes()
+                .iter()
+                .map(|owned| {
+                    let key = match owned.owner {
+                        automation::ModeOwner::Track(track) => track.0.to_string(),
+                        automation::ModeOwner::Master => "master".into(),
+                    };
+                    (key, fields_of(&owned))
+                })
+                .collect()
+        };
+        write_records(&doc.get_map(AUTOMATION_MODES), &modes(before), &modes(after))?;
     }
     // An owner's lanes, its comps, its record lane and its choice: one
     // field each, so a rename and a swipe by two people both survive.
@@ -1838,6 +1857,41 @@ mod old_targets {
         let envelope = project.state().automation.get(automation::EnvelopeId(1)).cloned().expect("it loads");
         assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
         assert!(envelope.visible);
+    }
+
+    /// A track's mode, the master's, and an envelope's point ids (out of
+    /// their first order after a move) read back whole in another copy.
+    #[test]
+    fn track_modes_and_point_ids_read_back_in_another_copy() {
+        use automation::{AutomationAction as A, Envelope, EnvelopeId, Mode, ModeOwner, PointId};
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[
+                track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+                A::AddEnvelope {
+                    envelope: Envelope {
+                        points: vec![curve::Point::new(0.0, 0.5), curve::Point::new(2.0, 1.0)],
+                        bypassed: true,
+                        ..Envelope::new(EnvelopeId(1), automation::Target::Volume(TrackId(1)))
+                    },
+                }
+                .into(),
+                A::MovePoint { id: EnvelopeId(1), point: PointId(1), to: curve::Point::new(3.0, 0.25) }.into(),
+                A::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Latch }.into(),
+                A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::Write }.into(),
+            ])
+            .unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        let read = copy.state().automation;
+        assert_eq!(read, project.state().automation);
+        assert_eq!(read.get(EnvelopeId(1)).unwrap().point_ids, [PointId(2), PointId(1)]);
+        assert_eq!((read.mode_of(ModeOwner::Track(TrackId(1))), read.mode_of(ModeOwner::Master)), (Mode::Latch, Mode::Write));
+        // Set back to the default, the mode's record goes.
+        project.execute_all(&[A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::TrimRead }.into()]).unwrap();
+        let mut again = LoroProject::new(3);
+        again.import_all(&[project.snapshot()]).unwrap();
+        assert_eq!(again.state().automation.mode_of(ModeOwner::Master), Mode::TrimRead);
     }
 }
 

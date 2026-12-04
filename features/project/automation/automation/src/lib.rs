@@ -43,19 +43,25 @@ extern crate alloc;
 mod address;
 pub mod by_section;
 mod items;
+mod modes;
+pub mod timebase;
 
 pub use self::address::OTHER;
 
 // The curve itself (a point, a segment's shape, the value at a time) is
 // its own contract, `curve`, so an item's player can apply one without
 // this one (which depends on `item`). Its saved form is as before.
-use curve::{Point, value_at};
+use curve::{Point, Shape, value_at};
+pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
+pub use self::timebase::EnvelopeTime;
 pub use self::items::{
     AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Pool, PoolId, curve_between,
     item_action_schema,
 };
 
-use alloc::{string::String, vec::Vec};
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
+
+use tempo_map::TempoMap;
 
 use parameters::{Address, Holder, Parameter, ParameterId, names, strip};
 
@@ -286,6 +292,24 @@ fn saved_target<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Add
     })
 }
 
+/// A point's id within its envelope: stable through moves, so two people,
+/// an agent and a lane drag all name the same point. Made by the envelope
+/// (one more than the highest it has held), never reused while it lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct PointId(pub u64);
+
+/// Where an envelope's lane is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    /// A lane of its own under its track (its height is the envelope's).
+    #[default]
+    Lane,
+    /// Drawn over the track's media lane (REAPER's "in media lane").
+    OverMedia,
+}
+
 /// One envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Envelope {
@@ -293,20 +317,53 @@ pub struct Envelope {
     /// The parameter it moves. Read from the old form (a [`Target`]) too.
     #[serde(deserialize_with = "saved_target")]
     pub target: Address,
-    /// In time order; two at one time are a jump.
+    /// In time order (in [`time`](Envelope::time)'s count); two at one
+    /// time are a jump.
     #[serde(default)]
     pub points: Vec<Point>,
-    #[serde(default)]
-    pub mode: Mode,
-    /// Shown in a lane of its own.
+    /// Each point's id, in the same order as `points`. Saves made before
+    /// point ids have none: the points are numbered from 1 in time order
+    /// when read ([`Automation::from_envelopes`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_ids: Vec<PointId>,
+    /// What the points' times count.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub time: EnvelopeTime,
+    /// Kept, not played: the control plays as if there were no envelope
+    /// (what old Studio's `Off` on one envelope meant).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bypassed: bool,
+    /// The shape a new point takes.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub default_shape: Shape,
+    /// Shown in a lane of its own or over the media.
     #[serde(default)]
     pub visible: bool,
-    /// Armed to be written.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub placement: Placement,
+    /// Armed to be written by its track's writing mode.
     #[serde(default)]
     pub armed: bool,
     /// Its lane's height in pixels, once someone has set one.
     #[serde(default)]
     pub height: Option<u32>,
+    /// Its lane's colour (`0xRRGGBB`), when it isn't the parameter's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u32>,
+    /// Where its lane sits among its track's (lower first; ties by id).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub order: u32,
+    /// The mode an envelope was saved with before modes were the track's:
+    /// read only, folded into its track's mode by
+    /// [`Automation::from_envelopes`] (and `Off` into `bypassed`), never
+    /// written.
+    #[serde(default, rename = "mode", skip_serializing)]
+    #[schemars(skip)]
+    pub saved_mode: Option<Mode>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Envelope {
@@ -315,20 +372,51 @@ impl Envelope {
             id,
             target: target.into(),
             points: Vec::new(),
-            mode: Mode::TrimRead,
+            point_ids: Vec::new(),
+            time: EnvelopeTime::Seconds,
+            bypassed: false,
+            default_shape: Shape::Linear,
             visible: false,
+            placement: Placement::Lane,
             armed: false,
             height: None,
+            colour: None,
+            order: 0,
+            saved_mode: None,
         }
     }
 
-    /// The value it gives at `at`: the first point's before it, the last's
-    /// after it, and between two points the first's shape. Where two
-    /// points share a time the later holds from there on. `None` with no
-    /// points (`play.rs`, `value_at`). An envelope that's off still has a
-    /// value here: whether it plays is the mode's.
+    /// The value it gives at `at` (counted in its [`time`](Envelope::time)):
+    /// the first point's before it, the last's after it, and between two
+    /// points the first's shape. Where two points share a time the later
+    /// holds from there on. `None` with no points (`play.rs`, `value_at`).
+    /// A bypassed envelope still has a value here: whether it plays is the
+    /// engine's.
     pub fn value_at(&self, at: f64) -> Option<f64> {
         value_at(&self.points, at)
+    }
+
+    /// Its points with their times in seconds, as the engine plays them.
+    #[must_use]
+    pub fn points_in_seconds(&self, tempo: &TempoMap) -> Vec<Point> {
+        timebase::convert(&self.points, self.time, EnvelopeTime::Seconds, tempo)
+    }
+
+    /// Its points with their ids, in time order.
+    pub fn identified(&self) -> impl Iterator<Item = (PointId, &Point)> + '_ {
+        self.point_ids.iter().copied().zip(self.points.iter())
+    }
+
+    /// Where the point `point` is, in time order.
+    #[must_use]
+    pub fn index_of(&self, point: PointId) -> Option<usize> {
+        self.point_ids.iter().position(|id| *id == point)
+    }
+
+    /// The id the next point added gets.
+    #[must_use]
+    pub fn next_point_id(&self) -> PointId {
+        PointId(self.point_ids.iter().map(|id| id.0).max().unwrap_or(0) + 1)
     }
 
     fn check(&self) -> Result<(), AutomationError> {
@@ -336,13 +424,43 @@ impl Envelope {
         for point in &self.points {
             check_point(&self.target, point)?;
         }
+        if !self.point_ids.is_empty() {
+            let unique = self.point_ids.iter().enumerate().all(|(n, id)| !self.point_ids[..n].contains(id));
+            if self.point_ids.len() != self.points.len() || !unique {
+                return Err(AutomationError::PointIdsDontMatch);
+            }
+        }
         Ok(())
     }
 
-    fn insert(&mut self, point: Point) -> usize {
+    /// Ids for points that have none: 1, 2, 3… in time order.
+    fn number_points(&mut self) {
+        if self.point_ids.len() != self.points.len() {
+            self.point_ids = (1..=self.points.len() as u64).map(PointId).collect();
+        }
+    }
+
+    /// Put `point` in, after any already at its time, as `id`.
+    fn insert(&mut self, id: PointId, point: Point) -> usize {
         let at = self.points.partition_point(|other| other.at <= point.at);
         self.points.insert(at, point);
+        self.point_ids.insert(at, id);
         at
+    }
+
+    fn remove(&mut self, index: usize) -> (PointId, Point) {
+        (self.point_ids.remove(index), self.points.remove(index))
+    }
+
+    fn retain_points(&mut self, keep: impl Fn(&Point) -> bool) {
+        let mut n = 0;
+        while n < self.points.len() {
+            if keep(&self.points[n]) {
+                n += 1;
+            } else {
+                self.remove(n);
+            }
+        }
     }
 }
 
@@ -360,37 +478,117 @@ fn check_point(target: &Address, point: &Point) -> Result<(), AutomationError> {
     Ok(())
 }
 
-/// Every envelope, one per target, by id.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(transparent)]
+/// Whose mode an envelope plays by, when its address says so by itself: a
+/// track's strip is that track's, the master's the master's. A send's, an
+/// effect's or an item's belong to a track the project knows
+/// (`project::ProjectState::mode_owner`).
+#[must_use]
+pub fn mode_owner_of(address: &Address) -> Option<ModeOwner> {
+    match address.holder {
+        Holder::Track(track) => Some(ModeOwner::Track(TrackId(track))),
+        Holder::Master => Some(ModeOwner::Master),
+        Holder::Send(_) | Holder::Item(_) | Holder::Take { .. } | Holder::Slot(_) | Holder::Project | Holder::Lighting | Holder::Video => None,
+    }
+}
+
+/// Every envelope, one per target, by id; and every track's mode.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, JsonSchema)]
 pub struct Automation {
     envelopes: Vec<Envelope>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    modes: TrackModes,
+}
+
+impl<'de> Deserialize<'de> for Automation {
+    /// `{"envelopes": [...], "modes": [...]}`, or a list of envelopes as
+    /// saved before track modes (their modes folded in).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Automation, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Saved {
+            Now {
+                envelopes: Vec<Envelope>,
+                #[serde(default)]
+                modes: TrackModes,
+            },
+            Before(Vec<Envelope>),
+        }
+        Ok(match Saved::deserialize(deserializer)? {
+            Saved::Now { envelopes, modes } => Automation::from_parts(envelopes, modes),
+            Saved::Before(envelopes) => Automation::from_envelopes(envelopes),
+        })
+    }
 }
 
 impl Automation {
     /// The envelopes to play from whatever a merged document or an
     /// importer holds: an address no envelope may have ([`check_address`])
     /// is left out, a repeated id or target keeps its first, points are
-    /// put in time order (stable), points that aren't times dropped and
-    /// values brought into the target's range.
+    /// put in time order (stable), points that aren't times dropped, values
+    /// brought into the target's range, and points with no ids numbered
+    /// from 1. An old save's per-envelope modes become their track's mode
+    /// (the most frequent; `Off` bypasses that envelope instead).
     pub fn from_envelopes(envelopes: impl IntoIterator<Item = Envelope>) -> Automation {
+        Automation::from_parts(envelopes, TrackModes::default())
+    }
+
+    /// As [`from_envelopes`](Automation::from_envelopes), with the modes
+    /// saved beside them (which win over any an envelope was saved with).
+    pub fn from_parts(envelopes: impl IntoIterator<Item = Envelope>, modes: TrackModes) -> Automation {
         let mut kept = Automation::default();
+        let mut votes: BTreeMap<ModeOwner, Vec<Mode>> = BTreeMap::new();
         for mut envelope in envelopes {
             if kept.get(envelope.id).is_some() || kept.on(&envelope.target).is_some() || check_address(&envelope.target).is_err() {
                 continue;
             }
+            if let Some(mode) = envelope.saved_mode.take() {
+                if mode == Mode::Off {
+                    envelope.bypassed = true;
+                } else if let Some(owner) = mode_owner_of(&envelope.target) {
+                    votes.entry(owner).or_default().push(mode);
+                }
+            }
             let (low, high) = range(&envelope.target);
-            envelope.points.retain(|point| point.at.is_finite() && !point.value.is_nan());
-            for point in &mut envelope.points {
+            if envelope.point_ids.len() != envelope.points.len() {
+                // Numbered in time order, as they will be kept.
+                envelope.points.sort_by(|a, b| a.at.total_cmp(&b.at));
+            }
+            envelope.number_points();
+            let mut identified: Vec<(PointId, Point)> = envelope
+                .point_ids
+                .iter()
+                .copied()
+                .zip(envelope.points.iter().copied())
+                .filter(|(_, point)| point.at.is_finite() && !point.value.is_nan())
+                .collect();
+            for (_, point) in &mut identified {
                 point.value = point.value.clamp(low, high);
                 if !(-1.0..=1.0).contains(&point.tension) {
                     point.tension = 0.0;
                 }
             }
-            envelope.points.sort_by(|a, b| a.at.total_cmp(&b.at));
+            identified.sort_by(|a, b| a.1.at.total_cmp(&b.1.at));
+            // A merge may have given two points one id: the later ones are renumbered.
+            let mut next = identified.iter().map(|(id, _)| id.0).max().unwrap_or(0);
+            for n in 0..identified.len() {
+                if identified[..n].iter().any(|(id, _)| *id == identified[n].0) {
+                    next += 1;
+                    identified[n].0 = PointId(next);
+                }
+            }
+            envelope.point_ids = identified.iter().map(|(id, _)| *id).collect();
+            envelope.points = identified.into_iter().map(|(_, point)| point).collect();
             kept.envelopes.push(envelope);
         }
         kept.envelopes.sort_by_key(|envelope| envelope.id);
+        for (owner, modes) in votes {
+            if let Some(mode) = modes::most_frequent(modes) {
+                kept.modes.set(owner, mode);
+            }
+        }
+        for owned in modes.iter() {
+            kept.modes.set(owned.owner, owned.mode);
+        }
         kept
     }
 
@@ -408,14 +606,30 @@ impl Automation {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.envelopes.is_empty()
+        self.envelopes.is_empty() && self.modes == TrackModes::default()
     }
 
-    /// The envelopes whose targets `keep` says still exist: what removing
-    /// a track, a send, an item or an effect does here.
+    /// Every track's mode.
+    pub fn modes(&self) -> &TrackModes {
+        &self.modes
+    }
+
+    /// `owner`'s mode.
+    #[must_use]
+    pub fn mode_of(&self, owner: ModeOwner) -> Mode {
+        self.modes.mode_of(owner)
+    }
+
+    /// The envelopes whose targets `keep` says still exist, and the modes of
+    /// the owners `keep_owner` says do: what removing a track, a send, an
+    /// item or an effect does here.
     pub fn retain_targets(&self, keep: impl Fn(&Address) -> bool) -> Automation {
         Automation {
             envelopes: self.envelopes.iter().filter(|envelope| keep(&envelope.target)).cloned().collect(),
+            modes: self.modes.retain(|owner| match owner {
+                ModeOwner::Track(track) => keep(&Address::new(Holder::Track(track.0), strip::VOLUME)),
+                ModeOwner::Master => true,
+            }),
         }
     }
 
@@ -441,14 +655,49 @@ impl Automation {
                 if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
                     return Err(AutomationError::OutOfOrder);
                 }
+                let mut envelope = envelope.clone();
+                envelope.number_points();
+                // An importer's or an old script's per-envelope mode: off
+                // bypasses it; any other sets its track's mode, as loading
+                // an old save does (an owner the address doesn't name keeps
+                // its own).
+                match envelope.saved_mode.take() {
+                    Some(Mode::Off) => envelope.bypassed = true,
+                    Some(mode) => {
+                        if let Some(owner) = mode_owner_of(&envelope.target) {
+                            next.modes.set(owner, mode);
+                        }
+                    }
+                    None => {}
+                }
                 let at = next.envelopes.partition_point(|other| other.id < envelope.id);
-                next.envelopes.insert(at, envelope.clone());
+                next.envelopes.insert(at, envelope);
             }
             AutomationAction::RemoveEnvelope { id } => {
                 next.envelope_mut(*id)?;
                 next.envelopes.retain(|envelope| envelope.id != *id);
             }
-            AutomationAction::SetEnvelopeMode { id, mode } => next.envelope_mut(*id)?.mode = *mode,
+            AutomationAction::SetEnvelopeMode { id, mode } => {
+                let envelope = next.envelope_mut(*id)?;
+                envelope.bypassed = *mode == Mode::Off;
+                if *mode != Mode::Off {
+                    let owner = mode_owner_of(&envelope.target).ok_or(AutomationError::NoTrackMode)?;
+                    next.modes.set(owner, *mode);
+                }
+            }
+            AutomationAction::SetTrackMode { owner, mode } => next.modes.set(*owner, *mode),
+            AutomationAction::SetEnvelopeBypassed { id, bypassed } => next.envelope_mut(*id)?.bypassed = *bypassed,
+            AutomationAction::SetEnvelopePlacement { id, placement } => next.envelope_mut(*id)?.placement = *placement,
+            AutomationAction::SetDefaultShape { id, shape } => next.envelope_mut(*id)?.default_shape = *shape,
+            AutomationAction::SetEnvelopeColour { id, colour } => next.envelope_mut(*id)?.colour = *colour,
+            AutomationAction::SetEnvelopeOrder { id, order } => next.envelope_mut(*id)?.order = *order,
+            AutomationAction::SetEnvelopeTime { id, time, tempo } => {
+                let envelope = next.envelope_mut(*id)?;
+                if envelope.time != *time {
+                    envelope.points = timebase::convert(&envelope.points, envelope.time, *time, tempo);
+                    envelope.time = *time;
+                }
+            }
             AutomationAction::RemapEnvelope { id, to } => {
                 if let Some(other) = self.on(to).filter(|other| other.id != *id) {
                     return Err(AutomationError::TargetTaken { id: other.id });
@@ -464,14 +713,35 @@ impl Automation {
             AutomationAction::AddPoint { id, point } => {
                 let envelope = next.envelope_mut(*id)?;
                 check_point(&envelope.target, point)?;
-                envelope.insert(*point);
+                let made = envelope.next_point_id();
+                envelope.insert(made, *point);
+            }
+            AutomationAction::PlacePoint { id, point_id, point } => {
+                let envelope = next.envelope_mut(*id)?;
+                check_point(&envelope.target, point)?;
+                if envelope.index_of(*point_id).is_some() {
+                    return Err(AutomationError::PointIdTaken { point: *point_id });
+                }
+                envelope.insert(*point_id, *point);
+            }
+            AutomationAction::MovePoint { id, point, to } => {
+                let envelope = next.envelope_mut(*id)?;
+                check_point(&envelope.target, to)?;
+                let index = envelope.index_of(*point).ok_or(AutomationError::NoSuchPointId { point: *point })?;
+                envelope.remove(index);
+                envelope.insert(*point, *to);
+            }
+            AutomationAction::DeletePoint { id, point } => {
+                let envelope = next.envelope_mut(*id)?;
+                let index = envelope.index_of(*point).ok_or(AutomationError::NoSuchPointId { point: *point })?;
+                envelope.remove(index);
             }
             AutomationAction::RemovePoint { id, index } => {
                 let envelope = next.envelope_mut(*id)?;
                 if *index as usize >= envelope.points.len() {
                     return Err(AutomationError::NoSuchPoint { index: *index });
                 }
-                envelope.points.remove(*index as usize);
+                envelope.remove(*index as usize);
             }
             AutomationAction::SetPoint { id, index, point } => {
                 let envelope = next.envelope_mut(*id)?;
@@ -479,8 +749,8 @@ impl Automation {
                 if *index as usize >= envelope.points.len() {
                     return Err(AutomationError::NoSuchPoint { index: *index });
                 }
-                envelope.points.remove(*index as usize);
-                envelope.insert(*point);
+                let (kept, _) = envelope.remove(*index as usize);
+                envelope.insert(kept, *point);
             }
             AutomationAction::WritePoints { id, points } => {
                 let envelope = next.envelope_mut(*id)?;
@@ -491,9 +761,10 @@ impl Automation {
                     return Err(AutomationError::OutOfOrder);
                 }
                 if let (Some(first), Some(last)) = (points.first(), points.last()) {
-                    envelope.points.retain(|point| point.at < first.at || point.at > last.at);
+                    envelope.retain_points(|point| point.at < first.at || point.at > last.at);
                     for point in points {
-                        envelope.insert(*point);
+                        let made = envelope.next_point_id();
+                        envelope.insert(made, *point);
                     }
                 }
             }
@@ -503,7 +774,7 @@ impl Automation {
                 if to < from {
                     return Err(AutomationError::BackwardsRange { from, to });
                 }
-                envelope.points.retain(|point| point.at < from || point.at > to);
+                envelope.retain_points(|point| point.at < from || point.at > to);
             }
         }
         Ok(next)
@@ -514,20 +785,47 @@ impl Automation {
 /// `{"action": "add_point", "id": 4, "point": {"at": 12.5, "value": 0.5}}`.
 ///
 /// Covers the old `AUTOMATION_SHOW` (add_envelope, show_envelope),
-/// `AUTOMATION_MODE` and `AUTOMATION_SET_MODE` (set_envelope_mode),
+/// `AUTOMATION_MODE` and `AUTOMATION_SET_MODE` (set_track_mode, and
+/// set_envelope_mode for the old per-envelope form),
 /// `AUTOMATION_WRITE` and `FX_AUTOMATE` (write_points),
 /// `AUTOMATION_CLEAR` and `FX_UNAUTOMATE` (clear_points, remove_envelope),
-/// `AUTOMATION_POINTS_EDIT`'s edits (add, set, remove a point) and
-/// `AUTOMATION_LANE_SET`'s (hide, mode, height).
+/// `AUTOMATION_POINTS_EDIT`'s edits (add, move, delete a point) and
+/// `AUTOMATION_LANE_SET`'s (hide, bypass, placement, height, colour, order).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AutomationAction {
-    /// Add an envelope on a target that has none.
+    /// Add an envelope on a target that has none. Points with no ids are
+    /// numbered from 1. A `mode` on it (the old per-envelope form) sets its
+    /// track's mode, or bypasses it when `off`.
     AddEnvelope { envelope: Envelope },
     /// Remove an envelope and its points.
     RemoveEnvelope { id: EnvelopeId },
-    /// Set how an envelope plays and writes.
+    /// The old per-envelope mode, kept for one release: `off` bypasses
+    /// the envelope; any other mode un-bypasses it and sets its track's
+    /// mode (refused for an envelope no track's mode reads by itself: use
+    /// `set_track_mode`).
     SetEnvelopeMode { id: EnvelopeId, mode: Mode },
+    /// Set how every envelope a track (or the master) owns plays and writes.
+    SetTrackMode { owner: ModeOwner, mode: Mode },
+    /// Keep an envelope but don't play it, or play it again.
+    SetEnvelopeBypassed { id: EnvelopeId, bypassed: bool },
+    /// Draw an envelope in its own lane or over the media.
+    SetEnvelopePlacement { id: EnvelopeId, placement: Placement },
+    /// The shape new points on an envelope take.
+    SetDefaultShape { id: EnvelopeId, shape: Shape },
+    /// Give an envelope's lane a colour (`0xRRGGBB`), or the parameter's.
+    SetEnvelopeColour {
+        id: EnvelopeId,
+        #[serde(default)]
+        colour: Option<u32>,
+    },
+    /// Set where an envelope's lane sits among its track's (lower first;
+    /// ties by id). A reorder gesture sends one per lane it moved.
+    SetEnvelopeOrder { id: EnvelopeId, order: u32 },
+    /// Count an envelope's points in seconds or beats from now on; their
+    /// times are converted through `tempo` (the project's map), so the
+    /// curve is where it was.
+    SetEnvelopeTime { id: EnvelopeId, time: EnvelopeTime, tempo: TempoMap },
     /// Point an envelope at another parameter, its points kept (they must
     /// be in the new one's range). One envelope per parameter. What a
     /// replaced processor's envelopes are moved by, and how an unresolved
@@ -549,15 +847,26 @@ pub enum AutomationAction {
         #[serde(default)]
         height: Option<u32>,
     },
-    /// Add a point, after any already at its time.
+    /// Add a point, after any already at its time. It gets the next id.
     AddPoint { id: EnvelopeId, point: Point },
-    /// Remove the `index`th point (from 0, in time order).
+    /// Put a point in under an id of the caller's (what a `.session`
+    /// import or a merge does, so ids survive), after any already at its
+    /// time.
+    PlacePoint { id: EnvelopeId, point_id: PointId, point: Point },
+    /// Move the point `point` (its time, value, shape, tension); it keeps
+    /// its id and may pass its neighbours.
+    MovePoint { id: EnvelopeId, point: PointId, to: Point },
+    /// Delete the point `point`.
+    DeletePoint { id: EnvelopeId, point: PointId },
+    /// Remove the `index`th point (from 0, in time order). The index form
+    /// of `delete_point`, kept for one release.
     RemovePoint { id: EnvelopeId, index: u32 },
-    /// Replace the `index`th point; it may move in the order.
+    /// Replace the `index`th point; it keeps its id and may move in the
+    /// order. The index form of `move_point`, kept for one release.
     SetPoint { id: EnvelopeId, index: u32, point: Point },
     /// Write points in time order, replacing what was between the first and the last.
     WritePoints { id: EnvelopeId, points: Vec<Point> },
-    /// Delete the points from `from` to `to` seconds (all of them when not given).
+    /// Delete the points from `from` to `to` (all of them when not given).
     ClearPoints {
         id: EnvelopeId,
         #[serde(default)]
@@ -579,6 +888,8 @@ pub enum AutomationError {
     TargetTaken { id: EnvelopeId },
     #[error("there's no point number {index}")]
     NoSuchPoint { index: u32 },
+    #[error("there's no point {}", point.0)]
+    NoSuchPointId { point: PointId },
     #[error("{at} isn't a time")]
     NotATime { at: f64 },
     #[error("a value of {value} is outside what the parameter takes")]
@@ -593,6 +904,12 @@ pub enum AutomationError {
     NotAutomatable,
     #[error("that isn't a value of the parameter")]
     Unreadable,
+    #[error("the point ids aren't one per point, each once")]
+    PointIdsDontMatch,
+    #[error("envelope already has a point {}", point.0)]
+    PointIdTaken { point: PointId },
+    #[error("no track's mode reads that envelope by itself: set its track's mode")]
+    NoTrackMode,
 }
 
 /// The JSON Schema of [`AutomationAction`], for the command line's and MCP's lists.

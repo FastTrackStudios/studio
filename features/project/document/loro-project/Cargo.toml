@@ -36,3 +36,7 @@ automation.workspace = true
 # Each record's fields, through its JSON form.
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
+
+[dev-dependencies]
+# A point, for the automation storage test.
+curve.workspace = true

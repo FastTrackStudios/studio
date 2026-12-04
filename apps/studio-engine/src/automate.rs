@@ -46,18 +46,25 @@ impl Fader {
     }
 }
 
-/// The envelope on `target`, if it plays: its lane, and whether it
-/// replaces the fader's value (anything but trim-read).
+/// Whether `envelope` plays: it has points, isn't bypassed, and its
+/// track's mode isn't off.
+fn plays(project: &ProjectState, envelope: &automation::Envelope) -> bool {
+    !envelope.points.is_empty() && !envelope.bypassed && project.mode_for(&envelope.target) != Mode::Off
+}
+
+/// The envelope on `target`, if it plays: its lane (its points in seconds,
+/// a beats envelope through the tempo map), and whether it replaces the
+/// fader's value (its track's mode is anything but trim-read).
 fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
     let envelope = project.automation.on(&target.address())?;
-    if envelope.mode == Mode::Off || envelope.points.is_empty() {
+    if !plays(project, envelope) {
         return None;
     }
     Some((
         Lane {
-            points: envelope.points.clone(),
+            points: envelope.points_in_seconds(&project.tempo),
         },
-        envelope.mode != Mode::TrimRead,
+        project.mode_for(&envelope.target) != Mode::TrimRead,
     ))
 }
 
@@ -89,9 +96,9 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64) -> Vec<(u32, Vec<
         .automation
         .envelopes()
         .iter()
-        .filter(|envelope| envelope.mode != Mode::Off && !envelope.points.is_empty())
+        .filter(|envelope| plays(project, envelope))
         .filter_map(|envelope| match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points.clone())),
+            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points_in_seconds(&project.tempo))),
             _ => None,
         })
         .collect();
@@ -187,7 +194,7 @@ pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
 pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
     let mut out = item::ItemEnvelopes::new();
     for envelope in project.automation.envelopes() {
-        if envelope.mode == Mode::Off || envelope.points.is_empty() {
+        if !plays(project, envelope) {
             continue;
         }
         let Some(target) = Target::from_address(&envelope.target) else { continue };

@@ -174,7 +174,6 @@ fn song() -> ProjectState {
         .into(),
         AutomationAction::AddEnvelope {
             envelope: Envelope {
-                mode: Mode::Latch,
                 visible: true,
                 height: Some(40),
                 points: vec![Point::new(0.0, 0.5), Point {
@@ -184,6 +183,11 @@ fn song() -> ProjectState {
                 }],
                 ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
             },
+        }
+        .into(),
+        AutomationAction::SetTrackMode {
+            owner: automation::ModeOwner::Track(TrackId(1)),
+            mode: Mode::Latch,
         }
         .into(),
         AutomationAction::AddEnvelope {
@@ -1184,6 +1188,7 @@ fn the_view_isnt_written() {
         "sends",
         "effects",
         "envelopes",
+        "automation-modes",
         "groups",
         "editing",
         "edit-events",
@@ -1900,15 +1905,9 @@ fn parts() -> impl Strategy<Value = Parts> {
                     _ => Target::MasterVolume,
                 };
                 parts.envelopes.push(Envelope {
-                    mode: [
-                        Mode::TrimRead,
-                        Mode::Read,
-                        Mode::Touch,
-                        Mode::Latch,
-                        Mode::LatchPreview,
-                        Mode::Write,
-                        Mode::Off,
-                    ][mode as usize],
+                    bypassed: mode == 6,
+                    placement: if mode == 3 { automation::Placement::OverMedia } else { automation::Placement::Lane },
+                    time: if mode == 2 { automation::EnvelopeTime::Beats } else { automation::EnvelopeTime::Seconds },
                     visible,
                     armed,
                     height,
@@ -2814,4 +2813,39 @@ effects (
         .expect("built by chain actions");
     assert_eq!(opened.effects, built.effects);
     assert_eq!(from_text(&to_text(&opened)), Ok(opened), "and it writes back to itself");
+}
+
+#[test]
+fn an_old_texts_envelope_mode_becomes_its_tracks_mode() {
+    let song = song();
+    let text = to_text(&song);
+    assert!(text.contains("automation-modes (\n    {owner @track(1), mode latch}\n)"), "{text}");
+    // As written before modes were the track's: on the envelope itself.
+    let old = text
+        .replacen("automation-modes (\n    {owner @track(1), mode latch}\n)\n", "", 1)
+        .replacen("{id 1, target @volume(1),", "{id 1, target @volume(1), mode latch,", 1);
+    assert_eq!(from_text(&old), Ok(song.clone()));
+    assert_eq!(import(&old, &song), Ok(vec![]), "nothing to change");
+}
+
+#[test]
+fn point_ids_out_of_their_first_order_are_written_and_read_back() {
+    use automation::{PointId, Placement};
+    let moved = song()
+        .apply_all(&[
+            AutomationAction::MovePoint { id: EnvelopeId(1), point: PointId(1), to: Point::new(3.0, 0.25) }.into(),
+            AutomationAction::SetEnvelopePlacement { id: EnvelopeId(1), placement: Placement::OverMedia }.into(),
+            AutomationAction::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: true }.into(),
+        ])
+        .expect("the moves fit");
+    let text = to_text(&moved);
+    assert!(text.contains("point-ids (2 1)") && text.contains("placement over-media") && text.contains("bypass true"), "{text}");
+    assert_eq!(from_text(&text), Ok(moved.clone()));
+    // Moving the point back in the text is one action on that point.
+    let back = to_text(&song());
+    assert_eq!(
+        import(&back, &moved).map(|actions| actions.len()),
+        Ok(3),
+        "the placement, the bypass and the point (its ids back in order)"
+    );
 }
