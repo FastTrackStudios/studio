@@ -104,6 +104,29 @@ pub struct Cursors {
 /// How long new envelopes take to take over from the old while playing.
 pub const CROSSFADE_SECONDS: f64 = 0.005;
 
+/// A hand on one of the fader's parameters (automation 07): what the engine
+/// plays instead of the envelope while it's touched.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Held {
+    /// Not touched: the envelope (or the setting) plays.
+    #[default]
+    Free,
+    /// This value plays instead (a gain for volume, a balance for pan).
+    Value(f64),
+    /// The envelope plays, trimmed by this (trim-read: a gain multiplies,
+    /// a pan adds).
+    Trim(f64),
+}
+
+/// What hands hold on a fader, and how long a release glides back.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Hold {
+    pub volume: Held,
+    pub pan: Held,
+    /// Frames a release glides over, from the held value back to the envelope.
+    pub return_frames: u32,
+}
+
 /// The envelopes a fader plays (those not off).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lanes {
@@ -140,15 +163,21 @@ impl Lanes {
     /// [`gains`](Self::gains) through `cursors`, and whether a mute
     /// envelope mutes there. No search per frame; no allocation.
     pub fn gains_at(&self, settings: &Settings, seconds: f64, cursors: &mut Cursors) -> ((f32, f32), bool) {
-        let mut at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| lane.as_ref().and_then(|lane| cursor.value(&lane.points, seconds));
-        let values = [
+        let values = self.values_at(seconds, cursors);
+        self.mixed(settings, values)
+    }
+
+    /// Each envelope's value at `seconds` through `cursors` (volume,
+    /// pre-FX volume, pan, pre-FX pan, mute; `None` with no envelope).
+    fn values_at(&self, seconds: f64, cursors: &mut Cursors) -> [Option<f64>; 5] {
+        let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| lane.as_ref().and_then(|lane| cursor.value(&lane.points, seconds));
+        [
             at(&self.volume, &mut cursors.volume),
             at(&self.volume_pre_fx, &mut cursors.volume_pre_fx),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
             at(&self.mute, &mut cursors.mute),
-        ];
-        self.mixed(settings, values)
+        ]
     }
 
     /// Each side's gain from the envelopes' values (volume, pre-FX volume,
@@ -189,6 +218,9 @@ pub struct StripFader {
     /// The strip's settings, taken at a block's start.
     #[value]
     settings: Settings,
+    /// What hands hold, taken at a block's start.
+    #[value]
+    hold: Hold,
     /// Envelopes to play from the next block on.
     #[command(capacity = 4)]
     lanes: Box<Lanes>,
@@ -202,6 +234,10 @@ pub struct StripFader {
     /// of the crossfade are left.
     fading: Option<(Box<Lanes>, Cursors, u32)>,
     crossfade: u32,
+    /// What was held last block (volume, pan), and the glides back under way:
+    /// (from, frames left).
+    held: [Held; 2],
+    gliding: [Option<(f64, u32)>; 2],
     /// Whether the last block played envelopes along a timeline: only then
     /// has what's replaced been heard, and a change needs a crossfade.
     heard: bool,
@@ -244,12 +280,15 @@ impl StripFader {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         StripFader::pair(
             settings,
+            Hold::default(),
             returns,
             collector,
             Box::default(),
             Cursors::default(),
             None,
             ((f64::from(rate.hz()) * CROSSFADE_SECONDS).round() as u32).max(1),
+            [Held::Free; 2],
+            [None; 2],
             false,
             Follow::default(),
             Vec::with_capacity(RUNS),
@@ -263,6 +302,11 @@ impl StripFaderController {
     /// Use `settings` from the next block on. Never waits.
     pub fn follow(&self, settings: Settings) {
         self.set_settings(settings);
+    }
+
+    /// What hands hold, from the next block on. Never waits.
+    pub fn hold(&self, hold: Hold) {
+        self.set_hold(hold);
     }
 
     /// Play `lanes` from the next block on (built here: they allocate).
@@ -343,6 +387,18 @@ impl StripFaderProcessor {
             }
         }
         let settings = *self.settings.read();
+        let hold = *self.hold.read();
+        // A release starts a glide back from what was held.
+        for (n, now) in [hold.volume, hold.pan].into_iter().enumerate() {
+            if let (Held::Value(from), Held::Free) = (self.held[n], now) {
+                self.gliding[n] = Some((from, hold.return_frames.max(1)));
+            }
+            if now != Held::Free {
+                self.gliding[n] = None;
+            }
+            self.held[n] = now;
+        }
+        let touched = hold.volume != Held::Free || hold.pan != Held::Free || self.gliding.iter().any(Option::is_some);
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
@@ -360,7 +416,7 @@ impl StripFaderProcessor {
         }
         // Heard along a timeline: a change from here on fades.
         self.heard = !self.runs.is_empty();
-        if self.runs.is_empty() || (self.playing.is_empty() && self.fading.is_none()) {
+        if self.runs.is_empty() || (self.playing.is_empty() && self.fading.is_none() && !touched) {
             // A fade has nothing to fade along without a timeline.
             if let Some((older, _, _)) = self.fading.take() {
                 self.returns.give(older);
@@ -386,7 +442,39 @@ impl StripFaderProcessor {
             let into = (k as i64 - i64::from(at.offset)).max(0);
             let position = if at.playing { at.position.0 + into } else { at.position.0 };
             let seconds = position as f64 / self.rate;
-            let ((mut left, mut right), muted) = self.playing.gains_at(&settings, seconds, &mut self.cursors);
+            let mut values = self.playing.values_at(seconds, &mut self.cursors);
+            let mut lanes_settings = settings;
+            // A hand's value instead of the envelope (or the setting), a trim
+            // on it, or a glide back to it.
+            for (n, (slot, neutral)) in [(0_usize, 1.0), (2, 0.0)].into_iter().enumerate() {
+                let under = values[slot].unwrap_or(if n == 0 { lanes_settings.gain } else { lanes_settings.pan });
+                let played = match self.held[n] {
+                    Held::Value(value) => Some(value),
+                    Held::Trim(by) => Some(if n == 0 { under * by } else { (under + by).clamp(-1.0, 1.0) }),
+                    Held::Free => match self.gliding[n].as_mut() {
+                        Some((from, left)) => {
+                            let f = 1.0 - f64::from(*left) / f64::from(hold.return_frames.max(1));
+                            *left -= 1;
+                            let value = *from + (under - *from) * f;
+                            if *left == 0 {
+                                self.gliding[n] = None;
+                            }
+                            Some(value)
+                        }
+                        None => None,
+                    },
+                };
+                if let Some(value) = played {
+                    values[slot] = Some(value);
+                    // What's held is the whole value: the setting under it goes.
+                    if n == 0 {
+                        lanes_settings.gain = 1.0;
+                    } else {
+                        lanes_settings.pan = neutral;
+                    }
+                }
+            }
+            let ((mut left, mut right), muted) = self.playing.mixed(&lanes_settings, values);
             if let Some((older, cursors, left_frames)) = self.fading.as_mut() {
                 let ((old_left, old_right), was_muted) = older.gains_at(&settings, seconds, cursors);
                 if muted == was_muted {

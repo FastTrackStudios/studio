@@ -341,3 +341,39 @@ fn cost_per_block() {
         println!("{points:>5} points a lane: {:>6.2} µs a block through the processor, {:>6.2} µs searching every frame", cursor * 1e6, search * 1e6);
     }
 }
+
+/// A hand on the volume (automation 07): what it holds plays instead of
+/// the envelope from the next block; let go, the fader glides back to the
+/// envelope over the return; a trim multiplies the envelope.
+#[test]
+fn a_held_value_plays_and_a_release_glides_back_over_the_return() {
+    use strip_fader::{Held, Hold};
+    let size = 128;
+    let (controller, mut fader, mut rig) = rig(size, 8, steady(1.0));
+    let mut out = Vec::with_capacity(size as usize * 8);
+    let mut at = Block::new(0, size, RATE);
+    let ret = 256;
+    for n in 0..8 {
+        match n {
+            2 => controller.hold(Hold { volume: Held::Value(0.25), return_frames: ret, ..Hold::default() }),
+            4 => controller.hold(Hold { return_frames: ret, ..Hold::default() }),
+            _ => {}
+        }
+        architect::rt::assert_no_alloc(|| block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out));
+        at = at.next();
+    }
+    let size = size as usize;
+    let unity = out[0];
+    assert!(out[..2 * size].iter().all(|v| *v == unity), "the envelope before");
+    assert!(out[2 * size..4 * size].iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "held from the block it was set");
+    // Gliding back over 256 frames: never a step, at the envelope after.
+    let glide = &out[4 * size..4 * size + ret as usize + 1];
+    assert!(glide.windows(2).all(|pair| (pair[1] - pair[0]).abs() <= unity * 0.75 / ret as f32 * 1.01), "no step");
+    assert!(out[4 * size + ret as usize..].iter().all(|v| (*v - unity).abs() < 1e-7), "back to the envelope");
+    // Trimmed: the envelope times the trim.
+    let (controller, mut fader, mut rig) = crate::rig(size as u32, 8, steady(0.5));
+    controller.hold(Hold { volume: Held::Trim(0.5), ..Hold::default() });
+    let mut trimmed = Vec::with_capacity(size);
+    block(&mut rig, &mut fader, &Block::new(0, size as u32, RATE), &[(0, 0)], &mut trimmed);
+    assert!(trimmed.iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "0.5 trimmed by 0.5");
+}

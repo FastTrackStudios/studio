@@ -311,3 +311,61 @@ fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
         assert!(residual <= floor, "at {block}: residual {residual} (above -140 dBFS)");
     }
 }
+
+/// Writing by hand through the engine (automation 07): track 1's volume
+/// armed, in touch; a hand rides it from 1 down to 0.5 between 0.2 and
+/// 0.4 s and lets go. The fader plays what the hand holds while it holds
+/// it (heard from the next block); the pass becomes one write_points on
+/// the envelope, which one undo takes back whole.
+#[test]
+fn a_touch_through_the_engine_is_heard_while_held_and_written_as_one_undo_step() {
+    use action_call::Value as Body;
+    use actions::{Action, Request};
+    use serde_json::{Value, json};
+    let run = |engine: &Engine, name: &str, mut value: Value| -> Option<Value> {
+        value["action"] = json!(name);
+        let body: Body = serde_json::from_value(value.clone()).expect("an object");
+        let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+        engine.run(Request { by: session::Author::LOCAL, action }).unwrap_or_else(|why| panic!("{name}: {why}"))
+    };
+    let dir = tempfile::tempdir().expect("a folder");
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    let path = dir.path().join("steady.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..2 * RATE {
+        writer.write_sample(LEVEL).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }));
+    let envelope = Envelope { points: vec![Point::new(0.0, 1.0)], armed: true, ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
+    super_run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Touch }));
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    run(&engine, "transport.play", json!({}));
+    let volume = json!({"holder": {"track": 1}, "parameter": "volume"});
+    let touch = run(&engine, "automation_writing.begin_touch", json!({"address": volume, "at": 0.2})).expect("a touch");
+    for n in 0..=10 {
+        let at = 0.2 + f64::from(n) * 0.02;
+        run(&engine, "automation_writing.touch_value", json!({"touch": touch, "value": 1.0 - 0.05 * f64::from(n), "at": at}));
+    }
+    // Held at 0.5 now: heard from the next block.
+    let wav = engine.render_wav(2_048).unwrap();
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    let heard: Vec<f32> = reader.samples::<f32>().step_by(2).map(|s| s.expect("a sample")).collect();
+    assert!(heard[512..].iter().all(|s| (s - LEVEL * 0.5).abs() < 1e-6), "the hand's value is heard: {:?}", &heard[500..520]);
+    let before = engine.project.state().automation.clone();
+    run(&engine, "automation_writing.end_touch", json!({"touch": touch, "at": 0.4}));
+    let after = engine.project.state();
+    let written = after.automation.get(EnvelopeId(1)).unwrap();
+    assert!(written.points.len() > 2, "the pass is written: {:?}", written.points);
+    assert!(written.points.iter().any(|p| (p.at - 0.4).abs() < 1e-9 && (p.value - 0.5).abs() < 1e-9));
+    assert_eq!(written.value_at(1.0), Some(1.0), "and back to the envelope after the return");
+    super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(engine.project.state().automation, before, "one undo takes the pass back whole");
+}
+
+fn super_run(engine: &Engine, action: ProjectAction) {
+    run(engine, action);
+}

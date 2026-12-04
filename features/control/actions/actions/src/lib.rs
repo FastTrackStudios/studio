@@ -331,6 +331,7 @@ impl Action {
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
             | Action::Hand(_)
+            | Action::AutomationWriting(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -589,6 +590,9 @@ pub enum Refusal {
     /// The cue list by hand's: no cue to take there.
     #[error(transparent)]
     Hand(show::HandError),
+    /// A touch's: someone else holds the parameter, no such touch.
+    #[error(transparent)]
+    AutomationWriting(automation_writing::Refused),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -717,6 +721,7 @@ from_errors!(
     ProjectHistory(history::HistoryError),
     ProjectFile(project_file::ProjectFileError),
     Jobs(jobs::JobError),
+    AutomationWriting(automation_writing::Refused),
     Action(ActionError)
 );
 
@@ -1734,6 +1739,13 @@ actions! {
         RemoveOutput "remove_output" Changes,
         SetUniverseEnabled "set_universe_enabled" Changes,
         SetEnabled "set_enabled" Changes,
+    }
+    AutomationWriting("automation_writing", automation_writing::WritingAction, automation_writing::WritingAction) {
+        BeginTouch "begin_touch" Changes,
+        TouchValue "touch_value" Changes,
+        EndTouch "end_touch" Changes,
+        PunchPreview "punch_preview" Changes,
+        SetModeOverride "set_mode_override" Changes,
     }
     Hand("hand", show::HandAction, show::HandAction) {
         Go "go" Changes,

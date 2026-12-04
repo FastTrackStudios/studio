@@ -28,8 +28,8 @@
    3 audio-item-player
   62 automation
    2 automation-conformance
-   0 automation-writer
-   2 automation-writing
+   3 automation-writer
+   6 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
   24 carrier

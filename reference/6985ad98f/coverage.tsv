@@ -31,7 +31,7 @@ action	AUTOMATION_POINTS_EDIT	covered: automation.add_point, automation.move_poi
 action	AUTOMATION_SECTIONS	covered: listen.measure_sections	each region's level and how much is sung, by render::section_contents (loud above halfway, vocal from a quarter)
 action	AUTOMATION_SET_MODE	covered: automation.set_track_mode	a track's own mode, with or without envelopes
 action	AUTOMATION_SHOW	covered: automation.add_envelope, automation.show_envelope
-action	AUTOMATION_WRITE	covered: automation.write_points
+action	AUTOMATION_WRITE	covered: automation.write_points, automation_writing.begin_touch, automation_writing.touch_value, automation_writing.end_touch, automation_writing.punch_preview, automation_writing.set_mode_override	writing by hand through the modes (touch, latch, latch-preview, write, trim-read): one thinned write_points a pass
 action	CHART_APPLY	covered: song_chart.set_chart, tempo.replace_tempo_map, marker.add_region, marker.remove_region, item.add_item, item.remove_item	one step: the chart's text kept, its tempo, meter and sections, the click, count and cues generated again; parsing (and refusing text that doesn't) is keyflow-lang's
 action	COMP_BEST	covered: comp_analysis.propose_best_comp, comping.add_comp_area	the plan is a read (comping_dsp::phrases, clear_of_hits, stay_or_leave over quantize_dsp::comp::rank); doing it is one add_comp_area per phrase per track as one step; the safety mark is history's
 action	COMP_CANDIDATES	covered: comp_analysis.rank_takes	quantize_dsp::comp::rank per stretch; a take's colour name is the view's

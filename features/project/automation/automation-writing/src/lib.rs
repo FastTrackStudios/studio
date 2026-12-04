@@ -317,5 +317,45 @@ pub trait Writer {
     fn writing(&self) -> Vec<Address>;
 }
 
+/// Everything anyone can do to a touch, as an action: what the pointer, a
+/// surface, MIDI learn and an agent all send. `at`: when it was heard, in
+/// seconds on the timeline (the playhead now when not given). As JSON
+/// `{"action": "begin_touch", "address": {"holder": {"track": 1}, "parameter": "volume"}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum WritingAction {
+    /// A hand takes hold of a parameter: answers the touch.
+    BeginTouch {
+        address: Address,
+        #[serde(default)]
+        at: Option<f64>,
+    },
+    /// The hand's value.
+    TouchValue {
+        touch: Touch,
+        value: f64,
+        #[serde(default)]
+        at: Option<f64>,
+    },
+    /// The hand lets go.
+    EndTouch {
+        touch: Touch,
+        #[serde(default)]
+        at: Option<f64>,
+    },
+    /// Latch-preview: write what's previewed on a parameter, from `at`.
+    PunchPreview {
+        address: Address,
+        #[serde(default)]
+        at: Option<f64>,
+    },
+    /// This person's override of every track's mode (REAPER's global
+    /// override), or none: not saved with the song.
+    SetModeOverride {
+        #[serde(default)]
+        mode: Option<Mode>,
+    },
+}
+
 #[cfg(test)]
 mod tests;
