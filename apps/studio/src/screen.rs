@@ -2110,13 +2110,21 @@ fn TransportPanel() -> Element {
     let screen: Screen = use_context();
     let seek = use_callback(move |seconds: f64| screen.run_action(TransportAction::Seek { seconds }.into()));
     let screen: Screen = use_context();
+    // The song shown on the bar: a part of a show its own stretch and
+    // sections, a song of its own its whole session (setlist_bar's model).
+    let (project, set) = (screen.project, screen.set);
+    let bar = use_memo(move || {
+        let set = set.read();
+        let part = set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part.map(|part| (part, song.title.clone())));
+        setlist_bar::model::on_the_bar(&project.read(), part.as_ref().map(|(part, title)| (*part, title.as_str())))
+    });
     rsx! {
         div {
             "data-transport-panel": "",
             style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
                     box-sizing:border-box; overflow:hidden;",
             div { style: "flex:1 1 auto; min-height:0;",
-                ProgressBar { project: screen.project, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
+                ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
             }
             if TRANSPORT_BUTTONS {
                 div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }

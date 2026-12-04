@@ -12,6 +12,14 @@
 //! A song of the show with a session of its own besides (a light show made
 //! by `show-import`) is laid into the show where its part starts
 //! ([`lay_in`]): the show stays one session.
+//!
+//! A show's sections are its section cards ([`cards`]), as old Studio read
+//! them from the Live set (`adapters/ableton/src/setlist.rs` at
+//! `6985ad98f`: AbleSet's cards, the clips on the track whose name starts
+//! with `SECTION`, a song's those that start inside it): the REAPER project
+//! made of the set keeps them as named, empty items on that track, which
+//! the session keeps unnamed. They're made the show's section regions
+//! ([`with_cards`]); a song laid in brings its own instead.
 
 use marker::{MarkId, Marks};
 use project::{Parts, ProjectState};
@@ -73,6 +81,46 @@ fn words(name: &str) -> String {
         .join(" ")
 }
 
+/// A section card: its stretch of the show, seconds, and its name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Card {
+    pub start: f64,
+    pub end: f64,
+    pub name: String,
+}
+
+/// The show's section cards in `text` (its `.rpp`): the named items on
+/// every track whose name starts with `SECTION`, in time order. None when
+/// the text doesn't read.
+#[must_use]
+pub fn cards(text: &str) -> Vec<Card> {
+    let Ok(file) = rpp::parse_project_text(text) else { return Vec::new() };
+    let mut cards: Vec<Card> = file
+        .tracks
+        .iter()
+        .filter(|track| track.name.trim().to_ascii_uppercase().starts_with("SECTION"))
+        .flat_map(|track| &track.items)
+        .filter(|item| !item.name.trim().is_empty() && item.length > 0.0)
+        .map(|item| Card { start: item.position, end: item.position + item.length, name: item.name.trim().to_owned() })
+        .collect();
+    cards.sort_by(|a, b| a.start.total_cmp(&b.start));
+    cards
+}
+
+/// `project` with `cards` as its section regions (on no lane, as a REAPER
+/// project's are), after the regions it has; and how many.
+#[must_use]
+pub fn with_cards(project: &ProjectState, cards: &[Card]) -> (ProjectState, usize) {
+    if cards.is_empty() {
+        return (project.clone(), 0);
+    }
+    let next = project.marks.markers().iter().map(|m| m.id.0).chain(project.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
+    let regions = cards.iter().enumerate().map(|(n, card)| marker::Region::new(MarkId(next + 1 + n as u64), card.start, card.end, card.name.clone()));
+    let mut parts = Parts::from(project.clone());
+    parts.marks = Marks::from_parts(project.marks.markers().to_vec(), project.marks.regions().iter().cloned().chain(regions), project.marks.lanes().to_vec());
+    (ProjectState::from(parts), cards.len())
+}
+
 /// How far apart two tempo maps may put the same song beat before a song
 /// laid by one would land off the show's audio, seconds.
 pub const TEMPO_TOLERANCE: f64 = 0.010;
@@ -88,6 +136,9 @@ pub struct Laid {
     pub items: usize,
     pub regions: usize,
     pub markers: usize,
+    /// The show's sections (its cards) in the song's stretch, which the
+    /// song's own took the place of.
+    pub replaced: usize,
     /// Whether the song's fixtures, patch and show library came with it.
     pub lighting: bool,
     /// The most the show's tempo map and the song's (moved to `at`) put a
@@ -159,6 +210,11 @@ pub fn lay_in(show: &ProjectState, song: &ProjectState, at: f64) -> Result<Laid,
         into.items.push(item);
         items += 1;
     }
+    // The song's own sections take its stretch: the show's (its cards) there go.
+    let span_end = at + song.items.all().iter().map(|item| item.position + item.length).chain(song.marks.regions().iter().map(|r| r.end)).fold(0.0_f64, f64::max);
+    let regions_kept: Vec<marker::Region> = into.marks.regions().iter().filter(|r| !(r.start >= at - 1e-6 && r.start < span_end - 1e-6)).cloned().collect();
+    let replaced = into.marks.regions().len() - regions_kept.len();
+    into.marks = Marks::from_parts(into.marks.markers().to_vec(), regions_kept, into.marks.lanes().to_vec());
     let next_mark = into.marks.markers().iter().map(|m| m.id.0).chain(into.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
     let mark = |id: MarkId| MarkId(next_mark + id.0);
     let markers = from.marks.markers().iter().map(|m| marker::Marker { id: mark(m.id), at: m.at + at, ..m.clone() });
@@ -170,7 +226,7 @@ pub fn lay_in(show: &ProjectState, song: &ProjectState, at: f64) -> Result<Laid,
         into.marks.regions().iter().cloned().chain(regions),
         into.marks.lanes().to_vec(),
     );
-    Ok(Laid { project: ProjectState::from(into), tracks, left, items, regions: region_count, markers: marker_count, lighting, tempo_apart })
+    Ok(Laid { project: ProjectState::from(into), tracks, left, items, regions: region_count, markers: marker_count, lighting, tempo_apart, replaced })
 }
 
 /// The most `show`'s tempo map and `song`'s, moved to `at`, put one of the

@@ -217,6 +217,8 @@ session-text.workspace = true
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The song progress bar's model, read in a test of a show's part on it.
+progress-view-model.workspace = true
 # A real MCP client (the protocol's Rust SDK), driving `studio mcp` over stdio
 # in the agents' end-to-end test (tests/two_processes.rs, mod agents).
 rmcp = { version = "3", default-features = false, features = ["client", "transport-child-process"] }

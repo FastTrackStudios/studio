@@ -233,7 +233,10 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
             for (kind, count) in kinds {
                 let _ = writeln!(report, "  not carried: {kind} x{count}");
             }
-            Some((planned, imported.project))
+            // Its sections: the set's section cards, as old Studio read them.
+            let (project, carded) = show::with_cards(&imported.project, &show::cards(&text));
+            let _ = writeln!(report, "  sections: {carded} section cards made the show's sections");
+            Some((planned, project))
         }
     };
     let lighting_set = options.lighting_set.clone().unwrap_or_else(|| id.0.clone());
@@ -290,11 +293,12 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                     let laid = show::lay_in(show_project, &own, part.start).map_err(|why| format!("{}: {why}", line.title))?;
                     let _ = writeln!(
                         report,
-                        "  laid: tracks {} ({}), items {}, sections {}, markers {}, lighting {}; the two clocks at most {:.6} s apart",
+                        "  laid: tracks {} ({}), items {}, sections {} (in place of the show's {} there), markers {}, lighting {}; the two clocks at most {:.6} s apart",
                         laid.tracks.len(),
                         laid.tracks.join(", "),
                         laid.items,
                         laid.regions,
+                        laid.replaced,
                         laid.markers,
                         if laid.lighting { "fixtures, patch and show library" } else { "none" },
                         laid.tempo_apart
