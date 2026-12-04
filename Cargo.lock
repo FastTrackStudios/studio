@@ -18017,6 +18017,8 @@ name = "setlist-import"
 version = "0.1.0"
 dependencies = [
  "chart-apply",
+ "chord-chart",
+ "color-palette",
  "item",
  "marker",
  "midi-conventions",
@@ -18030,6 +18032,7 @@ dependencies = [
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "track",
 ]
 
 [[package]]
@@ -19334,6 +19337,8 @@ dependencies = [
  "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
+ "midi-sync",
+ "midir",
  "mixer",
  "mixer-canvas",
  "mixer-view",

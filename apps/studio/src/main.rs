@@ -236,6 +236,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         print!("{}", studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
         return Ok(());
     }
+    // `studio rehearse <table.json> …`: what the outside player sends,
+    // generated from the follow table, out of a virtual MIDI port.
+    if let Some(("rehearse", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::rehearse::Options::parse(rest)?;
+        print!("{}", studio::rehearse::run(&options)?);
+        return Ok(());
+    }
     // `studio follow-table <set.als> <setlist id>`: the table following an
     // outside player reads, from its own set, kept beside the setlist.
     if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {

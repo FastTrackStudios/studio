@@ -307,3 +307,33 @@ fn a_tabs_dot_and_title_are_centred_together() {
     let width = 400.0 - 2.0 * dot - 16.0;
     assert!(width > 15.0 && width < 40.0, "the group centred: a title {width:.1} wide for \"Two\" (dot at {dot})");
 }
+
+/// The rects an svg draws in `fill`: (x, y, width, height).
+fn rects_in(svg: &str, fill: &str) -> Vec<(f64, f64, f64, f64)> {
+    let number = |rect: &str, name: &str| -> f64 {
+        rect.find(&format!(" {name}=\"")).map_or(0.0, |at| {
+            let rest = &rect[at + name.len() + 3..];
+            rest[..rest.find('"').unwrap()].parse().unwrap()
+        })
+    };
+    svg.split("<rect").skip(1).filter(|rect| rect.contains(&format!("fill=\"{fill}\""))).map(|rect| (number(rect, "x"), number(rect, "y"), number(rect, "width"), number(rect, "height"))).collect()
+}
+
+/// A song's progress shows as a line along its tab's foot, and as each
+/// navigator bar's fill and the edge's: drawn as far as it's played. (Their
+/// rectangles were designed 0 wide, or 0 tall, which Frame doesn't draw
+/// whatever their bindings say: no progress showed anywhere.)
+#[test]
+fn how_far_a_song_has_played_is_drawn() {
+    let pages = theme::pages::Pages::fts();
+    let mut tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
+    tab.progress = 0.5;
+    let draw = |role: &str, size: (f64, f64), values: &theme::pages::Values| pages.draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {}).expect("FTS draws it").svg;
+    let colour = |rgb: u32| format!("rgb({},{},{})", rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    let svg = draw(crate::SONG, (400.0, crate::HEIGHT), &crate::tab_values(&tab, false));
+    assert_eq!(rects_in(&svg, &colour(tab.colour)).last().copied(), Some((0.0, crate::HEIGHT - 2.0, 200.0, 2.0)), "half the tab's foot in its colour: {svg}");
+    let svg = draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Verse 1", 0x34D399, 0.25, false));
+    assert!(rects_in(&svg, "rgba(52,211,153,0.33)").iter().any(|r| (r.2 - 75.0).abs() < 1e-6), "a quarter of the bar filled: {svg}");
+    let svg = draw(crate::NAV_EDGE_PAGE, (6.0, 200.0), &crate::nav_values("", 0x34D399, 0.5, false));
+    assert!(rects_in(&svg, "rgb(52,211,153)").iter().any(|r| (r.3 - 100.0).abs() < 1e-6), "half the edge filled: {svg}");
+}

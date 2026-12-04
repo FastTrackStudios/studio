@@ -177,6 +177,39 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     rig.send(last + 1_000, &[0xfc]);
     rig.tick(last + 1_000);
     assert!(!rig.playing(), "stopped within a tick of the stop");
+    let held = rig.at();
+    assert!(held > 4.08, "stopped where the clock stopped, not back where play started (the device's stop behaviour): {held}");
+}
+
+/// Played along with the clock for a second (rendered as it goes, so the
+/// playhead agrees with the clock and nothing is located), a stop stops
+/// where the clock stopped: the device's stop behaviour (back to where
+/// play started, by default) is a person's, not the outside player's.
+#[test]
+fn a_followed_stop_stops_in_place() {
+    let mut rig = Rig::new("midi_clock", "clock");
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(true)})).unwrap();
+    rig.send(0, &[0x90, 61, 100]);
+    rig.send(10, &pointer(4_104.0));
+    rig.send(20, &[0xfb]);
+    rig.tick(20);
+    assert!(rig.playing());
+    // 60 bpm: a tick every 41,667 µs, 2,000 frames at 48 kHz.
+    let mut at = 20;
+    for k in 0..=24u64 {
+        at = 20 + k * 1_000_000 / 24;
+        rig.send(at, &[0xf8]);
+        rig.tick(at);
+        if k < 24 {
+            rig.render(2_000);
+        }
+    }
+    let before = rig.at();
+    assert!((before - 5.0).abs() < 1e-6, "a beat on, played along to the tick: {before}");
+    rig.send(at + 1_000, &[0xfc]);
+    rig.tick(at + 1_000);
+    assert!(!rig.playing());
+    assert!((rig.at() - before).abs() < 1e-6, "stopped in place, not back at 4 s: {}", rig.at());
 }
 
 /// The same jump with no note track: the pointer could be beat 8 (song 1)
@@ -335,4 +368,105 @@ fn mtc_locks_locates_rides_and_stops() {
     rig.send(last + 5_000, &[0xf0, 0x7f, 0x7f, 0x01, 0x01, 2 << 5, 0, 20, 5, 0xf7]);
     rig.tick(last + 5_000);
     assert!(!rig.playing(), "a full frame is a stop, at once");
+}
+
+// ── A rehearsal: what the player sends, generated from the table ─────────
+
+/// Two songs either side of beat 4,096 (as the recital's Not Too Much
+/// Longer and Fire are, its tempo stepping from 116 to 95 between them),
+/// each a part of one session (from its own seconds, as the recital's are).
+fn recital_like(notes: bool) -> Arrangement {
+    let at_4276 = 4_276.0 * 60.0 / 116.0;
+    let tempo = vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 116.0 }, TempoPoint { beats: 4_276.0, seconds: at_4276, bpm: 95.0 }];
+    let table = Arrangement { tempo, songs: vec![] };
+    let song = |entry, start_beats: f64, end_beats, note| OutsideSong {
+        entry,
+        title: format!("{entry}"),
+        start_beats,
+        end_beats,
+        session_start: table.seconds_at(start_beats),
+        note: notes.then_some(note),
+    };
+    Arrangement { songs: vec![song(18, 3_762.0, 4_270.0, 70), song(17, 4_282.0, 4_694.0, 71)], ..table }
+}
+
+/// Send `stream` through the rig's port as it would arrive, rendering the
+/// engine as the time passes and ticking it as the window does; at every
+/// 24th message, the follow state checked against where the stream is.
+fn rehearse(rig: &mut Rig, table: &Arrangement, stream: &[(u64, Vec<u8>)], start_seconds: f64) -> std::collections::BTreeSet<Option<u64>> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rendered_us = 0u64;
+    for (n, (at, bytes)) in stream.iter().enumerate() {
+        rig.send(*at, bytes);
+        if n % 24 != 0 && bytes[0] == 0xf8 || bytes[0] == 0xf1 && n % 96 != 0 {
+            continue;
+        }
+        let frames = (at - rendered_us) * 48 / 1_000;
+        if frames > 0 {
+            rig.render(frames);
+            rendered_us += frames * 1_000 / 48;
+        }
+        let following = rig.tick(*at);
+        let seconds = start_seconds + *at as f64 / 1e6;
+        let beats = table.beats_at(seconds);
+        match following.place {
+            Some(Place::Song { entry, seconds: place }) => {
+                let song = table.songs.iter().find(|s| s.entry == entry).unwrap();
+                assert!(beats > song.start_beats - 0.05 && beats < song.end_beats + 0.05, "beat {beats}: song {entry}");
+                // The session's seconds are the arrangement's here.
+                assert!((place - seconds).abs() < 0.05, "beat {beats}: placed at {place}, the stream is at {seconds}");
+                if following.playing {
+                    assert!(rig.playing());
+                    assert!((rig.at() - place).abs() < 0.05, "the playhead at {} for {place}", rig.at());
+                }
+                seen.insert(Some(entry));
+            }
+            Some(Place::Between) => {
+                assert!(beats > 4_270.0 - 0.05 && beats < 4_282.0 + 0.05, "between only in the gap: beat {beats}");
+                assert!(!rig.playing(), "between songs: held");
+                seen.insert(None);
+            }
+            // Nothing placed before a position is heard (the chased note first).
+            None if following.position.is_none() => {}
+            other => panic!("beat {beats}: {other:?}"),
+        }
+    }
+    seen
+}
+
+/// Route A rehearsed: the clock, pointer and song notes Live would send
+/// from inside the song before beat 4,096, across it, through the gap and
+/// into the next song, followed song by song, place by place.
+#[test]
+fn a_rehearsed_clock_and_song_notes_are_followed_across_beat_4096() {
+    let mut rig = Rig::new("midi_clock", "rehearsal clock");
+    let table = recital_like(true);
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    let from = 4_080.0;
+    let stream = midi_sync::rehearsal::clock(&table, from, 4_290.0);
+    let seen = rehearse(&mut rig, &table, &stream, table.seconds_at(from));
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [None, Some(17), Some(18)], "both songs and the gap");
+    assert!(!rig.playing(), "the stop at the end");
+}
+
+/// Route B rehearsed: MIDI Time Code an hour on (01:00:00:00 at the
+/// arrangement's start, the offset −3,600 s), no song notes: the same
+/// songs and places, and the full frame at the end stops it.
+#[test]
+fn a_rehearsed_timecode_is_followed_across_beat_4096_without_notes() {
+    let mut rig = Rig::new("mtc", "rehearsal timecode");
+    let table = recital_like(false);
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    run(&rig.engine, "transport_link.set_frame_rate", json!({"rate": "ebu25"})).unwrap();
+    run(&rig.engine, "transport_link.set_clock_offset", json!({"seconds": -3_600.0})).unwrap();
+    let (from, until) = (table.seconds_at(4_080.0), table.seconds_at(4_290.0));
+    let stream = midi_sync::rehearsal::timecode(from, until, transport_link::FrameRate::Ebu25, 3_600.0);
+    // The stream starts on the first even frame at or after `from`.
+    let first = stream.first().map(|_| ((from + 3_600.0) * 25.0).ceil() as u64 + 1 & !1).unwrap();
+    let seen = rehearse(&mut rig, &table, &stream[..stream.len() - 1], first as f64 / 25.0 - 3_600.0);
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [None, Some(17), Some(18)]);
+    let (end, full) = stream.last().unwrap();
+    rig.send(*end, full);
+    rig.tick(*end);
+    assert!(!rig.playing(), "the full frame at the end stops it");
 }

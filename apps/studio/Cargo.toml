@@ -199,6 +199,9 @@ setlist-bar.workspace = true
 ableton.workspace = true
 arrangement-table.workspace = true
 transport-link.workspace = true
+# `studio rehearse`: the player's stream, generated, out of a virtual port.
+midi-sync.workspace = true
+midir = "0.11.1"
 # `studio sync-check`: a session's sound at each of a REAPER project's regions.
 rpp.workspace = true
 hound.workspace = true
