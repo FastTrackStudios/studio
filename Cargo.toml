@@ -327,6 +327,7 @@ set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
 setlist = { path = "features/setlists/setlists/setlist" }
+setlist-bar = { path = "features/setlists/performing/setlist-bar" }
 setlist-conformance = { path = "features/setlists/setlists/setlist-conformance" }
 setlist-fake = { path = "features/setlists/setlists/setlist-fake" }
 setlist-files = { path = "features/setlists/setlists/setlist-files" }

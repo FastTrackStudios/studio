@@ -17657,6 +17657,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-bar"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "kurbo 0.13.1",
+ "marker",
+ "peniko 0.6.1",
+ "project",
+ "setlist",
+ "song",
+ "theme",
+ "theme-widget",
+]
+
+[[package]]
 name = "setlist-conformance"
 version = "0.1.0"
 dependencies = [
@@ -18997,6 +19012,7 @@ dependencies = [
  "session-people",
  "session-text",
  "setlist",
+ "setlist-bar",
  "setlist-import",
  "show",
  "showcase-kit",
