@@ -19,9 +19,8 @@ timebase.workspace = true
 time.workspace = true
 # How each note and key is written.
 spelling.workspace = true
-# The kit's palette: every colour the editor draws.
-strip-art.workspace = true
-# Other people's presence: the look's pages (`editor.pointer`).
+# The look: every page the editor is drawn by (`editor.*`), and where a
+# note's start and end are taken hold of (`editor.note`'s `@start`, `@end`).
 theme.workspace = true
 # The editor as one painted widget: its camera, its sheet, its meter.
 midi-editor-canvas.workspace = true
@@ -32,13 +31,13 @@ dioxus.workspace = true
 [dev-dependencies]
 proptest = "1"
 track.workspace = true
-# The gesture tests: the editor mounted headless on the `midi` fixture (tests/gestures.rs).
+# The gesture tests: the editor mounted headless on the `midi` fixture (tests/it/gestures.rs).
 view-test.workspace = true
 view-fixtures.workspace = true
 view-shell.workspace = true
 timeline-view-model.workspace = true
 project.workspace = true
-# The interaction clips (tests/interactions.rs): apps/showcase/midi-editor.styx
+# The interaction clips (tests/it/interactions.rs): apps/showcase/midi-editor.styx
 # run through the showcase kit's runner, as the showcase runs the arrangement's.
 showcase-kit.workspace = true
 headless-window.workspace = true

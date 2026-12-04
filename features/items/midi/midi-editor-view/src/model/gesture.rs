@@ -65,18 +65,28 @@ pub enum Hit {
 
 /// What's under `x`, `y` in the roll seen by `camera`: a note's body or,
 /// within [`EDGE_PX`] (a third of a short note), its edge. The note drawn
-/// last, on top, wins.
+/// last, on top, wins. The editor asks [`hit_with`] its pack's edges.
 pub fn hit(content: &MidiItem, camera: &Camera, x: f64, y: f64) -> Hit {
+    hit_with(content, camera, x, y, &|w, _| {
+        let edge = EDGE_PX.min(w / 3.0);
+        (edge, edge)
+    })
+}
+
+/// [`hit`], with each note's edges as wide as `edges` says for a note `w`
+/// by `h` pixels drawn: `(start, end)`, from the look's `editor.note` page
+/// (its `@start` and `@end` hit areas).
+pub fn hit_with(content: &MidiItem, camera: &Camera, x: f64, y: f64, edges: &dyn Fn(f64, f64) -> (f64, f64)) -> Hit {
     let Some(pitch) = camera.pitch_at(y) else { return Hit::Empty };
     for (id, note) in content.notes.iter().rev().filter(|(_, note)| note.pitch == pitch) {
         let (left, right) = (camera.x_of(note.start as f64), camera.x_of(note.end() as f64));
         if x < left || x > right {
             continue;
         }
-        let edge = EDGE_PX.min((right - left) / 3.0);
-        return if x - left <= edge {
+        let (start, end) = edges(right - left, camera.row);
+        return if x - left <= start {
             Hit::Edge(*id, Edge::Start)
-        } else if right - x <= edge {
+        } else if right - x <= end {
             Hit::Edge(*id, Edge::End)
         } else {
             Hit::Body(*id)

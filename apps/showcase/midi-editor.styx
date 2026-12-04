@@ -6,7 +6,7 @@
 // name is one of `midi_editor_view::GESTURES`, so a gesture with no clip
 // shows. What each leaves is a committed snapshot, and `expect` names what
 // must be on screen after ("2 of the note G5" counts). Tested, through the
-// showcase kit's runner, by midi-editor-view's tests/interactions.rs.
+// showcase kit's runner, by midi-editor-view's tests/it/interactions.rs.
 //
 // Names (`midi_editor_view::POINTING`): "the note G5 of bar 1", "the start
 // of …", "the end of …", "the row of C4 in bar 2", "the row of C5 at beat

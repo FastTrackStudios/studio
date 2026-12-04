@@ -12002,7 +12002,6 @@ dependencies = [
  "proptest",
  "showcase-kit",
  "spelling",
- "strip-art",
  "tempo-map",
  "theme",
  "time 0.1.0",

@@ -487,6 +487,20 @@ fn a_hit_is_a_body_an_edge_or_nothing() {
 }
 
 #[test]
+fn a_note_s_edges_are_as_wide_as_the_look_says() {
+    let c = content();
+    let camera = Camera { zoom: 96.0, row: 10.0, left: 0.0, top: 80.0 };
+    let y = camera.y_of(62) + 5.0;
+    // A look whose start is the left 40% of a note, its end the last 10 px.
+    let wide = |w: f64, _: f64| (w * 0.4, 10.0);
+    assert_eq!(gesture::hit_with(&c, &camera, 510.0, y, &wide), Hit::Edge(n(4), Edge::Start), "inside 40%");
+    assert_eq!(gesture::hit(&c, &camera, 510.0, y), Hit::Body(n(4)), "the default's 5 px");
+    assert_eq!(gesture::hit_with(&c, &camera, 570.0, y, &wide), Hit::Edge(n(4), Edge::End));
+    // A look with no edge areas: a note is all body.
+    assert_eq!(gesture::hit_with(&c, &camera, 481.0, y, &|_, _| (0.0, 0.0)), Hit::Body(n(4)));
+}
+
+#[test]
 fn a_selection_drops_notes_someone_removed() {
     let mut c = content();
     c.notes.remove(&n(2));

@@ -14,9 +14,12 @@
 //!   editor's own (view state). While a drag moves, the editor draws what
 //!   letting go would leave, applied by the contract's own rule.
 //!
-//! Colours are the kit's palette (`strip_art::theme::Theme`, from context
-//! or its default) and nothing else, so a theme covers the editor: when
-//! the theme packs land, [`view::Ink::of`] is the one place they're read.
+//! **Every pixel is the look's**: each part is a page of the theme pack
+//! (`editor.*`, in the theme spec), painted by `midi-editor-canvas`; the
+//! view binds fields and fills the sheet. A pack lacking a page draws
+//! FastTrackStudio's. Where a press takes hold of a note's start or end is
+//! the `editor.note` page's `@start` and `@end`, so a pack that draws a
+//! note differently is hit as it draws it.
 //!
 //! What it depends on: contracts (`midi-item`, `item`, `tempo-map`,
 //! `timebase`, `spelling`) and the kit; never an engine or a store.
@@ -24,7 +27,7 @@
 pub mod model;
 pub mod view;
 
-pub use view::{Ink, MidiEditor, Other, Pointing};
+pub use view::{MidiEditor, Other, Pointing};
 
 /// What can be pointed at in the MIDI editor, by name: `(phrase, find)`,
 /// for a script (`showcase`'s vocabulary). `find` is attribute selectors
