@@ -106,6 +106,9 @@ pub struct Editing<'a> {
     pub snap: bool,
     /// This person's id base (a multiple of [`ID_SPAN`]; 0 alone).
     pub ids: u64,
+    /// Where the notes are, when the editor keeps an index of them: a
+    /// marquee then reads only the notes it crosses (#899).
+    pub index: Option<&'a super::index::NoteIndex>,
 }
 
 impl Editing<'_> {
@@ -226,7 +229,10 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             }
             let (t0, t1) = (from.ticks.min(at.ticks), from.ticks.max(at.ticks));
             let (p0, p1) = (from.pitch.min(at.pitch), from.pitch.max(at.pitch));
-            let inside = ed.content.notes.iter().filter(|(_, note)| (p0..=p1).contains(&note.pitch) && note.start <= t1 && note.end() >= t0).map(|(id, _)| *id);
+            let inside: Vec<NoteId> = match ed.index {
+                Some(index) => index.within((t0, t1), (p0, p1)).0,
+                None => ed.content.notes.iter().filter(|(_, note)| (p0..=p1).contains(&note.pitch) && note.start <= t1 && note.end() >= t0).map(|(id, _)| *id).collect(),
+            };
             let mut selection = if *add { ed.selection.clone() } else { BTreeSet::new() };
             selection.extend(inside);
             Done::selects(selection)

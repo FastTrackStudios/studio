@@ -42,7 +42,7 @@ fn line(name: &str, mut times: Vec<Duration>) -> String {
 #[test]
 #[ignore = "a measurement, printed: PERF.md has the numbers"]
 fn frame_times() {
-    for n in [1_000u64, 10_000] {
+    for n in [1_000u64, 10_000, 100_000] {
         let open = {
             let start = Instant::now();
             let _ = opened_with(n, (1600, 900));
@@ -100,4 +100,48 @@ fn frame_times() {
         println!("  {} ({notes} notes on screen)", line("scroll near", scroll_near));
         println!("  {}", line("paint near", paint_near));
     }
+}
+
+/// What the document side costs at 100,000 notes: reading an item's
+/// fields, a one-note change read again, a quantise of every note (the
+/// rule, then its fields written), and that edit run through the editor's
+/// host and drawn. A measurement:
+/// `cargo test -p midi-editor-view --release --test it frames::bulk_times -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, printed: PERF.md has the numbers"]
+fn bulk_times() {
+    use midi_item::{MidiItem, tools::Grid};
+    let time = |f: &mut dyn FnMut()| {
+        let start = Instant::now();
+        f();
+        start.elapsed().as_secs_f64() * 1e3
+    };
+    let mut view = opened_with(100_000, (1600, 900));
+    let item = view.project().items.get(ids::ITEM).expect("the item").clone();
+    let mut content = MidiItem::new();
+    let decode = time(&mut || content = MidiItem::of(&item).expect("MIDI"));
+    let all: Vec<NoteId> = content.notes.keys().copied().collect();
+    let quantize = MidiItemAction::QuantizeTo { id: ids::ITEM, notes: all.clone(), grid: Grid { division: 240, offset: 0, swing: 0.5 }, strength: 1.0, what: Default::default(), within: 0, leave: 0 };
+    let mut after = MidiItem::new();
+    let rule = time(&mut || after = content.apply(&quantize).expect("quantised"));
+    let mut written = item.data.clone();
+    let write = time(&mut || written = after.write_into(&item.data));
+    let one = content.apply(&MidiItemAction::MoveNotes { id: ids::ITEM, notes: vec![NoteId(10_500)], ticks: 10, semitones: 0 }).expect("moved").write_into(&item.data);
+    let reread = time(&mut || {
+        let _ = content.reread(&item.data, &one);
+    });
+    let run = time(&mut || {
+        view.with_bench(|bench| bench.run_midi(quantize.clone())).expect("run");
+        view.settle();
+    });
+    // A marquee over four bars of every row, through the index (the rule's
+    // scan of every note beside it).
+    let index = midi_editor_view::model::index::NoteIndex::of(&after);
+    let marquee = time(&mut || {
+        let _ = index.within((90_000 * 240, 90_000 * 240 + 4 * 3840), (0, 127));
+    });
+    let scan = time(&mut || {
+        let _ = after.notes.iter().filter(|(_, n)| n.end() >= 90_000 * 240 && n.start <= 90_000 * 240 + 4 * 3840).count();
+    });
+    println!("100,030 notes: decode {decode:.1} ms, one-note reread {reread:.1} ms, quantize_to rule {rule:.1} ms + fields written {write:.1} ms, run through the editor and drawn {run:.1} ms, marquee by index {marquee:.3} ms (scan {scan:.2} ms)");
 }

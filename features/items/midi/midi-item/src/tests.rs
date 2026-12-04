@@ -388,3 +388,28 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_one_note_change_rereads_one_note() {
+    let mut big = MidiItem::new();
+    for k in 0..100_000u64 {
+        big.notes.insert(n(k), Note::new(k as i64 * 240, 240, 36 + (k % 60) as u8, 100));
+    }
+    let was = big.write_into(&item::KindData::new());
+    // Someone else moves one note: one field changes.
+    let moved = big.apply(&MidiItemAction::MoveNotes { id: ID, notes: vec![n(500)], ticks: 10, semitones: 0 }).unwrap();
+    let now = moved.write_into(&was);
+    let (reread, read) = big.reread(&was, &now).unwrap();
+    assert_eq!(read, 1, "one field read again, not 100,000");
+    assert_eq!(reread, moved);
+    assert_eq!(big.reread(&was, &was.clone()).unwrap().1, 0, "shared fields: nothing read");
+}
+
+#[test]
+fn a_reread_forgets_what_went() {
+    let c = content();
+    let was = c.write_into(&item::KindData::new());
+    let less = c.apply(&MidiItemAction::RemoveNotes { id: ID, notes: vec![n(2)] }).unwrap();
+    let (reread, read) = c.reread(&was, &less.write_into(&was)).unwrap();
+    assert_eq!((reread, read), (less, 1));
+}

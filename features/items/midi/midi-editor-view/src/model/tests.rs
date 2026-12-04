@@ -49,7 +49,7 @@ fn some(ids: &[u64]) -> BTreeSet<NoteId> {
 }
 
 fn ed<'a>(content: &'a MidiItem, selection: &'a BTreeSet<NoteId>) -> Editing<'a> {
-    Editing { item: ITEM, content, selection, grid: 240, snap: true, ids: 0 }
+    Editing { item: ITEM, content, selection, grid: 240, snap: true, ids: 0, index: None }
 }
 
 fn at(ticks: i64, pitch: u8) -> At {
