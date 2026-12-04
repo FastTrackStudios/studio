@@ -179,6 +179,8 @@ dioxus-native = { workspace = true, optional = true }
 # sessions and a setlist, and one opened.
 setlist.workspace = true
 setlist-import.workspace = true
+# The setlist bar across the window's top, and the setlists open.
+setlist-bar.workspace = true
 song.workspace = true
 session-text.workspace = true
 

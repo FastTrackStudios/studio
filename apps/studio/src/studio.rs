@@ -247,6 +247,36 @@ impl Studio {
         studio
     }
 
+    /// Follow another session the engine opened (a song of the setlist
+    /// switched to, another folder opened): this window's copy of the old
+    /// one is dropped with its carrier, and it takes `parts` (an empty copy
+    /// and a carrier of its own into the same session), which the engine
+    /// fills on the next exchange. Its view (screenset, zoom, tool) stays.
+    /// Never merged into the old copy: two songs' documents would become one.
+    pub fn follow_session(&mut self, parts: Parts, now_ms: f64) {
+        let me = Me {
+            author: self.who.author,
+            name: self.who.name.clone(),
+            role: self.who.role,
+            device: self.who.device,
+        };
+        // The old host, its link and its carrier go here, before the new one connects.
+        self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
+        self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
+        self.project = parts.project;
+        self.shared = parts.shared;
+        self.transport = parts.transport;
+        self.gesture = None;
+        self.shut_once.clear();
+        self.shut_looked = None;
+        self.prune();
+        // Who we are, now; what we have (nothing) waits for the next
+        // heartbeat: the engine sends the song to everyone as it opens it,
+        // and a version said before our carrier's arrival reaches it would
+        // be answered to a peer it doesn't know yet.
+        self.host.set_presence(self.presence(), now_ms);
+    }
+
     pub fn who(&self) -> &Who {
         &self.who
     }

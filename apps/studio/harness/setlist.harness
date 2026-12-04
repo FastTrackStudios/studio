@@ -1,0 +1,23 @@
+# The setlist bar over an imported setlist (`just setlist-import --charts` first). Run with
+# `SETLIST_DATA=<the import's folder> just harness apps/studio/harness/setlist.harness --size 5120x1440 --session "<the import's folder>/Songs/Sleigh Ride"`
+join Cody
+as Cody
+setlist $SETLIST_DATA/Songs $SETLIST_DATA/Setlists merry-and-bright
+frames 30
+shot setlist-first.png
+# A song further on, played a little: its tab raised, the first left where it was.
+do {"action": "perform.go_to_song", "entry": 8}
+settle
+play
+frames 480
+stop
+frames 10
+shot setlist-switched.png
+# The next song by name (Alt+Right does the same), then the switcher's menu.
+do {"action": "perform.next_song"}
+settle
+frames 30
+shot setlist-next.png
+click 110 17
+frames 10
+shot setlist-switcher.png
