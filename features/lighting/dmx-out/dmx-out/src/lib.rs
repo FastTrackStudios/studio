@@ -124,6 +124,17 @@ pub enum UsbDevice {
 }
 
 impl UsbDevice {
+    /// A port as a person names it: `serial:<number>` for a serial number,
+    /// anything else a path. Nothing named, none.
+    #[must_use]
+    pub fn named(text: &str) -> Option<UsbDevice> {
+        let device = match text.strip_prefix("serial:") {
+            Some(serial) => UsbDevice::Serial(serial.into()),
+            None => UsbDevice::Path(text.into()),
+        };
+        (!device.is_empty()).then_some(device)
+    }
+
     fn is_empty(&self) -> bool {
         match self {
             UsbDevice::Serial(name) | UsbDevice::Path(name) => name.is_empty(),

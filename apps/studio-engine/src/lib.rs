@@ -138,9 +138,10 @@ pub enum DmxOutput {
     /// Nowhere.
     #[default]
     Off,
-    /// sACN and Art-Net on the network (`dmx-artnet`), each universe once
-    /// it's patched to an output ([`Engine::dmx_out`]).
-    Network,
+    /// The outputs' sender (`dmx-artnet`): sACN and Art-Net on the network
+    /// and USB serial ports, each universe once it's patched to an output
+    /// ([`Engine::dmx_out`]).
+    Sender,
 }
 
 /// How to build the engine.
@@ -630,9 +631,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
-    if config.dmx == DmxOutput::Network {
-        let network: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
-        dmx.set(Some(network));
+    if config.dmx == DmxOutput::Sender {
+        let sender: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
+        dmx.set(Some(sender));
     }
     #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
     let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);

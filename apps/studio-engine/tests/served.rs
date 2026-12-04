@@ -79,8 +79,8 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("listen.measure_sections", "which tracks are sung: the song says no track's part (render engine: a section's sung part)"),
     // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
     // the engine here has none (tests/lighting.rs serves them with one).
-    ("dmx_output", "a DMX output (sACN or Art-Net) set for the engine"),
-    ("dmx_output_read", "a DMX output (sACN or Art-Net) set for the engine"),
+    ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
+    ("dmx_output_read", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

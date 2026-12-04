@@ -19220,6 +19220,7 @@ dependencies = [
  "dioxus-native",
  "dioxus-ssr",
  "dirs",
+ "dmx-out",
  "dock",
  "dock-model",
  "effect-chains",

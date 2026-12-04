@@ -350,3 +350,94 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
     assert!(listed.to_string().contains("\"universe\":2"), "{listed}");
     assert!(run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(), "no universe 0");
 }
+
+/// A pseudo-terminal's two ends: the master to read, the slave's path to
+/// give the engine as its USB port (never a device already on the machine).
+#[cfg(target_os = "linux")]
+fn pty() -> (std::fs::File, String) {
+    use std::os::fd::FromRawFd as _;
+    // SAFETY: posix_openpt returns a new descriptor or -1; grantpt,
+    // unlockpt and ptsname_r are given it and a buffer of the length passed.
+    unsafe {
+        let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        assert!(master >= 0, "a pseudo-terminal");
+        assert_eq!(libc::grantpt(master), 0);
+        assert_eq!(libc::unlockpt(master), 0);
+        let mut name = [0 as libc::c_char; 128];
+        assert_eq!(libc::ptsname_r(master, name.as_mut_ptr(), name.len()), 0);
+        let path = std::ffi::CStr::from_ptr(name.as_ptr()).to_str().unwrap().to_string();
+        (std::fs::File::from_raw_fd(master), path)
+    }
+}
+
+/// The launch's `--dmx-usb`, end to end: the engine started with the
+/// outputs' sender (`DmxOutput::Sender`, as `studio --dmx-usb` starts it),
+/// universe 1 patched to a USB port by the same action the app runs, and a
+/// lighting item playing: the bytes the port carries are the start code and
+/// the universe the outlet holds under the playhead. The port is a
+/// pseudo-terminal opened by the real serial code (250 kbaud 8N2).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lighting_item_playing_reaches_a_usb_ports_bytes() {
+    use dmx_out::DmxOut as _;
+    use std::io::Read as _;
+    use studio_engine::{Config, DmxOutput, Output as Sound};
+    use transport::Transport as _;
+
+    let (mut master, port) = pty();
+    let engine = studio_engine::start(Config {
+        output: Sound::Offline,
+        dmx: DmxOutput::Sender,
+        ..Config::default()
+    })
+    .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lights.json");
+    std::fs::write(&path, serde_json::to_string(&project_of(&lights())).unwrap()).unwrap();
+    engine.open(&path).unwrap();
+
+    let output = dmx_out::Output::new(1, dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Path(port.clone()))));
+    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).unwrap();
+    engine
+        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .expect("universe 1 patched to the USB port");
+
+    // Every 513 bytes the port carries, as they come.
+    let (tx, frames) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        loop {
+            let mut frame = vec![0_u8; 513];
+            if master.read_exact(&mut frame).is_err() || tx.send(frame).is_err() {
+                return;
+            }
+        }
+    });
+
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut samples = Vec::with_capacity(2 * 240_000);
+    engine.render_into(240_000, &mut samples).unwrap();
+    let want = *engine.lights().expect("lighting").universe(1).expect("universe 1 is patched");
+    assert!(want.iter().any(|level| *level > 0), "something is lit at 5 s");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut at = 10.0;
+    let mut heard = None;
+    while std::time::Instant::now() < deadline {
+        engine.send_lights(at);
+        at += 1.0;
+        if let Ok(frame) = frames.recv_timeout(std::time::Duration::from_millis(100))
+            && frame[1..] == want[..]
+        {
+            heard = Some(frame);
+            break;
+        }
+    }
+    let frame = heard.expect("the lit universe on the port within 5 s");
+    assert_eq!(frame[0], 0, "the start code first");
+
+    let status = engine.dmx_out().unwrap().status();
+    let usb = status.universes[0].usb.clone().expect("universe 1 has a port");
+    assert!(usb.connected, "{status:?}");
+    assert_eq!(usb.path.as_deref(), Some(port.as_str()));
+    assert_eq!(status.universes[0].protocols, [dmx_out::Protocol::Usb]);
+}

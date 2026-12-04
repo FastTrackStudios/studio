@@ -47,8 +47,11 @@
 //! window). `--offline` renders nowhere instead of the sound card;
 //! `--null` plays in real time to the null device (no sound card).
 //! `--dmx-to <ip>` sends the lighting's universe 1 as sACN to that address
-//! (a 3D viewer on this machine: `--dmx-to 127.0.0.1`), the engine's
-//! `--dmx network`.
+//! (a 3D viewer on this machine: `--dmx-to 127.0.0.1`); `--dmx-usb <port>`
+//! sends it out of a USB DMX converter ("Open DMX": a path such as
+//! `/dev/ttyUSB0` or `/dev/cu.usbserial-A10KXYZ1`, or `serial:<number>`).
+//! Either, or both at once, starts the engine's outputs' sender
+//! (`DmxOutput::Sender`).
 //! `--headless` (and any build without the `window` feature) draws the
 //! window off screen for two seconds and prints what it showed.
 //!
@@ -108,6 +111,8 @@ struct Options {
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
     dmx_to: Option<std::net::Ipv4Addr>,
+    /// The USB DMX port universe 1 goes out of, if any (`--dmx-usb <port>`).
+    dmx_usb: Option<dmx_out::UsbDevice>,
     /// The setlists opened at the start (`--setlist <id>`, as many as
     /// given): the last one shown, its first song's session loaded; the
     /// others open in the setlist bar's switcher.
@@ -130,6 +135,7 @@ impl Options {
             keep: false,
             import_to: None,
             dmx_to: None,
+            dmx_usb: None,
             setlists: Vec::new(),
             stage_desk: false,
         };
@@ -163,13 +169,17 @@ impl Options {
                     let ip = args.next().and_then(|ip| ip.parse().ok());
                     options.dmx_to = Some(ip.ok_or("--dmx-to takes an IPv4 address (127.0.0.1 for a viewer on this machine)")?);
                 }
+                "--dmx-usb" => {
+                    let port = args.next().and_then(|port| dmx_out::UsbDevice::named(port));
+                    options.dmx_usb = Some(port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?);
+                }
                 "--import-to" => {
                     let to = args.next().map(PathBuf::from);
                     options.import_to = Some(to.ok_or("--import-to takes the new session folder an old Studio song is imported into")?);
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>] [--dmx-usb <port | serial:N>] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -270,11 +280,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(
         if joining.is_some() { Output::Offline } else { options.output },
-        options.dmx_to.is_some(),
+        options.dmx_to.is_some() || options.dmx_usb.is_some(),
         interface.as_ref().filter(|_| joining.is_none()),
     )?);
-    if let Some(ip) = options.dmx_to {
-        send_dmx_to(&engine, ip)?;
+    if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
+        send_dmx(&engine, output)?;
     }
     if let (Some(_), Some(folder)) = (&joining, &folder) {
         engine.use_media_of(folder);
@@ -549,10 +559,10 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
-fn start(output: Output, network_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
+fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
     let config = Config {
         output,
-        dmx: if network_dmx { studio_engine::DmxOutput::Network } else { studio_engine::DmxOutput::Off },
+        dmx: if send_dmx { studio_engine::DmxOutput::Sender } else { studio_engine::DmxOutput::Off },
         // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
         // or this device's settings when they open): off by default; its
         // block and window the setting's defaults (a changed block or window
@@ -573,7 +583,7 @@ fn start(output: Output, network_dmx: bool, interface: Option<&signal_performanc
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
-            start(Output::Offline, network_dmx, None)
+            start(Output::Offline, send_dmx, None)
         }
         (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }
@@ -597,18 +607,33 @@ fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Universe 1 as sACN to `ip`, at the DMX rate, a keepalive a second.
-fn send_dmx_to(engine: &Engine, ip: std::net::Ipv4Addr) -> Result<(), String> {
-    let output = serde_json::json!({
-        "universe": 1,
-        "enabled": true,
-        "kinds": [{"kind": "sacn", "priority": 100, "multicast": false, "unicast": [{"ip": ip.octets(), "port": 5568}]}],
-        "max_hz": 40,
-        "keepalive_hz": 1,
+/// Universe 1 as the launch's flags ask: sACN to `to` (unicast, priority
+/// 100), out of the USB port `usb` (its default rate and timing), or both;
+/// a changed frame at most 40 times a second, a keepalive a second.
+fn universe_one(to: Option<std::net::Ipv4Addr>, usb: Option<dmx_out::UsbDevice>) -> Option<dmx_out::Output> {
+    let sacn = to.map(|ip| {
+        dmx_out::OutputKind::Sacn(dmx_out::Sacn {
+            multicast: false,
+            unicast: vec![dmx_out::Destination { ip: ip.octets(), port: 5568 }],
+            ..dmx_out::Sacn::default()
+        })
     });
-    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to: {why}"))?;
-    let request = Request::from_value(call).map_err(|why| format!("--dmx-to: {why}"))?;
-    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to: {why:?}"))
+    let usb = usb.map(|device| dmx_out::OutputKind::Usb(dmx_out::Usb::new(device)));
+    let kinds: Vec<dmx_out::OutputKind> = sacn.into_iter().chain(usb).collect();
+    (!kinds.is_empty()).then_some(dmx_out::Output {
+        universe: 1,
+        enabled: true,
+        kinds,
+        max_hz: 40.0,
+        keepalive_hz: 1.0,
+    })
+}
+
+/// `output` patched through the engine's own action (`dmx_output.add_output`).
+fn send_dmx(engine: &Engine, output: dmx_out::Output) -> Result<(), String> {
+    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    let request = Request::from_value(call).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to/--dmx-usb: {why:?}"))
 }
 
 /// Open `path`: a session folder (made if it isn't there), or a file the
@@ -743,5 +768,29 @@ mod tests {
         std::fs::write(&rpp, "<REAPER_PROJECT\n>").expect("a project file");
         assert_eq!(session_folder(&rpp), None, "a project file opens into no folder");
         assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
+    }
+
+    fn parsed(args: &[&str]) -> Result<Options, String> {
+        Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_show_goes_out_of_a_usb_port_from_the_launch() {
+        let options = parsed(&["--setlist", "recital", "--dmx-usb", "serial:A10K"]).unwrap();
+        assert_eq!(options.dmx_usb, Some(dmx_out::UsbDevice::Serial("A10K".into())));
+        let output = universe_one(options.dmx_to, options.dmx_usb).expect("universe 1 goes out");
+        assert_eq!(output.universe, 1);
+        assert_eq!(output.kinds, vec![dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into())))]);
+        assert!(output.check().is_ok(), "the engine's rule takes it");
+
+        let both = parsed(&["--dmx-to", "127.0.0.1", "--dmx-usb", "/dev/ttyUSB0"]).unwrap();
+        let output = universe_one(both.dmx_to, both.dmx_usb).unwrap();
+        let protocols: Vec<dmx_out::Protocol> = output.kinds.iter().map(dmx_out::OutputKind::protocol).collect();
+        assert_eq!(protocols, [dmx_out::Protocol::Sacn, dmx_out::Protocol::Usb], "one universe, both ways");
+        assert!(output.check().is_ok());
+
+        assert!(universe_one(None, None).is_none(), "no flag, no output");
+        assert!(parsed(&["--dmx-usb"]).is_err());
+        assert!(parsed(&["--dmx-usb", "serial:"]).is_err());
     }
 }
