@@ -102,17 +102,17 @@ fn add_envelope_on_a_free_target() {
 
 #[test]
 fn an_envelope_is_retargeted_with_its_points_or_refused() {
-    let retargeted = apply(SetEnvelopeTarget { id: e(1), target: Target::Pan(TrackId(1)).into() }).unwrap();
+    let retargeted = apply(RemapEnvelope { id: e(1), to: Target::Pan(TrackId(1)).into() }).unwrap();
     assert_eq!(retargeted.on(&Target::Pan(TrackId(1)).address()).unwrap().id, e(1));
     assert!(retargeted.on(&Target::Volume(TrackId(1)).address()).is_none(), "the old parameter is free");
     assert_eq!(times(&retargeted, 1), [0.0, 4.0], "its points kept");
     assert_eq!(
-        apply(SetEnvelopeTarget { id: e(1), target: Target::Parameter { slot: BlockId(7), index: 3 }.into() }),
+        apply(RemapEnvelope { id: e(1), to: Target::Parameter { slot: BlockId(7), index: 3 }.into() }),
         Err(AutomationError::TargetTaken { id: e(2) })
     );
-    assert_eq!(apply(SetEnvelopeTarget { id: e(9), target: Target::Pan(TrackId(1)).into() }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
+    assert_eq!(apply(RemapEnvelope { id: e(9), to: Target::Pan(TrackId(1)).into() }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
     // Onto its own target: nothing changes.
-    assert_eq!(apply(SetEnvelopeTarget { id: e(1), target: Target::Volume(TrackId(1)).into() }), Ok(automation()));
+    assert_eq!(apply(RemapEnvelope { id: e(1), to: Target::Volume(TrackId(1)).into() }), Ok(automation()));
 }
 
 #[test]
@@ -363,6 +363,106 @@ fn an_envelope_saved_with_a_target_loads_and_is_saved_with_its_address() {
     assert_eq!(saved["target"], serde_json::json!({"holder": {"track": 2}, "parameter": "volume"}));
     assert_eq!(serde_json::from_value::<Envelope>(saved).unwrap(), old);
     let retarget: AutomationAction = serde_json::from_str(r#"{"action": "set_envelope_target", "id": 1, "target": {"pan": 2}}"#).unwrap();
-    assert_eq!(retarget, SetEnvelopeTarget { id: e(1), target: Target::Pan(TrackId(2)).address() });
+    assert_eq!(retarget, RemapEnvelope { id: e(1), to: Target::Pan(TrackId(2)).address() });
     assert_eq!((range(&old.target), neutral(&old.target), track_of(&old.target)), (Target::Volume(TrackId(2)).range(), 1.0, Some(TrackId(2))));
+}
+
+// ── one address for everything automatable (automation 01, #1085) ───────
+
+mod addresses {
+    use super::*;
+    use parameters::{Address, Holder, Parameter, ParameterId, Taper, Unit, names, strip};
+
+    fn add(address: Address) -> Result<Automation, AutomationError> {
+        apply(AddEnvelope { envelope: Envelope { points: vec![pt(0.0, 0.25), pt(1.0, 0.75)], ..Envelope::new(e(9), address) } })
+    }
+
+    #[test]
+    fn a_named_parameter_can_be_automated() {
+        // A built-in's parameter by name, a block inside a signal chain by
+        // its path, a chain's macro knob, a hosted plug-in's stable id.
+        for parameter in [
+            ParameterId::name("threshold"),
+            ParameterId::name("Main|amp.1|gain"),
+            names::macro_knob(3),
+            ParameterId::Number(0x4a11),
+        ] {
+            let address = Address::new(Holder::Slot(7), parameter.clone());
+            let added = add(address.clone()).unwrap_or_else(|why| panic!("{parameter:?}: {why}"));
+            assert_eq!(added.on(&address).unwrap().id, e(9));
+        }
+    }
+
+    #[test]
+    fn a_lighting_control_and_the_project_take_envelopes_of_normalized_values() {
+        for holder in [Holder::Lighting, Holder::Video, Holder::Project] {
+            let address = Address::new(holder, "busk/1/effect");
+            assert_eq!(range(&address), (0.0, 1.0));
+            assert!(add(address).is_ok(), "{holder:?}");
+        }
+        assert_eq!(
+            add(Address::new(Holder::Lighting, "busk/1/level")).and_then(|a| a.apply(&AddPoint { id: e(9), point: pt(2.0, 1.5) })),
+            Err(AutomationError::ValueOutOfRange { value: 1.5 })
+        );
+    }
+
+    #[test]
+    fn a_strip_takes_only_its_own_parameters() {
+        for address in [
+            Address::new(Holder::Track(1), "cutoff"),
+            Address::new(Holder::Track(1), 3),
+            Address::new(Holder::Take { item: 1, lane: 1 }, strip::PAN),
+            Address::new(Holder::Track(1), strip::PITCH),
+        ] {
+            assert_eq!(add(address.clone()), Err(AutomationError::NotAutomatable), "{address:?}");
+        }
+        // A REAPER envelope kept by its chunk's name is taken, unbounded.
+        let kept = Address::new(Holder::Track(1), "other/PLAYRATEENV");
+        assert!(add(kept.clone()).is_ok());
+        assert_eq!(range(&kept), (f64::MIN, f64::MAX));
+        // Remapping onto a form no strip has is refused the same way.
+        assert_eq!(apply(RemapEnvelope { id: e(1), to: Address::new(Holder::Send(1), strip::WIDTH) }), Err(AutomationError::NotAutomatable));
+    }
+
+    #[test]
+    fn ranges_and_rests_come_from_the_strips_descriptions() {
+        assert_eq!(range(&Address::new(Holder::Track(1), strip::VOLUME)), (0.0, MAX_GAIN));
+        assert_eq!(range(&Address::new(Holder::Master, strip::PAN)), (-1.0, 1.0));
+        assert_eq!(range(&Address::new(Holder::Item(1), strip::PITCH)), (-48.0, 48.0));
+        assert_eq!(range(&Address::new(Holder::Track(1), strip::TRIM_VOLUME)), (0.0, MAX_GAIN));
+        assert_eq!(neutral(&Address::new(Holder::Send(1), strip::VOLUME)), 1.0);
+        assert_eq!(neutral(&Address::new(Holder::Track(1), strip::WIDTH)), 1.0);
+        assert_eq!(neutral(&Address::new(Holder::Track(1), strip::MUTE)), 0.0);
+    }
+
+    #[test]
+    fn typed_text_in_the_parameters_unit_becomes_a_point_value() {
+        let volume = Address::new(Holder::Track(1), strip::VOLUME);
+        let described = strip::describe(Holder::Track(1), strip::VOLUME).unwrap();
+        assert!(close(point_value(&volume, &described, "-6 dB").ok(), 0.501_187_233_627_272_2));
+
+        let cutoff = Address::new(Holder::Slot(7), "cutoff");
+        let hertz = Parameter::new("cutoff", "Cutoff", Unit::Hertz, 20.0, 20_000.0, 1000.0).with_taper(Taper::Logarithmic);
+        // 2.5 kHz along a logarithmic 20 Hz to 20 kHz: ln(125)/ln(1000).
+        assert!(close(point_value(&cutoff, &hertz, "2.5 kHz").ok(), 0.698_970_004_336_018_8));
+
+        let mix = Address::new(Holder::Slot(7), "mix");
+        let percent = Parameter::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0);
+        assert!(close(point_value(&mix, &percent, "30 %").ok(), 0.3));
+
+        assert_eq!(point_value(&mix, &percent, "loud"), Err(AutomationError::Unreadable));
+        let fixed = Parameter { automatable: false, ..percent };
+        assert_eq!(point_value(&mix, &fixed, "30 %"), Err(AutomationError::NotAutomatable));
+    }
+
+    #[test]
+    fn remap_reads_its_old_name_and_writes_its_new_one() {
+        let to = Address::new(Holder::Slot(7), "cutoff");
+        let action = RemapEnvelope { id: e(2), to: to.clone() };
+        let json = serde_json::to_string(&action).unwrap();
+        assert_eq!(json, r#"{"action":"remap_envelope","id":2,"to":{"holder":{"slot":7},"parameter":"cutoff"}}"#);
+        assert_eq!(serde_json::from_str::<AutomationAction>(&json).unwrap(), action);
+        let moved = apply(action).unwrap();
+        assert_eq!(moved.on(&to).unwrap().id, e(2), "its points kept, now on the named parameter");
+    }
 }

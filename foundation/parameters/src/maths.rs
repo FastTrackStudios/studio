@@ -82,3 +82,15 @@ mod tests {
         }
     }
 }
+
+const LN_10: f64 = core::f64::consts::LN_10;
+
+/// A positive gain in dB.
+pub(crate) fn decibels(gain: f64) -> f64 {
+    20.0 * ln(gain) / LN_10
+}
+
+/// The gain `decibels` names.
+pub(crate) fn gain(decibels: f64) -> f64 {
+    exp(decibels * LN_10 / 20.0)
+}

@@ -1,0 +1,13 @@
+[package]
+name = "parameters-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every parameter catalogue promises: the tests each implementation of parameters::Catalogue runs, fakes included"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+parameters.workspace = true

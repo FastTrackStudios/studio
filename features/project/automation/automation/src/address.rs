@@ -18,7 +18,7 @@ use track::TrackId;
 use crate::Target;
 
 /// What a [`Target::Other`]'s name starts with as a parameter's name.
-pub const OTHER: &str = "other/";
+pub const OTHER: &str = parameters::names::OTHER;
 
 impl Target {
     /// The parameter it moves, as `parameters` addresses one.
@@ -53,7 +53,14 @@ impl Target {
             ParameterId::Number(index) => {
                 return match address.holder {
                     Holder::Slot(slot) => Some(Target::Parameter { slot: BlockId(slot), index: *index }),
-                    Holder::Track(_) | Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Take { .. } => None,
+                    Holder::Track(_)
+                    | Holder::Send(_)
+                    | Holder::Item(_)
+                    | Holder::Master
+                    | Holder::Take { .. }
+                    | Holder::Project
+                    | Holder::Lighting
+                    | Holder::Video => None,
                 };
             }
             ParameterId::Name(name) => name.as_str(),
@@ -83,7 +90,17 @@ impl Target {
             },
             (Holder::Master, strip::VOLUME) => Target::MasterVolume,
             (Holder::Master, strip::PAN) => Target::MasterPan,
-            (Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_) | Holder::Take { .. }, _) => return None,
+            (
+                Holder::Send(_)
+                | Holder::Item(_)
+                | Holder::Master
+                | Holder::Slot(_)
+                | Holder::Take { .. }
+                | Holder::Project
+                | Holder::Lighting
+                | Holder::Video,
+                _,
+            ) => return None,
         })
     }
 }
