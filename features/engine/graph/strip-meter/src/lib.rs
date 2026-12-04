@@ -10,7 +10,8 @@
 
 use architect::rt::Measurable;
 use audio::Audio;
-use mixer::{HOLD_DECAY, Levels};
+use dsp_core::audio::loudness::LoudnessMeter;
+use mixer::{HOLD_DECAY, Levels, Loudness};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
 
@@ -43,9 +44,24 @@ pub struct StripMeter {
     /// Blocks that went over full scale on either side, so far.
     #[measure]
     clips: u64,
+    /// The last block's correlation of its sides (and nothing).
+    #[measure]
+    correlation: Pair,
+    /// Momentary and short-term loudness, LUFS.
+    #[measure]
+    loud: Pair,
+    /// Integrated loudness, LUFS, and the true peak, dBTP.
+    #[measure]
+    gated: Pair,
+    /// 1 when it measures loudness.
+    #[measure]
+    metered: u64,
     /// The hold as the processor keeps it, and its count.
     holding: Pair,
     clipped: u64,
+    /// Its loudness meter, when it has one: made with it, off the audio
+    /// thread; fed each block without allocating (`LoudnessMeter::live`).
+    loudness: Option<Box<LoudnessMeter>>,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in")];
@@ -58,7 +74,15 @@ impl StripMeter {
         reason = "an architect processor is made as its controller and its processor"
     )]
     pub fn new() -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(Pair::default(), 0)
+        StripMeter::pair(Pair::default(), 0, None)
+    }
+
+    /// A meter at rest that measures loudness too (LUFS and true peak) at
+    /// `rate` Hz: what the master's meter is, and a track's where asked.
+    /// The loudness meter is made here, not on the audio thread.
+    #[must_use]
+    pub fn with_loudness(rate: f64) -> (StripMeterController, StripMeterProcessor) {
+        StripMeter::pair(Pair::default(), 0, Some(Box::new(LoudnessMeter::live(rate))))
     }
 }
 
@@ -75,8 +99,34 @@ impl StripMeterController {
             rms_left: rms.0,
             rms_right: rms.1,
             clips: self.clips(),
+            correlation: self.correlation().0,
+            loudness: (self.metered() == 1).then(|| {
+                let (loud, gated) = (self.loud(), self.gated());
+                Loudness { momentary: loud.0, short_term: loud.1, integrated: gated.0, true_peak: gated.1 }
+            }),
         }
     }
+}
+
+/// How alike the two sides of `frames` of `input` are: the normalised
+/// cross-correlation at no lag, 1 the same, −1 one the other turned over,
+/// 0 unrelated or silent. A mono input is 1 when it sounds.
+#[must_use]
+pub fn correlation(input: &audio::AudioBuffer, frames: usize) -> f32 {
+    if input.channels() == 0 {
+        return 0.0;
+    }
+    let left = &input.channel(0)[..frames.min(input.frames())];
+    let right = &input.channel(1.min(input.channels() - 1))[..frames.min(input.frames())];
+    let (mut lr, mut ll, mut rr) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for (l, r) in left.iter().zip(right) {
+        let (l, r) = (f64::from(*l), f64::from(*r));
+        lr += l * r;
+        ll += l * l;
+        rr += r * r;
+    }
+    let power = (ll * rr).sqrt();
+    if power < 1e-20 { 0.0 } else { (lr / power).clamp(-1.0, 1.0) as f32 }
 }
 
 /// Each side's peak and RMS over `frames` of `input` (a mono input is both
@@ -112,9 +162,23 @@ impl Processor for StripMeterProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, _outputs: &mut Outputs<'_>) {
-        let (peak, rms) = inputs
-            .get::<Audio>(0)
-            .map_or((Pair::default(), Pair::default()), |input| measure(input, block.frames as usize));
+        let input = inputs.get::<Audio>(0);
+        let frames = block.frames as usize;
+        let (peak, rms) = input.map_or((Pair::default(), Pair::default()), |input| measure(input, frames));
+        self.correlation.set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
+        if let (Some(meter), Some(input)) = (self.loudness.as_mut(), input)
+            && input.channels() > 0
+        {
+            let frames = frames.min(input.frames());
+            let left = &input.channel(0)[..frames];
+            let right = &input.channel(1.min(input.channels() - 1))[..frames];
+            meter.process_f32(left, right);
+            let true_peak = meter.true_peak_left().max(meter.true_peak_right());
+            let dbtp = if true_peak > 0.0 { 20.0 * true_peak.log10() } else { -200.0 };
+            self.loud.set(Pair(meter.momentary() as f32, meter.short_term() as f32));
+            self.gated.set(Pair(meter.integrated() as f32, dbtp as f32));
+            self.metered.set(1);
+        }
         self.holding = Pair((self.holding.0 * HOLD_DECAY).max(peak.0), (self.holding.1 * HOLD_DECAY).max(peak.1));
         if peak.0 > 1.0 || peak.1 > 1.0 {
             self.clipped += 1;

@@ -47,6 +47,7 @@ item.workspace = true
 audio-item.workspace = true
 # MIDI edits, turned into item actions.
 midi-item.workspace = true
+midi-selection.workspace = true
 # The media a player may produce, each with its outlet.
 midi.workspace = true
 dmx.workspace = true
@@ -257,6 +258,9 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Every action called as an MCP tool against the engine (tests/served.rs, #1017).
+action-surface.workspace = true
+studio-mcp.workspace = true
 # The live rig's promises, kept by the rig started on the engine (tests/signal_live.rs).
 signal-performance-conformance.workspace = true
 # The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.

@@ -5,6 +5,9 @@
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
+//! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
+//! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
+//! studio look [--out picture.png] [--window <n>]
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
@@ -24,6 +27,13 @@
 //! window is told the host stopped and its process exits cleanly. The
 //! folder is the host's alone to write (its history and its text), so
 //! hosting isn't handed on; start Studio on the folder again to host it.
+//!
+//! **Agents.** Every Studio serves a control socket, this user's alone,
+//! behind a pass on a card beside it (`agent-socket`; `STUDIO_CONTROL=0`
+//! turns it off): `studio mcp`, `studio do` and `studio look` act through
+//! it on this session and its windows, as a press would (`agent.rs`,
+//! `control.rs`). `--headless --keep` keeps a headless Studio running for
+//! them.
 //!
 //! `--drive` (for the gate's two-process test) runs headless and answers
 //! commands on stdin, a JSON line each, on stdout (`drive.rs`).
@@ -92,6 +102,8 @@ struct Options {
     headless: bool,
     /// Headless, answering commands on stdin (`drive.rs`).
     drive: bool,
+    /// Headless, kept running (ticking) until stopped: for agents.
+    keep: bool,
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
@@ -100,6 +112,9 @@ struct Options {
     /// given): the last one shown, its first song's session loaded; the
     /// others open in the setlist bar's switcher.
     setlists: Vec<String>,
+    /// The stage desk (`--stage-desk`): three windows of one person on the
+    /// one engine (`studio::studio::STAGE_DESK`), placed by the desktop.
+    stage_desk: bool,
 }
 
 impl Options {
@@ -112,9 +127,11 @@ impl Options {
             output: Output::SoundCard,
             headless: !cfg!(feature = "window"),
             drive: false,
+            keep: false,
             import_to: None,
             dmx_to: None,
             setlists: Vec::new(),
+            stage_desk: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -137,6 +154,8 @@ impl Options {
                     options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
+                "--stage-desk" => options.stage_desk = true,
+                "--keep" => options.keep = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -182,6 +201,13 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    // An agent's commands, against the running Studio.
+    match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        Some(("mcp", rest)) => return studio::agent::mcp(rest),
+        Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
+        Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
+        _ => {}
+    }
     // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
     if let Some(("sync-check", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         const USAGE: &str = "studio sync-check <song.rpp> <session folder> [--playing] [--rate <hz>]";
@@ -324,10 +350,19 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.borrow_mut().receive_apart(now_ms);
     }
     let me = accounts.state();
-    let platforms = (0..options.people)
+    // The stage desk: three windows, all me; else a window a person.
+    let windows = if options.stage_desk { studio::studio::STAGE_DESK.len() } else { options.people };
+    // Requests from outside (an agent's tools) wait here for the windows.
+    let control = (env("STUDIO_CONTROL").as_deref() != Some("0")).then(studio::control::Inbox::default);
+    let platforms = (0..windows)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
-            let (person, name) = studio::library::window(&me, n, seed, PEOPLE[n]);
+            let (person, name) = if options.stage_desk {
+                let (me_person, _) = studio::library::window(&me, 0, seed, PEOPLE[0]);
+                (me_person, studio::studio::STAGE_DESK[n].0.to_owned())
+            } else {
+                studio::library::window(&me, n, seed, PEOPLE[n])
+            };
             let author = Author {
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
@@ -366,7 +401,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 presents: false,
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
-                screenset: options.screenset.clone().unwrap_or_else(|| {
+                screenset: if options.stage_desk { Some(studio::studio::STAGE_DESK[n].1.to_owned()) } else { options.screenset.clone() }.unwrap_or_else(|| {
                     (if signal.is_some() {
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
@@ -376,6 +411,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     })
                     .to_owned()
                 }),
+                control: control.clone().map(|inbox| studio::control::Slot { inbox, window: n }),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
@@ -395,11 +431,29 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // real copies of the session on a thread of their own, for as long as
     // the app runs.
     let _crowd = if options.headless { None } else { studio::crowd::Crowd::from_env(network_ref.clone(), invite.clone(), engine.transport.clone(), seed, now_ms) };
+    // The control socket, served once the windows are there to take its
+    // requests in; gone (socket and card) when the app ends.
+    let _control = match control {
+        Some(inbox) => {
+            let host = Arc::new(studio::control::Host { inbox, windows: platforms.len(), engine: engine.clone() });
+            match agent_socket::serve(host, "Studio", &agent_socket::runtime_path(), folder.as_deref()) {
+                Ok(serving) => {
+                    eprintln!("studio: agents reach this Studio with `studio mcp` (control socket {})", serving.socket().display());
+                    Some(serving)
+                }
+                Err(why) => {
+                    eprintln!("studio: no control socket for agents: {why}");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
     let host_gone = network.host_gone();
     let ran = if options.drive {
         drive::run(&platforms, &engine, joining.is_some().then_some(&host_gone))
     } else if options.headless {
-        headless(&platforms, &engine)
+        headless(&platforms, &engine, options.keep)
     } else {
         // A joined window closes when its host does: the host's folder is
         // the host's to write, so nothing here is left to save.
@@ -591,8 +645,11 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
 
 /// Draw each window off screen for two seconds of real frames, and print
 /// what it showed and how it performed.
-fn headless(platforms: &[Platform], engine: &Engine) -> Result<(), String> {
+fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), String> {
     use dioxus::prelude::*;
+    if keep {
+        return headless_kept(platforms);
+    }
     for platform in platforms {
         let mut dom = VirtualDom::new(studio::screen::App).with_root_context(platform.clone());
         dom.rebuild_in_place();
@@ -618,6 +675,27 @@ fn headless(platforms: &[Platform], engine: &Engine) -> Result<(), String> {
     }
     println!("engine: {}, {:?}", engine.device_name(), engine.device_status());
     Ok(())
+}
+
+/// Every window drawn off screen and ticked at 60 Hz until the process is
+/// stopped: a Studio for agents to act on (`--headless --keep`).
+fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
+    use dioxus::prelude::*;
+    let mut windows = Vec::new();
+    for platform in platforms {
+        let mut dom = VirtualDom::new(studio::screen::App).with_root_context(platform.clone());
+        dom.rebuild_in_place();
+        let screen = platform.screen.borrow().clone().ok_or("the window didn't build")?;
+        windows.push((dom, screen));
+    }
+    eprintln!("studio: headless, kept running: stop it to end");
+    loop {
+        std::thread::sleep(Duration::from_micros(16_667));
+        for (dom, screen) in &mut windows {
+            dom.in_runtime(|| screen.tick());
+            dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+        }
+    }
 }
 
 /// A number no other studio on this machine has now: the process id and

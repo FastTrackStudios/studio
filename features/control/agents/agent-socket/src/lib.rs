@@ -1,0 +1,460 @@
+//! A running Studio, reached from outside its process (#1062's wire): the
+//! control socket an agent's tools act through, on the session the owner is
+//! looking at.
+//!
+//! **Where.** Each Studio that serves it lays, in the user's private runtime
+//! folder (`$XDG_RUNTIME_DIR/fts-studio`, else `<tmp>/fts-studio-<uid>`,
+//! `0700`):
+//! - `control-<pid>.sock`, a Unix socket (`0600`);
+//! - `control-<pid>.json` (`0600`): who it is ([`Card`]: the process, its
+//!   session folder, when it started) and the **pass** a client must bring.
+//!   The pass is read from this file and never goes on a command line, in
+//!   an environment variable or in a log.
+//!
+//! [`find`] picks the newest Studio that answers (or the one serving a
+//! given session folder).
+//!
+//! **The wire.** Newline JSON. A client's first line is `{"hello": {"pass":
+//! "…"}}`, answered `{"hello": {"app", "pid", "folder", "windows"}}` or
+//! refused and closed. After that, each line is a request with an `id`, and
+//! its answer carries the same `id` with `ok`, `refused` (an
+//! `actions::Refusal`) or `error` (words):
+//! - `{"id", "run": {"action": "mixer.set_volume", …}, "by": {…}, "window": 0}`:
+//!   run an action (its author beside it), in a window if one is named or
+//!   there is one, as a press would;
+//! - `{"id", "windows": {}}`: the windows open, and what each shows;
+//! - `{"id", "look": {"window", "width", "height", "picture"}}`: what a
+//!   window shows: its anchors and, asked for, a picture (PNG, base64).
+//!
+//! **What serves it** is a [`Host`]: in the app, the windows' frame loops
+//! (each request taken in on the next frame, as a press is) and the engine
+//! for what no window serves. The client side is a [`Runner`] for the
+//! action surface ([`Client`]), so `studio mcp` and `studio do` act through
+//! the same table as everything else.
+
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, Write},
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use action_surface::Runner;
+use actions::{ActionError, Refusal, Request};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// The user's private runtime folder for Studio's sockets (made or not).
+pub fn runtime_path() -> PathBuf {
+    match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir).join("fts-studio"),
+        None => std::env::temp_dir().join(format!("fts-studio-{}", me())),
+    }
+}
+
+fn me() -> u32 {
+    // SAFETY: getuid has no preconditions and can't fail.
+    unsafe { libc::getuid() }
+}
+
+/// `folder` made `0700` if it isn't there; refused if it's another user's
+/// or open to others.
+pub fn private_folder(folder: &Path) -> io::Result<()> {
+    match fs::DirBuilder::new().mode(0o700).recursive(true).create(folder) {
+        Ok(()) => {}
+        Err(why) if why.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(why) => return Err(why),
+    }
+    let metadata = fs::symlink_metadata(folder)?;
+    if metadata.uid() != me() || !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} isn't this user's private folder", folder.display())));
+    }
+    Ok(())
+}
+
+/// Who a control socket belongs to, as its card file says.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Card {
+    pub app: String,
+    pub pid: u32,
+    pub socket: PathBuf,
+    /// The session folder it hosts, if it has one.
+    #[serde(default)]
+    pub folder: Option<PathBuf>,
+    /// Seconds since 1970 when it started serving.
+    pub started: u64,
+    /// The pass. Never printed: [`Card`]'s `Debug` leaves it out.
+    pass: String,
+}
+
+impl std::fmt::Debug for Card {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Card").field("app", &self.app).field("pid", &self.pid).field("socket", &self.socket).field("folder", &self.folder).field("started", &self.started).finish_non_exhaustive()
+    }
+}
+
+impl Card {
+    /// The card beside `socket` (`control-<pid>.json`).
+    pub fn path_for(socket: &Path) -> PathBuf {
+        socket.with_extension("json")
+    }
+
+    /// Read a card, refused if it isn't this user's alone.
+    pub fn read(path: &Path) -> io::Result<Card> {
+        let metadata = fs::metadata(path)?;
+        if metadata.uid() != me() || metadata.permissions().mode() & 0o077 != 0 {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is open to others: not trusted", path.display())));
+        }
+        serde_json::from_slice(&fs::read(path)?).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))
+    }
+}
+
+/// What answers requests: the app's windows and engine.
+pub trait Host: Send + Sync {
+    /// Run `request` in `window` (or wherever it belongs, when `None`).
+    fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal>;
+    /// The windows open: `[{"window": 0, "name", "screenset", …}]`.
+    fn windows(&self) -> Value;
+    /// What `window` shows ([`Look`]).
+    fn look(&self, window: Option<usize>, look: Look) -> Result<Value, String>;
+}
+
+/// What a look asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    #[serde(default = "Look::width")]
+    pub width: u32,
+    #[serde(default = "Look::height")]
+    pub height: u32,
+    /// A picture (PNG) as well as the anchors.
+    #[serde(default)]
+    pub picture: bool,
+}
+
+impl Look {
+    fn width() -> u32 {
+        1440
+    }
+    fn height() -> u32 {
+        900
+    }
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            width: Look::width(),
+            height: Look::height(),
+            picture: false,
+        }
+    }
+}
+
+/// A control socket being served; dropping it stops it and takes its
+/// socket and card away.
+pub struct Serving {
+    socket: PathBuf,
+    card: PathBuf,
+}
+
+impl Serving {
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        // Ours, by name: this process's socket and card.
+        let _ = fs::remove_file(&self.socket);
+        let _ = fs::remove_file(&self.card);
+    }
+}
+
+/// Serve `host` on a control socket in `folder` (the runtime folder:
+/// [`runtime_path`]), named for this process; `session` is the folder the
+/// app hosts, written on its card.
+pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Path>) -> io::Result<Serving> {
+    private_folder(folder)?;
+    let pid = std::process::id();
+    let socket = folder.join(format!("control-{pid}.sock"));
+    // A socket left by an earlier process with this pid: nobody answers it.
+    if socket.exists() && UnixStream::connect(&socket).is_err() {
+        fs::remove_file(&socket)?;
+    }
+    let listener = UnixListener::bind(&socket)?;
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
+    let pass = mint()?;
+    let card = Card {
+        app: app.to_owned(),
+        pid,
+        socket: socket.clone(),
+        folder: session.map(Path::to_path_buf),
+        started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()),
+        pass: pass.clone(),
+    };
+    let card_path = Card::path_for(&socket);
+    let written = card_path.with_extension("json.new");
+    {
+        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&written)?;
+        file.write_all(&serde_json::to_vec(&card).map_err(io::Error::other)?)?;
+    }
+    fs::rename(&written, &card_path)?;
+    let hello = json!({ "app": app, "pid": pid, "folder": session });
+    std::thread::Builder::new().name("control socket".into()).spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let (host, pass, hello) = (host.clone(), pass.clone(), hello.clone());
+            let spawned = std::thread::Builder::new().name("control client".into()).spawn(move || {
+                // A client that goes away mid-answer is nothing to report.
+                let _ = answer(stream, &*host, &pass, hello);
+            });
+            if spawned.is_err() {
+                tracing::warn!("a control client couldn't be given a thread");
+            }
+        }
+    })?;
+    Ok(Serving { socket, card: card_path })
+}
+
+fn mint() -> io::Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|why| io::Error::other(why.to_string()))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Whether `offered` is `pass`, in time that doesn't depend on where they differ.
+fn opens(pass: &str, offered: &str) -> bool {
+    pass.len() == offered.len() && pass.bytes().zip(offered.bytes()).fold(0u8, |differ, (a, b)| differ | (a ^ b)) == 0
+}
+
+/// One client: its hello, then each request answered in turn.
+fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> io::Result<()> {
+    let mut out = stream.try_clone()?;
+    let mut lines = BufReader::new(stream).lines();
+    let first: Value = lines.next().transpose()?.and_then(|line| serde_json::from_str(&line).ok()).unwrap_or(Value::Null);
+    if !first["hello"]["pass"].as_str().is_some_and(|offered| opens(pass, offered)) {
+        writeln!(out, "{}", json!({ "refused": "a control client brings the pass from its card" }))?;
+        return Ok(());
+    }
+    hello["windows"] = host.windows();
+    writeln!(out, "{}", json!({ "hello": hello }))?;
+    for line in lines {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let request: Value = match serde_json::from_str(&line) {
+            Ok(request) => request,
+            Err(why) => {
+                writeln!(out, "{}", json!({ "id": null, "error": format!("not JSON: {why}") }))?;
+                continue;
+            }
+        };
+        let id = request["id"].clone();
+        let window = request["window"].as_u64().map(|window| window as usize);
+        let reply = if let Some(run) = request.get("run") {
+            // The action alone, its author beside it (an action may have a
+            // field called `by` of its own).
+            let by = serde_json::from_value::<session::Author>(request["by"].clone()).unwrap_or(session::Author::LOCAL);
+            let parsed = serde_json::from_value::<action_call::Value>(run.clone())
+                .map_err(|why| ActionError::BadArguments { name: "run".into(), why: why.to_string() })
+                .and_then(actions::Action::from_value)
+                .map(|action| Request { by, action });
+            match parsed {
+                Ok(parsed) => match host.run(window, parsed) {
+                    Ok(answer) => json!({ "id": id, "ok": answer }),
+                    Err(refusal) => json!({ "id": id, "refused": refusal }),
+                },
+                Err(why) => json!({ "id": id, "refused": Refusal::Action(why) }),
+            }
+        } else if request.get("windows").is_some() {
+            json!({ "id": id, "ok": host.windows() })
+        } else if let Some(look) = request.get("look") {
+            match serde_json::from_value::<Look>(look.clone()) {
+                Ok(look) => match host.look(window, look) {
+                    Ok(seen) => json!({ "id": id, "ok": seen }),
+                    Err(why) => json!({ "id": id, "error": why }),
+                },
+                Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
+            }
+        } else {
+            json!({ "id": id, "error": "a request is run, windows or look" })
+        };
+        writeln!(out, "{reply}")?;
+    }
+    Ok(())
+}
+
+/// Every Studio serving a control socket in `folder`, newest first, with
+/// those that don't answer left out.
+pub fn running(folder: &Path) -> Vec<Card> {
+    let Ok(entries) = fs::read_dir(folder) else { return Vec::new() };
+    let mut cards: Vec<Card> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("control-") && name.ends_with(".json")))
+        .filter_map(|path| Card::read(&path).ok())
+        .filter(|card| UnixStream::connect(&card.socket).is_ok())
+        .collect();
+    cards.sort_by(|a, b| b.started.cmp(&a.started).then(b.pid.cmp(&a.pid)));
+    cards
+}
+
+/// Which Studio to reach.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Which {
+    /// The newest running.
+    #[default]
+    Newest,
+    /// The one hosting this session folder.
+    Session(PathBuf),
+    /// The one serving this socket.
+    Socket(PathBuf),
+}
+
+/// The card of the Studio `which` names, or why there's none.
+pub fn find(folder: &Path, which: &Which) -> Result<Card, String> {
+    let cards = running(folder);
+    let found = match which {
+        Which::Newest => cards.into_iter().next(),
+        Which::Session(session) => {
+            let wanted = session.canonicalize().unwrap_or_else(|_| session.clone());
+            cards.into_iter().find(|card| card.folder.as_ref().is_some_and(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) == wanted))
+        }
+        Which::Socket(socket) => cards.into_iter().find(|card| card.socket == *socket),
+    };
+    found.ok_or_else(|| match which {
+        Which::Newest => format!("no Studio is running for this user (no answering control socket in {}): start Studio, or `studio mcp --start`", folder.display()),
+        Which::Session(session) => format!("no running Studio hosts {}", session.display()),
+        Which::Socket(socket) => format!("nothing answers at {}", socket.display()),
+    })
+}
+
+/// A connection to a running Studio: the action surface's runner, and the
+/// windows' looks.
+pub struct Client {
+    lines: Mutex<(BufReader<UnixStream>, UnixStream, u64)>,
+    hello: Value,
+    /// The window calls go to (`None`: the first, or the engine).
+    window: Mutex<Option<usize>>,
+}
+
+/// How long a request may take before the client says the app didn't
+/// answer (a frozen window, a render that runs long).
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(120);
+
+impl Client {
+    /// Connect to the Studio on `card`, with its pass.
+    pub fn connect(card: &Card) -> io::Result<Client> {
+        let stream = UnixStream::connect(&card.socket)?;
+        stream.set_read_timeout(Some(ANSWER_WITHIN))?;
+        let mut out = stream.try_clone()?;
+        let mut reader = BufReader::new(stream);
+        writeln!(out, "{}", json!({ "hello": { "pass": card.pass } }))?;
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        let reply: Value = serde_json::from_str(&line).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+        let hello = reply.get("hello").cloned().ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, reply["refused"].as_str().unwrap_or("refused").to_owned()))?;
+        Ok(Client {
+            lines: Mutex::new((reader, out, 0)),
+            hello,
+            window: Mutex::new(None),
+        })
+    }
+
+    /// What the app said when it let this client in.
+    pub fn hello(&self) -> &Value {
+        &self.hello
+    }
+
+    /// Send calls to `window` from now on (`None`: wherever they belong).
+    pub fn use_window(&self, window: Option<usize>) {
+        *self.window.lock().unwrap_or_else(PoisonError::into_inner) = window;
+    }
+
+    pub fn window(&self) -> Option<usize> {
+        *self.window.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One request and its answer.
+    pub fn ask(&self, mut request: Value) -> io::Result<Value> {
+        let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.2 += 1;
+        let id = lines.2;
+        request["id"] = json!(id);
+        if let Some(window) = self.window() {
+            request["window"] = json!(window);
+        }
+        writeln!(lines.1, "{request}")?;
+        loop {
+            let mut line = String::new();
+            if lines.0.read_line(&mut line)? == 0 {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Studio closed the connection"));
+            }
+            let reply: Value = serde_json::from_str(&line).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+            if reply["id"] == json!(id) {
+                return Ok(reply);
+            }
+        }
+    }
+
+    pub fn windows(&self) -> io::Result<Value> {
+        let reply = self.ask(json!({ "windows": {} }))?;
+        Ok(reply["ok"].clone())
+    }
+
+    pub fn look(&self, look: Look) -> Result<Value, String> {
+        let reply = self.ask(json!({ "look": look })).map_err(|why| why.to_string())?;
+        match reply.get("ok") {
+            Some(seen) => Ok(seen.clone()),
+            None => Err(reply["error"].as_str().unwrap_or("no answer").to_owned()),
+        }
+    }
+}
+
+/// An action as the wire carries it: by its full name, with its fields.
+pub fn action_json(action: &actions::Action) -> Value {
+    let mut value = serde_json::to_value(action).unwrap_or(Value::Null);
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("contract");
+        fields.insert("action".into(), json!(action.name().to_string()));
+    }
+    value
+}
+
+impl Runner for Client {
+    fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
+        let name = request.action.name().to_string();
+        let reply = self.ask(json!({ "run": action_json(&request.action), "by": request.by })).map_err(|why| {
+            Refusal::Action(ActionError::BadArguments {
+                name: name.clone(),
+                why: format!("Studio didn't answer: {why}"),
+            })
+        })?;
+        if let Some(refused) = reply.get("refused") {
+            return Err(serde_json::from_value(refused.clone()).unwrap_or_else(|why| {
+                Refusal::Action(ActionError::BadArguments {
+                    name: name.clone(),
+                    why: format!("a refusal that doesn't read: {why}"),
+                })
+            }));
+        }
+        if let Some(error) = reply.get("error") {
+            return Err(Refusal::Action(ActionError::BadArguments { name, why: error.to_string() }));
+        }
+        Ok(reply.get("ok").filter(|answer| !answer.is_null()).cloned())
+    }
+
+    fn has_window(&self) -> bool {
+        self.hello["windows"].as_array().is_some_and(|windows| !windows.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests;

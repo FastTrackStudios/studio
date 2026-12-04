@@ -451,3 +451,130 @@ mod hit {
         assert_eq!(Control::named("cowbell"), None);
     }
 }
+
+mod strip_gestures {
+    use crate::Strip;
+    use crate::gesture::{self, Feel};
+    use crate::hit::Drag;
+    use mixer::{MixerAction, PanMode, StripId};
+    use track::TrackId;
+
+    fn kick() -> Strip {
+        Strip::new(TrackId(2), 1, "Kick")
+    }
+
+    #[test]
+    fn set_trim_is_brought_into_range_and_the_master_has_none() {
+        assert_eq!(gesture::set_trim(&kick(), -40.0), Some(MixerAction::SetTrim { id: TrackId(2), db: mixer::MIN_TRIM }.into()));
+        assert_eq!(gesture::set_trim(&Strip { id: StripId::MASTER, ..kick() }, 3.0), None);
+    }
+
+    #[test]
+    fn a_trim_drag_up_raises_it_and_fine_is_ten_times_slower() {
+        let feel = Feel::DEFAULT;
+        assert_eq!(gesture::drag_trim_value(0.0, 100.0, 100.0 - 150.0, false, feel), mixer::MAX_TRIM, "a whole travel up is the top");
+        let fine = gesture::drag_trim_value(0.0, 100.0, 100.0 - 15.0, true, feel);
+        assert!((fine - 0.48).abs() < 1e-6, "{fine}");
+    }
+
+    #[test]
+    fn a_width_drag_and_its_reset() {
+        let narrowed = gesture::drag_width_value(1.0, 0.0, 75.0, false, Feel::DEFAULT);
+        assert_eq!(narrowed, 0.0, "half a travel down is mono");
+        assert_eq!(gesture::reset(Drag::Width, &kick()), Some(MixerAction::SetWidth { id: kick().id, width: 1.0 }.into()));
+    }
+
+    #[test]
+    fn a_double_click_resets_each_continuous_control() {
+        let kick = kick();
+        assert_eq!(gesture::reset(Drag::Volume, &kick), Some(MixerAction::SetVolume { id: kick.id, gain: 1.0 }.into()));
+        assert_eq!(gesture::reset(Drag::Pan, &kick), Some(MixerAction::SetPan { id: kick.id, pan: 0.0 }.into()));
+        assert_eq!(gesture::reset(Drag::Trim, &kick), Some(MixerAction::SetTrim { id: TrackId(2), db: 0.0 }.into()));
+    }
+
+    #[test]
+    fn dual_pan_places_each_side_in_range() {
+        assert_eq!(gesture::set_dual_pan(kick().id, -2.0, 0.5), MixerAction::SetDualPan { id: kick().id, left: -1.0, right: 0.5 }.into());
+    }
+
+    #[test]
+    fn the_pan_mode_steps_round_reapers_menu() {
+        let mut mode = None;
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            mode = gesture::next_pan_mode(mode);
+            seen.push(mode);
+        }
+        assert_eq!(seen, [Some(PanMode::Balance), Some(PanMode::Classic), Some(PanMode::StereoPan), Some(PanMode::DualPan), None]);
+    }
+
+    #[test]
+    fn colour_and_icon_are_a_tracks() {
+        assert_eq!(gesture::set_color(&kick(), Some(0xff_12_34_56)), Some(MixerAction::SetColor { id: TrackId(2), color: Some(0x12_34_56) }.into()));
+        assert_eq!(gesture::set_icon(&kick(), Some(" ".into())), Some(MixerAction::SetIcon { id: TrackId(2), icon: None }.into()));
+        assert_eq!(gesture::set_icon(&Strip { id: StripId::MASTER, ..kick() }, Some("k".into())), None);
+    }
+}
+
+mod typed_entry {
+    use crate::Strip;
+    use crate::entry::{self, Typed};
+    use crate::hit::Entry;
+    use mixer::{MixerAction, StripId};
+    use track::{TrackAction, TrackId};
+
+    fn db(gain: f64) -> f64 {
+        20.0 * gain.log10()
+    }
+
+    #[test]
+    fn typed_entry_parses_levels() {
+        let unity = 1.0;
+        let table: &[(&str, f64)] = &[("-6", -6.0), ("-6.5dB", -6.5), (" -6.5 db ", -6.5), ("0", 0.0), ("+3", 3.0), ("--3", -3.0), ("+0", 0.0)];
+        for (text, want) in table {
+            let gain = entry::level(text, unity).unwrap_or_else(|why| panic!("{text}: {why}"));
+            assert!((db(gain) - want).abs() < 1e-9, "{text}: {}", db(gain));
+        }
+        assert_eq!(entry::level("-inf", unity), Ok(0.0));
+        let from_minus_6 = entry::level("+3", 10f64.powf(-6.0 / 20.0)).expect("a move");
+        assert!((db(from_minus_6) + 3.0).abs() < 1e-9, "relative to where it is");
+    }
+
+    #[test]
+    fn typed_entry_refuses_what_isnt_a_level() {
+        assert_eq!(entry::level("", 1.0), Err(Typed::Empty));
+        assert_eq!(entry::level("loud", 1.0), Err(Typed::NotANumber));
+        assert_eq!(entry::level("+inf", 1.0), Err(Typed::NotANumber));
+        assert_eq!(entry::level("+24", 1.0), Err(Typed::OutOfRange), "past +12 dB");
+    }
+
+    #[test]
+    fn typed_entry_parses_pans() {
+        for (text, want) in [("C", 0.0), ("c", 0.0), ("0", 0.0), ("30L", -0.3), ("30 R", 0.3), ("100r", 1.0), ("-50", -0.5)] {
+            assert_eq!(entry::pan(text), Ok(want), "{text}");
+        }
+        assert_eq!(entry::pan("120L"), Err(Typed::OutOfRange));
+        assert_eq!(entry::pan("-30L"), Err(Typed::OutOfRange));
+        assert_eq!(entry::pan("left"), Err(Typed::NotANumber));
+    }
+
+    #[test]
+    fn typed_entry_parses_trims() {
+        assert_eq!(entry::trim("-6", 3.0), Ok(-6.0));
+        assert_eq!(entry::trim("+3", 3.0), Ok(6.0));
+        assert_eq!(entry::trim("--3", 3.0), Ok(0.0));
+        assert_eq!(entry::trim("30", 0.0), Err(Typed::OutOfRange));
+    }
+
+    #[test]
+    fn typed_entry_is_the_action_the_control_has() {
+        let kick = Strip::new(TrackId(2), 1, "Kick");
+        assert_eq!(entry::typed(Entry::Trim, &kick, "-4"), Ok(MixerAction::SetTrim { id: TrackId(2), db: -4.0 }.into()));
+        assert_eq!(entry::typed(Entry::Pan, &kick, "C"), Ok(MixerAction::SetPan { id: kick.id, pan: 0.0 }.into()));
+        assert_eq!(entry::typed(Entry::Name, &kick, " Kick In "), Ok(TrackAction::RenameTrack { id: TrackId(2), name: "Kick In".into() }.into()));
+        assert_eq!(entry::typed(Entry::Notes, &kick, ""), Ok(MixerAction::SetNotes { id: TrackId(2), notes: None }.into()));
+        let master = Strip { id: StripId::MASTER, ..kick };
+        assert_eq!(entry::typed(Entry::Trim, &master, "-4"), Err(Typed::NotOnTheMaster));
+        assert_eq!(entry::typed(Entry::Name, &master, "x"), Err(Typed::NotOnTheMaster));
+    }
+}

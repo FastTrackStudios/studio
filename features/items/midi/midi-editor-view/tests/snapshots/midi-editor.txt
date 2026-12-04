@@ -163,31 +163,83 @@
                     anchor [data-anchor=stem data-anchor-id=stem:113 data-stem=113 data-note-name=D5 data-note-bar=4] @1132,657 7x50
                     anchor [data-anchor=stem data-anchor-id=stem:114 data-stem=114 data-note-name=Bb5 data-note-bar=4] @916,662 7x45
                   anchor [data-anchor=note data-anchor-id=note:1 data-note=1 data-note-name=Eb3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,508 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:1@start data-area=start] @56,508 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:1@end data-area=end] @339,508 5x11
                   anchor [data-anchor=note data-anchor-id=note:2 data-note=2 data-note-name=G3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,460 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:2@start data-area=start] @56,460 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:2@end data-area=end] @339,460 5x11
                   anchor [data-anchor=note data-anchor-id=note:3 data-note=3 data-note-name=Bb3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,424 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:3@start data-area=start] @56,424 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:3@end data-area=end] @339,424 5x11
                   anchor [data-anchor=note data-anchor-id=note:4 data-note=4 data-note-name=C3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,544 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:4@start data-area=start] @344,544 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:4@end data-area=end] @626,544 5x11
                   anchor [data-anchor=note data-anchor-id=note:5 data-note=5 data-note-name=Eb3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,508 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:5@start data-area=start] @344,508 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:5@end data-area=end] @626,508 5x11
                   anchor [data-anchor=note data-anchor-id=note:6 data-note=6 data-note-name=G3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,460 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:6@start data-area=start] @344,460 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:6@end data-area=end] @626,460 5x11
                   anchor [data-anchor=note data-anchor-id=note:7 data-note=7 data-note-name=Ab2 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,592 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:7@start data-area=start] @631,592 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:7@end data-area=end] @914,592 5x11
                   anchor [data-anchor=note data-anchor-id=note:8 data-note=8 data-note-name=C3 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,544 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:8@start data-area=start] @631,544 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:8@end data-area=end] @914,544 5x11
                   anchor [data-anchor=note data-anchor-id=note:9 data-note=9 data-note-name=Eb3 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,508 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:9@start data-area=start] @631,508 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:9@end data-area=end] @914,508 5x11
                   anchor [data-anchor=note data-anchor-id=note:10 data-note=10 data-note-name=Bb2 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,568 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:10@start data-area=start] @919,568 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:10@end data-area=end] @1202,568 5x11
                   anchor [data-anchor=note data-anchor-id=note:11 data-note=11 data-note-name=D3 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,520 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:11@start data-area=start] @919,520 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:11@end data-area=end] @1202,520 5x11
                   anchor [data-anchor=note data-anchor-id=note:12 data-note=12 data-note-name=F3 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,484 288x11
+                    anchor [data-anchor=note@start data-anchor-id=note:12@start data-area=start] @919,484 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:12@end data-area=end] @1202,484 5x11
                   anchor [data-anchor=note data-anchor-id=note:101 data-note=101 data-note-name=G5 data-note-bar=1 data-selected=false data-velocity=96 data-spelt=false] @56,172 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:101@start data-area=start] @56,172 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:101@end data-area=end] @123,172 5x11
                   anchor [data-anchor=note data-anchor-id=note:102 data-note=102 data-note-name=Bb5 data-note-bar=1 data-selected=false data-velocity=88 data-spelt=false] @128,136 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:102@start data-area=start] @128,136 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:102@end data-area=end] @195,136 5x11
                   anchor [data-anchor=note data-anchor-id=note:103 data-note=103 data-note-name=Ab5 data-note-bar=1 data-selected=false data-velocity=84 data-spelt=false] @200,160 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:103@start data-area=start] @200,160 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:103@end data-area=end] @267,160 5x11
                   anchor [data-anchor=note data-anchor-id=note:104 data-note=104 data-note-name=G5 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @272,172 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:104@start data-area=start] @272,172 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:104@end data-area=end] @339,172 5x11
                   anchor [data-anchor=note data-anchor-id=note:105 data-note=105 data-note-name=F5 data-note-bar=2 data-selected=false data-velocity=92 data-spelt=false] @344,196 144x11
+                    anchor [data-anchor=note@start data-anchor-id=note:105@start data-area=start] @344,196 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:105@end data-area=end] @482,196 5x11
                   anchor [data-anchor=note data-anchor-id=note:106 data-note=106 data-note-name=Eb5 data-note-bar=2 data-selected=false data-velocity=76 data-spelt=false] @487,220 144x11
+                    anchor [data-anchor=note@start data-anchor-id=note:106@start data-area=start] @487,220 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:106@end data-area=end] @626,220 5x11
                   anchor [data-anchor=note data-anchor-id=note:107 data-note=107 data-note-name=C6 data-note-bar=3 data-selected=false data-velocity=104 data-spelt=false] @631,112 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:107@start data-area=start] @631,112 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:107@end data-area=end] @698,112 5x11
                   anchor [data-anchor=note data-anchor-id=note:108 data-note=108 data-note-name=Bb5 data-note-bar=3 data-selected=false data-velocity=96 data-spelt=false] @703,136 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:108@start data-area=start] @703,136 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:108@end data-area=end] @770,136 5x11
                   anchor [data-anchor=note data-anchor-id=note:109 data-note=109 data-note-name=Ab5 data-note-bar=3 data-selected=false data-velocity=84 data-spelt=false] @775,160 36x11
+                    anchor [data-anchor=note@start data-anchor-id=note:109@start data-area=start] @775,160 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:109@end data-area=end] @806,160 5x11
                   anchor [data-anchor=note data-anchor-id=note:110 data-note=110 data-note-name=G5 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @811,172 36x11
+                    anchor [data-anchor=note@start data-anchor-id=note:110@start data-area=start] @811,172 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:110@end data-area=end] @842,172 5x11
                   anchor [data-anchor=note data-anchor-id=note:111 data-note=111 data-note-name=F5 data-note-bar=3 data-selected=false data-velocity=88 data-spelt=false] @847,196 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:111@start data-area=start] @847,196 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:111@end data-area=end] @914,196 5x11
                   anchor [data-anchor=note data-anchor-id=note:112 data-note=112 data-note-name=C#5 data-note-bar=4 data-selected=false data-velocity=72 data-spelt=true] @1063,244 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:112@start data-area=start] @1063,244 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:112@end data-area=end] @1130,244 5x11
                   anchor [data-anchor=note data-anchor-id=note:113 data-note=113 data-note-name=D5 data-note-bar=4 data-selected=false data-velocity=100 data-spelt=false] @1135,232 72x11
+                    anchor [data-anchor=note@start data-anchor-id=note:113@start data-area=start] @1135,232 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:113@end data-area=end] @1202,232 5x11
                   anchor [data-anchor=note data-anchor-id=note:114 data-note=114 data-note-name=Bb5 data-note-bar=4 data-selected=false data-velocity=90 data-spelt=false] @919,136 144x11
+                    anchor [data-anchor=note@start data-anchor-id=note:114@start data-area=start] @919,136 5x11
+                    anchor [data-anchor=note@end data-anchor-id=note:114@end data-area=end] @1058,136 5x11
                   anchor [data-anchor=cc-lane data-anchor-id=cc data-cc-lane=CC 1] @56,707 1224x72
                     anchor [data-anchor=point data-anchor-id=point:10 data-point=10 data-point-index=1 data-value=20] @53,765 7x7
                     anchor [data-anchor=point data-anchor-id=point:11 data-point=11 data-point-index=2 data-value=60] @341,742 7x7

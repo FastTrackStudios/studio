@@ -165,6 +165,10 @@ pub enum Menu {
 pub enum Entry {
     /// The fader's readout: a level (`-6`, `-6.5dB`, `+3` relative).
     Volume,
+    /// The pan's readout: `C`, `30L`, `30R`.
+    Pan,
+    /// The trim's readout, dB.
+    Trim,
     Name,
     Notes,
 }

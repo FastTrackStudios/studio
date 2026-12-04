@@ -1,0 +1,120 @@
+use std::sync::{Mutex, PoisonError};
+
+use actions::{Action, CATALOG, Refusal, Request};
+use architect_surface::{Class, Effect, Next, Surface};
+use serde_json::json;
+use session::Author;
+
+use crate::{ActionSurface, NO_WINDOW, Runner, WINDOWS_OWN, fault_of};
+
+/// A runner that keeps every request's name and answers like a document:
+/// each document edit is a change, `watch.changes_since` says what came.
+#[derive(Default)]
+struct Fake {
+    window: bool,
+    log: Mutex<Vec<String>>,
+    changes: Mutex<Vec<String>>,
+}
+
+impl Runner for Fake {
+    fn run(&self, request: Request) -> Result<Option<serde_json::Value>, Refusal> {
+        let name = request.action.name().to_string();
+        self.log.lock().unwrap_or_else(PoisonError::into_inner).push(name.clone());
+        let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        match &request.action {
+            Action::Watch(changes::WatchQuery::ChangesSince { since }) => {
+                let since = since.unwrap_or(changes.len() as u64) as usize;
+                let steps: Vec<_> = changes.iter().enumerate().skip(since).map(|(at, name)| json!({ "revision": at, "name": name })).collect();
+                Ok(Some(json!({ "next": changes.len(), "actions": steps, "lost": false })))
+            }
+            Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
+            action if action.is_document_edit() || matches!(action, Action::ProjectHistory(_) | Action::History(_)) => {
+                changes.push(name);
+                Ok(None)
+            }
+            _ => Ok(Some(json!({ "ran": name }))),
+        }
+    }
+
+    fn has_window(&self) -> bool {
+        self.window
+    }
+}
+
+#[test]
+fn every_action_in_the_table_is_an_op_and_every_op_an_action() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    let ops: Vec<String> = surface.ops().iter().map(|op| op.name.clone()).collect();
+    let table: Vec<String> = CATALOG.iter().map(|entry| entry.name.to_string()).collect();
+    assert_eq!(ops, table);
+    for (op, entry) in surface.ops().iter().zip(CATALOG) {
+        assert_eq!(op.input["type"], "object", "{}", op.name);
+        assert!(op.input["properties"].get("action").is_none(), "{} doesn't ask for its own name", op.name);
+        let effect = match entry.effect {
+            actions::Effect::Reads => Effect::Reads,
+            actions::Effect::Changes => Effect::Changes,
+            actions::Effect::Destroys => Effect::Destroys,
+        };
+        assert_eq!(op.effect, effect, "{}", op.name);
+    }
+}
+
+#[test]
+fn every_windows_own_name_is_in_the_table_and_unavailable_without_a_window() {
+    for own in WINDOWS_OWN {
+        assert!(CATALOG.iter().any(|entry| entry.name.to_string() == *own || entry.name.contract == *own), "{own} is in the table");
+    }
+    let alone = ActionSurface::new(Fake::default(), Author::LOCAL);
+    assert_eq!(alone.op("workspace.recall_screenset").unwrap().unavailable.as_deref(), Some(NO_WINDOW));
+    assert!(alone.op("timeline.set_edit_cursor").unwrap().is_available(), "presence runs without a window");
+    let windowed = ActionSurface::new(Fake { window: true, ..Fake::default() }, Author::LOCAL);
+    assert!(windowed.ops().iter().all(|op| op.is_available()));
+}
+
+#[test]
+fn a_call_runs_the_request_and_a_refusal_is_a_typed_fault_naming_its_contract() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
+    let fault = surface.call("mixer.set_volume", json!({ "id": 4, "gain": 0.5 })).unwrap_err();
+    assert_eq!((fault.class, fault.detail["contract"].clone(), fault.detail["error"].clone()), (Class::Refused, json!("mixer"), json!("no_such_track")));
+    assert_eq!(fault.see, ["read.get_project"]);
+    let fault = surface.call("play", json!({ "loudly": true })).unwrap_err();
+    assert_eq!(fault.class, Class::BadCall);
+    let fault = surface.call("mixer.set_volum", json!({})).unwrap_err();
+    assert_eq!(fault.class, Class::NotFound);
+    assert!(fault.see.contains(&"mixer.set_volume".to_owned()), "{:?}", fault.see);
+}
+
+#[test]
+fn a_window_refusal_says_no_window_is_attached() {
+    let fault = fault_of(&Refusal::Action(actions::ActionError::WindowsOwn { name: "dock.toggle_dock".into() }));
+    assert_eq!(fault.class, Class::Unavailable);
+    assert!(fault.message.contains("no window is attached"), "{}", fault.message);
+}
+
+#[test]
+fn a_group_is_a_history_step_and_a_discarded_one_is_undone_only_if_it_changed_something() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    surface.begin_group("Script: a").unwrap();
+    surface.call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    surface.end_group("Script: a", false).unwrap();
+    let log = surface.runner().log.lock().unwrap().clone();
+    assert_eq!(log.last().map(String::as_str), Some("history.undo"));
+    assert!(log.contains(&"project_history.begin_history_step".to_owned()) && log.contains(&"project_history.end_history_step".to_owned()));
+    surface.begin_group("Script: b").unwrap();
+    surface.end_group("Script: b", false).unwrap();
+    let log = surface.runner().log.lock().unwrap().clone();
+    assert_eq!(log.iter().filter(|name| *name == "history.undo").count(), 1, "nothing changed: nothing undone");
+    assert_eq!(surface.end_group("Script: c", true).unwrap_err().class, Class::Conflict);
+}
+
+#[test]
+fn watch_changes_gives_each_step_from_now_on() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    surface.call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    let mut changes = surface.subscribe("watch.changes", json!({})).unwrap();
+    surface.call("track.add_track", json!({ "track": { "id": 2, "name": "Snare" } })).unwrap();
+    let Next::Event(step) = changes.next_within(std::time::Duration::from_millis(100)) else { panic!("a step") };
+    assert_eq!(step["name"], "track.add_track");
+    assert_eq!(changes.next_within(std::time::Duration::ZERO), Next::Quiet);
+}

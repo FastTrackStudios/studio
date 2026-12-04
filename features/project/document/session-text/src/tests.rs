@@ -1548,10 +1548,11 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
             prop_oneof![Just(0u32), 0u32..8],
             proptest::option::of((0u8..=31, proptest::option::of(1u8..=16)).prop_map(|(device, channel)| mixer::MidiOutput { device, channel })),
             prop_oneof![Just(mixer::Record::Input), Just(mixer::Record::MonitorOnly)],
+            prop_oneof![Just(0.0), mixer::MIN_TRIM..=mixer::MAX_TRIM],
         ),
     )
         .prop_map(
-            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record))| Strip {
+            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record, trim))| Strip {
                 gain,
                 pan,
                 muted,
@@ -1560,6 +1561,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 armed: armed && track,
                 monitoring: if track { monitoring } else { Monitoring::Off },
                 input: if track { input } else { None },
+                trim: if track { trim } else { 0.0 },
                 width,
                 pan_mode,
                 pan_law,
@@ -1678,7 +1680,8 @@ fn item_extras() -> impl Strategy<Value = ItemExtras> {
 
 /// A track's look.
 fn look() -> impl Strategy<Value = mixer::Look> {
-    (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png")).prop_map(|(color, icon)| mixer::Look { color, icon })
+    (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png"), proptest::option::of("[a-z][a-z \"\n]{0,20}"))
+        .prop_map(|(color, icon, notes)| mixer::Look { color, icon, notes })
 }
 
 fn parts() -> impl Strategy<Value = Parts> {

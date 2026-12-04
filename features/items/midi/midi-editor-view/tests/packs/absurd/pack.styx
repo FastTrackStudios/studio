@@ -1,0 +1,10 @@
+// A test pack: proves the MIDI editor draws and is hit as a pack says, with
+// no code change. Its notes are magenta discs that say ABSURD, whose start
+// is taken hold of anywhere in their left 40% and whose end in their last
+// 10 px. Everything it doesn't draw is FTS's.
+name absurd
+title "Absurd"
+spec 2
+themes {
+    absurd { title Absurd, layers (themes/absurd), mode dark }
+}

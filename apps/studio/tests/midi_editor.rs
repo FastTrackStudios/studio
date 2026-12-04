@@ -63,7 +63,7 @@ fn a_note_one_person_adds_arrives_in_the_others_editor() {
     assert_eq!(room.engine.project.state(), cody.borrow().project(), "and in what the engine plays");
 
     // Cody moves it; Ana sees it move.
-    let moved = MidiItemAction::MoveNotes { id: item::ItemId(10), notes: vec![id], ticks: 960, semitones: 0 };
+    let moved = MidiItemAction::MoveNotes { id: item::ItemId(10), notes: vec![id].into(), ticks: 960, semitones: 0 };
     codys.does(|screen| screen.run_midi(moved)).expect("taken");
     room.pump();
     anas.tick();
@@ -79,7 +79,7 @@ fn a_refused_midi_edit_is_said_and_changes_nothing() {
     select_the_item(&cody);
     let mut window = Window::open_on(cody.clone(), None, "MIDI");
     let before = cody.borrow().project();
-    let up = MidiItemAction::TransposeNotes { id: item::ItemId(10), notes: vec![NoteId(1)], semitones: 100 };
+    let up = MidiItemAction::TransposeNotes { id: item::ItemId(10), notes: vec![NoteId(1)].into(), semitones: 100 };
     assert!(window.does(|screen| screen.run_midi(up)).is_err());
     assert_eq!(cody.borrow().project(), before);
     assert!(window.does(|screen| screen.refused.peek().clone()).is_some(), "on the window's line");

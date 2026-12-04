@@ -186,6 +186,7 @@ fn strip(line: &mut Line, strip: &Strip) {
         armed,
         monitoring,
         input,
+        trim,
         width,
         pan_mode,
         pan_law,
@@ -213,6 +214,7 @@ fn strip(line: &mut Line, strip: &Strip) {
             }
             None => unreachable!("only written when it isn't the default"),
         })
+        .unless("trim", trim, 0.0, number)
         .unless("width", width, 1.0, number)
         .unless("pan-mode", pan_mode, None, |mode| mode.map_or_else(String::new, |mode| mode.word().into()))
         .unless("pan-law", pan_law, None, |law| law.map_or_else(String::new, number))
@@ -236,7 +238,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
         track: Track { id, name, parent, height },
         strip: track_strip,
-        look: Look { color: shade, icon },
+        look: Look { color: shade, icon, notes },
         timebase,
     } = entry;
     let mut line = Line::new();
@@ -246,6 +248,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     line.unless("parent-send", parent_send, true, flag)
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
+        .unless("notes", notes.as_deref(), None, |notes| notes.map_or_else(String::new, quoted))
         .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()

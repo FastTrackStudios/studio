@@ -224,6 +224,7 @@ impl ShowRoom {
                 screenset: client.screenset.clone(),
                 presents: false,
                 themes,
+                control: None,
             };
             let slot = platform.screen.clone();
             let captions = CaptionSlot::default();

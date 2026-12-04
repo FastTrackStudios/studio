@@ -25,20 +25,39 @@ use crate::prelude::*;
 /// and the gain it had. The mixer panel provides it and follows the
 /// pointer; a strip with no panel above it follows the pointer itself.
 #[derive(Clone, Copy)]
-pub struct FaderHeld(pub Signal<Option<(String, f32, f64)>>);
+pub struct FaderHeld(pub Signal<Option<(String, Drag, f32, f64)>>);
 
 /// The page a strip is drawn by.
 const STRIP: &str = "mcp.strip";
 
 /// The strip's fields no mixer value fills yet: handed missing, so a page
 /// hides what binds them. Each goes when the child of #839 that serves it
-/// lands (trim and output #853, the loudness meters #854, automation #907,
+/// lands (the loudness meters #854, automation #907,
 /// groups and VCAs #906, who holds a control #930).
 #[cfg(test)]
 pub(crate) const ABSENT: &[&str] = &[
-    "track.trim", "track.trim_label", "track.automation", "track.output", "track.notes", "track.has_notes", "track.group", "track.vca",
+    "track.automation", "track.group", "track.vca",
     "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
 ];
+
+/// `track` as its held controls show it: each draft over its value.
+pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
+    for (held, value) in [(Held::Volume, &mut track.volume), (Held::Pan, &mut track.pan), (Held::Width, &mut track.width), (Held::Trim, &mut track.trim)] {
+        if let Some(draft) = drafts.get(&track.guid, held) {
+            *value = draft;
+        }
+    }
+}
+
+/// The text a strip's output shows: where its parent send goes, or none.
+fn output_label(track: &Track) -> &'static str {
+    match (track.parent_send, track.parent_guid.is_some(), track.is_track()) {
+        (_, _, false) => "Out",
+        (false, ..) => "None",
+        (true, true, true) => "Parent",
+        (true, false, true) => "Master",
+    }
+}
 
 /// A strip's width: the pack's `mcp.strip` as it drew it.
 #[must_use]
@@ -118,10 +137,18 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .num("track.pan_left", track.dual.left)
         .num("track.pan_right", track.dual.right)
         .flag("track.solo_safe", track.solo_safe)
+        .num("track.trim", track.trim)
+        .text("track.trim_label", &format!("{:+.1}", track.trim))
+        .text("track.output", output_label(track))
+        .flag("track.has_notes", track.notes.is_some())
         .text("ui.hover", hover.unwrap_or(""))
         .text("ui.pressed", "");
-    match &track.icon {
+    let values = match &track.icon {
         Some(icon) => values.text("track.icon", icon),
+        None => values,
+    };
+    match &track.notes {
+        Some(notes) => values.text("track.notes", notes),
         None => values,
     }
 }
@@ -138,9 +165,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let store = use_track_store();
     let execute = use_execute();
     let mut drafts = store.drafts();
-    if let Some(volume) = drafts.volume(&track.guid) {
-        track.volume = volume;
-    }
+    held_drafts(&mut track, drafts);
     let look = use_look();
     let meters = mixer_store::use_meters();
     let guid = track.guid.clone();
@@ -148,7 +173,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let levels = signal()();
     let mut hover = use_signal(|| None::<&'static str>);
     // The fader held: the panel's, or this strip's own when it has none.
-    let own = use_signal(|| None::<(String, f32, f64)>);
+    let own = use_signal(|| None::<(String, Drag, f32, f64)>);
     let mut held = try_use_context::<FaderHeld>().map_or(own, |panel| panel.0);
     let width = strip_width(&look);
     // The size the strip was painted at (layout's), once it has been.
@@ -162,8 +187,8 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let feel = Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
     let panel = try_use_context::<FaderHeld>().map(|_| ());
     let release = move || {
-        if let Some((guid, ..)) = held.take() {
-            commit(execute, drafts, &guid, Held::Volume);
+        if let Some((guid, drag, ..)) = held.take() {
+            commit(execute, drafts, &guid, Held::of(drag));
         }
     };
     let mut release_up = release.clone();
@@ -176,9 +201,9 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
             style: "position:relative; flex:1 1 0; min-height:0; width:{width}px; user-select:none;",
             // A strip with no panel above it follows the pointer itself.
             onmousemove: move |evt: MouseEvent| {
-                if let (Some((guid, grab_y, grab_gain)), true) = (held.peek().clone(), panel.is_none()) {
+                if let (Some((guid, drag, grab_y, grab)), true) = (held.peek().clone(), panel.is_none()) {
                     let y = evt.client_coordinates().y as f32;
-                    drafts.set_volume(&guid, gesture::drag_gain(grab_gain, grab_y, y, evt.modifiers().shift(), feel));
+                    drafts.set(&guid, Held::of(drag), gesture::dragged(drag, grab, grab_y, y, evt.modifiers().shift(), feel));
                 }
             },
             onmouseup: move |_| {
@@ -213,15 +238,15 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                             onmouseleave: move |_| hover.set(None),
                             onmousedown: move |evt: MouseEvent| match hit::press(control, &track) {
                                 Press::Edit(edit) => run(execute, name, edit),
-                                Press::Hold(Drag::Volume) => held.set(Some((track.guid.clone(), evt.client_coordinates().y as f32, track.volume))),
+                                Press::Hold(drag) => held.set(Some((track.guid.clone(), drag, evt.client_coordinates().y as f32, gesture::grabbed(drag, &track)))),
                                 Press::Fold => {
                                     if let Some(toggle) = onfoldertoggle {
                                         toggle.call(());
                                     }
                                 }
-                                // Pan, width and trim drags, the lists and typed
-                                // entry: their hosts land with #853, #856 and #904.
-                                Press::Hold(_) | Press::Open(_) | Press::Type(_) | Press::Nothing => {}
+                                // The lists and typed entry: their hosts land
+                                // with #856 and #904.
+                                Press::Open(_) | Press::Type(_) | Press::Nothing => {}
                             },
                         }
                     }
@@ -257,7 +282,7 @@ mod tests {
     fn every_strip_field_is_bound() {
         let part = ::theme::spec::part(STRIP).expect("the spec's strip");
         let look = ::theme::Look::fts();
-        let track = Track { icon: Some("kick".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
         let values = strip_values(&look, &track, 371.0, Levels::default(), None);
         let bound = values.named();
         for field in part.fields {
@@ -269,7 +294,7 @@ mod tests {
     fn uses_check_passes_and_names_every_field_the_strip_hands() {
         assert_eq!(crate::USES.check(), Vec::new(), "the mixer draws with names the spec has");
         let look = ::theme::Look::fts();
-        let track = Track { icon: Some("kick".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
         for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
             assert!(crate::USES.fields.contains(&name), "the strip hands {name}, which USES doesn't declare");
         }

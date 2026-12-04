@@ -153,6 +153,17 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
     }
 }
 
+/// A track's trim as a fader's settings: its gain, at the centre (the
+/// balance law leaves both sides at that gain), never silent.
+pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
+    Settings {
+        gain: 10f64.powf(project.mixer.strip(track).trim / 20.0),
+        pan: 0.0,
+        inverted: false,
+        silent: false,
+    }
+}
+
 /// A track's fader's envelopes: its volume, pan and mute. Its pre-FX
 /// volume and pan play on a node of their own, before its effects
 /// ([`pre_fx_lanes`]).

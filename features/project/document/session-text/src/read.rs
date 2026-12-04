@@ -341,6 +341,9 @@ impl<'t> Reader<'t> {
                 _ => return Err(self.expected(v, WHAT)),
             });
         }
+        if let Some(v) = fields.take("trim") {
+            strip.trim = self.number(v)?;
+        }
         if let Some(v) = fields.take("width") {
             strip.width = self.number(v)?;
         }
@@ -392,6 +395,7 @@ impl<'t> Reader<'t> {
         let look = Look {
             color: fields.take("color").map(|v| self.color(v)).transpose()?,
             icon: fields.take("icon").map(|v| self.text(v)).transpose()?,
+            notes: fields.take("notes").map(|v| self.text(v)).transpose()?,
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
         let height = fields.take("height").map(|v| self.whole::<u32>(v, "a track's height in pixels")).transpose()?;

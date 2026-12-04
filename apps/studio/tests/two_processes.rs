@@ -409,3 +409,7 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
         "the item moved in the second window"
     );
 }
+
+/// An agent on the running Studio, through MCP (`studio mcp`).
+#[path = "agents/mcp.rs"]
+mod agents;

@@ -111,6 +111,10 @@ pub enum Role {
     /// A track's pre-FX volume and pan, before its effects: there only
     /// while a pre-FX envelope plays (`ProjectState::pre_fx_automated`).
     PreFx(TrackId),
+    /// A track's input trim: what the track plays and hears, before its
+    /// chain. There only while its trim isn't 0 dB, so a track at unity
+    /// costs nothing.
+    Trim(TrackId),
     /// The player for one kind of item on one track.
     Player { track: TrackId, kind: &'static str },
     /// A track's MIDI input, while it's monitored: MIDI from a device,
@@ -333,6 +337,14 @@ pub fn place_taps(
                 .map(|c| (c.from, c.output))
                 .collect()
         };
+        // Where the strip's own sound goes in: its trim, else its pre-FX
+        // node, else its chain.
+        let head = match place.strip {
+            TapStrip::Track(track) => trimmed(project, track)
+                .or_else(|| project.pre_fx_automated(track).then_some(Role::PreFx(track)))
+                .unwrap_or_else(|| entry(&effects, fader)),
+            TapStrip::Master => entry(&effects, fader),
+        };
         let own = |from: &Role| match (place.strip, from) {
             (TapStrip::Track(track), Role::Player { track: of, .. } | Role::Click(of) | Role::Input(of)) => *of == track,
             _ => false,
@@ -343,7 +355,7 @@ pub fn place_taps(
             TapAt::FxOut(at) => effect(at).map(|effect| (effect, "out")).into_iter().collect(),
             TapAt::FxIn(at) => effect(at).map(|effect| into(description, effect)).unwrap_or_default(),
             TapAt::PreFx => into(description, entry(&effects, fader)),
-            TapAt::Input => into(description, entry(&effects, fader))
+            TapAt::Input => into(description, head)
                 .into_iter()
                 .filter(|(from, _)| own(from))
                 .collect(),
@@ -352,6 +364,11 @@ pub fn place_taps(
             description.connect(from, output, node, "in");
         }
     }
+}
+
+/// A track's trim, when it has one (its trim isn't 0 dB).
+fn trimmed(project: &ProjectState, track: TrackId) -> Option<Role> {
+    (project.mixer.strip(track).trim != 0.0).then_some(Role::Trim(track))
 }
 
 fn entry(effects: &[Placed<'_>], then: Role) -> Role {
@@ -447,17 +464,26 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             description.node(Role::Player { track: track.id, kind: plays.kind });
         }
         let effects = in_graph(project, makes, Chain::Track(track.id));
-        // What the track's sound goes into: its pre-FX node when it has
-        // one (into its effects, else its fader), else its effects' entry.
-        let into = if project.pre_fx_automated(track.id) {
+        // The track's own sound goes in through its trim, when it has one,
+        // then its pre-FX node when a pre-FX envelope plays, then its
+        // effects (else its fader).
+        let chain_entry = entry(&effects, fader);
+        let after_trim = if project.pre_fx_automated(track.id) {
             let pre = Role::PreFx(track.id);
             description
                 .node(pre)
                 .connect(Role::Transport, "timeline", pre, "timeline")
-                .connect(pre, "out", entry(&effects, fader), "in");
+                .connect(pre, "out", chain_entry, "in");
             pre
         } else {
-            entry(&effects, fader)
+            chain_entry
+        };
+        let into = match trimmed(project, track.id) {
+            Some(trim) => {
+                description.node(trim).connect(trim, "out", after_trim, "in");
+                trim
+            }
+            None => after_trim,
         };
         let instrument = effects
             .iter()

@@ -1,0 +1,74 @@
+# Agents: MCP and the control socket
+
+Everything Studio does is a named action (`actions::CATALOG`). Agents reach those actions on the Studio the owner is looking at, through the same paths a press takes. The design is studio#1147; the epic is #981.
+
+| crate | what it is |
+|---|---|
+| `action-surface` | the action table as an architect `Surface`: each action is an op with its schema and effect, a refusal is a typed `Fault`, a group of calls is one undo step, and `watch.changes` is a subscription |
+| `studio-mcp` | Studio's MCP server (architect's `architect-mcp` over that surface): tool sets, the old tools' parity table and aliases, prompts |
+| `agent-socket` | the running Studio's control socket: owner-only, behind a pass kept on a `0600` card beside it; also the wire, finding the newest Studio, and the client |
+
+The app side lives in `apps/studio/src/control.rs` and `apps/studio/src/agent.rs`. A request waits until the window takes it in on its next frame, and the window runs it as its own person, exactly as a press. It shows in the window at once and that person's undo takes it back. Whatever no window serves goes to the engine. Nothing runs on the audio thread.
+
+## Using it
+
+Studio must be running (`studio …`); every Studio serves the socket unless `STUDIO_CONTROL=0` is set. Without a running Studio, `studio mcp --start` starts a headless one.
+
+An MCP client (Claude Code's `.mcp.json`, or any client that starts a server on stdio):
+
+```json
+{
+  "mcpServers": {
+    "studio": { "command": "studio", "args": ["mcp"] }
+  }
+}
+```
+
+The command is `studio` on `PATH`, or the full path to the binary, e.g. `target/release-fast/studio`. These `args` change what `studio mcp` attaches to and how it serves:
+
+| args | what they do |
+|---|---|
+| `--session <folder>` | attach to the Studio hosting that folder |
+| `--socket <path>` | attach to one Studio by its socket |
+| `--tools core,mix,lighting` | the tool sets to offer (default: `core` and `window`) |
+| `--start` | start a headless Studio if none is running |
+| `--http 127.0.0.1:<port>` | serve streamable HTTP instead of stdio |
+
+From a shell, with no MCP client:
+
+```sh
+studio do read.get_transport                         # any action; its answer as JSON
+studio do mixer.set_volume id=1 gain=0.5              # field=value (JSON where it parses)
+studio do workspace.recall_screenset --json '{"screenset": {"slot": 4}}'
+studio look --out window.png                          # the window's picture; its elements as JSON
+```
+
+Exit codes: `0` done, `2` refused (the refusal printed as JSON), `3` no Studio running.
+
+## Tools
+
+These tools are always offered:
+
+| tool | what it does |
+|---|---|
+| `actions` | search the actions |
+| `describe` | one action's schemas |
+| `run` | call any action |
+| `batch` | several calls as one undo step, all or nothing |
+| `watch` | events, e.g. `watch.changes` |
+| `tools` | switch tool sets |
+
+Each set adds one tool per action in it, named `contract_action` (for example `mixer_set_volume`). The running app adds three window tools:
+
+| tool | what it does |
+|---|---|
+| `studio_windows` | each window's screenset, selection and edit cursor |
+| `studio_use_window` | which window later calls go to |
+| `studio_look` | a PNG of the window and its element and anchor tree |
+
+Reads are also resources (`studio://read.get_project`).
+
+## Tests
+
+- `apps/studio/tests/agents/mcp.rs` (in the `two_processes` binary): a real MCP client (`rmcp`) drives `studio mcp` attached to a headless Studio. It lists the tools, reads the project and the window, switches the screenset, selects a track, moves an item, undoes the move, and looks at the window.
+- `apps/studio-engine/tests/served.rs`: the #1017 sweep. Every action is called as a tool and its answer is checked against `ACTION-SERVED.md`.

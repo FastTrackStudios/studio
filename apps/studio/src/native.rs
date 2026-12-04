@@ -9,10 +9,11 @@ use std::cell::RefCell;
 
 use app_shell::{
     WindowId,
-    ui::{AppShell, Windows},
+    ui::Windows,
 };
 use dioxus::prelude::*;
-use studio::screen::{App, Platform};
+use studio::hosted::Hosted;
+use studio::screen::Platform;
 
 thread_local! {
     // layout:allow(static) the windows' platforms, handed from `main` to the roots app-shell builds (fn pointers take no arguments)
@@ -87,55 +88,4 @@ fn popout(id: WindowId) -> Element {
     };
     let title = format!("Studio — {}", platform.studio.borrow().who().name);
     rsx! { Hosted { platform, title, window: id } }
-}
-
-#[derive(Props, Clone)]
-struct HostedProps {
-    platform: Platform,
-    title: String,
-    #[props(default = WindowId::main())]
-    window: WindowId,
-}
-
-impl PartialEq for HostedProps {
-    fn eq(&self, other: &Self) -> bool {
-        self.title == other.title && self.window == other.window
-    }
-}
-
-/// One person's window inside the shell.
-#[component]
-fn Hosted(props: HostedProps) -> Element {
-    use_context_provider(|| props.platform.clone());
-    // The window's size as the platform measures it, resized or not: what
-    // the screen lays an ultrawide out by (the mixer beside the arrangement).
-    if let Some(app_shell::ui::ViewportSize(size)) = try_use_context() {
-        use_context_provider(|| studio::screen::Viewport(size));
-    }
-    // The setlist in the window's own title bar, to the right of the
-    // window's buttons (the bar's centre, as old Studio's `SetBar` had it:
-    // the whole middle beside the tab tools panicked dioxus' placement).
-    let screen = use_hook(|| {
-        let screen = studio::screen::Screen::of(&props.platform);
-        screen.in_title_bar.set(true);
-        screen
-    });
-    rsx! {
-        div { style: "position:absolute; inset:0; display:flex;",
-            AppShell { title: props.title.clone(), window: props.window.clone(),
-                SetlistInTitleBar { screen: studio::screen::ScreenHandle(screen) }
-                div { style: "position:relative; flex:1; width:100%; height:100%;", App {} }
-            }
-        }
-    }
-}
-
-/// The setlist handed to the shell's title bar: inside `AppShell`, where
-/// the shell's own context is (asked for above it, there is none).
-#[component]
-fn SetlistInTitleBar(screen: studio::screen::ScreenHandle) -> Element {
-    app_shell::ui::use_top_bar_span("studio/setlist", app_shell::ui::BarSpan::Center, move || {
-        rsx! { studio::screen::SetlistTitleHere { screen: screen.clone() } }
-    });
-    rsx! {}
 }

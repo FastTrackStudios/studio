@@ -122,6 +122,7 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
             look: mixer::Look {
                 color: from.color.map(|color| color & 0x00ff_ffff),
                 icon: None,
+                notes: None,
             },
             timebase: None,
         });

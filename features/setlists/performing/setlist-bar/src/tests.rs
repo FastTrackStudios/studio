@@ -234,3 +234,45 @@ fn the_title_bar_shows_as_many_tabs_as_fit_at_110_px() {
     assert_eq!(model::tabs_shown(800.0), 3);
     assert_eq!(model::tabs_shown(600.0), 2);
 }
+
+/// The songs of a show kept as one session: each its part of the show's
+/// outline, its own colour.
+#[test]
+fn a_part_of_a_show_shows_its_part_of_the_show() {
+    let piece = |title: &str, start, end| Piece::Song {
+        song: SongId("show".into()),
+        title: title.into(),
+        arrangement: None,
+        key: None,
+        tempo: None,
+        part: Some(setlist::Part { start, end }),
+    };
+    let resolved = Resolved {
+        setlist: Setlist {
+            id: SetlistId("set".into()),
+            name: "Show".into(),
+            details: Default::default(),
+            entries: vec![entry(1, piece("Intro", 0.0, 100.0)), entry(2, piece("Drive", 100.0, 300.0))],
+        },
+        availability: vec![here(), here()],
+    };
+    let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(2), playable: vec![EntryId(1), EntryId(2)], ..performance(2) }));
+    assert_ne!(set.songs[0].colour, set.songs[1].colour, "each its own title's colour");
+    let show = outline(0.0, 300.0, &[(0.0, 50.0), (50.0, 100.0), (100.0, 200.0), (200.0, 300.0)]);
+    let tabs = model::tabs(&set, &BTreeMap::new(), Some(&show), 150.0, &BTreeMap::new(), 0);
+    assert_eq!(tabs[1].sections, [(0.0, 0.5, 0xff0000), (0.5, 1.0, 0xff0000)], "its two sections, across its own width");
+    assert_eq!(tabs[1].progress, 0.25, "50 s into its 200");
+    assert_eq!(tabs[1].playing, Some(0));
+}
+
+#[test]
+fn a_part_of_a_session_with_no_regions_still_fills_as_it_plays() {
+    let piece = Piece::Song { song: SongId("show".into()), title: "Drive".into(), arrangement: None, key: None, tempo: None, part: Some(setlist::Part { start: 100.0, end: 300.0 }) };
+    let resolved = Resolved {
+        setlist: Setlist { id: SetlistId("set".into()), name: "Show".into(), details: Default::default(), entries: vec![entry(1, piece)] },
+        availability: vec![here()],
+    };
+    let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(1), playable: vec![EntryId(1)], ..performance(1) }));
+    let tabs = model::tabs(&set, &BTreeMap::new(), None, 200.0, &BTreeMap::new(), 0);
+    assert_eq!(tabs[0].progress, 0.5);
+}

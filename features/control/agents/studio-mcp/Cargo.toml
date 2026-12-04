@@ -1,0 +1,20 @@
+[package]
+name = "studio-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio's MCP server: architect's server over the action table, with Studio's tool sets, the old tools' parity table and aliases, prompts and instructions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+architect-mcp.workspace = true
+architect-surface.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+action-surface.workspace = true
+actions.workspace = true
+session.workspace = true

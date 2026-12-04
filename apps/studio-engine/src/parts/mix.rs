@@ -33,6 +33,9 @@ pub(crate) struct Mix {
     pub(crate) faders: BTreeMap<TrackId, Fader>,
     /// Each track's pre-FX volume and pan, while it has an envelope on one.
     pub(crate) pre_faders: BTreeMap<TrackId, Fader>,
+    /// Each trimmed track's trim (a fader of its own at the centre: one
+    /// gain both sides, ramped as a fader is).
+    pub(crate) trims: BTreeMap<TrackId, Fader>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
@@ -236,8 +239,10 @@ pub(crate) fn wire(
     metronome: metronome::MetronomeProcessor,
     master: strip_fader::StripFaderProcessor,
     meters: &Meters,
+    rate: f64,
 ) -> Result<BTreeMap<Role, NodeId>, GraphError> {
-    let (master_meter, master_meter_processor) = strip_meter::StripMeter::new();
+    // The master's meter measures loudness always (LUFS, true peak).
+    let (master_meter, master_meter_processor) = strip_meter::StripMeter::with_loudness(rate);
     meters.set_master(master_meter);
     let nodes = BTreeMap::from([
         (Role::Transport, graph.add(transport)?),
@@ -403,6 +408,9 @@ impl Mix {
         for (id, fader) in &mut self.pre_faders {
             fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
         }
+        for (id, trim) in &mut self.trims {
+            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
+        }
         for (id, send) in &mut self.sends {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
@@ -566,6 +574,9 @@ impl Mix {
                 Role::PreFx(track) => {
                     self.pre_faders.remove(&track);
                 }
+                Role::Trim(track) => {
+                    self.trims.remove(&track);
+                }
                 Role::MidiInput(track) => self.live.untap(track),
                 Role::Input(track) => {
                     // Silent at once: the node leaves the graph at the
@@ -632,6 +643,11 @@ impl Mix {
             Role::PreFx(track) => {
                 let (fader, processor) = StripFader::new(automate::PRE_FX, self.rate);
                 self.pre_faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::Trim(track) => {
+                let (trim, processor) = StripFader::new(automate::trim_settings(project, track), self.rate);
+                self.trims.insert(track, Fader::new(trim));
                 self.graph.add(processor)
             }
             Role::Meter(track) => {

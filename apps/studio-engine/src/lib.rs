@@ -410,7 +410,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let meters = Meters::default();
     // The click follows the project's tempo map (`Mix::follow`).
     let (metronome, metronome_processor) = metronome::metronome(config.rate);
-    let nodes = wire(&mut graph, transport_processor, metronome_processor, master_processor, &meters)
+    let nodes = wire(&mut graph, transport_processor, metronome_processor, master_processor, &meters, f64::from(config.rate.hz()))
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
     // The recorder: its capture follows the transport's timeline; the
@@ -604,6 +604,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         metronome,
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
+        trims: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
         players: BTreeMap::new(),
@@ -827,6 +828,7 @@ impl Engine {
             | Action::Connection(_)
             | Action::Read(ReadAction::GetSession | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
+            | Action::MidiSelection(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
