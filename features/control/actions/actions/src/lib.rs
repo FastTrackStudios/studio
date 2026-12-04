@@ -1525,6 +1525,15 @@ actions! {
         SetAutomationItemBounds "set_automation_item_bounds" Changes,
         SetAutomationItemLoops "set_automation_item_loops" Changes,
         RemoveAutomationItem "remove_automation_item" Destroys,
+        GeneratePool "generate_pool" Changes,
+        SetAutomationItemRate "set_automation_item_rate" Changes,
+        SetAutomationItemLevel "set_automation_item_level" Changes,
+        SetAutomationItemCombine "set_automation_item_combine" Changes,
+        SetAutomationItemMuted "set_automation_item_muted" Changes,
+        SplitAutomationItem "split_automation_item" Changes,
+        DuplicateAutomationItem "duplicate_automation_item" Changes,
+        Unpool "unpool" Changes,
+        MoveAutomationItemToEnvelope "move_automation_item_to_envelope" Changes,
     }
     LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
         SetTrackRenderLive "set_track_render_live" Changes,

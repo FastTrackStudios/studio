@@ -269,7 +269,8 @@ impl ProjectState {
     /// track's mode isn't off. What the engine plays and the graph places
     /// nodes for.
     pub fn plays(&self, envelope: &Envelope) -> bool {
-        !envelope.points.is_empty() && !envelope.bypassed && self.mode_for(&envelope.target) != automation::Mode::Off
+        let has_curve = !envelope.points.is_empty() || self.automation_items.on(envelope.id).any(|item| !item.muted);
+        has_curve && !envelope.bypassed && self.mode_for(&envelope.target) != automation::Mode::Off
     }
 
     /// Whether `track` has a pre-FX volume or pan envelope that plays: it

@@ -23,7 +23,7 @@ fn pool(id: u64, value: f64) -> Pool {
 }
 
 fn item(id: u64, envelope: EnvelopeId, pool: u64, at: f64) -> AutomationItem {
-    AutomationItem { id: AutomationItemId(id), envelope, pool: PoolId(pool), at, length: 2.0, offset: 0.0, loops: true }
+    AutomationItem::new(AutomationItemId(id), envelope, PoolId(pool), at, 2.0)
 }
 
 /// Pool 7 holding pan at 0.5, as an item on pan from 4 to 6.
@@ -230,4 +230,199 @@ fn item_actions_read_as_json() {
     let item: AutomationItem = serde_json::from_str(r#"{"id": 1, "envelope": 1, "pool": 7, "at": 0.0, "length": 2.0}"#).unwrap();
     assert!(item.loops, "items loop unless told not to");
     assert!(item_action_schema().as_object().is_some());
+}
+
+// ── automation items heard and edited (automation 06, #1099) ─────────────
+
+mod heard {
+    use super::*;
+    use crate::generate::{Generator, Wave, generate};
+
+    /// Pool 8: pan from −1 to 1 over 1 s; an item of it on pan from 2 to 6.
+    fn ramped() -> AutomationItems {
+        let auto = automation();
+        AutomationItems::default()
+            .apply(&auto, &AddPool { pool: Pool { id: PoolId(8), length: 1.0, points: vec![Point::new(0.0, -1.0), Point::new(1.0, 1.0)] } })
+            .unwrap()
+            .apply(&auto, &AddAutomationItem { item: AutomationItem::new(AutomationItemId(1), PAN, PoolId(8), 2.0, 4.0) })
+            .unwrap()
+    }
+
+    fn pan(items: &AutomationItems) -> Envelope {
+        let _ = items;
+        automation().get(PAN).unwrap().clone()
+    }
+
+    fn close(a: Option<f64>, b: f64) -> bool {
+        a.is_some_and(|a| (a - b).abs() < 1e-9)
+    }
+
+    #[test]
+    fn an_item_loops_and_its_rate_stretches_it() {
+        let items = ramped();
+        assert!(close(items.value_at(&pan(&items), 2.5), 0.0), "half way through the first loop");
+        assert!(close(items.value_at(&pan(&items), 3.5), 0.0), "and the second");
+        let fast = items.apply(&automation(), &SetAutomationItemRate { id: AutomationItemId(1), rate: 2.0 }).unwrap();
+        assert!(close(fast.value_at(&pan(&fast), 2.25), 0.0), "twice as fast: half way at a quarter second");
+        assert_eq!(
+            items.apply(&automation(), &SetAutomationItemRate { id: AutomationItemId(1), rate: 0.0 }),
+            Err(AutomationItemError::RateOutOfRange { rate: 0.0 })
+        );
+    }
+
+    #[test]
+    fn baseline_and_amplitude_place_the_curve_along_the_range() {
+        let items = ramped();
+        // Pan −1..1: the ramp's top half only (baseline 0.5, amplitude 0.5) goes 0 to 1.
+        let levelled = items.apply(&automation(), &SetAutomationItemLevel { id: AutomationItemId(1), baseline: 0.5, amplitude: 0.5 }).unwrap();
+        assert!(close(levelled.value_at(&pan(&levelled), 2.0), 0.0));
+        assert!(close(levelled.value_at(&pan(&levelled), 2.999_999_999), 1.0 - 1e-9));
+        // Turned over: baseline 1, amplitude −1.
+        let over = items.apply(&automation(), &SetAutomationItemLevel { id: AutomationItemId(1), baseline: 1.0, amplitude: -1.0 }).unwrap();
+        assert!(close(over.value_at(&pan(&over), 2.0), 1.0));
+        assert_eq!(
+            items.apply(&automation(), &SetAutomationItemLevel { id: AutomationItemId(1), baseline: 2.0, amplitude: 1.0 }),
+            Err(AutomationItemError::LevelOutOfRange { baseline: 2.0, amplitude: 1.0 })
+        );
+    }
+
+    #[test]
+    fn an_additive_item_rides_on_the_envelope_and_a_muted_one_lets_it_through() {
+        let items = ramped().apply(&automation(), &SetAutomationItemCombine { id: AutomationItemId(1), combine: Combine::Add }).unwrap();
+        // At 2.5 the envelope is −0.5 and the item 0 (the middle): it adds nothing.
+        assert!(close(items.value_at(&pan(&items), 2.5), -0.5));
+        // At 2.75 the item is 0.5: −0.45 + 0.5.
+        assert!(close(items.value_at(&pan(&items), 2.75), 0.05));
+        let muted = items.apply(&automation(), &SetAutomationItemMuted { id: AutomationItemId(1), muted: true }).unwrap();
+        assert!(close(muted.value_at(&pan(&muted), 2.75), -0.45), "the envelope's own");
+    }
+
+    #[test]
+    fn editing_one_instance_changes_every_instance_of_its_pool_and_unpool_makes_it_independent() {
+        let auto = automation();
+        let two = ramped()
+            .apply(&auto, &DuplicateAutomationItem { id: AutomationItemId(1), at: 7.0, new_id: AutomationItemId(2), new_pool: None })
+            .unwrap();
+        let edited = two.apply(&auto, &SetPoolPoints { pool: PoolId(8), points: vec![Point::new(0.0, 0.25)] }).unwrap();
+        assert!(close(edited.value_at(&pan(&edited), 2.5), 0.25) && close(edited.value_at(&pan(&edited), 7.5), 0.25), "both follow");
+        let own = two.apply(&auto, &Unpool { id: AutomationItemId(2), new_pool: PoolId(9) }).unwrap();
+        let edited = own.apply(&auto, &SetPoolPoints { pool: PoolId(8), points: vec![Point::new(0.0, 0.25)] }).unwrap();
+        assert!(close(edited.value_at(&pan(&edited), 2.5), 0.25));
+        assert!(close(edited.value_at(&pan(&edited), 7.5), 0.0), "the unpooled one keeps its own curve");
+        assert_eq!(
+            two.apply(&auto, &Unpool { id: AutomationItemId(2), new_pool: PoolId(8) }),
+            Err(AutomationItemError::PoolExists { id: PoolId(8) })
+        );
+        // A copy with its own pool at once.
+        let copied = ramped()
+            .apply(&auto, &DuplicateAutomationItem { id: AutomationItemId(1), at: 7.0, new_id: AutomationItemId(2), new_pool: Some(PoolId(10)) })
+            .unwrap();
+        assert_eq!(copied.item(AutomationItemId(2)).unwrap().pool, PoolId(10));
+    }
+
+    #[test]
+    fn a_split_goes_on_where_the_first_part_stops() {
+        let auto = automation();
+        let split = ramped().apply(&auto, &SplitAutomationItem { id: AutomationItemId(1), at: 3.25, new_id: AutomationItemId(2) }).unwrap();
+        for at in [2.0, 2.5, 3.0, 3.25, 3.6, 5.9] {
+            assert!(close(split.value_at(&pan(&split), at), ramped().value_at(&pan(&split), at).unwrap()), "at {at}");
+        }
+        assert_eq!(
+            ramped().apply(&auto, &SplitAutomationItem { id: AutomationItemId(1), at: 9.0, new_id: AutomationItemId(2) }),
+            Err(AutomationItemError::NotInside { at: 9.0 })
+        );
+    }
+
+    #[test]
+    fn an_item_moves_to_another_envelope_only_where_its_curve_fits() {
+        let auto = automation();
+        // Pool 8 runs −1 to 1: a mute envelope takes 0 to 1 only.
+        assert!(matches!(
+            ramped().apply(&auto, &MoveAutomationItemToEnvelope { id: AutomationItemId(1), envelope: MUTE }),
+            Err(AutomationItemError::Point(AutomationError::ValueOutOfRange { .. }))
+        ));
+        let quiet = ramped().apply(&auto, &SetPoolPoints { pool: PoolId(8), points: vec![Point::new(0.0, 1.0)] }).unwrap();
+        let moved = quiet.apply(&auto, &MoveAutomationItemToEnvelope { id: AutomationItemId(1), envelope: MUTE }).unwrap();
+        assert_eq!(moved.item(AutomationItemId(1)).unwrap().envelope, MUTE);
+    }
+
+    #[test]
+    fn a_generated_sine_of_four_cycles_is_these_points() {
+        let points = generate(&Generator { wave: Wave::Sine, cycles: 4, phase: 0.0, skew: 0.0 }, 4.0).unwrap();
+        assert_eq!(points.len(), 65, "16 a cycle, and the end");
+        let at = |t: f64| curve::value_at(&points, t).unwrap();
+        assert!((at(0.0) - 0.5).abs() < 1e-12 && (at(0.25) - 1.0).abs() < 1e-12 && (at(0.75)).abs() < 1e-12 && (at(4.0) - 0.5).abs() < 1e-12);
+        assert!((at(3.25) - 1.0).abs() < 1e-12, "the fourth cycle's top");
+        let triangle = generate(&Generator { wave: Wave::Triangle, cycles: 2, phase: 0.0, skew: 0.5 }, 2.0).unwrap();
+        assert_eq!(triangle.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>(), [(0.0, 0.0), (0.75, 1.0), (1.0, 0.0), (1.75, 1.0), (2.0, 0.0)]);
+        let square = generate(&Generator { wave: Wave::Square, cycles: 1, phase: 0.0, skew: 0.0 }, 1.0).unwrap();
+        assert_eq!(square.iter().map(|p| (p.at, p.value, p.shape)).collect::<Vec<_>>(), [(0.0, 1.0, Shape::Square), (0.5, 0.0, Shape::Square), (1.0, 0.0, Shape::Linear)]);
+        let steps = generate(&Generator { wave: Wave::Steps { values: vec![0.25, 0.75] }, cycles: 3, phase: 0.0, skew: 0.0 }, 3.0).unwrap();
+        assert_eq!(steps.iter().map(|p| p.value).collect::<Vec<_>>(), [0.25, 0.75, 0.25, 0.25]);
+        let random = Generator { wave: Wave::Random { seed: 7 }, cycles: 8, phase: 0.0, skew: 0.0 };
+        assert_eq!(generate(&random, 1.0), generate(&random, 1.0), "the same seed, the same values");
+        assert!(generate(&random, 1.0).unwrap().iter().all(|p| (0.0..=1.0).contains(&p.value)));
+        assert_eq!(generate(&Generator { wave: Wave::Sine, cycles: 0, phase: 0.0, skew: 0.0 }, 1.0), Err(crate::generate::GeneratorError::NoCycles));
+    }
+
+    #[test]
+    fn generating_a_pool_makes_or_replaces_its_curve() {
+        let auto = automation();
+        let made = AutomationItems::default()
+            .apply(&auto, &GeneratePool { pool: PoolId(3), generator: Generator { wave: Wave::SawUp, cycles: 2, phase: 0.0, skew: 0.0 }, length: 2.0 })
+            .unwrap();
+        assert_eq!(made.pool(PoolId(3)).unwrap().points.len(), 5);
+        // On a pan item, 0 to 1 fits; on the mute, too.
+        let replaced = ramped()
+            .apply(&auto, &GeneratePool { pool: PoolId(8), generator: Generator { wave: Wave::Triangle, cycles: 1, phase: 0.0, skew: 0.0 }, length: 1.0 })
+            .unwrap();
+        assert!(close(replaced.value_at(&pan(&replaced), 2.5), 1.0));
+    }
+
+    /// The point list the engine plays is the definition at every time.
+    #[test]
+    fn flattening_plays_exactly_what_value_at_says() {
+        let auto = automation();
+        let pan = auto.get(PAN).unwrap();
+        let cases = [
+            ramped(),
+            ramped().apply(&auto, &SetAutomationItemRate { id: AutomationItemId(1), rate: 1.5 }).unwrap(),
+            ramped().apply(&auto, &SetAutomationItemLevel { id: AutomationItemId(1), baseline: 0.25, amplitude: 0.5 }).unwrap(),
+            ramped().apply(&auto, &SetAutomationItemBounds { id: AutomationItemId(1), at: 2.0, length: 4.0, offset: 0.3 }).unwrap(),
+            ramped()
+                .apply(&auto, &DuplicateAutomationItem { id: AutomationItemId(1), at: 4.5, new_id: AutomationItemId(2), new_pool: None })
+                .unwrap(),
+            ramped().apply(&auto, &SetAutomationItemMuted { id: AutomationItemId(1), muted: true }).unwrap(),
+            ramped().apply(&auto, &SetAutomationItemLoops { id: AutomationItemId(1), loops: false }).unwrap(),
+        ];
+        for (n, items) in cases.iter().enumerate() {
+            let flat = flatten(pan, items);
+            let mut at = -1.0;
+            while at < 12.0 {
+                let (want, got) = (items.value_at(pan, at).unwrap(), curve::value_at(&flat, at).unwrap());
+                assert!((want - got).abs() < 1e-9, "case {n} at {at}: {want} against {got}");
+                at += 0.001_3;
+            }
+        }
+    }
+
+    /// An additive item is followed at its grain: within a grain's travel of
+    /// the sum (here 0.2 + 2 a second, so 0.02), away from its jumps (the
+    /// loops' wraps and its edges, each smoothed over one grain).
+    #[test]
+    fn an_additive_item_flattens_within_its_grain() {
+        let auto = automation();
+        let pan = auto.get(PAN).unwrap();
+        let items = ramped().apply(&auto, &SetAutomationItemCombine { id: AutomationItemId(1), combine: Combine::Add }).unwrap();
+        let flat = flatten(pan, &items);
+        let jumps: [f64; 5] = [2.0, 3.0, 4.0, 5.0, 6.0];
+        let mut at: f64 = 0.0;
+        while at < 10.0 {
+            if jumps.iter().all(|jump| (at - jump).abs() > ADDED_GRAIN) {
+                let (want, got) = (items.value_at(pan, at).unwrap(), curve::value_at(&flat, at).unwrap());
+                assert!((want - got).abs() <= 0.02, "at {at}: {want} against {got}");
+            }
+            at += 0.001_7;
+        }
+    }
 }

@@ -10,7 +10,7 @@ use audio_item::AudioItem;
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
 use curve::{Point, Shape};
 use item::{ItemAction, ItemId};
-use project::ProjectAction;
+use project::{Project, ProjectAction};
 use studio_engine::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -257,5 +257,57 @@ fn every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size() {
                 .fold(0.0, f32::max);
             assert!(residual <= floor, "{name} at {block}: residual {residual} (above -140 dBFS)");
         }
+    }
+}
+
+/// An automation item is heard as its curve says: a triangle generated into
+/// a pool, looped four times a second by an item on the volume from 0.1 s
+/// to 0.9 s (levelled: baseline 0.5, amplitude 0.5), over a 1 kHz sine,
+/// nulls against `AutomationItems::value_at` at every block size.
+#[test]
+fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
+    use automation::generate::{Generator, Wave};
+    use automation::{AutomationItem, AutomationItemAction, AutomationItemId, PoolId};
+    let dir = tempfile::tempdir().expect("a folder");
+    let floor = 10_f32.powf(-140.0 / 20.0);
+    for block in [32, 333, 1024] {
+        // The envelope at unity, then the item's actions on the same engine.
+        let engine_points = [Point::new(0.0, 1.0)];
+        let (heard, sine, expected) = {
+            let path = dir.path().join("sine-1k.wav");
+            let sine: Vec<f32> = (0..RATE).map(|n| 0.5 * (2.0 * std::f64::consts::PI * 1_000.0 * f64::from(n) / f64::from(RATE)).sin() as f32).collect();
+            if !path.exists() {
+                let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+                let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+                for sample in &sine {
+                    writer.write_sample(*sample).expect("write");
+                }
+                writer.finalize().expect("finish the wav");
+            }
+            let engine = studio_engine::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+            run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
+            run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0) }));
+            let envelope = Envelope { points: engine_points.to_vec(), ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
+            run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+            run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Read }));
+            let generator = Generator { wave: Wave::Triangle, cycles: 1, phase: 0.0, skew: 0.0 };
+            run(&engine, ProjectAction::AutomationItems(AutomationItemAction::GeneratePool { pool: PoolId(1), generator, length: 0.25 }));
+            let item = AutomationItem { baseline: 0.5, amplitude: 0.5, ..AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(1), 0.1, 0.8) };
+            run(&engine, ProjectAction::AutomationItems(AutomationItemAction::AddAutomationItem { item }));
+            let state = engine.project.state();
+            let envelope = state.automation.get(EnvelopeId(1)).unwrap().clone();
+            let expected: Vec<f32> = (0..RATE).map(|n| state.automation_items.value_at(&envelope, f64::from(n) / f64::from(RATE)).unwrap() as f32).collect();
+            engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+            engine.transport.execute(TransportAction::Play).unwrap();
+            let wav = engine.render_wav(u64::from(RATE)).unwrap();
+            let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+            let heard: Vec<f32> = reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect();
+            (heard, sine, expected)
+        };
+        // The triangle's 0 to 1 is a quarter of the 0 to 4 range: levelled
+        // to baseline 0.5, amplitude 0.5, the gain moves from 2 to 2.5.
+        assert!(expected.iter().any(|g| *g > 2.45) && expected.iter().any(|g| (*g - 2.0).abs() < 0.01), "the item moves the volume");
+        let residual = heard.iter().zip(&sine).zip(&expected).map(|((heard, dry), gain)| (heard - dry * gain).abs()).fold(0.0, f32::max);
+        assert!(residual <= floor, "at {block}: residual {residual} (above -140 dBFS)");
     }
 }

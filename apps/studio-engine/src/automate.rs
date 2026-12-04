@@ -12,8 +12,10 @@
 //! that parameter's lane instead: the same lanes, played the same way
 //! (#1145).
 //!
-//! Not played yet: automation items (pooled curves placed on an
-//! envelope), width.
+//! Automation items play into their envelope's curve (`automation::flatten`,
+//! on the control side): what a lane draws is what a fader plays. Not
+//! played yet: width (the engine plays the balance law, not the mixer's pan
+//! modes, where width means something).
 
 use automation::{Mode, Target};
 use parameters::{Holder, ParameterId};
@@ -53,6 +55,12 @@ fn plays(project: &ProjectState, envelope: &automation::Envelope) -> bool {
     project.plays(envelope)
 }
 
+/// What `envelope` plays, in seconds: its points with its automation items
+/// played into them (`automation::flatten`), through the tempo map.
+fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve::Point> {
+    automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo)
+}
+
 /// The envelope on `target`, if it plays: its lane (its points in seconds,
 /// a beats envelope through the tempo map), and whether it replaces the
 /// fader's value (its track's mode is anything but trim-read).
@@ -63,7 +71,7 @@ fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
     }
     Some((
         Lane {
-            points: envelope.points_in_seconds(&project.tempo),
+            points: played(project, envelope),
         },
         project.mode_for(&envelope.target) != Mode::TrimRead,
     ))
@@ -115,7 +123,7 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterI
         .envelopes()
         .iter()
         .filter(|envelope| envelope.target.holder == Holder::Slot(block) && plays(project, envelope))
-        .filter_map(|envelope| Some((place_of(&envelope.target.parameter, ids)?, envelope.points_in_seconds(&project.tempo))))
+        .filter_map(|envelope| Some((place_of(&envelope.target.parameter, ids)?, played(project, envelope))))
         .collect();
     // Patch changes on the block's track, mapped to its own Signal fx.
     if let Some((effect_chains::Owner::Track(track), _, _)) = project.effects.block(block)
@@ -236,7 +244,7 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         };
         let Some(item) = project.items.get(id) else { continue };
         let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
-        let points = envelope.points.clone();
+        let points = played(project, envelope);
         match target {
             Target::ItemVolume(_) => curves.volume = points,
             Target::ItemPan(_) => curves.pan = points,

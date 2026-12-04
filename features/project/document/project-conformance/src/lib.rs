@@ -718,6 +718,11 @@ fn extra_actions() -> Vec<ProjectAction> {
                 length: 4.0,
                 offset: 0.0,
                 loops: true,
+                rate: 1.0,
+                baseline: 0.0,
+                amplitude: 1.0,
+                combine: automation::Combine::Replace,
+                muted: false,
             },
         }
         .into(),

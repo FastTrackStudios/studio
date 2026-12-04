@@ -44,6 +44,7 @@ mod address;
 pub mod by_section;
 mod items;
 pub mod edits;
+pub mod generate;
 mod modes;
 pub mod timebase;
 
@@ -57,8 +58,8 @@ pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
 pub use self::timebase::EnvelopeTime;
 pub use self::edits::{Convert, Pivot, PointSet, Span};
 pub use self::items::{
-    AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Pool, PoolId, curve_between,
-    item_action_schema,
+    ADDED_GRAIN, AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Combine, MOST_POINTS, MOST_RATE,
+    Pool, PoolId, curve_between, flatten, flatten_in_seconds, item_action_schema,
 };
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
