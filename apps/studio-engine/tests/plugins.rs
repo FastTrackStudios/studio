@@ -244,13 +244,15 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
     assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
 }
 
-/// Automation of a hosted plug-in's parameter is sample-accurate: a steady
-/// level through the gain-and-delay effect, its Gain moved from -12 dB to
-/// 0 dB over a second by an envelope (read), comes out at the level times
-/// the plug-in's gain at each frame's value, frame by frame (each change a
-/// CLAP event on its own frame), once its 64 frames of delay are through.
+/// Automation of a hosted plug-in's parameter is heard on its frames, in
+/// steps: a steady level through the gain-and-delay effect, its Gain moved
+/// from -12 dB to 0 dB over a second by an envelope (read), comes out
+/// within 0.01 dB of the level times the plug-in's gain at each frame's
+/// value (a CLAP event every 32 frames, valued at the step's middle), once
+/// its 64 frames of delay are through. The envelope names the gain by its
+/// stable id (`0`, its CLAP id).
 #[test]
-fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
+fn automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db() {
     use automation::{AutomationAction, Envelope, EnvelopeId};
 use curve::Point;
     const LEVEL: f32 = 0.5;
@@ -288,7 +290,10 @@ use curve::Point;
         let value = from + (to - from) * (n as f64 / RATE);
         let db = -60.0 + 72.0 * value;
         let expected = LEVEL * sound::gain_factor(db, false);
-        assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
+        // Told in steps of 32 frames, each at its step's middle
+        // (`effect_slot::HOSTED_STEP`): within 0.01 dB of the curve on every frame.
+        let off_db = 20.0 * (f64::from(heard[n]) / f64::from(expected)).log10();
+        assert!(off_db.abs() <= 0.01, "frame {n}: {} against {expected}, {off_db} dB off", heard[n]);
     }
 }
 

@@ -98,6 +98,10 @@ pub(crate) struct EffectNode {
     pub(crate) collect: effects::Collect,
     /// The envelopes on its parameters, as last sent to its slot.
     pub(crate) lanes: Vec<(u32, Vec<curve::Point>)>,
+    /// Its parameters' ids in its own order (a hosted plug-in's stable ids,
+    /// a built-in's names): what an envelope's address is resolved to its
+    /// place with.
+    pub(crate) ids: Vec<parameters::ParameterId>,
     /// Its hosted instance, released when the slot goes.
     pub(crate) instance: Option<InstanceId>,
     pub(crate) status: EffectStatus,
@@ -408,11 +412,14 @@ impl Mix {
                 controller.follow(run.on, run.wet);
                 // Its automation, sent when it changed (a busy queue: the next follow).
                 let lanes = match id {
-                    Effect::Block(block) => automate::effect_lanes(project, *block),
+                    Effect::Block(block) => automate::effect_lanes(project, *block, &node.ids),
                     Effect::Chain(_) => Vec::new(),
                 };
                 controller.collect();
-                if lanes != node.lanes && controller.play(effect_slot::Lanes::new(lanes.clone())).is_ok() {
+                // A hosted plug-in is told its ramps in steps, not on every frame.
+                let made = effect_slot::Lanes::new(lanes.clone());
+                let made = if node.instance.is_some() { made.stepped(effect_slot::HOSTED_STEP) } else { made };
+                if lanes != node.lanes && controller.play(made).is_ok() {
                     node.lanes = lanes;
                 }
             }
@@ -719,6 +726,14 @@ impl Mix {
                 let (processor, node) = match made {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
+                        // Hosted: the plug-in's own ids, as its host lists them;
+                        // built in: its contract's.
+                        let ids: Vec<parameters::ParameterId> = match (made.instance, hosting) {
+                            (Some(instance), Some(hosting)) => {
+                                hosting.host.parameters(instance).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default()
+                            }
+                            _ => effects::parameters_of(&block).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
+                        };
                         let (controller, processor) =
                             EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
                         let status = EffectStatus::Ready {
@@ -737,6 +752,7 @@ impl Mix {
                             on: run.on,
                             collect: made.collect,
                             lanes: Vec::new(),
+                            ids,
                             instance: made.instance,
                             status,
                             patches,
@@ -752,6 +768,7 @@ impl Mix {
                             on: run.on,
                             collect: Box::new(|| {}),
                             lanes: Vec::new(),
+                            ids: Vec::new(),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                             patches: None,

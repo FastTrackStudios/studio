@@ -16,6 +16,7 @@
 //! envelope), width.
 
 use automation::{Mode, Target};
+use parameters::{Holder, ParameterId};
 use project::ProjectState;
 use routing::SendId;
 use strip_fader::{Lane, Lanes, Settings, StripFaderController};
@@ -89,18 +90,32 @@ fn lanes(
     }
 }
 
-/// The envelopes on block `block`'s numbered parameters that play
-/// (`Holder::Slot(block)`), by number, in number order.
-pub(crate) fn effect_lanes(project: &ProjectState, block: u64) -> Vec<(u32, Vec<curve::Point>)> {
+/// Where the parameter `id` sits in an effect whose parameters are `ids`
+/// (in its own order): by its id (a hosted plug-in's stable id, a
+/// built-in's name). A number no parameter has is read as a place, as
+/// REAPER's files and the saves before stable ids number them (and as it
+/// is for every plug-in whose ids are its places). `None`: unresolved, not
+/// played (the envelope is kept).
+pub(crate) fn place_of(id: &ParameterId, ids: &[ParameterId]) -> Option<u32> {
+    if let Some(place) = ids.iter().position(|each| each == id) {
+        return u32::try_from(place).ok();
+    }
+    match id {
+        ParameterId::Number(place) if ids.is_empty() || (*place as usize) < ids.len() => Some(*place),
+        ParameterId::Number(_) | ParameterId::Name(_) => None,
+    }
+}
+
+/// The envelopes on block `block`'s parameters that play
+/// (`Holder::Slot(block)`), each at its parameter's place among `ids`
+/// ([`place_of`]), in place order.
+pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterId]) -> Vec<(u32, Vec<curve::Point>)> {
     let mut lanes: Vec<(u32, Vec<curve::Point>)> = project
         .automation
         .envelopes()
         .iter()
-        .filter(|envelope| plays(project, envelope))
-        .filter_map(|envelope| match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points_in_seconds(&project.tempo))),
-            _ => None,
-        })
+        .filter(|envelope| envelope.target.holder == Holder::Slot(block) && plays(project, envelope))
+        .filter_map(|envelope| Some((place_of(&envelope.target.parameter, ids)?, envelope.points_in_seconds(&project.tempo))))
         .collect();
     // Patch changes on the block's track, mapped to its own Signal fx.
     if let Some((effect_chains::Owner::Track(track), _, _)) = project.effects.block(block)
@@ -242,4 +257,28 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use parameters::ParameterId;
+
+    use super::place_of;
+
+    #[test]
+    fn a_parameter_is_found_by_its_stable_id_or_name_and_a_number_no_parameter_has_is_a_place() {
+        // A plug-in whose ids aren't its places (CLAP ids 1000, 7, 42).
+        let hosted = [ParameterId::Number(1000), ParameterId::Number(7), ParameterId::Number(42)];
+        assert_eq!(place_of(&ParameterId::Number(42), &hosted), Some(2), "by its stable id");
+        assert_eq!(place_of(&ParameterId::Number(7), &hosted), Some(1));
+        // REAPER's files number parameters by place: one no parameter has as an id.
+        assert_eq!(place_of(&ParameterId::Number(0), &hosted), Some(0), "a place, as REAPER saves it");
+        assert_eq!(place_of(&ParameterId::Number(5), &hosted), None, "past the end: unresolved, kept, not played");
+        let built_in = [ParameterId::name("threshold"), ParameterId::name("ratio")];
+        assert_eq!(place_of(&ParameterId::name("ratio"), &built_in), Some(1), "a built-in by name");
+        assert_eq!(place_of(&ParameterId::name("cutoff"), &built_in), None);
+        // Nothing listed (an effect the engine has no list for): numbers are places.
+        assert_eq!(place_of(&ParameterId::Number(3), &[]), Some(3));
+        assert_eq!(place_of(&ParameterId::name("gain"), &[]), None);
+    }
 }

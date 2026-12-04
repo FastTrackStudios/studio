@@ -22,6 +22,14 @@ impl Cursor {
         Cursor { after: 0 }
     }
 
+    /// The index of the first point after the time last asked: which
+    /// segment it was on (0 before the first point, the number of points
+    /// after the last).
+    #[must_use]
+    pub const fn segment(&self) -> usize {
+        self.after
+    }
+
     /// Back to the start (new points, or a jump the caller knows of).
     pub fn reset(&mut self) {
         self.after = 0;
