@@ -62,6 +62,7 @@
 //! isn't a chart reads as one with no sections.
 
 pub mod midi;
+pub mod parts;
 
 use std::collections::BTreeMap;
 
@@ -257,6 +258,21 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
     let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
     let chart_actions = chart_item(&layout, text, &charted, folder, &mut fresh_once);
     actions.extend(chart_actions);
+    // Its parts beside it, each on a track of its own (#1139).
+    if let Ok(chart) = parse_chart(text) {
+        let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
+        // Where it writes in the bass clef: a section in it, or a chart that is.
+        let bass_bars: Vec<(i64, bool)> = layout
+            .bars
+            .iter()
+            .map(|bar| {
+                let clef = chart.sections.get(bar.section).and_then(|section| section.clef).or(chart.initial_clef);
+                ((bar.at * midi_item::TICKS_PER_QUARTER as f64).round() as i64, clef == Some(chord_chart::chart::ChartClef::Bass))
+            })
+            .collect();
+        let bass_at = |tick: i64| bass_bars.iter().take_while(|(at, _)| *at <= tick).last().is_some_and(|(_, bass)| *bass);
+        actions.extend(parts::items(&chart_midi::write(&chart, &layout.bars), &bass_at, layout.song_end, &charted, folder, &mut fresh_once));
+    }
     if let Some(lrc) = lrc {
         let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
         actions.extend(lyrics_item(lrc, &layout, &charted, folder, &mut fresh_once));
@@ -633,7 +649,12 @@ fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<
         return (Vec::new(), folder);
     }
     let folder = TrackId(fresh_id(state, fresh));
-    (vec![ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) })], folder)
+    // Thin: it holds no music of its own, its tracks do (#1139).
+    let made = vec![
+        ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) }),
+        ProjectAction::Track(TrackAction::SetHeight { id: folder, height: Some(midi::FOLDER_HEIGHT) }),
+    ];
+    (made, folder)
 }
 
 /// A fresh id no track or item of `state` has.
@@ -685,7 +706,17 @@ fn one_item(
 fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
     let Ok(chart) = parse_chart(text) else { return Vec::new() };
     let content = chart_midi::write(&chart, &layout.bars);
-    one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh)
+    let mut actions = one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh);
+    // Made now: twice a row's height, its Master Rhythm staff in the bottom
+    // half and its chords' symbols above (a height someone set is kept).
+    let made = actions.iter().find_map(|action| match action {
+        ProjectAction::Track(TrackAction::AddTrack { track }) if track.name == midi::CHORD_TRACK => Some(track.id),
+        _ => None,
+    });
+    if let Some(id) = made {
+        actions.push(ProjectAction::Track(TrackAction::SetHeight { id, height: Some(midi::CHART_HEIGHT) }));
+    }
+    actions
 }
 
 /// The track the lyrics are on, in the Keyflow folder (`lyrics::LYRICS_TRACK`).

@@ -34,16 +34,16 @@ pub const SHAKER: &str = "Shaker";
 /// (`guide/mod.rs:69` `GUIDE_FOLDER_ORDER`).
 const ORDER: [&str; 7] = ["Click", SHAKER, "Count", "Guide", "Click Audio", "Guide Audio", "Count Audio"];
 
-/// The track a role's items go on; none for the chart's or the lyrics',
-/// which are never the guide's (they're on the Keyflow folder's CHORD and
-/// Lyrics tracks; the chart's chord notes would sound as clicks under the
+/// The track a role's items go on; none for the chart's, its parts' or
+/// the lyrics', which are never the guide's (they're on the Keyflow
+/// folder's tracks; the chart's chord notes would sound as clicks under the
 /// guide's instrument).
 fn track_name(role: Role) -> Option<&'static str> {
     match role {
         Role::Click => Some("Click"),
         Role::Count => Some("Count"),
         Role::Guide => Some("Guide"),
-        Role::Chart | Role::Lyrics => None,
+        Role::Chart | Role::Lyrics | Role::ChartPart => None,
     }
 }
 

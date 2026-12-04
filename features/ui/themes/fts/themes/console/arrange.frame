@@ -79,8 +79,8 @@
   <Page name="item.score">
     <!-- A MIDI item as notation (#1139): the staff on a dark ground in its
          %staff slot, the music in the track's colour (white with none), the
-         staff lines in $score.staff; a stripe of the track's colour along
-         the top says whose it is. Zoomed out too far to read, the slot shows
+         staff lines in $score.staff; no stripe or rule between the rows, as a
+         score has none (its outline faint until it's selected). Zoomed out too far to read, the slot shows
          the notes as bars. Its name only where the item is too short for a
          staff: the instrument's name is in the track panel. Not clipped, and
          its ground nearly clear: ledger lines, slurs and words past its
@@ -88,12 +88,11 @@
     <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1">
       <Rectangle name="Body" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha($score.paper, item.in_lane ? 0.15 : 0.25)" />
       <Rectangle name="Tint" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha(item.color, 0.07)" />
-      <Rectangle name="Stripe" w=160 h=2 bind:w="w" bind:fill="alpha(item.color, 0.85)" />
       <Rectangle name="%staff" w=160 h=67 bind:w="w" bind:h="h" arg:ink="item.color" />
       <Text name="Name" x=4 y=3 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled && h < 40" bind:fill="$text.bright">Item</Text>
       <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
       <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
-      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.35)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.08)" />
       <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
       <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />

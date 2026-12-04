@@ -788,7 +788,8 @@ fn preview(project: &ProjectState, item: &item::Item, midi: &midi_item::MidiItem
             None => ItemPreview::Notes(notes),
         };
     }
-    if midi.notes.is_empty() {
+    // No notes and nothing written at a place (an instrument's cues are words): its bars.
+    if midi.notes.is_empty() && !midi.events.values().any(|event| matches!(event.body, midi_item::Body::Notation { .. })) {
         return ItemPreview::Notes(notes);
     }
     ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(midi, (item.position, item.length), &project.tempo, track, notes)))
