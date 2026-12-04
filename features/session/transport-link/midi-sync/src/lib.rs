@@ -7,8 +7,9 @@
 //!   continue, stop and Song Position Pointer; the first tick after a
 //!   start or continue is the downbeat. Locked at once on a start or a
 //!   continue (where it is is known exactly); its tempo is the line through
-//!   the last beat of ticks; a gap of about two ticks is one tick dropped,
-//!   not a slower tempo. A position from a pointer is
+//!   the last beat of ticks; a tick late and the next bunched is jitter
+//!   (each counts one), quiet long enough to ride is a dropout (the gap
+//!   counted when the ticks come back). A position from a pointer is
 //!   [`wrapped`](Heard::wrapped): a pointer reaches only
 //!   [`transport_link::POINTER_BEATS`].
 //! - [`MtcFollower`]: MIDI Time Code through `timecode`'s decoder: where
@@ -23,6 +24,8 @@
 //!   of its own): the song's identity, whatever the position says.
 //! - [`follow`]: what the transport does to follow (play, stop, a locate
 //!   past a tolerance); it never sets the tempo, which is the song's.
+//! - [`rehearsal`]: what an outside player sends, generated from the
+//!   follow table (for a rehearsal without it, and tests).
 //! - [`ClockLeader`], [`MtcLeader`]: what goes out for one block of the
 //!   transport, each message on its frame of the block.
 
@@ -34,8 +37,6 @@ use transport_link::{FrameRate, LOST_AFTER_MS, Lock};
 pub const PPQN: u32 = 24;
 /// Ticks the tempo is worked out over: one beat.
 const WINDOW: usize = PPQN as usize;
-/// A gap this many times the tick's length or more is ticks dropped.
-const DROPPED_AFTER: f64 = 1.5;
 /// Following, the playhead is moved when it's off by more than this, in
 /// beats (one tick).
 pub const LOCATE_BEYOND_BEATS: f64 = 1.0 / PPQN as f64;
@@ -75,16 +76,19 @@ pub struct Heard {
 
 /// The song note held: one long note per song, on any channel. A note-on
 /// is that song; its note-off (or a note-on of velocity 0, or all notes
-/// off) ends it; another note-on is the next song.
+/// off) ends it; another note-on is the next song. Stopped, a note-off is
+/// the stop silencing it, not the song's end: the song stays (a start's
+/// chased note says it again).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SongNote {
     held: Option<u8>,
 }
 
 impl SongNote {
-    pub fn message(&mut self, bytes: &[u8]) {
+    pub fn message(&mut self, bytes: &[u8], playing: bool) {
         match bytes {
             [status, note, velocity, ..] if status & 0xf0 == 0x90 && *velocity > 0 => self.held = Some(*note),
+            _ if !playing => {}
             [status, note, ..] if status & 0xf0 == 0x80 || status & 0xf0 == 0x90 => {
                 if self.held == Some(*note) {
                     self.held = None;
@@ -99,6 +103,12 @@ impl SongNote {
     pub fn held(&self) -> Option<u8> {
         self.held
     }
+}
+
+/// How long clock is quiet before it's ridden: [`RIDE_AFTER_US`], or
+/// three ticks at a slow tempo.
+fn ride_after(tick_us: Option<f64>) -> u64 {
+    tick_us.map_or(RIDE_AFTER_US, |tick| RIDE_AFTER_US.max((3.0 * tick) as u64))
 }
 
 /// MIDI beat clock followed.
@@ -147,7 +157,7 @@ impl ClockFollower {
     /// One message, stamped `at_us`. Anything not clock, transport or a
     /// note is ignored.
     pub fn message(&mut self, at_us: u64, bytes: &[u8]) {
-        self.notes.message(bytes);
+        self.notes.message(bytes, self.playing);
         if self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
             // Heard again after going quiet: locked again by a start,
             // continue or pointer, or once it's steady.
@@ -188,13 +198,15 @@ impl ClockFollower {
                 if !self.playing {
                     return;
                 }
-                // A gap of about two ticks or more is ticks that didn't
-                // arrive: counted, so the position and tempo hold.
+                // A tick late and the next bunched up is jitter: each counts
+                // one (a late tick's gap taken for ticks dropped counted it
+                // twice). Quiet long enough to be ridden is a dropout: the
+                // ticks back on time count the gap, so the place holds. (A
+                // tick lost alone costs a 24th of a beat.)
                 let steps = match (self.window.back(), self.tick_us()) {
                     _ if self.downbeat => 0,
-                    (Some((_, last)), Some(tick)) => {
-                        let gap = at_us.saturating_sub(*last) as f64 / tick;
-                        if gap >= DROPPED_AFTER { gap.round().max(1.0) as u64 } else { 1 }
+                    (Some((_, last)), Some(tick)) if at_us.saturating_sub(*last) > ride_after(Some(tick)) => {
+                        (at_us.saturating_sub(*last) as f64 / tick).round().max(1.0) as u64
                     }
                     _ => 1,
                 };
@@ -224,7 +236,7 @@ impl ClockFollower {
     /// it was last counted, stopped.
     pub fn heard(&self, now_us: u64) -> Heard {
         let tick = self.tick_us();
-        let ride_after = tick.map_or(RIDE_AFTER_US, |tick| RIDE_AFTER_US.max((3.0 * tick) as u64));
+        let ride_after = ride_after(tick);
         let lock = lock(self.heard_us, now_us, self.locked, ride_after);
         let playing = self.playing && matches!(lock, Lock::Locked | Lock::Riding);
         let mut position = self.heard_us.map(|_| self.counted());
@@ -264,7 +276,8 @@ impl MtcFollower {
 
     /// One message, stamped `at_us`.
     pub fn message(&mut self, at_us: u64, bytes: &[u8]) {
-        self.notes.message(bytes);
+        // Parked by a full frame, the timecode is stopped.
+        self.notes.message(bytes, !self.parked);
         if bytes.first() == Some(&0xf1) {
             self.heard_us = Some(at_us);
             self.parked = false;
@@ -494,6 +507,8 @@ impl MtcLeader {
         }
     }
 }
+
+pub mod rehearsal;
 
 #[cfg(test)]
 mod tests;

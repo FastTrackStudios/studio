@@ -19297,6 +19297,8 @@ dependencies = [
  "midi-editor-canvas",
  "midi-editor-view",
  "midi-item",
+ "midi-sync",
+ "midir",
  "mixer",
  "mixer-canvas",
  "mixer-view",

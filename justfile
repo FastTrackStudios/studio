@@ -119,6 +119,15 @@ setlist id="merry-and-bright" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio --setlist {{id}} {{args}}
 
+# A rehearsal of following without Ableton (#1158): what Live would send (MIDI clock, pointer and the song
+# notes; `--mtc` timecode) generated from the recital's follow table, played out of a virtual MIDI port
+# "Studio rehearsal". It prints the `studio do` line that points the following Studio at it.
+# `just rehearse-follow --from 18` (an entry), `--from-beat 4086 --until-beat 4106`, `--mtc`.
+rehearse-follow *args="":
+    cargo build -q --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio rehearse \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/Setlists/recital.arrangement.json" {{args}}
+
 # The stage desk: Studio on a setlist in three windows of the one engine (the arrangement with the setlist in its
 # title bar, the chart and its lyrics, the mixer or Ignition when the song is lit), then placed on this desk's
 # three monitors by `just stage-desk-place`. `just stage-desk recital --dmx-to 127.0.0.1`
