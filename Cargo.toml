@@ -246,6 +246,8 @@ null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
 parameters = { path = "foundation/parameters" }
+parameters-conformance = { path = "foundation/parameters-conformance" }
+parameters-fake = { path = "features/project/automation/parameters-fake" }
 patch = { path = "features/lighting/patch/patch" }
 peak-store = { path = "features/project/media/peak-store" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }

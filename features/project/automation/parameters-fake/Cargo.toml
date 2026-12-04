@@ -1,0 +1,16 @@
+[package]
+name = "parameters-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A parameter catalogue in memory, for tests: strips answer by their fixed list, anything else as it was given"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+parameters.workspace = true
+
+[dev-dependencies]
+parameters-conformance.workspace = true

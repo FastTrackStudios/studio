@@ -217,7 +217,9 @@
    3 null-device
    3 offline-device
    4 old-session
- 149 parameters
+ 151 parameters
+   1 parameters-conformance
+   0 parameters-fake
   75 patch
    3 peak-store
    5 performance-meter
