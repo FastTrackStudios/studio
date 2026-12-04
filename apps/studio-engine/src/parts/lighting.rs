@@ -48,7 +48,55 @@ impl Engine {
                 }
                 (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
             },
+            // The lights read back (#1151): from the bytes the outlet last
+            // published and the patch, so what the rig got.
+            Action::LightsRead(read) => {
+                lights::check(read).map_err(Refusal::from)?;
+                Ok(answer(serde_json::to_value(self.lights_read(*read))))
+            }
             _ => unreachable!("routed here by `run`"),
+        }
+    }
+
+    /// `read` answered from the lights the outlet last published: none
+    /// when the project has no lighting (no universe published).
+    fn lights_read(&self, read: lights::LightsRead) -> Option<serde_json::Value> {
+        let sent = self.lights()?;
+        let project = self.project.state();
+        let answer = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
+        match read {
+            lights::LightsRead::Frame { universe, bytes } => {
+                let readings = stage_picture::readings(&project.patch, &project.fixtures, |n| sent.universe(n));
+                let groups = project.patch.groups();
+                let fixtures = readings
+                    .into_iter()
+                    .filter(|reading| universe.is_none_or(|u| reading.address.is_some_and(|(at, _)| at == u)))
+                    .map(|reading| lights::FixtureLight {
+                        chan: reading.fixture.chan,
+                        groups: groups.iter().filter(|group| group.chans.contains(&reading.fixture.chan)).map(|group| group.name.clone()).collect(),
+                        address: reading.address,
+                        place: reading.placed.then_some((reading.fixture.x, reading.fixture.y)),
+                        level: reading.fixture.intensity,
+                        colour: reading.fixture.colour.map(|c| f32::from(c) / 255.0),
+                        pan: reading.fixture.pan,
+                        tilt: reading.fixture.tilt,
+                        strobe: reading.strobe,
+                        name: reading.fixture.name,
+                    })
+                    .collect();
+                let universes = if bytes {
+                    sent.numbers.iter().zip(&sent.levels).filter(|(n, _)| **n != 0 && universe.is_none_or(|u| u == **n)).map(|(n, levels)| lights::UniverseBytes { universe: *n, bytes: levels.to_vec() }).collect()
+                } else {
+                    Vec::new()
+                };
+                Some(answer(serde_json::to_value(lights::LightsFrame { fixtures, universes })))
+            }
+            lights::LightsRead::Picture { width, height } => {
+                use base64::Engine as _;
+                let picture = stage_picture::picture(&project.patch, &project.fixtures, |n| sent.universe(n));
+                let png = stage_picture::png(&picture, (width, height));
+                Some(answer(serde_json::to_value(lights::StagePng { width, height, png_base64: base64::engine::general_purpose::STANDARD.encode(png) })))
+            }
         }
     }
 

@@ -107,8 +107,20 @@ recital-import *args="":
         --lighting features/lighting/shared/lighting-data/data --venue room138-cbu --lighting-set jt-recital {{args}} \
         | tee "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/import-report.txt"
 
+# The USB DMX adapter, first plug-in (#1157): lists the serial ports with their USB ids, uses the one that
+# reports FTDI's 0403:6001 (DMX_USB=<path | serial:N> when there are several), sends `levels` (`1=255,2=128`;
+# every other channel 0) for `seconds`, and reports frames written and dropped, the frame period, the break,
+# reconnections (unplug it and plug it in while it runs). `just dmx-usb`, `just dmx-usb 3600 1=255`.
+dmx-usb seconds="10" levels="":
+    DMX_USB_SECONDS={{seconds}} DMX_USB_LEVELS="{{levels}}" cargo test -q -p dmx-artnet --test device -- --ignored --nocapture --exact a_real_converter
+
+# The serial ports with their USB ids, the DMX adapter marked; opens nothing.
+dmx-usb-ports:
+    cargo test -q -p dmx-artnet --test device -- --ignored --nocapture --exact serial_ports
+
 # Studio on an imported setlist, its first song loaded, every song a switch away: `just setlist`
-# (Merry and Bright), `just setlist recital --dmx-to 127.0.0.1`. Its songs and setlists are
+# (Merry and Bright), `just setlist recital --dmx-to 127.0.0.1` (a viewer), `just setlist recital --dmx-usb
+# /dev/ttyUSB0` (a USB DMX converter; `serial:<number>` finds it by serial number). Its songs and setlists are
 # studio-data/<id> (SETLIST_DATA names another); more `--setlist <id>` from there open more.
 setlist id="merry-and-bright" *args="": helpers
     cargo build --profile release-fast -p studio
@@ -117,6 +129,15 @@ setlist id="merry-and-bright" *args="": helpers
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio --setlist {{id}} {{args}}
+
+# A rehearsal of following without Ableton (#1158): what Live would send (MIDI clock, pointer and the song
+# notes; `--mtc` timecode) generated from the recital's follow table, played out of a virtual MIDI port
+# "Studio rehearsal". It prints the `studio do` line that points the following Studio at it.
+# `just rehearse-follow --from 18` (an entry), `--from-beat 4086 --until-beat 4106`, `--mtc`.
+rehearse-follow *args="":
+    cargo build -q --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio rehearse \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/Setlists/recital.arrangement.json" {{args}}
 
 # The stage desk: Studio on a setlist in three windows of the one engine (the arrangement with the setlist in its
 # title bar, the chart and its lyrics, the mixer or Ignition when the song is lit), then placed on this desk's

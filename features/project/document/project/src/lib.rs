@@ -60,6 +60,7 @@ use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
 use render_ahead::{LiveTrackAction, LiveTracks};
 use song_chart::{SongChart, SongChartAction, SongChartError};
 use light_safety::{SafetyAction, SafetyError, SafetyRules};
+use palette::{PaletteAction, PaletteError};
 use song_key::{SongKey, SongKeyAction, SongKeyError};
 use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
@@ -367,6 +368,8 @@ pub enum ProjectAction {
     SongKey(SongKeyAction),
     SongChart(SongChartAction),
     Safety(SafetyAction),
+    /// The show's typed palettes and schemes (`palette.*`).
+    Palette(PaletteAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
@@ -442,6 +445,7 @@ from_actions!(
     SongKey(SongKeyAction),
     SongChart(SongChartAction),
     Safety(SafetyAction),
+    Palette(PaletteAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction)
@@ -544,6 +548,8 @@ pub enum ProjectError {
     SongChart(#[from] SongChartError),
     #[error(transparent)]
     Safety(#[from] SafetyError),
+    #[error(transparent)]
+    Palette(#[from] PaletteError),
     #[error(transparent)]
     Levelers(#[from] LevelerError),
     #[error(transparent)]

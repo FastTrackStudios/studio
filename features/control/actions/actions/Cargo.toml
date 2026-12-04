@@ -57,6 +57,10 @@ jobs.workspace = true
 render-ahead.workspace = true
 audio-device.workspace = true
 dmx-out.workspace = true
+# The lights read back (`lights_read`, #1151).
+lights.workspace = true
+# The show's typed palettes (`palette.*`, #868).
+palette.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true

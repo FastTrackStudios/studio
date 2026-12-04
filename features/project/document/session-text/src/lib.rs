@@ -374,6 +374,22 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
             "a strobe ceiling above the venue's (or the venue's above 22 Hz), a level outside 0 to 1, a minimum above its maximum, or a value below zero",
         ));
     }
+    // The show's palettes as their own actions make them: a name taken
+    // twice in a kind, a body out of range, or a slot naming nothing is refused.
+    match parts.show.palettes.actions().iter().try_fold(palette::Palettes::default(), |palettes, action| palettes.apply(action)) {
+        Ok(rebuilt) if rebuilt == parts.show.palettes => {}
+        Ok(_) => return Err(refuse("show".into(), "palettes", "they don't rebuild as written")),
+        Err(why) => {
+            use palette::PaletteError as E;
+            let why = match why {
+                E::Duplicate { .. } | E::DuplicateScheme { .. } => "a name used twice in a kind, or two schemes of one name",
+                E::BadBody { .. } | E::NoName => "a palette with no name, or a colour or a level outside 0 to 1",
+                E::Unknown { .. } | E::UnknownScheme { .. } | E::WrongKind { .. } => "a scheme's slot naming no colour palette, or the scheme in use missing",
+                E::StillUsed { .. } => "a colour named by what doesn't keep it",
+            };
+            return Err(refuse("show".into(), "palettes", why));
+        }
+    }
     for (id, group) in parts.mix_variants.all() {
         let mut ours = project.mix_variants.get(id).cloned();
         if let Some(ours) = &mut ours {

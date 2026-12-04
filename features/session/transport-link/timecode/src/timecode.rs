@@ -70,29 +70,57 @@ impl Timecode {
         }
     }
 
-    /// Seconds since 00:00:00:00.
-    ///
-    /// Drop-frame counts frames the way the standard does: two frame
-    /// numbers are skipped at the top of every minute except each
-    /// tenth, so the frame *number* runs ahead of the clock and the
-    /// skipped numbers have to be taken back out before dividing.
+    /// Frames since 00:00:00:00: the frame number counted, which for
+    /// drop-frame skips two numbers at the top of every minute but each
+    /// tenth, so those are taken back out.
     #[must_use]
-    pub fn to_seconds(self) -> f64 {
+    pub fn frame_count(self) -> u64 {
         let per_second = u64::from(self.rate.frames_per_second());
         let minutes = (u64::from(self.hours) * 60).saturating_add(u64::from(self.minutes));
-        let mut frames = minutes
+        let frames = minutes
             .saturating_mul(60)
             .saturating_add(u64::from(self.seconds))
             .saturating_mul(per_second)
             .saturating_add(u64::from(self.frames));
-        if self.rate == FrameRate::DropFrame2997 {
+        match self.rate {
             // `minutes / 10 <= minutes` always, so neither `saturating_sub`
-            // here nor the one below the multiply ever actually clamps —
-            // they just say so instead of taking clippy's word for it.
-            let dropped = minutes.saturating_sub(minutes / 10).saturating_mul(2);
-            frames = frames.saturating_sub(dropped);
+            // clamps; they just say so.
+            FrameRate::DropFrame2997 => frames.saturating_sub(minutes.saturating_sub(minutes / 10).saturating_mul(2)),
+            FrameRate::Film24 | FrameRate::Ebu25 | FrameRate::Smpte30 => frames,
         }
-        frames_as_seconds(frames, self.rate.fps())
+    }
+
+    /// Frame `count` since 00:00:00:00 at `rate`, spelled as the clock
+    /// reads it (drop-frame skipping its two numbers a minute), within a
+    /// day.
+    #[must_use]
+    pub fn from_frame_count(count: u64, rate: FrameRate) -> Self {
+        let per_second = u64::from(rate.frames_per_second());
+        let number = match rate {
+            FrameRate::DropFrame2997 => {
+                // 17,982 frames every ten minutes, 1,798 in each minute but
+                // the tenth's first: add back the numbers skipped so far.
+                let (tens, within) = (count / 17_982, count % 17_982);
+                let skipped = if within < 2 { 0 } else { (within - 2) / 1_798 };
+                count + 18 * tens + 2 * skipped
+            }
+            FrameRate::Film24 | FrameRate::Ebu25 | FrameRate::Smpte30 => count,
+        } % (per_second * 86_400);
+        let seconds = number / per_second;
+        Self::new(
+            clock_field_as_u8(u32::try_from(seconds / 3_600).unwrap_or(0)),
+            clock_field_as_u8(u32::try_from(seconds / 60 % 60).unwrap_or(0)),
+            clock_field_as_u8(u32::try_from(seconds % 60).unwrap_or(0)),
+            clock_field_as_u8(u32::try_from(number % per_second).unwrap_or(0)),
+            rate,
+        )
+    }
+
+    /// Seconds since 00:00:00:00: the frames counted, at the rate's real
+    /// frames a second (29.97 for drop-frame).
+    #[must_use]
+    pub fn to_seconds(self) -> f64 {
+        frames_as_seconds(self.frame_count(), self.rate.fps())
     }
 
     /// The frame `n` frames after this one, within the same hour.
@@ -246,10 +274,16 @@ impl MtcDecoder {
             [0xF1, data] => {
                 let piece = (data >> 4) & 0x7;
                 let nibble = data & 0xF;
-                if piece == 0 {
-                    // Piece 0 opens a new frame; anything half-collected
-                    // from before is a torn set.
+                // Piece 0 opens a new frame; anything half-collected from
+                // before is a torn set. A piece out of order (one missed,
+                // or the stream located) tears the set too: it's
+                // dropped, so a frame is never spelled from two places.
+                let expected = self.nibbles.iter().position(Option::is_none);
+                if piece == 0 || expected != Some(usize::from(piece)) {
                     self.nibbles = [None; 8];
+                    if piece != 0 {
+                        return None;
+                    }
                 }
                 if let Some(slot) = self.nibbles.get_mut(usize::from(piece)) {
                     *slot = Some(nibble);
@@ -268,46 +302,26 @@ impl MtcDecoder {
                     hours, minutes, seconds, frames, rate,
                 )))
             }
-            [0xF0, 0x7F, _, 0x01, 0x01, hh, mm, ss, ff, 0xF7] => Some(Timecode::new(
+            [0xF0, 0x7F, _, 0x01, 0x01, hh, mm, ss, ff, 0xF7] => {
+                // A locate: what was half-collected is from before it.
+                self.nibbles = [None; 8];
+                Some(Timecode::new(
                 hh & 0x1F,
                 mm & 0x3F,
                 ss & 0x3F,
                 ff & 0x1F,
                 FrameRate::from_code((hh >> 5) & 0x3),
-            )),
+            ))
+            }
             _ => None,
         }
     }
 }
 
-/// The frame two frames after `t` — the MTC quarter-frame latency.
+/// The frame two frames after `t`: the MTC quarter-frame latency
+/// (drop-frame skipping its numbers, as the clock does).
 fn two_frames_on(t: Timecode) -> Timecode {
-    let per_second = t.rate.frames_per_second();
-    let mut frames = u32::from(t.frames).saturating_add(2);
-    let mut seconds = u32::from(t.seconds);
-    let mut minutes = u32::from(t.minutes);
-    let mut hours = u32::from(t.hours);
-    if frames >= per_second {
-        // The branch condition already proved this cannot clamp;
-        // `saturating_sub` just says so instead of a bare `-=`.
-        frames = frames.saturating_sub(per_second);
-        seconds = seconds.saturating_add(1);
-        if seconds == 60 {
-            seconds = 0;
-            minutes = minutes.saturating_add(1);
-            if minutes == 60 {
-                minutes = 0;
-                hours = hours.saturating_add(1) % 24;
-            }
-        }
-    }
-    Timecode::new(
-        clock_field_as_u8(hours),
-        clock_field_as_u8(minutes),
-        clock_field_as_u8(seconds),
-        clock_field_as_u8(frames),
-        t.rate,
-    )
+    Timecode::from_frame_count(t.frame_count() + 2, t.rate)
 }
 
 /// MIDI Time Code from a MIDI input port.
@@ -845,6 +859,58 @@ mod tests {
             d.feed(&quarters[7]),
             Some(tc(0, 0, 1, 2, FrameRate::Film24))
         );
+    }
+
+    /// Drop-frame over ten minutes: every frame counted once, each
+    /// minute but the tenth skipping its frames 0 and 1, ten minutes
+    /// 17,982 frames, which is 600 s of wall time; and a quarter-frame
+    /// set across a dropped minute lands on the frame after the skip.
+    #[test]
+    fn drop_frame_counts_right_over_ten_minutes() {
+        let rate = FrameRate::DropFrame2997;
+        let mut before: Option<Timecode> = None;
+        for count in 0..=17_982 {
+            let t = Timecode::from_frame_count(count, rate);
+            assert_eq!(t.frame_count(), count, "{t:?}");
+            if t.seconds == 0 && t.minutes % 10 != 0 {
+                assert!(t.frames >= 2, "frames 0 and 1 are skipped: {t:?}");
+            }
+            if let Some(b) = before {
+                assert!(t.to_seconds() > b.to_seconds());
+            }
+            before = Some(t);
+        }
+        assert_eq!(Timecode::from_frame_count(17_982, rate), tc(0, 10, 0, 0, rate));
+        // 17,982 frames at 30/1.001 a second: 599.9994 s, ten minutes to
+        // the millisecond.
+        assert!((tc(0, 10, 0, 0, rate).to_seconds() - 600.0).abs() < 1e-3);
+        assert_eq!(Timecode::from_frame_count(1_800, rate), tc(0, 1, 0, 2, rate));
+        let mut d = MtcDecoder::new();
+        let got = quarter_frames(tc(0, 0, 59, 28, rate)).iter().find_map(|qf| d.feed(qf));
+        assert_eq!(got, Some(tc(0, 1, 0, 2, rate)), "two frames on, past the skipped numbers");
+        for rate in [FrameRate::Film24, FrameRate::Ebu25, FrameRate::Smpte30] {
+            let t = tc(23, 59, 59, 0, rate);
+            assert_eq!(Timecode::from_frame_count(t.frame_count(), rate), t);
+        }
+    }
+
+    /// A set torn by a locate (the old frame's first pieces, a piece
+    /// missed, the new one's last) spells nothing; the next whole set does.
+    /// (A locate landing on the very piece expected can't be told from the
+    /// pieces: the follower sees that frame isn't one on from the last.)
+    #[test]
+    fn a_torn_set_spells_no_frame() {
+        let mut d = MtcDecoder::new();
+        let old = quarter_frames(tc(1, 0, 1, 0, FrameRate::Ebu25));
+        let new = quarter_frames(tc(1, 2, 3, 4, FrameRate::Ebu25));
+        assert!(old[..3].iter().all(|qf| d.feed(qf).is_none()));
+        assert!(new[4..].iter().all(|qf| d.feed(qf).is_none()), "torn");
+        let got = new.iter().find_map(|qf| d.feed(qf));
+        assert_eq!(got, Some(tc(1, 2, 3, 6, FrameRate::Ebu25)));
+        // A full frame clears what was half-collected.
+        assert!(old[..4].iter().all(|qf| d.feed(qf).is_none()));
+        assert!(d.feed(&[0xF0, 0x7F, 0x7F, 0x01, 0x01, (1 << 5) | 1, 2, 3, 4, 0xF7]).is_some());
+        assert!(old[4..].iter().all(|qf| d.feed(qf).is_none()));
     }
 
     #[test]

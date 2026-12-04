@@ -12,6 +12,8 @@ kind = "contract"
 [dependencies]
 fixture.workspace = true
 patch.workspace = true
+# The show's typed palettes (`palette.*`).
+palette.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

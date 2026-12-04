@@ -292,3 +292,11 @@ fn a_frame_on_the_wire_takes_break_mark_and_513_slots() {
     assert!((port.frame_seconds() - (wire + 192e-6)).abs() < 1e-9);
     assert!(port.check().is_ok(), "the defaults fit at {USB_HZ} Hz");
 }
+
+#[test]
+fn a_port_is_named_by_serial_number_or_path() {
+    assert_eq!(UsbDevice::named("serial:A10K"), Some(serial("A10K")));
+    assert_eq!(UsbDevice::named("/dev/ttyUSB0"), Some(UsbDevice::Path("/dev/ttyUSB0".to_string())));
+    assert_eq!(UsbDevice::named(""), None);
+    assert_eq!(UsbDevice::named("serial:"), None);
+}

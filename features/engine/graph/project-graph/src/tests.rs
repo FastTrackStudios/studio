@@ -91,7 +91,10 @@ fn player(id: u64) -> Role {
 /// What feeds `role`: every connection into it (but a fader's, a send's,
 /// an effect's or the master's timeline: every one hears it, their own tests).
 fn into(description: &Description<Role>, role: Role) -> Vec<Role> {
-    let fader = matches!(role, Role::Fader(_) | Role::PreFx(_) | Role::Send(_) | Role::Master | Role::Effect(_));
+    let fader = matches!(
+        role,
+        Role::Fader(_) | Role::PreFx(_) | Role::Send(_) | Role::Master | Role::Effect(_) | Role::LightingOutlet
+    );
     description
         .into_node(&role)
         .filter(|connection| !(fader && matches!(connection.input, "timeline" | "declick")))
@@ -415,6 +418,12 @@ fn every_tracks_dmx_merges_into_one_lighting_outlet_and_each_picture_has_its_own
     let cue = |track| Role::Player { track: TrackId(track), kind: "cue" };
     let video = |track| Role::Player { track: TrackId(track), kind: "video" };
     assert_eq!(into(&described, Role::LightingOutlet), [cue(1), cue(2)]);
+    let timeline: Vec<Role> = described
+        .into_node(&Role::LightingOutlet)
+        .filter(|connection| connection.input == "timeline")
+        .map(|connection| connection.from)
+        .collect();
+    assert_eq!(timeline, [Role::Transport], "the outlet follows the transport, once (its on-stop)");
     assert_eq!(into(&described, Role::VideoOutlet(TrackId(1))), [video(1)]);
     assert_eq!(into(&described, Role::VideoOutlet(TrackId(2))), [video(2)]);
 }

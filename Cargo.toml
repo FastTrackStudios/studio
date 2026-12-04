@@ -52,6 +52,7 @@ amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 arrangement-canvas = { path = "features/project/timeline/arrangement-canvas" }
+arrangement-table = { path = "features/session/transport-link/arrangement-table" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }
 audio-device = { path = "features/engine/devices/audio-device" }
@@ -191,6 +192,7 @@ lighting-item-document = { path = "features/items/lighting-cues/lighting-item-do
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 lighting-item-view = { path = "features/items/lighting-cues/lighting-item-view" }
 lighting-pictures = { path = "features/lighting/stage/lighting-pictures" }
+lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 live-tap = { path = "features/engine/graph/live-tap" }
@@ -253,6 +255,7 @@ notation-view = { path = "features/music/notation/notation-view" }
 null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
+palette = { path = "features/lighting/palettes/palette" }
 parameters = { path = "foundation/parameters" }
 parameters-conformance = { path = "foundation/parameters-conformance" }
 parameters-fake = { path = "features/project/automation/parameters-fake" }

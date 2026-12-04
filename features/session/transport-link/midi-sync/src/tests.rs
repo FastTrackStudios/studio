@@ -21,23 +21,35 @@ fn clock(bpm: f64, ticks: u32, dropped: impl Fn(u32) -> bool) -> (ClockFollower,
 }
 
 #[test]
-fn midi_clock_locks_within_one_beat_at_its_tempo() {
-    let (follower, at) = clock(120.0, 22, |_| false);
-    assert_eq!(follower.heard(at).lock, Lock::Seeking, "23 ticks: not yet a beat");
+fn midi_clock_locks_at_once_on_a_start_and_has_its_tempo_within_a_beat() {
+    let (follower, at) = clock(120.0, 3, |_| false);
+    let heard = follower.heard(at);
+    assert_eq!((heard.lock, heard.playing, heard.wrapped), (Lock::Locked, true, false), "a start says where it is exactly");
+    assert!((heard.position.unwrap() - 3.0 / 24.0).abs() < 1e-9);
     let (follower, at) = clock(120.0, 24, |_| false);
     let heard = follower.heard(at);
-    assert_eq!(heard.lock, Lock::Locked, "a beat of ticks");
     assert!((heard.rate.unwrap() - 120.0).abs() < 0.01, "{heard:?}");
     assert!((heard.position.unwrap() - 1.0).abs() < 1e-9, "one beat in");
 }
 
+/// Ticks delayed and bunched (a busy computer: one 60 % of a tick late,
+/// the next on time) are counted once each: the place is the ticks sent.
+/// (Counting a late tick's gap as ticks dropped ran a rehearsal 42 beats
+/// ahead in 50.) A tick truly lost costs a 24th of a beat.
 #[test]
-fn one_dropped_tick_holds_the_position_and_tempo() {
-    let (follower, at) = clock(120.0, 48, |k| k == 30);
-    let heard = follower.heard(at);
-    assert_eq!(heard.lock, Lock::Locked);
-    assert!((heard.position.unwrap() - 2.0).abs() < 1e-9, "two beats, the missing tick counted: {heard:?}");
-    assert!((heard.rate.unwrap() - 120.0).abs() < 0.01, "not taken for a slower tempo: {heard:?}");
+fn late_and_bunched_ticks_are_counted_once_each() {
+    let tick = tick_us(120.0);
+    let mut follower = ClockFollower::new();
+    follower.message(0, &[0xfa]);
+    for k in 0..=48u32 {
+        let late = if k % 5 == 3 { 0.6 * tick } else { 0.0 };
+        follower.message((f64::from(k) * tick + late).round() as u64, &[0xf8]);
+    }
+    let heard = follower.heard((48.0 * tick).round() as u64);
+    assert!((heard.position.unwrap() - 2.0).abs() < 1e-9, "two beats, as sent: {heard:?}");
+    assert!((heard.rate.unwrap() - 120.0).abs() < 1.0, "{heard:?}");
+    let (lost_one, at) = clock(120.0, 48, |k| k == 30);
+    assert!((lost_one.heard(at).position.unwrap() - (2.0 - 1.0 / 24.0)).abs() < 1e-9, "a tick lost alone: a 24th behind");
 }
 
 #[test]
@@ -60,34 +72,51 @@ fn a_tempo_ramp_is_followed_within_a_few_bpm() {
 }
 
 #[test]
-fn a_clock_gone_quiet_is_lost_and_the_transport_holds() {
+fn a_clock_dropout_is_ridden_and_a_clock_gone_quiet_stops_where_it_was() {
     let (follower, at) = clock(120.0, 48, |_| false);
+    let tick = tick_us(120.0);
+    // 200 ms without a tick: riding, carried on at the tempo.
+    let riding = follower.heard(at + 200_000);
+    assert_eq!((riding.lock, riding.playing), (Lock::Riding, true));
+    assert!((riding.position.unwrap() - (2.0 + 200_000.0 / tick / 24.0)).abs() < 1e-6, "{riding:?}");
+    // The ticks come back where they would have been: counted, on time.
+    let mut back = follower.clone();
+    let k = (200_000.0 / tick).round();
+    back.message(at + (k * tick) as u64, &[0xf8]);
+    let heard = back.heard(at + (k * tick) as u64);
+    assert_eq!(heard.lock, Lock::Locked);
+    assert!((heard.position.unwrap() - (2.0 + k / 24.0)).abs() < 1e-9, "{heard:?}");
+    // Quiet past the lost time: stopped, where the last tick was.
     let lost = follower.heard(at + 251_000);
-    assert_eq!(lost.lock, Lock::Lost);
-    let ours = Ours { playing: true, position: 3.0, bpm: 120.0 };
-    assert!(correction(&lost, ours, LOCATE_BEYOND_BEATS, |beats| beats / 2.0, true).is_empty(), "lost: nothing moves");
-    // Heard again: seeking until a beat of ticks has come again.
+    assert_eq!((lost.lock, lost.playing, lost.position), (Lock::Lost, false, Some(2.0)));
+    assert_eq!(
+        follow(&lost, Some(1.0), Ours { playing: true, seconds: 1.2 }, 0.01),
+        [TransportAction::Stop, TransportAction::Seek { seconds: 1.0 }],
+        "stopped, at the place it stopped"
+    );
+    // Heard again by a tick alone: seeking until a beat of ticks has come.
     let mut again = follower.clone();
     again.message(at + 300_000, &[0xf8]);
     assert_eq!(again.heard(at + 300_000).lock, Lock::Seeking);
 }
 
 #[test]
-fn following_starts_stops_locates_and_sets_the_tempo() {
+fn a_stop_is_followed_at_once_and_following_never_sets_the_tempo() {
     let (mut follower, at) = clock(126.0, 48, |_| false);
     let heard = follower.heard(at);
-    let stopped_here = Ours { playing: false, position: 2.0, bpm: 120.0 };
+    assert_eq!(follow(&heard, Some(10.0), Ours { playing: false, seconds: 10.0 }, 0.01), [TransportAction::Play]);
     assert_eq!(
-        correction(&heard, stopped_here, LOCATE_BEYOND_BEATS, |beats| beats * 60.0 / 126.0, true),
-        [TransportAction::SetTempo { bpm: heard.rate.unwrap() }, TransportAction::Play]
+        follow(&heard, Some(10.0), Ours { playing: true, seconds: 9.5 }, 0.01),
+        [TransportAction::Seek { seconds: 10.0 }]
     );
-    let behind = Ours { playing: true, position: 1.5, bpm: heard.rate.unwrap() };
-    assert_eq!(correction(&heard, behind, LOCATE_BEYOND_BEATS, |beats| beats, true), [TransportAction::Seek { seconds: 2.0 }]);
+    assert!(follow(&heard, Some(10.0), Ours { playing: true, seconds: 10.005 }, 0.01).is_empty(), "within the tolerance");
+    // Nowhere to be (between songs, or not known): it stops and holds.
+    assert_eq!(follow(&heard, None, Ours { playing: true, seconds: 10.0 }, 0.01), [TransportAction::Stop]);
     follower.message(at + 1_000, &[0xfc]);
     let stopped = follower.heard(at + 1_000);
     assert_eq!((stopped.lock, stopped.playing), (Lock::Locked, false), "a stop is heard, still locked");
-    let playing_here = Ours { playing: true, position: 2.0, bpm: heard.rate.unwrap() };
-    assert_eq!(correction(&stopped, playing_here, LOCATE_BEYOND_BEATS, |b| b, true), [TransportAction::Stop]);
+    assert_eq!(follow(&stopped, Some(10.0), Ours { playing: true, seconds: 10.0 }, 0.01), [TransportAction::Stop]);
+    assert!(follow(&Heard { lock: Lock::Seeking, ..stopped }, Some(3.0), Ours { playing: true, seconds: 0.0 }, 0.01).is_empty());
 }
 
 #[test]
@@ -96,7 +125,31 @@ fn a_song_position_and_continue_play_on_from_there() {
     follower.message(0, &[0xf2, 16, 0]); // 16 sixteenths: beat 4
     follower.message(10, &[0xfb]);
     let heard = follower.heard(10);
-    assert_eq!((heard.position, heard.playing), (Some(4.0), true));
+    assert_eq!((heard.position, heard.playing, heard.lock), (Some(4.0), true, Lock::Locked), "locked at once");
+    assert!(heard.wrapped, "a pointer is known modulo 4,096 beats");
+}
+
+#[test]
+fn the_song_note_is_held_until_its_end_or_the_next() {
+    let mut notes = SongNote::default();
+    notes.message(&[0x9f, 40, 100], true);
+    assert_eq!(notes.held(), Some(40));
+    notes.message(&[0x80, 41, 0], true);
+    assert_eq!(notes.held(), Some(40), "another note's end isn't this song's");
+    notes.message(&[0x90, 41, 1], true);
+    assert_eq!(notes.held(), Some(41), "the next song");
+    notes.message(&[0x90, 41, 0], true);
+    assert_eq!(notes.held(), None, "a note-on of velocity 0 is its end");
+    notes.message(&[0x90, 7, 9], true);
+    notes.message(&[0xb3, 123, 0], true);
+    assert_eq!(notes.held(), None, "all notes off");
+    notes.message(&[0x90, 8, 9], true);
+    notes.message(&[0x80, 8, 0], false);
+    notes.message(&[0xb0, 123, 0], false);
+    assert_eq!(notes.held(), Some(8), "stopped, a note-off is the stop silencing it: the song stays");
+    let mut follower = ClockFollower::new();
+    follower.message(0, &[0x90, 12, 100]);
+    assert_eq!(follower.heard(0).note, Some(12), "the clock's port carries the note");
 }
 
 /// The leader's messages over `blocks` blocks of 512 at 48 kHz at `bpm`
@@ -202,6 +255,47 @@ fn mtc_led_is_followed_to_its_frame_and_locked() {
     assert!((heard.rate.unwrap() - 1.0).abs() < 1e-3);
 }
 
+/// Quarter frames of 25 fps timecode from frame `from` for `frames`
+/// frames, as (µs, bytes), starting at `at_us`.
+fn quarters(from: u64, frames: u64, at_us: u64) -> Vec<(u64, [u8; 3])> {
+    mtc(from as f64 / 25.0, (frames * 4) as u32, 1.0).into_iter().map(|(at, bytes)| (at_us + at, bytes)).collect::<Vec<_>>()
+}
+
+#[test]
+fn an_mtc_dropout_is_ridden_a_stop_with_a_full_frame_is_at_once_and_one_without_at_the_lost_time() {
+    let mut follower = MtcFollower::new();
+    // 40 ms blocks of quarter frames: a second of 01:00:00:00 on.
+    let sent = mtc(3_600.0, 100, 1.0);
+    for (at, bytes) in &sent {
+        follower.message(*at, &bytes[..2]);
+    }
+    let last = sent.last().unwrap().0;
+    let heard = follower.heard(last + 10_000);
+    assert_eq!((heard.lock, heard.playing), (Lock::Locked, true));
+    // 200 ms with nothing: riding, carried on.
+    let riding = follower.heard(last + 200_000);
+    assert_eq!((riding.lock, riding.playing), (Lock::Riding, true));
+    assert!((riding.position.unwrap() - heard.position.unwrap() - 0.19).abs() < 0.002, "{riding:?}");
+    assert_eq!(follower.heard(last + 49_000).lock, Lock::Locked, "a frame late is nothing");
+    assert_eq!(follower.heard(last + 60_000).lock, Lock::Riding, "seen within 100 ms");
+    // No full frame: stopped at the lost time, at the last frame heard.
+    let lost = follower.heard(last + 260_000);
+    assert_eq!((lost.lock, lost.playing), (Lock::Lost, false));
+    assert!(lost.position.unwrap() <= heard.position.unwrap());
+    // A full frame (a locate while stopped) is a stop at once, there.
+    let mut parked = follower.clone();
+    parked.message(last + 20_000, &[0xf0, 0x7f, 0x7f, 0x01, 0x01, (1 << 5) | 1, 2, 3, 4, 0xf7]);
+    let stopped = parked.heard(last + 20_000);
+    assert_eq!((stopped.lock, stopped.playing), (Lock::Locked, false));
+    assert!((stopped.position.unwrap() - (3_723.0 + 4.0 / 25.0)).abs() < 1e-9, "01:02:03:04");
+    // Quarter frames again: playing from there.
+    for (at, bytes) in quarters(3_723 * 25 + 4, 4, last + 100_000) {
+        parked.message(at, &bytes[..2]);
+    }
+    let again = parked.heard(last + 100_000 + 150_000);
+    assert!(again.playing, "{again:?}");
+}
+
 #[test]
 fn mtc_running_fast_against_ours_is_drift() {
     let mut follower = MtcFollower::new();
@@ -218,4 +312,87 @@ fn mtc_running_fast_against_ours_is_drift() {
 fn timecode_is_spelled_from_seconds() {
     let tc = timecode_at(3_661.52, FrameRate::Ebu25);
     assert_eq!((tc.hours, tc.minutes, tc.seconds, tc.frames), (1, 1, 1, 13));
+    let drop = |seconds| {
+        let tc = timecode_at(seconds, FrameRate::DropFrame2997);
+        (tc.minutes, tc.seconds, tc.frames)
+    };
+    assert_eq!(drop(60.0), (0, 59, 28), "a real minute is frame 1,798");
+    assert_eq!(drop(1_800.0 / FrameRate::DropFrame2997.fps()), (1, 0, 2), "frame 1,800 is 00:01:00;02");
+}
+
+/// Two songs either side of beat 4,096 (as the recital's Not Too Much
+/// Longer and Fire are), 116 bpm then 95, each with its note.
+fn across_the_pointer() -> transport_link::Arrangement {
+    use transport_link::{Arrangement, OutsideSong, TempoPoint};
+    let song = |entry, start_beats, end_beats, note| OutsideSong {
+        entry,
+        title: format!("{entry}"),
+        start_beats,
+        end_beats,
+        session_start: start_beats * 0.5,
+        note: Some(note),
+    };
+    let at_4200 = 4_200.0 * 60.0 / 116.0;
+    Arrangement {
+        tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 116.0 }, TempoPoint { beats: 4_200.0, seconds: at_4200, bpm: 95.0 }],
+        songs: vec![song(18, 3_762.0, 4_270.0, 70), song(17, 4_282.0, 4_694.0, 71)],
+    }
+}
+
+/// The rehearsal's clock, followed: from inside a song before beat 4,096,
+/// across it (the pointer's reach), through the gap (between) and into the
+/// next song (its note), the place is always the song and the place the
+/// table says, within a tick.
+#[test]
+fn a_rehearsal_clock_is_followed_across_the_pointer_s_reach() {
+    let table = across_the_pointer();
+    let stream = rehearsal::clock(&table, 4_000.0, 4_300.0);
+    let mut follower = ClockFollower::new();
+    let (mut songs, mut between) = (std::collections::BTreeSet::new(), 0);
+    let start = table.seconds_at(4_000.0);
+    for (at, bytes) in &stream {
+        follower.message(*at, bytes);
+        let heard = follower.heard(*at);
+        if !heard.playing || bytes[0] != 0xf8 {
+            continue;
+        }
+        let beats = table.beats_at(start + *at as f64 / 1e6);
+        let place = table.place_beats(heard.position.unwrap(), heard.note, heard.wrapped);
+        match place {
+            transport_link::Place::Song { entry, seconds } => {
+                let song = table.songs.iter().find(|s| s.entry == entry).unwrap();
+                assert!(beats >= song.start_beats - 1e-5 && beats < song.end_beats + 1e-5, "beat {beats}: song {entry}");
+                let want = song.session_start + table.seconds_at(beats) - table.seconds_at(song.start_beats);
+                assert!((seconds - want).abs() < 0.03, "beat {beats}: {seconds} vs {want}");
+                songs.insert(entry);
+            }
+            transport_link::Place::Between => {
+                assert!((4_270.0 - 1e-5..4_282.0).contains(&beats), "between only in the gap: beat {beats}");
+                between += 1;
+            }
+            transport_link::Place::Unknown { why } => panic!("beat {beats}: {why:?}"),
+        }
+    }
+    assert_eq!(songs.into_iter().collect::<Vec<_>>(), [17, 18]);
+    assert!(between > 0, "the gap is between songs");
+    let last = stream.last().unwrap().0;
+    assert!(!follower.heard(last).playing, "the stop");
+}
+
+/// The rehearsal's timecode: an hour on, at 25 fps; what it says is the
+/// arrangement's seconds again, and the full frame at the end stops it.
+#[test]
+fn a_rehearsal_timecode_is_followed_and_stops() {
+    let stream = rehearsal::timecode(2_000.0, 2_002.0, FrameRate::Ebu25, 3_600.0);
+    let mut follower = MtcFollower::new();
+    for (at, bytes) in &stream[..stream.len() - 1] {
+        follower.message(*at, bytes);
+    }
+    let (at, _) = stream[stream.len() - 2];
+    let heard = follower.heard(at);
+    assert!(heard.playing);
+    assert!((heard.position.unwrap() - 3_600.0 - (2_000.0 + at as f64 / 1e6)).abs() < 0.1, "{heard:?}");
+    let (end, full) = stream.last().unwrap();
+    follower.message(*end, full);
+    assert!(!follower.heard(*end).playing);
 }

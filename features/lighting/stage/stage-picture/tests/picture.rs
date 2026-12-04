@@ -62,3 +62,55 @@ fn what_was_encoded_reads_back() {
     let dark = picture(&patch, &library, |_| None);
     assert!(dark.fixtures.iter().all(|f| f.intensity == 0.0));
 }
+
+/// The par at half in red with a touch of blue, the head full in blue.
+fn lit_universe(patch: &patch::Patch, library: &FixtureLibrary) -> [u8; CHANNELS] {
+    let table = PatchTable::from_patch(patch, library);
+    let values: HashMap<(u32, Attribute), f32> = [
+        ((1, Attribute::Dimmer), 0.5),
+        ((1, Attribute::ColorAdd { channel: ColorChannel::Red }), 1.0),
+        ((2, Attribute::Dimmer), 1.0),
+        ((2, Attribute::ColorAdd { channel: ColorChannel::Blue }), 1.0),
+    ]
+    .into_iter()
+    .collect();
+    let mut universe = [0u8; CHANNELS];
+    for (u, channel, level) in encode_values(&table, &values) {
+        if u == 1 {
+            universe[usize::from(channel)] = level;
+        }
+    }
+    universe
+}
+
+/// Every patched fixture is read, hung or not, with its address: what
+/// `lights_read.frame` lists; the plan draws only the hung ones.
+#[test]
+fn every_patched_fixture_is_read_hung_or_not() {
+    let (patch, library) = rig();
+    let universe = lit_universe(&patch, &library);
+    let read = stage_picture::readings(&patch, &library, |n| (n == 1).then_some(&universe));
+    assert_eq!(read.iter().map(|r| (r.fixture.chan, r.placed, r.address)).collect::<Vec<_>>(), vec![(1, true, Some((1, 1))), (2, true, Some((1, 5))), (3, false, None)]);
+    assert!((read[0].fixture.intensity - 0.5).abs() < 0.01);
+    assert_eq!(read[0].strobe, None, "a par with no shutter channel");
+}
+
+/// The picture: each hung fixture a dot in its colour at its level, where
+/// it hangs (the par left of the head), on a dark ground.
+#[test]
+fn the_stage_is_drawn_from_above_in_the_fixtures_colours() {
+    let (patch, library) = rig();
+    let universe = lit_universe(&patch, &library);
+    let stage = picture(&patch, &library, |n| (n == 1).then_some(&universe));
+    let (w, h) = (200u32, 100u32);
+    let rgba = stage_picture::draw(&stage, (w, h));
+    assert_eq!(rgba.len(), (w * h * 4) as usize);
+    let pixel = |x: u32, y: u32| [rgba[((y * w + x) * 4) as usize], rgba[((y * w + x) * 4 + 1) as usize], rgba[((y * w + x) * 4 + 2) as usize]];
+    // The plan spans x -2..2, y -1..1 (a metre round the fixtures): 50 px a
+    // metre across 200, so the par (x -1) is at 50, the head (x 1) at 150.
+    assert_eq!(pixel(50, 50), [128, 0, 0], "the par, red at half");
+    assert_eq!(pixel(150, 50), [0, 0, 255], "the head, blue at full");
+    assert_eq!(pixel(2, 2), [18, 18, 22], "the ground");
+    let file = stage_picture::png(&stage, (w, h));
+    assert_eq!(&file[..8], b"\x89PNG\r\n\x1a\n");
+}

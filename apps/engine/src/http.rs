@@ -45,21 +45,26 @@ use transport::Transport;
 pub struct Options {
     pub addr: String,
     pub config: Config,
+    /// Open the computer's MIDI ports (`--midi`): a clock or timecode to
+    /// follow (`transport_link.follow_clock`), control surfaces.
+    pub midi: bool,
 }
 
 impl Options {
-    /// `--addr`, `--output card|offline`, `--block <frames>`, `--dmx
-    /// network` (the lighting outlet sends sACN/Art-Net, each universe once
-    /// `dmx_output.add_output` patches it); `STUDIO_ENGINE_ADDR` when
-    /// there's no `--addr`. Anything else is ignored.
+    /// `--addr`, `--output card|offline`, `--block <frames>`, `--dmx on`
+    /// (the lighting outlet goes to the outputs' sender: sACN, Art-Net and
+    /// USB serial ports, each universe once `dmx_output.add_output` patches
+    /// it; `--dmx network`, its old name, still works), `--midi` (the
+    /// computer's MIDI ports opened); `STUDIO_ENGINE_ADDR` when there's no
+    /// `--addr`. Anything else is ignored.
     pub fn parse(args: &[String]) -> Options {
         let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|n| args.get(n + 1)).cloned();
         let mut config = Config::default();
         if flag("--output").as_deref() == Some("offline") {
             config.output = Output::Offline;
         }
-        if flag("--dmx").as_deref() == Some("network") {
-            config.dmx = studio_engine::DmxOutput::Network;
+        if matches!(flag("--dmx").as_deref(), Some("on" | "network")) {
+            config.dmx = studio_engine::DmxOutput::Sender;
         }
         if let Some(frames) = flag("--block").and_then(|frames| frames.parse().ok()) {
             config.block_frames = frames;
@@ -67,7 +72,7 @@ impl Options {
         let addr = flag("--addr")
             .or_else(|| std::env::var("STUDIO_ENGINE_ADDR").ok())
             .unwrap_or_else(|| crate::DEFAULT_ADDR.into());
-        Options { addr, config }
+        Options { addr, config, midi: args.iter().any(|arg| arg == "--midi") }
     }
 }
 
@@ -91,6 +96,12 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             "engine listening"
         );
         tokio::spawn(report(engine.clone()));
+        if options.midi
+            && let Err(why) = engine.open_system_midi()
+        {
+            tracing::warn!(%why, "the computer's MIDI didn't open: nothing is followed or heard over MIDI");
+        }
+        drive_devices(engine.clone());
         let app = Router::new()
             .route("/action", post(action))
             .route("/batch", post(batch))
@@ -117,6 +128,26 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             .merge(Router::new().route("/mcp", axum::routing::any(mcp)).with_state(Arc::new(mcp_server(engine))));
         axum::serve(listener, app).await.map_err(|why| why.to_string())
     })
+}
+
+/// How often the devices are ticked, as the window does: what a followed
+/// clock said, and the control surfaces.
+const DEVICES_EVERY: Duration = Duration::from_millis(4);
+
+/// The control surfaces and the transport link ticked on a thread of their
+/// own for as long as the process runs (a song of the setlist gone to while
+/// following may load a session, so not on the server's tasks).
+fn drive_devices(engine: Arc<Engine>) {
+    let spawned = std::thread::Builder::new().name("engine devices".into()).spawn(move || {
+        loop {
+            engine.surface_tick();
+            engine.link_tick(engine.midi_now_us());
+            std::thread::sleep(DEVICES_EVERY);
+        }
+    });
+    if let Err(why) = spawned {
+        tracing::warn!(%why, "no thread for the devices: nothing is followed over MIDI");
+    }
 }
 
 /// The real-time thread can't log. Every five seconds, say what each
@@ -307,7 +338,8 @@ impl action_surface::Runner for Engined {
 
 /// What this binary does that no action does yet, as ops beside the
 /// actions: opening a REAPER project or a description (and preparing it),
-/// importing session text, and the status line. Each is what its HTTP
+/// importing session text, running an offline engine on (`render`), and
+/// the status line. Each is what its HTTP
 /// route runs. They belong in `project_file` as actions; until they are,
 /// an agent reaches them here.
 struct Commands {
@@ -333,6 +365,12 @@ impl Commands {
                 path(json!({ "prepare": { "type": "boolean" } })),
             ),
             Op::new("engine.import", Effect::Changes, "Import session text (a .session file): its differences from the project now, as one undo step.", path(json!({}))),
+            Op::new(
+                "engine.render",
+                Effect::Changes,
+                "Run the engine `seconds` on (more than 0, at most an hour) as fast as it can, from where it is, as the offline output renders: an offline engine's time moves only while it renders, so play and render to hear or light what's programmed (`lights_read.frame` then reads the lights). The audio isn't returned; `/render` gives it as a WAV.",
+                json!({ "type": "object", "properties": { "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 } }, "required": ["seconds"], "additionalProperties": false }),
+            ),
             Op::new("engine.status", Effect::Reads, "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.", json!({ "type": "object", "properties": {}, "additionalProperties": false })),
         ];
         Commands { engine, ops }
@@ -349,6 +387,7 @@ impl architect_surface::Surface for Commands {
         let path = std::path::PathBuf::from(args["path"].as_str().unwrap_or_default());
         let done = match name.as_str() {
             "engine.status" => return Ok(status_of(&self.engine)),
+            "engine.render" => return rendered_op(&self.engine, &args),
             "engine.open" if args["prepare"] == json!(true) => opened_prepared(&self.engine, &path),
             "engine.open" => opened(&self.engine, &path),
             "engine.import" => imported(&self.engine, &path),
@@ -356,6 +395,19 @@ impl architect_surface::Surface for Commands {
         };
         done.map_err(|why| architect_surface::Fault::refused(&why))
     }
+}
+
+/// The `engine.render` op: `seconds` of the engine run (its audio
+/// dropped), answered with how long that took.
+fn rendered_op(engine: &Engine, args: &Value) -> Result<Value, architect_surface::Fault> {
+    let rate = f64::from(engine.config.rate.hz());
+    let seconds = args["seconds"]
+        .as_f64()
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 3600.0)
+        .ok_or_else(|| architect_surface::Fault::refused(&"give {\"seconds\": n}, more than 0 and at most 3600"))?;
+    let began = Instant::now();
+    engine.render_wav((seconds * rate) as u64).map_err(|why| architect_surface::Fault::refused(&why.to_string()))?;
+    Ok(json!({ "seconds": seconds, "render_ms": began.elapsed().as_secs_f64() * 1_000.0 }))
 }
 
 /// Studio's MCP server over this engine (`studio-mcp`): every action a

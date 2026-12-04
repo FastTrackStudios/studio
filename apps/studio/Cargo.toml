@@ -46,6 +46,8 @@ window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fon
 showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:anyrender", "dep:tracing-subscriber"]
 
 [dependencies]
+# Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
+dmx-out.workspace = true
 # The folders the golden template shows shut when a project opens.
 golden-template.workspace = true
 # A chart's folder, shut on open too: the item holding the chart's text (#1139).
@@ -192,6 +194,14 @@ setlist.workspace = true
 setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
+# `studio follow-table`: an outside player's set read into the table
+# following it reads (#1158), and given to the engine with its setlist.
+ableton.workspace = true
+arrangement-table.workspace = true
+transport-link.workspace = true
+# `studio rehearse`: the player's stream, generated, out of a virtual port.
+midi-sync.workspace = true
+midir = "0.11.1"
 # `studio sync-check`: a session's sound at each of a REAPER project's regions.
 rpp.workspace = true
 hound.workspace = true

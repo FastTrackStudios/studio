@@ -227,6 +227,7 @@ impl ProjectState {
             actions.push(SongChartAction::SetChart { text: text.clone() }.into());
         }
         actions.extend(self.safety.actions().into_iter().map(ProjectAction::from));
+        actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         for (track, leveler) in self.levelers.tracks() {
             actions.extend(leveler.items.values().map(|leveled| LevelerAction::SetLeveledItem { track, leveled: leveled.clone() }.into()));
             for stage in vocal_leveling::Stage::ALL {
@@ -272,6 +273,7 @@ impl ProjectState {
             actions.push(SongChartAction::ClearChart.into());
         }
         actions.extend(self.safety.actions_to(&light_safety::SafetyRules::default()).into_iter().map(ProjectAction::from));
+        actions.extend(self.show.palettes.actions_to(&palette::Palettes::default()).into_iter().map(ProjectAction::from));
         actions.extend(self.levelers.tracks().map(|(track, _)| LevelerAction::RemoveLeveler { track }.into()));
         actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::RemoveAutomationItem { id: item.id }.into()));
         actions.extend(self.automation_items.pools().iter().map(|pool| AutomationItemAction::RemovePool { pool: pool.id }.into()));

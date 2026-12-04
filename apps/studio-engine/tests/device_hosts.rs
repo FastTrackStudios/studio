@@ -51,6 +51,7 @@ fn sample(name: &str) -> Option<Value> {
         "transport_link.free_clock" => json!({}),
         "transport_link.set_clock_offset" => json!({"seconds": -3600.0}),
         "transport_link.set_frame_rate" => json!({"rate": "ebu25"}),
+        "transport_link.set_arrangement" => json!({"arrangement": {"tempo": [{"beats": 0.0, "seconds": 0.0, "bpm": 120.0}], "songs": []}}),
         _ => return None,
     })
 }
@@ -62,7 +63,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 17, "{names:?}");
+    assert_eq!(names.len(), 18, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
@@ -146,7 +147,7 @@ mod on_virtual_ports {
     }
 
     #[test]
-    fn a_midi_clock_on_a_port_is_followed_to_its_tempo_and_start() {
+    fn a_midi_clock_on_a_port_is_followed_to_its_start_and_place() {
         let clock = Clock::manual(0);
         let engine = offline();
         let ports = Arc::new(MidiPorts::new("studio hosts tests", clock.clone()).unwrap());
@@ -169,13 +170,17 @@ mod on_virtual_ports {
         engine.link_tick(48 * 25_000);
         let state = engine.transport.sent();
         assert!(state.playing, "the start is followed");
-        assert!((state.bpm - 100.0).abs() < 0.01, "its tempo: {}", state.bpm);
-        // Two beats at 100 bpm is 1.2 s.
-        let at = state.rate.seconds(state.position_at(engine.transport.now())).0;
-        assert!((at - 1.2).abs() < 0.03, "located to two beats: {at}");
-        // Gone quiet: lost, the transport holds where it is.
+        assert_eq!(state.bpm, 120.0, "the song's tempo is the song's: following never sets it");
+        // Two beats through the song's own tempo map (120 bpm): 1 s.
+        let now = engine.transport.now();
+        let at = match state.locating.filter(|locate| now < locate.at) {
+            Some(locate) => state.rate.seconds(time::Samples(locate.to.0 - (locate.at - now) as i64)).0,
+            None => state.rate.seconds(state.position_at(now)).0,
+        };
+        assert!((at - 1.0).abs() < 1e-6, "located to two beats: {at}");
+        // Gone quiet: lost, stopped where the last tick was.
         engine.link_tick(48 * 25_000 + 300_000);
-        assert!(engine.transport.sent().playing);
+        assert!(!engine.transport.sent().playing);
     }
 
     #[test]

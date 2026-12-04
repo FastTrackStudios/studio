@@ -179,6 +179,9 @@ struct Shared {
     pending: bool,
     /// What items play against was set since the last build.
     stage_changed: bool,
+    /// The project's safety rules (the strobe ceiling, protected
+    /// fixtures, panic): the last stage before the wire.
+    safety: light_safety::SafetyRules,
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -218,6 +221,17 @@ impl LightingSource {
         });
         *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
         self.lock().stage_changed = true;
+    }
+
+    /// From now on the lights go out under `rules` (the project's safety
+    /// rules: its strobe ceiling, protected fixtures, panic). Every player
+    /// builds again when they changed.
+    pub fn set_safety(&self, rules: &light_safety::SafetyRules) {
+        let mut shared = self.lock();
+        if shared.safety != *rules {
+            shared.safety = rules.clone();
+            shared.stage_changed = true;
+        }
     }
 
     /// Take `hand` by hand over the items from the next frame (none: let
@@ -298,6 +312,7 @@ impl LightingSource {
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
         let hand = shared.hand;
+        let safety = shared.safety.clone();
         let leader = shared.items.keys().next().copied();
         let all: Vec<Item> = shared.items.values().flatten().cloned().collect();
         let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
@@ -315,11 +330,10 @@ impl LightingSource {
                     hz: player.hz,
                     hand,
                 })
-                // The safety stage, last before the wire: the default rules
-                // (no strobe ceiling, panic and protected fixtures honoured;
-                // #882). The project's own rules, a venue's ceiling among
-                // them, reach it when the assembly passes them in.
-                .with_safety(&light_safety::SafetyRules::default())
+                // The safety stage, last before the wire: the project's own
+                // rules (`set_safety`; the default until the assembly sets
+                // them), a venue's ceiling among them.
+                .with_safety(&safety)
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
             };

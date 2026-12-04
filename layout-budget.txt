@@ -1,6 +1,6 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
-   1 ableton
+   3 ableton
   11 account
    0 account-auth
    3 account-conformance
@@ -20,6 +20,7 @@
    0 analysis-dsp
   12 arrangement-canvas
    0 arrangement-raw
+   1 arrangement-table
   58 audio
   11 audio-controls
   15 audio-device
@@ -109,7 +110,7 @@
   19 face
   22 face-form
   18 finale-import
-  83 fixture
+  85 fixture
   29 fts-audio-ui
   42 fts-theme
   32 gate
@@ -153,7 +154,7 @@
    3 light-frames
   16 light-patch
   12 light-playback
-  64 light-safety
+  65 light-safety
   11 light-safety-engine
   15 light-show
    0 light-show-authoring
@@ -163,6 +164,7 @@
    3 lighting-item-player
   10 lighting-item-view
    3 lighting-pictures
+   7 lights
   14 limiter
    3 limiter-engine
    3 live-tap
@@ -225,10 +227,11 @@
    3 null-device
    3 offline-device
    4 old-session
+  74 palette
  164 parameters
    1 parameters-conformance
    0 parameters-fake
-  81 patch
+  82 patch
   19 patch-change
    2 patch-change-conformance
    0 patch-change-fake
@@ -308,7 +311,7 @@
   10 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-  13 setlist
+  14 setlist
    1 setlist-bar
    3 setlist-conformance
    1 setlist-fake
@@ -340,15 +343,15 @@
    4 slicing-dsp
    4 slip-dsp
    3 socket-carrier
-  14 song
+  15 song
   61 song-chart
-  66 song-key
+  67 song-key
   16 song-map
    3 sound-card
    1 sound-space
   14 sound-tags
- 107 spelling
-   6 stage-picture
+ 108 spelling
+   8 stage-picture
    2 stage-view
    0 stage-viz
    3 streaming-store
@@ -398,12 +401,12 @@
   17 transient
    7 transient-dsp
    3 transient-engine
-  50 transport
+  51 transport
   10 transport-bar
    2 transport-conformance
    3 transport-engine
    0 transport-fake
-  10 transport-link
+  11 transport-link
    0 transport-sync
    2 tuner-dsp
   21 unison

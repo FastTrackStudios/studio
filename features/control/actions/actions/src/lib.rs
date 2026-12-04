@@ -114,6 +114,10 @@ pub mod read {
         GetSetPerformance,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
+        /// Following an outside clock now (`transport_link::Following`):
+        /// locked, riding a dropout or lost; where it says; the song note
+        /// held; the song and place that is.
+        GetFollowing,
         /// Who one is: signed in or out, the organisations
         /// (`account::AccountState`), from the app's accounts.
         GetAccount,
@@ -293,6 +297,7 @@ impl Action {
             Action::SongKey(action) => P::SongKey(action.clone()),
             Action::SongChart(action) => P::SongChart(action.clone()),
             Action::LightSafety(action) => P::Safety(action.clone()),
+            Action::Palette(action) => P::Palette(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
@@ -331,6 +336,7 @@ impl Action {
             | Action::AudioOutput(_)
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
+            | Action::LightsRead(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::MixRead(_)
@@ -590,6 +596,12 @@ pub enum Refusal {
     /// A DMX output's (a bad universe, a rate DMX can't carry, …).
     #[error(transparent)]
     DmxOutput(dmx_out::OutputError),
+    /// A palette's (an unknown one, a name taken, a colour still named).
+    #[error(transparent)]
+    Palette(palette::PaletteError),
+    /// A read of the lights' (a stage picture of no size).
+    #[error(transparent)]
+    LightsRead(lights::LightsReadError),
     /// The cue list by hand's: no cue to take there.
     #[error(transparent)]
     Hand(show::HandError),
@@ -669,6 +681,7 @@ impl From<project::ProjectError> for Refusal {
             E::SongKey(why) => Refusal::SongKey(why),
             E::SongChart(why) => Refusal::SongChart(why),
             E::Safety(why) => Refusal::LightSafety(why),
+            E::Palette(why) => Refusal::Palette(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
             E::AutomationItems(why) => Refusal::AutomationItems(why),
             E::Project(why) => Refusal::Project(why),
@@ -706,6 +719,8 @@ from_errors!(
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
+    Palette(palette::PaletteError),
+    LightsRead(lights::LightsReadError),
     Hand(show::HandError),
     Setlist(setlist::SetlistError),
     Perform(setlist::PerformError),
@@ -852,6 +867,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "song_key",
         "song_chart",
         "light_safety",
+        "palette",
         "vocal_leveling",
         "automation_items",
         "live_tracks",
@@ -1432,6 +1448,7 @@ actions! {
         FreeClock "free_clock" Changes,
         SetClockOffset "set_clock_offset" Changes,
         SetFrameRate "set_frame_rate" Changes,
+        SetArrangement "set_arrangement" Changes,
     }
     KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
         AddProfile "add_profile" Changes,
@@ -1559,6 +1576,17 @@ actions! {
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
+    }
+    Palette("palette", palette::PaletteAction, palette::PaletteAction) {
+        AddPalette "add_palette" Changes,
+        ReplacePalette "replace_palette" Changes,
+        RenamePalette "rename_palette" Changes,
+        RemovePalette "remove_palette" Destroys,
+        SetPaletteMeta "set_palette_meta" Changes,
+        AddScheme "add_scheme" Changes,
+        SetSchemeSlot "set_scheme_slot" Changes,
+        RemoveScheme "remove_scheme" Destroys,
+        SetScheme "set_scheme" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
@@ -1805,6 +1833,10 @@ actions! {
         ListOutputs "list_outputs" Reads,
         OutputStatus "output_status" Reads,
     }
+    LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
+        Frame "frame" Reads,
+        Picture "picture" Reads,
+    }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,
     }
@@ -1828,6 +1860,7 @@ actions! {
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
         GetFollowedSong "get_followed_song" Reads,
+        GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,
     }
 }

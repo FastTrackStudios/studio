@@ -549,6 +549,12 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         receivers.push((track.id, received));
     }
 
+    // The lighting outlet follows the transport too: what the rig does when
+    // it stops (the safety rules' on-stop) starts on the block it stops.
+    if description.has_node(&Role::LightingOutlet) {
+        description.connect(Role::Transport, "timeline", Role::LightingOutlet, "timeline");
+    }
+
     for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {
         let Some(to) = send.to_track_id() else { continue };
         let of = |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());

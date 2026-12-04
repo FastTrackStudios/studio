@@ -25915,6 +25915,7 @@ signal-chains (
     {owner {track 166}, name "Contrabass", inputs 2, lanes ({name "Main", blocks ({id "20", name "Contrabass (awaiting pack)", bypass false, kind {signal "synth"}, params {amp_attack 0.12, amp_release 0.35, amp_sustain 0.9, cutoff 1000, vib_depth 0.15, vib_rate 5.5}}), gain_db 0, input (0 1), mute false, output 0}), outputs 2}
 )
 envelopes ()
+automation-modes ()
 groups (
     {id 1, linked (record-arm media-edit), members ({track 87, role both} {track 88, role both})}
     {id 2, linked (record-arm media-edit), members ({track 90, role both} {track 91, role both})}

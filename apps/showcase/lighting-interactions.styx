@@ -7,18 +7,18 @@
 // why (`lighting_item_view::GESTURES`).
 interactions (
     {name "move a lighting item", binding "drag it in the arrangement", seconds 3.0, fixture golden, view arrangement, steps (
-        {at 0.3, does drag, on "the item Lighting", by "100 0", lasts 1.0, says "drag the lights later"}
+        {at 0.3, does drag, on "the lighting item", by "100 0", lasts 1.0, says "drag the lights later"}
     )}
     {name "trim a lighting item", binding "drag its edge", seconds 3.0, fixture golden, view arrangement, steps (
-        {at 0.3, does drag, on "the left edge of the item Lighting", by "150 0", lasts 1.0, says "trim its start"}
+        {at 0.3, does drag, on "the left edge of the lighting item", by "150 0", lasts 1.0, says "trim its start"}
     )}
-    {name "split a lighting item", binding "s at the edit cursor, the item selected", seconds 3.0, fixture golden, view arrangement, expect ("2 of the item Lighting"), steps (
-        {at 0.3, does click, on "the item Lighting", says "select"}
+    {name "split a lighting item", binding "s at the edit cursor, the item selected", seconds 3.0, fixture golden, view arrangement, expect ("2 of the lighting item"), steps (
+        {at 0.3, does click, on "the lighting item", says "select"}
         {at 0.8, does click, on "the ruler at bar 3", says "the edit cursor"}
         {at 1.4, does key, key s, says "split"}
     )}
-    {name "copy a lighting item", binding "alt+drag it", seconds 3.0, fixture golden, view arrangement, expect ("2 of the item Lighting"), steps (
-        {at 0.3, does drag, on "the item Lighting", by "300 0", hold alt, lasts 1.0, says "alt+drag: a copy"}
+    {name "copy a lighting item", binding "alt+drag it", seconds 3.0, fixture golden, view arrangement, expect ("2 of the lighting item"), steps (
+        {at 0.3, does drag, on "the lighting item", by "300 0", hold alt, lasts 1.0, says "alt+drag: a copy"}
     )}
     {name "a cue's colour", binding "a swatch, its clip picked", seconds 2.0, fixture golden, steps (
         {at 0.3, does click, on "the Green swatch", says "the blue wash, green"}

@@ -72,6 +72,10 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the ruler", "[data-anchor=ruler]"),
     ("the lane of track {track}", "[data-anchor=lane][data-name={track}]"),
     ("the item {item}", "[data-anchor=item][data-name={item}]"),
+    // By what kind it is (`lighting`): an item named by what it plays (a
+    // lighting item, `Chorus · Wash +2`) found whatever it plays.
+    ("the {kind} item", "[data-anchor=item][data-kind={kind}]"),
+    ("the left edge of the {kind} item", "[data-anchor=item][data-kind={kind}] [data-area=start] @ 0.5,0.6"),
     ("the left edge of the item {item}", "[data-anchor=item][data-name={item}] [data-area=start] @ 0.5,0.6"),
     ("the right edge of the item {item}", "[data-anchor=item][data-name={item}] [data-area=end] @ 0.5,0.6"),
     ("the fade-in handle of the item {item}", "[data-anchor=item][data-name={item}] [data-area=fade-in] @ 0.5,0.5"),

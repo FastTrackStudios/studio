@@ -28,6 +28,9 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// Silent while the transport follows an outside player over MIDI:
+    /// it plays the sound, Studio the lights (the transport link's follow).
+    pub(crate) following: bool,
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
@@ -326,6 +329,9 @@ impl Mix {
     /// (only what changed), tell each fader its track's mix and each player
     /// its items.
     pub(crate) fn follow(&mut self, project: &ProjectState) {
+        // What the rig does when the transport stops (#1159): the lighting
+        // outlet applies it from the stop's block, for every output.
+        self.lights.set_on_stop(project.safety.on_stop);
         let plays: Vec<Plays> = self
             .kinds
             .players()
@@ -399,8 +405,10 @@ impl Mix {
         }
         self.live.follow(project);
         self.metronome.follow(&project.tempo);
-        self.master
-            .follow(automate::master_settings(project), automate::master_lanes(project));
+        self.metronome.silence(self.following);
+        let mut master = automate::master_settings(project);
+        master.silent |= self.following;
+        self.master.follow(master, automate::master_lanes(project));
         self.follow_inputs(project);
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
@@ -481,6 +489,7 @@ impl Mix {
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
+            self.lighting.set_safety(&project.safety);
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
