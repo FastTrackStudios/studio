@@ -16,6 +16,11 @@
 //! block is processed is a failure, reported with the call site (its
 //! backtrace, our frames).
 //!
+//! The metronome is swept on its own ([`sweep_metronome`]): clicking on the
+//! golden session's tempo map (a ramp-free map with tempo and meter changes)
+//! through seeks and loops going round, while the control thread publishes
+//! that map edited (every tempo moved, a change added) again and again.
+//!
 //! A Signal fx holding patches (a live rig) is swept on its own
 //! ([`sweep_rig`]): built from a made-up profile of the engine's effects, while the control thread
 //! switches patches (each switch a fade, the patch left ringing), moves
@@ -108,7 +113,7 @@ fn ours(trace: &str) -> String {
         .lines()
         .map(str::trim)
         .filter(|line| line.contains("::") && !line.starts_with("at "))
-        .filter(|line| ["_engine", "_dsp", "dsp_core", "signal", "processor::", "architect::", "sampler", "synth", "nam", "rig"].iter().any(|ours| line.contains(ours)))
+        .filter(|line| ["_engine", "_dsp", "dsp_core", "signal", "processor::", "architect::", "sampler", "synth", "nam", "rig", "metronome"].iter().any(|ours| line.contains(ours)))
         .filter(|line| !line.contains("no_allocation::"))
         .take(10)
         .collect();
@@ -469,6 +474,72 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
     Ok(found)
 }
 
+/// The metronome, clicking on the golden session's tempo map, through seeks
+/// and loops going round, while the control thread follows that map edited:
+/// `None` when nothing allocated on this thread, else the call site.
+fn sweep_metronome() -> Option<String> {
+    use tempo_map::{TempoAction, TempoMap, TempoPoint, TempoShape};
+    let golden = golden_session::project().tempo.clone();
+    // Each tempo moved, and a ramp added: what an edit publishes.
+    let edited = |n: u32| -> TempoMap {
+        let faster = 0.8 + f64::from(n % 7) * 0.07;
+        let points = golden.points().iter().map(|point| TempoPoint { bpm: point.bpm * faster, ..*point });
+        let map = TempoMap::from_points(golden.bpm * faster, golden.signature, points);
+        let ramp = TempoPoint { shape: TempoShape::Linear, ..TempoPoint::new(10.0 + f64::from(n % 5), 90.0) };
+        map.apply(&TempoAction::AddTempoPoint { point: ramp }).unwrap_or(map)
+    };
+    let maps: Vec<TempoMap> = (0..200).map(edited).collect();
+    let (controller, mut metronome) = metronome::metronome(RATE);
+    controller.follow(&golden);
+    let blocks = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let started = std::time::Instant::now();
+    let control = {
+        let (blocks, done) = (blocks.clone(), done.clone());
+        thread::spawn(move || {
+            // Paced: each map heard for a block at least, then as fast as it can.
+            for (n, map) in maps.iter().enumerate() {
+                controller.follow(map);
+                let seen = blocks.load(Ordering::Acquire);
+                while n < 100 && blocks.load(Ordering::Acquire) < seen + 2 && !done.load(Ordering::Relaxed) {
+                    thread::yield_now();
+                }
+            }
+            controller.follow(&golden);
+            done.store(true, Ordering::Release);
+        })
+    };
+    let mut rig = Rig::new(&metronome, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut found = None;
+    let mut n: i64 = 0;
+    while !done.load(Ordering::Acquire) || n < 4_000 {
+        rig.clear_inputs(FRAMES);
+        if let Some(timeline) = rig.input::<Timeline>(0) {
+            // Sought somewhere in the song every 500 blocks (before the start
+            // too); a loop going round mid-block every 61st.
+            let position = (n / 500) * 2_400_017 % 17_000_000 - 96_000 + (n % 500) * i64::from(FRAMES);
+            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: true };
+            // Room for 256 events: two always fit.
+            let _ = timeline.push(event(0, position));
+            if n % 61 == 60 {
+                let _ = timeline.push(event(FRAMES / 2, position - 50_000));
+            }
+        }
+        if let Some(trace) = watched(|| rig.run(&mut metronome, &block)) {
+            found = Some(ours(trace));
+            done.store(true, Ordering::Release);
+        }
+        block = block.next();
+        n += 1;
+        blocks.fetch_add(1, Ordering::Release);
+    }
+    // A panic on the control thread is the tempo map's, reported by its own tests.
+    let _ = control.join();
+    eprintln!("metronome: 200 maps, {n} blocks, {:.1} s", started.elapsed().as_secs_f64());
+    found
+}
+
 #[test]
 fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_moves_under_load() {
     let rounds: usize = std::env::var("NO_ALLOCATION_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
@@ -516,6 +587,12 @@ fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_move
             Err(why) => failures.push(("signal patches".into(), why)),
         }
     }
+    // The metronome on the song's tempo map, every round.
+    for round in 0..rounds {
+        if let Some(site) = sweep_metronome() {
+            failures.push(("metronome".into(), format!("round {round}:\n      {site}")));
+        }
+    }
     stop.store(true, Ordering::Relaxed);
     for spinner in load {
         spinner.join().unwrap();
@@ -525,5 +602,5 @@ fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_move
     }
     let report: Vec<String> = failures.iter().map(|(name, site)| format!("{name}: {site}")).collect();
     assert!(failures.is_empty(), "allocated or freed on the audio thread:\n{}", report.join("\n"));
-    eprintln!("clean: {rounds} round(s) of every built-in under load");
+    eprintln!("clean: {rounds} round(s) of every built-in and the metronome under load");
 }
