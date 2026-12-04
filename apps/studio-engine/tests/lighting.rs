@@ -715,16 +715,24 @@ fn two_desk_columns_on_one_group_compose() {
     assert!((i32::from(both[0]) - 128).abs() <= 3, "at Half: {both:?}");
 }
 
-/// A hit held is over everything; let go, the look returns (#1149 step 3).
+/// A hit held is over everything: over the desk's Blue look it makes the
+/// same bytes as over no desk look at all (the par's White, as its own
+/// emitters solve it: not equal levels), and let go, the look returns
+/// (#1149 step 3).
 #[test]
 fn a_hit_is_over_the_look_and_lets_go_of_it() {
-    let engine = desk_engine();
-    par_one(&engine, 2.5);
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
-    press(&engine, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
-    let white = par_one(&engine, 0.05);
-    assert!(white[1] > 200 && white[2] > 200 && white[3] > 200, "the White hit: {white:?}");
-    press(&engine, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
-    let look = par_one(&engine, 0.05);
+    let alone = desk_engine();
+    par_one(&alone, 2.5);
+    press(&alone, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    let white = par_one(&alone, 0.05);
+    let over = desk_engine();
+    par_one(&over, 2.5);
+    press(&over, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    let held = par_one(&over, 0.05);
+    assert_eq!(held, white, "the hit replaces the Blue look whole: {held:?} against the hit alone {white:?}");
+    assert!(white[1] > 200 && white[2] > 200, "White, not the timeline's red or the desk's Blue: {white:?}");
+    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
+    let look = par_one(&over, 0.05);
     assert!(look[3] > 200 && look[1] < 30, "let go: the desk's Blue look: {look:?}");
 }
