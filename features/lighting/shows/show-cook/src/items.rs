@@ -186,7 +186,8 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &
                 }
             }
         }
-        ClipContent::Item { .. } => return None,
+        // A press is the desk's to play (`desk-items` resolves it).
+        ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![fanned(cue, contribution.fan.as_ref())]);
     // Taken at the clip's start: its one-shot effects count from there.

@@ -181,6 +181,7 @@ fn named(project: &ProjectState, content: &ClipContent) -> (String, Option<Strin
         ClipContent::Effect { effect, .. } => (effect.clone(), None, None),
         ClipContent::Preset { name, .. } => (name.clone(), None, None),
         ClipContent::Item { item } => (format!("item {}", item.0), None, None),
+        ClipContent::Press { entry } => (entry.clone(), None, None),
     }
 }
 

@@ -358,7 +358,8 @@ impl LightingSource {
         let hand = shared.hand;
         let safety = shared.safety.clone();
         let leader = shared.items.keys().next().copied();
-        let mut all: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        // The timeline's presses as the desk plays them (#1149 step 4).
+        let mut all: Vec<Item> = shared.items.values().flatten().map(|item| desk_items::resolve_item(item, &shared.desk, &shared.live, &shared.palettes)).collect();
         // The desk, over the timeline's items (its clips above theirs).
         all.extend(desk_items::item(&shared.desk, &shared.live, &shared.palettes, DESK));
         let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();

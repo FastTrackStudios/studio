@@ -76,6 +76,7 @@ pub struct ClipId(pub u32);
 
 // Who a lane, a clip or an effect plays on: the palette contract's (#868).
 use palette::Target;
+use playback::ColumnId;
 
 /// Refused when a name is blank or can't be written in an item's text
 /// (inside a union or a half, a name may not hold `(`, `)`, `|` or
@@ -442,6 +443,13 @@ pub enum ClipContent {
     },
     /// Another lighting item, played inside this one.
     Item { item: ItemId },
+    /// A press of the desk (#1149 step 4): the entry `entry`, by name, of
+    /// the column the clip's lane plays ([`Lane::column`]), selected for
+    /// as long as the clip lasts, exactly as a hand selecting it would.
+    /// The clip's intensity, speed and phase are the press's level, rate
+    /// and phase. The desk resolves it (`desk-items`); on a lane that plays
+    /// no column, or of an entry its column doesn't have, it plays nothing.
+    Press { entry: String },
 }
 
 impl ClipContent {
@@ -499,6 +507,11 @@ pub struct Lane {
     pub muted: bool,
     /// Its clips can't be changed (Daslight's `DASTLLOCKED`).
     pub locked: bool,
+    /// The desk column it plays (#1149 step 4): its clips are presses of
+    /// that column's entries ([`ClipContent::Press`]), and while the
+    /// timeline plays them the column is the timeline's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<ColumnId>,
 }
 
 impl Lane {
@@ -509,6 +522,7 @@ impl Lane {
             target: None,
             muted: false,
             locked: false,
+            column: None,
         }
     }
 }
@@ -680,6 +694,7 @@ fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
             }
             name
         }
+        ClipContent::Press { entry } => entry,
         ClipContent::Cue { .. } | ClipContent::Item { .. } => return Ok(()),
     };
     if name.trim().is_empty() { Err(LightingItemError::NoName) } else { Ok(()) }
@@ -825,6 +840,7 @@ impl LightingItem {
                 let moved = next.lanes.remove(at);
                 next.lanes.insert((*index).min(next.lanes.len()), moved);
             }
+            Edit::SetLaneColumn { lane, column } => next.lanes[self.lane_index(*lane)?].column = *column,
             Edit::SetLaneMuted { lane, muted } => next.lanes[self.lane_index(*lane)?].muted = *muted,
             Edit::SetLaneLocked { lane, locked } => next.lanes[self.lane_index(*lane)?].locked = *locked,
             Edit::AddClip { clip } => {
@@ -1039,6 +1055,9 @@ pub enum Edit {
     /// Who every clip on the lane plays on, or nobody in particular.
     SetLaneTarget { lane: LaneId, target: Option<Target> },
     MoveLane { lane: LaneId, index: usize },
+    /// The desk column the lane plays, its clips presses of its entries;
+    /// `None` for none.
+    SetLaneColumn { lane: LaneId, column: Option<ColumnId> },
     SetLaneMuted { lane: LaneId, muted: bool },
     SetLaneLocked { lane: LaneId, locked: bool },
     AddClip { clip: Clip },
@@ -1111,6 +1130,18 @@ pub enum LightingItemAction {
         new_clip: ClipId,
         lane: LaneId,
     },
+}
+
+/// What anyone can read of lighting items: `lighting_item_read.*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum LightingItemRead {
+    /// The clips of lighting item `item` that no press of the show's desk
+    /// could play (#1149 step 4): every clip that isn't a press
+    /// ([`ClipContent::Press`]), every press on a lane that plays no
+    /// column of the desk or of an entry its column doesn't have. Their
+    /// ids, in order: none for a show written as presses.
+    Unreachable { item: ItemId },
 }
 
 /// Why a lighting item action was refused.

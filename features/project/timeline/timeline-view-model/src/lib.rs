@@ -354,6 +354,7 @@ fn lighting_name(item: &item::Item, show: &show::ShowDocument) -> String {
             ClipContent::Effect { effect, .. } => effect.clone(),
             ClipContent::Cue { list, cue } => show.cue(*list, *cue).map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
             ClipContent::Item { item } => format!("item {}", item.0),
+            ClipContent::Press { entry } => entry.clone(),
         };
         if !names.contains(&name) {
             names.push(name);
@@ -492,6 +493,7 @@ pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
                         ClipContent::Preset { kind: PresetKind::Colour, name, .. } => (name.clone(), colours.css(name)),
                         ClipContent::Preset { name, .. } => (name.clone(), None),
                         ClipContent::Item { item } => (format!("item {}", item.0), None),
+                        ClipContent::Press { entry } => (entry.clone(), colours.css(entry)),
                     };
                     let start = seconds(clip.start);
                     Some(LightClip {

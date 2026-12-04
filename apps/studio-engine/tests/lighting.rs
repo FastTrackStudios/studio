@@ -655,10 +655,15 @@ fn on_stop_fades_to_black_over_its_seconds() {
 /// Left group: a colour (Blue), a level (Half), a hit (a White flash).
 /// Played for `seconds`.
 fn desk_engine() -> studio_engine::Engine {
+    desk_engine_of(&lights())
+}
+
+/// [`desk_engine`] playing `item` as its timeline's.
+fn desk_engine_of(item: &LightingItem) -> studio_engine::Engine {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
     let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
-    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    engine.project.execute_all(project_of(item).building_actions()).unwrap();
     let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a project action") };
     let palette = |name: &str, body: serde_json::Value| serde_json::json!({ "action": "add_palette", "palette": { "name": name, "body": body } });
     let entry = |id: u32, name: &str, kind: &str, mode: &str| serde_json::json!({ "id": id, "name": name, "mode": mode, "content": { "content": "palette", "palette": { "kind": kind, "name": name } } });
@@ -669,7 +674,7 @@ fn desk_engine() -> studio_engine::Engine {
         palette("Blue", serde_json::json!({ "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 })),
         palette("White", serde_json::json!({ "kind": "colour", "red": 1.0, "green": 1.0, "blue": 1.0 })),
         palette("Half", serde_json::json!({ "kind": "intensity", "level": 0.5 })),
-        column(1, "Left colour", "colour", "look", vec![entry(1, "Blue", "colour", "latch")]),
+        column(1, "Left colour", "colour", "look", vec![entry(1, "Blue", "colour", "latch"), entry(2, "White", "colour", "latch")]),
         column(2, "Left level", "intensity", "look", vec![entry(1, "Half", "intensity", "latch")]),
         column(3, "Hits", "hit", "hit", vec![entry(1, "White", "colour", "flash")]),
     ] {
@@ -735,4 +740,74 @@ fn a_hit_is_over_the_look_and_lets_go_of_it() {
     press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
     let look = par_one(&over, 0.05);
     assert!(look[3] > 200 && look[1] < 30, "let go: the desk's Blue look: {look:?}");
+}
+
+/// [`lights`] with a lane playing `column` holding one press of `entry`
+/// (clip 3, from beat `start` for `length`, fading in over `fade_in`):
+/// the timeline pressing the desk (#1149 step 4).
+fn pressing(column: u32, entry: &str, start: f64, length: f64, fade_in: f64) -> LightingItem {
+    let lane = LaneId(3);
+    let item = lights().apply(&Edit::AddLane { lane, name: "Desk".into(), index: 9 }).unwrap();
+    let item = item.apply(&Edit::SetLaneColumn { lane, column: Some(playback::ColumnId(column)) }).unwrap();
+    let clip = Clip { fade_in, ..Clip::new(ClipId(3), lane, start, length, ClipContent::Press { entry: entry.into() }) };
+    item.apply(&Edit::AddClip { clip }).unwrap()
+}
+
+/// A press clip lights exactly as the same select by hand: the timeline's
+/// Blue on the Left colour column and a hand's, the same bytes at the same
+/// moment (#1149 step 4).
+#[test]
+fn a_press_clip_and_the_same_select_by_hand_give_identical_frames() {
+    let by_timeline = desk_engine_of(&pressing(1, "Blue", 0.0, 8.0, 0.0));
+    par_one(&by_timeline, 2.5);
+    let timeline = par_one(&by_timeline, 0.05);
+    let by_hand = desk_engine();
+    par_one(&by_hand, 2.5);
+    press(&by_hand, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    let hand = par_one(&by_hand, 0.05);
+    assert_eq!(timeline, hand, "the timeline's press {timeline:?} against the hand's {hand:?}");
+    assert!(timeline[3] > 200 && timeline[1] < 30, "Blue over the timeline's red cue: {timeline:?}");
+}
+
+/// A hand that selects on a column the timeline presses takes it; let go,
+/// the timeline's press plays again (#1149 step 4; step 5 refines when).
+#[test]
+fn a_hand_on_a_pressed_column_takes_it_and_gives_it_back() {
+    let engine = desk_engine_of(&pressing(1, "Blue", 0.0, 8.0, 0.0));
+    let blue = par_one(&engine, 2.5);
+    assert!(blue[3] > 200 && blue[1] < 30, "the timeline's Blue: {blue:?}");
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }));
+    let white = par_one(&engine, 0.05);
+    assert!(white[1] > 200 && white[2] > 200, "the hand's White: {white:?}");
+    press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
+    let again = par_one(&engine, 0.05);
+    assert_eq!(again, blue, "let go: the timeline's Blue again");
+}
+
+/// Seeking into the middle of a press's fade lands where playing through
+/// to it does: the Left level column's Half fading in over 4 beats (two
+/// seconds at the test's 120), read half way (#1149 step 4). Within a
+/// byte: the frames after a seek fall on their own clock, a frame's step of
+/// the fade at most apart.
+#[test]
+fn seeking_mid_press_lands_where_playing_to_it_does() {
+    use studio_engine::EngineAction;
+    let played = desk_engine_of(&pressing(2, "Half", 0.0, 8.0, 4.0));
+    let through = par_one(&played, 2.05);
+    let sought = desk_engine_of(&pressing(2, "Half", 0.0, 8.0, 4.0));
+    sought.execute(EngineAction::Transport(TransportAction::Seek { seconds: 2.0 })).unwrap();
+    let seek = par_one(&sought, 0.05);
+    assert!((i32::from(through[0]) - i32::from(seek[0])).abs() <= 1, "the level played through {through:?}, sought {seek:?}");
+    assert_eq!(through[1..], seek[1..], "the colour alike");
+    let faded = par_one(&played, 1.5);
+    assert_ne!(through[0], faded[0], "read mid-fade, not after it: {through:?} against {faded:?}");
+}
+
+/// What an item plays that no press could, read back: the two cue clips,
+/// not the press (`lighting_item_read.unreachable`, #1149 step 4).
+#[test]
+fn an_item_reads_back_what_no_press_could_play() {
+    let engine = desk_engine_of(&pressing(1, "Blue", 0.0, 8.0, 0.0));
+    let unreachable = press(&engine, serde_json::json!({ "action": "lighting_item_read.unreachable", "item": 1 }));
+    assert_eq!(unreachable, serde_json::json!([1, 2]), "{unreachable}");
 }

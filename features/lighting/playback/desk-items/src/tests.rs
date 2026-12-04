@@ -119,3 +119,58 @@ fn a_palette_the_show_doesnt_have_plays_nothing() {
     let live = Live::default().apply(&desk, &select(LEVEL, 3), &Owner::Timeline).unwrap();
     assert!(lights(&desk, &live, &book()).clips.is_empty());
 }
+
+/// The timeline's item: a lane playing the front colour, a press of Red
+/// from beat 4 for 8 beats; a lane of its own with a look.
+fn timeline() -> LightingItem {
+    let mut press = Clip::new(ClipId(1), LaneId(1), 4.0, 8.0, ClipContent::Press { entry: "Red".into() });
+    press.fade_in = 1.0;
+    let look = Clip::new(ClipId(2), LaneId(2), 0.0, 16.0, ClipContent::Look { look: "Warm".into() });
+    LightingItem {
+        lanes: vec![Lane { column: Some(COLOUR), ..Lane::new(LaneId(1), "Front colour") }, Lane::new(LaneId(2), "Looks")],
+        clips: [(press.id, press), (look.id, look)].into_iter().collect(),
+    }
+}
+
+#[test]
+fn a_press_is_the_clip_a_hand_selecting_its_entry_makes_over_the_press_time() {
+    let resolved = resolve(&timeline(), &desk(), &Live::default(), &book());
+    let press = resolved.clip(ClipId(1)).expect("the press");
+    let by_hand = lights_on(&pressed(&[select(COLOUR, 1)]), 1).expect("the hand's");
+    assert_eq!(press.content, by_hand.content, "the same content");
+    assert_eq!((press.priority, press.blend, &press.target), (by_hand.priority, by_hand.blend, &Some(Target::Group("Front".into()))), "the column's target and tier");
+    assert_eq!((press.start, press.length, press.fade_in), (4.0, 8.0, 1.0), "over its own time");
+    assert_eq!(resolved.clip(ClipId(2)), timeline().clip(ClipId(2)), "the rest as it is");
+}
+
+#[test]
+fn a_column_a_hand_holds_is_the_hands_until_it_lets_go() {
+    let held = pressed(&[select(COLOUR, 2)]);
+    assert!(!timelines(&held, COLOUR));
+    assert!(resolve(&timeline(), &desk(), &held, &book()).clip(ClipId(1)).is_none(), "the press waits");
+    let let_go = held.apply(&desk(), &PlaybackAction::ReleaseColumn { column: COLOUR }, &Owner::Hand { by: "JT".into() }).unwrap();
+    assert!(timelines(&let_go, COLOUR), "let go: the timeline's again");
+    assert!(resolve(&timeline(), &desk(), &let_go, &book()).clip(ClipId(1)).is_some());
+    assert!(timelines(&held, LEVEL), "another column stays the timeline's");
+}
+
+#[test]
+fn a_press_of_nothing_the_desk_has_plays_nothing_and_is_unreachable() {
+    let mut item = timeline();
+    item.clips.get_mut(&ClipId(1)).unwrap().content = ClipContent::Press { entry: "Gone".into() };
+    assert!(resolve(&item, &desk(), &Live::default(), &book()).clip(ClipId(1)).is_none());
+    assert_eq!(unreachable(&item, &desk()), vec![ClipId(1), ClipId(2)], "the unknown press and the look");
+    assert_eq!(unreachable(&timeline(), &desk()), vec![ClipId(2)], "a press the desk has is reachable");
+    item.lanes[0].column = None;
+    item.clips.get_mut(&ClipId(1)).unwrap().content = ClipContent::Press { entry: "Red".into() };
+    assert_eq!(unreachable(&item, &desk()), vec![ClipId(1), ClipId(2)], "a press on a lane of no column");
+}
+
+#[test]
+fn an_item_that_presses_round_trips_its_column_and_presses() {
+    let item = timeline();
+    assert_eq!(LightingItem::from_data(&item.to_data()), Some(item.clone()));
+    let engine = item.item(item::ItemId(3), track::TrackId(1), 0.0, 8.0);
+    let resolved = LightingItem::from_data(&resolve_item(&engine, &desk(), &Live::default(), &book()).data).expect("still a lighting item");
+    assert!(!presses(&resolved), "every press resolved");
+}
