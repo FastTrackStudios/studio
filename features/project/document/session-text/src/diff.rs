@@ -333,6 +333,9 @@ impl Plan {
             if now.icon != will.icon {
                 self.push(MixerAction::SetIcon { id: track.id, icon: will.icon.clone() });
             }
+            if now.notes != will.notes {
+                self.push(MixerAction::SetNotes { id: track.id, notes: will.notes.clone() });
+            }
         }
     }
 

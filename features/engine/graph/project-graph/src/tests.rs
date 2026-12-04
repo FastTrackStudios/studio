@@ -553,7 +553,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Metronome => METRONOME,
         Role::Outlet => AUDIO_THROUGH,
         Role::Effect(_) => FADER,
-        Role::Master | Role::Fader(_) | Role::Send(_) => FADER,
+        Role::Master | Role::Fader(_) | Role::Trim(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,
         Role::Player { .. } => PLAYER_AUDIO,
         Role::MidiOutlet(_) => MIDI_THROUGH,
@@ -699,7 +699,7 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
             Role::Effect(Effect::Block(12)) => RIG,
             Role::Effect(_) => EFFECT,
             Role::MidiOutlet(_) => MIDI_THROUGH,
-            Role::Master | Role::Fader(_) | Role::Send(_) => FADER,
+            Role::Master | Role::Fader(_) | Role::Trim(_) | Role::Send(_) => FADER,
             Role::Meter(_) | Role::MasterMeter => METER,
             _ => THROUGH,
         })

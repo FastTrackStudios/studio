@@ -994,6 +994,7 @@ actions! {
         SetInput "set_input" Changes,
         SetMidiOutput "set_midi_output" Changes,
         SetWidth "set_width" Changes,
+        SetTrim "set_trim" Changes,
         SetPanMode "set_pan_mode" Changes,
         SetPanLaw "set_pan_law" Changes,
         SetDualPan "set_dual_pan" Changes,
@@ -1004,6 +1005,7 @@ actions! {
         SetExclusiveSolo "set_exclusive_solo" Changes,
         SetColor "set_color" Changes,
         SetIcon "set_icon" Changes,
+        SetNotes "set_notes" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
     }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {

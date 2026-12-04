@@ -152,6 +152,7 @@ pub(crate) fn look(from: &rpp::Track) -> Look {
     Look {
         color: from.peak_color.and_then(color),
         icon: None,
+        notes: None,
     }
 }
 

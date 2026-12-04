@@ -31,6 +31,9 @@ pub(crate) struct Mix {
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
+    /// Each trimmed track's trim (a fader of its own at the centre: one
+    /// gain both sides, ramped as a fader is).
+    pub(crate) trims: BTreeMap<TrackId, Fader>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
@@ -394,6 +397,9 @@ impl Mix {
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
+        for (id, trim) in &mut self.trims {
+            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
+        }
         for (id, send) in &mut self.sends {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
@@ -551,6 +557,9 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::Trim(track) => {
+                    self.trims.remove(&track);
+                }
                 Role::MidiInput(track) => self.live.untap(track),
                 Role::Input(track) => {
                     // Silent at once: the node leaves the graph at the
@@ -612,6 +621,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = StripFader::new(strip_fader::Settings::SILENT, self.rate);
                 self.faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::Trim(track) => {
+                let (trim, processor) = StripFader::new(automate::trim_settings(project, track), self.rate);
+                self.trims.insert(track, Fader::new(trim));
                 self.graph.add(processor)
             }
             Role::Meter(track) => {

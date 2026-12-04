@@ -138,6 +138,15 @@ impl ProjectState {
                     .into(),
                 );
             }
+            if look.notes.is_some() {
+                actions.push(
+                    MixerAction::SetNotes {
+                        id,
+                        notes: look.notes.clone(),
+                    }
+                    .into(),
+                );
+            }
         }
         actions.extend(
             Mixer::default()
@@ -493,6 +502,9 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
         });
     }
     if let StripId::Track(track) = id {
+        if from.trim != to.trim {
+            actions.push(MixerAction::SetTrim { id: track, db: to.trim });
+        }
         if from.solo_safe != to.solo_safe {
             actions.push(MixerAction::SetSoloSafe {
                 id: track,

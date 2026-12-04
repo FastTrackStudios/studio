@@ -468,6 +468,8 @@ impl Groups {
             | MixerAction::SetExclusiveSolo { .. }
             | MixerAction::SetColor { .. }
             | MixerAction::SetIcon { .. }
+            | MixerAction::SetTrim { .. }
+            | MixerAction::SetNotes { .. }
             | MixerAction::SetMasterOutputs { .. } => {}
         }
         out
