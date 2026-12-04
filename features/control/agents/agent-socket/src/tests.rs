@@ -30,7 +30,7 @@ impl Host for Fake {
         json!([{ "window": 0, "name": "You", "screenset": "Session" }])
     }
     fn look(&self, window: Option<usize>, look: Look) -> Result<Value, String> {
-        Ok(json!({ "window": window, "width": look.width, "picture": look.picture }))
+        Ok(json!({ "window": window, "anchor": look.anchor, "picture": look.picture }))
     }
 }
 
@@ -87,7 +87,7 @@ fn a_client_found_by_its_session_runs_actions_and_gets_answers_and_refusals_back
     assert_eq!(answer["by"], 0.5);
     let asked = host.asked.lock().unwrap().clone();
     assert_eq!(asked.last().map(|(window, name, _)| (*window, name.clone())), Some((Some(0), "item.slip_item".to_owned())));
-    assert_eq!(client.look(Look { picture: true, ..Look::default() }).unwrap(), json!({ "window": 0, "width": 1440, "picture": true }));
+    assert_eq!(client.look(Look { anchor: Some("[data-anchor=mixer]".into()), ..Look::default() }).unwrap(), json!({ "window": 0, "anchor": "[data-anchor=mixer]", "picture": true }));
     assert_eq!(client.windows().unwrap()[0]["screenset"], "Session");
 }
 

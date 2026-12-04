@@ -125,13 +125,34 @@ fn an_mcp_client_acts_on_a_running_studio_its_window_and_sees_it() {
         let undone = answer(&call("read_get_project", json!({})).await).expect("the project");
         assert_eq!(position_of(&undone), item["position"].as_f64(), "undo takes it back");
 
-        // A look: what the window shows, as a picture and its anchors.
-        let look = call("studio_look", json!({ "picture": true })).await;
+        // A look: what the window shows, as a picture and its anchors, at
+        // the owner's ultrawide size; what it cost the window.
+        let png_of = |result: &CallToolResult| {
+            let image = result.content.iter().find_map(|block| serde_json::to_value(block).ok().filter(|block| block["type"] == "image")).expect("an image block");
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, image["data"].as_str().unwrap_or_default()).expect("base64")
+        };
+        let size_of = |png: &[u8]| (u32::from_be_bytes([png[16], png[17], png[18], png[19]]), u32::from_be_bytes([png[20], png[21], png[22], png[23]]));
+        let look = call("studio_look", json!({ "width": 5120, "height": 1440, "elements": true })).await;
         let seen = answer(&look).expect("a look");
-        assert!(seen["elements"].as_array().is_some_and(|elements| !elements.is_empty()), "elements: {seen}");
-        let image = look.content.iter().find_map(|block| serde_json::to_value(block).ok().filter(|block| block["type"] == "image")).expect("an image block");
-        let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, image["data"].as_str().unwrap_or_default()).expect("base64");
+        let png = png_of(&look);
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "a PNG");
+        assert_eq!(size_of(&png), (5120, 1440), "the window's size");
+        eprintln!("a look at 5120x1440: {} (the window misses frames for the drawing)", seen["took_ms"]);
+        let elements = seen["elements"].as_array().cloned().unwrap_or_default();
+        assert!(!elements.is_empty(), "elements: {seen}");
+        // Cropped to an anchor on screen: that element's box.
+        let anchored = elements.iter().find(|element| element["attrs"]["data-anchor"].is_string() && element["rect"][2].as_f64().unwrap_or(0.0) >= 8.0).expect("an anchor on screen");
+        let selector = format!("[data-anchor={}][data-anchor-id={}]", anchored["attrs"]["data-anchor"].as_str().unwrap(), anchored["attrs"]["data-anchor-id"].as_str().unwrap_or_default());
+        let cropped = call("studio_look", json!({ "width": 5120, "height": 1440, "anchor": selector })).await;
+        let (w, h) = size_of(&png_of(&cropped));
+        let rect = &anchored["rect"];
+        assert!((f64::from(w) - rect[2].as_f64().unwrap()).abs() <= 1.0 && (f64::from(h) - rect[3].as_f64().unwrap()).abs() <= 1.0, "cropped to {selector} {rect}: {w}x{h}");
+        // Scaled down, and a region.
+        let small = call("studio_look", json!({ "width": 5120, "height": 1440, "scale": 0.25, "crop": [0, 0, 2560, 720] })).await;
+        assert_eq!(size_of(&png_of(&small)), (640, 180));
+        // By its id or title too, and one that isn't there is refused.
+        assert!(answer(&call("studio_look", json!({ "window": "main", "picture": false })).await).is_ok());
+        assert!(answer(&call("studio_look", json!({ "anchor": "[data-anchor=nothing-like-it]" })).await).is_err());
 
         client.cancel().await.expect("the client closes");
         Ok::<(), String>(())

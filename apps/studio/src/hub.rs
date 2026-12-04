@@ -160,19 +160,26 @@ impl Hub {
     ///
     /// No setlists' folder, or the performer's refusal (the words).
     pub fn perform(&mut self, action: PerformAction, now_ms: f64) -> Result<(), String> {
+        self.perform_typed(action, now_ms).map_err(|why| why.to_string())
+    }
+
+    /// [`Hub::perform`], its refusal typed: the set's own, or not served
+    /// when there are no setlists to play.
+    pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
         use setlist::SetPerformer as _;
-        let performer = self.engine.performer().ok_or("there's no setlists' folder")?;
+        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        let performer = self.engine.performer().ok_or_else(not_here)?;
         let started = std::time::Instant::now();
         self.sets.leave(self.position());
         let seek = match self.sets.before(action.clone()) {
             crate::sets::Before::Perform(action) => {
-                performer.perform(action.clone()).map_err(|why| why.to_string())?;
+                performer.perform(action.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
-                performer.perform(PerformAction::CloseSetlist).map_err(|why| why.to_string())?;
+                performer.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
-                performer.perform(open.clone()).map_err(|why| why.to_string())?;
+                performer.perform(open.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
             }
         };

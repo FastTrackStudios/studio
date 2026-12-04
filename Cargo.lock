@@ -1114,7 +1114,7 @@ checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
 [[package]]
 name = "architect"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "architect-macros",
  "futures-core",
@@ -1129,7 +1129,7 @@ dependencies = [
 [[package]]
 name = "architect-macros"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1139,7 +1139,7 @@ dependencies = [
 [[package]]
 name = "architect-mcp"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "architect-surface",
  "serde_json",
@@ -1148,7 +1148,7 @@ dependencies = [
 [[package]]
 name = "architect-surface"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "futures-core",
  "schemars",
@@ -10678,7 +10678,7 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=ad0848a0bc27a049c5c5173e77bd891f393f88b5#ad0848a0bc27a049c5c5173e77bd891f393f88b5"
+source = "git+https://github.com/FastTrackStudios/architect?rev=1a7f5d5f77eed4a583894ccf3a961c76de0b9513#1a7f5d5f77eed4a583894ccf3a961c76de0b9513"
 dependencies = [
  "serde_json",
 ]

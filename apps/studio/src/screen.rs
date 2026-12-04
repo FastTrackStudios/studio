@@ -669,8 +669,7 @@ impl Screen {
         // A setlist's: the hub's, which loads the song in the engine and
         // has every window follow it.
         if let Action::Perform(perform) = action {
-            self.perform(perform);
-            return Ok(None);
+            return self.try_perform(perform).map(|()| None);
         }
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
@@ -1110,24 +1109,31 @@ impl Screen {
     /// Do a setlist's action (`perform.*`: a song or setlist switched to,
     /// one opened or closed) through the hub; refused, the bottom line says why.
     pub fn perform(&self, action: setlist::PerformAction) {
+        // Its refusal is shown on the window's line (try_perform's).
+        let _ = self.try_perform(action);
+    }
+
+    /// [`Screen::perform`], answering what happened: a request from
+    /// outside the process gets the set's refusal, not only the window.
+    pub fn try_perform(&self, action: setlist::PerformAction) -> Result<(), actions::Refusal> {
+        let mut refused = self.refused;
         let Some(hub) = &self.platform.hub else {
-            let mut refused = self.refused;
             refused.set(Some("setlists are played by the studio hosting the session".into()));
-            return;
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: Action::Perform(action).name().to_string() }));
         };
         let now = self.now();
-        let done = hub.borrow_mut().perform(action, now);
-        let mut refused = self.refused;
-        match done {
+        let done = hub.borrow_mut().perform_typed(action, now);
+        match &done {
             Ok(()) => {
                 if refused.peek().is_some() {
                     refused.set(None);
                 }
             }
-            Err(why) => refused.set(Some(why)),
+            Err(why) => refused.set(Some(why.to_string())),
         }
         self.follow_sets(now);
         self.redraw();
+        done
     }
 
     /// The windows follow the engine's song, and the setlist bar what the

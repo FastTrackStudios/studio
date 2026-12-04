@@ -53,9 +53,16 @@ fn every_set_names_actions_or_contracts_there_are_and_every_contract_is_in_a_set
             assert!(known, "{} in the set {} is an action or a contract", name, set.name);
         }
     }
-    for entry in CATALOG {
-        let held = SETS.iter().filter(|set| set.name != "core").any(|set| set.ops.iter().any(|name| *name == entry.name.contract || *name == entry.name.to_string()));
-        assert!(held || entry.name.contract == "read", "{} is in a set", entry.name);
+    // A contract no set names is in `more` (so it's a tool the day it
+    // lands); say which set it belongs in by adding it to that set in SETS.
+    let surface = action_surface::ActionSurface::new(Nothing(true), session::Author::LOCAL);
+    let unsorted = crate::unsorted(architect_surface::Surface::ops(&surface));
+    if !unsorted.is_empty() {
+        eprintln!("contracts in the `more` tool set, to be put in their own set in studio-mcp's SETS: {unsorted:?}");
+    }
+    let listed = names(&tools(true, &[crate::MORE]));
+    for module in &unsorted {
+        assert!(listed.iter().any(|tool| tool.starts_with(&format!("{module}_"))), "{module} is offered in `more`");
     }
 }
 

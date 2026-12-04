@@ -359,7 +359,6 @@ fn every_action_says_whether_the_engine_serves_it() {
 /// read and every prompt rendered. `action_surface::WINDOWS_OWN` is checked
 /// against the table too.
 #[test]
-#[ignore = "10 problems on the merged tree (resource reads of listen.*, account.refresh, project_export with no arguments or no file): the MCP worker fixes the sweep and removes this"]
 fn every_action_answers_over_mcp_as_the_engine_serves_it() {
     use std::sync::Arc;
 
@@ -436,12 +435,17 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
     let ask = |session: &mut studio_mcp::Session, method: &str, params: Value| server.handle(session, json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).remove(0);
     let resources = ask(&mut session, "resources/list", json!({}));
     let uris: Vec<String> = resources["result"]["resources"].as_array().expect("resources").iter().filter_map(|r| r["uri"].as_str().map(str::to_owned)).collect();
-    let mut read = 0;
+    let (mut read, mut refused_reads) = (0, 0);
     for uri in &uris {
         let got = ask(&mut session, "resources/read", json!({ "uri": uri }));
         match got["result"]["contents"][0]["text"].as_str() {
             Some(_) => read += 1,
-            None if got["error"]["data"]["class"] == "not_served" => {}
+            // Refused by the read's own rule in this engine's state (no one
+            // signed in, no DMX output set): an answer, typed. Not a missing
+            // argument (a read that takes any isn't a resource).
+            None if matches!(got["error"]["data"]["class"].as_str(), Some("not_served" | "refused" | "not_allowed" | "conflict")) => {
+                refused_reads += 1;
+            }
             None => problems.push(format!("resource {uri}: {got}")),
         }
     }
@@ -457,7 +461,7 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
         }
     }
     eprintln!(
-        "MCP sweep: {} tools called; {answered} answered, {} refused by their own rule {refused:?}, {not_served} not served, {windows} a window's own; {read} of {} resources read, {rendered} prompts rendered",
+        "MCP sweep: {} tools called; {answered} answered, {} refused by their own rule {refused:?}, {not_served} not served, {windows} a window's own; {read} of {} resources read ({refused_reads} refused by their own rule), {rendered} prompts rendered",
         CATALOG.len(),
         refused.values().sum::<usize>(),
         uris.len()
