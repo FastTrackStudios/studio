@@ -357,7 +357,7 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
- 124 tempo-map
+ 125 tempo-map
    3 test-plugins
   39 theme
   11 theme-widget
