@@ -52,6 +52,7 @@ extern crate alloc;
 
 mod notation;
 mod rule;
+pub mod tools;
 
 use alloc::{
     collections::BTreeMap,
@@ -609,3 +610,5 @@ impl MidiItem {
 mod tests;
 #[cfg(test)]
 mod notation_tests;
+#[cfg(test)]
+mod tools_tests;

@@ -8,7 +8,7 @@ the same item.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and the MIDI editor's 36 edits, each with its refusals |
+| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and its 59 edits (the editor's 36 and the 23 editing tools below), each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
@@ -86,6 +86,36 @@ here, natively.
 
 Any other field belongs to whoever wrote it and is left alone by every MIDI
 edit. That is the session data a chart or a guide keeps: below.
+
+## The editing tools
+
+Each tool is one `midi_item` action with its rule and its refusals
+(`src/rule.rs`), its arithmetic pure functions in `midi_item::tools`
+that a MIDI effect can call too. Every one takes the notes it edits by id.
+
+| Tool | Action | From |
+|---|---|---|
+| quantise to a grid with swing, strength (iterative is a strength), what moves (starts, ends, lengths), a range ("only within", "leave within") | `quantize_to` | Logic's Q-swing, Cubase's iterative quantise and range, REAPER's quantise window |
+| quantise to a groove (timing, velocity and length each with a strength); a groove learnt from notes (`Groove::extract`) | `quantize_to_groove` | Ableton's groove pool, Logic's groove templates |
+| stretch about an anchor; one length; scaled lengths; overlaps trimmed; lengths to whole grids | `stretch_notes`, `set_note_length`, `scale_note_length`, `trim_overlaps`, `fix_lengths_to_grid` | REAPER, Cubase |
+| strum (spread, up, down or alternating, curve, velocity tilt, seeded jitter) | `strum_chords` | Cubase's and Bitwig's strum |
+| invert about a pitch or a scale degree; pitches reversed; retrograde | `invert_notes`, `reverse_pitches`, `retrograde_notes` | Cubase's Logical Editor presets, Dorico |
+| transpose in a scale; snap to it; stack chord tones in it; invert chords; drop voicings | `transpose_in_key`, `snap_to_scale`, `add_chord_tones`, `invert_chords`, `spread_voicing` | Ableton's scale mode, Cubase's chord tools |
+| velocity limited, curved (a lane's curve shapes), accented every nth grid point | `limit_velocity`, `curve_velocity`, `accent_grid` | Logic's MIDI Transform, REAPER |
+| split at ticks or at the grid; glue across gaps; duplicates (flams) removed | `split_notes_at`, `split_notes_at_grid`, `glue_notes`, `remove_duplicate_notes` | REAPER, Cubase |
+
+- **Refused whole**, never clamped: a pitch a tool would move past 0 to
+  127 refuses the edit (no note moves), as transposing does. A bad grid,
+  strength, factor or shape is `BadAmount`; a scale with no steps
+  `EmptyScale`, a groove `EmptyGroove`; a pitch a scale tool needs in the
+  scale and isn't, `OffScale`.
+- **Spelling**: a tool that moves a spelt note moves its spelling by the
+  interval it moved it, as a transposition does; in a seven-note scale it
+  is written on the scale degree's letter instead (a spelt B two steps up
+  C major is D). A note the rule spells stays the rule's.
+- **Not actions**: unquantise is undo; compressing and expanding velocity
+  is `scale_velocity` (about a pivot); random velocity is `humanize` with
+  no timing; "fit to next" is `legato`.
 
 ## Roles
 

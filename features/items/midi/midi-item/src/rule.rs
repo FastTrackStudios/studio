@@ -12,6 +12,7 @@ use timebase::{Ruler, Timebase};
 use spelling::{Interval, Spelling};
 
 use super::{Body, CurveShape, Event, EventId, Lane, MidiItem, Note, NoteId, Notation, TICKS_PER_QUARTER};
+use crate::tools::{self, Axis, BadScale, Direction, Grid, Groove, QuantizeWhat, Scale, StrumShape, Toward};
 
 /// A note to add, with the id its adder chose.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -146,6 +147,82 @@ pub enum MidiItemAction {
     SetContentLength { id: ItemId, length: i64 },
     /// Join two MIDI items on one track into the first: it lasts to the second's end and takes its notes and events; the second goes.
     JoinItems { first: ItemId, second: ItemId },
+    // ── the editing tools (#835) ─────────────────────────────────────────
+    /// Quantise to a grid with swing: starts (and ends, or lengths to
+    /// whole divisions) pulled toward it by `strength` (0 to 1; half twice
+    /// is three quarters once: iterative quantise is a strength), only
+    /// those within `within` ticks of a point (0: any) and not those
+    /// within `leave` (0: none). Undo, not an action, unquantises.
+    QuantizeTo {
+        id: ItemId,
+        notes: Vec<NoteId>,
+        grid: Grid,
+        strength: f64,
+        #[serde(default)]
+        what: QuantizeWhat,
+        #[serde(default)]
+        within: i64,
+        #[serde(default)]
+        leave: i64,
+    },
+    /// Quantise to a groove: starts toward its nearest step by `timing`,
+    /// velocity and length scaled as the step says by `velocity` and
+    /// `length` (each 0 to 1).
+    QuantizeToGroove { id: ItemId, notes: Vec<NoteId>, groove: Groove, timing: f64, velocity: f64, length: f64 },
+    /// Time-stretch notes about tick `anchor` by `factor` (above 0): starts and ends both.
+    StretchNotes { id: ItemId, notes: Vec<NoteId>, anchor: i64, factor: f64 },
+    /// Give notes one length, ticks.
+    SetNoteLength { id: ItemId, notes: Vec<NoteId>, length: i64 },
+    /// Scale notes' lengths by `factor` (above 0), starts kept.
+    ScaleNoteLength { id: ItemId, notes: Vec<NoteId>, factor: f64 },
+    /// End each note where the next note on its pitch and channel starts, if it overlaps it.
+    TrimOverlaps { id: ItemId, notes: Vec<NoteId> },
+    /// Round notes' lengths to whole `grid`s (at least one).
+    FixLengthsToGrid { id: ItemId, notes: Vec<NoteId>, grid: i64 },
+    /// Strum the chords among the notes (notes starting on one tick): each
+    /// chord's starts spread by the shape, ends kept; `seed` for its jitter.
+    StrumChords { id: ItemId, notes: Vec<NoteId>, shape: StrumShape, seed: u64 },
+    /// Mirror the notes' pitches about an axis (a pitch, or a scale's
+    /// degrees). Twice is the identity.
+    InvertNotes { id: ItemId, notes: Vec<NoteId>, axis: Axis },
+    /// Play the pitches back to front, rhythm kept.
+    ReversePitches { id: ItemId, notes: Vec<NoteId> },
+    /// Play the notes back to front in time, within the span they fill,
+    /// pitches kept. Twice is the identity.
+    RetrogradeNotes { id: ItemId, notes: Vec<NoteId> },
+    /// Transpose by `steps` of a scale: a note off it keeps its distance
+    /// above the degree below it. A spelt note in a seven-note scale is
+    /// written on its degree's letter.
+    TransposeInKey { id: ItemId, notes: Vec<NoteId>, scale: Scale, steps: i32 },
+    /// Move each note off the scale onto it, `toward` up, down or the nearer.
+    SnapToScale { id: ItemId, notes: Vec<NoteId>, scale: Scale, toward: Toward },
+    /// Stack a chord on each note, in the scale: a note `degrees` above it
+    /// for each (2 and 4 a triad), with ids counting up from `first`.
+    AddChordTones { id: ItemId, notes: Vec<NoteId>, scale: Scale, degrees: Vec<i32>, first: NoteId },
+    /// Invert each chord among the notes: its lowest note an octave up
+    /// (`up`), or its highest an octave down.
+    InvertChords { id: ItemId, notes: Vec<NoteId>, up: bool },
+    /// Drop a voicing: in each chord of `drop` notes or more, the `drop`th
+    /// highest goes an octave down (drop 2, drop 3).
+    SpreadVoicing { id: ItemId, notes: Vec<NoteId>, drop: u8 },
+    /// Keep notes' velocity inside `low` to `high`.
+    LimitVelocity { id: ItemId, notes: Vec<NoteId>, low: u8, high: u8 },
+    /// Ramp notes' velocity in time order from `from` to `to` along a curve.
+    CurveVelocity { id: ItemId, notes: Vec<NoteId>, from: u8, to: u8, shape: CurveShape },
+    /// Add `amount` to the velocity of notes starting on every `every`th
+    /// point of the grid (the first, the fifth, …), kept inside 1 to 127.
+    AccentGrid { id: ItemId, notes: Vec<NoteId>, grid: Grid, every: u32, amount: i32 },
+    /// Cut notes at each tick of `at` inside them; new parts get ids
+    /// counting up from `first`, and no notation (the attack keeps it).
+    SplitNotesAt { id: ItemId, notes: Vec<NoteId>, at: Vec<i64>, first: NoteId },
+    /// Cut notes at every grid point inside them.
+    SplitNotesAtGrid { id: ItemId, notes: Vec<NoteId>, grid: Grid, first: NoteId },
+    /// Join notes on one pitch and channel that follow each other with at
+    /// most `max_gap` ticks between (overlapping ones too) into the first.
+    GlueNotes { id: ItemId, notes: Vec<NoteId>, max_gap: i64 },
+    /// Remove notes on the pitch and channel of an earlier one starting
+    /// within `tolerance` ticks of it (de-flam, doubled notes).
+    RemoveDuplicateNotes { id: ItemId, notes: Vec<NoteId>, tolerance: i64 },
 }
 
 /// Why a MIDI edit was refused.
@@ -194,6 +271,12 @@ pub enum MidiItemError {
     WrongSpelling,
     #[error("a notation event needs a name")]
     EmptyNotation,
+    #[error("a scale needs at least one step")]
+    EmptyScale,
+    #[error("a groove needs at least one step")]
+    EmptyGroove,
+    #[error("pitch {pitch} isn't in the scale")]
+    OffScale { pitch: u8 },
 }
 
 type Refused = MidiItemError;
@@ -315,7 +398,108 @@ fn lane_range(lane: Lane) -> (i64, i64) {
     }
 }
 
+/// A scale as the rule allows.
+fn check_scale(scale: &Scale) -> Result<(), Refused> {
+    scale.check().map_err(|bad| match bad {
+        BadScale::Empty => Refused::EmptyScale,
+        BadScale::Malformed => Refused::BadAmount,
+    })
+}
+
+/// A pitch from a tool's arithmetic: out of range comes out as 128, which
+/// the note check refuses (the whole edit, never clamped).
+fn pitch(value: i32) -> u8 {
+    u8::try_from(value).ok().filter(|p| *p <= 127).unwrap_or(128)
+}
+
 impl MidiItem {
+    /// The notes `ids` names, each checked to be here.
+    fn named(&self, ids: &[NoteId]) -> Result<Vec<(NoteId, Note)>, Refused> {
+        ids.iter().map(|id| self.notes.get(id).map(|note| (*id, *note)).ok_or(Refused::NoSuchNote { note: *id })).collect()
+    }
+
+    /// The chords among `ids`: notes starting on one tick, lowest first,
+    /// chords in time order.
+    fn chords(&self, ids: &[NoteId]) -> Result<Vec<Vec<(NoteId, Note)>>, Refused> {
+        let mut notes = self.named(ids)?;
+        notes.sort_by_key(|(id, note)| (note.start, note.pitch, *id));
+        let mut out: Vec<Vec<(NoteId, Note)>> = Vec::new();
+        for (id, note) in notes {
+            match out.last_mut() {
+                Some(chord) if chord[0].1.start == note.start => chord.push((id, note)),
+                _ => out.push(vec![(id, note)]),
+            }
+        }
+        Ok(out)
+    }
+
+    /// A note moved to `to`, a spelt one respelt: by `spelt` when it says,
+    /// else by the interval its semitones are read as.
+    fn repitch(&mut self, id: NoteId, to: u8, spelt: Option<Spelling>) -> Result<(), Refused> {
+        let note = self.note_mut(id)?;
+        let by = i32::from(to) - i32::from(note.pitch);
+        note.spelling = match note.spelling {
+            Some(_) if to > 127 => None,
+            Some(_) if spelt.is_some() => spelt,
+            other => respelt(other, tools::by_semitones(by)),
+        };
+        note.pitch = to;
+        Ok(())
+    }
+
+    /// Remove a note, its expression and its notation.
+    fn remove_note(&mut self, id: NoteId) -> Result<(), Refused> {
+        self.notes.remove(&id).ok_or(Refused::NoSuchNote { note: id })?;
+        self.events.retain(|_, event| !matches!(&event.body, Body::Expression { note, .. } if *note == id));
+        self.notation.remove(&id);
+        Ok(())
+    }
+
+    /// `second` joined into `first`: `first` lasts to the later end, takes
+    /// its notation (after its own) and its expression.
+    fn join_into(&mut self, first: NoteId, second: NoteId) -> Result<(), Refused> {
+        let (a, b) = (*self.note_mut(first)?, *self.note_mut(second)?);
+        self.note_mut(first)?.length = b.end().max(a.end()) - a.start;
+        self.notes.remove(&second);
+        if let Some(theirs) = self.notation.remove(&second) {
+            let list = self.notation.entry(first).or_default();
+            for event in theirs {
+                if !list.contains(&event) {
+                    list.push(event);
+                }
+            }
+        }
+        for event in self.events.values_mut() {
+            if let Body::Expression { note, .. } = &mut event.body
+                && *note == second
+            {
+                *note = first;
+            }
+        }
+        Ok(())
+    }
+
+    /// Cut `id` at each of `at` strictly inside it, new parts numbered
+    /// from `next` up; returns the next free number.
+    fn split_at(&mut self, id: NoteId, at: &[i64], mut next: u64) -> Result<u64, Refused> {
+        let note = *self.note_mut(id)?;
+        let mut cuts: Vec<i64> = at.iter().copied().filter(|t| note.start < *t && *t < note.end()).collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut ends = cuts.clone();
+        ends.push(note.end());
+        self.note_mut(id)?.length = ends[0] - note.start;
+        for (from, to) in cuts.iter().zip(ends.iter().skip(1)) {
+            let new = NoteId(next);
+            if self.notes.contains_key(&new) {
+                return Err(Refused::NoteExists { note: new });
+            }
+            self.notes.insert(new, Note { start: *from, length: to - from, ..note });
+            next += 1;
+        }
+        Ok(next)
+    }
+
     fn note_mut(&mut self, id: NoteId) -> Result<&mut Note, Refused> {
         self.notes.get_mut(&id).ok_or(Refused::NoSuchNote { note: id })
     }
@@ -406,11 +590,8 @@ impl MidiItem {
             }
             A::RemoveNotes { notes, .. } => {
                 for id in notes {
-                    next.notes.remove(id).ok_or(Refused::NoSuchNote { note: *id })?;
+                    next.remove_note(*id)?;
                 }
-                next.events
-                    .retain(|_, event| !matches!(&event.body, Body::Expression { note, .. } if notes.contains(note)));
-                next.notation.retain(|note, _| !notes.contains(note));
             }
             A::SetNote { note, value, .. } => *next.note_mut(*note)? = *value,
             A::MoveNotes { notes, ticks, semitones, .. } => next.each(notes, |note| {
@@ -567,24 +748,8 @@ impl MidiItem {
                         second: *second,
                     });
                 }
-                next.note_mut(*first)?.length = b.end().max(a.end()) - a.start;
-                next.notes.remove(second);
                 // The second's notation goes on with the first, after its own.
-                if let Some(theirs) = next.notation.remove(second) {
-                    let list = next.notation.entry(*first).or_default();
-                    for event in theirs {
-                        if !list.contains(&event) {
-                            list.push(event);
-                        }
-                    }
-                }
-                for event in next.events.values_mut() {
-                    if let Body::Expression { note, .. } = &mut event.body
-                        && note == second
-                    {
-                        *note = *first;
-                    }
-                }
+                next.join_into(*first, *second)?;
             }
             A::AddEvents { events, .. } => {
                 for new in events {
@@ -689,6 +854,290 @@ impl MidiItem {
             }
             A::SetContentLength { length, .. } => next.length = *length,
             A::JoinItems { .. } => {}
+            A::QuantizeTo {
+                notes,
+                grid,
+                strength,
+                what,
+                within,
+                leave,
+                ..
+            } => {
+                if !grid.is_valid() || !(0.0..=1.0).contains(strength) || (what.ends && what.lengths) || *within < 0 || *leave < 0 {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(notes, |note| {
+                    (note.start, note.length, _) = tools::quantized((note.start, note.length, note.velocity), grid, *what, *strength, (*within, *leave));
+                })?;
+            }
+            A::QuantizeToGroove {
+                notes,
+                groove,
+                timing,
+                velocity,
+                length,
+                ..
+            } => {
+                if groove.steps.is_empty() {
+                    return Err(Refused::EmptyGroove);
+                }
+                let strengths = [*timing, *velocity, *length];
+                if !groove.is_valid() || strengths.iter().any(|s| !(0.0..=1.0).contains(s)) {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(notes, |note| {
+                    (note.start, note.length, note.velocity) = tools::grooved((note.start, note.length, note.velocity), groove, (*timing, *velocity, *length));
+                })?;
+            }
+            A::StretchNotes { notes, anchor, factor, .. } => {
+                if !(factor.is_finite() && *factor > 0.0) {
+                    return Err(Refused::BadAmount);
+                }
+                let at = |t: i64| anchor + round((t - anchor) as f64 * factor);
+                next.each(notes, |note| {
+                    let end = at(note.end());
+                    note.start = at(note.start);
+                    note.length = (end - note.start).max(1);
+                })?;
+            }
+            A::SetNoteLength { notes, length, .. } => next.each(notes, |note| note.length = *length)?,
+            A::ScaleNoteLength { notes, factor, .. } => {
+                if !(factor.is_finite() && *factor > 0.0) {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(notes, |note| note.length = round(note.length as f64 * factor).max(1))?;
+            }
+            A::TrimOverlaps { notes, .. } => {
+                let all = next.notes.clone();
+                next.each(notes, |note| {
+                    let following = all
+                        .values()
+                        .filter(|other| other.pitch == note.pitch && other.channel == note.channel && other.start > note.start)
+                        .map(|other| other.start)
+                        .min();
+                    if let Some(following) = following.filter(|f| *f < note.end()) {
+                        note.length = following - note.start;
+                    }
+                })?;
+            }
+            A::FixLengthsToGrid { notes, grid, .. } => {
+                if *grid < 1 {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(notes, |note| note.length = round(note.length as f64 / *grid as f64).max(1) * grid)?;
+            }
+            A::StrumChords { notes, shape, seed, .. } => {
+                if !shape.is_valid() {
+                    return Err(Refused::BadAmount);
+                }
+                let mut state = *seed;
+                for (n, chord) in next.chords(notes)?.into_iter().enumerate() {
+                    let upward = match shape.direction {
+                        Direction::Up => true,
+                        Direction::Down => false,
+                        Direction::Alternate => n % 2 == 0,
+                    };
+                    let count = chord.len();
+                    let ordered: Vec<(NoteId, Note)> = if upward { chord } else { chord.into_iter().rev().collect() };
+                    for (k, (id, original)) in ordered.into_iter().enumerate() {
+                        let start = original.start + shape.offset(k, count) + spread(&mut state, shape.jitter);
+                        let tilt = if count > 1 { round(f64::from(shape.velocity_tilt) * k as f64 / (count - 1) as f64) } else { 0 };
+                        let note = next.note_mut(id)?;
+                        note.start = start.max(0);
+                        note.length = (original.end() - note.start).max(1);
+                        note.velocity = velocity(i64::from(original.velocity) + tilt);
+                    }
+                }
+            }
+            A::InvertNotes { notes, axis, .. } => {
+                for (id, note) in next.named(notes)? {
+                    let p = i32::from(note.pitch);
+                    let (to, spelt) = match axis {
+                        Axis::Pitch { pitch: about } => (2 * i32::from(*about) - p, None),
+                        Axis::Degree { scale, pitch: about } => {
+                            check_scale(scale)?;
+                            let (centre, off) = scale.below(i32::from(*about));
+                            if off != 0 {
+                                return Err(Refused::OffScale { pitch: *about });
+                            }
+                            match scale.below(p) {
+                                (degree, 0) => {
+                                    let mirrored = 2 * centre - degree;
+                                    (scale.pitch_of(mirrored), scale.spelling_of(mirrored))
+                                }
+                                _ => (2 * i32::from(*about) - p, None),
+                            }
+                        }
+                    };
+                    next.repitch(id, pitch(to), spelt)?;
+                }
+            }
+            A::ReversePitches { notes, .. } => {
+                let mut order = next.named(notes)?;
+                order.sort_by_key(|(id, note)| (note.start, note.pitch, *id));
+                let pitches: Vec<(u8, Option<Spelling>)> = order.iter().rev().map(|(_, note)| (note.pitch, note.spelling)).collect();
+                for ((id, note), (to, theirs)) in order.iter().zip(pitches) {
+                    next.repitch(*id, to, note.spelling.and(theirs))?;
+                }
+            }
+            A::RetrogradeNotes { notes, .. } => {
+                let all = next.named(notes)?;
+                let low = all.iter().map(|(_, note)| note.start).min().unwrap_or(0);
+                let high = all.iter().map(|(_, note)| note.end()).max().unwrap_or(0);
+                next.each(notes, |note| note.start = low + high - note.end())?;
+            }
+            A::TransposeInKey { notes, scale, steps, .. } => {
+                check_scale(scale)?;
+                for (id, note) in next.named(notes)? {
+                    let (degree, off) = scale.below(i32::from(note.pitch));
+                    let to = scale.pitch_of(degree + steps) + off;
+                    let spelt = if off == 0 { scale.spelling_of(degree + steps) } else { None };
+                    next.repitch(id, pitch(to), spelt)?;
+                }
+            }
+            A::SnapToScale { notes, scale, toward, .. } => {
+                check_scale(scale)?;
+                for (id, note) in next.named(notes)? {
+                    let p = i32::from(note.pitch);
+                    let (degree, off) = scale.below(p);
+                    if off == 0 {
+                        continue;
+                    }
+                    let (down, up) = (degree, degree + 1);
+                    let chosen = match toward {
+                        Toward::Down => down,
+                        Toward::Up => up,
+                        Toward::Nearest if scale.pitch_of(up) - p < off => up,
+                        Toward::Nearest => down,
+                    };
+                    next.repitch(id, pitch(scale.pitch_of(chosen)), scale.spelling_of(chosen))?;
+                }
+            }
+            A::AddChordTones {
+                notes, scale, degrees, first, ..
+            } => {
+                check_scale(scale)?;
+                let mut n = first.0;
+                for (from, note) in next.named(notes)? {
+                    let (degree, off) = scale.below(i32::from(note.pitch));
+                    if off != 0 {
+                        return Err(Refused::OffScale { pitch: note.pitch });
+                    }
+                    for up in degrees.iter().filter(|d| **d != 0) {
+                        let id = NoteId(n);
+                        if next.notes.contains_key(&id) {
+                            return Err(Refused::NoteExists { note: id });
+                        }
+                        let spelling = note.spelling.and(scale.spelling_of(degree + up));
+                        let tone = Note { pitch: pitch(scale.pitch_of(degree + up)), spelling, ..note };
+                        check_note(&tone)?;
+                        next.notes.insert(id, tone);
+                        n += 1;
+                    }
+                    let _ = from; // the root keeps its notation; the tones have none.
+                }
+            }
+            A::InvertChords { notes, up, .. } => {
+                for chord in next.chords(notes)? {
+                    let moved = if *up { chord.first() } else { chord.last() };
+                    if let Some((id, note)) = moved.copied().filter(|_| chord.len() > 1) {
+                        let to = if *up { i32::from(note.pitch) + 12 } else { i32::from(note.pitch) - 12 };
+                        next.repitch(id, pitch(to), None)?;
+                    }
+                }
+            }
+            A::SpreadVoicing { notes, drop, .. } => {
+                if *drop == 0 {
+                    return Err(Refused::BadAmount);
+                }
+                for chord in next.chords(notes)? {
+                    if chord.len() < usize::from(*drop) {
+                        continue;
+                    }
+                    let (id, note) = chord[chord.len() - usize::from(*drop)];
+                    next.repitch(id, pitch(i32::from(note.pitch) - 12), None)?;
+                }
+            }
+            A::LimitVelocity { notes, low, high, .. } => {
+                if !(1..=127).contains(low) || !(1..=127).contains(high) {
+                    return Err(Refused::VelocityOutOfRange);
+                }
+                if low > high {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(notes, |note| note.velocity = note.velocity.clamp(*low, *high))?;
+            }
+            A::CurveVelocity { notes, from, to, shape, .. } => {
+                if !(1..=127).contains(from) || !(1..=127).contains(to) {
+                    return Err(Refused::VelocityOutOfRange);
+                }
+                let mut order = next.named(notes)?;
+                order.sort_by_key(|(id, note)| (note.start, *id));
+                let (first, last) = (order.first().map_or(0, |n| n.1.start), order.last().map_or(0, |n| n.1.start));
+                for (id, note) in order {
+                    let along = if last > first { (note.start - first) as f64 / (last - first) as f64 } else { 0.0 };
+                    next.note_mut(id)?.velocity = tools::curved(*from, *to, along, *shape);
+                }
+            }
+            A::AccentGrid {
+                notes, grid, every, amount, ..
+            } => {
+                if !grid.is_valid() || *every == 0 {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(notes, |note| {
+                    let (point, k) = grid.nearest(note.start);
+                    if point == note.start && k.rem_euclid(i64::from(*every)) == 0 {
+                        note.velocity = velocity(i64::from(note.velocity) + i64::from(*amount));
+                    }
+                })?;
+            }
+            A::SplitNotesAt { notes, at, first, .. } => {
+                let mut n = first.0;
+                for id in notes {
+                    n = next.split_at(*id, at, n)?;
+                }
+            }
+            A::SplitNotesAtGrid { notes, grid, first, .. } => {
+                if !grid.is_valid() {
+                    return Err(Refused::BadAmount);
+                }
+                let mut n = first.0;
+                for (id, note) in next.named(notes)? {
+                    n = next.split_at(id, &grid.points_between(note.start, note.end()), n)?;
+                }
+            }
+            A::GlueNotes { notes, max_gap, .. } => {
+                if *max_gap < 0 {
+                    return Err(Refused::BadAmount);
+                }
+                let mut order = next.named(notes)?;
+                order.sort_by_key(|(id, note)| (note.channel, note.pitch, note.start, *id));
+                let mut kept: Option<(NoteId, Note)> = None;
+                for (id, note) in order {
+                    match kept {
+                        Some((into, was)) if was.channel == note.channel && was.pitch == note.pitch && note.start - was.end() <= *max_gap => {
+                            next.join_into(into, id)?;
+                            kept = Some((into, *next.note_mut(into)?));
+                        }
+                        _ => kept = Some((id, note)),
+                    }
+                }
+            }
+            A::RemoveDuplicateNotes { notes, tolerance, .. } => {
+                if *tolerance < 0 {
+                    return Err(Refused::BadAmount);
+                }
+                let mut order = next.named(notes)?;
+                order.sort_by_key(|(id, note)| (note.channel, note.pitch, note.start, *id));
+                let mut kept: Option<Note> = None;
+                for (id, note) in order {
+                    match kept {
+                        Some(was) if was.channel == note.channel && was.pitch == note.pitch && note.start - was.start <= *tolerance => next.remove_note(id)?,
+                        _ => kept = Some(note),
+                    }
+                }
+            }
         }
         next.check()?;
         Ok(next)
@@ -734,7 +1183,30 @@ impl MidiItemAction {
             | A::SetNoteNotation { id, .. }
             | A::AddNoteNotation { id, .. }
             | A::ClearNoteNotation { id, .. }
-            | A::SetContentLength { id, .. } => *id,
+            | A::SetContentLength { id, .. }
+            | A::QuantizeTo { id, .. }
+            | A::QuantizeToGroove { id, .. }
+            | A::StretchNotes { id, .. }
+            | A::SetNoteLength { id, .. }
+            | A::ScaleNoteLength { id, .. }
+            | A::TrimOverlaps { id, .. }
+            | A::FixLengthsToGrid { id, .. }
+            | A::StrumChords { id, .. }
+            | A::InvertNotes { id, .. }
+            | A::ReversePitches { id, .. }
+            | A::RetrogradeNotes { id, .. }
+            | A::TransposeInKey { id, .. }
+            | A::SnapToScale { id, .. }
+            | A::AddChordTones { id, .. }
+            | A::InvertChords { id, .. }
+            | A::SpreadVoicing { id, .. }
+            | A::LimitVelocity { id, .. }
+            | A::CurveVelocity { id, .. }
+            | A::AccentGrid { id, .. }
+            | A::SplitNotesAt { id, .. }
+            | A::SplitNotesAtGrid { id, .. }
+            | A::GlueNotes { id, .. }
+            | A::RemoveDuplicateNotes { id, .. } => *id,
             A::JoinItems { first, .. } => *first,
         }
     }
