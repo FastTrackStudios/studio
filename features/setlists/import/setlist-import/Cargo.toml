@@ -1,0 +1,27 @@
+[package]
+name = "setlist-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A setlist kept outside Studio (a setlist note, each song's REAPER project and Keyflow chart) made Studio's songs, sessions and setlist"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# A song's REAPER project, read and carried by the tree's importer.
+rpp.workspace = true
+rpp-to-project.workspace = true
+project.workspace = true
+# Its chart laid into the session as the chart lane and Music Stand read it.
+chart-apply.workspace = true
+# What a chart lays, moved so its bar 1 is the session's song start.
+item.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+# What the import comes to: the library's songs and the setlist.
+song.workspace = true
+setlist.workspace = true
+song-key.workspace = true
+thiserror.workspace = true

@@ -66,6 +66,29 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
+# The owner's Merry and Bright setlist made Studio's own (read only from his vault; written to `to`):
+# every song's .rpp a session, its media played where it is, the library's songs and the setlist.
+# `just setlist-import --charts` also lays each song's .kf (and .lrc) into its session.
+setlist-import *args="":
+    cargo build --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio import-setlist \
+        "${MERRY_AND_BRIGHT:-/run/media/Development/setlists/merry-and-bright/vault/Setlists/Merry & Bright - CBU Christmas 2026.md}" \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}" --id merry-and-bright {{args}}
+
+# Step 3: the same, each song's .kf (and .lrc) laid into its session, its bar 1 on the session's SONGSTART;
+# the report (how each chart's sections line up with the session's regions) in <data>/import-report.txt
+setlist-charts:
+    just setlist-import --charts | tee "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/import-report.txt"
+
+# Studio on the imported setlist (`just setlist-import` first): its first song loaded, every song a switch away
+setlist id="merry-and-bright" *args="": helpers
+    cargo build --profile release-fast -p studio
+    STUDIO_SONGS="${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/Songs" \
+    STUDIO_SETLISTS="${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/Setlists" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio --setlist {{id}} {{args}}
+
 # The same, optimised (release-fast: what `just golden-bench` measures): what to
 # judge speed on. `just studio-fast <folder>`
 studio-fast path="" *args="": helpers

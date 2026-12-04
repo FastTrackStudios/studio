@@ -326,6 +326,7 @@ setlist = { path = "features/setlists/setlists/setlist" }
 setlist-conformance = { path = "features/setlists/setlists/setlist-conformance" }
 setlist-fake = { path = "features/setlists/setlists/setlist-fake" }
 setlist-files = { path = "features/setlists/setlists/setlist-files" }
+setlist-import = { path = "features/setlists/import/setlist-import" }
 show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }

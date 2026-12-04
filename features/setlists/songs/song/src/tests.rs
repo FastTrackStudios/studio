@@ -162,3 +162,13 @@ fn every_action_is_in_the_schema() {
         assert!(schema.contains(name), "{name}");
     }
 }
+
+/// Old Studio's `title_color`, colour for colour (worked out by its own
+/// formula, rounding as `f64::round` does).
+#[test]
+fn a_titles_colour_is_old_studios() {
+    assert_eq!(crate::title_colour("Silent Night"), 0x39d052);
+    assert_eq!(crate::title_colour("Sleigh Ride"), 0x6939d0);
+    assert_eq!(crate::title_colour("This Christmas"), 0x39d096);
+    assert_eq!(crate::title_colour("  joy to the world (unspeakable joy) "), 0x87d039);
+}

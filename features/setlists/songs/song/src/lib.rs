@@ -42,6 +42,39 @@ pub const ID_MAX: usize = 64;
 /// is not rated).
 pub const ENERGY_MAX: u8 = 5;
 
+/// A song's colour from its title, `0xrrggbb`, when nobody has set one:
+/// the same title is always the same colour, on every machine, so a song
+/// is recognised by its colour before its name is read. Old Studio's
+/// `title_color` (`engine-runtime/src/client/setlist.rs:42` at
+/// `6985ad98f`): the hue from the title's FNV-1a hash (trimmed, lower
+/// case), saturation 0.62 and lightness 0.52, where a tab's white title
+/// stays legible.
+pub fn title_colour(title: &str) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in title.trim().to_lowercase().bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    let (saturation, lightness) = (0.62, 0.52);
+    let positive = |v: f64| if v < 0.0 { -v } else { v };
+    let chroma = (1.0 - positive(2.0 * lightness - 1.0)) * saturation;
+    let h = f64::from(hash % 360) / 60.0;
+    let x = chroma * (1.0 - positive(h % 2.0 - 1.0));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a sixth of the circle, 0 to 5")]
+    let (r, g, b) = match h as u32 {
+        0 => (chroma, x, 0.0),
+        1 => (x, chroma, 0.0),
+        2 => (0.0, chroma, x),
+        3 => (0.0, x, chroma),
+        4 => (x, 0.0, chroma),
+        _ => (chroma, 0.0, x),
+    };
+    let m = lightness - chroma / 2.0;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a channel in 0..=255, rounded")]
+    let byte = |v: f64| ((v + m).clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    byte(r) << 16 | byte(g) << 8 | byte(b)
+}
+
 /// A song's id: written in its file, the same wherever the file is.
 /// Letters, digits, `-` and `_`, at most [`ID_MAX`] of them (a UUID, as
 /// old Studio's session headers had, or a slug of the title).
