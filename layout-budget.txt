@@ -218,7 +218,7 @@
    3 null-device
    3 offline-device
    4 old-session
-   0 palette
+  68 palette
  149 parameters
   75 patch
    3 peak-store

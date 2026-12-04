@@ -525,7 +525,33 @@ fn lighting_actions() -> Vec<ProjectAction> {
     ];
     actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
     actions.extend(safety_actions());
+    actions.extend(palette_actions());
     actions
+}
+
+/// The show's typed palettes: a colour of each kind's body, a split of two
+/// colours, a focus point, a beam, a level, an FX; two schemes, one in use;
+/// a colour renamed (its split and slot follow), a meta set, a slot
+/// cleared, a palette removed.
+fn palette_actions() -> Vec<ProjectAction> {
+    use palette::{Beam, Body, Colour, Distribute, Fx, Intensity, Meta, Palette, PaletteAction as A, PaletteKind, Position, Scheme, Split};
+    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette { palette: Palette::new(name, Body::Colour(Colour { red, green, blue })) };
+    vec![
+        colour("Red", 1.0, 0.0, 0.0).into(),
+        colour("Amber", 1.0, 0.5, 0.0).into(),
+        A::AddPalette { palette: Palette::new("Embers", Body::Split(Split { colours: vec!["Red".into(), "Amber".into()], distribute: Distribute::Block })) }.into(),
+        A::AddPalette { palette: Palette::new("Singer", Body::Position(Position::FocusPoint { x: 0.0, y: 1.5, z: 1.7 })) }.into(),
+        A::AddPalette { palette: Palette::new("Tight", Body::Beam(Beam { values: vec![(fixture::Attribute::Zoom, 0.1)] })) }.into(),
+        A::AddPalette { palette: Palette::new("Half", Body::Intensity(Intensity { level: 0.5 })) }.into(),
+        A::AddPalette { palette: Palette::new("Chase", Body::Fx(Fx { effect: "chase".into(), bars: Some(2.0), ..Fx::default() })) }.into(),
+        A::AddScheme { scheme: Scheme { name: "Fire".into(), slots: [("Primary".to_owned(), "Red".to_owned()), ("Accent".to_owned(), "Amber".to_owned())].into(), meta: Meta::default() } }.into(),
+        A::AddScheme { scheme: Scheme { name: "Embers".into(), slots: [("Primary".to_owned(), "Embers".to_owned())].into(), meta: Meta::default() } }.into(),
+        A::SetScheme { scheme: Some("Fire".into()) }.into(),
+        A::RenamePalette { kind: PaletteKind::Colour, name: "Red".into(), to: "Crimson".into() }.into(),
+        A::SetPaletteMeta { kind: PaletteKind::Fx, name: "Chase".into(), meta: Meta { about: "the wash chasing".into(), tags: vec!["busy".into()], folder: "Chases".into() } }.into(),
+        A::SetSchemeSlot { scheme: "Fire".into(), slot: "Accent".into(), colour: None }.into(),
+        A::RemovePalette { kind: PaletteKind::Intensity, name: "Half".into() }.into(),
+    ]
 }
 
 /// The lighting safety rules: a venue raising its strobe ceiling, the show

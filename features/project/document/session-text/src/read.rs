@@ -1477,6 +1477,7 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
     let mut show = show::ShowDocument::default();
     if let Some(line) = root.take("show") {
         show = reader.mirrored::<show::ShowDocument>(line, "show", &[])?.0;
+        out.lighting.insert("show".into(), reader.place(line.span));
         if !show.lists.is_empty() {
             return Err(reader.error(line.span, Problem::UnknownField { name: "lists".into() }));
         }
@@ -1533,8 +1534,11 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
             }
         }
     }
-    // Its library, as the show takes it.
-    out.parts.show = kept.set_library(&show.library).unwrap_or(kept);
+    // Its library, as the show takes it, and its palettes (checked with
+    // the rest of the lighting, `lib.rs`).
+    let mut kept = kept.set_library(&show.library).unwrap_or(kept);
+    kept.palettes = show.palettes;
+    out.parts.show = kept;
     Ok(())
 }
 

@@ -312,6 +312,66 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
     Ok((profile, palettes))
 }
 
+/// A show's typed palettes (`show.palettes`, #868) laid over its library as
+/// the cue engine reads it ([`library_from_contract`], [`beams_from_contract`]),
+/// by name, a palette over a library entry of the same name:
+///
+/// - a colour palette is a named colour (the profile's and the venue's);
+///   a split, a venue split;
+/// - a position at a focus point is a venue focus point;
+/// - a beam palette is a beam preset;
+/// - the scheme in use puts each slot in as a colour (or a split) under
+///   the slot's name, so `Primary` re-colours with the scheme.
+///
+/// Positions as a direction or as pan and tilt, intensities and FX are
+/// nothing the library names; the desk (#1149) plays them itself.
+pub fn lay_palettes(typed: &palette::Palettes, profile: &mut crate::profile::Profile, venue: &mut light_colour::Palettes, beams: &mut std::collections::BTreeMap<String, crate::library::Beam>) {
+    use palette::{Body, Distribute as By, Position};
+    fn put<T>(into: &mut Vec<T>, name: &str, of: impl Fn(&T) -> &str, entry: T) {
+        match into.iter_mut().find(|e| of(e) == name) {
+            Some(was) => *was = entry,
+            None => into.push(entry),
+        }
+    }
+    let colour = |name: &str, c: &palette::Colour| light_colour::ColorPreset {
+        name: name.to_string(),
+        red: c.red,
+        green: c.green,
+        blue: c.blue,
+        intent: None,
+        quality: None,
+        scope: light_colour::preset::Scope::default(),
+    };
+    let split = |name: &str, split: &palette::Split| light_colour::ColorSplit {
+        name: name.to_string(),
+        colors: split.colours.iter().map(|c| light_colour::Ref::Named(c.clone())).collect(),
+        distribute: match split.distribute {
+            By::Cycle => light_colour::Distribute::Cycle,
+            By::Spread => light_colour::Distribute::Spread,
+            By::Block => light_colour::Distribute::Block,
+        },
+    };
+    let mut lay = |name: &str, body: &Body, profile: &mut crate::profile::Profile, venue: &mut light_colour::Palettes| match body {
+        Body::Colour(c) => {
+            put(&mut profile.colors, name, |e| &e.name, colour(name, c));
+            put(&mut venue.colors, name, |e| &e.name, colour(name, c));
+        }
+        Body::Split(s) => put(&mut venue.splits, name, |e| &e.name, split(name, s)),
+        Body::Position(Position::FocusPoint { x, y, z }) => put(&mut venue.focus, name, |e| &e.name, light_colour::FocusPointPreset { name: name.to_string(), target: patch::Vec3 { x: *x, y: *y, z: *z } }),
+        Body::Beam(b) => drop(beams.insert(name.to_string(), crate::library::Beam { values: b.values.clone(), meta: crate::library::Meta::default() })),
+        Body::Position(_) | Body::Intensity(_) | Body::Fx(_) => {}
+    };
+    for entry in &typed.palettes {
+        lay(&entry.name, &entry.body, profile, venue);
+    }
+    let Some(scheme) = typed.scheme.as_deref().and_then(|name| typed.scheme_named(name)) else { return };
+    for (slot, named) in &scheme.slots {
+        if let Some(entry) = typed.get(palette::PaletteKind::Colour, named) {
+            lay(slot, &entry.body, profile, venue);
+        }
+    }
+}
+
 /// The trick presets a library carries, as the cue engine reads them: an
 /// entry is a chain of tricks (`[{"Block":2}]`, what a profile's `tricks`
 /// pool holds) or a whole preset (`{"tricks":[…],"phase":{…}}`, a set's

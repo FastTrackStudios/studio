@@ -195,10 +195,10 @@ fn building_actions_take_any_palettes_to_any_other() {
 #[test]
 fn a_palette_reads_and_writes_as_its_kind() {
     let json = serde_json::to_value(colour("Red", 1.0, 0.0, 0.0)).unwrap();
-    assert_eq!(json, serde_json::json!({ "name": "Red", "body": "colour", "red": 1.0, "green": 0.0, "blue": 0.0, "meta": {} }));
+    assert_eq!(json, serde_json::json!({ "name": "Red", "body": { "kind": "colour", "red": 1.0, "green": 0.0, "blue": 0.0 }, "meta": {} }));
     let action: PaletteAction = serde_json::from_value(serde_json::json!({
         "action": "add_palette",
-        "palette": { "name": "Front", "body": "position", "aim": "pan_tilt", "pan": 0.0, "tilt": 45.0 }
+        "palette": { "name": "Front", "body": { "kind": "position", "aim": "pan_tilt", "pan": 0.0, "tilt": 45.0 } }
     }))
     .unwrap();
     assert!(matches!(action, PaletteAction::AddPalette { palette } if palette.kind() == PaletteKind::Position));

@@ -193,6 +193,7 @@ impl ProjectAction {
                 SafetyAction::ClearPanic => "Clear panic",
                 _ => "Lighting safety",
             },
+            ProjectAction::Palette(_) => "Palettes",
             ProjectAction::Levelers(_) => "Vocal leveling",
             ProjectAction::AutomationItems(_) => "Automation items",
             ProjectAction::LiveTracks(_) => "Render live",

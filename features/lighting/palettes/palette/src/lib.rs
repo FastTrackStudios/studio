@@ -134,9 +134,11 @@ pub struct Fx {
     pub trick_preset: Option<String>,
 }
 
-/// What a palette holds: its kind's body.
+/// What a palette holds: its kind's body, tagged by `kind`
+/// (`{"kind": "colour", "red": 1, "green": 0, "blue": 0}`; a split is
+/// `"kind": "split"`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "body", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Body {
     Colour(Colour),
     Split(Split),
@@ -164,7 +166,6 @@ impl Body {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Palette {
     pub name: String,
-    #[serde(flatten)]
     pub body: Body,
     #[serde(default)]
     pub meta: Meta,

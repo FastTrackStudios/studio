@@ -280,6 +280,14 @@ pub struct ShowDocument {
     /// and plays as it did: cues' own values and inline recipes only.
     #[serde(default, skip_serializing_if = "Library::is_empty")]
     pub library: Library,
+    /// The show's palettes and schemes, typed (`palette.*`, #868): laid
+    /// over the library by name where it's played.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub palettes: palette::Palettes,
+}
+
+fn is_default(palettes: &palette::Palettes) -> bool {
+    *palettes == palette::Palettes::default()
 }
 
 /// A profile's playable part (an `.ig-profile`'s `effects`, `bundles`,

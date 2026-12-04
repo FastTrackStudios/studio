@@ -771,6 +771,7 @@ impl Engine {
             | Action::SongKey(_)
             | Action::SongChart(_)
             | Action::LightSafety(_)
+            | Action::Palette(_)
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)

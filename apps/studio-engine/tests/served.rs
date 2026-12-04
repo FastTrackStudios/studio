@@ -59,6 +59,7 @@ const HEARD: &[(&str, &str)] = &[
     ("show", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
     ("patch", "lighting.rs: the_lighting_reaches_the_dmx_output_a_universe_is_patched_to"),
     ("light_safety", "lighting.rs: a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes"),
+    ("palette", "lighting.rs: a_scheme_in_use_colours_what_names_its_slot"),
 ];
 
 /// Whether the test a [`HEARD`] line names is there.
@@ -108,7 +109,15 @@ fn example(schema: &Value, root: &Value, want: &str, depth: usize) -> Value {
     let recurse = |schema: &Value| example(schema, root, want, depth + 1);
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
         let name = reference.rsplit('/').next().unwrap_or_default();
-        return recurse(&root["$defs"][name]);
+        let mut value = recurse(&root["$defs"][name]);
+        // Fields beside the reference (an internally tagged variant's tag
+        // beside the type it holds).
+        if let (Some(fields), Value::Object(own)) = (schema.get("properties"), &mut value) {
+            for name in required(schema) {
+                own.entry(name.clone()).or_insert_with(|| recurse(&fields[&name]));
+            }
+        }
+        return value;
     }
     if let Some(value) = schema.get("const") {
         return value.clone();

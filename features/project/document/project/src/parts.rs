@@ -165,7 +165,10 @@ impl ProjectState {
             },
             show: {
                 let show = ShowDocument::from_lists(parts.show.name, parts.show.profile, parts.show.venue, parts.show.lists);
-                show.set_library(&parts.show.library).unwrap_or(show)
+                let mut show = show.set_library(&parts.show.library).unwrap_or(show);
+                // Its palettes as their own steps keep them (one refused is left out).
+                show.palettes = parts.show.palettes.actions().iter().fold(palette::Palettes::default(), |palettes, action| palettes.apply(action).unwrap_or(palettes));
+                show
             },
             track_marks: TrackMarks::from_parts(parts.track_marks.tracks().map(|(track, marks)| (track, marks.clone()))),
             points_of_interest: PointsOfInterest::from_parts(parts.points_of_interest.points().to_vec()),
