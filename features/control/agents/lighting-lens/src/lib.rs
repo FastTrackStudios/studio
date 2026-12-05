@@ -849,7 +849,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             json!({ "marker": marker.name, "at": at, "says": format!("no hit at the marker {} (bar {}): place a short clip there, a bar or less, priority 4, on a lane of its own", marker.name, at["bar"]) })
         })
         .collect();
-    said("hits_on_hit_markers", !hit_markers.is_empty(), missed, None);
+    said("hits_on_hit_markers", !hit_markers.is_empty(), missed, hit_markers.is_empty().then(|| "doesn't apply: no marker is named hit, drop, stab or accent".to_owned()));
 
     // 4. Movers used and aimed.
     let movers: Vec<fixture::ChanId> = project.patch.fixtures().filter(|p| project.fixtures.get(&p.fixture.fixture_type).is_some_and(|t| t.movement.is_some())).map(|p| p.fixture.chan).collect();
@@ -861,7 +861,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             mover_findings.push(json!({ "group": group.name, "says": format!("the movers ({}) are never used: give them a lane with a look and a position in the bigger sections", group.name) }));
         }
     }
-    said("movers_used_and_aimed", !movers.is_empty(), mover_findings, None);
+    said("movers_used_and_aimed", !movers.is_empty(), mover_findings, movers.is_empty().then(|| "doesn't apply: the rig has no movers".to_owned()));
 
     // 5. Colours through the scheme in use.
     let scheme = project.show.palettes.scheme.as_ref().and_then(|name| project.show.palettes.schemes.iter().find(|s| &s.name == name));
@@ -880,14 +880,14 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             json!({ "colour": colour, "clips": n, "says": format!("{n} clips name {colour} directly while the scheme {} is in use: name a slot ({}) so changing the scheme recolours the show", scheme.map_or("", |s| s.name.as_str()), slots.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")) })
         })
         .collect();
-    said("colours_through_the_scheme", scheme.is_some(), scheme_findings, None);
+    said("colours_through_the_scheme", scheme.is_some(), scheme_findings, scheme.is_none().then(|| "doesn't apply: no colour scheme is in use".to_owned()));
 
     // 5b. What renders is what was pressed: each group's colour in each
     // section, as the check sees it, against the palette (or scheme slot)
     // pressed or named there.
     let not_as_pressed: Vec<Value> = findings.iter().filter(|f| f["kind"] == "not_as_pressed").map(|f| json!({ "group": f["group"], "section": f["section"], "says": f["says"] })).collect();
     let compared = checked["colours"].as_array().map_or(0, Vec::len);
-    said("colours_as_pressed", compared > 0, not_as_pressed, Some(format!("{compared} group colours compared, a group's pressed colour in a section against what renders there")));
+    said("colours_as_pressed", compared > 0, not_as_pressed, Some(if compared > 0 { format!("{compared} group colours compared, a group's pressed colour in a section against what renders there") } else { "doesn't apply: no clip asks a group for a colour (a press of a colour entry, or a look's colour, on a group)".to_owned() }));
 
     // 6. No section looking the same as the one before.
     let mut repeats = Vec::new();
@@ -898,12 +898,12 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             repeats.push(json!({ "section": name, "from": now["from"], "says": format!("{} at {:.1} s looks the same as {} before it: change a colour, level or movement, or declare it (declared.same)", name, now["from"].as_f64().unwrap_or(0.0), before["section"].as_str().unwrap_or_default()) }));
         }
     }
-    said("each_section_its_own_look", sections.len() > 1, repeats, None);
+    said("each_section_its_own_look", sections.len() > 1, repeats, (sections.len() < 2).then(|| "doesn't apply: one section, nothing before it to differ from".to_owned()));
 
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
     let (drums, found) = hits_follow_the_drums(project, &shown);
-    said("hits_follow_the_drums", drums, found, None);
+    said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one; lighting_hits reads them)".to_owned()));
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
     let passed = applying.iter().filter(|r| r["passed"] == true).count();

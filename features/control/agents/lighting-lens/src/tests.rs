@@ -1296,3 +1296,13 @@ fn a_dip_to_black_inside_a_lit_section_is_found() {
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&review, "every_section_lit")["passed"], false);
 }
+
+/// Every rule that doesn't apply says why.
+#[test]
+fn a_rule_that_does_not_apply_says_why() {
+    let (_, lens) = song();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let silent: Vec<&Value> = review["rules"].as_array().unwrap().iter().filter(|r| r["applies"] == false && !r["says"].is_string()).collect();
+    assert!(silent.is_empty(), "{silent:#?}");
+    assert!(rule(&review, "hits_follow_the_drums")["says"].as_str().unwrap().starts_with("doesn't apply: no drum onsets"), "{review:#}");
+}
