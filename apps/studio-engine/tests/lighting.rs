@@ -866,6 +866,7 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     let fixtures = answer["fixtures"].as_u64().expect("how many came in");
     assert!(fixtures > 10, "{answer}");
     assert!(!answer["focus_points"].as_array().unwrap().is_empty() && !answer["groups"].as_array().unwrap().is_empty(), "{answer}");
+    assert!(!answer["palettes"].as_array().unwrap().is_empty(), "the venue's colours come too: {answer}");
     let state = engine.project.state();
     assert_eq!(state.patch.fixtures().count() as u64, fixtures);
     assert!(!state.patch.focus_points().is_empty() && !state.patch.bindings().is_empty());

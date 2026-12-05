@@ -19640,6 +19640,7 @@ dependencies = [
  "setlist-files",
  "show",
  "show-cook",
+ "show-import",
  "show-player",
  "signal",
  "signal-dsp",

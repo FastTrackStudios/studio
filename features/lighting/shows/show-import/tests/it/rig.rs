@@ -59,3 +59,24 @@ fn a_songs_lighting_is_given_to_another_and_kept_through_its_text() {
     let read = session_text::from_text(&session_text::to_text(&lit)).expect("its text reads");
     assert_eq!((&read.patch, &read.show.palettes, &read.show.desk), (&lit.patch, &lit.show.palettes, &lit.show.desk), "what's written is what the song opens with");
 }
+
+/// The venue's palettes and library come with its rig: a fresh song has
+/// colours (and the venue's focus points, beams) to press, and the
+/// profile's effects and looks; a song with a library of its own keeps it,
+/// and a palette it has by name is never replaced.
+#[test]
+fn a_venue_brings_its_palettes_and_library_with_its_rig() {
+    let room = venue("room138-cbu");
+    let fresh = project::ProjectState::default();
+    let made = show_import::venue::venue_actions(&fresh, &room).unwrap();
+    assert!(made.library, "a fresh song takes the profile's library");
+    let lit = fresh.apply_all(&made.actions).expect("it applies");
+    let colours = lit.show.palettes.palettes.iter().filter(|p| p.kind() == palette::PaletteKind::Colour).count();
+    assert!(colours >= 5, "colours to press: {:?}", made.palettes);
+    assert!(lit.show.palettes.palettes.iter().any(|p| p.kind() == palette::PaletteKind::Position), "focus points as palettes");
+    assert!(!lit.show.library.is_empty());
+    // Again over itself: nothing new, the library kept.
+    let again = show_import::venue::venue_actions(&lit, &room).unwrap();
+    assert!(again.palettes.is_empty() && !again.library, "{:?}", again.palettes);
+    assert!(again.notes.iter().any(|n| n.contains("library kept")), "{:?}", again.notes);
+}

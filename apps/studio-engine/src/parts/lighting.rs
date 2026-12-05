@@ -145,9 +145,10 @@ impl Engine {
         if imported.patch.fixtures().next().is_none() {
             return Err(E::NothingPatched);
         }
-        let (patch, notes) = imported.patch.buildable();
-        let actions = self.project.state().rig_actions(&imported.fixtures, &patch);
-        self.project.execute_all(actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        let made = show_import::venue::venue_actions(&self.project.state(), &imported).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        self.project.execute_all(made.actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        let (patch, _) = imported.patch.buildable();
+        let notes = made.notes;
         Ok(serde_json::json!({
             "venue": patch.venue,
             "fixtures": patch.fixtures().count(),
@@ -155,6 +156,8 @@ impl Engine {
             "groups": patch.groups().iter().map(|g| serde_json::json!({ "name": g.name, "count": g.chans.len() })).collect::<Vec<_>>(),
             "focus_points": patch.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
             "roles": patch.bindings().roles.keys().collect::<Vec<_>>(),
+            "palettes": made.palettes,
+            "library": if made.library { "the profile's effects, looks and tricks" } else { "the show's own, kept" },
             "notes": notes,
             "left_out": imported.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
         }))
