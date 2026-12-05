@@ -82,6 +82,8 @@ pub struct Parts {
     pub automation_items: AutomationItems,
     #[serde(default)]
     pub live_tracks: LiveTracks,
+    #[serde(default)]
+    pub declared: show::Declarations,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -192,6 +194,7 @@ impl ProjectState {
             levelers: parts.levelers,
             automation_items: AutomationItems::from_parts(parts.automation_items.pools().to_vec(), parts.automation_items.items().to_vec()),
             live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
+            declared: parts.declared,
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -281,6 +284,7 @@ impl From<ProjectState> for Parts {
             levelers: project.levelers,
             automation_items: project.automation_items,
             live_tracks: project.live_tracks,
+            declared: project.declared,
         }
     }
 }

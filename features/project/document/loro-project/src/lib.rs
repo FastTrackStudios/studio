@@ -107,6 +107,8 @@ const COMP_HOLDS: &str = "comp-holds";
 const KEY: &str = "key";
 const CHART: &str = "chart";
 const SAFETY: &str = "light-safety";
+/// The lighting check's declared findings (`lighting_declared.*`), one value.
+const DECLARED: &str = "lighting-declared";
 /// The show's typed palettes and schemes (`palette.*`), one value.
 const PALETTES: &str = "palettes";
 /// The show's desk (`desk.*`) as one value: a document from before its
@@ -830,6 +832,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             read_records::<automation::AutomationItem>(doc, AUTOMATION_ITEMS).into_iter().map(|(_, item)| item),
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
+        declared: song_value(doc, DECLARED).unwrap_or_default(),
     }
 }
 
@@ -988,7 +991,8 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_records(&doc.get_map(POOLS), &pools(before), &pools(after))?;
     let items = |project: &ProjectState| keyed(project.automation_items.items().iter().map(|item| (item.id.0, item)));
     write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
-    write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)
+    write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)?;
+    write_song_value(doc, DECLARED, &before.declared, &after.declared)
 }
 
 /// The patch: its fixtures by number, its groups and focus points in their
@@ -2363,5 +2367,26 @@ mod desk_records {
         assert_eq!(after.show.palettes, palettes(), "the palettes too");
         let one = doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: playback::ColumnId(1), entry, index: 0 })]).unwrap();
         assert!(one.len() < 2_000, "one column's change, {} bytes", one.len());
+    }
+}
+
+#[cfg(test)]
+mod declared_findings {
+    use super::*;
+
+    /// The lighting check's declared findings are kept in the document:
+    /// another copy, made from its snapshot, has them; let go of, gone.
+    #[test]
+    fn a_declaration_is_kept_and_let_go_of() {
+        let mut project = LoroProject::new(1);
+        let declared = show::Declared { id: 1, kind: "dark".into(), section: "(before the first section)".into(), from: 0.0, to: 5.6, reason: "count-in".into(), programmed: "0:0".into() };
+        project.execute_all(&[show::DeclaredAction::Declare { declared: declared.clone() }.into()]).unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        assert_eq!(copy.state().declared.declared, vec![declared]);
+        project.execute_all(&[show::DeclaredAction::Undeclare { id: 1 }.into()]).unwrap();
+        let mut again = LoroProject::new(3);
+        again.import_all(&[project.snapshot()]).unwrap();
+        assert!(again.state().declared.declared.is_empty());
     }
 }

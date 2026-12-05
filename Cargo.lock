@@ -11252,6 +11252,7 @@ dependencies = [
  "project",
  "serde_json",
  "session",
+ "session-text",
  "show",
  "show-cook",
  "show-import",

@@ -960,6 +960,7 @@ pub fn to_text(project: &ProjectState) -> String {
         levelers,
         automation_items,
         live_tracks,
+        declared,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
@@ -1051,6 +1052,10 @@ pub fn to_text(project: &ProjectState) -> String {
     // Only when it isn't the default: a session with none reads as before.
     if safety != light_safety::SafetyRules::default() {
         let _ = writeln!(out, "light-safety {}", mirror::json(&mirror::exact_form(&safety)));
+    }
+    // The lighting check's declared findings, when there are any.
+    if declared != show::Declarations::default() {
+        let _ = writeln!(out, "lighting-declared {}", mirror::json(&mirror::exact_form(&declared)));
     }
     list(&mut out, "levelers", levelers.tracks().map(|(track, leveler)| on_track(track, leveler)));
     list(&mut out, "automation-pools", automation_items.pools().iter().map(|p| mirror::json(&mirror::exact_form(p))));

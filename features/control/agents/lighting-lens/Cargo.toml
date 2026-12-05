@@ -39,6 +39,8 @@ chord-chart.workspace = true
 midi-item.workspace = true
 show-cook.workspace = true
 stage-picture.workspace = true
+# The check's declared findings, kept with the show (`lighting_declared`).
+show.workspace = true
 
 [dev-dependencies]
 action-surface.workspace = true
@@ -50,5 +52,6 @@ view-fixtures.workspace = true
 lighting-data.workspace = true
 light-fixture.workspace = true
 light-show.workspace = true
-show.workspace = true
 show-import.workspace = true
+# A song saved as its session text and read back (tests: declarations kept).
+session-text.workspace = true

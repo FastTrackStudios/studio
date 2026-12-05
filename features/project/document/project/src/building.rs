@@ -227,6 +227,7 @@ impl ProjectState {
             actions.push(SongChartAction::SetChart { text: text.clone() }.into());
         }
         actions.extend(self.safety.actions().into_iter().map(ProjectAction::from));
+        actions.extend(self.declared.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
         for (track, leveler) in self.levelers.tracks() {
@@ -274,6 +275,7 @@ impl ProjectState {
             actions.push(SongChartAction::ClearChart.into());
         }
         actions.extend(self.safety.actions_to(&light_safety::SafetyRules::default()).into_iter().map(ProjectAction::from));
+        actions.extend(self.declared.actions_to(&show::Declarations::default()).into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions_to(&playback::Desk::default()).into_iter().map(ProjectAction::from));
         actions.extend(self.show.palettes.actions_to(&palette::Palettes::default()).into_iter().map(ProjectAction::from));
         actions.extend(self.levelers.tracks().map(|(track, _)| LevelerAction::RemoveLeveler { track }.into()));

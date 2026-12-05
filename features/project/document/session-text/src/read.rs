@@ -1439,7 +1439,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 44] = [
+const SECTIONS: [&str; 45] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1480,6 +1480,7 @@ const SECTIONS: [&str; 44] = [
     "key-changes",
     "chart",
     "light-safety",
+    "lighting-declared",
     "levelers",
     "automation-pools",
     "automation-items",
@@ -1716,6 +1717,10 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     if let Some(line) = root.take("light-safety") {
         out.parts.safety = reader.mirrored::<light_safety::SafetyRules>(line, "light safety", &[])?.0;
         out.lighting.insert("light safety".into(), reader.place(line.span));
+    }
+    if let Some(line) = root.take("lighting-declared") {
+        out.parts.declared = reader.mirrored::<show::Declarations>(line, "declared findings", &[])?.0;
+        out.lighting.insert("declared findings".into(), reader.place(line.span));
     }
     let mut levelers = serde_json::Map::new();
     for line in list(reader, root, "levelers")? {

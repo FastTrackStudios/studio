@@ -195,6 +195,7 @@ impl ProjectAction {
                 SafetyAction::ClearPanic => "Clear panic",
                 _ => "Lighting safety",
             },
+            ProjectAction::Declared(_) => "Declared findings",
             ProjectAction::Palette(_) => "Palettes",
             ProjectAction::Desk(_) => "Desk",
             ProjectAction::Levelers(_) => "Vocal leveling",

@@ -54,6 +54,7 @@
 
 extern crate alloc;
 
+mod declared;
 mod document;
 mod hand;
 pub mod store;
@@ -69,6 +70,7 @@ use fixture::Attribute;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use declared::{Declarations, Declared, DeclaredAction, DeclaredError};
 pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
 pub use hand::{HandAction, HandError, hand_schema};
 pub use store::StoreMode;
