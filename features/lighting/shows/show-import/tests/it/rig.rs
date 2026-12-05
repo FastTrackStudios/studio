@@ -91,7 +91,7 @@ fn a_starting_desk_is_made_from_the_rig_and_its_palettes() {
     let fresh = project::ProjectState::default();
     let lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &room).unwrap().actions).unwrap();
     let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
-    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects);
+    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
     let names: Vec<&str> = made.desk.columns.iter().map(|c| c.name.as_str()).collect();
     println!("{} columns: {names:?}", names.len());
     let groups: Vec<&str> = lit.patch.groups().iter().filter(|g| !g.chans.is_empty()).map(|g| g.name.as_str()).collect();

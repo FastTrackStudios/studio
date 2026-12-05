@@ -368,15 +368,23 @@ impl LightingSource {
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
             let lights = if track.is_some() && track == leader {
-                ItemLights::build(&PlayingItems {
-                    stage: lighting.stage.clone(),
-                    lists: &lighting.lists,
-                    items: &all,
-                    tempo: &tempo,
-                    rate: player.rate,
-                    hz: player.hz,
-                    hand,
-                })
+                // Sized from a few frames and what the build before needed:
+                // a rebuild on every edit stays quick.
+                let at_least = player.memory.load(std::sync::atomic::Ordering::Relaxed);
+                let built = ItemLights::rebuild(
+                    &PlayingItems {
+                        stage: lighting.stage.clone(),
+                        lists: &lighting.lists,
+                        items: &all,
+                        tempo: &tempo,
+                        rate: player.rate,
+                        hz: player.hz,
+                        hand,
+                    },
+                    at_least,
+                );
+                player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
+                built
                 // The safety stage, last before the wire: the project's own
                 // rules (`set_safety`; the default until the assembly sets
                 // them), a venue's ceiling among them.
@@ -398,6 +406,8 @@ struct Core {
     hz: u32,
     /// The track it plays, once it has followed an item.
     track: Mutex<Option<TrackId>>,
+    /// The working memory its last build needed: the next one's least.
+    memory: std::sync::atomic::AtomicUsize,
     /// It has been built for at least once.
     built: std::sync::atomic::AtomicBool,
 }
@@ -445,6 +455,7 @@ impl Follower {
             hz,
             track: Mutex::new(None),
             built: std::sync::atomic::AtomicBool::new(false),
+            memory: std::sync::atomic::AtomicUsize::new(0),
         });
         source.lock().players.push(Arc::downgrade(&core));
         Follower { core, source }

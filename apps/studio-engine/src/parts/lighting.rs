@@ -108,13 +108,23 @@ impl Engine {
         let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library)
             .map(|(profile, _)| profile.effects.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect())
             .unwrap_or_default();
-        let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects);
+        let scenes: Vec<String> = project.show.library.scenes.keys().cloned().collect();
+        let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects, &scenes);
         let mut actions: Vec<ProjectAction> = made.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
+        // Its hits' scenes (a colour at full) into the library, with it.
+        if !made.scenes.is_empty() {
+            let mut library = project.show.library.clone();
+            for (name, palettes) in &made.scenes {
+                library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).expect("palettes serialize")));
+            }
+            actions.push(ProjectAction::Show(show::ShowAction::SetLibrary { library }));
+        }
         actions.extend(project.show.desk.actions_to(&made.desk).into_iter().map(ProjectAction::Desk));
         self.project.execute_all(actions).map_err(actions::Refusal::from)?;
         Ok(serde_json::json!({
             "columns": made.desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len() })).collect::<Vec<_>>(),
             "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+            "scenes_made": made.scenes.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
         }))
     }
 

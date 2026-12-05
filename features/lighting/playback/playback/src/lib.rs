@@ -69,7 +69,10 @@ pub enum Family {
     /// Anything a special does (a zone, the hazer): any palette or scene.
     Special,
     /// One-shots over everything: colour and intensity only, never a
-    /// position, so release returns to the look and movers stay put.
+    /// position, so release returns to the look and movers stay put. A
+    /// scene too: a colour at a level flashed together (a colour alone
+    /// on a dark RGB group flashes nothing); one with a position breaks
+    /// the rule, so a hit's scene holds colour and level.
     Hit,
     /// Whole looks: scenes (or off); one that releases all is a section's base.
     Look,
@@ -285,7 +288,7 @@ impl Desk {
         let wrong = |what: &str| Err(PlaybackError::WrongContent { family, what: what.to_string() });
         match content {
             Content::Palette { palette } if !family.takes(palette.kind) => wrong(&alloc::format!("a {:?} palette", palette.kind)),
-            Content::Scene { .. } if !matches!(family, Family::Look | Family::Special) => wrong("a scene"),
+            Content::Scene { .. } if !matches!(family, Family::Look | Family::Special | Family::Hit) => wrong("a scene"),
             Content::Nothing if family != Family::Auto => wrong("an entry that holds no light"),
             Content::Off if family == Family::Auto => wrong("an off"),
             _ => Ok(()),

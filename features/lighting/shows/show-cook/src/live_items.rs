@@ -177,7 +177,25 @@ impl ItemLights {
     /// (found by evaluating a spread of them here, on a copy).
     #[must_use]
     pub fn build(playing: &PlayingItems<'_>) -> ItemLights {
-        ItemLights::make(playing, true)
+        ItemLights::make(playing, Some(0))
+    }
+
+    /// [`ItemLights::build`] with the working memory the build before
+    /// needed (`at_least`, [`ItemLights::working_memory`]): a rebuild after
+    /// an edit sizes it from a few frames and never below what the show
+    /// has needed, so a player rebuilding on every edit doesn't evaluate a
+    /// spread of the whole show each time (#1149: a press placed took
+    /// seconds on Room 138).
+    #[must_use]
+    pub fn rebuild(playing: &PlayingItems<'_>, at_least: usize) -> ItemLights {
+        ItemLights::make(playing, Some(at_least))
+    }
+
+    /// The working memory this build sized (what [`ItemLights::rebuild`]
+    /// takes next).
+    #[must_use]
+    pub fn working_memory(&self) -> usize {
+        self.arena.allocated_bytes()
     }
 
     /// [`ItemLights::build`] for a caller that isn't real-time (a picture
@@ -187,10 +205,12 @@ impl ItemLights {
     /// whole show: about 2,000 frames).
     #[must_use]
     pub fn build_growing(playing: &PlayingItems<'_>) -> ItemLights {
-        ItemLights::make(playing, false)
+        ItemLights::make(playing, None)
     }
 
-    fn make(playing: &PlayingItems<'_>, sized: bool) -> ItemLights {
+    /// `sized`: the working memory sized for the real-time thread, at least
+    /// this; `None`: grown as frames need.
+    fn make(playing: &PlayingItems<'_>, sized: Option<usize>) -> ItemLights {
         let PlayingItems { stage, lists, items, tempo, rate, hz, hand } = playing;
         let items: Vec<(Item, LightingItem)> = items
             .iter()
@@ -239,13 +259,15 @@ impl ItemLights {
             arena: Arena::new(),
             frame: frame.clone(),
         };
-        if !sized {
+        let Some(at_least) = sized else {
             // Off the audio thread: its working memory grows as frames need.
             return trial;
-        }
+        };
+        // The most a frame needs, from 256 frames spread through the show
+        // (twice that, and never less than the build before needed).
         let frames = crate::list::frames_for(end, *rate, *hz) + 1;
-        let stride = (frames / 2_000).max(4);
-        let mut most = 0;
+        let stride = (frames / 256).max(4);
+        let mut most = at_least / 2;
         for k in (0..frames).step_by(usize::try_from(stride).unwrap_or(4)) {
             trial.evaluate(k);
             most = most.max(trial.arena.allocated_bytes());

@@ -12,6 +12,10 @@ kind = "library"
 [dependencies]
 fixture.workspace = true
 patch.workspace = true
+# A fixture's colour read back through the encoder's emitter model, a
+# lamp's record through its own channels.
+dmx-encode.workspace = true
+light-colour.workspace = true
 # The stage from above as a PNG file (`lights_read.picture`, #1151).
 png.workspace = true
 

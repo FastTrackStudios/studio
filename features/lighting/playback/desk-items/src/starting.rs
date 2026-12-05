@@ -6,29 +6,38 @@
 //! For each group that holds a fixture, in the patch's order (one set on
 //! every fixture, named "All", when the patch has no group):
 //!
-//! - **level**: Full, Half (made when the show has no intensity palette of
-//!   the name), every other intensity palette, OFF;
-//! - **colour**, when a fixture of it mixes or has a wheel: every colour
-//!   palette (splits too), OFF;
+//! - **level**: Low 0.3, Half 0.5, Soft 0.6, High 0.8, Full (each made
+//!   when the show has no intensity palette of the name), every other
+//!   intensity palette, OFF; for a group of
+//!   fixtures' own records (a tower's master) whose lamps it doesn't hold,
+//!   on those lamps too, so its level opens them (a lamp's colour shows
+//!   only at a level: the lamps' own column dims them one by one);
+//! - **colour**, when a fixture of it mixes or has a wheel: every slot of
+//!   the show's schemes (`Primary`, `Accent`…: they play the scheme in
+//!   use's colour), every colour palette (splits too), OFF;
 //! - **position**, when a fixture of it moves: every position palette, OFF;
 //! - **beam**, when a fixture of it has a zoom, iris, focus or gobo and the
 //!   show has beam palettes: every beam palette;
 //! - **FX**: an FX palette for every effect that loops (made for each the
 //!   show has none of), OFF;
-//! - **hits** (the hit tier, any number at once): Full, every colour and
-//!   every effect that fires once, each a flash.
+//! - **hits** (the hit tier, any number at once), each a flash: Full; where
+//!   a fixture colours, every slot and colour at full together (a scene
+//!   made of the two, `Blue Full`: a colour alone flashes nothing on a dark
+//!   RGB group); every effect that fires once.
 
 use fixture::{Attribute, FixtureLibrary};
 use palette::{Body, Fx, Intensity, Palette, PaletteKind, PaletteRef, Palettes, Target};
 use patch::Patch;
 use playback::{Column, ColumnId, Content, Desk, DeskAction, Entry, EntryId, Exclusive, Family, Mode, Tier};
 
-/// A starting desk, and the palettes its entries name that the show
-/// doesn't have yet (to add with it).
+/// A starting desk, and the palettes and library scenes its entries name
+/// that the show doesn't have yet (to add with it).
 #[derive(Debug, Clone, Default)]
 pub struct Starting {
     pub desk: Desk,
     pub palettes: Vec<Palette>,
+    /// By name: a colour at full, a hit's.
+    pub scenes: Vec<(String, lighting_item::Palettes)>,
 }
 
 /// What a group's fixtures can do, any of them.
@@ -99,18 +108,37 @@ fn entries(palettes: &[PaletteRef], off: bool, mode: Mode) -> Vec<Entry> {
 /// # Panics
 /// Never: the columns and entries are named uniquely here.
 #[must_use]
-pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palettes, effects: &[(String, bool)]) -> Starting {
+pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palettes, effects: &[(String, bool)], scenes: &[String]) -> Starting {
     let mut book = Book { show: palettes, made: Vec::new() };
-    let full = book.named(PaletteKind::Intensity, "Full", Body::Intensity(Intensity { level: 1.0 }));
-    let half = book.named(PaletteKind::Intensity, "Half", Body::Intensity(Intensity { level: 0.5 }));
+    let named: Vec<PaletteRef> = [("Low", 0.3), ("Half", 0.5), ("Soft", 0.6), ("High", 0.8), ("Full", 1.0)].iter().map(|(name, level)| book.named(PaletteKind::Intensity, name, Body::Intensity(Intensity { level: *level }))).collect();
+    let full = named.last().cloned().expect("Full is named");
     let fx_of = |book: &mut Book<'_>, name: &str| {
         let found = book.show.palettes.iter().chain(&book.made).find(|p| matches!(&p.body, Body::Fx(fx) if fx.effect == name)).map(|p| PaletteRef { kind: PaletteKind::Fx, name: p.name.clone() });
         found.unwrap_or_else(|| book.named(PaletteKind::Fx, name, Body::Fx(Fx { effect: name.to_string(), ..Fx::default() })))
     };
     let loops: Vec<PaletteRef> = effects.iter().filter(|(_, once)| !once).map(|(name, _)| fx_of(&mut book, name)).collect();
     let once: Vec<PaletteRef> = effects.iter().filter(|(_, once)| *once).map(|(name, _)| fx_of(&mut book, name)).collect();
-    let levels: Vec<PaletteRef> = [full.clone(), half].into_iter().chain(book.all(PaletteKind::Intensity).into_iter().filter(|p| p.name != "Full" && p.name != "Half")).collect();
-    let (colours, positions, beams) = (book.all(PaletteKind::Colour), book.all(PaletteKind::Position), book.all(PaletteKind::Beam));
+    let levels: Vec<PaletteRef> = named.iter().cloned().chain(book.all(PaletteKind::Intensity).into_iter().filter(|p| !named.iter().any(|n| n.name == p.name))).collect();
+    let mut slots: Vec<PaletteRef> = Vec::new();
+    for slot in palettes.schemes.iter().flat_map(|scheme| scheme.slots.keys()) {
+        if !slots.iter().any(|s| &s.name == slot) {
+            slots.push(PaletteRef { kind: PaletteKind::Colour, name: slot.clone() });
+        }
+    }
+    let colours: Vec<PaletteRef> = slots.iter().cloned().chain(book.all(PaletteKind::Colour)).collect();
+    let (positions, beams) = (book.all(PaletteKind::Position), book.all(PaletteKind::Beam));
+    // A colour at full, each a library scene (`Blue Full`): a hit's.
+    let mut made_scenes: Vec<(String, lighting_item::Palettes)> = Vec::new();
+    let colour_hits: Vec<Entry> = colours
+        .iter()
+        .map(|colour| {
+            let name = format!("{} Full", colour.name);
+            if !scenes.contains(&name) && !made_scenes.iter().any(|(n, _)| *n == name) {
+                made_scenes.push((name.clone(), lighting_item::Palettes { colour: Some(colour.name.clone()), level: Some(1.0), ..lighting_item::Palettes::default() }));
+            }
+            entry(0, &name, Content::Scene { scene: name.clone() }, Mode::Flash)
+        })
+        .collect();
 
     let groups: Vec<(String, Option<Target>, Vec<u32>)> = if patch.groups().iter().any(|g| !g.chans.is_empty()) {
         patch.groups().iter().filter(|g| !g.chans.is_empty()).map(|g| (g.name.clone(), Some(Target::Group(g.name.clone())), g.chans.clone())).collect()
@@ -128,7 +156,12 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
     };
     for (group, target, chans) in &groups {
         let can = can(patch, fixtures, chans);
-        add(format!("{group} level"), target, Family::Intensity, Tier::Look, entries(&levels, true, Mode::Latch));
+        let lamps: Vec<u32> = patch.lamps_of(chans).into_iter().filter(|chan| !chans.contains(chan)).collect();
+        let level_target = match target {
+            Some(target) if !lamps.is_empty() => Some(Target::Union(vec![target.clone(), Target::Fixtures(lamps)])),
+            other => other.clone(),
+        };
+        add(format!("{group} level"), &level_target, Family::Intensity, Tier::Look, entries(&levels, true, Mode::Latch));
         if can.colour {
             add(format!("{group} colour"), target, Family::Colour, Tier::Look, entries(&colours, true, Mode::Latch));
         }
@@ -139,12 +172,22 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
             add(format!("{group} beam"), target, Family::Beam, Tier::Look, entries(&beams, false, Mode::Latch));
         }
         add(format!("{group} FX"), target, Family::Fx, Tier::Look, entries(&loops, true, Mode::Latch));
-        let hits: Vec<PaletteRef> = std::iter::once(full.clone()).chain(if can.colour { colours.clone() } else { Vec::new() }).chain(once.clone()).collect();
-        add(format!("{group} hits"), target, Family::Hit, Tier::Hit, entries(&hits, false, Mode::Flash));
+        let mut hits = entries(&[full.clone()], false, Mode::Flash);
+        if can.colour {
+            hits.extend(colour_hits.iter().cloned());
+        }
+        hits.extend(entries(&once, false, Mode::Flash));
+        let mut unique: Vec<Entry> = Vec::new();
+        for hit in hits {
+            if !unique.iter().any(|e| e.name == hit.name) {
+                unique.push(Entry { id: EntryId(u32::try_from(unique.len() + 1).unwrap_or(u32::MAX)), ..hit });
+            }
+        }
+        add(format!("{group} hits"), target, Family::Hit, Tier::Hit, unique);
     }
     let mut desk = Desk::default();
     for (index, column) in columns.into_iter().enumerate() {
         desk = desk.apply(&DeskAction::AddColumn { column, index }).expect("columns and entries named uniquely here");
     }
-    Starting { desk, palettes: book.made }
+    Starting { desk, palettes: book.made, scenes: made_scenes }
 }
