@@ -72,6 +72,12 @@ fn lights() -> LightingItem {
 
 /// The song: its lighting item from 1 s for 8 s (120 bpm: beats 2 to 18).
 pub fn lit_song() -> ProjectState {
+    lit_song_from(1.0)
+}
+
+/// The same song with its lighting item from `start` seconds: another
+/// song, whose frames at a place differ.
+pub fn lit_song_from(start: f64) -> ProjectState {
     let (fixtures, refused) = FixtureLibrary::from_types([par()]);
     assert!(refused.is_empty());
     let pars = (1..=4_u16).map(|chan| Patched {
@@ -81,7 +87,7 @@ pub fn lit_song() -> ProjectState {
     let groups = [Group { name: "Left".into(), chans: vec![1, 2] }, Group { name: "Right".into(), chans: vec![3, 4] }];
     ProjectState::from(Parts {
         tracks: vec![Track::new(TrackId(1), "Lights").into()],
-        items: vec![lights().item(ItemId(1), TrackId(1), 1.0, 8.0)],
+        items: vec![lights().item(ItemId(1), TrackId(1), start, 8.0)],
         fixtures,
         patch: patch::Patch::from_parts("", pars, groups, []),
         show: show(),

@@ -36,6 +36,10 @@ fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+fn offline() -> Engine {
+    studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
+}
+
 /// An engine with the lit song, following `source` on a virtual port of
 /// its own, and the sender into it.
 struct Rig {
@@ -47,9 +51,14 @@ struct Rig {
 
 impl Rig {
     fn new(kind: &str, what: &str) -> Rig {
-        let clock = Clock::manual(0);
-        let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline");
+        let engine = offline();
         engine.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
+        Rig::on(engine, kind, what)
+    }
+
+    /// `engine`, following `kind` on a virtual port of its own.
+    fn on(engine: Engine, kind: &str, what: &str) -> Rig {
+        let clock = Clock::manual(0);
         let ports = Arc::new(MidiPorts::new("studio follow tests", clock.clone()).unwrap());
         engine.open_midi(ports.clone());
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -469,4 +478,184 @@ fn a_rehearsed_timecode_is_followed_across_beat_4096_without_notes() {
     rig.send(*end, full);
     rig.tick(*end);
     assert!(!rig.playing(), "the full frame at the end stops it");
+}
+
+// ── A session a song: the setlist follows from song to song ──────────────
+
+/// Two lit songs, each a session of its own (`Songs/Song <n>`, its lights
+/// from `start` seconds, so the two differ), in setlist `show`; the
+/// engine on it, song 1 loaded. The outside arrangement: song 1 at beats 0
+/// to 40, song 2 at beats 4,100 to 4,140 (past where a pointer reaches),
+/// 120 bpm, each with its note, each from its own session's start.
+fn two_sessions() -> (tempfile::TempDir, Engine, Arrangement) {
+    use setlist::{Details, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = offline();
+    for (n, start) in [(1, 1.0), (2, 0.25)] {
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).unwrap();
+        let description = folder.join("song.json");
+        std::fs::write(&description, serde_json::to_string(&follow_support::lit_song_from(start)).unwrap()).unwrap();
+        engine.open(&description).unwrap();
+        engine.save().unwrap();
+        std::fs::remove_file(description).unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    for n in 1..=2 {
+        let piece = Piece::song(song::SongId(format!("song-{n}")), "");
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece, at: None }).unwrap();
+    }
+    engine.performer().unwrap().perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let song = |entry, start_beats, end_beats, note| OutsideSong { entry, title: format!("Song {entry}"), start_beats, end_beats, session_start: 0.0, note: Some(note) };
+    let table = Arrangement {
+        tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }],
+        songs: vec![song(1, 0.0, 40.0, 60), song(2, 4_100.0, 4_140.0, 61)],
+    };
+    (root, engine, table)
+}
+
+fn current(engine: &Engine) -> u64 {
+    use setlist::SetPerformer as _;
+    engine.performer().unwrap().performance().unwrap().current.0
+}
+
+/// A jump from song 1 into the middle of song 2 (another session): the
+/// setlist goes to song 2, its session loaded, located to the place the
+/// pointer and the note say, playing; the lights from there are song 2's
+/// frames at that place, as if played from its arrangement by hand.
+#[test]
+fn a_jump_between_songs_loads_the_song_s_session_at_its_place() {
+    let (root, engine, table) = two_sessions();
+    let mut rig = Rig::on(engine, "midi_clock", "sessions");
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    rig.send(0, &[0x90, 60, 100]);
+    rig.send(10, &pointer(8.0));
+    rig.send(20, &[0xfb]);
+    assert_eq!(rig.tick(20).place, Some(Place::Song { entry: 1, seconds: 4.0 }));
+    assert_eq!(current(&rig.engine), 1);
+    rig.render(4_800);
+    // The jump, as Live sends one: a stop, the new song's note chased, its
+    // place and a continue.
+    rig.send(100_000, &[0xfc]);
+    rig.send(100_010, &[0x80, 60, 0]);
+    rig.send(100_020, &[0x90, 61, 100]);
+    rig.send(100_030, &pointer(4_103.0));
+    rig.send(100_040, &[0xfb]);
+    let began = std::time::Instant::now();
+    let following = rig.tick(100_040);
+    let switch = began.elapsed();
+    eprintln!("the switch to song 2's session took {switch:?} (this test's tiny session)");
+    assert_eq!(following.place, Some(Place::Song { entry: 2, seconds: 1.5 }), "beat 4,103: 3 beats into song 2");
+    assert_eq!(current(&rig.engine), 2, "the setlist went to song 2");
+    assert!(rig.engine.session_folder().unwrap().ends_with("Song 2"), "its session is loaded");
+    assert!(rig.playing());
+    assert!((rig.at() - 1.5).abs() < 1e-6, "at its place: {}", rig.at());
+    rig.render(4_800);
+
+    let by_hand = offline();
+    by_hand.open(&root.path().join("Songs/Song 2")).unwrap();
+    run(&by_hand, "transport.seek", json!({"seconds": 1.5})).unwrap();
+    run(&by_hand, "transport.play", json!({})).unwrap();
+    let mut heard = Vec::new();
+    by_hand.render_into(4_800, &mut heard).unwrap();
+    let lights = |engine: &Engine| engine.lights().expect("lit").universe(1).expect("universe 1").to_vec();
+    assert_eq!(lights(&rig.engine), lights(&by_hand), "song 2's frames at its place");
+    let first = offline();
+    first.open(&root.path().join("Songs/Song 1")).unwrap();
+    run(&first, "transport.seek", json!({"seconds": 1.5})).unwrap();
+    run(&first, "transport.play", json!({})).unwrap();
+    first.render_into(4_800, &mut heard).unwrap();
+    assert_ne!(lights(&first), lights(&by_hand), "the two songs' frames there differ (so the check means something)");
+}
+
+/// Between two songs (song 1's note ended, a place in no song): the
+/// transport stops and holds, the setlist stays on the song it was on,
+/// and the lights hold that song's frame where it stopped.
+#[test]
+fn a_place_between_two_songs_holds_on_the_last_song() {
+    let (_root, engine, table) = two_sessions();
+    let mut rig = Rig::on(engine, "midi_clock", "gap");
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    rig.send(0, &[0x90, 60, 100]);
+    rig.send(10, &pointer(8.0));
+    rig.send(20, &[0xfb]);
+    rig.tick(20);
+    rig.render(4_800);
+    let lit = rig.engine.lights().expect("lit").universe(1).expect("universe 1").to_vec();
+    // Song 1 ends, playing on into the gap: its note off, the clock on.
+    rig.send(30_000, &[0x80, 60, 0]);
+    rig.send(30_010, &[0xfc]);
+    rig.send(30_020, &pointer(60.0));
+    rig.send(30_030, &[0xfb]);
+    let following = rig.tick(30_030);
+    assert_eq!(following.place, Some(Place::Between), "beat 60: no song's");
+    assert!(!rig.playing(), "held");
+    assert_eq!(current(&rig.engine), 1, "the setlist stays on song 1");
+    rig.render(4_800);
+    let held = rig.engine.lights().expect("lit").universe(1).expect("universe 1").to_vec();
+    assert_eq!(held, lit, "the lights hold song 1's frame where it stopped");
+}
+
+/// The recital itself, on a copy of its data (never the owner's folder:
+/// opening a session writes its history): `RECITAL_COPY=<a copy of
+/// studio-data/recital> cargo test -p studio-engine --test follow --
+/// --ignored --nocapture recital`. Following Sad But True, then a jump
+/// into the middle of Out Of The Black (past beat 4,096, by its note; the
+/// one song with a light show): how long the switch to its session takes, and what the lights are during and
+/// after it.
+#[test]
+#[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
+fn recital_a_jump_from_song_to_song() {
+    use setlist::{PerformAction, SetPerformer as _, SetlistId};
+    let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
+    let mut table: Arrangement = serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
+    // The note track he'd add: a note a song.
+    for (n, song) in table.songs.iter_mut().enumerate() {
+        song.note = Some(40 + n as u8);
+    }
+    let note = |entry: u64| table.songs.iter().find(|s| s.entry == entry).and_then(|s| s.note).unwrap();
+    let start = |entry: u64| table.songs.iter().find(|s| s.entry == entry).map(|s| s.start_beats).unwrap();
+    let engine = offline();
+    engine.open_setlists(setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") });
+    let began = std::time::Instant::now();
+    engine.performer().unwrap().perform(PerformAction::OpenSetlist { setlist: SetlistId("recital".into()), from: Some(setlist::EntryId(12)) }).unwrap();
+    eprintln!("Sad But True opened in {:?}", began.elapsed());
+    let mut rig = Rig::on(engine, "midi_clock", "recital");
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    // 64 beats into Sad But True.
+    rig.send(0, &[0x90, note(12), 100]);
+    rig.send(10, &pointer(start(12) + 64.0));
+    rig.send(20, &[0xfb]);
+    let following = rig.tick(20);
+    eprintln!("following: {following:?}");
+    assert!(matches!(following.place, Some(Place::Song { entry: 12, .. })));
+    rig.render(48_000);
+    let before = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
+    // The jump: 100 beats into Out Of The Black (the lit song).
+    rig.send(2_000_000, &[0xfc]);
+    rig.send(2_000_010, &[0x80, note(12), 0]);
+    rig.send(2_000_020, &[0x90, note(13), 100]);
+    rig.send(2_000_030, &pointer(start(13) + 100.0));
+    rig.send(2_000_040, &[0xfb]);
+    let began = std::time::Instant::now();
+    let following = rig.tick(2_000_040);
+    let switch = began.elapsed();
+    let during = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
+    eprintln!("the switch to Out Of The Black took {switch:?}; following: {following:?}; at {} s, playing {}", rig.at(), rig.playing());
+    eprintln!("the lights after the switch, before a block: the same as before it: {}", during == before);
+    assert_eq!(current(&rig.engine), 13);
+    assert!(matches!(following.place, Some(Place::Song { entry: 13, .. })));
+    rig.render(4_800);
+    let after = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
+    let lit = |l: &Option<Option<Vec<u8>>>| l.as_ref().map(|u| u.as_ref().map_or(0, |u| u.iter().filter(|v| **v > 0).count()));
+    eprintln!("lit channels: before {:?}, during {:?}, a block on {:?}", lit(&before), lit(&during), lit(&after));
+    for _ in 0..10 {
+        rig.render(4_800);
+    }
+    let later = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
+    eprintln!("a second on: lit channels {:?}", lit(&later));
 }

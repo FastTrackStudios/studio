@@ -216,11 +216,21 @@ impl Engine {
 
     /// The setlist open goes to `entry` when it's another song: its
     /// session loaded if it isn't (a part of the same show only locates).
+    /// The transport stops in place first: loading a song's session takes
+    /// seconds (3.9 s for a recital song, optimised), and the old song held
+    /// where it was is the right frame for the lights meanwhile, not the
+    /// old song playing on. The next tick plays the new song from where
+    /// the outside player has got to by then.
     fn follow_entry(&self, entry: u64) {
         use setlist::{EntryId, PerformAction, SetPerformer as _};
+        use transport::Transport as _;
         let Some(performer) = self.performer() else { return };
         let Some(performance) = performer.performance() else { return };
         if performance.current != EntryId(entry) {
+            if self.transport.sent().playing {
+                // Refused only when already stopped.
+                let _ = self.transport.execute(transport::TransportAction::Stop);
+            }
             // Refused (not a song here): the place still follows within
             // what's loaded; the state shows the entry asked for.
             let _ = performer.perform(PerformAction::GoToSong { entry: EntryId(entry) });
