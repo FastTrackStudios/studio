@@ -1,0 +1,18 @@
+[package]
+name = "desk-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The desk screen: a show's columns and entries, what's live on each, whose it is and whether it's locked; each press a playback action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What it shows and what a press asks for: the desk, live, `playback.*`.
+playback.workspace = true
+palette.workspace = true
+serde.workspace = true
+serde_json.workspace = true

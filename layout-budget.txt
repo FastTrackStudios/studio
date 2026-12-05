@@ -68,7 +68,8 @@
   28 delay-dsp
    3 delay-engine
   10 delay-view
-   5 desk-items
+   6 desk-items
+   1 desk-view
    3 device-input
    6 device-settings
    2 device-settings-conformance
@@ -111,7 +112,7 @@
   19 face
   22 face-form
   19 finale-import
-  88 fixture
+  89 fixture
   29 fts-audio-ui
   42 fts-theme
   33 gate
@@ -229,11 +230,11 @@
    3 null-device
    3 offline-device
    4 old-session
-  77 palette
+  78 palette
  165 parameters
    1 parameters-conformance
    0 parameters-fake
-  86 patch
+  87 patch
   20 patch-change
    2 patch-change-conformance
    0 patch-change-fake
@@ -245,7 +246,7 @@
   33 pitch-dsp
    3 pitch-engine
    4 placement-dsp
-  76 playback
+  77 playback
   21 plugin-core
   16 plugin-editor
   12 plugin-faces

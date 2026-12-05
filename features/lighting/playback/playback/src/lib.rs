@@ -244,6 +244,8 @@ pub enum DeskAction {
 pub enum PlaybackError {
     #[error("there's no column {column}")]
     UnknownColumn { column: u32 },
+    #[error("the show has a desk already: a show is converted to one of its own")]
+    HasADesk,
     #[error("column {column} has no entry {entry}")]
     UnknownEntry { column: u32, entry: u32 },
     #[error("there's already a column {column}")]
@@ -534,6 +536,18 @@ pub enum PlaybackAction {
     LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
+}
+
+/// A show made presses of a desk (#1149): the engine's, as it reads every
+/// lighting item, `desk_convert.*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DeskConvert {
+    /// Every lighting item's scene, look and effect clips made presses of a
+    /// desk made for them (a look column per lane's target, an FX column per
+    /// effect's target), with the FX palettes its entries name, as one undo
+    /// step; the show plays as it did. Refused while the show has a desk.
+    ConvertShow,
 }
 
 /// What anyone can read of the desk live: `playback_read.*`.

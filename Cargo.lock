@@ -5706,6 +5706,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "desk-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "palette 0.1.0",
+ "playback",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "device-input"
 version = "0.1.0"
 dependencies = [
@@ -18214,6 +18225,7 @@ dependencies = [
 name = "show-import"
 version = "0.1.0"
 dependencies = [
+ "desk-items",
  "flate2",
  "item",
  "light-fixture",
@@ -19336,6 +19348,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "comping",
+ "desk-view",
  "dioxus",
  "dioxus-native",
  "dioxus-ssr",
@@ -19379,6 +19392,7 @@ dependencies = [
  "mixer-view-model",
  "notation-view",
  "palette 0.1.0",
+ "playback",
  "png 0.17.16",
  "progress-view",
  "progress-view-model",

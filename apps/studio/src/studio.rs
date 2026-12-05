@@ -433,10 +433,11 @@ impl Studio {
                 self.prune();
                 Ok(None)
             }
-            // The cue list by hand: the engine's, where the lights are played.
+            // The cue list by hand and the desk's presses: the engine's,
+            // where the lights are played (and what's live there, read).
             // Presets: the engine keeps the library; a load is a project
             // step it makes, which reaches this copy as any other does.
-            Action::Hand(_) | Action::Presets(_) => self.serve(action),
+            Action::Hand(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::Presets(_) => self.serve(action),
             // A lighting item's edit comes to edits of its item (its
             // contract's rule), run as one step, as a MIDI edit does.
             Action::LightingItem(action) => {
