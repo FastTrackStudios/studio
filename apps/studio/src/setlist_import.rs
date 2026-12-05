@@ -439,7 +439,8 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                             if let Some(worst) = charted.worst() {
                                 let _ = writeln!(report, "    sections line up within {worst:.3} s");
                             }
-                            project = charted.project;
+                            // At the top, under the Guide family (the template's order): seen on every song.
+                            project = chart::chart_at_the_top(&charted.project);
                         }
                         Err(why) => {
                             let _ = writeln!(report, "  chart: {} NOT laid: {why}", kf.display());

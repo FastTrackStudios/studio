@@ -68,10 +68,21 @@ pub(crate) fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (V
         drops.push((0usize, true, start, tint.multiply_alpha(0.45)));
         drops.push((0, false, end, tint.multiply_alpha(0.3)));
     }
+    // Markers at one place (a project's =START over its COUNT-IN): one
+    // mark, their names joined, the first one's colour, instead of labels
+    // drawn over one another.
+    let mut together: Vec<(f64, Vec<&str>, Option<u32>)> = Vec::new();
     for marker in shown.markers {
         let at = marker.position.seconds().unwrap_or(0.0);
-        marks.push(BandMark { band: 1, start: at, nudge: 0.0, end: None, width: MARKER_W, page: "band.marker", key: key_of(("marker", &marker.name, marker.color)), values: mark_values(&marker.name, marker.color) });
-        let tint = marker.color.map_or(ink, |c| ::theme::pages::paint_of(rgb(c)));
+        match together.iter_mut().find(|(there, _, _)| (there - at).abs() < 1e-6) {
+            Some((_, names, _)) => names.push(&marker.name),
+            None => together.push((at, vec![&marker.name], marker.color)),
+        }
+    }
+    for (at, names, color) in together {
+        let label = names.join(" · ");
+        marks.push(BandMark { band: 1, start: at, nudge: 0.0, end: None, width: MARKER_W, page: "band.marker", key: key_of(("marker", &label, color)), values: mark_values(&label, color) });
+        let tint = color.map_or(ink, |c| ::theme::pages::paint_of(rgb(c)));
         drops.push((1, true, at, tint.multiply_alpha(0.7)));
     }
     let typed = |what: &song_lanes::Retype| shown.retyping.filter(|r| &r.what == what).map(|r| r.typed.clone());
@@ -131,6 +142,19 @@ mod tests {
             color: None,
             selected: false,
         }
+    }
+
+    #[test]
+    fn markers_at_one_place_are_one_mark_with_their_names_joined() {
+        let marker = |id: u64, at: f64, name: &str| MarkerRow { id: marker::MarkId(id), position: Seconds(at), name: name.into(), color: None, selected: false };
+        let markers = [marker(1, 0.0, "COUNT-IN"), marker(2, 0.0, "=START"), marker(3, 5.6, "SONGSTART")];
+        let shown = Shown { regions: &[], markers: &markers, tempo: &[], keys: &[], chords: &[], retyping: None, key_and_chords: false };
+        let (_, marks, drops) = bands(&Look::fts(), &shown, 0.0, 16.0);
+        let placed: Vec<(f64, String)> = marks.iter().filter(|m| m.page == "band.marker").map(|m| (m.start, m.values.static_key())).collect();
+        assert_eq!(placed.len(), 2, "one mark a place: {placed:?}");
+        assert!(placed[0].0 == 0.0 && placed[0].1.contains("COUNT-IN · =START"), "{placed:?}");
+        assert!(placed[1].0 == 5.6 && placed[1].1.contains("SONGSTART"), "{placed:?}");
+        assert_eq!(drops.iter().filter(|d| d.band == 1).count(), 2, "one drop line a place");
     }
 
     #[test]

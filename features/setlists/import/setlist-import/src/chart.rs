@@ -272,3 +272,29 @@ fn sections_of(project: &ProjectState) -> Vec<(String, f64)> {
     regions.sort_by(|a, b| a.1.total_cmp(&b.1));
     regions
 }
+
+/// `project` with the chart's folder (`chart_apply::midi::FOLDER`) at the
+/// top, right after the Guide family: the golden template's order (`first
+/// (Guide Chart Keyflow)`, old Studio's `order_top_level`: Guide, then its
+/// Keyflow folder). A chart laid after the show was organised lands at the
+/// bottom, out of the window below every family. None to move: as it was.
+#[must_use]
+pub fn chart_at_the_top(project: &ProjectState) -> ProjectState {
+    let tracks = project.tracks.all();
+    let top = |name: &str| tracks.iter().find(|t| t.parent.is_none() && t.name.eq_ignore_ascii_case(name)).map(|t| t.id);
+    let Some(chart) = top(chart_apply::midi::FOLDER) else { return project.clone() };
+    let within = |id: track::TrackId, folder: track::TrackId| id == folder || project.tracks.is_within(id, folder);
+    let moving: Vec<&track::Track> = tracks.iter().filter(|t| within(t.id, chart)).collect();
+    // Where it goes: after the Guide family's last row, else first.
+    let after_guide = top("Guide").and_then(|guide| tracks.iter().rposition(|t| within(t.id, guide))).map_or(0, |last| last + 1);
+    let mut moved = project.clone();
+    for (n, track) in moving.iter().enumerate() {
+        let to = (after_guide + n) as u32;
+        let action = project::ProjectAction::Track(track::TrackAction::MoveTrack { id: track.id, to, parent: track.parent });
+        match moved.apply_all(std::slice::from_ref(&action)) {
+            Ok(next) => moved = next,
+            Err(_) => return project.clone(),
+        }
+    }
+    moved
+}

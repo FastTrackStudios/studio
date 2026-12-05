@@ -793,3 +793,25 @@ fn a_song_cut_from_the_show_is_as_long_as_its_stretch() {
     assert_eq!(one.end(), 10.0, "=END at its length");
     assert_eq!(one.items.all().iter().filter(|i| i.kind == "audio").count(), 2, "One's recording, and Two's from 9 s (it sounds before 10)");
 }
+
+#[test]
+fn a_songs_chart_sits_at_the_top_under_the_guide() {
+    let t = |id: u64, name: &str, parent: Option<u64>| track::Track { parent: parent.map(track::TrackId), ..track::Track::new(track::TrackId(id), name) };
+    let project = project::ProjectState::from(project::Parts {
+        tracks: vec![
+            t(1, "Guide", None).into(),
+            t(2, "Click", Some(1)).into(),
+            t(3, "Drums", None).into(),
+            t(4, "Kick", Some(3)).into(),
+            t(5, "Chart", None).into(),
+            t(6, "CHORD", Some(5)).into(),
+            t(7, "Lyrics", Some(5)).into(),
+        ],
+        ..project::Parts::default()
+    });
+    let moved = crate::chart::chart_at_the_top(&project);
+    let order: Vec<(&str, Option<u64>)> = moved.tracks.all().iter().map(|t| (t.name.as_str(), t.parent.map(|p| p.0))).collect();
+    assert_eq!(order, [("Guide", None), ("Click", Some(1)), ("Chart", None), ("CHORD", Some(5)), ("Lyrics", Some(5)), ("Drums", None), ("Kick", Some(3))]);
+    let none = project::ProjectState::from(project::Parts { tracks: vec![t(1, "Drums", None).into()], ..project::Parts::default() });
+    assert_eq!(crate::chart::chart_at_the_top(&none).tracks.all(), none.tracks.all(), "no chart: as it was");
+}
