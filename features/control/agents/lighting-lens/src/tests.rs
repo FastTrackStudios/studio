@@ -410,8 +410,9 @@ fn a_session_with_no_regions_takes_its_sections_from_the_chart() {
     assert_eq!((placed["from"].clone(), placed["to"].clone()), (json!(18.0), json!(34.0)));
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     let names: Vec<&str> = check["sections"].as_array().unwrap().iter().map(|s| s["section"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Verse", "Chorus"]);
+    assert_eq!(names, ["(before the first section)", "Verse", "Chorus"], "the count-in a span of its own");
     assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Verse"));
+    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "(before the first section)"));
     assert!(document.0.lock().unwrap().0.marks.regions().is_empty(), "the chart's sections were never written as regions");
 }
 
@@ -517,7 +518,7 @@ fn a_show_by_the_recipe_passes_the_review() {
     lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(review["ok"], true, "{review:#}");
-    assert_eq!(review["score"], "6/6");
+    assert_eq!(review["score"], "7/7");
 }
 
 /// One look for the whole song fails, with the findings that say what to do.
@@ -536,7 +537,7 @@ fn a_flat_show_fails_the_review_with_the_right_findings() {
     let scheme = &rule(&review, "colours_through_the_scheme")["findings"][0]["says"];
     assert!(scheme.as_str().unwrap().contains("name Red directly") && scheme.as_str().unwrap().contains("Primary"), "{scheme}");
     assert!(rule(&review, "movers_used_and_aimed")["findings"].as_array().unwrap().iter().any(|f| f["group"] == "Heads"));
-    assert_eq!(review["score"], "1/6");
+    assert_eq!(review["score"], "2/7", "colours_as_pressed passes: Red renders red");
 }
 
 /// What's declared isn't held against the show: a dark intro, a repeat.
@@ -687,7 +688,7 @@ fn hits_on_the_picks_pass_the_review() {
     at.push(78.0);
     let review = drums_review(&lens, &at);
     assert_eq!(review["ok"], true, "{review:#}");
-    assert_eq!(review["score"], "7/7");
+    assert_eq!(review["score"], "8/8");
 }
 
 /// A hit on every kick is too dense, and says where; no hit at all says so.
@@ -705,4 +706,69 @@ fn a_hit_per_kick_is_too_dense_and_none_is_said() {
     assert_eq!(drums["passed"], false);
     let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker")).collect();
     assert_eq!(dense.iter().map(|f| f["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"), json!("Chorus"), json!("Chorus")], "{drums:#}");
+}
+
+/// What renders isn't what was pressed: the pars' Blue in the verse is
+/// covered by a Red at a higher priority on another lane, so the check
+/// and the review say the Pars in Verse were pressed Blue and render red;
+/// the Red is as pressed.
+#[test]
+fn a_colour_that_does_not_render_as_pressed_is_found() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Over", "target": { "group": "Pars" } }] })).unwrap();
+    let item = show["item"].clone();
+    lens.call("lighting.place", json!({ "item": item, "placements": [
+        { "lane": 1, "at": { "section": "Intro" }, "look": { "colour": "Blue", "level": 0.5 } },
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
+        { "lane": 2, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 }, "priority": 3 },
+        { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let wrong: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_as_pressed").collect();
+    assert_eq!(wrong.len(), 1, "{:#}", check["findings"]);
+    let says = wrong[0]["says"].as_str().unwrap();
+    assert!(says.starts_with("Pars in Verse: pressed Blue (blue #0000ff), renders red"), "{says}");
+    let colours = check["colours"].as_array().unwrap();
+    assert!(colours.iter().any(|c| c["section"] == "Verse" && c["pressed"] == "Red" && c["as_pressed"] == 1.0), "{colours:#?}");
+    assert!(colours.iter().any(|c| c["section"] == "Chorus" && c["pressed"] == "Primary" && c["expected"].as_str().unwrap().starts_with("red")), "a scheme slot, as its palette: {colours:#?}");
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let found = rule(&review, "colours_as_pressed");
+    assert_eq!((found["applies"].clone(), found["passed"].clone()), (json!(true), json!(false)), "{found:#}");
+    assert_eq!(found["findings"][0]["group"], "Pars");
+}
+
+/// Time outside the sections is read as spans of its own: a tail after
+/// the last section (a marker past it) is checked and, with nothing in
+/// it, said; declared dark (`after`), it passes.
+#[test]
+fn time_after_the_last_section_is_a_span_of_its_own() {
+    let (surface, lens) = song();
+    surface.call("marker.add_marker", json!({ "marker": { "id": 11, "at": 46.0, "name": "SONGEND" } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let last = check["sections"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((last["section"].clone(), last["name"].clone(), last["from"].clone(), last["to"].clone()), (json!("(after the last section)"), json!("(after the last section)"), json!(40.0), json!(46.0)));
+    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "(after the last section)"), "{:#}", check["findings"]);
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&review, "every_section_lit")["passed"], false);
+    let review = lens.call("lighting.review", json!({ "declared": { "dark": ["after"] } })).unwrap();
+    assert_eq!(rule(&review, "every_section_lit")["passed"], true, "{review:#}");
+}
+
+/// A song with no chorus (a pre-chorus is a build, not a chorus) has
+/// nothing to compare its verses with, and the rule says so; with a
+/// chorus, it says what it compared.
+#[test]
+fn verses_calmer_than_choruses_says_what_it_compared() {
+    let (surface, lens) = song();
+    surface.call("marker.remove_region", json!({ "id": 3 })).unwrap();
+    surface.call("marker.add_region", json!({ "region": { "id": 3, "start": 24.0, "end": 40.0, "name": "Pre-Chorus" } })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let found = rule(&review, "verses_calmer_than_choruses");
+    assert_eq!(found["applies"], false);
+    assert!(found["says"].as_str().unwrap().starts_with("nothing to compare: no chorus (calm: Verse)"), "{found}");
+    let (_, lens) = song();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&review, "verses_calmer_than_choruses")["says"], "compared calm Verse with big Chorus");
 }

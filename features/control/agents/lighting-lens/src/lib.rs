@@ -146,7 +146,7 @@ impl Lens {
             Op::new(
                 "lighting.check",
                 Effect::Reads,
-                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe) and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit. Run it after every change.",
+                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`). Run it after every change.",
                 object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
@@ -164,7 +164,7 @@ impl Lens {
             Op::new(
                 "lighting.review",
                 Effect::Reads,
-                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it), verses calmer than choruses, a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
+                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
                 object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
@@ -591,18 +591,52 @@ fn energy(section: &Value, sizes: &BTreeMap<String, usize>) -> f64 {
     if fixtures == 0 { 0.0 } else { sum / fixtures as f64 }
 }
 
+/// Whether a section named `name` is a calm one: a verse.
+fn calm(name: &Value) -> bool {
+    name.as_str().is_some_and(|name| name.to_lowercase().contains("verse"))
+}
+
+/// Whether a section named `name` is a big one: a chorus (not a
+/// pre-chorus), a refrain, a hook or a drop.
+fn big(name: &Value) -> bool {
+    name.as_str().is_some_and(|name| {
+        let name = name.to_lowercase();
+        let chorus = name.contains("chorus") && !name.contains("pre");
+        chorus || ["refrain", "hook", "drop"].iter().any(|word| name.contains(word))
+    })
+}
+
 /// How a section looks, coarsely: per group, its level to a tenth, its
-/// main colour's name, whether it moves.
-fn look_of(section: &Value) -> Vec<(String, i64, String, bool)> {
+/// main colour (as rendered, 0 to 255), whether it moves.
+fn look_of(section: &Value) -> Vec<(String, i64, Option<[f64; 3]>, bool)> {
     section["groups"]
         .as_object()
         .into_iter()
         .flatten()
         .map(|(name, group)| {
-            let colour = group["colours"][0].as_str().unwrap_or("").split(" #").next().unwrap_or("").to_owned();
+            let colour = group["colours"][0].as_str().and_then(|c| c.split('#').nth(1)).and_then(|hex| {
+                let at = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok().map(f64::from);
+                Some([at(0)?, at(2)?, at(4)?])
+            });
             (name.clone(), (group["level"].as_f64().unwrap_or(0.0) * 10.0).round() as i64, colour, group["moves"].as_bool().unwrap_or(false))
         })
         .collect()
+}
+
+/// Whether two sections look the same: every group at the same level, in
+/// the same colour (within [`COLOUR_TOLERANCE`], each scaled to its
+/// brightest, so two colours a name apart differ), moving or not alike.
+fn same_look(a: &Value, b: &Value) -> bool {
+    let (a, b) = (look_of(a), look_of(b));
+    a.len() == b.len()
+        && a.iter().zip(&b).all(|((ga, la, ca, ma), (gb, lb, cb, mb))| {
+            let colour = match (ca, cb) {
+                (Some(x), Some(y)) => hue_distance(*x, *y) <= COLOUR_TOLERANCE / 2.0,
+                (None, None) => true,
+                _ => false,
+            };
+            ga == gb && la == lb && ma == mb && colour
+        })
 }
 
 /// `lighting.review`: the show judged by the recipe's rules.
@@ -615,29 +649,44 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let sections = checked["sections"].as_array().cloned().unwrap_or_default();
     let sizes: BTreeMap<String, usize> = project.patch.groups().iter().map(|group| (group.name.clone(), group.chans.len())).collect();
     let mut rules: Vec<Value> = Vec::new();
-    let mut rule = |name: &str, applies: bool, found: Vec<Value>| {
-        rules.push(json!({ "rule": name, "applies": applies, "passed": applies && found.is_empty(), "findings": found }));
+    let mut said = |name: &str, applies: bool, found: Vec<Value>, says: Option<String>| {
+        let mut answer = json!({ "rule": name, "applies": applies, "passed": applies && found.is_empty(), "findings": found });
+        if let Some(says) = says {
+            answer["says"] = json!(says);
+        }
+        rules.push(answer);
+    };
+    let declared_dark = |section: &str| {
+        let section = section.to_lowercase();
+        dark_ok.contains(&section) || (section == BEFORE && dark_ok.iter().any(|d| d == "before")) || (section == AFTER && dark_ok.iter().any(|d| d == "after"))
     };
 
     // 1. Every section lit, unless declared dark.
     let unlit: Vec<Value> = findings
         .iter()
         .filter(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed")))
-        .filter(|f| !f["section"].as_str().is_some_and(|section| dark_ok.contains(&section.to_lowercase())))
-        .map(|f| json!({ "section": f["section"], "says": format!("{} (light it, or declare it dark: declared.dark)", f["says"].as_str().unwrap_or_default()) }))
+        .filter(|f| !f["section"].as_str().is_some_and(declared_dark))
+        .map(|f| json!({ "section": f["section"], "says": format!("{} (light it, or declare it dark: declared.dark, \"before\" and \"after\" for the time outside the sections)", f["says"].as_str().unwrap_or_default()) }))
         .collect();
-    rule("every_section_lit", true, unlit);
+    said("every_section_lit", true, unlit, None);
 
-    // 2. Verses calmer than choruses.
-    let named = |word: &str| -> Vec<&Value> { sections.iter().filter(|s| s["section"].as_str().is_some_and(|name| name.to_lowercase().contains(word))).collect() };
-    let (verses, choruses) = (named("verse"), named("chorus"));
+    // 2. Verses calmer than choruses: the calm sections (verses) against
+    // the big ones (choruses, refrains, hooks, drops; a pre-chorus is a
+    // build, neither), saying what was compared.
+    let (verses, choruses): (Vec<&Value>, Vec<&Value>) = (sections.iter().filter(|s| calm(&s["section"])).collect(), sections.iter().filter(|s| big(&s["section"])).collect());
     let calmest_chorus = choruses.iter().map(|s| energy(s, &sizes)).fold(f64::INFINITY, f64::min);
     let loud_verses: Vec<Value> = verses
         .iter()
         .filter(|verse| energy(verse, &sizes) >= calmest_chorus * 0.9)
-        .map(|verse| json!({ "section": verse["section"], "from": verse["from"], "says": format!("the verse at {:.1} s is as full as the choruses (energy {:.2} against {:.2}): lower its level or light fewer groups", verse["from"].as_f64().unwrap_or(0.0), energy(verse, &sizes), calmest_chorus) }))
+        .map(|verse| json!({ "section": verse["section"], "from": verse["from"], "says": format!("{} at {:.1} s is as full as the calmest of the big sections (energy {:.2} against {:.2}): lower its level or light fewer groups", verse["section"].as_str().unwrap_or_default(), verse["from"].as_f64().unwrap_or(0.0), energy(verse, &sizes), calmest_chorus) }))
         .collect();
-    rule("verses_calmer_than_choruses", !verses.is_empty() && !choruses.is_empty(), loud_verses);
+    let names = |list: &[&Value]| list.iter().filter_map(|s| s["section"].as_str()).collect::<Vec<_>>().join(", ");
+    let compared = if verses.is_empty() || choruses.is_empty() {
+        format!("nothing to compare: {} (calm: a verse; big: a chorus, refrain, hook or drop; a pre-chorus is neither)", if verses.is_empty() && choruses.is_empty() { "no verse and no chorus".to_owned() } else if verses.is_empty() { format!("no verse (big: {})", names(&choruses)) } else { format!("no chorus (calm: {})", names(&verses)) })
+    } else {
+        format!("compared calm {} with big {}", names(&verses), names(&choruses))
+    };
+    said("verses_calmer_than_choruses", !verses.is_empty() && !choruses.is_empty(), loud_verses, Some(compared));
 
     // 3. A hit at every hit marker.
     let shown = shows(project);
@@ -657,7 +706,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             json!({ "marker": marker.name, "at": at, "says": format!("no hit at the marker {} (bar {}): place a short clip there, a bar or less, priority 4, on a lane of its own", marker.name, at["bar"]) })
         })
         .collect();
-    rule("hits_on_hit_markers", !hit_markers.is_empty(), missed);
+    said("hits_on_hit_markers", !hit_markers.is_empty(), missed, None);
 
     // 4. Movers used and aimed.
     let movers: Vec<fixture::ChanId> = project.patch.fixtures().filter(|p| project.fixtures.get(&p.fixture.fixture_type).is_some_and(|t| t.movement.is_some())).map(|p| p.fixture.chan).collect();
@@ -669,7 +718,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             mover_findings.push(json!({ "group": group.name, "says": format!("the movers ({}) are never used: give them a lane with a look and a position in the bigger sections", group.name) }));
         }
     }
-    rule("movers_used_and_aimed", !movers.is_empty(), mover_findings);
+    said("movers_used_and_aimed", !movers.is_empty(), mover_findings, None);
 
     // 5. Colours through the scheme in use.
     let scheme = project.show.palettes.scheme.as_ref().and_then(|name| project.show.palettes.schemes.iter().find(|s| &s.name == name));
@@ -688,23 +737,30 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             json!({ "colour": colour, "clips": n, "says": format!("{n} clips name {colour} directly while the scheme {} is in use: name a slot ({}) so changing the scheme recolours the show", scheme.map_or("", |s| s.name.as_str()), slots.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")) })
         })
         .collect();
-    rule("colours_through_the_scheme", scheme.is_some(), scheme_findings);
+    said("colours_through_the_scheme", scheme.is_some(), scheme_findings, None);
+
+    // 5b. What renders is what was pressed: each group's colour in each
+    // section, as the check sees it, against the palette (or scheme slot)
+    // pressed or named there.
+    let not_as_pressed: Vec<Value> = findings.iter().filter(|f| f["kind"] == "not_as_pressed").map(|f| json!({ "group": f["group"], "section": f["section"], "says": f["says"] })).collect();
+    let compared = checked["colours"].as_array().map_or(0, Vec::len);
+    said("colours_as_pressed", compared > 0, not_as_pressed, Some(format!("{compared} group colours compared, a group's pressed colour in a section against what renders there")));
 
     // 6. No section looking the same as the one before.
     let mut repeats = Vec::new();
     for pair in sections.windows(2) {
         let (before, now) = (&pair[0], &pair[1]);
         let name = now["section"].as_str().unwrap_or_default();
-        if look_of(before) == look_of(now) && !same_ok.contains(&name.to_lowercase()) && !look_of(now).iter().all(|(_, level, _, _)| *level == 0) {
+        if same_look(before, now) && !same_ok.contains(&name.to_lowercase()) && !look_of(now).iter().all(|(_, level, _, _)| *level == 0) {
             repeats.push(json!({ "section": name, "from": now["from"], "says": format!("{} at {:.1} s looks the same as {} before it: change a colour, level or movement, or declare it (declared.same)", name, now["from"].as_f64().unwrap_or(0.0), before["section"].as_str().unwrap_or_default()) }));
         }
     }
-    rule("each_section_its_own_look", sections.len() > 1, repeats);
+    said("each_section_its_own_look", sections.len() > 1, repeats, None);
 
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
     let (drums, found) = hits_follow_the_drums(project, &shown);
-    rule("hits_follow_the_drums", drums, found);
+    said("hits_follow_the_drums", drums, found, None);
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
     let passed = applying.iter().filter(|r| r["passed"] == true).count();
@@ -1256,10 +1312,10 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let rest = resting_aims(project);
     let mut movers: BTreeMap<fixture::ChanId, (String, bool, bool)> = rest.iter().map(|(chan, (name, _))| (*chan, (name.clone(), false, false))).collect();
     // Sections, and the stretches outside any.
-    let mut spans: Vec<(String, f64, f64)> = project.marks.regions().iter().filter(|r| r.end > from && r.start < to).map(|r| (r.name.clone(), r.start.max(from), r.end.min(to))).collect();
-    if spans.is_empty() {
-        spans.push(("(the song)".into(), from, to));
-    }
+    let spans = spans_of(project, from, to);
+    let span_at = |at: f64| spans.iter().find(|(_, a, b)| at >= *a && at < *b).or(spans.last()).map(|(name, _, _)| name.clone());
+    let pressed = pressed_colours(project);
+    let mut tallies: Vec<Tally> = Vec::new();
     let mut summaries: Vec<BTreeMap<String, Summary>> = spans.iter().map(|_| BTreeMap::new()).collect();
     let mut findings = Vec::new();
     let mut dark_from: Option<f64> = None;
@@ -1275,7 +1331,7 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             (true, None) => dark_from = Some(at),
             (false, Some(began)) => {
                 if at - began >= DARK_SPAN {
-                    findings.push(json!({ "kind": "dark", "from": round(began), "to": round(at), "section": section_at(project, began), "says": format!("everything is dark from {began:.1} s to {at:.1} s") }));
+                    findings.push(json!({ "kind": "dark", "from": round(began), "to": round(at), "section": span_at(began), "says": format!("everything is dark from {began:.1} s to {at:.1} s") }));
                 }
                 dark_from = None;
             }
@@ -1290,6 +1346,29 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             }
         }
         let span = spans.iter().position(|(_, a, b)| at >= *a && at < *b);
+        for want in pressed.iter().filter(|p| at >= p.settled && at < p.to) {
+            let lit: Vec<&Reading> = readings.iter().filter(|r| want.chans.contains(&r.fixture.chan) && r.fixture.intensity > DARK).collect();
+            if lit.is_empty() {
+                continue;
+            }
+            let mean = [0, 1, 2].map(|i| lit.iter().map(|r| f64::from(r.fixture.colour[i])).sum::<f64>() / lit.len() as f64);
+            let section = span.map_or_else(|| "(outside)".to_owned(), |n| spans[n].0.clone());
+            let key = (want.group.clone(), section, want.colour.clone());
+            let tally = match tallies.iter().position(|t| t.key == key) {
+                Some(n) => &mut tallies[n],
+                None => {
+                    tallies.push(Tally { key, expected: want.rgb, samples: 0, off: 0, rendered: [0.0; 3] });
+                    tallies.last_mut().expect("just pushed")
+                }
+            };
+            tally.samples += 1;
+            if hue_distance(mean, tally.expected) > COLOUR_TOLERANCE {
+                tally.off += 1;
+                for (sum, value) in tally.rendered.iter_mut().zip(mean) {
+                    *sum += value;
+                }
+            }
+        }
         for group in groups {
             let members: Vec<&Reading> = readings.iter().filter(|r| group.chans.contains(&r.fixture.chan)).collect();
             if let Some(span) = span {
@@ -1310,7 +1389,7 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             let rate = crossings.len() as f64 / 2.0;
             if rate > FLASH_LIMIT_HZ && !*said {
                 *said = true;
-                findings.push(json!({ "kind": "flashing", "group": group.name, "at": round(at), "section": section_at(project, at), "rate_hz": rate, "says": format!("{} flashes about {rate:.0} times a second at {at:.1} s (more than {FLASH_LIMIT_HZ}); sample faster (per_second) to measure it", group.name) }));
+                findings.push(json!({ "kind": "flashing", "group": group.name, "at": round(at), "section": span_at(at), "rate_hz": rate, "says": format!("{} flashes about {rate:.0} times a second at {at:.1} s (more than {FLASH_LIMIT_HZ}); sample faster (per_second) to measure it", group.name) }));
             }
         }
         at += step;
@@ -1318,7 +1397,7 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     if let Some(began) = dark_from
         && to - began >= DARK_SPAN
     {
-        findings.push(json!({ "kind": "dark", "from": round(began), "to": round(to), "section": section_at(project, began), "says": format!("everything is dark from {began:.1} s to the end ({to:.1} s)") }));
+        findings.push(json!({ "kind": "dark", "from": round(began), "to": round(to), "section": span_at(began), "says": format!("everything is dark from {began:.1} s to the end ({to:.1} s)") }));
     }
     // Sections no clip starts or plays in.
     let shown = shows(project);
@@ -1338,12 +1417,162 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             findings.push(json!({ "kind": "never_lit", "group": group, "says": format!("the group {group} is never lit from {from:.1} s to {to:.1} s") }));
         }
     }
+    let colours: Vec<Value> = tallies.iter().map(Tally::answer).collect();
+    for tally in tallies.iter().filter(|t| t.wrong()) {
+        let (group, section, colour) = &tally.key;
+        findings.push(json!({
+            "kind": "not_as_pressed", "group": group, "section": section, "colour": colour,
+            "says": format!("{group} in {section}: pressed {colour} ({}), renders {} ({:.0}% of the time): the fixtures can't make it, or something over it on another lane or a higher priority wins; see lighting_picture there", rgb_name(tally.expected), tally.renders(), 100.0 * tally.off as f64 / tally.samples as f64),
+        }));
+    }
     let sections: Vec<Value> = spans
         .iter()
         .zip(&summaries)
-        .map(|((name, a, b), groups)| json!({ "section": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
+        .map(|((name, a, b), groups)| json!({ "section": name, "name": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
         .collect();
-    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "findings": findings, "ok": findings.is_empty() }))
+    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "findings": findings, "ok": findings.is_empty() }))
+}
+
+/// The spans the check sums up: each section (region) from `from` to `to`,
+/// and the stretches outside every section as spans of their own (a
+/// count-in before the first, a tail after the last, a gap between two),
+/// so nothing the show plays goes unread.
+fn spans_of(project: &ProjectState, from: f64, to: f64) -> Vec<(String, f64, f64)> {
+    let mut regions: Vec<&marker::Region> = project.marks.regions().iter().collect();
+    regions.sort_by(|a, b| a.start.total_cmp(&b.start));
+    if regions.is_empty() {
+        return vec![("(the song)".into(), from, to)];
+    }
+    let mut spans = Vec::new();
+    let mut edge = from;
+    for (n, region) in regions.iter().enumerate() {
+        if region.start - edge >= OUTSIDE && region.start > from {
+            let name = if n == 0 { BEFORE.to_owned() } else { format!("(between {} and {})", regions[n - 1].name, region.name) };
+            spans.push((name, edge, region.start.min(to)));
+        }
+        if region.end > from && region.start < to {
+            spans.push((region.name.clone(), region.start.max(from), region.end.min(to)));
+        }
+        edge = edge.max(region.end);
+    }
+    if to - edge >= OUTSIDE {
+        spans.push((AFTER.to_owned(), edge.max(from), to));
+    }
+    spans.retain(|(_, a, b)| b > a);
+    spans
+}
+
+/// The span before the first section and after the last.
+const BEFORE: &str = "(before the first section)";
+const AFTER: &str = "(after the last section)";
+
+/// A stretch outside the sections this long or longer is a span of its
+/// own.
+const OUTSIDE: f64 = 0.5;
+
+/// A colour a clip asks a group for: a press of a colour entry, or a
+/// look's colour; its span (from when it has settled), as the review
+/// compares it with what renders.
+struct Pressed {
+    group: String,
+    chans: Vec<fixture::ChanId>,
+    colour: String,
+    rgb: [f64; 3],
+    settled: f64,
+    to: f64,
+}
+
+/// Every clip's asked-for colour on a group ([`Pressed`]): a press of an
+/// entry playing a colour palette (or a scheme slot), or a look naming a
+/// colour, on a lane, column or clip targeting a group. Splits and other
+/// targets aren't compared.
+fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
+    let tempo = &project.tempo;
+    let mut pressed = Vec::new();
+    for item in project.items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
+        let Some(lighting) = LightingItem::from_data(&item.data) else { continue };
+        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
+        let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / rate)).0;
+        for clip in lighting.clips.values().filter(|c| !c.muted) {
+            let Some(lane) = lighting.lane(clip.lane) else { continue };
+            let (colour, target) = match &clip.content {
+                ClipContent::Press { entry } => {
+                    let Some(column) = lane.column.and_then(|id| project.show.desk.columns.iter().find(|c| c.id == id)) else { continue };
+                    let palette = column.entries.iter().find(|e| e.name == *entry).and_then(|e| match &e.content {
+                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => Some(palette.name.clone()),
+                        _ => None,
+                    });
+                    (palette, column.target.clone())
+                }
+                ClipContent::Preset { palettes, .. } => (palettes.colour.clone(), clip.target.clone().or_else(|| lane.target.clone())),
+                _ => continue,
+            };
+            let (Some(colour), Some(palette::Target::Group(group))) = (colour, target) else { continue };
+            let Some(made) = project.show.palettes.colour(&colour) else { continue };
+            let Some(chans) = project.patch.groups().iter().find(|g| g.name == group).map(|g| g.chans.clone()) else { continue };
+            let (from, to) = (seconds(clip.start), seconds(clip.start + clip.length));
+            let fade = seconds(clip.start + clip.fade_in) - from;
+            let settled = from + fade.max(SETTLING).min((to - from) / 2.0);
+            let rgb = [made.red, made.green, made.blue].map(|c| f64::from(c) * 255.0);
+            pressed.push(Pressed { group, chans, colour, rgb, settled, to });
+        }
+    }
+    pressed
+}
+
+/// How far two colours' hues are apart, each scaled to its brightest
+/// component (so a colour at half level is the same colour): 0 the same,
+/// about 1.4 opposite. Black is no hue: 0.
+fn hue_distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let scaled = |c: [f64; 3]| {
+        let top = c.iter().copied().fold(0.0, f64::max);
+        (top > 0.0).then(|| c.map(|v| v / top))
+    };
+    match (scaled(a), scaled(b)) {
+        (Some(a), Some(b)) => a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt(),
+        _ => 0.0,
+    }
+}
+
+/// Further apart than this, a rendered colour isn't the one pressed.
+const COLOUR_TOLERANCE: f64 = 0.35;
+
+/// A colour, 0 to 255 a component, by its nearest name.
+fn rgb_name(rgb: [f64; 3]) -> String {
+    name_of(rgb.map(|c| c.round().clamp(0.0, 255.0) as u8))
+}
+
+/// One group's pressed colour in one span, summed up over the check.
+struct Tally {
+    /// Group, span, colour pressed.
+    key: (String, String, String),
+    expected: [f64; 3],
+    samples: usize,
+    off: usize,
+    /// The sum of the colours rendered when off.
+    rendered: [f64; 3],
+}
+
+impl Tally {
+    /// Off more than half the time it was lit.
+    fn wrong(&self) -> bool {
+        self.samples > 0 && self.off * 2 > self.samples
+    }
+
+    /// What it rendered when off, by name.
+    fn renders(&self) -> String {
+        rgb_name(self.rendered.map(|c| c / self.off.max(1) as f64))
+    }
+
+    fn answer(&self) -> Value {
+        let (group, section, colour) = &self.key;
+        json!({
+            "group": group, "section": section, "pressed": colour, "expected": rgb_name(self.expected),
+            "as_pressed": round(1.0 - self.off as f64 / self.samples.max(1) as f64),
+            "renders": if self.off > 0 { json!(self.renders()) } else { json!(rgb_name(self.expected)) },
+        })
+    }
 }
 
 /// The moment `args` names: `at` seconds or the start of `bar`.
