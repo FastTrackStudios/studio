@@ -234,3 +234,28 @@ fn a_second_window_sees_the_others_presence_and_nothing_of_their_view() {
     assert!(cody.timeline().view.is_folded(TrackId(1)));
     assert_eq!(cody.arrangement().item_style, ItemStyle::Outlined);
 }
+
+/// A batch in a window (a named history step around twenty edits, as an
+/// agent's batch through `studio mcp` opens one) is sent to everyone once,
+/// when the step closes: nothing goes out while it's open, the engine
+/// takes the whole batch in one update (one rebuild, not twenty), and ends
+/// with the project the window has.
+#[test]
+fn a_batch_in_a_window_is_sent_once_when_its_step_closes() {
+    let mut room = room(0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let sent = cody.borrow().sent();
+    let step = |action: history::HistoryAction| run(&cody, actions::Action::ProjectHistory(action)).expect("the step");
+    step(history::HistoryAction::BeginHistoryStep { name: "Agent: batch".into(), timeout_s: None });
+    for n in 0..20 {
+        run(&cody, MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: f64::from(n) / 20.0 }).expect("the fader moves");
+    }
+    assert_eq!(cody.borrow().sent(), sent, "nothing sent while the step is open");
+    room.pump();
+    assert_ne!(room.engine.project.state().mixer.strip(TrackId(1)).gain, 0.95, "the engine hasn't the batch yet");
+    step(history::HistoryAction::EndHistoryStep { name: "Agent: batch".into() });
+    assert_eq!(cody.borrow().sent(), sent + 1, "the batch, in one update");
+    room.pump();
+    assert_eq!(room.engine.project.state(), cody.borrow().project(), "the engine has what the window has");
+}

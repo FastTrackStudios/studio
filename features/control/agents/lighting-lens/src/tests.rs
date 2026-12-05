@@ -30,19 +30,20 @@ impl action_surface::Runner for Document {
             "project_history.begin_history_step" | "project_history.end_history_step" => return Ok(None),
             // The engine's starting desk, as it makes it (apps/studio-engine
             // parts/lighting.rs), one step.
-            "desk_convert.desk_from_rig" => {
+            "desk_convert.desk_from_rig" | "desk_convert.refresh_desk" => {
+                let refresh = name == "desk_convert.refresh_desk";
                 let project = held.0.clone();
-                if !project.show.desk.columns.is_empty() {
+                if !refresh && !project.show.desk.columns.is_empty() {
                     return Err(Refusal::Playback(playback::PlaybackError::HasADesk));
                 }
                 let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library).map(|(profile, _)| profile.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect()).unwrap_or_default();
                 let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects, &project.show.library.scenes.keys().cloned().collect::<Vec<_>>());
                 let mut next = project.clone();
-                next.show.palettes.palettes.extend(made.palettes.iter().cloned());
+                next.show.palettes.palettes.extend(made.palettes.iter().filter(|p| project.show.palettes.get(p.kind(), &p.name).is_none()).cloned());
                 for (name, palettes) in &made.scenes {
                     next.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
                 }
-                next.show.desk = made.desk;
+                next.show.desk = if refresh { desk_items::refreshed(&project.show.desk, &made.desk) } else { made.desk };
                 let before = std::mem::replace(&mut held.0, next);
                 held.1.push(before);
                 return Ok(Some(json!({ "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>() })));
@@ -949,10 +950,8 @@ fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
     let mut presses = Vec::new();
     for (n, group) in groups.iter().enumerate() {
         let lane = |k: usize| u32::try_from(2 * n + k + 1).unwrap();
-        // The movers' wheel: Red and Green. (Blue on them reads the wheel's
-        // pale blue, though the wheel has a blue: the check says so.)
-        let colours = if *group == "Movers" { [("Verse", "Green"), ("Chorus", "Red")] } else { [("Verse", "Blue"), ("Chorus", "Red")] };
-        for (section, colour) in colours {
+        // The movers' wheel takes its blue for Blue since d458f829.
+        for (section, colour) in [("Verse", "Blue"), ("Chorus", "Red")] {
             presses.push(json!({ "lane": lane(0), "at": { "section": section }, "press": { "column": column(&format!("{group} colour")), "entry": colour } }));
             presses.push(json!({ "lane": lane(1), "at": { "section": section }, "press": { "column": column(&format!("{group} level")), "entry": "Full" } }));
         }
@@ -1153,16 +1152,19 @@ fn clear_removes_clips_by_lane_and_section_in_one_step() {
     assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 5, "one undo brings the clear back");
 }
 
-/// Movers make colour with a wheel: pressed a colour the wheel shows as
-/// another, the finding names what the wheel has.
+/// Movers make colour with a wheel: pressed a colour it has none of (a
+/// cyan; Blue takes its blue since d458f829), the finding names what the
+/// wheel has.
 #[test]
 fn a_wheel_fixture_not_as_pressed_lists_its_wheel() {
     let (_, lens) = room138();
     let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
     let column = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].clone();
+    let entries = lens.call("lighting.palettes", json!({ "group": "Movers", "family": "colour", "columns_only": true })).unwrap()["desk"][0]["entries"].clone();
+    let lacking = ["Cyan", "Teal", "Purple", "Lavender", "Magenta"].into_iter().find(|c| entries.as_array().unwrap().contains(&json!(c))).unwrap_or_else(|| panic!("a colour the wheel lacks among {entries}"));
     let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "c", "column": column("colour") }, { "name": "l", "column": column("intensity") }] })).unwrap();
     lens.call("lighting.place", json!({ "item": show["item"], "placements": [
-        { "lane": 1, "at": { "section": "Verse" }, "press": { "column": column("colour"), "entry": "Blue" } },
+        { "lane": 1, "at": { "section": "Verse" }, "press": { "column": column("colour"), "entry": lacking } },
         { "lane": 2, "at": { "section": "Verse" }, "press": { "column": column("intensity"), "entry": "Full" } },
     ] })).unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
@@ -1184,4 +1186,52 @@ fn colours_are_read_away_from_their_fades() {
     let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
     let colours = check["colours"].as_array().unwrap();
     assert_eq!(colours.iter().map(|c| c["as_pressed"].clone()).collect::<Vec<_>>(), vec![json!(1.0), json!(1.0)], "{colours:#?}");
+}
+
+/// A desk made before the scheme gains its slots when refreshed, keeping
+/// what it had; the rig says the movers' wheel order is a guess.
+#[test]
+fn a_desk_refreshed_after_the_scheme_gains_its_slots() {
+    let (surface, lens) = venue_with(&lighting_data::root().join("data/venues/room138-cbu"), false);
+    lens.call("lighting.desk_from_rig", json!({ "without_scheme": true })).unwrap();
+    let colours = || lens.call("lighting.palettes", json!({ "group": "Wall Bars", "family": "colour", "columns_only": true })).unwrap()["desk"][0]["entries"].clone();
+    let before = colours();
+    assert!(!before.as_array().unwrap().contains(&json!("Primary")), "{before}");
+    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } })).unwrap();
+    surface.call("palette.set_scheme", json!({ "scheme": "Song" })).unwrap();
+    let refreshed = lens.call("lighting.desk_refresh", json!({})).unwrap();
+    assert!(refreshed["added"].as_u64().unwrap() > 0 && refreshed["new_columns"] == 0, "{refreshed}");
+    let after = colours();
+    assert!(after.as_array().unwrap().contains(&json!("Primary")) && after.as_array().unwrap().contains(&json!("Accent")), "{after}");
+    for entry in before.as_array().unwrap() {
+        assert!(after.as_array().unwrap().contains(entry), "{entry} kept");
+    }
+    let rig = lens.call("lighting.rig", json!({})).unwrap();
+    let mover = rig["fixtures"].as_array().unwrap().iter().find(|f| f["mover"] == true).unwrap();
+    assert_eq!(mover["wheel_guessed"], true, "{mover}");
+}
+
+/// A movement effect moves each head around where its pressed position
+/// aims it (114db6d9): Room 138's movers on Drums with a circle riding
+/// pass the aim rule (each head's mean within tolerance of Drums), and
+/// they do move.
+#[test]
+fn a_circle_around_the_pressed_position_passes_the_aim_rule() {
+    let (_, lens) = room138();
+    let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
+    let id = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].as_u64().unwrap();
+    let (level, position, fx) = (id("intensity"), id("position"), id("fx"));
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "l", "column": level }, { "name": "p", "column": position }, { "name": "fx", "column": fx }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "seconds": [0.0, 16.0] }, "press": { "column": level, "entry": "Full" } },
+        { "lane": 2, "at": { "seconds": [0.0, 16.0] }, "press": { "column": position, "entry": "Drums" } },
+        { "lane": 3, "at": { "section": "Chorus" }, "press": { "column": fx, "entry": "circle" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
+    let aims = check["aims"].as_array().unwrap();
+    let chorus = aims.iter().find(|a| a["section"] == "Chorus").unwrap_or_else(|| panic!("{aims:#?}"));
+    assert_eq!(chorus["off"], 0, "{aims:#?} {:#}", check["findings"]);
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
+    let moving = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap()["groups"]["Movers"]["moves"].clone();
+    assert_eq!(moving, true, "the circle moves them");
 }

@@ -47,6 +47,9 @@ pub struct Parts {
     pub transport: TransportRef,
 }
 
+/// A history step open longer than this sends what it holds anyway.
+const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// One person's Studio.
 pub struct Studio {
     who: Who,
@@ -81,6 +84,11 @@ pub struct Studio {
     shut_looked: Option<sync::Version>,
     /// The project wasn't read yet when last pruned against: prune again.
     prune_behind: bool,
+    /// While a history step is open on this copy (an agent's batch, a
+    /// script's run): the version it opened at, and when. Its steps are
+    /// sent to everyone once, when it closes, so the engine takes the
+    /// batch in (and rebuilds) once, not once a step.
+    grouped: Option<(sync::Version, std::time::Instant)>,
     /// Frames taken in and joins seen, ever: whether anyone's presence may
     /// have changed since last looked.
     heard: u64,
@@ -254,6 +262,7 @@ impl Studio {
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
             prune_behind: false,
+            grouped: None,
             heard: 0,
             who,
         };
@@ -417,8 +426,7 @@ impl Studio {
         let before = self.shared.version();
         if let Some(project) = action.project() {
             self.project.execute(project)?;
-            self.host.announce_since(before);
-            self.prune();
+            self.stepped(before);
             return Ok(None);
         }
         let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
@@ -429,8 +437,7 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items, &state.tempo)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.host.announce_since(before);
-                self.prune();
+                self.stepped(before);
                 Ok(None)
             }
             // The cue list by hand and the desk's presses: the engine's,
@@ -444,8 +451,7 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
-                self.host.announce_since(before);
-                self.prune();
+                self.stepped(before);
                 Ok(None)
             }
             // A chart edit is its chart item's MIDI written again (the song
@@ -453,8 +459,7 @@ impl Studio {
             Action::Chart(action) => {
                 let edits = chart_editing::edit_song(&self.project.state(), &action)?;
                 self.project.execute_all(edits)?;
-                self.host.announce_since(before);
-                self.prune();
+                self.stepped(before);
                 Ok(None)
             }
             Action::Timeline(action) => {
@@ -474,10 +479,15 @@ impl Studio {
             // restores are the session's (the engine's).
             Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. }) => {
                 self.project.begin_group();
+                self.grouped.get_or_insert_with(|| (before, std::time::Instant::now()));
                 Ok(None)
             }
             Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. }) => {
                 self.project.end_group();
+                if let Some((opened, _)) = self.grouped.take() {
+                    self.host.announce_since(opened);
+                    self.prune();
+                }
                 Ok(None)
             }
             Action::Workspace(action) => {
@@ -557,8 +567,7 @@ impl Studio {
         }
         let before = self.shared.version();
         self.project.execute_all(project)?;
-        self.host.announce_since(before);
-        self.prune();
+        self.stepped(before);
         Ok(())
     }
 
@@ -605,6 +614,22 @@ impl Studio {
             self.timeline = view;
             self.presence_changed = true;
         }
+    }
+
+    /// A step of our own made since `before`: sent to everyone and the
+    /// timeline pruned to it; while a history step is open, held, and sent
+    /// with the rest when it closes (or once it's been open
+    /// [`HOLD_AT_MOST`], so one never closed doesn't keep it from them).
+    fn stepped(&mut self, before: sync::Version) {
+        match self.grouped.clone() {
+            Some((_, since)) if since.elapsed() < HOLD_AT_MOST => return,
+            Some((opened, _)) => {
+                self.host.announce_since(opened);
+                self.grouped = Some((self.shared.version(), std::time::Instant::now()));
+            }
+            None => self.host.announce_since(before),
+        }
+        self.prune();
     }
 
     /// Drop from our selection and view what's no longer in the project.
