@@ -921,7 +921,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
     let (drums, found) = hits_follow_the_drums(project, &shown);
-    said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one; lighting_hits reads them)".to_owned()));
+    said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one) and no Hits track; lighting_hits reads both".to_owned()));
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
     let passed = applying.iter().filter(|r| r["passed"] == true).count();
@@ -1050,7 +1050,23 @@ fn hit_clips(project: &ProjectState, shown: &Value) -> Vec<f64> {
 /// onsets), and its findings. Hits land on an onset or a marker; a
 /// section with cymbals gets one; no section has more than two a bar.
 fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Value>) {
-    let found = drum_hits::hits(&project.marks, &project.tempo);
+    let mut found = drum_hits::hits(&project.marks, &project.tempo);
+    // A session's Hits track counts as the drums do: each of its notes an
+    // onset (kind `track`), placed, covered and counted the same way.
+    for hit in track_hits(project) {
+        let onset = drum_hits::Onset {
+            kind: "track".into(),
+            strength: hit["strength"].as_f64().unwrap_or(1.0) as f32,
+            seconds: hit["seconds"].as_f64().unwrap_or(0.0),
+            bar: hit["bar"].as_i64().unwrap_or(1) as i32,
+            beat: hit["beat"].as_f64().unwrap_or(1.0),
+            beats: hit["beats"].as_f64().unwrap_or(0.0),
+        };
+        match found.sections.iter_mut().find(|s| s.from <= onset.seconds && onset.seconds < s.to) {
+            Some(section) => section.onsets.push(onset),
+            None => found.outside.push(onset),
+        }
+    }
     let onsets: Vec<&drum_hits::Onset> = found.sections.iter().flat_map(|s| &s.onsets).chain(&found.outside).collect();
     let drums = onsets.iter().filter(|o| !BANDS.contains(&o.kind.as_str())).count();
     if drums == 0 {
@@ -1075,8 +1091,11 @@ fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Va
             findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{inside} hits in the {} bars of {}: more than two a bar reads as flicker; keep the crashes and strongest snares (lighting.hits' picks)", bars, section.name) }));
         }
         let cymbals = section.onsets.iter().filter(|o| BIG.contains(&o.kind.as_str()) && !BANDS.contains(&o.kind.as_str())).count();
+        let tracked = section.onsets.iter().filter(|o| o.kind == "track").count();
         if cymbals > 0 && inside == 0 {
             findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{} has {cymbals} cymbal hits and no light hit: place one on its crashes", section.name) }));
+        } else if tracked > 0 && inside == 0 {
+            findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{} has {tracked} hits on the Hits track and no light hit: place them (lighting_hits' picks of kind track)", section.name) }));
         }
     }
     (true, findings)

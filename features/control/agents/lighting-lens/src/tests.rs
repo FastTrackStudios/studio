@@ -1325,3 +1325,29 @@ fn a_hit_is_placed_at_a_bar_and_beat_for_part_of_a_beat() {
     let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": 7, "beat": 2.5, "beats": 0.5 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
     assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(12.75), json!(13.0), json!(25.5), json!(26.0)), "{placed}");
 }
+
+/// A session's Hits track is judged as the drums are: with its notes and
+/// no light hit, the drums rule applies and says so; hits placed on its
+/// notes pass.
+#[test]
+fn the_hits_track_is_judged_as_the_drums_are() {
+    let (surface, lens) = song();
+    surface.call("track.add_track", json!({ "track": { "id": 70, "name": "Hits" } })).unwrap();
+    let mut midi = midi_item::MidiItem::new();
+    for (n, start) in [0i64, 4 * 960, 8 * 960].into_iter().enumerate() {
+        midi.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 110));
+    }
+    surface.call("item.add_item", json!({ "item": midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0) })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let drums = rule(&review, "hits_follow_the_drums");
+    assert_eq!((drums["applies"].clone(), drums["passed"].clone()), (json!(true), json!(false)), "{drums:#}");
+    let picks: Vec<Value> = lens.call("lighting.hits", json!({})).unwrap()["track_hits"].as_array().unwrap().iter().map(|h| {
+        let at = h["seconds"].as_f64().unwrap();
+        json!({ "lane": 2, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 })
+    }).collect();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": picks })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&review, "hits_follow_the_drums")["passed"], true, "{review:#}");
+}
