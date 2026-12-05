@@ -38,8 +38,10 @@ fn the_show_is_an_ignition_folder_of_tracks_with_its_scenes_as_items() {
     // The hits' tracks last.
     let first_hits = names.iter().position(|n| n.starts_with("Hits ")).expect("hits tracks");
     assert!(names[first_hits..].iter().all(|n| n.starts_with("Hits ")), "{names:?}");
-    // On the ruler, the sections; the cues are the scenes, not markers.
-    assert!(project.marks.markers().is_empty());
+    // On the ruler, the sections and the drums' onsets; the cues are the
+    // scenes, not markers.
+    assert!(project.marks.markers().iter().all(|m| !m.name.is_empty()));
+    assert_eq!(project.marks.markers().len(), 882);
     assert_eq!(project.marks.regions().len(), 21);
     // Every scene is an item on its track, none overlapping another there.
     for track in &tracks[1..] {

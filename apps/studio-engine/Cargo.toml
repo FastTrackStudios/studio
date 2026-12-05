@@ -121,8 +121,12 @@ desk-items.workspace = true
 show-cook.workspace = true
 # `patch_import.import_venue`: a venue folder read as a rig, its fixture types from the lighting data.
 lighting-data.workspace = true
+# The venue's palettes and library with its rig.
+show-import.workspace = true
 light-fixture.workspace = true
 patch.workspace = true
+# `lighting_item_read.drum_hits`: where the drums hit, from the markers.
+drum-hits.workspace = true
 # The FX palettes a converted show's entries name.
 palette.workspace = true
 show-player.workspace = true

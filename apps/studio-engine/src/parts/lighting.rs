@@ -73,9 +73,15 @@ impl Engine {
             }
             // The show made presses of a desk (#1149): one undo step.
             Action::DeskConvert(playback::DeskConvert::ConvertShow) => Ok(answer(Ok(self.convert_show()?))),
+            Action::DeskConvert(playback::DeskConvert::DeskFromRig) => Ok(answer(Ok(self.desk_from_rig()?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
+            }
+            // Where the drums hit, from the session's markers.
+            Action::LightingItemRead(lighting_item::LightingItemRead::DrumHits) => {
+                let project = self.project.state();
+                Ok(answer(serde_json::to_value(drum_hits::hits(&project.marks, &project.tempo))))
             }
             // What a lighting item plays that no press of the desk could.
             Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
@@ -89,6 +95,27 @@ impl Engine {
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// A starting desk from the rig and the show's palettes and effects,
+    /// with the palettes it names made, as one undo step: what was made.
+    fn desk_from_rig(&self) -> Result<serde_json::Value, actions::Refusal> {
+        use project::ProjectAction;
+        let project = self.project.state();
+        if !project.show.desk.columns.is_empty() {
+            return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
+        }
+        let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library)
+            .map(|(profile, _)| profile.effects.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect())
+            .unwrap_or_default();
+        let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects);
+        let mut actions: Vec<ProjectAction> = made.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
+        actions.extend(project.show.desk.actions_to(&made.desk).into_iter().map(ProjectAction::Desk));
+        self.project.execute_all(actions).map_err(actions::Refusal::from)?;
+        Ok(serde_json::json!({
+            "columns": made.desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len() })).collect::<Vec<_>>(),
+            "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        }))
     }
 
     /// Every lighting item made presses of a desk made for them, the FX
@@ -125,29 +152,37 @@ impl Engine {
         }))
     }
 
-    /// `venue` (a venue of the lighting data by name, or a folder) as the
-    /// session's rig, its roles bound for `profile` (the lighting data's
-    /// `ignition.ig-profile` by default), as one undo step; what came in,
+    /// `venue` (a venue folder's path, or a venue of the lighting data by
+    /// name where a checkout has it) as the session's rig, its roles bound
+    /// for `profile` (a path; Studio's own `ignition.ig-profile` by
+    /// default), its fixture types from those Studio carries, as one undo step; what came in,
     /// and what didn't (fixtures whose type Studio doesn't know).
     fn import_venue(&self, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
         use patch::PatchImportError as E;
-        let data = lighting_data::root().join("data");
-        let venues = data.join("venues");
-        let dir = [venues.join(venue), std::path::PathBuf::from(venue)].into_iter().find(|dir| dir.join("fixtures.json").is_file()).ok_or_else(|| {
+        // A venue folder by its path (an installed Studio's way), else by
+        // name among the lighting data's venues, where a checkout has them.
+        let venues = lighting_data::root().join("data/venues");
+        let dir = [std::path::PathBuf::from(venue), venues.join(venue)].into_iter().find(|dir| dir.join("fixtures.json").is_file()).ok_or_else(|| {
             let mut known: Vec<String> = std::fs::read_dir(&venues).into_iter().flatten().flatten().filter(|e| e.path().join("fixtures.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
             known.sort();
-            E::NoVenue { venue: venue.to_string(), known: known.join(", ") }
+            let known = if known.is_empty() { "none here by name: give the venue folder's path".to_string() } else { known.join(", ") };
+            E::NoVenue { venue: venue.to_string(), known }
         })?;
-        let profile = profile.map_or_else(|| data.join("profiles/ignition.ig-profile"), std::path::PathBuf::from);
-        let mut documents = light_fixture::Library::load_dir(data.join("fixtures"));
-        documents.load_aliases(data.join("gdtf/aliases.json"));
-        let imported = show_cook::stage::venue_project(&dir, &profile, &documents).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        // The fixture types and the default profile Studio carries in
+        // itself, so an installed one reads a venue as a checkout does.
+        let profile_text = match profile {
+            Some(path) => std::fs::read_to_string(path).map_err(|why| E::Unreadable { why: format!("{path}: {why}") })?,
+            None => lighting_data::IGNITION_PROFILE.to_string(),
+        };
+        let documents = light_fixture::Library::from_texts(lighting_data::FIXTURES, lighting_data::ALIASES);
+        let imported = show_cook::stage::venue_project_text(&dir, &profile_text, &documents).map_err(|why| E::Unreadable { why: why.to_string() })?;
         if imported.patch.fixtures().next().is_none() {
             return Err(E::NothingPatched);
         }
-        let (patch, notes) = imported.patch.buildable();
-        let actions = self.project.state().rig_actions(&imported.fixtures, &patch);
-        self.project.execute_all(actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        let made = show_import::venue::venue_actions(&self.project.state(), &imported).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        self.project.execute_all(made.actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        let (patch, _) = imported.patch.buildable();
+        let notes = made.notes;
         Ok(serde_json::json!({
             "venue": patch.venue,
             "fixtures": patch.fixtures().count(),
@@ -155,6 +190,8 @@ impl Engine {
             "groups": patch.groups().iter().map(|g| serde_json::json!({ "name": g.name, "count": g.chans.len() })).collect::<Vec<_>>(),
             "focus_points": patch.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
             "roles": patch.bindings().roles.keys().collect::<Vec<_>>(),
+            "palettes": made.palettes,
+            "library": if made.library { "the profile's effects, looks and tricks" } else { "the show's own, kept" },
             "notes": notes,
             "left_out": imported.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
         }))

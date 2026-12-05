@@ -1142,6 +1142,12 @@ pub enum LightingItemRead {
     /// column of the desk or of an entry its column doesn't have. Their
     /// ids, in order: none for a show written as presses.
     Unreachable { item: ItemId },
+    /// Where the song's drums hit, from the markers the session holds (a
+    /// marker named for a drum, `kick` or `snare 53%`, is an onset): per
+    /// section, each onset's kind, strength, seconds, bar and beat in the
+    /// bar and quarter-note beat; the counts; the onsets in no section and
+    /// the band's other markers apart. No audio is read.
+    DrumHits,
 }
 
 /// Why a lighting item action was refused.

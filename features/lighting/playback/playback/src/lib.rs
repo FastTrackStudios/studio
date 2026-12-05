@@ -548,6 +548,12 @@ pub enum DeskConvert {
     /// effect's target), with the FX palettes its entries name, as one undo
     /// step; the show plays as it did. Refused while the show has a desk.
     ConvertShow,
+    /// A starting desk from the rig: for each group, its level, colour,
+    /// position, beam, FX and hit columns as its fixtures can use them,
+    /// filled from the show's palettes and its library's effects (Full,
+    /// Half and an FX palette per effect made when the show has none), as
+    /// one undo step. Refused while the show has a desk.
+    DeskFromRig,
 }
 
 /// What anyone can read of the desk live: `playback_read.*`.

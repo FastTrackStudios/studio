@@ -1877,6 +1877,7 @@ actions! {
     }
     DeskConvert("desk_convert", playback::DeskConvert, playback::DeskConvert) {
         ConvertShow "convert_show" Changes,
+        DeskFromRig "desk_from_rig" Changes,
     }
     PatchImport("patch_import", patch::PatchImport, patch::PatchImport) {
         ImportVenue "import_venue" Changes,
@@ -1886,6 +1887,7 @@ actions! {
     }
     LightingItemRead("lighting_item_read", lighting_item::LightingItemRead, lighting_item::LightingItemRead) {
         Unreachable "unreachable" Reads,
+        DrumHits "drum_hits" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,

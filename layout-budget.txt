@@ -84,6 +84,7 @@
    3 dmx-outlet
    1 dock
    2 dock-model
+   4 drum-hits
   18 drum-trigger
    7 drum-trigger-dsp
    3 drum-trigger-engine
@@ -179,7 +180,7 @@
    0 lyrics-view
    4 mackie-control
   10 macro-modulation
-  81 marker
+  82 marker
   49 media
    2 media-conformance
    3 media-store
@@ -324,7 +325,7 @@
   75 show
   11 show-cook
    0 show-engine
-   3 show-import
+   5 show-import
   12 show-player
    0 showcase
    3 showcase-kit
@@ -381,11 +382,11 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
- 142 tempo-map
+ 143 tempo-map
    3 test-plugins
   40 theme
   12 theme-widget
- 205 time
+ 206 time
    2 time-conformance
  137 timebase
    5 timecode
@@ -397,7 +398,7 @@
   23 tool
    3 tool-conformance
   13 tool-host
- 154 track
+ 155 track
    3 track-colours
    2 track-conformance
    3 track-fader
