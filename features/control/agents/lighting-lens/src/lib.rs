@@ -807,7 +807,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     // 1. Every section lit, unless declared dark.
     let unlit: Vec<Value> = findings
         .iter()
-        .filter(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed")))
+        .filter(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark")))
         .filter(|f| !f["section"].as_str().is_some_and(declared_dark))
         .map(|f| json!({ "section": f["section"], "says": format!("{} (light it, or declare it dark: declared.dark, \"before\" and \"after\" for the time outside the sections)", f["says"].as_str().unwrap_or_default()) }))
         .collect();
@@ -1785,6 +1785,9 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let mut summaries: Vec<BTreeMap<String, Summary>> = spans.iter().map(|_| BTreeMap::new()).collect();
     let mut findings = Vec::new();
     let mut dark_from: Option<f64> = None;
+    // Shorter runs of everything dark: a dip inside a lit section is one
+    // more than a beat long.
+    let mut dips: Vec<(f64, f64)> = Vec::new();
     let mut lit_groups: BTreeMap<String, bool> = groups.iter().map(|g| (g.name.clone(), false)).collect();
     // Flash counting per group: last level side, and crossings in the last second.
     let mut flashes: BTreeMap<String, (bool, Vec<f64>, bool)> = BTreeMap::new();
@@ -1798,6 +1801,8 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             (false, Some(began)) => {
                 if at - began >= DARK_SPAN {
                     findings.push(json!({ "kind": "dark", "from": round(began), "to": round(at), "section": span_at(began), "says": format!("everything is dark from {began:.1} s to {at:.1} s") }));
+                } else {
+                    dips.push((began, at));
                 }
                 dark_from = None;
             }
@@ -1876,6 +1881,21 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         && to - began >= DARK_SPAN
     {
         findings.push(json!({ "kind": "dark", "from": round(began), "to": round(to), "section": span_at(began), "says": format!("everything is dark from {began:.1} s to the end ({to:.1} s)") }));
+    }
+    // A dip to black inside a lit section: every fixture under the dark
+    // level for more than a beat (too short for `dark`), while the section
+    // is lit around it (a level faded up from zero, say).
+    for (began, ended) in dips {
+        let beat = project.tempo.seconds_at(Beats(project.tempo.beats_at(Seconds(began)).0 + 1.0)).0 - began;
+        let Some(n) = spans.iter().position(|(_, a, b)| began >= *a && began < *b) else { continue };
+        let lit_around = summaries[n].values().any(|summary| summary.lit_samples > 0);
+        if ended - began > beat && lit_around {
+            let name = &spans[n].0;
+            findings.push(json!({
+                "kind": "dips_dark", "from": round(began), "to": round(ended), "section": name,
+                "says": format!("everything dips to black in {name} from {began:.2} s to {ended:.2} s (more than a beat, in a section lit around it): a level fading up from zero, or a gap between two clips on a level lane; declare it if it's meant (declared.dark)"),
+            }));
+        }
     }
     // Sections no clip starts or plays in.
     let shown = shows(project);

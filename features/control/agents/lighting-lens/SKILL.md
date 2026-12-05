@@ -107,6 +107,7 @@ Write down, per section, one line: which group, which colour, which level, movin
   | finding | what it means |
   |---|---|
   | `dark` | everything is dark for two seconds or more |
+  | `dips_dark` | everything dips to black for more than a beat inside a section that's lit around it (a level fading up from zero, a gap between two clips on a level lane) |
   | `nothing_programmed` | a section with no clip in it |
   | `never_lit` | a group never lit |
   | `flashing` | a group flashing faster than 3 times a second |

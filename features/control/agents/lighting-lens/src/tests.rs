@@ -1273,3 +1273,26 @@ fn colliding_hits_are_named_or_trimmed_and_the_picture_takes_a_beat() {
     let picture = lens.call("lighting.picture", json!({ "bar": 7, "beat": 1.5, "width": 64, "height": 64 })).unwrap();
     assert_eq!(picture["at"]["seconds"], 12.25, "bar 7 beat 1.5 is 12.25 s at 120: {}", picture["at"]);
 }
+
+/// A dip to black inside a lit section (a level fading up from zero at
+/// the chorus's start): every fixture dark for over a beat, too short for
+/// `dark`, is a `dips_dark` finding, and the review's every-section-lit
+/// rule counts it.
+#[test]
+fn a_dip_to_black_inside_a_lit_section_is_found() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let mut placements = Vec::new();
+    for lane in [1, 2] {
+        placements.push(json!({ "lane": lane, "at": { "seconds": [0.0, 24.0] }, "look": { "colour": "Blue", "level": 0.6 } }));
+        placements.push(json!({ "lane": lane, "at": { "seconds": [25.2, 40.0] }, "look": { "colour": "Red", "level": 1.0 } }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
+    let dips: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "dips_dark").collect();
+    assert_eq!(dips.len(), 1, "{:#}", check["findings"]);
+    assert_eq!(dips[0]["section"], "Chorus");
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "dark"), "too short for dark");
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&review, "every_section_lit")["passed"], false);
+}
