@@ -182,6 +182,50 @@ fn lit_session(data: &Path, venue: &str, set: &str, text: &str, plan: &show_impo
     Ok((project, lines))
 }
 
+/// The show organised as old Studio prepared a show it split into songs
+/// (`engine-project/src/show.rs` `show_model`: `Prepare::for_song`, organize
+/// on, once, on the whole show; each song then cut from it with every
+/// track): the golden template's prepare (`golden_template::prepare`: its
+/// tracks filed into the template's group folders and buses, the guide,
+/// the template's top-level order), then every track with no colour given
+/// its name's colour by the template's rules (`track_colours::colour_of`,
+/// old `apply_colors`: a track by its group). Nothing is listened to (the
+/// show's media isn't decoded here): the steps that set levels by ear set
+/// none. With what it noted.
+///
+/// # Errors
+///
+/// The template doesn't read, or the prepare's actions don't apply.
+pub fn organised(project: &project::ProjectState) -> Result<(project::ProjectState, Vec<String>), String> {
+    struct Deaf;
+    impl golden_template::prepare::Heard for Deaf {
+        fn item(&self, _: item::ItemId) -> Option<golden_template::prepare::ItemAudio> {
+            None
+        }
+    }
+    let golden = golden_template::golden();
+    let mut next = project.tracks.all().iter().map(|t| t.id.0).chain(project.items.all().iter().map(|i| i.id.0)).chain(project.routing.sends().iter().map(|s| s.id.0)).max().unwrap_or(0) + 1_000_000;
+    let mut fresh = move || {
+        next += 1;
+        next
+    };
+    let prepared = golden_template::prepare::prepare(project, &golden, &Deaf, &mut fresh).map_err(|why| why.to_string())?;
+    let filed = project.apply_all(&prepared.actions).map_err(|why| why.to_string())?;
+    let template = golden.template().map_err(|why| format!("the golden template: {why:?}"))?;
+    let colours: Vec<project::ProjectAction> = filed
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| filed.mixer.look(track.id).color.is_none())
+        .filter_map(|track| {
+            let color = track_colours::colour_of(&template, &track.name)?;
+            Some(project::ProjectAction::Mixer(mixer::MixerAction::SetColor { id: track.id, color: Some(color) }))
+        })
+        .collect();
+    let coloured = filed.apply_all(&colours).map_err(|why| why.to_string())?;
+    Ok((coloured, prepared.notes))
+}
+
 /// Import as `options` says, through `engine`'s setlist store (it writes
 /// the songs' and the setlist's files). Gives the report, a line a thing.
 ///
@@ -236,6 +280,18 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
             // Its sections: the set's section cards, as old Studio read them.
             let (project, carded) = show::with_cards(&imported.project, &show::cards(&text));
             let _ = writeln!(report, "  sections: {carded} section cards made the show's sections");
+            for line in show::track_look_notes(&text) {
+                let _ = writeln!(report, "  {line}");
+            }
+            // Organised as old Studio prepared a show on open: once, the whole show.
+            let before = project.tracks.all().len();
+            let (project, notes) = organised(&project)?;
+            let folders = project.tracks.all().iter().filter(|t| project.tracks.all().iter().any(|c| c.parent == Some(t.id))).count();
+            let coloured = project.tracks.all().iter().filter(|t| project.mixer.look(t.id).color.is_some()).count();
+            let _ = writeln!(report, "  organised (the golden template's prepare, nothing listened to): tracks {before} -> {}, {folders} folders, {coloured} coloured", project.tracks.all().len());
+            for note in notes {
+                let _ = writeln!(report, "    {note}");
+            }
             Some((planned, project))
         }
     };

@@ -114,3 +114,116 @@ fn a_part_of_a_show_fills_the_progress_bar_by_its_own_stretch() {
     let halfway = progress_view_model::place(&bar, 120.0);
     assert!((halfway.through_song - 0.5).abs() < 1e-9, "20 s into its 40: half full ({})", halfway.through_song);
 }
+
+/// A show as the recital's REAPER project has it: tracks named by family
+/// (`VOX - `, `SYNTHS - `…), REAPER's default colours (one set by hand), a
+/// folder opened and never closed, every track with an item.
+const SHOW_TRACKS: &str = r#"<REAPER_PROJECT 0.1 "7.0" 1700000000
+  TEMPO 120 4 4
+  MARKER 1 0 "First Song" 0 0 0 B "" 0
+  MARKER 2 10 "SONG END" 0 0 0 B "" 0
+  <TRACK
+    NAME "SONG REFERENCE Reference +G:REFERENCE"
+    PEAKCOL 16738740
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "SONG REFERENCE Reference +G:REFERENCE"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "VOX - Lead"
+    PEAKCOL 8388863
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "VOX - Lead"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "SYNTHS - PADS"
+    PEAKCOL 16711680
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "SYNTHS - PADS"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "BASS - SUB"
+    PEAKCOL 16777471
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "BASS - SUB"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "DRUMS - KICK"
+    PEAKCOL 16711680
+    <ITEM
+      POSITION 0
+      LENGTH 10
+      NAME "DRUMS - KICK"
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+  <TRACK
+    NAME "[Group] Ghosts +G:GHOSTS"
+    ISBUS 1 1
+  >
+>
+"#;
+
+#[test]
+fn a_show_is_organised_as_old_studio_prepared_it() {
+    let show = setlist_import::session::from_rpp(SHOW_TRACKS, std::path::Path::new("/here")).unwrap().project;
+    let (organised, _) = studio::setlist_import::organised(&show).expect("prepared");
+    let tracks = organised.tracks.all();
+    let named = |name: &str| tracks.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("{name} in {:?}", tracks.iter().map(|t| &t.name).collect::<Vec<_>>()));
+    // Each filed under its family's folder, the family coloured.
+    let family = |name: &str| {
+        let mut at = named(name);
+        while let Some(parent) = at.parent {
+            at = tracks.iter().find(|t| t.id == parent).unwrap();
+        }
+        at.name.clone()
+    };
+    assert_eq!([family("VOX - Lead"), family("SYNTHS - PADS"), family("BASS - SUB"), family("DRUMS - KICK")], ["Vocals", "Synths", "Bass", "Drums"]);
+    let colour = |name: &str| organised.mixer.look(named(name).id).color;
+    assert!(colour("VOX - Lead").is_some() && colour("Vocals").is_some(), "coloured by family");
+    assert_ne!(colour("Vocals"), colour("Synths"));
+    // The families in the template's order, top to bottom.
+    let top: Vec<&str> = tracks.iter().filter(|t| t.parent.is_none()).map(|t| t.name.as_str()).collect();
+    let place = |name: &str| top.iter().position(|t| *t == name).unwrap_or_else(|| panic!("{name} at the top level: {top:?}"));
+    assert!(place("Drums") < place("Bass") && place("Bass") < place("Synths") && place("Synths") < place("Vocals"), "{top:?}");
+    // Every track of the show kept.
+    for (name, _) in [("SONG REFERENCE Reference +G:REFERENCE", 0), ("VOX - Lead", 0), ("SYNTHS - PADS", 0), ("BASS - SUB", 0), ("DRUMS - KICK", 0)] {
+        named(name);
+    }
+}
+

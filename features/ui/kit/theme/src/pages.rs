@@ -522,4 +522,26 @@ mod tests {
     fn a_field_the_spec_lacks_is_a_bug() {
         let _ = Values::new().num("no.such.field", 1.0);
     }
+
+    /// A track's name in the panel is drawn in an ink its row's colour
+    /// can't hide: dark on a light row (old Studio's Guide slate made the
+    /// names white on near-white), near-white on a mid row, the panel's own
+    /// greys on its own dark ground.
+    #[test]
+    fn a_tracks_name_reads_on_any_row_colour() {
+        let pages = Pages::fts();
+        let ink_on = |tint: Color| {
+            let values = Values::new().color("track.tint", tint).color("track.band", tint).text("row.name", "GUIDE").num("row.name_size", 11.0).num("row.indent", 0.0).flag("track.selected", false);
+            let svg = pages.draw("tcp.row", (343.0, 70.0), &values, "k", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("FTS draws a row").svg;
+            let at = svg.find(">GUIDE</text>").unwrap_or_else(|| panic!("the name in {svg}"));
+            let open = svg[..at].rfind("<text").expect("its text element");
+            let text = &svg[open..at];
+            let from = text.find("fill=\"").expect("its fill") + 6;
+            text[from..from + text[from..].find('"').expect("closed")].to_owned()
+        };
+        let mixed = |r: u8, g: u8, b: u8| Color::rgb((f64::from(r) * 0.7) as u8, (f64::from(g) * 0.7) as u8, (f64::from(b) * 0.7) as u8);
+        assert_eq!(ink_on(mixed(0xf1, 0xf5, 0xf9)), "rgb(24,24,27)", "near-white row: dark name");
+        assert_eq!(ink_on(mixed(0x94, 0xa3, 0xb8)), "rgb(250,250,250)", "slate-400 row: near-white name");
+        assert_eq!(ink_on(Color::rgb(0x11, 0x11, 0x14)), "rgb(161,161,170)", "the panel's own ground: its grey, as before");
+    }
 }
