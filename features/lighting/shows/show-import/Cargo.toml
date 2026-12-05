@@ -34,6 +34,8 @@ light-safety.workspace = true
 playback.workspace = true
 # Out of the Black as presses of a desk.
 desk-items.workspace = true
+# Where its drums hit, read from its markers.
+drum-hits.workspace = true
 lighting-data.workspace = true
 session-text.workspace = true
 loro-project.workspace = true

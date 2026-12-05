@@ -6648,6 +6648,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "drum-hits"
+version = "0.1.0"
+dependencies = [
+ "marker",
+ "serde",
+ "tempo-map",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "drum-trigger"
 version = "0.1.0"
 dependencies = [
@@ -18223,6 +18233,7 @@ name = "show-import"
 version = "0.1.0"
 dependencies = [
  "desk-items",
+ "drum-hits",
  "flate2",
  "item",
  "light-fixture",
@@ -19522,6 +19533,7 @@ dependencies = [
  "dmx-out",
  "dmx-out-fake",
  "dmx-outlet",
+ "drum-hits",
  "drum-trigger",
  "drum-trigger-engine",
  "edit-classes-dsp",

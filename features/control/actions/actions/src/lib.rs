@@ -1887,6 +1887,7 @@ actions! {
     }
     LightingItemRead("lighting_item_read", lighting_item::LightingItemRead, lighting_item::LightingItemRead) {
         Unreachable "unreachable" Reads,
+        DrumHits "drum_hits" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,

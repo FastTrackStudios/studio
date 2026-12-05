@@ -911,3 +911,19 @@ fn a_show_is_converted_to_presses_only_once_and_says_what_it_left() {
     assert_eq!((answer["presses"].clone(), answer["left_as_they_were"].clone(), answer["columns"].clone()), (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)), "{answer}");
 }
 
+/// `lighting_item_read.drum_hits` (#1149): a session's drum markers, read
+/// per section with bar and beat.
+#[test]
+fn the_drums_hits_are_read_from_the_sessions_markers() {
+    use project::Project as _;
+    let engine = desk_engine();
+    let marks = [
+        project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse") }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(2), 2.0, "kick") }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(3), 3.0, "drums out") }),
+    ];
+    engine.project.execute_all(marks.to_vec()).unwrap();
+    let hits = press(&engine, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
+    assert_eq!(hits["sections"][0]["onsets"][0]["kind"], "kick", "{hits}");
+    assert_eq!(hits["notes"][0]["name"], "drums out", "{hits}");
+}

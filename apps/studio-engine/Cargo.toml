@@ -125,6 +125,8 @@ lighting-data.workspace = true
 show-import.workspace = true
 light-fixture.workspace = true
 patch.workspace = true
+# `lighting_item_read.drum_hits`: where the drums hit, from the markers.
+drum-hits.workspace = true
 # The FX palettes a converted show's entries name.
 palette.workspace = true
 show-player.workspace = true

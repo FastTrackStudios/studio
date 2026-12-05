@@ -78,6 +78,11 @@ impl Engine {
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
             }
+            // Where the drums hit, from the session's markers.
+            Action::LightingItemRead(lighting_item::LightingItemRead::DrumHits) => {
+                let project = self.project.state();
+                Ok(answer(serde_json::to_value(drum_hits::hits(&project.marks, &project.tempo))))
+            }
             // What a lighting item plays that no press of the desk could.
             Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
                 let project = self.project.state();
