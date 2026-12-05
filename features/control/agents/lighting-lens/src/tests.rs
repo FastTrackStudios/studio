@@ -1502,3 +1502,24 @@ fn a_bar_and_beat_read_is_where_one_written_lands_on_a_changing_tempo_map() {
     }
 }
 
+
+/// Density counts the band, not the Guide family: tracks in a Guide folder
+/// and tracks named MEASURES, SECTIONS +CC, SONG NAME, TEMPO or UAD Tuning
+/// aren't counted.
+#[test]
+fn density_leaves_out_the_guide_family() {
+    let (surface, lens) = song();
+    surface.call("track.add_track", json!({ "track": { "id": 60, "name": "Guide" } })).unwrap();
+    surface.call("track.add_track", json!({ "track": { "id": 61, "name": "Count", "parent": 60 } })).unwrap();
+    surface.call("track.add_track", json!({ "track": { "id": 62, "name": "Talkback", "parent": 60 } })).unwrap();
+    for (id, name) in [(63, "MEASURES"), (64, "SECTIONS +CC"), (65, "SONG NAME"), (66, "TEMPO"), (67, "UAD Tuning"), (68, "Drums"), (69, "Bass")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    for (n, track) in [62, 63, 64, 65, 66, 67, 68].into_iter().enumerate() {
+        surface.call("item.add_item", json!({ "item": { "id": 100 + n, "track": track, "kind": "midi", "position": 0.0, "length": 40.0, "data": {} } })).unwrap();
+    }
+    surface.call("item.add_item", json!({ "item": { "id": 120, "track": 69, "kind": "audio", "position": 24.0, "length": 16.0, "data": {} } })).unwrap();
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let chorus = brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Chorus").unwrap().clone();
+    assert_eq!(chorus["playing"], json!(["Bass", "Drums"]), "{chorus}");
+}

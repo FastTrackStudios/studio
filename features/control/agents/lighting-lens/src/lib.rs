@@ -1206,8 +1206,8 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
             .all()
             .iter()
             .filter(|item| matches!(item.kind.as_str(), "audio" | "midi") && !item.muted && item.position < to && item.position + item.length > from)
+            .filter(|item| !guide_track(project, item.track))
             .filter_map(|item| project.tracks.get(item.track).map(|track| track.name.clone()))
-            .filter(|name| !guide(name))
             .collect();
         names.sort();
         names.dedup();
@@ -1273,7 +1273,20 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
 /// lyrics, reference, click, count or video track.
 fn guide(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["chord", "chart", "lyric", "reference", "click", "count", "video", "guide", "cue"].iter().any(|word| name.contains(word))
+    ["chord", "chart", "lyric", "reference", "click", "count", "video", "guide", "cue", "measure", "sections", "song name", "tempo", "tuning", "marker", "timecode"].iter().any(|word| name.contains(word))
+}
+
+/// Whether `track` is a guide: named as one, or in a guide folder (the
+/// session's Guide family: MEASURES, SECTIONS +CC, SONG NAME, TEMPO…).
+fn guide_track(project: &ProjectState, track: track::TrackId) -> bool {
+    let mut at = project.tracks.get(track);
+    while let Some(now) = at {
+        if guide(&now.name) {
+            return true;
+        }
+        at = now.parent.and_then(|parent| project.tracks.get(parent));
+    }
+    false
 }
 
 /// What a chart's text (Keyflow) says per section beyond its chords:
