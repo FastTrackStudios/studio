@@ -478,3 +478,67 @@ fn a_desk_fx_column_animates_its_group_over_its_level() {
     }
     assert!(still.is_empty(), "these FX entries left their lamps as they were: {still:?}");
 }
+
+/// A fade on one lane fades only what its column plays (DTLA's Cinematic
+/// Intro: the Towers level's fade in faded the wall bars and movers whose
+/// presses changed at the same moment, a second of black; at bar 17 the
+/// wall bars dipped from 0.22 to 0.10 before rising). The towers' level
+/// fades in over 2 beats while the wall bars' level changes at the same
+/// instant with no fade (their colour too, Blue to Red): the wall bars
+/// step cleanly, never below either level, and the towers rise through
+/// the fade.
+#[test]
+fn a_fade_on_one_lane_fades_only_its_own_column() {
+    let room = room();
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let (bars_colour, bars_level, lamps, towers) = (column(&room, "Wall Bars colour"), column(&room, "Wall Bars level"), column(&room, "Tower Lamps colour"), column(&room, "Towers level"));
+    for (from, to) in [("High", "Low"), ("Low", "High")] {
+        let mut item = LightingItem::default();
+        for (n, column) in [bars_colour, bars_level, lamps, towers].into_iter().enumerate() {
+            item.lanes.push(Lane { column: Some(column), ..Lane::new(LaneId(u32::try_from(n + 1).unwrap()), format!("lane {n}")) });
+        }
+        let press = |id: u32, lane: u32, start: f64, length: f64, entry: &str| Clip::new(ClipId(id), LaneId(lane), start, length, ClipContent::Press { entry: entry.into() });
+        // Beats 0-8 (0-4 s), then 8-16: the bars' level steps at beat 8;
+        // the towers' level, Low before, fades to Full over beats 8-10.
+        for clip in [
+            press(1, 1, 0.0, 8.0, "Blue"),
+            press(7, 1, 8.0, 8.0, "Red"),
+            press(2, 2, 0.0, 8.0, from),
+            press(3, 2, 8.0, 8.0, to),
+            press(4, 3, 0.0, 16.0, "Red"),
+            press(5, 4, 0.0, 8.0, "Low"),
+            Clip { fade_in: 2.0, ..press(6, 4, 8.0, 8.0, "Full") },
+        ] {
+            item.clips.insert(clip.id, clip);
+        }
+        let items = [item.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
+        let played = desk_items::played(&items, &room.show.desk, &playback::Live::default(), &room.show.palettes, &tempo, DESK);
+        let stage = Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show));
+        let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+        let (bars, tower_lamps) = (room.patch.groups().iter().find(|g| g.name == "Wall Bars").unwrap().chans.clone(), room.patch.groups().iter().find(|g| g.name == "Tower Lamps").unwrap().chans.clone());
+        let levels: Vec<(f32, f32)> = (0..=280_u64)
+            .map(|k| {
+                let frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0);
+                let read = stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u));
+                let mean = |chans: &[u32]| {
+                    let of: Vec<f32> = read.iter().filter(|r| chans.contains(&r.fixture.chan)).map(|r| r.fixture.intensity).collect();
+                    of.iter().sum::<f32>() / of.len() as f32
+                };
+                (mean(&bars), mean(&tower_lamps))
+            })
+            .collect();
+        let (before, after) = (levels[150].0, levels[240].0);
+        let (low, high) = (before.min(after), before.max(after));
+        assert!(high - low > 0.2, "{from} to {to}: the bars' two levels differ: {before} {after}");
+        // From the step on (4 s, frame 160), the bars are at their new level.
+        for (k, (bar, _)) in levels.iter().enumerate().skip(140) {
+            assert!(*bar >= low - 0.02 && *bar <= high + 0.02, "{from} to {to}: at {:.3} s the bars at {bar}, outside {low}..{high}", k as f64 / 40.0);
+            if k >= 161 {
+                assert!((bar - after).abs() < 0.02, "{from} to {to}: at {:.3} s the bars at {bar}, not stepped to {after}", k as f64 / 40.0);
+            }
+        }
+        // The towers rise through their fade, from Low to Full.
+        let (t0, mid, t1) = (levels[155].1, levels[180].1, levels[240].1);
+        assert!(t0 < mid && mid < t1, "{from} to {to}: the towers {t0} {mid} {t1} fade up");
+    }
+}

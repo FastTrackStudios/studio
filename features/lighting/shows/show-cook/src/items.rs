@@ -709,7 +709,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
     };
     for clip in by_lane {
         match &clip.content {
-            ClipContent::Look { look } => cue.recipes.push(RecipeRef::Look { look: look.clone() }),
+            ClipContent::Look { look } => cue.recipes.extend(own_fade(Cue { recipes: vec![RecipeRef::Look { look: look.clone() }], ..Cue::default() }, clip, take)),
             ClipContent::Preset { kind: PresetKind::Set, .. } => {
                 let Some(palettes) = stage.set_of(&clip.content) else { continue };
                 let still = lighting_item::Palettes {
@@ -717,8 +717,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                     ..palettes.clone()
                 };
                 let part = palettes_cue(&still, on(clip), clip.phase, show, stage);
-                cue.recipes.extend(part.recipes);
-                cue.values.extend(part.values);
+                cue.recipes.extend(own_fade(part, clip, take));
             }
             _ => {}
         }
@@ -729,10 +728,35 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 effects: palettes.effects.clone(),
                 ..lighting_item::Palettes::default()
             };
-            cue.recipes.extend(palettes_cue(&moving, on(clip), clip.phase, show, stage).recipes);
+            cue.recipes.extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take));
         }
     }
     cue
+}
+
+/// `part`'s recipes (its values made recipes too, a fixture's each) at
+/// `clip`'s own fade: its fade in where it starts at `take`, else none.
+/// A take's cue fades over the longest fade of the clips starting there;
+/// each clip's part arrives at its own, so a fade on one lane fades only
+/// what that lane plays (#1149: DTLA's towers fading in faded the wall
+/// bars and movers pressed at the same moment, a second of black).
+fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take) -> Vec<RecipeRef> {
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let fade = if (clip.start - take.start).abs() < 1e-9 { clip.fade_in as f32 } else { 0.0 };
+    let timing = light_show::cue::CueTiming {
+        dimmer_in: Some(fade),
+        dimmer_out: Some(fade),
+        color: Some(fade),
+        position: Some(fade),
+        beam: Some(fade),
+        ..light_show::cue::CueTiming::default()
+    };
+    let mut by_chan: BTreeMap<ChanId, Vec<(Attribute, f32)>> = BTreeMap::new();
+    for value in part.values {
+        by_chan.entry(value.chan).or_default().push((value.attr, value.value));
+    }
+    let values = by_chan.into_iter().map(|(chan, values)| RecipeRef::Inline(Recipe::new(patch::Selection::Chans(vec![chan]), RecipeApply::Raw(values))));
+    part.recipes.into_iter().chain(values).map(|recipe| recipe.arriving(timing)).collect()
 }
 
 /// What `item`'s cue stack shows at frame `k` (timeline second `at`),
