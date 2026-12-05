@@ -52,8 +52,11 @@ fn what_was_encoded_reads_back() {
     let par = &stage.fixtures[0];
     assert_eq!((par.kind, par.x), (Kind::Wash, -1.0));
     assert!((par.intensity - 0.5).abs() < 0.01, "{}", par.intensity);
-    assert_eq!(par.colour, [255, 0, 51]);
-    assert_eq!(par.lit(), "#80001a", "its colour at half");
+    // Read back through its LEDs (the encoder's model): a stage red is
+    // redder than sRGB's, so it comes back into gamut a few steps bluer.
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 8);
+    assert!(near(par.colour, [255, 0, 51]), "{:?}", par.colour);
+    assert!(par.lit().starts_with("#80001"), "its colour at half: {}", par.lit());
     let head = &stage.fixtures[1];
     assert_eq!(head.kind, Kind::Mover);
     assert!((head.pan.unwrap() - 90.0).abs() < 2.2, "pan to a byte's step: {:?}", head.pan);
@@ -108,8 +111,11 @@ fn the_stage_is_drawn_from_above_in_the_fixtures_colours() {
     let pixel = |x: u32, y: u32| [rgba[((y * w + x) * 4) as usize], rgba[((y * w + x) * 4 + 1) as usize], rgba[((y * w + x) * 4 + 2) as usize]];
     // The plan spans x -2..2, y -1..1 (a metre round the fixtures): 50 px a
     // metre across 200, so the par (x -1) is at 50, the head (x 1) at 150.
-    assert_eq!(pixel(50, 50), [128, 0, 0], "the par, red at half");
-    assert_eq!(pixel(150, 50), [0, 0, 255], "the head, blue at full");
+    // Within a few steps: each read back through its LEDs (a stage red and
+    // blue lie outside sRGB, brought in a little toward the others).
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 16);
+    assert!(near(pixel(50, 50), [128, 0, 0]), "the par, red at half: {:?}", pixel(50, 50));
+    assert!(near(pixel(150, 50), [0, 0, 255]), "the head, blue at full: {:?}", pixel(150, 50));
     assert_eq!(pixel(2, 2), [18, 18, 22], "the ground");
     let file = stage_picture::png(&stage, (w, h));
     assert_eq!(&file[..8], b"\x89PNG\r\n\x1a\n");

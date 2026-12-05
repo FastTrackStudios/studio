@@ -77,7 +77,7 @@
    3 device-settings-file
   16 dmx
    3 dmx-artnet
-  15 dmx-encode
+  17 dmx-encode
   12 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
@@ -149,11 +149,11 @@
    0 keyflow-lsp
    0 kf
   13 level-scale
-  21 light-arena
+  23 light-arena
    1 light-beams
-  20 light-colour
+  22 light-colour
   14 light-effects
-  16 light-fixture
+  18 light-fixture
    3 light-frames
   17 light-patch
   13 light-playback

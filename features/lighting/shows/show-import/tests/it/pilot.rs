@@ -81,10 +81,16 @@ pub fn of_group<'r>(project: &project::ProjectState, readings: &'r [stage_pictur
     readings.iter().filter(|r| chans.contains(&r.fixture.chan)).collect()
 }
 
-/// The colour Wall Bars show, the first of them.
-fn wall_bars(room: &project::ProjectState, presses: &[(playback::ColumnId, &str, f64)]) -> [u8; 3] {
+/// The colour Wall Bars show (at full) and their level, the first of them.
+fn wall_bars_lit(room: &project::ProjectState, presses: &[(playback::ColumnId, &str, f64)]) -> ([u8; 3], f32) {
     let read = shown(room, &[pressing(presses)]);
-    of_group(room, &read, "Wall Bars")[0].fixture.colour
+    let bar = &of_group(room, &read, "Wall Bars")[0].fixture;
+    (bar.colour, bar.intensity)
+}
+
+/// The colour Wall Bars show, at full.
+fn wall_bars(room: &project::ProjectState, presses: &[(playback::ColumnId, &str, f64)]) -> [u8; 3] {
+    wall_bars_lit(room, presses).0
 }
 
 /// A press's intensity scales its level and changes nothing else (the
@@ -99,10 +105,10 @@ fn a_press_intensity_scales_its_level_and_changes_nothing_else() {
     let room = room();
     let (level, colour) = (column(&room, "Wall Bars level"), column(&room, "Wall Bars colour"));
     let (bars, bars_level) = (column(&room, "Bars colour"), column(&room, "Bars level"));
-    let full = wall_bars(&room, &[(colour, "Blue", 1.0), (level, "Full", 1.0)]);
-    let low = wall_bars(&room, &[(colour, "Blue", 1.0), (level, "Full", 0.3)]);
-    let scaled = full.map(|c| (f32::from(c) * 0.3).round() as i32);
-    assert!(low.iter().zip(scaled).all(|(a, b)| (i32::from(*a) - b).abs() <= 1), "Blue at 0.3: {low:?}, Blue full {full:?}");
+    let (full, at_full) = wall_bars_lit(&room, &[(colour, "Blue", 1.0), (level, "Full", 1.0)]);
+    let (low, at_low) = wall_bars_lit(&room, &[(colour, "Blue", 1.0), (level, "Full", 0.3)]);
+    assert!((at_low - 0.3 * at_full).abs() < 0.02, "the level at 0.3: {at_low} against {at_full}");
+    assert!(low.iter().zip(full).all(|(a, b)| a.abs_diff(b) <= 3), "the same Blue: {low:?} against {full:?}");
     assert!(low[2] > low[0] && low[2] > low[1], "still blue: {low:?}");
     // The Bars' Green on a later lane wins Wall Bars at any intensity of
     // either; on an earlier one, Wall Bars' Blue does.
@@ -181,4 +187,35 @@ fn the_starting_desk_has_scheme_slots_levels_and_hits_that_light() {
 
 fn column_of(room: &project::ProjectState, name: &str) -> playback::ColumnId {
     column(room, name)
+}
+
+/// What the stage reads (the check's and the picture's) is what the rig
+/// shows (the pilot's finding 4): a mover's colour is its wheel's, a bar
+/// with no dimmer reads its level from its colour, a bar's colour reads as
+/// the palette it was solved for, not as its emitters' bytes, and a tower's
+/// lamp reads its own channels.
+#[test]
+fn the_stage_reads_what_the_rig_shows() {
+    let room = room();
+    let press = |presses: &[(&str, &str)]| -> Vec<stage_picture::Reading> {
+        let presses: Vec<(playback::ColumnId, &str, f64)> = presses.iter().map(|(c, e)| (column(&room, c), *e, 1.0)).collect();
+        shown(&room, &[pressing(&presses)])
+    };
+    let first = |read: &[stage_picture::Reading], group: &str| of_group(&room, read, group)[0].fixture.clone();
+    let movers = press(&[("Movers colour", "Red"), ("Movers level", "Full")]);
+    let mover = first(&movers, "Movers");
+    let m = room.patch.get(mover.chan).unwrap();
+    let b = bytes(&room, &[pressing(&[(column(&room, "Movers colour"), "Red", 1.0), (column(&room, "Movers level"), "Full", 1.0)])]);
+    let at = usize::from(m.addresses[0].start_channel) - 1;
+    println!("MOVERBYTES {:?}", &b[at..at + 11]);
+    assert!(mover.colour[0] > 200 && mover.colour[1] < 60 && mover.colour[2] < 60, "the wheel's red: {:?}", mover.colour);
+    let half = press(&[("Wall Bars colour", "Green"), ("Wall Bars level", "Half")]);
+    let bar = first(&half, "Wall Bars");
+    assert!((bar.intensity - 0.5).abs() < 0.1, "at Half, read from its colour: {}", bar.intensity);
+    let green = [0.1_f32, 0.85, 0.2].map(|c| c / 0.85 * 255.0);
+    assert!(bar.colour.iter().zip(green).all(|(a, b)| (f32::from(*a) - b).abs() < 30.0), "Green as the palette, at full: {:?} against {green:?}", bar.colour);
+    let lamps = press(&[("Tower Lamps colour", "Blue"), ("Tower Lamps level", "Full")]);
+    let lamp = first(&lamps, "Tower Lamps");
+    assert!(lamp.colour[2] > 200 && lamp.colour[2] > lamp.colour[0], "a lamp's own blue: {:?}", lamp.colour);
+    assert!(lamp.intensity > 0.9);
 }
