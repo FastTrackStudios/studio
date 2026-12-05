@@ -283,51 +283,32 @@ impl ProjectState {
         actions
     }
 
+    /// The actions that make `patch` and its fixture types (`fixtures`)
+    /// this project's rig in place of the one it has (#927's import): its
+    /// fixtures, groups, focus points and role bindings out, every fixture
+    /// type out, then the new ones in as the building actions put them.
+    /// The show, its items and everything else stay.
+    pub fn rig_actions(&self, fixtures: &fixture::FixtureLibrary, patch: &patch::Patch) -> Vec<ProjectAction> {
+        let mut actions: Vec<ProjectAction> = Vec::new();
+        if !self.patch.bindings().is_empty() {
+            actions.push(PatchAction::SetBindings { bindings: patch::Bindings::default() }.into());
+        }
+        actions.extend(self.patch.fixtures().map(|p| PatchAction::RemoveFixture { chan: p.fixture.chan }.into()));
+        actions.extend(self.patch.groups().iter().map(|g| PatchAction::RemoveFixtureGroup { name: g.name.clone() }.into()));
+        actions.extend(self.patch.focus_points().iter().map(|p| PatchAction::RemoveFocusPoint { name: p.name.clone() }.into()));
+        actions.extend(self.fixtures.types().map(|t| FixtureAction::RemoveType { name: t.name.clone() }.into()));
+        if patch.venue.is_empty() && !self.patch.venue.is_empty() {
+            actions.push(PatchAction::SetVenue { venue: String::new() }.into());
+        }
+        actions.extend(rig_building_actions(fixtures, patch));
+        actions
+    }
+
     /// The fixture types, the patch and the show, from nothing. A fixture
     /// is added unpatched and then given its addresses, forced: a patch
     /// may hold a conflict (reported), which only `force` makes again.
     pub(crate) fn lighting_building_actions(&self) -> Vec<ProjectAction> {
-        let mut actions: Vec<ProjectAction> = Vec::new();
-        actions.extend(self.fixtures.types().map(|t| FixtureAction::AddType { fixture_type: t.clone() }.into()));
-        if !self.patch.venue.is_empty() {
-            actions.push(PatchAction::SetVenue { venue: self.patch.venue.clone() }.into());
-        }
-        for patched in self.patch.fixtures() {
-            let chan = patched.fixture.chan;
-            actions.push(
-                PatchAction::AddFixture {
-                    fixture: patched.fixture.clone(),
-                    address: None,
-                    force: true,
-                }
-                .into(),
-            );
-            if !patched.addresses.is_empty() {
-                let addresses = patched.addresses.clone();
-                actions.push(PatchAction::SetAddresses { chan, addresses, force: true }.into());
-            }
-            if patched.placement.is_some() {
-                let placement = patched.placement.clone();
-                actions.push(PatchAction::SetPlacement { chan, placement }.into());
-            }
-            if !patched.label.is_empty() {
-                actions.push(PatchAction::SetLabel { chan, label: patched.label.clone() }.into());
-            }
-            if !patched.gel.is_empty() {
-                actions.push(PatchAction::SetGel { chan, gel: patched.gel.clone() }.into());
-            }
-            if patched.cell.is_some() {
-                actions.push(PatchAction::SetCell { chan, cell: patched.cell }.into());
-            }
-            if !patched.tags.is_empty() {
-                actions.push(PatchAction::SetTags { chan, tags: patched.tags.clone() }.into());
-            }
-        }
-        actions.extend(self.patch.groups().iter().map(|group| PatchAction::AddFixtureGroup { group: group.clone() }.into()));
-        actions.extend(self.patch.focus_points().iter().map(|point| PatchAction::SetFocusPoint { point: point.clone() }.into()));
-        if !self.patch.bindings().is_empty() {
-            actions.push(PatchAction::SetBindings { bindings: self.patch.bindings().clone() }.into());
-        }
+        let mut actions = rig_building_actions(&self.fixtures, &self.patch);
         let show = &self.show;
         if !show.library.is_empty() {
             actions.push(ShowAction::SetLibrary { library: show.library.clone() }.into());
@@ -612,6 +593,54 @@ pub fn list_building_actions(list: &CueList) -> Vec<ProjectAction> {
             }
             .into(),
         );
+    }
+    actions
+}
+
+/// The fixture types and the patch, from nothing. A fixture is added
+/// unpatched and then given its addresses, forced: a patch may hold a
+/// conflict (reported), which only `force` makes again.
+fn rig_building_actions(fixtures: &fixture::FixtureLibrary, patch: &patch::Patch) -> Vec<ProjectAction> {
+    let mut actions: Vec<ProjectAction> = Vec::new();
+    actions.extend(fixtures.types().map(|t| FixtureAction::AddType { fixture_type: t.clone() }.into()));
+    if !patch.venue.is_empty() {
+        actions.push(PatchAction::SetVenue { venue: patch.venue.clone() }.into());
+    }
+    for patched in patch.fixtures() {
+        let chan = patched.fixture.chan;
+        actions.push(
+            PatchAction::AddFixture {
+                fixture: patched.fixture.clone(),
+                address: None,
+                force: true,
+            }
+            .into(),
+        );
+        if !patched.addresses.is_empty() {
+            let addresses = patched.addresses.clone();
+            actions.push(PatchAction::SetAddresses { chan, addresses, force: true }.into());
+        }
+        if patched.placement.is_some() {
+            let placement = patched.placement.clone();
+            actions.push(PatchAction::SetPlacement { chan, placement }.into());
+        }
+        if !patched.label.is_empty() {
+            actions.push(PatchAction::SetLabel { chan, label: patched.label.clone() }.into());
+        }
+        if !patched.gel.is_empty() {
+            actions.push(PatchAction::SetGel { chan, gel: patched.gel.clone() }.into());
+        }
+        if patched.cell.is_some() {
+            actions.push(PatchAction::SetCell { chan, cell: patched.cell }.into());
+        }
+        if !patched.tags.is_empty() {
+            actions.push(PatchAction::SetTags { chan, tags: patched.tags.clone() }.into());
+        }
+    }
+    actions.extend(patch.groups().iter().map(|group| PatchAction::AddFixtureGroup { group: group.clone() }.into()));
+    actions.extend(patch.focus_points().iter().map(|point| PatchAction::SetFocusPoint { point: point.clone() }.into()));
+    if !patch.bindings().is_empty() {
+        actions.push(PatchAction::SetBindings { bindings: patch.bindings().clone() }.into());
     }
     actions
 }

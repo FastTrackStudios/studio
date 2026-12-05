@@ -341,6 +341,7 @@ impl Action {
             | Action::Playback(_)
             | Action::PlaybackRead(_)
             | Action::LightingItemRead(_)
+            | Action::PatchImport(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::MixRead(_)
@@ -606,6 +607,9 @@ pub enum Refusal {
     /// The desk's or a press's (an unknown column, a flash selected…).
     #[error(transparent)]
     Playback(playback::PlaybackError),
+    /// A rig's import (no such venue, a file that doesn't read).
+    #[error(transparent)]
+    PatchImport(patch::PatchImportError),
     /// A read of the lights' (a stage picture of no size).
     #[error(transparent)]
     LightsRead(lights::LightsReadError),
@@ -729,6 +733,7 @@ from_errors!(
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
     Playback(playback::PlaybackError),
+    PatchImport(patch::PatchImportError),
     LightsRead(lights::LightsReadError),
     Hand(show::HandError),
     Setlist(setlist::SetlistError),
@@ -1864,6 +1869,9 @@ actions! {
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
+    }
+    PatchImport("patch_import", patch::PatchImport, patch::PatchImport) {
+        ImportVenue "import_venue" Changes,
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,
