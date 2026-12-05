@@ -1045,7 +1045,7 @@ fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
     let check = lens.call("lighting.check", json!({ "per_second": 20 })).unwrap();
     let compared = check["colours"].as_array().unwrap().len();
     assert!(compared >= 25, "the colours (not the splits) compared: {compared} of {}", colours.len());
-    let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 0.5).collect();
+    let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 1.0).collect();
     assert!(wrong.is_empty(), "{} colours, these not as pressed: {wrong:#?}", colours.len());
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
 }
@@ -1151,4 +1151,37 @@ fn clear_removes_clips_by_lane_and_section_in_one_step() {
     surface.call("history.undo", json!({})).unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 5, "one undo brings the clear back");
+}
+
+/// Movers make colour with a wheel: pressed a colour the wheel shows as
+/// another, the finding names what the wheel has.
+#[test]
+fn a_wheel_fixture_not_as_pressed_lists_its_wheel() {
+    let (_, lens) = room138();
+    let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
+    let column = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].clone();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "c", "column": column("colour") }, { "name": "l", "column": column("intensity") }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "section": "Verse" }, "press": { "column": column("colour"), "entry": "Blue" } },
+        { "lane": 2, "at": { "section": "Verse" }, "press": { "column": column("intensity"), "entry": "Full" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let found = check["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "not_as_pressed").cloned().unwrap_or_else(|| panic!("{:#}", check["findings"]));
+    assert!(found["wheel"].as_array().unwrap().iter().any(|c| c == "blue") && found["says"].as_str().unwrap().contains("with a wheel, which has: white, red"), "{found:#}");
+}
+
+/// A crossfade between two colours isn't read as either being wrong: each
+/// is read once faded in and until its fade out, so both are wholly as
+/// pressed.
+#[test]
+fn colours_are_read_away_from_their_fades() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 }, "fade_out": 4 },
+        { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Blue", "level": 1.0 }, "fade_in": 4 },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
+    let colours = check["colours"].as_array().unwrap();
+    assert_eq!(colours.iter().map(|c| c["as_pressed"].clone()).collect::<Vec<_>>(), vec![json!(1.0), json!(1.0)], "{colours:#?}");
 }

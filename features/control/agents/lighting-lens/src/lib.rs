@@ -1774,16 +1774,14 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             let tally = match tallies.iter().position(|t| t.key == key) {
                 Some(n) => &mut tallies[n],
                 None => {
-                    tallies.push(Tally { key, expected: want.rgb, samples: 0, off: 0, rendered: [0.0; 3] });
+                    tallies.push(Tally { key, chans: want.chans.clone(), expected: want.rgb, samples: 0, off: 0, rendered: BTreeMap::new() });
                     tallies.last_mut().expect("just pushed")
                 }
             };
             tally.samples += 1;
             if hue_distance(mean, tally.expected) > COLOUR_TOLERANCE {
                 tally.off += 1;
-                for (sum, value) in tally.rendered.iter_mut().zip(mean) {
-                    *sum += value;
-                }
+                *tally.rendered.entry(rgb_name(mean)).or_default() += 1;
             }
         }
         for group in groups {
@@ -1862,10 +1860,19 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     }
     for tally in tallies.iter().filter(|t| t.wrong()) {
         let (group, section, colour) = &tally.key;
-        findings.push(json!({
+        let wheel = wheel_colours(project, &tally.chans);
+        let why = match &wheel {
+            Some(slots) => format!("{group}'s fixtures make colour with a wheel, which has: {} (press the nearest of these)", slots.join(", ")),
+            None => "the fixtures can't make it, or something over it on another lane or a higher priority wins".to_owned(),
+        };
+        let mut finding = json!({
             "kind": "not_as_pressed", "group": group, "section": section, "colour": colour,
-            "says": format!("{group} in {section}: pressed {colour} ({}), renders {} ({:.0}% of the time): the fixtures can't make it, or something over it on another lane or a higher priority wins; see lighting_picture there", rgb_name(tally.expected), tally.renders(), 100.0 * tally.off as f64 / tally.samples as f64),
-        }));
+            "says": format!("{group} in {section}: pressed {colour} ({}), renders {} ({:.0}% of the time): {why}; see lighting_picture there", rgb_name(tally.expected), tally.renders(), 100.0 * tally.off as f64 / tally.samples as f64),
+        });
+        if let Some(slots) = wheel {
+            finding["wheel"] = json!(slots);
+        }
+        findings.push(finding);
     }
     let sections: Vec<Value> = spans
         .iter()
@@ -1986,6 +1993,10 @@ fn asked(project: &ProjectState, kind: palette::PaletteKind) -> Vec<Asked> {
             let (from, to) = (seconds(clip.start), seconds(clip.start + clip.length));
             let fade = seconds(clip.start + clip.fade_in) - from;
             let settled = from + fade.max(SETTLING).min((to - from) / 2.0);
+            // Read away from its fades: until its fade out begins, or a
+            // little short of its end where the next clip fades in.
+            let fade_out = to - seconds(clip.start + clip.length - clip.fade_out);
+            let to = to - fade_out.max(EDGE).min((to - from) / 4.0);
             asked.push(Asked { group, chans, name, settled, to });
         }
     }
@@ -2017,6 +2028,10 @@ fn aim_of(project: &ProjectState, group: &str, position: &str) -> BTreeMap<fixtu
     let frame = evaluated.settled(2.0).clone();
     stage_picture::readings(&probe.patch, &probe.fixtures, |u| frame.universe(u)).into_iter().filter_map(|r| Some((r.fixture.chan, (r.fixture.pan?, r.fixture.tilt?)))).collect()
 }
+
+/// How far before a clip's end its colour and aim stop being read: the
+/// next clip may be fading in.
+const EDGE: f64 = 0.25;
 
 /// How far apart two pans are, degrees, the same aim a turn apart (a head
 /// with 540 degrees reaches some aims twice).
@@ -2069,15 +2084,37 @@ fn rgb_name(rgb: [f64; 3]) -> String {
     name_of(rgb.map(|c| c.round().clamp(0.0, 255.0) as u8))
 }
 
+/// The colours a wheel can make, when every fixture of `chans` that makes
+/// colour does it with a wheel and no mixing: its slots by colour name, in
+/// wheel order, each once. `None` when any mixes.
+fn wheel_colours(project: &ProjectState, chans: &[fixture::ChanId]) -> Option<Vec<String>> {
+    let mut slots: Vec<String> = Vec::new();
+    for chan in chans {
+        let patched = project.patch.fixtures().find(|p| p.fixture.chan == *chan)?;
+        let kind = project.fixtures.get(&patched.fixture.fixture_type)?;
+        if !kind.colour.emitters.is_empty() {
+            return None;
+        }
+        for slot in &kind.colour.wheel {
+            let name = if slot.colour.is_empty() { slot.name.clone() } else { slot.colour.clone() };
+            if !slots.contains(&name) {
+                slots.push(name);
+            }
+        }
+    }
+    (!slots.is_empty()).then_some(slots)
+}
+
 /// One group's pressed colour in one span, summed up over the check.
 struct Tally {
     /// Group, span, colour pressed.
     key: (String, String, String),
+    chans: Vec<fixture::ChanId>,
     expected: [f64; 3],
     samples: usize,
     off: usize,
-    /// The sum of the colours rendered when off.
-    rendered: [f64; 3],
+    /// The colours rendered when off, by name, how often each.
+    rendered: BTreeMap<String, usize>,
 }
 
 impl Tally {
@@ -2086,9 +2123,9 @@ impl Tally {
         self.samples > 0 && self.off * 2 > self.samples
     }
 
-    /// What it rendered when off, by name.
+    /// What it rendered most often when off, by name (no blend of them).
     fn renders(&self) -> String {
-        rgb_name(self.rendered.map(|c| c / self.off.max(1) as f64))
+        self.rendered.iter().max_by_key(|(_, n)| **n).map(|(name, _)| name.clone()).unwrap_or_default()
     }
 
     fn answer(&self) -> Value {
