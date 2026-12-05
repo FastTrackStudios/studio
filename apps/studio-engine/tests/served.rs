@@ -488,3 +488,150 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
 fn architect_mcp_tool(name: &str) -> String {
     name.replace('.', "_")
 }
+
+/// A made-up venue folder in the venue format: four pars (`36 LED Par
+/// Can`) in the group Pars, two moving heads (`Mini Gobo Moving Head
+/// Light`) in Heads, one focus point, Centre.
+fn made_up_venue(dir: &std::path::Path) {
+    let fixture = |chan: u32, address: u32, model: &str, name: &str, x: f64, z: f64, tags: &[&str]| {
+        json!({
+            "chan": chan, "address": address, "universe": 1, "global_address": address, "patched": true,
+            "manufacturer": "", "model": model, "name": name,
+            "position": { "x": x, "y": -2.0, "z": z }, "quat": { "w": 0.70711, "x": 0.70711, "y": 0.0, "z": 0.0 },
+            "tags": tags,
+        })
+    };
+    let mut fixtures: Vec<Value> = (0..4).map(|n| fixture(n + 1, 1 + 7 * n, "36 LED Par Can", &format!("Par {}", n + 1), f64::from(n) - 1.5, 2.5, &["Luminaire_LED_Wash", "Pars"])).collect();
+    fixtures.extend((0..2).map(|n| fixture(n + 5, 101 + 11 * n, "Mini Gobo Moving Head Light", &format!("Head {}", n + 1), f64::from(n) * 2.0 - 1.0, 3.0, &["Luminaire_Beam", "Heads"])));
+    let groups = json!([{ "channels": ["1", "2", "3", "4"], "label": "Pars", "target": "1" }, { "channels": ["5", "6"], "label": "Heads", "target": "2" }]);
+    let palettes = json!({ "colors": [], "focus": [{ "name": "Centre", "target": { "x": 0.0, "y": 0.6, "z": 1.5 } }] });
+    let venue = json!({ "name": "Made-up Hall", "profile": "Ignition", "version": 1 });
+    std::fs::create_dir_all(dir).expect("the venue's folder");
+    for (file, value) in [("fixtures.json", json!(fixtures)), ("groups.json", groups), ("palettes.json", palettes), ("venue.ig-venue", venue)] {
+        std::fs::write(dir.join(file), serde_json::to_string_pretty(&value).unwrap()).expect("a venue file");
+    }
+}
+
+/// A fresh song lit end to end over MCP, offline, in the recipe's order
+/// (#1149) and with only its tool sets (`core,lighting`): Paper Lanterns'
+/// form at 120 with its drums as markers; a made-up venue imported by its
+/// folder's path; a desk from that rig; the song, the desk and the hits
+/// read; a show with a lane per column; every section's presses in one
+/// call and the hits on the picks in one more; the check clean and the
+/// review passing every rule that applies, the drums' among them.
+#[test]
+fn a_fresh_song_is_lit_end_to_end_over_mcp() {
+    use std::sync::Arc;
+
+    struct Engined(Engine);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
+            self.0.run(request)
+        }
+    }
+    let (engine, library) = offline();
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL));
+    let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    let server = studio_mcp::server(Arc::new(architect_surface::Joined::new(vec![actions, lens])), None);
+    let session = std::sync::Mutex::new(studio_mcp::Session::with_sets(["core", "lighting"]));
+    let call = |tool: &str, args: Value| -> Value {
+        let mut replies = server.handle(&mut session.lock().unwrap(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }));
+        let reply = replies.remove(0);
+        assert_eq!(reply["result"]["isError"], false, "{tool} {args}: {reply:#}");
+        reply["result"]["structuredContent"].clone()
+    };
+
+    // The song: its form, and its drums as a drum track's onsets come in.
+    let form = [("Intro", 4), ("Verse", 8), ("Chorus", 8), ("Verse", 8), ("Chorus", 8), ("Bridge", 4), ("Chorus", 8), ("Outro", 4)];
+    let (mut bar, mut id) = (0, 1);
+    for (name, bars) in form {
+        call("marker_add_region", json!({ "region": { "id": id, "start": f64::from(bar) * 2.0, "end": f64::from(bar + bars) * 2.0, "name": name } }));
+        id += 1;
+        for n in 0..bars {
+            let at = |beat: u32| f64::from(bar + n) * 2.0 + f64::from(beat - 1) * 0.5;
+            let (kicks, snare): (&[u32], Option<&str>) = match name {
+                "Intro" => (&[1], None),
+                "Chorus" => (&[1, 2, 3, 4], Some("snare 90%")),
+                "Bridge" => (&[1, 3], None),
+                _ => (&[1, 3], Some("snare 60%")),
+            };
+            let mut marks: Vec<(f64, &str)> = kicks.iter().map(|beat| (at(*beat), "kick")).collect();
+            marks.extend(snare.into_iter().flat_map(|snare| [(at(2), snare), (at(4), snare)]));
+            if n == 0 && matches!(name, "Chorus" | "Bridge") {
+                marks.push((at(1), "crash"));
+            }
+            for (at, name) in marks {
+                call("marker_add_marker", json!({ "marker": { "id": 1000 + id, "at": at, "name": name } }));
+                id += 1;
+            }
+        }
+        bar += bars;
+    }
+
+    // 1. The venue, by its folder's path.
+    let folder = library.path().join("Made-up Hall");
+    made_up_venue(&folder);
+    let venue = call("lighting_import_venue", json!({ "venue": folder }));
+    assert_eq!((venue["fixtures"].clone(), venue["left_out"].clone()), (json!(6), json!([])), "{venue:#}");
+    // 2. The desk from that rig.
+    let made = call("lighting_desk_from_rig", json!({}));
+    let desk = made["desk"].as_array().expect("the desk").clone();
+    let column = |group: &str, family: &str| -> (u64, Vec<String>) {
+        let found = desk.iter().find(|c| c["target"]["group"] == group && c["family"] == family).unwrap_or_else(|| panic!("a {family} column on {group}: {desk:#?}"));
+        (found["column"].as_u64().unwrap(), found["entries"].as_array().unwrap().iter().filter_map(|e| e["name"].as_str().map(str::to_owned)).filter(|n| n != "OFF").collect())
+    };
+    let (pars_level, levels) = column("Pars", "intensity");
+    let (pars_colour, colours) = column("Pars", "colour");
+    let (heads_level, _) = column("Heads", "intensity");
+    let (heads_position, positions) = column("Heads", "position");
+    let (pars_hits, hit_entries) = column("Pars", "hit");
+    assert!(levels.contains(&"Full".to_owned()) && levels.contains(&"Half".to_owned()) && colours.len() >= 3 && positions.contains(&"Centre".to_owned()), "{desk:#?}");
+    // 3. Read: the song and its hits.
+    let song = call("lighting_song", json!({}));
+    assert_eq!(song["sections"].as_array().map(Vec::len), Some(8));
+    let hits = call("lighting_hits", json!({}));
+    assert_eq!(hits["counts"]["crash"], 4, "{}", hits["counts"]);
+    // 4. A show with a lane per column.
+    let lanes = [("Pars level", pars_level), ("Pars colour", pars_colour), ("Heads level", heads_level), ("Heads position", heads_position), ("Pars hits", pars_hits)];
+    let show = call("lighting_start_show", json!({ "lanes": lanes.iter().map(|(name, column)| json!({ "name": name, "column": column })).collect::<Vec<_>>() }));
+    let item = show["item"].clone();
+    // 5. Every section's presses, in one call: calm verses, full choruses
+    // with the heads on Centre, each section its own colour from the one
+    // before.
+    let press = |lane: u32, section: &str, nth: u32, column: u64, entry: &str| json!({ "lane": lane, "at": { "section": section, "nth": nth }, "press": { "column": column, "entry": entry } });
+    let (a, b, c) = (colours[0].as_str(), colours[1].as_str(), colours[2].as_str());
+    let mut presses = Vec::new();
+    for (section, nth, level, colour, heads) in [("Intro", 1, "Half", c, false), ("Verse", 1, "Half", a, false), ("Chorus", 1, "Full", b, true), ("Verse", 2, "Half", a, false), ("Chorus", 2, "Full", b, true), ("Bridge", 1, "Full", c, true), ("Chorus", 3, "Full", b, true), ("Outro", 1, "Half", c, false)] {
+        presses.push(press(1, section, nth, pars_level, level));
+        presses.push(press(2, section, nth, pars_colour, colour));
+        if heads {
+            presses.push(press(3, section, nth, heads_level, "Full"));
+            presses.push(press(4, section, nth, heads_position, "Centre"));
+        }
+    }
+    call("lighting_place", json!({ "item": item, "placements": presses }));
+    // 6. The hits on the picks, in one more.
+    let hit = hit_entries.iter().find(|e| *e == "Full").unwrap_or(&hit_entries[0]).clone();
+    let picks: Vec<Value> = hits["picks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["onsets"].as_array().unwrap().clone())
+        .map(|onset| {
+            let at = onset["seconds"].as_f64().unwrap();
+            json!({ "lane": 5, "at": { "seconds": [at, at + 0.25] }, "press": { "column": pars_hits, "entry": hit } })
+        })
+        .collect();
+    assert!(picks.len() > 20 && picks.len() < 60, "the big ones, not every kick: {}", picks.len());
+    call("lighting_place", json!({ "item": item, "placements": picks }));
+    // 7. Checked and reviewed.
+    let check = call("lighting_check", json!({ "per_second": 4 }));
+    assert_eq!(check["ok"], true, "{:#}", check["findings"]);
+    let review = call("lighting_review", json!({}));
+    assert_eq!(review["ok"], true, "{review:#}");
+    let drums = review["rules"].as_array().unwrap().iter().find(|r| r["rule"] == "hits_follow_the_drums").unwrap();
+    assert_eq!((drums["applies"].clone(), drums["passed"].clone()), (json!(true), json!(true)));
+    let unreachable = call("lighting_item_read_unreachable", json!({ "item": item }));
+    let unreachable = if unreachable.is_array() { unreachable } else { unreachable["result"].clone() };
+    assert_eq!(unreachable, json!([]), "every clip a press");
+}
