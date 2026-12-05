@@ -59,6 +59,19 @@ pub fn shown(project: &project::ProjectState, items: &[item::Item]) -> Vec<stage
     stage_picture::readings(&project.patch, &project.fixtures, |u| numbers.iter().position(|n| *n == u && u != 0).map(|i| &frame[i]))
 }
 
+/// Universe 1's bytes at 2 s with `items` playing.
+pub fn bytes(project: &project::ProjectState, items: &[item::Item]) -> Vec<u8> {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(items, &project.show.desk, &playback::Live::default(), &project.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let mut frame = Vec::new();
+    for k in 0..=80 {
+        frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).universe(1).unwrap().to_vec();
+    }
+    frame
+}
+
 /// The readings of group `name`'s fixtures.
 pub fn of_group<'r>(project: &project::ProjectState, readings: &'r [stage_picture::Reading], name: &str) -> Vec<&'r stage_picture::Reading> {
     let chans = &project.patch.groups().iter().find(|g| g.name == name).unwrap_or_else(|| panic!("no group {name}")).chans;
@@ -97,4 +110,28 @@ fn a_press_intensity_scales_its_level_and_changes_nothing_else() {
     }
     let before = |blue: f64| wall_bars(&room, &[(bars, "Green", 1.0), (bars_level, "Full", 1.0), (colour, "Blue", blue), (level, "Full", 1.0)]);
     assert_eq!(before(0.8), before(1.0), "a colour press's intensity changes nothing");
+}
+
+/// A tower's lamps and its master (the pilot's finding 2): Towers holds the
+/// four fixtures' own records (the master: level, strobe, the bar's
+/// colour), Tower Lamps their 24 lamps (each its own white and RGB). A
+/// colour on the lamps shows under the towers' level: the starting desk's
+/// Towers level is on their lamps too. Under no level the lamps are dark,
+/// as any fixture with a dimmer is. The patch says how the groups stand.
+#[test]
+fn a_towers_level_opens_its_lamps_and_the_groups_say_how_they_stand() {
+    let room = room();
+    let (colour, towers, lamps_level) = (column(&room, "Tower Lamps colour"), column(&room, "Towers level"), column(&room, "Tower Lamps level"));
+    let dark = bytes(&room, &[pressing(&[(colour, "Blue", 1.0)])]);
+    assert!(dark[..33].iter().all(|b| *b == 0), "no level, dark: {:?}", &dark[..33]);
+    let under_towers = bytes(&room, &[pressing(&[(colour, "Blue", 1.0), (towers, "Full", 1.0)])]);
+    let under_lamps = bytes(&room, &[pressing(&[(colour, "Blue", 1.0), (lamps_level, "Full", 1.0)])]);
+    assert_eq!(&under_towers[..33], &under_lamps[..33], "the towers' level opens the lamps as their own does");
+    assert!(under_towers[0] == 255 && under_towers[17] == 255, "the master open, lamp 1's blue up: {:?}", &under_towers[..33]);
+    let relations = room.patch.relations();
+    let of = |name: &str| relations.iter().find(|r| r.name == name).unwrap().clone();
+    assert_eq!(of("Tower Lamps").needs_master, vec!["Towers".to_string()]);
+    assert!(of("Towers").lamps_in.contains(&"Tower Lamps".to_string()), "{:?}", of("Towers"));
+    assert!(of("Bars").covers.contains(&"Wall Bars".to_string()) && of("Wall Bars").within.contains(&"Bars".to_string()));
+    assert!(of("Tower Lamps").covers.contains(&"Tower 1".to_string()));
 }

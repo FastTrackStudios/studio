@@ -255,6 +255,49 @@ impl Patch {
         self.fixtures.values()
     }
 
+    /// The lamps of the fixtures whose own records (lamp 0, the master) are
+    /// among `chans`: every record patched lamp by lamp (`cell` from 1) at
+    /// the same first address as one of them, by channel number.
+    #[must_use]
+    pub fn lamps_of(&self, chans: &[ChanId]) -> Vec<ChanId> {
+        let masters: Vec<&DmxAddress> = chans.iter().filter_map(|chan| self.fixtures.get(chan)).filter(|p| p.cell == Some(0)).filter_map(|p| p.addresses.first()).collect();
+        self.fixtures.values().filter(|p| p.cell.is_some_and(|cell| cell > 0) && p.addresses.first().is_some_and(|a| masters.contains(&a))).map(|p| p.fixture.chan).collect()
+    }
+
+    /// The masters (lamp 0's records) of the lamps among `chans`.
+    #[must_use]
+    pub fn masters_of(&self, chans: &[ChanId]) -> Vec<ChanId> {
+        let lamps: Vec<&DmxAddress> = chans.iter().filter_map(|chan| self.fixtures.get(chan)).filter(|p| p.cell.is_some_and(|cell| cell > 0)).filter_map(|p| p.addresses.first()).collect();
+        self.fixtures.values().filter(|p| p.cell == Some(0) && p.addresses.first().is_some_and(|a| lamps.contains(&a))).map(|p| p.fixture.chan).collect()
+    }
+
+    /// How each group (with a fixture) stands to the others, in the patch's
+    /// order: what an agent choosing groups that don't light the same
+    /// fixtures twice needs, without intersecting channel lists.
+    #[must_use]
+    pub fn relations(&self) -> Vec<GroupRelations> {
+        let groups: Vec<&Group> = self.groups.iter().filter(|g| !g.chans.is_empty()).collect();
+        let names = |pick: &dyn Fn(&Group) -> bool| -> Vec<String> { groups.iter().filter(|g| pick(g)).map(|g| g.name.clone()).collect() };
+        let inside = |a: &[ChanId], b: &[ChanId]| a.iter().all(|c| b.contains(c));
+        groups
+            .iter()
+            .map(|group| {
+                let other = |g: &Group| g.name != group.name;
+                let masters = self.masters_of(&group.chans);
+                let lamps = self.lamps_of(&group.chans);
+                let missing = |of: &[ChanId]| of.iter().any(|c| !group.chans.contains(c));
+                GroupRelations {
+                    name: group.name.clone(),
+                    covers: names(&|g| other(g) && inside(&g.chans, &group.chans)),
+                    within: names(&|g| other(g) && inside(&group.chans, &g.chans) && !inside(&g.chans, &group.chans)),
+                    overlaps: names(&|g| other(g) && g.chans.iter().any(|c| group.chans.contains(c)) && !inside(&g.chans, &group.chans) && !inside(&group.chans, &g.chans)),
+                    needs_master: if missing(&masters) { names(&|g| other(g) && masters.iter().all(|m| g.chans.contains(m)) && !masters.is_empty()) } else { Vec::new() },
+                    lamps_in: if missing(&lamps) { names(&|g| other(g) && !lamps.is_empty() && inside(&g.chans, &lamps)) } else { Vec::new() },
+                }
+            })
+            .collect()
+    }
+
     #[must_use]
     pub fn groups(&self) -> &[Group] {
         &self.groups
@@ -774,6 +817,25 @@ pub enum PatchImport {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<String>,
     },
+}
+
+/// How one group stands to the others ([`Patch::relations`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GroupRelations {
+    pub name: String,
+    /// Groups all of whose fixtures are in this one.
+    pub covers: Vec<String>,
+    /// Groups this one's fixtures are all in (and more).
+    pub within: Vec<String>,
+    /// Groups sharing some fixtures with this one, neither holding the other.
+    pub overlaps: Vec<String>,
+    /// For a group of lamps patched lamp by lamp whose fixtures' own
+    /// records it doesn't hold: the groups that hold all of them. Their
+    /// level is what opens these lamps' fixtures (a tower's master).
+    pub needs_master: Vec<String>,
+    /// For a group of fixtures' own records whose lamps it doesn't hold: the
+    /// groups of those lamps (its colour is theirs).
+    pub lamps_in: Vec<String>,
 }
 
 /// Why a rig wasn't imported.

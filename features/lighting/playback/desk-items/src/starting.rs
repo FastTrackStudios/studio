@@ -7,7 +7,10 @@
 //! every fixture, named "All", when the patch has no group):
 //!
 //! - **level**: Full, Half (made when the show has no intensity palette of
-//!   the name), every other intensity palette, OFF;
+//!   the name), every other intensity palette, OFF; for a group of
+//!   fixtures' own records (a tower's master) whose lamps it doesn't hold,
+//!   on those lamps too, so its level opens them (a lamp's colour shows
+//!   only at a level: the lamps' own column dims them one by one);
 //! - **colour**, when a fixture of it mixes or has a wheel: every colour
 //!   palette (splits too), OFF;
 //! - **position**, when a fixture of it moves: every position palette, OFF;
@@ -128,7 +131,12 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
     };
     for (group, target, chans) in &groups {
         let can = can(patch, fixtures, chans);
-        add(format!("{group} level"), target, Family::Intensity, Tier::Look, entries(&levels, true, Mode::Latch));
+        let lamps: Vec<u32> = patch.lamps_of(chans).into_iter().filter(|chan| !chans.contains(chan)).collect();
+        let level_target = match target {
+            Some(target) if !lamps.is_empty() => Some(Target::Union(vec![target.clone(), Target::Fixtures(lamps)])),
+            other => other.clone(),
+        };
+        add(format!("{group} level"), &level_target, Family::Intensity, Tier::Look, entries(&levels, true, Mode::Latch));
         if can.colour {
             add(format!("{group} colour"), target, Family::Colour, Tier::Look, entries(&colours, true, Mode::Latch));
         }
