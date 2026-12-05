@@ -436,6 +436,13 @@ impl Lens {
             return Err(wrong("a press plays on its column's target at its tier: no `target` or `priority` of its own"));
         }
         let column = desk_column(project, press["column"].as_u64().ok_or_else(|| wrong("`press.column` is a desk column's id"))?, "lighting.place")?;
+        if !args["intensity"].is_null() && matches!(column.family, playback::Family::Colour | playback::Family::Position | playback::Family::Beam) {
+            let levels: Vec<String> = project.show.desk.columns.iter().filter(|c| c.family == playback::Family::Intensity && c.target == column.target).flat_map(|c| c.entries.iter().map(|e| e.name.clone())).collect();
+            return Err(Fault::bad_arguments(
+                "lighting.place",
+                format!("`intensity` does nothing on a {} press: it scales a level. Press the group's level column instead ({}), or give `intensity` on that level press", json!(column.family).as_str().unwrap_or("colour"), if levels.is_empty() { "none on this target".to_owned() } else { levels.join(", ") }),
+            ));
+        }
         let entry = press["entry"].as_str().ok_or_else(|| wrong("`press.entry` is an entry's name"))?;
         if !column.entries.iter().any(|e| e.name == entry) {
             let names: Vec<&str> = column.entries.iter().map(|e| e.name.as_str()).collect();

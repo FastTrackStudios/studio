@@ -852,3 +852,95 @@ fn the_rig_says_how_its_groups_stand() {
     assert!(group("Heads").get("overlaps").is_none() && group("Heads").get("covers").is_none());
     assert!(rig["fixtures"][0]["cell"].is_null() && rig["fixtures"][0]["master"].is_null());
 }
+
+/// A fresh song with Room 138's rig, palettes and library and its
+/// starting desk, as `patch_import.import_venue` and
+/// `desk_convert.desk_from_rig` make them; Verse 0-8 s, Chorus 8-16 s.
+fn room138() -> (Arc<dyn Surface>, Lens) {
+    let data = lighting_data::root().join("data");
+    let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
+    docs.load_aliases(data.join("gdtf/aliases.json"));
+    let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let fresh = ProjectState::default();
+    let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
+    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
+    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+    lit.show.palettes.palettes.extend(made.palettes);
+    for (name, palettes) in &made.scenes {
+        lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    }
+    lit.show.desk = made.desk;
+    let document = Arc::new(Document::default());
+    document.0.lock().unwrap().0 = lit;
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document, session::Author::LOCAL));
+    for (n, (name, start, end)) in [("Verse", 0.0, 8.0), ("Chorus", 8.0, 16.0)].into_iter().enumerate() {
+        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    }
+    let lens = Lens::new(surface.clone());
+    (surface, lens)
+}
+
+/// On Room 138's rig, read as the stage now reads it (colours at full
+/// through the LED model, movers by their wheel, bars' level from their
+/// colour, lamps by their own channels), each of four groups that don't
+/// overlap pressed a colour and a level renders as pressed; and Bars
+/// pressed Green on a later lane over Wall Bars' Blue is found: Wall Bars
+/// were pressed Blue and render green.
+#[test]
+fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
+    let (surface, lens) = room138();
+    let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap()["desk"].clone();
+    let column = |name: &str| desk.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no column {name}"))["column"].as_u64().unwrap();
+    let groups = ["Wall Bars", "Tower Lamps", "Movers", "RockStrips"];
+    let mut lanes = Vec::new();
+    for group in groups {
+        lanes.push(json!({ "name": format!("{group} colour"), "column": column(&format!("{group} colour")) }));
+        lanes.push(json!({ "name": format!("{group} level"), "column": column(&format!("{group} level")) }));
+    }
+    let show = lens.call("lighting.start_show", json!({ "lanes": lanes })).unwrap();
+    let mut presses = Vec::new();
+    for (n, group) in groups.iter().enumerate() {
+        let lane = |k: usize| u32::try_from(2 * n + k + 1).unwrap();
+        // The movers' wheel: Red and Green. (Blue on them reads the wheel's
+        // pale blue, though the wheel has a blue: the check says so.)
+        let colours = if *group == "Movers" { [("Verse", "Green"), ("Chorus", "Red")] } else { [("Verse", "Blue"), ("Chorus", "Red")] };
+        for (section, colour) in colours {
+            presses.push(json!({ "lane": lane(0), "at": { "section": section }, "press": { "column": column(&format!("{group} colour")), "entry": colour } }));
+            presses.push(json!({ "lane": lane(1), "at": { "section": section }, "press": { "column": column(&format!("{group} level")), "entry": "Full" } }));
+        }
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": presses })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let colours = check["colours"].as_array().unwrap();
+    for group in groups {
+        for section in ["Verse", "Chorus"] {
+            let seen = colours.iter().find(|c| c["group"] == group && c["section"] == section).unwrap_or_else(|| panic!("{group} in {section} compared: {colours:#?}"));
+            assert_eq!(seen["as_pressed"], 1.0, "{seen}");
+        }
+    }
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+
+    // Bars (which covers Wall Bars) pressed Green on a later lane.
+    let item = show["item"].as_u64().unwrap();
+    surface.call("lighting_item.edit_lighting", json!({ "id": item, "edit": { "edit": "add_lane", "lane": 20, "name": "Bars colour", "index": 20 } })).unwrap();
+    surface.call("lighting_item.edit_lighting", json!({ "id": item, "edit": { "edit": "add_lane", "lane": 21, "name": "Bars level", "index": 21 } })).unwrap();
+    lens.call("lighting.place", json!({ "item": item, "placements": [
+        { "lane": 20, "at": { "section": "Verse" }, "press": { "column": column("Bars colour"), "entry": "Green" } },
+        { "lane": 21, "at": { "section": "Verse" }, "press": { "column": column("Bars level"), "entry": "Full" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let says: Vec<&str> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_as_pressed").filter_map(|f| f["says"].as_str()).collect();
+    assert!(says.iter().any(|s| s.starts_with("Wall Bars in Verse: pressed Blue") && s.contains("renders green")), "{says:#?}");
+}
+
+/// A press's intensity scales a level and nothing else: given on a colour
+/// press it's refused, naming the level entries to press instead.
+#[test]
+fn intensity_on_a_colour_press_is_refused_naming_the_levels() {
+    let (_, lens) = with_desk();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] })).unwrap();
+    let fault = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Verse" }, "press": { "column": 1, "entry": "Blue" }, "intensity": 0.5 })).unwrap_err();
+    assert_eq!(fault.class, Class::BadCall);
+    assert!(fault.message.contains("does nothing on a colour press") && fault.message.contains("Full"), "{}", fault.message);
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Verse" }, "press": { "column": 2, "entry": "Full" }, "intensity": 0.5 })).expect("on a level press it scales the level");
+}

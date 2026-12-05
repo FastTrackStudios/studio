@@ -36,3 +36,10 @@ action-surface.workspace = true
 actions.workspace = true
 session.workspace = true
 view-fixtures.workspace = true
+# Room 138's rig and starting desk, built as the engine builds them, for
+# the check's colours on a real rig (tests).
+lighting-data.workspace = true
+light-fixture.workspace = true
+light-show.workspace = true
+show.workspace = true
+show-import.workspace = true
