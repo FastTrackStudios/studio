@@ -1154,6 +1154,15 @@ pub fn spawn_venue(
 
     if settings.show_props {
         let mut person_index = 0usize;
+        // A prop's model, where the assets folder has it: none of them is
+        // linked anywhere (not in assets.txt), so one that isn't there is
+        // drawn as the labelled box every unknown prop is, and said once,
+        // not a "Path not found" from the asset server for each.
+        let here = |path: &str| std::path::Path::new(&settings.assets_dir).join(path).is_file();
+        let models: Vec<&str> = std::iter::once(crate::props::DRUM_KIT).chain(crate::props::MEN).chain(crate::props::glb_paths()).filter(|path| !here(path)).collect();
+        if !models.is_empty() {
+            tracing::debug!(missing = ?models, assets = %settings.assets_dir, "stage-viz: props drawn as boxes, their models not in the assets folder");
+        }
         for g in &venue.props {
             // Pillars are drawn unconditionally above — architecture, not
             // dressing.
@@ -1163,7 +1172,7 @@ pub fn spawn_venue(
             // People and mic stands have real shapes now (see `props.rs`);
             // everything else is still a labelled box, which is honest
             // about how much is known about it.
-            if g.name.starts_with("Person") {
+            if g.name.starts_with("Person") && here(crate::props::MEN[0]) {
                 // The drummer is the one person whose pose is dictated
                 // by the furniture; everyone else just stands.
                 let pose = if g.name.contains("Drummer") {
@@ -1173,11 +1182,11 @@ pub fn spawn_venue(
                 };
                 crate::props::spawn_person(&mut commands, &asset_server, g, person_index, pose);
                 person_index += 1;
-            } else if g.name.starts_with("Drum Kit") {
+            } else if g.name.starts_with("Drum Kit") && here(crate::props::DRUM_KIT) {
                 crate::props::spawn_drum_kit(&mut commands, &asset_server, g);
             } else if g.name.starts_with("Mic") {
                 crate::props::spawn_mic_stand(&mut commands, &mut meshes, &mut standard, g);
-            } else if let Some(prop) = crate::props::glb_prop_for(&g.name) {
+            } else if let Some(prop) = crate::props::glb_prop_for(&g.name).filter(|prop| here(prop.path)) {
                 crate::props::spawn_glb_prop(
                     &mut commands,
                     &asset_server,

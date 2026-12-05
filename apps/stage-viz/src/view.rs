@@ -110,6 +110,31 @@ impl ViewPreset {
         }
     }
 
+    /// An eye and the point it looks at that frame every one of `points`
+    /// (a rig's fixtures) from the house: the house preset's side and
+    /// height over them, back far enough that the sphere round them fits a
+    /// view `fov_y_deg` high and `aspect` wide. `None` for no points.
+    /// What a still is taken from when nothing else is asked (#1149: the
+    /// house view cut the tree pars off).
+    #[must_use]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "Vec3 arithmetic is float, component-wise, and cannot panic or overflow"
+    )]
+    pub fn frame_points(points: &[Vec3], fov_y_deg: f32, aspect: f32) -> Option<(Vec3, Vec3)> {
+        let first = *points.first()?;
+        let (min, max) = points.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let centre = (min + max) * 0.5;
+        let radius = points.iter().map(|p| p.distance(centre)).fold(0.5_f32, f32::max);
+        let (eye, target) = Self::House.eye_target(min, max);
+        let toward = (eye - target).try_normalize().unwrap_or(Vec3::new(0.0, -1.0, 0.3).normalize());
+        let half_high = (fov_y_deg.to_radians() * 0.5).max(0.1);
+        let half_wide = (half_high.tan() * aspect.max(0.1)).atan();
+        let half = half_high.min(half_wide);
+        let distance = radius / half.sin() * 1.1;
+        Some((centre + toward * distance, centre))
+    }
+
     /// Frames an arbitrary eye/target pair instead of a preset.
     ///
     /// Presets answer "how does the room read"; this answers "what does

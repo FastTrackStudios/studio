@@ -219,3 +219,20 @@ fn a_movers_beam_turns_with_its_tilt() {
     let turned = low.angle_between(high).to_degrees();
     assert!((turned - 100.0).abs() < 15.0, "the beam turned {turned:.1}° for a 100° tilt ({low:?} -> {high:?})");
 }
+
+/// A still with no view asked for frames the whole rig (#1149: the house
+/// view cut Room 138's tree pars off): every fixture inside the view the
+/// framed eye looks along.
+#[test]
+fn a_still_frames_every_fixture_of_the_rig() {
+    let venue = room138();
+    let rig: Vec<Vec3> = venue.fixtures.iter().filter(|f| f.patched).map(|f| f.position.to_vec3()).collect();
+    let (fov, aspect) = (60.0_f32, 1600.0 / 1000.0);
+    let (eye, look) = stage_viz::ViewPreset::frame_points(&rig, fov, aspect).expect("a rig");
+    let forward = (look - eye).normalize();
+    let half = (fov.to_radians() * 0.5).min(((fov.to_radians() * 0.5).tan() * aspect).atan());
+    for point in &rig {
+        let angle = forward.angle_between((*point - eye).normalize());
+        assert!(angle <= half, "a fixture at {point:?} is {:.1}° off the view's centre, the view {:.1}°", angle.to_degrees(), half.to_degrees());
+    }
+}
