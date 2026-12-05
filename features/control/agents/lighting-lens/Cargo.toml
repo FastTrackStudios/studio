@@ -22,6 +22,7 @@ lighting-item.workspace = true
 # The desk: its columns and entries read, presses placed and played.
 playback.workspace = true
 palette.workspace = true
+marker.workspace = true
 fixture.workspace = true
 desk-items.workspace = true
 show-cook.workspace = true

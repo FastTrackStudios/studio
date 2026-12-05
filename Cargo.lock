@@ -11215,6 +11215,7 @@ dependencies = [
  "fixture",
  "item",
  "lighting-item",
+ "marker",
  "palette 0.1.0",
  "playback",
  "project",
