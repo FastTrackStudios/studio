@@ -352,3 +352,70 @@ fn a_desk_refreshed_gains_the_schemes_slots_and_keeps_its_own() {
     assert_eq!(refreshed.columns.len(), desk.columns.len(), "no column added: the groups are the same");
     assert_eq!(desk_items::refreshed(&refreshed, &fresh.desk), refreshed, "again: nothing");
 }
+
+/// The towers' hit column flashes the whole tower (the recital pilots: a
+/// hit on "Towers hits" acted on the four masters alone, so the lamps kept
+/// their magenta and the master read orange): over lamps coloured red at
+/// a level, every lamp the hit's colour at full, and the master with them.
+#[test]
+fn a_hit_on_the_towers_hit_column_turns_every_lamp_its_colour_at_full() {
+    let room = room();
+    let (lamps, level, hits) = (column(&room, "Tower Lamps colour"), column(&room, "Towers level"), column(&room, "Towers hits"));
+    let read = shown(&room, &[pressing(&[(lamps, "Red", 1.0), (level, "Half", 1.0), (hits, "Blue Full", 1.0)])]);
+    let lamps = of_group(&room, &read, "Tower Lamps");
+    assert_eq!(lamps.len(), 24);
+    for lamp in &lamps {
+        let f = &lamp.fixture;
+        assert!(f.intensity > 0.95 && f.colour[2] > 200 && f.colour[0] < 60, "{} at {:.2}, {:?}: not the hit's Blue at full", f.name, f.intensity, f.colour);
+    }
+    for master in of_group(&room, &read, "Towers") {
+        let f = &master.fixture;
+        assert!(f.intensity > 0.95 && f.colour[2] > 200 && f.colour[0] < 60, "{} at {:.2}, {:?}", f.name, f.intensity, f.colour);
+    }
+}
+
+/// A mover lit at a section's start is at that section's position from its
+/// first frame: dark before, it moved there in the dark (a pre-move, as a
+/// desk's move in black does); lit before at another, it's there at once
+/// (the output has no motor: a real head's travel is its own). The
+/// recital pilots: the lens flagged dark heads off their section's aim.
+#[test]
+fn a_mover_lit_at_a_section_start_is_at_its_position_from_the_first_frame() {
+    let room = room();
+    let (position, level) = (column(&room, "Movers position"), column(&room, "Movers level"));
+    let entries: Vec<String> = room.show.desk.columns.iter().find(|c| c.id == position).unwrap().entries.iter().filter(|e| e.content != playback::Content::Off).map(|e| e.name.clone()).collect();
+    assert!(entries.len() >= 2, "{entries:?}");
+    let (first, second) = (entries[0].clone(), entries[1].clone());
+    let movers: Vec<u32> = room.patch.groups().iter().find(|g| g.name == "Movers").unwrap().chans.clone();
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    for lit_before in [false, true] {
+        // Beats 0-8 (0-4 s) the first position, 8-16 the second; lit from
+        // beat 8, or all along.
+        let mut item = LightingItem::default();
+        item.lanes.push(Lane { column: Some(position), ..Lane::new(LaneId(1), "position") });
+        item.lanes.push(Lane { column: Some(level), ..Lane::new(LaneId(2), "level") });
+        let press = |id: u32, lane: u32, start: f64, length: f64, entry: &str| Clip::new(ClipId(id), LaneId(lane), start, length, ClipContent::Press { entry: entry.into() });
+        for clip in [press(1, 1, 0.0, 8.0, &first), press(2, 1, 8.0, 8.0, &second), if lit_before { press(3, 2, 0.0, 16.0, "Full") } else { press(3, 2, 8.0, 8.0, "Full") }] {
+            item.clips.insert(clip.id, clip);
+        }
+        let items = [item.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
+        let played = desk_items::played(&items, &room.show.desk, &playback::Live::default(), &room.show.palettes, &tempo, DESK);
+        let stage = Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show));
+        let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+        let mut aims: Vec<Vec<(f32, f32, f32)>> = Vec::new();
+        for k in 0..=280_u64 {
+            let frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0);
+            let read = stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u));
+            aims.push(read.iter().filter(|r| movers.contains(&r.fixture.chan)).map(|r| (r.fixture.pan.unwrap_or(0.0), r.fixture.tilt.unwrap_or(0.0), r.fixture.intensity)).collect());
+        }
+        let (at_start, settled, before) = (&aims[160], &aims[260], &aims[150]);
+        for (n, ((start, end), dark)) in at_start.iter().zip(settled).zip(before).enumerate() {
+            assert!(start.2 > 0.5, "lit before {lit_before}: mover {n} lit at the section's start");
+            assert!((start.0 - end.0).abs() < 0.5 && (start.1 - end.1).abs() < 0.5, "lit before {lit_before}: mover {n} at {start:?} on the first frame, settles at {end:?}");
+            if !lit_before {
+                assert!(dark.2 < 0.01 && (dark.0 - end.0).abs() < 0.5 && (dark.1 - end.1).abs() < 0.5, "mover {n} dark before, pre-moved: {dark:?} against {end:?}");
+            }
+        }
+        assert!(at_start.iter().zip(&aims[100]).any(|(a, b)| (a.0 - b.0).abs() + (a.1 - b.1).abs() > 1.0) || !lit_before, "the two positions differ: {:?} {:?}", at_start, aims[100]);
+    }
+}
