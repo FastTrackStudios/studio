@@ -159,6 +159,12 @@ impl Lens {
                 object(json!({ "item": { "type": "integer" }, "name": { "type": "string" }, "target": target, "column": { "type": "integer" }, "lanes": { "type": "array", "items": { "type": "object" } } }), &["item"]),
             ),
             Op::new(
+                "lighting.set_scheme",
+                Effect::Changes,
+                "Make a colour scheme or give one its slots anew, and use it: `name`, `slots` ({\"Primary\": \"Deep Blue\", \"Accent\": \"Amber\"}, each a colour palette by name). A scheme of that name already there has its slots replaced (ones not given go). `use` (default true) makes it the scheme in use. One undo step. Then lighting.desk_refresh adds new slots to the desk.",
+                object(json!({ "name": { "type": "string" }, "slots": { "type": "object", "additionalProperties": { "type": "string" } }, "use": { "type": "boolean" } }), &["name", "slots"]),
+            ),
+            Op::new(
                 "lighting.clear",
                 Effect::Destroys,
                 "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
@@ -284,6 +290,7 @@ impl Surface for Lens {
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
             "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
             "lighting.add_lane" => self.grouped("Lighting: add a lane", |lens| lens.add_lane(&args)),
+            "lighting.set_scheme" => self.grouped("Lighting: set the scheme", |lens| lens.set_scheme(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -457,6 +464,36 @@ impl Lens {
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
     }
 
+    fn set_scheme(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let name = args["name"].as_str().filter(|n| !n.trim().is_empty()).ok_or_else(|| Fault::bad_arguments("lighting.set_scheme", "`name` is the scheme's name"))?;
+        let slots: BTreeMap<String, String> = serde_json::from_value(args["slots"].clone()).map_err(|_| Fault::bad_arguments("lighting.set_scheme", "`slots` is {slot: colour palette's name}"))?;
+        let colours: Vec<&str> = project.show.palettes.palettes.iter().filter(|p| p.kind() == palette::PaletteKind::Colour).map(|p| p.name.as_str()).collect();
+        if let Some((slot, colour)) = slots.iter().find(|(_, colour)| !colours.contains(&colour.as_str())) {
+            return Err(Fault::new(Class::NotFound, format!("slot {slot}: there's no colour palette {colour}; there are: {}", colours.join(", "))).with_see(["lighting.palettes"]).with_retry(Retry::AfterReading));
+        }
+        let made = match project.show.palettes.scheme_named(name) {
+            Some(was) => {
+                for slot in was.slots.keys().filter(|slot| !slots.contains_key(*slot)) {
+                    self.inner.call("palette.set_scheme_slot", json!({ "scheme": name, "slot": slot, "colour": null }))?;
+                }
+                for (slot, colour) in &slots {
+                    self.inner.call("palette.set_scheme_slot", json!({ "scheme": name, "slot": slot, "colour": colour }))?;
+                }
+                "replaced"
+            }
+            None => {
+                self.inner.call("palette.add_scheme", json!({ "scheme": { "name": name, "slots": slots } }))?;
+                "made"
+            }
+        };
+        let using = args["use"].as_bool().unwrap_or(true);
+        if using {
+            self.inner.call("palette.set_scheme", json!({ "scheme": name }))?;
+        }
+        Ok(json!({ "scheme": name, "slots": slots, made: true, "in_use": using, "next": "lighting_desk_refresh {} adds new slots to the desk's colour and hit columns" }))
+    }
+
     fn add_lane(&self, args: &Value) -> Result<Value, Fault> {
         let project = self.project()?;
         let item_id = item::ItemId(args["item"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.add_lane", "`item` is a lighting item's id"))?);
@@ -521,6 +558,7 @@ impl Lens {
             return Err(Fault::new(Class::NotFound, format!("item {} has no lane {}; its lanes are: {}", item.id.0, lane.0, lanes.join(", "))).with_see(["lighting.shows"]).with_retry(Retry::AfterReading));
         }
         let (from, to) = span(project, &args["at"])?;
+        let (from, to) = (on_an_edge(project, from), on_an_edge(project, to));
         let (from, to) = (from.max(item.position), to.min(item.position + item.length));
         if to <= from {
             return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item.id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
@@ -754,7 +792,7 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         if last < first || first < 1 {
             return Err(Fault::bad_arguments("lighting.place", format!("bars {first} to {last}: the first is 1 or more and no later than the last")));
         }
-        let at_bar = |bar: i32| project.tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let at_bar = |bar: i32| seconds_of_bar(&project.tempo, bar, 1.0);
         return Ok((at_bar(first), at_bar(last + 1)));
     }
     if let Some([from, to]) = at["seconds"].as_array().map(Vec::as_slice) {
@@ -764,7 +802,7 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         // From a beat in a bar (from 1; 4.5 the and of four), for `beats`
         // quarter notes (one when not given): a hit's span.
         let beat = at["beat"].as_f64().unwrap_or(1.0).max(1.0);
-        let from = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1) as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0;
+        let from = seconds_of_bar(&project.tempo, bar.max(1) as i32, beat);
         let beats = at["beats"].as_f64().filter(|b| *b > 0.0).unwrap_or(1.0);
         let to = project.tempo.seconds_at(Beats(project.tempo.beats_at(Seconds(from)).0 + beats)).0;
         return Ok((from, to));
@@ -1160,7 +1198,7 @@ fn busy_bars(project: &ProjectState, starts: &[f64], busy_ok: &[i64]) -> Vec<Val
         .into_iter()
         .filter(|(bar, n)| *n > PER_BAR && !busy_ok.contains(&i64::from(*bar)))
         .map(|(bar, n)| {
-            let at = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+            let at = seconds_of_bar(&project.tempo, bar, 1.0);
             json!({ "bar": bar, "hits": n, "section": section_at(project, at), "says": format!("{n} hits in bar {bar}: more than two a bar reads as flicker; keep the strongest two, or, if it's a figure the band plays stab for stab, declare it (declared.busy_bars: [{bar}])") })
         })
         .collect()
@@ -1206,29 +1244,33 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
             .all()
             .iter()
             .filter(|item| matches!(item.kind.as_str(), "audio" | "midi") && !item.muted && item.position < to && item.position + item.length > from)
+            .filter(|item| !guide_track(project, item.track))
             .filter_map(|item| project.tracks.get(item.track).map(|track| track.name.clone()))
-            .filter(|name| !guide(name))
             .collect();
         names.sort();
         names.dedup();
         names
     };
-    let mut before: Vec<String> = Vec::new();
+    // Who enters and leaves, against the section before on the same ruler
+    // lane: a region on another lane (a note, a lyric) isn't the section
+    // before.
+    let mut before: BTreeMap<Option<u32>, Vec<String>> = BTreeMap::new();
     let mut sections: Vec<Value> = project
         .marks
         .regions()
         .iter()
         .map(|region| {
             let now = playing(region.start, region.end);
-            let enter: Vec<&String> = now.iter().filter(|name| !before.contains(name)).collect();
-            let leave: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
+            let was = before.get(&region.lane).cloned().unwrap_or_default();
+            let enter: Vec<&String> = now.iter().filter(|name| !was.contains(name)).collect();
+            let leave: Vec<&String> = was.iter().filter(|name| !now.contains(name)).collect();
             let answer = json!({
                 "name": region.name,
                 "start": place_of(tempo, region.start),
                 "end": place_of(tempo, region.end),
                 "playing": now, "density": now.len(), "enter": enter, "leave": leave,
             });
-            before = now;
+            before.insert(region.lane, now);
             answer
         })
         .collect();
@@ -1273,7 +1315,20 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
 /// lyrics, reference, click, count or video track.
 fn guide(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["chord", "chart", "lyric", "reference", "click", "count", "video", "guide", "cue"].iter().any(|word| name.contains(word))
+    ["chord", "chart", "lyric", "reference", "click", "count", "video", "guide", "cue", "measure", "sections", "song name", "tempo", "tuning", "marker", "timecode"].iter().any(|word| name.contains(word))
+}
+
+/// Whether `track` is a guide: named as one, or in a guide folder (the
+/// session's Guide family: MEASURES, SECTIONS +CC, SONG NAME, TEMPO…).
+fn guide_track(project: &ProjectState, track: track::TrackId) -> bool {
+    let mut at = project.tracks.get(track);
+    while let Some(now) = at {
+        if guide(&now.name) {
+            return true;
+        }
+        at = now.parent.and_then(|parent| project.tracks.get(parent));
+    }
+    false
 }
 
 /// What a chart's text (Keyflow) says per section beyond its chords:
@@ -1388,7 +1443,7 @@ fn placed_offset(tempo: &TempoMap, regions: &[marker::Region], named: &[Value], 
 /// its seconds, the project's bar and beat, and the chart's own bar.
 fn chart_place(tempo: &TempoMap, count_in: i32, chart_bar: i32, beat: i32, subdivision: i32) -> Value {
     let bar = chart_bar + count_in;
-    let seconds = tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: beat + 1, fraction: f64::from(subdivision) / 1000.0 }).0;
+    let seconds = seconds_of_bar(tempo, bar.max(1), f64::from(beat + 1) + f64::from(subdivision) / 1000.0);
     json!({ "seconds": round(seconds), "bar": bar, "beat": round(f64::from(beat + 1) + f64::from(subdivision) / 1000.0), "chart_bar": chart_bar })
 }
 
@@ -1446,7 +1501,7 @@ fn chart_events(chart: &chord_chart::chart::Chart, tempo: &TempoMap, count_in: i
 /// timeline: chart bar `n` is the tempo map's bar `n + count_in`.
 fn chart_regions(tempo: &TempoMap, chart: &Value) -> Vec<marker::Region> {
     let count_in = chart["count_in"].as_i64().unwrap_or(0) as i32;
-    let at_bar = |bar: i32| tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: 1, fraction: 0.0 }).0;
+    let at_bar = |bar: i32| seconds_of_bar(tempo, bar.max(1), 1.0);
     chart["sections"]
         .as_array()
         .into_iter()
@@ -1474,6 +1529,33 @@ fn song_length(project: &ProjectState) -> f64 {
     let markers = project.marks.markers().iter().map(|marker| marker.at);
     let items = project.items.all().iter().filter(|item| item.kind != lighting_item::KIND).map(|item| item.position + item.length);
     regions.chain(markers).chain(items).fold(0.0, f64::max)
+}
+
+/// Where bar `bar`, beat `beat` (from 1, with its fraction) is, in
+/// seconds: the exact inverse of the place every read gives
+/// ([`place_of`], the tempo map's `bar_at`), found by searching the beats
+/// for where that place begins. The tempo map's own `seconds_at_bar` can
+/// disagree with `bar_at` where meter points sit a hair off the barlines
+/// (a recital session's tempo map, a point every bar): a hit written at
+/// "bar 11 beat 2" landed a beat before where the song read bar 11 beat 2.
+/// One conversion, so what's read is where it's written.
+fn seconds_of_bar(tempo: &TempoMap, bar: i32, beat: f64) -> f64 {
+    let wanted = (bar.max(1), beat.max(1.0));
+    let reached = |beats: f64| {
+        let at = tempo.bar_at_beats(Beats(beats));
+        (at.bar, f64::from(at.beat) + at.fraction) >= (wanted.0, wanted.1 - 1e-9)
+    };
+    // A bracket: from 0 up to well past where the map's own sum puts it.
+    let guess = tempo.beats_at_bar(tempo_map::BarPosition { bar: wanted.0, beat: wanted.1.floor() as i32, fraction: wanted.1.fract() }).0;
+    let (mut low, mut high) = (0.0_f64, guess.max(1.0) * 2.0 + 64.0);
+    while !reached(high) {
+        high *= 2.0;
+    }
+    for _ in 0..80 {
+        let middle = (low + high) / 2.0;
+        if reached(middle) { high = middle } else { low = middle }
+    }
+    tempo.seconds_at(Beats(high)).0
 }
 
 /// Where `at` seconds is: its seconds, bar, beat in the bar (from 1, with
@@ -1700,6 +1782,19 @@ fn section_at(project: &ProjectState, at: f64) -> Option<String> {
     let at = at + NEAR;
     project.marks.regions().iter().filter(|r| r.start <= at && at < r.end + NEAR).max_by(|a, b| a.start.total_cmp(&b.start)).map(|region| region.name.clone())
 }
+
+/// `at` moved onto a section's edge or a marker when it's as near one as
+/// the seconds the reads give (three places): a clip placed at a section
+/// start read as 8.001 s starts on the section, not a beat's thousandth
+/// after it (where a frame on the boundary missed it).
+fn on_an_edge(project: &ProjectState, at: f64) -> f64 {
+    let edges = project.marks.regions().iter().flat_map(|r| [r.start, r.end]).chain(project.marks.markers().iter().map(|m| m.at));
+    edges.filter(|edge| (edge - at).abs() <= EDGE_SNAP).min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(at)
+}
+
+/// How near a section's edge or a marker a placement's edge snaps to it:
+/// half a millisecond of rounding, and a little more.
+const EDGE_SNAP: f64 = 0.0015;
 
 /// A millisecond: closer than this, two times are the same (the reads
 /// round seconds to three places).
@@ -2391,16 +2486,22 @@ fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> 
         (None, Some(bar)) => {
             // The beat in the bar from 1, as placements count it (4.5 is the "and" of four).
             let beat = args["beat"].as_f64().unwrap_or(1.0).max(1.0);
-            Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0)
+            Ok(seconds_of_bar(&project.tempo, bar as i32, beat))
         }
         (None, None) => Err(Fault::bad_arguments(op, "give `at` or `seconds`, or `bar` (and `beat` in it, from 1)")),
     }
 }
 
+/// How far after the moment asked a frame or a picture is read: on a
+/// section's first beat it shows that section, its clips and a hit
+/// starting at that instant included, as it's labelled (read at the
+/// instant itself, a rounding put it in the section before).
+const JUST_AFTER: f64 = 0.001;
+
 fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let at = moment(project, args, "lighting.frame")?;
     let mut evaluated = Evaluated::of(project);
-    let frame = evaluated.settled(at);
+    let frame = evaluated.settled(at + JUST_AFTER);
     let universes: Vec<Value> = frame
         .numbers
         .iter()
@@ -2414,8 +2515,8 @@ fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
 fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let at = moment(project, args, "lighting.picture")?;
     let mut evaluated = Evaluated::of(project);
-    let _ = evaluated.settled(at);
-    let readings = evaluated.at(project, at);
+    let _ = evaluated.settled(at + JUST_AFTER);
+    let readings = evaluated.at(project, at + JUST_AFTER);
     let placed = stage_picture::StagePicture { fixtures: readings.iter().filter(|r| r.placed).map(|r| r.fixture.clone()).collect() };
     let size = (args["width"].as_u64().unwrap_or(640) as u32, args["height"].as_u64().unwrap_or(400) as u32);
     let png = stage_picture::png(&placed, size);

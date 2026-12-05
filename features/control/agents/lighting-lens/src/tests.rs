@@ -1471,3 +1471,120 @@ fn a_bar_with_five_hits_is_caught_unless_declared() {
     let declared = lens.call("lighting.review", json!({ "declared": { "busy_bars": [9] } })).unwrap();
     assert!(!rule(&declared, "hits_follow_the_drums")["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9), "{declared:#}");
 }
+
+/// On a tempo map with a point every bar (alternating 120 and 131, each
+/// with its meter, a hair off the barline, as a recital session's), what a
+/// read says is where a write lands: a section starting mid-bar is read
+/// at some bar and beat, and a hit placed at that bar and beat starts
+/// exactly there; and every bar and beat written reads back the same.
+#[test]
+fn a_bar_and_beat_read_is_where_one_written_lands_on_a_changing_tempo_map() {
+    use tempo_map::{TempoPoint, TimeSignature};
+    let (surface, lens) = song();
+    let mut at = 0.0;
+    for bar in 0..60 {
+        let bpm = if bar % 2 == 0 { 120.0 } else { 131.0 };
+        let point: TempoPoint = serde_json::from_value(json!({ "at": at, "bpm": bpm, "signature": TimeSignature::COMMON })).unwrap();
+        surface.call("tempo.add_tempo_point", json!({ "point": point })).expect("a tempo point");
+        at += 4.0 * 60.0 / bpm + 1e-7;
+    }
+    surface.call("marker.add_region", json!({ "region": { "id": 50, "start": 61.3, "end": 70.0, "name": "Mid" } })).unwrap();
+    let song = lens.call("lighting.song", json!({})).unwrap();
+    let mid = song["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Mid").unwrap()["start"].clone();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": mid["bar"], "beat": mid["beat"], "beats": 0.25 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
+    assert!((placed["from"].as_f64().unwrap() - 61.3).abs() < 0.002, "read at bar {} beat {}, written there: {placed}", mid["bar"], mid["beat"]);
+    // Each point a hair late starts a bar, leaving a sliver bar after each
+    // whole one: the whole ones are the odd bars.
+    for (bar, beat) in [(11, 2.0), (13, 3.0), (21, 4.5), (33, 1.0)] {
+        let picture = lens.call("lighting.picture", json!({ "bar": bar, "beat": beat, "width": 64, "height": 64 })).unwrap();
+        assert_eq!((picture["at"]["bar"].clone(), picture["at"]["beat"].clone()), (json!(bar), json!(beat)), "bar {bar} beat {beat} written reads back: {}", picture["at"]);
+    }
+}
+
+
+/// Density counts the band, not the Guide family: tracks in a Guide folder
+/// and tracks named MEASURES, SECTIONS +CC, SONG NAME, TEMPO or UAD Tuning
+/// aren't counted.
+#[test]
+fn density_leaves_out_the_guide_family() {
+    let (surface, lens) = song();
+    surface.call("track.add_track", json!({ "track": { "id": 60, "name": "Guide" } })).unwrap();
+    surface.call("track.add_track", json!({ "track": { "id": 61, "name": "Count", "parent": 60 } })).unwrap();
+    surface.call("track.add_track", json!({ "track": { "id": 62, "name": "Talkback", "parent": 60 } })).unwrap();
+    for (id, name) in [(63, "MEASURES"), (64, "SECTIONS +CC"), (65, "SONG NAME"), (66, "TEMPO"), (67, "UAD Tuning"), (68, "Drums"), (69, "Bass")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    for (n, track) in [62, 63, 64, 65, 66, 67, 68].into_iter().enumerate() {
+        surface.call("item.add_item", json!({ "item": { "id": 100 + n, "track": track, "kind": "midi", "position": 0.0, "length": 40.0, "data": {} } })).unwrap();
+    }
+    surface.call("item.add_item", json!({ "item": { "id": 120, "track": 69, "kind": "audio", "position": 24.0, "length": 16.0, "data": {} } })).unwrap();
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let chorus = brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Chorus").unwrap().clone();
+    assert_eq!(chorus["playing"], json!(["Bass", "Drums"]), "{chorus}");
+}
+
+/// A scheme is made, then redefined under its own name (its slots
+/// replaced, ones not given gone), and in use, by lighting.set_scheme; a
+/// slot naming no colour palette is refused.
+#[test]
+fn a_scheme_is_made_or_redefined_by_name() {
+    let (_, lens) = song();
+    let made = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Blue", "Accent": "Red" } })).unwrap();
+    assert_eq!((made["made"].clone(), made["in_use"].clone()), (json!(true), json!(true)), "{made}");
+    let again = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Red" } })).unwrap();
+    assert_eq!(again["replaced"], true, "{again}");
+    let palettes = lens.call("lighting.palettes", json!({})).unwrap();
+    let night = palettes["schemes"].as_array().unwrap().iter().find(|s| s["name"] == "Night").unwrap().clone();
+    assert_eq!((night["slots"].clone(), palettes["scheme"].clone()), (json!({ "Primary": "Red" }), json!("Night")), "{palettes:#}");
+    let fault = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Nope" } })).unwrap_err();
+    assert!(fault.message.contains("no colour palette Nope"), "{}", fault.message);
+}
+
+/// Who enters and leaves: a band track whose item runs on past a region
+/// plays in the next section and doesn't leave; and a region on another
+/// ruler lane (a note, "Drums out" over a gap) isn't the section before,
+/// so the drums don't "enter" the chorus after playing through the verse.
+#[test]
+fn the_band_playing_on_past_a_region_does_not_leave() {
+    let (surface, lens) = song();
+    surface.call("marker.add_region", json!({ "region": { "id": 9, "start": 22.5, "end": 23.5, "name": "Drums out", "lane": 1 } })).unwrap();
+    for (id, name) in [(70, "Bass"), (71, "Drums")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    surface.call("item.add_item", json!({ "item": { "id": 80, "track": 70, "kind": "audio", "position": 0.0, "length": 40.0, "data": {} } })).unwrap();
+    surface.call("item.add_item", json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 0.0, "length": 22.5, "data": {} } })).unwrap();
+    surface.call("item.add_item", json!({ "item": { "id": 82, "track": 71, "kind": "audio", "position": 23.5, "length": 16.5, "data": {} } })).unwrap();
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
+    let chorus = section("Chorus");
+    assert!(chorus["playing"].as_array().unwrap().contains(&json!("Bass")), "{chorus}");
+    assert_eq!((chorus["enter"].clone(), chorus["leave"].clone()), (json!([]), json!([])), "against the Verse on its own lane, not the note: {chorus}");
+}
+
+/// Clips placed at a section's start as the reads give it (three places:
+/// 24.0005 s) start exactly on it, and a picture on that first beat shows
+/// the section's look and the hit starting there, as it's labelled.
+#[test]
+fn a_picture_on_a_boundary_shows_the_section_starting_there() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
+        { "lane": 1, "at": { "seconds": [24.0005, 40.0] }, "look": { "colour": "Red", "level": 1.0 } },
+        { "lane": 2, "at": { "seconds": [24.0004, 24.25] }, "look": { "colour": "Red", "level": 1.0 } },
+    ] })).unwrap();
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    let starts: Vec<f64> = shows["items"][0]["clips"].as_array().unwrap().iter().map(|c| c["start_beat"].as_f64().unwrap()).collect();
+    assert!(starts.iter().filter(|b| **b > 40.0).all(|b| *b == 48.0), "a start read to three places is the section's: {starts:?}");
+    let picture = lens.call("lighting.picture", json!({ "bar": 13, "width": 64, "height": 64 })).unwrap();
+    assert_eq!(picture["section"], "Chorus");
+    let rig = lens.call("lighting.rig", json!({})).unwrap();
+    let in_group = |group: &str| rig["fixtures"].as_array().unwrap().iter().filter(|f| f["groups"].as_array().unwrap().contains(&json!(group))).map(|f| f["chan"].clone()).collect::<Vec<_>>();
+    let lit = |group: &str| {
+        let chans = in_group(group);
+        picture["fixtures"].as_array().unwrap().iter().filter(|f| chans.contains(&f["chan"]) && f["level"].as_f64().unwrap_or(0.0) > 0.05).map(|f| f["colour"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert!(!lit("Pars").is_empty() && lit("Pars").iter().all(|c| c.starts_with("red")), "the chorus's red: {:?}", lit("Pars"));
+    assert!(!lit("Heads").is_empty(), "the hit starting there: {:#}", picture["fixtures"]);
+}
