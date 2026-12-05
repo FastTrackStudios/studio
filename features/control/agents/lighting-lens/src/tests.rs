@@ -820,3 +820,21 @@ fn the_brief_carries_what_the_chart_says() {
     let tag = &sections[2];
     assert_eq!((tag["key_change"].clone(), tag["dynamics"].clone(), tag["tempo_change"].clone(), tag["fermatas"].clone(), tag["cues"].clone()), (json!("C"), json!(["f", "crescendo"]), json!(84.0), json!(1), json!(["Let ring"])), "{tag:#}");
 }
+
+/// A span given in seconds read back to three places (a section's end at
+/// 10.0002 s read as 10.0) starts where the clip before it ends, not a
+/// hair inside it; and a clip starting on a boundary, its seconds a
+/// rounding short of it, is listed in the section that starts there.
+#[test]
+fn a_span_read_to_three_places_snaps_to_its_neighbour_and_lists_in_its_section() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    let item = show["item"].clone();
+    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "seconds": [0.0, 10.0002] }, "look": { "colour": "Red" } })).unwrap();
+    let placed = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "seconds": [10.0, 12.0] }, "look": { "colour": "Blue" } })).expect("snapped to the clip before, not refused as overlapping");
+    assert_eq!(placed["clip"], 2, "{placed}");
+    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "seconds": [23.9999995, 26.0] }, "look": { "colour": "Red" } })).unwrap();
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    let last = shows["items"][0]["clips"].as_array().unwrap().iter().find(|c| c["start_beat"].as_f64().unwrap() > 47.0).unwrap().clone();
+    assert_eq!(last["section"], "Chorus", "{last}");
+}

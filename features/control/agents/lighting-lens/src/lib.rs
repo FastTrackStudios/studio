@@ -395,8 +395,7 @@ impl Lens {
         if to <= from {
             return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item.id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
         }
-        let start = beats_in(&project.tempo, item, from);
-        let end = beats_in(&project.tempo, item, to);
+        let (start, end) = snapped(lighting, lane, beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to));
         let content = match &args["press"] {
             Value::Null => {
                 let content = content_of(args)?;
@@ -1258,9 +1257,41 @@ fn names(project: &ProjectState) -> Value {
     })
 }
 
+/// The section `at` seconds is in: the latest to start at or before it,
+/// a millisecond's rounding either way (a clip starting on a boundary,
+/// its seconds worked out from beats, is in the section that starts
+/// there).
 fn section_at(project: &ProjectState, at: f64) -> Option<String> {
-    project.marks.regions_at(at).next().map(|region| region.name.clone())
+    let at = at + NEAR;
+    project.marks.regions().iter().filter(|r| r.start <= at && at < r.end + NEAR).max_by(|a, b| a.start.total_cmp(&b.start)).map(|region| region.name.clone())
 }
+
+/// A millisecond: closer than this, two times are the same (the reads
+/// round seconds to three places).
+const NEAR: f64 = 0.001;
+
+/// `start` and `end` (beats in the item) snapped to the end and start of
+/// the clips already on `lane` when they're as near as the seconds an
+/// agent reads back (a span given as a section's end read to three
+/// places, 172.235 against 172.2352, would overlap by a hair and be
+/// refused).
+fn snapped(lighting: &LightingItem, lane: lighting_item::LaneId, start: f64, end: f64) -> (f64, f64) {
+    let mut out = (start, end);
+    for clip in lighting.clips_on(lane) {
+        let (their_start, their_end) = (clip.start, clip.start + clip.length);
+        if (out.0 - their_end).abs() <= SNAP_BEATS {
+            out.0 = their_end;
+        }
+        if (out.1 - their_start).abs() <= SNAP_BEATS {
+            out.1 = their_start;
+        }
+    }
+    out
+}
+
+/// How near in beats a span's edge snaps to a neighbour's: 2 ms at 60 bpm,
+/// well under any clip.
+const SNAP_BEATS: f64 = 0.002;
 
 fn shows(project: &ProjectState) -> Value {
     let tempo = &project.tempo;
