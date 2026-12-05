@@ -436,7 +436,7 @@ impl LightingSource {
         // rule (#1149 steps 4 and 5), and the desk over them.
         let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();
         let mut offered = shared.offered.take();
-        let all = desk_items::played(&timeline, &shared.desk, &shared.live, &shared.palettes, &tempo, DESK);
+        let (desk, live, palettes) = (shared.desk.clone(), shared.live.clone(), shared.palettes.clone());
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
             tempo: tempo.clone(),
@@ -454,10 +454,12 @@ impl LightingSource {
             .find(|player| leader.is_some() && *player.track.lock().unwrap_or_else(PoisonError::into_inner) == leader)
             .map(|player| now(player.rate, player.hz));
         drop(shared);
-        // Made ahead from the same: taken as it is.
+        // Made ahead from the same: taken as it is (and the desk's items,
+        // which only a build needs, not worked out).
         if offered.as_ref().is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref()) {
             offered = None;
         }
+        let all = if offered.is_some() { Vec::new() } else { desk_items::played(&timeline, &desk, &live, &palettes, &tempo, DESK) };
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);

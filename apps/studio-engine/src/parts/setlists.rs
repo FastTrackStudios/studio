@@ -243,7 +243,9 @@ pub(crate) struct Cooking {
     /// The lighting kind's player part, as the graph describes it.
     pub(crate) plays: Option<project_graph::Plays>,
     pub(crate) rate: time::SampleRate,
-    pub(crate) cooked: Arc<Mutex<std::collections::HashMap<std::path::PathBuf, lighting_item_player::Cooked>>>,
+    /// Each song's lights, and a copy ready to offer (taken whole, so a
+    /// switch copies nothing; another copy made after, off the switch).
+    pub(crate) cooked: Arc<Mutex<std::collections::HashMap<std::path::PathBuf, (lighting_item_player::Cooked, Option<lighting_item_player::Cooked>)>>>,
 }
 
 impl Cooking {
@@ -270,12 +272,30 @@ impl Cooking {
             palettes: &project.show.palettes,
         };
         let cooked = self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ);
-        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(Self::key(folder), cooked);
+        let spare = cooked.clone();
+        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(Self::key(folder), (cooked, Some(spare)));
     }
 
-    /// A copy of the song's lights built ahead (kept for its next coming in).
+    /// The song's lights built ahead, a copy, taken whole: the one kept
+    /// stays for its next coming in, and its next copy is made on a thread
+    /// of its own (off the switch). With no copy ready, one is made now.
     fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
-        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).get(&Self::key(folder)).cloned()
+        let key = Self::key(folder);
+        let mut cooked = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
+        let (kept, spare) = cooked.get_mut(&key)?;
+        let taken = spare.take().unwrap_or_else(|| kept.clone());
+        drop(cooked);
+        let again = self.cooked.clone();
+        let spawned = std::thread::Builder::new().name("setlist lights copy".into()).spawn(move || {
+            let mut cooked = again.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((kept, spare @ None)) = cooked.get_mut(&key) {
+                *spare = Some(kept.clone());
+            }
+        });
+        if let Err(why) = spawned {
+            tracing::warn!(%why, "no thread to copy the song's lights: the next switch copies them");
+        }
+        Some(taken)
     }
 
     fn forget(&self) {

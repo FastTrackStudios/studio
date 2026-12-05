@@ -64,6 +64,10 @@ struct Shared {
     /// The project as the followers were last told it: the open song's,
     /// kept so swapping it out works nothing out.
     told: Mutex<Option<ProjectState>>,
+    /// Held while a folder is read from disk (made ready, or opened not
+    /// ready): one reading at a time, so a song made ready never races its
+    /// own opening.
+    reading: Mutex<()>,
     followers: Mutex<Vec<Follower>>,
     /// While a group (a named history step) is open: since when, and
     /// whether a change is waiting to be told.
@@ -223,6 +227,7 @@ impl SessionHistory {
                 }),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
+                reading: Mutex::new(()),
                 followers: Mutex::new(Vec::new()),
                 held: Mutex::new(Held::default()),
             }),
@@ -316,6 +321,7 @@ impl SessionHistory {
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn prepare(&self, folder: &Path) -> Result<(), SessionError> {
         let key = Self::key(folder);
+        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
         if self.prepared().contains_key(&key) || self.folder().is_some_and(|open| Self::key(&open) == key) {
             return Ok(());
         }
@@ -476,9 +482,16 @@ impl SessionHistory {
             self.tell_state(&state);
             return Ok(Opened::History);
         }
+        let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        // Made ready while this waited for the reading: swapped in after all.
+        if self.prepared().contains_key(&key) {
+            drop(reading);
+            return self.open(folder);
+        }
         let before = self.inner().kept.files.clone();
         let (inner, opened) = Self::read(folder, &before)?;
         *self.inner() = inner;
+        drop(reading);
         self.changed();
         Ok(opened)
     }
