@@ -52,3 +52,45 @@ fn a_file_loaded_whole_is_made_ready_by_loading_it() {
     assert_eq!(store.prepare(id.clone()).unwrap(), true, "not a long WAV at the rate: loaded whole");
     assert!(store.audio(id).is_some());
 }
+
+/// A mono 16-bit WAV of `seconds` at 48 kHz, written by hand.
+fn long_wav(path: &std::path::Path, seconds: u32) {
+    let frames = 48_000 * seconds;
+    let data = frames * 2;
+    let mut bytes = Vec::with_capacity(44 + data as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&48_000u32.to_le_bytes());
+    bytes.extend_from_slice(&96_000u32.to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    bytes.extend((0..frames).flat_map(|n| (((n % 100) as i16 - 50) * 100).to_le_bytes()));
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// Made ready as playing would: a long WAV at the store's rate streams,
+/// so its window is opened at its start (where a player opens it) and
+/// kept: playing it later is handed that window, nothing opened then.
+#[test]
+fn a_streamed_file_is_made_ready_by_opening_its_window() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("long.wav");
+    long_wav(&path, 31);
+    let rate = SampleRate::constant(48_000);
+    let store = FileStore::new(rate).streaming(media_store::Streaming::at(rate));
+    let id: media::MediaId = path.display().to_string().as_str().into();
+    assert_eq!(store.prepare(id.clone()).unwrap(), false, "streamed, not loaded whole");
+    assert!(store.audio(id.clone()).is_none());
+    let opened = store.streamed().0;
+    assert_eq!(opened, 1, "its window opened when it was made ready");
+    let first = store.stream(id.clone(), 0, media::Way::FORWARD).expect("a window");
+    let again = store.stream(id, 0, media::Way::FORWARD).expect("a window");
+    assert!(std::sync::Arc::ptr_eq(&first, &again), "the window made ready, handed over");
+    assert_eq!(store.streamed().0, opened, "nothing opened when it plays");
+}

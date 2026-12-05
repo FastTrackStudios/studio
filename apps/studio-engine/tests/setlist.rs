@@ -305,6 +305,13 @@ fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
     }
     let ready = engine.setlist_ready().unwrap();
     assert_eq!((ready.songs, ready.ready, ready.loaded, ready.streamed), (3, 3, 3, 0), "{ready:?}");
+    // Each song's project, for a window to build its views ahead: the open
+    // song as it is, the others as made ready.
+    for n in 1..=3 {
+        let song = engine.prepared_song(&folders.songs.join(format!("Song {n}"))).expect("open or made ready");
+        assert_eq!(song.tracks.all()[0].name, format!("Song {n}"));
+    }
+    assert!(engine.prepared_song(&folders.songs.join("Song 9")).is_none(), "not in the setlist");
     std::fs::remove_file(folders.songs.join("Song 3/Media/song3.wav")).unwrap();
     performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();

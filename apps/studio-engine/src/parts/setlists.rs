@@ -72,7 +72,13 @@ impl Engine {
     pub fn open_setlists(&self, folders: Folders) {
         let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
         let ready = Arc::new(Ready::default());
+        let (lighting, lighting_plays) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let plays = mix.kinds.players().find(|part| part.kind() == lighting_item::KIND).map(|part| project_graph::Plays { kind: part.kind(), outputs: part.outputs() });
+            (mix.lighting.clone(), plays)
+        };
         let stage = SetStage {
+            lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default() },
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
@@ -149,6 +155,18 @@ impl Engine {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
     }
 
+    /// The song in `folder` as it is in the engine: the one open (as it
+    /// is now), or one of the setlist made ready (as it was made ready, or
+    /// left). For a window to build its view of each song ahead. `None` for
+    /// a song not open and not made ready.
+    pub fn prepared_song(&self, folder: &std::path::Path) -> Option<ProjectState> {
+        let same = |a: &std::path::Path, b: &std::path::Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b) || a == b;
+        if self.session.folder().is_some_and(|open| same(&open, folder)) {
+            return Some(self.project.state());
+        }
+        self.session.prepared_state(folder)
+    }
+
     /// How far the setlist open is made ready: songs and files.
     pub fn setlist_ready(&self) -> Option<Readiness> {
         self.set().map(|set| *set.ready.state.lock().unwrap_or_else(PoisonError::into_inner))
@@ -196,13 +214,15 @@ pub(crate) struct Ready {
 /// each audio item's media loaded whole when playing would load it
 /// (streamed media is left to stream). A setlist opened after stops it and
 /// drops what the one before made ready.
-fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
+fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, lighting: &Cooking, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
     use std::sync::atomic::Ordering;
     let folders = folders.to_vec();
     let opening = ready.opening.fetch_add(1, Ordering::AcqRel) + 1;
     *ready.state.lock().unwrap_or_else(PoisonError::into_inner) = Readiness { songs: folders.len(), ..Readiness::default() };
     session.forget_prepared();
-    let (session, media, ready) = (session.clone(), media.clone(), ready.clone());
+    media.0.forget_prepared();
+    lighting.forget();
+    let (session, media, lighting, ready) = (session.clone(), media.clone(), lighting.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
         for folder in folders {
             if ready.opening.load(Ordering::Acquire) != opening {
@@ -210,6 +230,9 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
             }
             if let Err(why) = session.prepare(&folder) {
                 tracing::warn!(folder = %folder.display(), %why, "a song couldn't be made ready: it opens when it's gone to");
+            }
+            if let Some(project) = session.prepared_state(&folder) {
+                lighting.cook(&folder, &project);
             }
             let (loaded, streamed) = prepare_song(&media.0, &folder);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -222,6 +245,90 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
     if let Err(why) = spawned {
         tracing::warn!(%why, "no thread to make the setlist ready: each song loads when it's gone to");
     }
+}
+
+/// Lit songs' lights built ahead, by folder, offered to the lighting
+/// source as each comes in (`LightingSource::cook`, `offer`).
+#[derive(Clone)]
+pub(crate) struct Cooking {
+    pub(crate) source: LightingSource,
+    /// The lighting kind's player part, as the graph describes it.
+    pub(crate) plays: Option<project_graph::Plays>,
+    pub(crate) rate: time::SampleRate,
+    /// Each song's lights, and a copy ready to offer (taken whole, so a
+    /// switch copies nothing; another copy made after, off the switch).
+    pub(crate) cooked: Arc<Mutex<Kept>>,
+}
+
+/// Each song's lights by folder, and its copy ready to offer.
+type Kept = std::collections::HashMap<std::path::PathBuf, (lighting_item_player::Cooked, Option<lighting_item_player::Cooked>)>;
+
+impl Cooking {
+    fn key(folder: &Path) -> std::path::PathBuf {
+        folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf())
+    }
+
+    /// `project`'s lights (the song in `folder`) built now, kept for when
+    /// it comes in. Nothing for a song with no lighting items.
+    fn cook(&self, folder: &Path, project: &ProjectState) {
+        let Some(plays) = &self.plays else { return };
+        let timeline = lighting_timeline(project, plays);
+        if timeline.is_empty() {
+            return;
+        }
+        let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
+        let song = lighting_item_player::Cook {
+            stage,
+            show: &project.show.lists,
+            timeline,
+            tempo: &project.tempo,
+            safety: &project.safety,
+            desk: &project.show.desk,
+            palettes: &project.show.palettes,
+        };
+        let cooked = self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ);
+        let spare = cooked.clone();
+        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(Self::key(folder), (cooked, Some(spare)));
+    }
+
+    /// The song's lights built ahead, a copy, taken whole: the one kept
+    /// stays for its next coming in, and its next copy is made on a thread
+    /// of its own (off the switch). With no copy ready, one is made now.
+    fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
+        let key = Self::key(folder);
+        let mut cooked = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
+        let (kept, spare) = cooked.get_mut(&key)?;
+        let taken = spare.take().unwrap_or_else(|| kept.clone());
+        drop(cooked);
+        let again = self.cooked.clone();
+        let spawned = std::thread::Builder::new().name("setlist lights copy".into()).spawn(move || {
+            let mut cooked = again.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((kept, spare @ None)) = cooked.get_mut(&key) {
+                *spare = Some(kept.clone());
+            }
+        });
+        if let Err(why) = spawned {
+            tracing::warn!(%why, "no thread to copy the song's lights: the next switch copies them");
+        }
+        Some(taken)
+    }
+
+    fn forget(&self) {
+        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}
+
+/// Every lighting track's items, in track order, as the players follow
+/// them (a track muted with its fader plays nothing).
+fn lighting_timeline(project: &ProjectState, plays: &project_graph::Plays) -> Vec<item::Item> {
+    let mut tracks: Vec<TrackId> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).map(|item| item.track).collect();
+    tracks.sort();
+    tracks.dedup();
+    tracks
+        .into_iter()
+        .filter(|id| !project_graph::muted_with_its_fader(project, *id, plays))
+        .flat_map(|id| project.items.on(id).filter(|item| item.kind == lighting_item::KIND).cloned().collect::<Vec<_>>())
+        .collect()
 }
 
 /// The song in `folder` made ready: each audio item's media (a relative
@@ -301,6 +408,8 @@ pub(crate) struct SetStage {
     pub(crate) media: MediaStoreRef,
     /// The media store itself, to make songs ready in.
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
+    /// Each lit song's lights, built ahead.
+    pub(crate) lighting: Cooking,
     pub(crate) ready: Arc<Ready>,
     pub(crate) rate: u32,
 }
@@ -308,7 +417,26 @@ pub(crate) struct SetStage {
 impl set_performance::Engine for SetStage {
     fn load(&self, folder: &Path) -> Result<(), String> {
         self.media.set_folder(folder.to_string_lossy().into_owned());
-        self.session.open(folder).map(drop).map_err(|why| why.to_string())
+        // Its lights built ahead, offered to the build its coming in makes.
+        if let Some(cooked) = self.lighting.take(folder) {
+            self.lighting.source.offer(cooked);
+        }
+        let outgoing = self.session.folder();
+        self.session.open(folder).map_err(|why| why.to_string())?;
+        // The song left: its lights built again from it as it was left (an
+        // edit while it played), replacing the copy kept.
+        if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.as_path() != folder) {
+            let (session, lighting) = (self.session.clone(), self.lighting.clone());
+            let spawned = std::thread::Builder::new().name("setlist lights".into()).spawn(move || {
+                if let Some(project) = session.prepared_state(&outgoing) {
+                    lighting.cook(&outgoing, &project);
+                }
+            });
+            if let Err(why) = spawned {
+                tracing::warn!(%why, "no thread to build the song's lights again: they're built when it comes back");
+            }
+        }
+        Ok(())
     }
 
     fn project(&self) -> ProjectState {
@@ -343,6 +471,6 @@ impl set_performance::Engine for SetStage {
     }
 
     fn prepare(&self, folders: &[std::path::PathBuf]) {
-        prepare(&self.session, &self.streamed, &self.ready, folders);
+        prepare(&self.session, &self.streamed, &self.lighting, &self.ready, folders);
     }
 }

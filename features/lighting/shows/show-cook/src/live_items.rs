@@ -129,6 +129,22 @@ pub struct ItemLights {
     frame: Frame,
 }
 
+/// A copy (a setlist song's lights built ahead, offered each time the song
+/// comes in, kept for the next): everything as it is, with an arena of its
+/// own as big (it's a frame's scratch, emptied every frame).
+impl Clone for ItemLights {
+    fn clone(&self) -> ItemLights {
+        ItemLights {
+            state: self.state.clone(),
+            safety: self.safety.clone(),
+            reading: self.reading.clone(),
+            byte_safety: self.byte_safety.clone(),
+            arena: Arena::with_capacity(self.arena.allocated_bytes()),
+            frame: self.frame.clone(),
+        }
+    }
+}
+
 /// A cue of the show taken by hand, played on wall time over the items
 /// (the `show` contract's "hand and timeline": it takes over what it sets,
 /// a dimmer is the higher of it and what's under it).

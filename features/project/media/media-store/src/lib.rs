@@ -54,6 +54,9 @@ pub struct FileStore {
     rate: u32,
     folder: Mutex<PathBuf>,
     loaded: Mutex<HashMap<PathBuf, Arc<Decoded>>>,
+    /// Streamed files made ready ([`FileStore::prepare`]): each one's
+    /// window opened at its start, handed to whoever streams it from there.
+    ready: Mutex<HashMap<PathBuf, Arc<Window>>>,
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
@@ -67,6 +70,7 @@ impl FileStore {
             rate: rate.hz(),
             folder: Mutex::new(PathBuf::from(".")),
             loaded: Mutex::new(HashMap::new()),
+            ready: Mutex::new(HashMap::new()),
             streaming: None,
             reader: Mutex::new(None),
         }
@@ -104,16 +108,45 @@ impl FileStore {
     }
 
     /// Make `id` ready to play, as playing it would: loaded whole when it
-    /// would be (held, so playing it later reads nothing), left on disk
-    /// when it's streamed while it plays (its window is opened where play
-    /// lands, as a locate within a session opens one). Whether it was
+    /// would be (held, so playing it later reads nothing); when it streams
+    /// while it plays, its window opened at its start (where a player
+    /// opens it) and kept, handed over when it plays. Whether it was
     /// loaded. For a setlist's songs, made ready before they're played.
     pub fn prepare(&self, id: MediaId) -> Result<bool, MediaError> {
         use media::MediaStore as _;
         if self.streams(&id).is_some() {
+            let path = self.path(&id);
+            if !self.ready.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&path)
+                && let Some(window) = self.open_window(&id, 0, media::Way::FORWARD)
+            {
+                self.ready.lock().unwrap_or_else(PoisonError::into_inner).insert(path, window);
+            }
             return Ok(false);
         }
         self.load(id).map(|_| true)
+    }
+
+    /// The windows made ready let go (another setlist made ready).
+    pub fn forget_prepared(&self) {
+        self.ready.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// `id`'s window opened at `from`, read by the reader from then on.
+    fn open_window(&self, id: &MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
+        let (streaming, _, mut source) = self.streams(id)?;
+        let info = MediaInfo {
+            source_rate: self.rate,
+            rate: self.rate,
+            channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
+            frames: source.frames(),
+        };
+        let window = Arc::new(Window::open_way(info, &mut source, from, streaming.shape, way));
+        let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        if reader.is_none() {
+            *reader = Some(stream::Reader::start(streaming.rest).ok()?);
+        }
+        reader.as_ref()?.add(window.clone(), Box::new(source));
+        Some(window)
     }
 
     /// The windows its reader fills, and the memory they hold, bytes.
@@ -155,20 +188,13 @@ impl media::MediaStore for FileStore {
     }
 
     fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
-        let (streaming, _, mut source) = self.streams(&id)?;
-        let info = MediaInfo {
-            source_rate: self.rate,
-            rate: self.rate,
-            channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
-            frames: source.frames(),
-        };
-        let window = Arc::new(Window::open_way(info, &mut source, from, streaming.shape, way));
-        let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
-        if reader.is_none() {
-            *reader = Some(stream::Reader::start(streaming.rest).ok()?);
+        // Made ready from its start: that window.
+        if from == 0 && way == media::Way::FORWARD
+            && let Some(window) = self.ready.lock().unwrap_or_else(PoisonError::into_inner).get(&self.path(&id))
+        {
+            return Some(window.clone());
         }
-        reader.as_ref()?.add(window.clone(), Box::new(source));
-        Some(window)
+        self.open_window(&id, from, way)
     }
 
     fn underruns(&self) -> u64 {
