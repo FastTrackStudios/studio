@@ -175,7 +175,7 @@ impl Lens {
             Op::new(
                 "lighting.brief",
                 Effect::Reads,
-                "What to light the song by, beyond its form: the tempo and meter (and where they change), the key, the markers with their bars, and per section the tracks that play in it (named, and which enter or leave from the section before): the arrangement's density, the honest picture of where the energy is. Loudness isn't measured here (nothing stored holds it; measuring renders the song), and says so.",
+                "What to light the song by, beyond its form: the tempo and meter (and where they change), the key, the markers with their bars, per section the band's audio and MIDI tracks that play in it (named, and which enter or leave; guide tracks, chord, chart, lyrics, click, video, aren't counted; `density` says when it tells nothing), and `chart`: what the chart's own text says per section, its dynamics (mp, mf, f, crescendo), a key or tempo change, its accented hits and stops, its cues. Loudness isn't measured here (nothing stored holds it; measuring renders the song), and says so.",
                 object(json!({}), &[]),
             ),
             Op::new(
@@ -263,7 +263,11 @@ impl Surface for Lens {
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
-            "lighting.brief" => Ok(brief(&self.project()?)),
+            "lighting.brief" => {
+                let project = self.project()?;
+                let chart = self.inner.call("read.get_chart", json!({})).ok().filter(|c| c["source"] == "chart").or_else(|| project.chart.text.clone().map(|text| json!({ "text": text, "sections": [] })));
+                Ok(brief(&project, chart.as_ref()))
+            }
             "lighting.review" => review(&self.project()?, &args),
             "lighting.hits" => {
                 let (project, from) = self.project_and_source()?;
@@ -929,7 +933,7 @@ pub fn facts(project: &ProjectState) -> Value {
 
 /// The song beyond its form (`lighting.brief`): tempo, key, markers, and
 /// per section who plays.
-fn brief(project: &ProjectState) -> Value {
+fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
     let tempo = &project.tempo;
     let changes: Vec<Value> = tempo
         .points()
@@ -937,15 +941,17 @@ fn brief(project: &ProjectState) -> Value {
         .map(|point| json!({ "at": place_of(tempo, point.at), "bpm": point.bpm, "signature": point.signature }))
         .collect();
     let markers: Vec<Value> = project.marks.markers().iter().map(|marker| json!({ "name": marker.name, "at": place_of(tempo, marker.at), "section": section_at(project, marker.at) })).collect();
-    // The tracks with an unmuted item (audio, MIDI: anything but lighting)
-    // sounding in a span.
+    // The tracks with an unmuted audio or MIDI item sounding in a span:
+    // the band, not its guides (a chord, chart, lyrics, click or video
+    // track).
     let playing = |from: f64, to: f64| -> Vec<String> {
         let mut names: Vec<String> = project
             .items
             .all()
             .iter()
-            .filter(|item| item.kind != lighting_item::KIND && !item.muted && item.position < to && item.position + item.length > from)
+            .filter(|item| matches!(item.kind.as_str(), "audio" | "midi") && !item.muted && item.position < to && item.position + item.length > from)
             .filter_map(|item| project.tracks.get(item.track).map(|track| track.name.clone()))
+            .filter(|name| !guide(name))
             .collect();
         names.sort();
         names.dedup();
@@ -970,13 +976,103 @@ fn brief(project: &ProjectState) -> Value {
             answer
         })
         .collect();
+    let densities: Vec<u64> = sections.iter().filter_map(|s| s["density"].as_u64()).collect();
+    let density_says = match densities.iter().max() {
+        None => "no sections: nothing to compare".to_owned(),
+        Some(0) => "tells nothing: no audio or MIDI track plays in any section (the song's guides, chord, chart, lyrics, click and video tracks, aren't counted)".to_owned(),
+        Some(top) if densities.iter().all(|d| d == top) => format!("tells nothing: the same {top} tracks play in every section; go by the chart's dynamics"),
+        Some(_) => "how many of the band's audio and MIDI tracks play in each section (guide tracks aren't counted): more is fuller".to_owned(),
+    };
     json!({
         "tempo": { "bpm": tempo.bpm, "signature": tempo.signature, "changes": changes },
         "key": project.key.key(),
         "markers": markers,
         "sections": sections,
+        "density": density_says,
+        "chart": chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), chart_cues),
         "loudness": null,
         "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Density (how many tracks play) is the arrangement's own picture of where the energy is.",
+    })
+}
+
+/// Whether a track named `name` is a guide, not the band: a chord, chart,
+/// lyrics, reference, click, count or video track.
+fn guide(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["chord", "chart", "lyric", "reference", "click", "count", "video", "guide", "cue"].iter().any(|word| name.contains(word))
+}
+
+/// What a chart's text (Keyflow) says per section beyond its chords:
+/// each section's header as written and, where the summary lists the same
+/// number of sections, its name and first bar; its dynamics (`dyn mf`,
+/// hairpins), a key change (`#C`, `bF` on the header), a tempo change
+/// (`->84bpm`), how many accented hits (`>`), stops (`!STOP`, `\stop`) and
+/// fermatas, and its cues (`@drums "Drums in"`, quoted text).
+fn chart_cues(chart: &Value) -> Value {
+    let text = chart["text"].as_str().unwrap_or_default();
+    let named = chart["sections"].as_array().cloned().unwrap_or_default();
+    let header = |line: &str| -> Option<(String, Option<String>)> {
+        let line = line.trim();
+        let (label, rest) = if line.starts_with('[') {
+            let close = line.find(']')?;
+            (&line[..=close], line[close + 1..].trim())
+        } else {
+            let mut words = line.splitn(2, ' ');
+            let label = words.next()?;
+            (label, words.next().unwrap_or("").trim())
+        };
+        let bracketed = label.starts_with('[');
+        if !bracketed && !(label.len() >= 2 && label.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())) {
+            return None;
+        }
+        let mut rest = rest.split_whitespace();
+        rest.next()?.parse::<u32>().ok()?;
+        let key = rest.find(|w| (w.starts_with('#') || w.starts_with('b')) && w[1..].starts_with(|c: char| ('A'..='G').contains(&c))).map(|w| w[1..].to_owned());
+        Some((label.trim_matches(['[', ']']).to_owned(), key))
+    };
+    let initial_key = text.lines().find_map(|line| line.trim().strip_prefix('#').and_then(|rest| rest.split_whitespace().next()).map(str::to_owned));
+    let mut sections: Vec<Value> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some((label, key)) = header(trimmed) {
+            sections.push(json!({ "header": trimmed, "label": label, "key_change": key, "dynamics": [], "tempo_change": null, "accents": 0, "stops": 0, "fermatas": 0, "cues": [] }));
+            continue;
+        }
+        let Some(section) = sections.last_mut() else { continue };
+        if let Some(level) = trimmed.strip_prefix("dyn ") {
+            section["dynamics"].as_array_mut().expect("a list").push(json!(level.trim()));
+        } else if let Some(rest) = trimmed.strip_prefix("hairpin ") {
+            let way = if rest.starts_with('<') { "crescendo" } else { "diminuendo" };
+            section["dynamics"].as_array_mut().expect("a list").push(json!(way));
+        }
+        if trimmed.starts_with("[lyrics") || trimmed.starts_with("@1") || trimmed.starts_with("@2") || trimmed.starts_with("@3") || trimmed.starts_with("@4") {
+            continue;
+        }
+        let words: Vec<&str> = trimmed.split_whitespace().collect();
+        let count = |test: &dyn Fn(&str) -> bool| words.iter().filter(|w| test(w)).count() as u64;
+        let accents = count(&|w| w.starts_with('>') && !w.starts_with("->"));
+        let stops = count(&|w| w.eq_ignore_ascii_case("!stop") || w == "\\stop");
+        let fermatas = count(&|w| w == "\\fermata");
+        for (field, more) in [("accents", accents), ("stops", stops), ("fermatas", fermatas)] {
+            section[field] = json!(section[field].as_u64().unwrap_or(0) + more);
+        }
+        if let Some(bpm) = words.iter().find_map(|w| w.strip_prefix("->").and_then(|w| w.strip_suffix("bpm"))) {
+            section["tempo_change"] = json!(bpm.parse::<f64>().ok());
+        }
+        let mut quoted = trimmed.split('"').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+        section["cues"].as_array_mut().expect("a list").extend(quoted.drain(..).map(Value::from));
+    }
+    if sections.len() == named.len() {
+        for (section, summary) in sections.iter_mut().zip(&named) {
+            section["name"] = summary["name"].clone();
+            section["first_bar"] = summary["first_bar"].clone();
+            section["bars"] = summary["bars"].clone();
+        }
+    }
+    json!({
+        "initial_key": initial_key,
+        "sections": sections,
+        "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them); a key change is a natural place to change colour. Bars count from 1 after the count-in.",
     })
 }
 

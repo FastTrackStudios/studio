@@ -476,13 +476,18 @@ fn facts_and_the_brief_say_what_an_agent_starts_from() {
     let facts = crate::facts(&serde_json::from_value(surface.call("read.get_project", json!({})).unwrap()).unwrap());
     assert_eq!((facts["sections"].clone(), facts["sections_from"].clone(), facts["lit"]["items"].clone(), facts["length"].clone(), facts["fixtures"].clone()), (json!(3), json!("regions"), json!(0), json!(40.0), json!(10)));
     // A drum track from the verse on, a vocal only in the chorus.
-    for (id, name) in [(50, "Drums"), (51, "Vocal")] {
+    // A chord guide and a video over the whole song aren't the band.
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    assert!(brief["density"].as_str().unwrap().starts_with("tells nothing"), "{}", brief["density"]);
+    assert_eq!(brief["chart"]["says"], "the song has no chart of its own");
+    for (id, name) in [(50, "Drums"), (51, "Vocal"), (52, "CHORDS"), (53, "Video")] {
         surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
     }
-    for (id, track, position, length) in [(60, 50, 8.0, 32.0), (61, 51, 24.0, 16.0)] {
-        surface.call("item.add_item", json!({ "item": { "id": id, "track": track, "kind": "audio", "position": position, "length": length, "data": {} } })).unwrap();
+    for (id, track, kind, position, length) in [(60, 50, "audio", 8.0, 32.0), (61, 51, "audio", 24.0, 16.0), (62, 52, "midi", 0.0, 40.0), (63, 53, "video", 0.0, 40.0)] {
+        surface.call("item.add_item", json!({ "item": { "id": id, "track": track, "kind": kind, "position": position, "length": length, "data": {} } })).unwrap();
     }
     let brief = lens.call("lighting.brief", json!({})).unwrap();
+    assert!(brief["density"].as_str().unwrap().starts_with("how many"), "{}", brief["density"]);
     let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
     assert_eq!(section("Intro")["density"], 0);
     assert_eq!((section("Verse")["playing"].clone(), section("Verse")["enter"].clone()), (json!(["Drums"]), json!(["Drums"])));
@@ -794,4 +799,24 @@ fn the_palettes_read_is_compact_and_narrows() {
     let full = lens.call("lighting.palettes", json!({ "full": true })).unwrap();
     assert!(full.to_string().len() > all.to_string().len());
     assert!(full["palettes"]["colour"][0]["holds"].is_object());
+}
+
+/// The chart's own text, read for what it says beyond chords: per
+/// section its dynamics, a key change, a tempo change, the accented hits
+/// and stops, and its cues; named from the chart's summary.
+#[test]
+fn the_brief_carries_what_the_chart_says() {
+    let document = Arc::new(Document::default());
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document.clone(), session::Author::LOCAL));
+    let text = "Made Up Ride - Nobody\n#B 86bpm 4/4\n\nCount 2\n\nIN 4\n@drums \"Drums in\"\nr1\n>E/F#_8. >E/F#_16 ~ E/F#_8 >E/F#_8 ~ E/F#_2\n[lyrics lrc]\n@4:3 Just hear\n\nVS 8\ndyn mf\nFm9 /// Bb9 / Ebmaj9 x2\n>C#m9_8 !STOP r8 r2.\n\n[TAG] 5 #C\ndyn f\nhairpin < 1..+3\n->84bpm Cmaj7 \"Let ring\" F/G_4 ~\nC_1 \\fermata\n";
+    *document.1.lock().unwrap() = json!({ "source": "chart", "title": "Made Up Ride", "count_in": 2, "text": text, "sections": [{ "name": "Intro", "first_bar": 1, "bars": 4 }, { "name": "Verse 1", "first_bar": 5, "bars": 8 }, { "name": "Tag", "first_bar": 13, "bars": 5 }] });
+    let lens = Lens::new(surface);
+    let chart = lens.call("lighting.brief", json!({})).unwrap()["chart"].clone();
+    assert_eq!(chart["initial_key"], "B");
+    let sections = chart["sections"].as_array().unwrap();
+    assert_eq!(sections.iter().map(|s| s["name"].clone()).collect::<Vec<_>>(), vec![json!("Intro"), json!("Verse 1"), json!("Tag")], "{chart:#}");
+    assert_eq!((sections[0]["accents"].clone(), sections[0]["cues"].clone()), (json!(3), json!(["Drums in"])), "lyrics aren't cues: {chart:#}");
+    assert_eq!((sections[1]["dynamics"].clone(), sections[1]["stops"].clone(), sections[1]["accents"].clone()), (json!(["mf"]), json!(1), json!(1)));
+    let tag = &sections[2];
+    assert_eq!((tag["key_change"].clone(), tag["dynamics"].clone(), tag["tempo_change"].clone(), tag["fermatas"].clone(), tag["cues"].clone()), (json!("C"), json!(["f", "crescendo"]), json!(84.0), json!(1), json!(["Let ring"])), "{tag:#}");
 }
