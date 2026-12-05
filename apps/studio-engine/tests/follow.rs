@@ -725,6 +725,9 @@ fn recital_the_setlist_made_ready() {
     }
     let ready = engine.setlist_ready().unwrap();
     eprintln!("every song ready in {:?}: {ready:?}; memory {:.0} MiB (the engine alone {base:.0})", began.elapsed(), rss_mib());
+    let began = std::time::Instant::now();
+    let songs: Vec<_> = std::fs::read_dir(root.join("Songs")).unwrap().filter_map(|e| engine.prepared_song(&e.unwrap().path())).collect();
+    eprintln!("prepared_song for every song: {} of them in {:?}", songs.len(), began.elapsed());
     for entry in [13, 17, 2, 13] {
         let began = std::time::Instant::now();
         performer.perform(PerformAction::GoToSong { entry: EntryId(entry) }).unwrap();

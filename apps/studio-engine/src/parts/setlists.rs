@@ -155,6 +155,18 @@ impl Engine {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
     }
 
+    /// The song in `folder` as it is in the engine: the one open (as it
+    /// is now), or one of the setlist made ready (as it was made ready, or
+    /// left). For a window to build its view of each song ahead. `None` for
+    /// a song not open and not made ready.
+    pub fn prepared_song(&self, folder: &std::path::Path) -> Option<ProjectState> {
+        let same = |a: &std::path::Path, b: &std::path::Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b) || a == b;
+        if self.session.folder().is_some_and(|open| same(&open, folder)) {
+            return Some(self.project.state());
+        }
+        self.session.prepared_state(folder)
+    }
+
     /// How far the setlist open is made ready: songs and files.
     pub fn setlist_ready(&self) -> Option<Readiness> {
         self.set().map(|set| *set.ready.state.lock().unwrap_or_else(PoisonError::into_inner))
