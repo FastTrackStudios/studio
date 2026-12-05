@@ -1881,7 +1881,9 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
                 aims.push(AimTally { key, heads: BTreeMap::new() });
                 aims.len() - 1
             });
-            for reading in readings.iter().filter(|r| want.chans.contains(&r.fixture.chan)) {
+            // A dark head isn't judged: it may be moving to the next
+            // section's position while nobody sees it.
+            for reading in readings.iter().filter(|r| want.chans.contains(&r.fixture.chan) && r.fixture.intensity > DARK) {
                 if let (Some(pan), Some(tilt)) = (reading.fixture.pan, reading.fixture.tilt) {
                     let head = aims[n].heads.entry(reading.fixture.chan).or_insert((0.0, 0.0, 0));
                     *head = (head.0 + f64::from(pan), head.1 + f64::from(tilt), head.2 + 1);

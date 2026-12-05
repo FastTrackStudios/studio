@@ -1373,3 +1373,19 @@ fn chart_events_follow_where_the_chart_is_placed_not_its_count_in() {
     assert_eq!((accent["bar"].clone(), accent["chart_bar"].clone(), accent["seconds"].clone()), (json!(13), json!(9), json!(24.0)), "{chart:#}");
     assert_eq!(chart["sections"][1]["bar"], 13);
 }
+
+/// A dark head isn't judged for its aim (it may be moving, unseen, to the
+/// next section's position): heads pressed Centre at level 0 while
+/// another lane points them at Audience raise nothing; lit, they would.
+#[test]
+fn a_dark_head_is_not_judged_for_its_aim() {
+    let (_, lens, item) = with_heads();
+    lens.call("lighting.place", json!({ "item": item, "placements": [
+        { "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Red", "level": 0.6 } },
+        { "lane": 2, "at": { "section": "Verse" }, "look": { "level": 0.0, "position": "Centre" } },
+    ] })).unwrap();
+    let over = lens.call("lighting.start_show", json!({ "name": "Over", "lanes": [{ "name": "Heads over", "target": { "group": "Heads" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": over["item"], "lane": 1, "at": { "section": "Verse" }, "look": { "level": 0.0, "position": "Audience" }, "priority": 3 })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "dark heads: {:#}", check["findings"]);
+}
