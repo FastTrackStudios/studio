@@ -11234,6 +11234,7 @@ dependencies = [
  "architect-surface",
  "base64 0.22.1",
  "desk-items",
+ "drum-hits",
  "fixture",
  "item",
  "lighting-item",
