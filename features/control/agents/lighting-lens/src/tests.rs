@@ -857,10 +857,15 @@ fn the_rig_says_how_its_groups_stand() {
 /// starting desk, as `patch_import.import_venue` and
 /// `desk_convert.desk_from_rig` make them; Verse 0-8 s, Chorus 8-16 s.
 fn room138() -> (Arc<dyn Surface>, Lens) {
+    venue(&lighting_data::root().join("data/venues/room138-cbu"))
+}
+
+/// [`room138`] for the venue folder `folder`.
+fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
     let data = lighting_data::root().join("data");
     let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
     docs.load_aliases(data.join("gdtf/aliases.json"));
-    let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let venue = show_cook::stage::venue_project(folder, &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
     let fresh = ProjectState::default();
     let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
     let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
@@ -943,4 +948,61 @@ fn intensity_on_a_colour_press_is_refused_naming_the_levels() {
     assert_eq!(fault.class, Class::BadCall);
     assert!(fault.message.contains("does nothing on a colour press") && fault.message.contains("Full"), "{}", fault.message);
     lens.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Verse" }, "press": { "column": 2, "entry": "Full" }, "intensity": 0.5 })).expect("on a level press it scales the level");
+}
+
+/// A made-up venue folder (the engine's fresh-song test's): four `36 LED
+/// Par Can` in Pars, two `Mini Gobo Moving Head Light` in Heads, a focus
+/// point Centre.
+fn made_up_venue(dir: &std::path::Path) {
+    let fixture = |chan: u32, address: u32, model: &str, name: &str, x: f64, z: f64, tags: &[&str]| {
+        json!({
+            "chan": chan, "address": address, "universe": 1, "global_address": address, "patched": true,
+            "manufacturer": "", "model": model, "name": name,
+            "position": { "x": x, "y": -2.0, "z": z }, "quat": { "w": 0.70711, "x": 0.70711, "y": 0.0, "z": 0.0 },
+            "tags": tags,
+        })
+    };
+    let mut fixtures: Vec<Value> = (0..4).map(|n| fixture(n + 1, 1 + 7 * n, "36 LED Par Can", &format!("Par {}", n + 1), f64::from(n) - 1.5, 2.5, &["Luminaire_LED_Wash", "Pars"])).collect();
+    fixtures.extend((0..2).map(|n| fixture(n + 5, 101 + 11 * n, "Mini Gobo Moving Head Light", &format!("Head {}", n + 1), f64::from(n) * 2.0 - 1.0, 3.0, &["Luminaire_Beam", "Heads"])));
+    let groups = json!([{ "channels": ["1", "2", "3", "4"], "label": "Pars", "target": "1" }, { "channels": ["5", "6"], "label": "Heads", "target": "2" }]);
+    let palettes = json!({ "colors": [], "focus": [{ "name": "Centre", "target": { "x": 0.0, "y": 0.6, "z": 1.5 } }] });
+    let venue = json!({ "name": "Made-up Hall", "profile": "Ignition", "version": 1 });
+    std::fs::create_dir_all(dir).unwrap();
+    for (file, value) in [("fixtures.json", json!(fixtures)), ("groups.json", groups), ("palettes.json", palettes), ("venue.ig-venue", venue)] {
+        std::fs::write(dir.join(file), serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    }
+}
+
+/// On the made-up venue every colour of the pars' colour column renders as
+/// pressed, and the heads' Red and Green do.
+#[test]
+fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
+    let folder = std::env::temp_dir().join(format!("made-up-hall-{}", std::process::id()));
+    made_up_venue(&folder);
+    let (_, lens) = venue(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap()["desk"].clone();
+    let column = |name: &str| desk.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no column {name}: {desk:#}")).clone();
+    let colours: Vec<String> = column("Pars colour")["entries"].as_array().unwrap().iter().filter_map(|e| e.as_str().map(str::to_owned)).filter(|e| e != "OFF").collect();
+    let id = |name: &str| column(name)["column"].clone();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "c", "column": id("Pars colour") }, { "name": "l", "column": id("Pars level") }, { "name": "hc", "column": id("Heads colour") }, { "name": "hl", "column": id("Heads level") }] })).unwrap();
+    let mut presses = Vec::new();
+    // Every one, 0.4 s each, in the song's 16 s.
+    assert!(colours.len() <= 40, "{colours:?}");
+    for (n, colour) in colours.iter().enumerate() {
+        let at = json!({ "seconds": [n as f64 * 0.4, n as f64 * 0.4 + 0.4] });
+        presses.push(json!({ "lane": 1, "at": at, "press": { "column": id("Pars colour"), "entry": colour } }));
+        presses.push(json!({ "lane": 2, "at": at, "press": { "column": id("Pars level"), "entry": "Full" } }));
+    }
+    for (lane, section, entry) in [(3, "Verse", "Red"), (3, "Chorus", "Green"), (4, "Verse", "Full"), (4, "Chorus", "Full")] {
+        let column = if lane == 3 { id("Heads colour") } else { id("Heads level") };
+        presses.push(json!({ "lane": lane, "at": { "section": section }, "press": { "column": column, "entry": entry } }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": presses })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 20 })).unwrap();
+    let compared = check["colours"].as_array().unwrap().len();
+    assert!(compared >= 25, "the colours (not the splits) compared: {compared} of {}", colours.len());
+    let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 0.5).collect();
+    assert!(wrong.is_empty(), "{} colours, these not as pressed: {wrong:#?}", colours.len());
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
 }

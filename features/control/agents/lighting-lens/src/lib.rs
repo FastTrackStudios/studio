@@ -1706,11 +1706,21 @@ fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
             let (from, to) = (seconds(clip.start), seconds(clip.start + clip.length));
             let fade = seconds(clip.start + clip.fade_in) - from;
             let settled = from + fade.max(SETTLING).min((to - from) / 2.0);
-            let rgb = [made.red, made.green, made.blue].map(|c| f64::from(c) * 255.0);
+            let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
             pressed.push(Pressed { group, chans, colour, rgb, settled, to });
         }
     }
     pressed
+}
+
+/// The colour a palette's colour makes, as the stage reads it back: its
+/// intent's (a colour temperature, an xy, a gel) where it has one, in the
+/// linear RGB the readings are in; else its triple. (Warm White's triple
+/// is 1/0.78/0.55, its 3200 K reads 1/0.52/0.2.)
+fn intended(colour: &palette::Colour) -> [f32; 3] {
+    let triple = [colour.red, colour.green, colour.blue];
+    let Some(intent) = colour.intent.as_ref().and_then(|i| serde_json::to_value(i).ok()).and_then(|v| serde_json::from_value::<light_colour::color::Intent>(v).ok()) else { return triple };
+    intent.rgb().map_or(triple, |rgb| [rgb.red, rgb.green, rgb.blue])
 }
 
 /// How far two colours' hues are apart, each scaled to its brightest

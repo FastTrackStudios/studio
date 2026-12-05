@@ -11237,6 +11237,7 @@ dependencies = [
  "drum-hits",
  "fixture",
  "item",
+ "light-colour",
  "light-fixture",
  "light-show",
  "lighting-data",
