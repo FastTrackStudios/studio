@@ -21,6 +21,16 @@
 //! to the look, movers where they were); a flash entry is held, never
 //! selected; a selected entry in an exclusive column releases the others,
 //! and one that `releases_all` releases every column but the protected.
+//!
+//! **The override rule** (#1149 step 5, the owner's): the timeline's
+//! presses own a column ([`Owner::Timeline`]) until someone else selects on
+//! it. A hand's select then holds from when it was pressed
+//! ([`ColumnState::since`]) until the column's next clip on the timeline;
+//! where the timeline has no next clip for it, for [`HOLD_BARS`] bars; with
+//! the column locked ([`PlaybackAction::LockColumn`]), until it's released.
+//! A column no lane of the timeline plays is the hand's until released:
+//! there's nothing to give it back to. A release gives it back at once.
+//! The desk evaluator (`desk-items`) plays the rule.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -461,6 +471,10 @@ impl Params {
     }
 }
 
+/// How long a hand's select holds a column the timeline plays when the
+/// timeline has no next clip for it, in bars (the owner's choice).
+pub const HOLD_BARS: i32 = 16;
+
 /// Who chose what a column plays.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "owner", rename_all = "snake_case")]
@@ -489,6 +503,10 @@ pub struct ColumnState {
     /// A hand's hold that the next clip doesn't take back (#1149's lock).
     #[serde(default)]
     pub locked: bool,
+    /// When its owner last took it, in seconds of the timeline: where the
+    /// hold of the override rule starts. None while the timeline owns it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<f64>,
 }
 
 /// Every column, live: what's selected, by whom, with what.
@@ -527,18 +545,20 @@ pub enum PlaybackRead {
 }
 
 impl Live {
-    /// What `action`, pressed by `by`, makes of this state on `desk`, or
-    /// why it's refused.
+    /// What `action`, pressed by `by` at `at` seconds of the timeline (the
+    /// playhead), makes of this state on `desk`, or why it's refused. A
+    /// press that takes the column takes it from `at`.
     ///
     /// # Errors
     /// [`PlaybackError`]: an unknown column or entry, a flash selected or a
     /// latch flashed, the automation on a pin column, a parameter out of
     /// its range.
-    pub fn apply(&self, desk: &Desk, action: &PlaybackAction, by: &Owner) -> Result<Live, PlaybackError> {
+    pub fn apply(&self, desk: &Desk, action: &PlaybackAction, by: &Owner, at: f64) -> Result<Live, PlaybackError> {
         let mut next = self.clone();
         let column = |id: ColumnId| desk.column(id).ok_or(PlaybackError::UnknownColumn { column: id.0 });
         let entry = |column: &Column, id: EntryId| column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry { column: column.id.0, entry: id.0 });
         let pinned = |column: &Column| *by == Owner::Auto && column.tier == Tier::Pin;
+        let since = (*by != Owner::Timeline).then_some(at);
         match action {
             PlaybackAction::SelectEntry { column: id, entry: which } => {
                 let column = column(*id)?;
@@ -559,6 +579,7 @@ impl Live {
                     Exclusive::Any => {}
                 }
                 state.owner = by.clone();
+                state.since = since;
             }
             PlaybackAction::ReleaseColumn { column: id } => {
                 let column = column(*id)?;
@@ -569,6 +590,7 @@ impl Live {
                 state.live.clear();
                 state.locked = false;
                 state.owner = by.clone();
+                state.since = since;
             }
             PlaybackAction::FlashEntry { column: id, entry: which, down } => {
                 let column = column(*id)?;
@@ -593,6 +615,7 @@ impl Live {
                 let state = next.columns.entry(*id).or_default();
                 state.params.set(*param, *value);
                 state.owner = by.clone();
+                state.since = since;
             }
             PlaybackAction::LockColumn { column: id, on } => {
                 column(*id)?;
@@ -613,6 +636,7 @@ impl Live {
                 state.held.clear();
                 state.locked = false;
                 state.owner = Owner::Timeline;
+                state.since = None;
             }
         }
     }

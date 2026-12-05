@@ -5700,6 +5700,8 @@ dependencies = [
  "palette 0.1.0",
  "patch",
  "playback",
+ "tempo-map",
+ "time 0.1.0",
  "track",
 ]
 

@@ -54,7 +54,7 @@ fn desk() -> Desk {
 
 fn pressed(presses: &[PlaybackAction]) -> Live {
     let by = Owner::Hand { by: "JT".into() };
-    presses.iter().fold(Live::default(), |live, press| live.apply(&desk(), press, &by).unwrap())
+    presses.iter().fold(Live::default(), |live, press| live.apply(&desk(), press, &by, 0.0).unwrap())
 }
 
 fn select(column: ColumnId, entry: u32) -> PlaybackAction {
@@ -63,7 +63,7 @@ fn select(column: ColumnId, entry: u32) -> PlaybackAction {
 
 #[test]
 fn a_lane_a_column_and_nothing_played_until_something_is_selected() {
-    let lights = lights(&desk(), &Live::default(), &book());
+    let lights = lights(&desk(), &Live::default(), &book(), &Holds::new(), &tempo());
     assert_eq!(lights.lanes.iter().map(|l| (l.id.0, l.target.clone())).collect::<Vec<_>>(), vec![
         (1, Some(Target::Group("Front".into()))),
         (2, Some(Target::Group("Front".into()))),
@@ -72,13 +72,13 @@ fn a_lane_a_column_and_nothing_played_until_something_is_selected() {
         (5, None),
     ]);
     assert!(lights.clips.is_empty(), "nothing selected: the timeline shows through");
-    assert_eq!(item(&desk(), &Live::default(), &book(), (item::ItemId(9), track::TrackId(9))), None);
+    assert_eq!(item(&desk(), &Live::default(), &book(), &Holds::new(), &tempo(), (item::ItemId(9), track::TrackId(9))), None);
 }
 
 #[test]
 fn each_live_entry_is_a_clip_on_its_column_at_its_tier() {
     let live = pressed(&[select(COLOUR, 1), select(LEVEL, 1), select(FX, 1), PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: true }, select(AUTO, 1)]);
-    let lights = lights(&desk(), &live, &book());
+    let lights = lights(&desk(), &live, &book(), &Holds::new(), &tempo());
     let on = |lane: u32| lights.clips.values().find(|c| c.lane == LaneId(lane)).cloned();
     let colour = on(1).expect("the colour");
     assert!(matches!(&colour.content, ClipContent::Preset { palettes, .. } if palettes.colour.as_deref() == Some("Red") && palettes.level.is_none()), "{colour:?}");
@@ -94,7 +94,7 @@ fn each_live_entry_is_a_clip_on_its_column_at_its_tier() {
 }
 
 fn lights_on(live: &Live, lane: u32) -> Option<Clip> {
-    lights(&desk(), live, &book()).clips.values().find(|c| c.lane == LaneId(lane)).cloned()
+    lights(&desk(), live, &book(), &Holds::new(), &tempo()).clips.values().find(|c| c.lane == LaneId(lane)).cloned()
 }
 
 #[test]
@@ -116,8 +116,8 @@ fn a_columns_parameters_are_its_clips() {
 fn a_palette_the_show_doesnt_have_plays_nothing() {
     let mut desk = desk();
     desk = desk.apply(&playback::DeskAction::AddDeskEntry { column: LEVEL, entry: entry(3, "Gone", palette(PaletteKind::Intensity, "Gone")), index: 9 }).unwrap();
-    let live = Live::default().apply(&desk, &select(LEVEL, 3), &Owner::Timeline).unwrap();
-    assert!(lights(&desk, &live, &book()).clips.is_empty());
+    let live = Live::default().apply(&desk, &select(LEVEL, 3), &Owner::Timeline, 0.0).unwrap();
+    assert!(lights(&desk, &live, &book(), &Holds::new(), &tempo()).clips.is_empty());
 }
 
 /// The timeline's item: a lane playing the front colour, a press of Red
@@ -134,7 +134,7 @@ fn timeline() -> LightingItem {
 
 #[test]
 fn a_press_is_the_clip_a_hand_selecting_its_entry_makes_over_the_press_time() {
-    let resolved = resolve(&timeline(), &desk(), &Live::default(), &book());
+    let resolved = resolve(&timeline(), &desk(), &book(), &|_| None);
     let press = resolved.clip(ClipId(1)).expect("the press");
     let by_hand = lights_on(&pressed(&[select(COLOUR, 1)]), 1).expect("the hand's");
     assert_eq!(press.content, by_hand.content, "the same content");
@@ -143,22 +143,55 @@ fn a_press_is_the_clip_a_hand_selecting_its_entry_makes_over_the_press_time() {
     assert_eq!(resolved.clip(ClipId(2)), timeline().clip(ClipId(2)), "the rest as it is");
 }
 
+/// 120 BPM in 4/4: a beat is half a second, a bar two.
+fn tempo() -> tempo_map::TempoMap {
+    tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON)
+}
+
+fn hand_at(at: f64, presses: &[PlaybackAction]) -> Live {
+    let by = Owner::Hand { by: "JT".into() };
+    presses.iter().fold(Live::default(), |live, press| live.apply(&desk(), press, &by, at).unwrap())
+}
+
 #[test]
-fn a_column_a_hand_holds_is_the_hands_until_it_lets_go() {
-    let held = pressed(&[select(COLOUR, 2)]);
-    assert!(!timelines(&held, COLOUR));
-    assert!(resolve(&timeline(), &desk(), &held, &book()).clip(ClipId(1)).is_none(), "the press waits");
-    let let_go = held.apply(&desk(), &PlaybackAction::ReleaseColumn { column: COLOUR }, &Owner::Hand { by: "JT".into() }).unwrap();
-    assert!(timelines(&let_go, COLOUR), "let go: the timeline's again");
-    assert!(resolve(&timeline(), &desk(), &let_go, &book()).clip(ClipId(1)).is_some());
-    assert!(timelines(&held, LEVEL), "another column stays the timeline's");
+fn a_hands_select_holds_until_the_columns_next_clip() {
+    let starts = [(COLOUR, vec![2.0, 10.0, 30.0])].into_iter().collect();
+    let held = holds(&hand_at(5.0, &[select(COLOUR, 2)]), &starts, &tempo());
+    assert_eq!(held.get(&COLOUR), Some(&Hold { since: 5.0, until: 10.0 }), "from the press to the next clip, not the one playing");
+}
+
+#[test]
+fn with_no_next_clip_a_hold_lasts_sixteen_bars_and_a_lock_or_a_column_nobody_presses_until_released() {
+    let starts = [(COLOUR, vec![2.0])].into_iter().collect();
+    let held = holds(&hand_at(4.0, &[select(COLOUR, 2)]), &starts, &tempo());
+    assert_eq!(held[&COLOUR], Hold { since: 4.0, until: 36.0 }, "16 bars of 2 s");
+    let locked = holds(&hand_at(4.0, &[select(COLOUR, 2), PlaybackAction::LockColumn { column: COLOUR, on: true }]), &starts, &tempo());
+    assert_eq!(locked[&COLOUR].until, f64::INFINITY, "locked: until released");
+    let unpressed = holds(&hand_at(4.0, &[select(LEVEL, 1)]), &starts, &tempo());
+    assert_eq!(unpressed[&LEVEL].until, f64::INFINITY, "no lane plays it: nothing to give it back to");
+    let timeline = Live::default().apply(&desk(), &select(COLOUR, 1), &Owner::Timeline, 4.0).unwrap();
+    assert!(holds(&timeline, &starts, &tempo()).is_empty(), "the timeline holds nothing");
+    let let_go = hand_at(4.0, &[select(COLOUR, 2), PlaybackAction::ReleaseColumn { column: COLOUR }]);
+    assert!(holds(&let_go, &starts, &tempo()).is_empty(), "released: the timeline's at once");
+}
+
+#[test]
+fn a_hold_plays_the_hands_clip_inside_it_and_cuts_the_timelines_presses_out_of_it() {
+    // The press runs beats 4 to 12; the hand holds beats 6 to 9.
+    let resolved = resolve(&timeline(), &desk(), &book(), &|column| (column == COLOUR).then_some((6.0, 9.0)));
+    let pieces: Vec<(f64, f64, f64, f64)> = resolved.clips_on(LaneId(1)).map(|c| (c.start, c.length, c.offset, c.fade_in)).collect();
+    assert_eq!(pieces, vec![(4.0, 2.0, 0.0, 1.0), (9.0, 3.0, 5.0, 0.0)], "before the hold with its fade, after it where its content was");
+    assert_eq!(resolve(&timeline(), &desk(), &book(), &|_| Some((0.0, 20.0))).clips_on(LaneId(1)).count(), 0, "covered whole: gone");
+    let held = [(COLOUR, Hold { since: 3.0, until: 4.5 })].into_iter().collect();
+    let desk_clip = lights(&desk(), &hand_at(3.0, &[select(COLOUR, 2)]), &book(), &held, &tempo()).clips.into_values().next().expect("the hand's");
+    assert_eq!((desk_clip.start, desk_clip.length), (6.0, 3.0), "the hand's clip over its hold, in beats");
 }
 
 #[test]
 fn a_press_of_nothing_the_desk_has_plays_nothing_and_is_unreachable() {
     let mut item = timeline();
     item.clips.get_mut(&ClipId(1)).unwrap().content = ClipContent::Press { entry: "Gone".into() };
-    assert!(resolve(&item, &desk(), &Live::default(), &book()).clip(ClipId(1)).is_none());
+    assert!(resolve(&item, &desk(), &book(), &|_| None).clip(ClipId(1)).is_none());
     assert_eq!(unreachable(&item, &desk()), vec![ClipId(1), ClipId(2)], "the unknown press and the look");
     assert_eq!(unreachable(&timeline(), &desk()), vec![ClipId(2)], "a press the desk has is reachable");
     item.lanes[0].column = None;
@@ -171,6 +204,6 @@ fn an_item_that_presses_round_trips_its_column_and_presses() {
     let item = timeline();
     assert_eq!(LightingItem::from_data(&item.to_data()), Some(item.clone()));
     let engine = item.item(item::ItemId(3), track::TrackId(1), 0.0, 8.0);
-    let resolved = LightingItem::from_data(&resolve_item(&engine, &desk(), &Live::default(), &book()).data).expect("still a lighting item");
+    let resolved = LightingItem::from_data(&resolve_item(&engine, &desk(), &book(), &Holds::new(), &tempo()).data).expect("still a lighting item");
     assert!(!presses(&resolved), "every press resolved");
 }
