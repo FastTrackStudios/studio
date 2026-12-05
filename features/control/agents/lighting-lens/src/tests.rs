@@ -1389,3 +1389,17 @@ fn a_dark_head_is_not_judged_for_its_aim() {
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "dark heads: {:#}", check["findings"]);
 }
+
+/// lighting.add_lane answers the new lanes' ids, in a batch as alone; a
+/// lane on a desk column takes the column.
+#[test]
+fn add_lane_answers_the_new_lanes_ids() {
+    let (_, lens) = with_desk();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }] })).unwrap();
+    let one = lens.call("lighting.add_lane", json!({ "item": show["item"], "name": "Hits", "target": { "group": "Pars" } })).unwrap();
+    assert_eq!(one["lanes"], json!([{ "lane": 2, "name": "Hits", "column": null }]));
+    let many = lens.call("lighting.add_lane", json!({ "item": show["item"], "lanes": [{ "name": "Pars level", "column": 2 }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    assert_eq!(many["lanes"].as_array().unwrap().iter().map(|l| (l["lane"].clone(), l["column"].clone())).collect::<Vec<_>>(), vec![(json!(3), json!(2)), (json!(4), Value::Null)]);
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 4);
+}

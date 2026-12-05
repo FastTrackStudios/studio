@@ -153,6 +153,12 @@ impl Lens {
                 ),
             ),
             Op::new(
+                "lighting.add_lane",
+                Effect::Changes,
+                "Add lanes to a lighting item, each as lighting.start_show's lanes take them: a `name` and a `target` ({\"group\": \"Pars\"}) or a desk `column` (its target and its presses). One lane (`name`, `target` or `column`) or several (`lanes`). Answers each new lane's id. One undo step.",
+                object(json!({ "item": { "type": "integer" }, "name": { "type": "string" }, "target": target, "column": { "type": "integer" }, "lanes": { "type": "array", "items": { "type": "object" } } }), &["item"]),
+            ),
+            Op::new(
                 "lighting.clear",
                 Effect::Destroys,
                 "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
@@ -277,6 +283,7 @@ impl Surface for Lens {
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
             "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
+            "lighting.add_lane" => self.grouped("Lighting: add a lane", |lens| lens.add_lane(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -448,6 +455,38 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn add_lane(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let item_id = item::ItemId(args["item"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.add_lane", "`item` is a lighting item's id"))?);
+        let item = project
+            .items
+            .get(item_id)
+            .filter(|item| item.kind == lighting_item::KIND)
+            .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
+        let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
+        let asked = match args["lanes"].as_array() {
+            Some(many) => many.clone(),
+            None => vec![args.clone()],
+        };
+        let mut made = Vec::new();
+        for lane in &asked {
+            let id = lighting_item::LaneId(lighting.lanes.iter().map(|l| l.id.0).max().unwrap_or(0) + 1);
+            let mut new = Lane::new(id, lane["name"].as_str().unwrap_or("Lane"));
+            if !lane["target"].is_null() {
+                new.target = Some(serde_json::from_value(lane["target"].clone()).map_err(|why| Fault::bad_arguments("lighting.add_lane", format!("lane {}'s target: {why}", new.name)))?);
+            }
+            if let Some(column) = lane["column"].as_u64() {
+                let column = desk_column(&project, column, "lighting.add_lane")?;
+                new.column = Some(column.id);
+                new.target.clone_from(&column.target);
+            }
+            made.push(json!({ "lane": id.0, "name": new.name, "column": new.column.map(|c| c.0) }));
+            lighting.lanes.push(new);
+        }
+        self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
+        Ok(json!({ "item": item_id.0, "lanes": made }))
     }
 
     fn clear(&self, args: &Value) -> Result<Value, Fault> {
