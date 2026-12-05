@@ -31,7 +31,7 @@ impl Engine {
                 let moved = match action {
                     TransportAction::Play => Some(automation_writing::Transport::Play),
                     TransportAction::Stop => Some(automation_writing::Transport::Stop),
-                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } => Some(automation_writing::Transport::Locate),
+                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } | TransportAction::LocateOnBlock { .. } => Some(automation_writing::Transport::Locate),
                     _ => None,
                 };
                 if let Some(moved) = moved {
@@ -158,7 +158,7 @@ impl Engine {
         let target = match place {
             Some(Place::Song { entry, seconds }) => {
                 if link.arrangement.is_some() {
-                    self.follow_entry(entry);
+                    self.follow_entry(entry, seconds);
                 }
                 Some(seconds)
             }
@@ -215,25 +215,18 @@ impl Engine {
     }
 
     /// The setlist open goes to `entry` when it's another song: its
-    /// session loaded if it isn't (a part of the same show only locates).
-    /// The transport stops in place first: loading a song's session takes
-    /// seconds (3.9 s for a recital song, optimised), and the old song held
-    /// where it was is the right frame for the lights meanwhile, not the
-    /// old song playing on. The next tick plays the new song from where
-    /// the outside player has got to by then.
-    fn follow_entry(&self, entry: u64) {
+    /// session (made ready) swapped in, landing on `seconds` of it (where
+    /// the outside player is), its graph and the playhead on one block.
+    fn follow_entry(&self, entry: u64, seconds: f64) {
         use setlist::{EntryId, PerformAction, SetPerformer as _};
-        use transport::Transport as _;
         let Some(performer) = self.performer() else { return };
         let Some(performance) = performer.performance() else { return };
         if performance.current != EntryId(entry) {
-            if self.transport.sent().playing {
-                // Refused only when already stopped.
-                let _ = self.transport.execute(transport::TransportAction::Stop);
-            }
+            *self.switch_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(seconds);
             // Refused (not a song here): the place still follows within
             // what's loaded; the state shows the entry asked for.
             let _ = performer.perform(PerformAction::GoToSong { entry: EntryId(entry) });
+            self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
         }
     }
 

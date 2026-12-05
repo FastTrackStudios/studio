@@ -28,6 +28,10 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// Whether each item's data plays (`ItemKinds::plays` reads it whole),
+    /// by its shared map: worked out once a map (a setlist's songs, made
+    /// ready, ahead), the copy kept so the address stays its own.
+    pub(crate) checked: std::collections::HashMap<usize, (String, item::KindData, bool)>,
     /// Silent while the transport follows an outside player over MIDI:
     /// it plays the sound, Studio the lights (the transport link's follow).
     pub(crate) following: bool,
@@ -44,6 +48,28 @@ pub(crate) struct Mix {
     /// Every strip's meter, as readers read them.
     pub(crate) meters: Meters,
     pub(crate) players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
+    /// A setlist's songs' players made ready, parked (not run): by song
+    /// (its folder), each track's and kind's node and follower, following
+    /// that song's items. Going to a song takes its set in whole, the song
+    /// left's set goes back here, so nothing is made or followed again on
+    /// a switch. Lighting players aren't among them (they share one source:
+    /// `parked_lights`).
+    pub(crate) ready: BTreeMap<std::path::PathBuf, Players>,
+    /// Lighting players of tracks the song open has no lighting on, kept
+    /// parked rather than removed (making one starts its tick thread).
+    pub(crate) parked_lights: BTreeMap<TrackId, (NodeId, Box<dyn ItemPlayer>)>,
+    /// The song coming in, as the setlist goes to it: the next follow
+    /// takes its players from `ready`.
+    pub(crate) coming: Option<std::path::PathBuf>,
+    /// The song open, its players kept ready when it's left.
+    pub(crate) open_song: Option<std::path::PathBuf>,
+    /// The players just swapped in: they follow their song already, so the
+    /// follow that swapped them doesn't send them anything again.
+    pub(crate) swapped: std::collections::BTreeSet<(TrackId, &'static str)>,
+    /// A song came in: the next commit is held, released with the locate
+    /// that lands it (`GraphController::commit_held`, `release_at`), so the
+    /// graph, its players and the playhead change on one block.
+    pub(crate) switching: bool,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
@@ -233,6 +259,54 @@ impl Live {
     }
 }
 
+/// A song's players made ready: each track's and kind's node and follower.
+pub(crate) type Players = BTreeMap<(TrackId, &'static str), (NodeId, Box<dyn ItemPlayer>)>;
+
+/// What `track`'s player of `kind` follows in `project`: nothing when the
+/// track is muted with its fader; else each item through its takes and the
+/// track's lanes, cut by the kind's own rule (only audio has one yet), the
+/// ones that play.
+fn followed(
+    project: &ProjectState,
+    track: TrackId,
+    kind: &str,
+    plays: &[Plays],
+    kinds: &ItemKinds,
+    checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+) -> Vec<item::Item> {
+    let muted = plays.iter().find(|plays| plays.kind == kind).is_some_and(|plays| project_graph::muted_with_its_fader(project, track, plays));
+    if muted {
+        return Vec::new();
+    }
+    let on_track = project.items.on(track).filter(|item| item.kind == kind);
+    let sounding: Vec<item::Item> = if kind == audio_item::KIND {
+        let lanes = project.compings.get(Owner::Track(track));
+        audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
+    } else {
+        on_track.cloned().collect()
+    };
+    sounding.into_iter().filter(|item| item_plays(checked, kinds, item)).collect()
+}
+
+/// Whether `item` plays, from `checked` when its data's map was checked
+/// before (as this kind), else checked now and kept. Kept for a few
+/// hundred thousand maps at most, then begun again.
+fn item_plays(checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>, kinds: &ItemKinds, item: &item::Item) -> bool {
+    let key = item.data.address();
+    if let Some((kind, data, plays)) = checked.get(&key)
+        && *kind == item.kind
+        && data.shares(&item.data)
+    {
+        return *plays;
+    }
+    let plays = kinds.plays(item);
+    if checked.len() >= 200_000 {
+        checked.clear();
+    }
+    checked.insert(key, (item.kind.clone(), item.data.clone(), plays));
+    plays
+}
+
 /// Add the engine's own processors, through the graph's meters, and
 /// connect them as `project-graph`'s fixed part says. Returns the node each
 /// is.
@@ -320,7 +394,7 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
-        if self.uncommitted && self.graph.commit().is_ok() {
+        if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
     }
@@ -332,6 +406,10 @@ impl Mix {
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
         self.lights.set_on_stop(project.safety.on_stop);
+        // A setlist's song coming in: its players swapped in, ready.
+        if let Some(coming) = self.coming.take() {
+            self.swap_players(coming);
+        }
         let plays: Vec<Plays> = self
             .kinds
             .players()
@@ -353,7 +431,7 @@ impl Mix {
         project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
         // Leading a clock is the computer's setting, not the project's.
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
-            next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
+            next.connect_ordered(Role::Transport, "timeline", Role::ClockOut, "timeline");
         }
         // An effect given another processor (or state) is made again; so
         // is one run in a chain of its block whenever the block changes
@@ -386,7 +464,7 @@ impl Mix {
             self.applied = self.applied.with(&gone);
             self.uncommitted = true;
         }
-        let changes = self.applied.changes_to(&next);
+        let changes = self.applied.diff(&next);
         if !changes.is_empty() {
             // The graph grows to fit (it is never full); anything else
             // refused is a fault in what the engine was asked to build:
@@ -400,7 +478,7 @@ impl Mix {
         self.follow_sides(project);
         // Busy only while the real-time side hasn't run since several
         // changes; what's staged goes with the next commit.
-        if self.uncommitted && self.graph.commit().is_ok() {
+        if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
         self.live.follow(project);
@@ -477,7 +555,7 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
-        if self.uncommitted && self.graph.commit().is_ok() {
+        if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
         let envelopes = automate::item_envelopes(project);
@@ -494,28 +572,144 @@ impl Mix {
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
+        let mut checked = std::mem::take(&mut self.checked);
+        let swapped = std::mem::take(&mut self.swapped);
         for ((id, kind), player) in &self.players {
-            let muted = plays
-                .iter()
-                .find(|plays| plays.kind == *kind)
-                .is_some_and(|plays| project_graph::muted_with_its_fader(project, *id, plays));
-            if muted {
-                player.follow(&[], &song);
+            if swapped.contains(&(*id, *kind)) {
                 continue;
             }
-            let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
-            // What sounds: each item through its takes and the track's
-            // lanes, cut by the kind's own rule (only audio has one yet).
-            let sounding: Vec<item::Item> = if *kind == audio_item::KIND {
-                let lanes = project.compings.get(Owner::Track(*id));
-                audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
-            } else {
-                on_track.cloned().collect()
-            };
-            let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
+            let sounding = followed(project, *id, kind, &plays, &self.kinds, &mut checked);
+            let items: Vec<&item::Item> = sounding.iter().collect();
             player.follow(&items, &song);
         }
+        for (id, (_, player)) in &self.parked_lights {
+            if !self.players.contains_key(&(*id, lighting_item::KIND)) {
+                player.follow(&[], &song);
+            }
+        }
+        self.checked = checked;
         drop(hold);
+    }
+
+    /// The players of `song` (its folder; `project` its project) made ready:
+    /// added to the graph parked, each following its items. Nothing for the
+    /// song open, or one ready already; lighting's are left to the switch.
+    pub(crate) fn prepare_players(&mut self, song: std::path::PathBuf, project: &ProjectState) {
+        if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
+            return;
+        }
+        let plays: Vec<Plays> = self.kinds.players().map(|part| Plays { kind: part.kind(), outputs: part.outputs() }).collect();
+        let envelopes = automate::item_envelopes(project);
+        let tune = Song { tempo: &project.tempo, timebases: &project.timebases, envelopes: &envelopes };
+        let mut wanted: Vec<(TrackId, &'static str)> = Vec::new();
+        for track in project.tracks.all() {
+            for part in &plays {
+                if part.kind != lighting_item::KIND && project.items.on(track.id).any(|item| item.kind == part.kind) {
+                    wanted.push((track.id, part.kind));
+                }
+            }
+        }
+        let mut checked = std::mem::take(&mut self.checked);
+        let mut set = Players::new();
+        for (track, kind) in wanted {
+            let Some(part) = self.kinds.players().find(|part| part.kind() == kind) else { continue };
+            let (processor, player) = part.player();
+            let Ok(node) = self.graph.add_boxed(processor) else { continue };
+            // Parked from its first commit: made ready, never run until heard.
+            let _ = self.graph.park(node, true);
+            let mut sounding = followed(project, track, kind, &plays, &self.kinds, &mut checked);
+            // Its media from its own folder: the store finds a relative name
+            // from the song open's, which isn't this one yet.
+            for item in sounding.iter_mut().filter(|item| item.kind == audio_item::KIND) {
+                let relative = match item.data.get(audio_item::SOURCE) {
+                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(song.join(source).to_string_lossy().into_owned()),
+                    _ => None,
+                };
+                if let Some(full) = relative {
+                    item.data.insert(audio_item::SOURCE.to_string(), item::KindValue::Text(full));
+                }
+            }
+            let items: Vec<&item::Item> = sounding.iter().collect();
+            player.follow(&items, &tune);
+            set.insert((track, kind), (node, player));
+        }
+        self.checked = checked;
+        self.ready.insert(song, set);
+        // Committed with the next change (the switch's, at the latest):
+        // parked, nothing runs them before.
+        self.uncommitted = true;
+    }
+
+    /// Every song's players made ready let go (another setlist opened).
+    pub(crate) fn forget_players(&mut self) {
+        for (_, set) in std::mem::take(&mut self.ready) {
+            for (_, (node, _)) in set {
+                // Parked, so connected to nothing that runs; gone at the commit.
+                let _ = self.graph.remove(node);
+            }
+        }
+        self.uncommitted = true;
+    }
+
+    /// `coming`'s players in for the song open's: the song open's parked,
+    /// cut from everything, and kept ready for its coming back; the
+    /// incoming set unparked, connected by the description that follows.
+    fn swap_players(&mut self, coming: std::path::PathBuf) {
+        let leaving = self.open_song.replace(coming.clone());
+        let Some(incoming) = self.ready.remove(&coming) else { return };
+        let mut gone: Vec<Role> = Vec::new();
+        let mut cut: Vec<graph::Connection<Role>> = Vec::new();
+        let mut kept = Players::new();
+        let outgoing: Vec<(TrackId, &'static str)> = self.players.keys().copied().filter(|(_, kind)| *kind != lighting_item::KIND).collect();
+        for key in outgoing {
+            let role = Role::Player { track: key.0, kind: key.1 };
+            let (Some(node), Some(player)) = (self.nodes.remove(&role), self.players.remove(&key)) else { continue };
+            for connection in self.applied.connections().iter().filter(|c| c.from == role || c.to == role) {
+                let (from, to) = (if connection.from == role { node } else { self.nodes[&connection.from] }, if connection.to == role { node } else { self.nodes[&connection.to] });
+                // Refused only for a connection the graph doesn't have: nothing to cut.
+                let _ = self.graph.disconnect(from, connection.output, to, connection.input);
+                cut.push(*connection);
+            }
+            let _ = self.graph.park(node, true);
+            gone.push(role);
+            kept.insert(key, (node, player));
+        }
+        self.applied = self.applied.with(&Changes { remove: gone, add: Vec::new(), disconnect: cut, connect: Vec::new() });
+        if let Some(leaving) = leaving {
+            self.ready.insert(leaving, kept);
+        } else {
+            for (_, (node, _)) in kept {
+                let _ = self.graph.remove(node);
+            }
+        }
+        for (key, (node, player)) in incoming {
+            let role = Role::Player { track: key.0, kind: key.1 };
+            let _ = self.graph.park(node, false);
+            self.nodes.insert(role, node);
+            self.players.insert(key, player);
+            self.swapped.insert(key);
+            self.applied.node_ordered(role);
+        }
+        self.uncommitted = true;
+        self.switching = true;
+    }
+
+    /// Commit what's staged: held when a song came in (the first commit
+    /// since; any after it wait behind it). Whether it went.
+    fn commit(&mut self) -> bool {
+        if std::mem::take(&mut self.switching) {
+            return self.graph.commit_held().is_ok();
+        }
+        self.graph.commit().is_ok()
+    }
+
+    /// Every item of `project` checked ahead (a setlist's song made ready).
+    pub(crate) fn check_items(&mut self, project: &ProjectState) {
+        let mut checked = std::mem::take(&mut self.checked);
+        for item in project.items.all() {
+            item_plays(&mut checked, &self.kinds, item);
+        }
+        self.checked = checked;
     }
 
     /// The graph couldn't be built as the project describes: said on the
@@ -574,6 +768,24 @@ impl Mix {
                 .disconnect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
         }
         for role in &changes.remove {
+            // A lighting player kept parked, not removed (its tick thread).
+            if let Role::Player { track, kind } = *role
+                && kind == lighting_item::KIND
+                && let (Some(node), Some(player)) = (self.nodes.remove(role), self.players.remove(&(track, kind)))
+            {
+                // Cut from everything first: a node removed takes its
+                // connections with it, a node parked doesn't.
+                for connection in self.applied.connections().iter().filter(|c| c.from == *role || c.to == *role) {
+                    let other = if connection.from == *role { connection.to } else { connection.from };
+                    let Some(&other) = self.nodes.get(&other) else { continue };
+                    let (from, to) = if connection.from == *role { (node, other) } else { (other, node) };
+                    // Refused only when it isn't connected: nothing to cut.
+                    let _ = self.graph.disconnect(from, connection.output, to, connection.input);
+                }
+                self.graph.park(node, true)?;
+                self.parked_lights.insert(track, (node, player));
+                continue;
+            }
             if let Some(node) = self.nodes.remove(role) {
                 self.graph.remove(node)?;
             }
@@ -701,6 +913,12 @@ impl Mix {
                 let (controller, node) = device_input::TrackInput::new(self.input.clone(), hearing);
                 self.inputs.insert(track, controller);
                 self.graph.add(node)
+            }
+            Role::Player { track, kind } if kind == lighting_item::KIND && self.parked_lights.contains_key(&track) => {
+                let (node, player) = self.parked_lights.remove(&track).expect("looked for above");
+                self.players.insert((track, kind), player);
+                self.graph.park(node, false)?;
+                Ok(node)
             }
             Role::Player { track, kind } => {
                 let part = self

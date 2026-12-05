@@ -72,9 +72,15 @@ impl Processor for TransportProcessor {
             // Refused here only if it was refused when sent, which `execute` already said.
             state = state.apply(action, block.start).unwrap_or(state);
         }
+        // A locate on a block lands on this block's first frame, or waits
+        // for a block to start: never inside one.
+        state = state.on_block(block.start, block.end());
         self.state.set(state); // tells subscribers, and only if it changed
-        // A locate started this block: the master's notice to fade.
-        let started = state.locating.filter(|locate| Some(*locate) != before && locate.at == block.start + transport::DECLICK_FRAMES);
+        // A locate started this block: the master's notice to fade (none
+        // for a locate on a block: it cuts).
+        let started = state
+            .locating
+            .filter(|locate| Some(*locate) != before && !locate.on_block && locate.at == block.start + transport::DECLICK_FRAMES);
 
         if let Some(timeline) = outputs.get_mut::<Timeline>(0) {
             let event = |at: u64| TimelineEvent {

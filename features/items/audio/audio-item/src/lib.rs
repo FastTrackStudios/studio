@@ -36,7 +36,8 @@ pub const KIND: &str = "audio";
 /// The loudest an item's own gain goes: 4 is about +12 dB.
 pub const MAX_GAIN: f64 = 4.0;
 
-const SOURCE: &str = "source";
+/// The field naming the media an audio item plays.
+pub const SOURCE: &str = "source";
 const GAIN: &str = "gain";
 const CHANNELS: &str = "channels";
 

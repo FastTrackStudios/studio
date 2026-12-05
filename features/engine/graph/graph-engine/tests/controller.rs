@@ -209,3 +209,61 @@ fn a_refused_change_leaves_the_graph_as_it_was() {
     processor.process(&BLOCK).unwrap();
     assert_eq!(graph.meters().len(), 2 + 3, "the graph, three processors, the lateness");
 }
+
+/// A parked processor (a setlist song's player made ready, not yet heard)
+/// isn't run, nor anything connected through it, until it's unparked: then
+/// it runs on as the same instance, with its own state. Parking an unknown
+/// node is refused.
+#[test]
+fn a_parked_processor_is_not_run_until_it_is_unparked() {
+    use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    let (mut graph, mut processor) = graph(FORMAT, 4);
+    let (kept, parked) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    graph.add(Counting(kept.clone())).unwrap();
+    let id = graph.add(Counting(parked.clone())).unwrap();
+    graph.commit().unwrap();
+    processor.process(&BLOCK).unwrap();
+    assert_eq!(parked.load(Ordering::Relaxed), 1);
+    graph.park(id, true).unwrap();
+    assert!(graph.is_parked(id));
+    graph.commit().unwrap();
+    for _ in 0..5 {
+        processor.process(&BLOCK).unwrap();
+    }
+    assert_eq!(parked.load(Ordering::Relaxed), 1, "parked: not run");
+    assert_eq!(kept.load(Ordering::Relaxed), 6, "the rest run on");
+    graph.park(id, false).unwrap();
+    graph.commit().unwrap();
+    processor.process(&BLOCK).unwrap();
+    assert_eq!(parked.load(Ordering::Relaxed), 2, "unparked: the same instance runs on");
+    let gone = graph.add(Counting(Arc::new(AtomicU32::new(0)))).unwrap();
+    graph.remove(gone).unwrap();
+    assert_eq!(graph.park(gone, true), Err(GraphError::UnknownNode(gone)));
+}
+
+/// A held commit is with the real-time side but not taken until released,
+/// then on the first block starting at or after the frame it was released
+/// at (one starting earlier, even holding that frame, doesn't take it); a
+/// commit after it waits behind it.
+#[test]
+fn a_held_commit_is_taken_on_the_first_block_from_its_frame() {
+    use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    let (mut graph, mut processor) = graph(FORMAT, 4);
+    let rate = SampleRate::constant(48_000);
+    let block = |start: u64| Block::new(start, 64, rate);
+    let (held, after) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    graph.add(Counting(held.clone())).unwrap();
+    graph.commit_held().unwrap();
+    assert!(graph.is_holding());
+    graph.add(Counting(after.clone())).unwrap();
+    graph.commit().unwrap();
+    processor.process(&block(0)).unwrap();
+    assert_eq!((held.load(Ordering::Relaxed), after.load(Ordering::Relaxed)), (0, 0), "held, and the commit behind it waits");
+    graph.release_at(100);
+    assert!(!graph.is_holding());
+    processor.process(&block(64)).unwrap();
+    assert_eq!(held.load(Ordering::Relaxed), 0, "the block from 64 holds frame 100 but starts before it");
+    processor.process(&block(128)).unwrap();
+    assert_eq!((held.load(Ordering::Relaxed), after.load(Ordering::Relaxed)), (1, 1), "the first block from 100: both taken");
+    assert_eq!(graph.collect(), 2, "their memory came back");
+}

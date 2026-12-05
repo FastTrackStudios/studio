@@ -123,6 +123,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         late: late_meter,
         reported: HashMap::new(),
         workers: pool.handle(),
+        held_gate: None,
     };
     let processor = GraphProcessor {
         max_frames: format.max_frames,
@@ -264,7 +265,14 @@ struct Update {
     /// block, by slot: every processor added, and every one whose latency
     /// changed ([`GraphController::set_latency`]).
     grants: Vec<(usize, u32)>,
+    /// Held ([`GraphController::commit_held`]): taken on the first block
+    /// starting at or after the frame this says ([`HELD`] until released),
+    /// and every update after it waits behind it.
+    gate: Option<Arc<AtomicU64>>,
 }
+
+/// A held update's frame until it's released: never.
+pub const HELD: u64 = u64::MAX;
 
 // ── the control side ────────────────────────────────────────────────────
 
@@ -280,6 +288,8 @@ struct NodeInfo {
     /// Its processor must run on the device's block
     /// ([`Processor::never_ahead`]).
     never_ahead: bool,
+    /// Parked ([`GraphController::park`]): not run, nor its connections.
+    parked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -320,6 +330,8 @@ pub struct GraphController {
     late: Meter,
     reported: HashMap<Option<NodeId>, BlockStats>,
     workers: pool::Workers,
+    /// The gate of the held commit not yet released, if one is.
+    held_gate: Option<Arc<AtomicU64>>,
 }
 
 impl GraphController {
@@ -380,6 +392,7 @@ impl GraphController {
                 ahead: false,
                 substitute: false,
                 never_ahead,
+                parked: false,
             },
         );
         self.staged.push(node);
@@ -445,6 +458,22 @@ impl GraphController {
         Ok(())
     }
 
+    /// Park processor `id` (or take it out of the park) from the next
+    /// commit: parked, it isn't run, and nor is any connection to or from
+    /// it; it keeps its slot and its state, and runs on as the same instance
+    /// when it's taken out. For a setlist song's players, made ready ahead
+    /// and not yet heard (a meter, a MIDI out: a node feeding no outlet that
+    /// must run all the same, so nothing is parked by the shape of the graph).
+    pub fn park(&mut self, id: NodeId, parked: bool) -> Result<(), GraphError> {
+        self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?.parked = parked;
+        Ok(())
+    }
+
+    /// Whether node `id` is parked as the next commit will have it.
+    pub fn is_parked(&self, id: NodeId) -> bool {
+        self.nodes.get(&id).is_some_and(|info| info.parked)
+    }
+
     /// Whether node `id` is rendered ahead as the next commit will have it.
     pub fn is_ahead(&self, id: NodeId) -> bool {
         self.sides().get(&id).copied().unwrap_or(false)
@@ -458,7 +487,8 @@ impl GraphController {
         let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute && !info.never_ahead)).collect();
         loop {
             let mut changed = false;
-            for edge in &self.edges {
+            // A parked node's connections don't run: they decide nothing.
+            for edge in self.edges.iter().filter(|edge| !self.nodes[&edge.from].parked && !self.nodes[&edge.to].parked) {
                 let (from, to) = (ahead[&edge.from], ahead[&edge.to]);
                 if !from && to && !self.nodes[&edge.from].substitute {
                     ahead.insert(edge.to, false);
@@ -546,19 +576,52 @@ impl GraphController {
     /// Work out the order and the delays, and hand the graph as it now
     /// stands to the real-time side, which takes it at its next block.
     pub fn commit(&mut self) -> Result<(), GraphError> {
+        self.commit_gated(None)
+    }
+
+    /// [`commit`](Self::commit), held: the real-time side has it, but takes
+    /// it only once [`release_at`](Self::release_at) says from which frame,
+    /// on the first block starting there or after (the frame a locate lands
+    /// on, so the graph and the playhead change on one block). Commits after
+    /// it wait behind it.
+    pub fn commit_held(&mut self) -> Result<(), GraphError> {
+        let gate = Arc::new(AtomicU64::new(HELD));
+        self.commit_gated(Some(gate.clone()))?;
+        self.held_gate = Some(gate);
+        Ok(())
+    }
+
+    /// Whether a held commit waits to be released.
+    pub fn is_holding(&self) -> bool {
+        self.held_gate.is_some()
+    }
+
+    /// The held commit taken on the first block starting at or after
+    /// `frame` (0: the next block). Nothing when none is held.
+    pub fn release_at(&mut self, frame: u64) {
+        if let Some(gate) = self.held_gate.take() {
+            gate.store(frame.min(HELD - 1), Ordering::Release);
+        }
+    }
+
+    fn commit_gated(&mut self, gate: Option<Arc<AtomicU64>>) -> Result<(), GraphError> {
         self.returns
             .reserve()
             .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
+        // What runs: every node not parked, and the connections between them.
         let nodes: Vec<compile::Node<NodeId>> = self
             .nodes
             .iter()
+            .filter(|(_, info)| !info.parked)
             .map(|(id, info)| compile::Node {
                 id: *id,
                 latency: info.latency,
                 outlet: info.outlet,
             })
             .collect();
-        let pairs: Vec<(NodeId, NodeId)> = self.edges.iter().map(|edge| (edge.from, edge.to)).collect();
+        let parked = |id: &NodeId| self.nodes.get(id).is_some_and(|info| info.parked);
+        let edges: Vec<Edge> = self.edges.iter().filter(|edge| !parked(&edge.from) && !parked(&edge.to)).copied().collect();
+        let pairs: Vec<(NodeId, NodeId)> = edges.iter().map(|edge| (edge.from, edge.to)).collect();
         let plan = compile::plan(&nodes, &pairs);
 
         let sides = self.sides();
@@ -578,7 +641,7 @@ impl GraphController {
                 feeds: Vec::new(),
                 lanes: Vec::new(),
             };
-            for (n, edge) in self.edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
+            for (n, edge) in edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
                 let delay = plan.delays.get(n).copied().unwrap_or(0);
                 let from_ahead = sides.get(&edge.from).copied().unwrap_or(false);
                 let fed = from_ahead && !to_ahead;
@@ -656,6 +719,7 @@ impl GraphController {
                 ahead_depths,
             },
             grants,
+            gate,
         });
         if self.updates.push(update).is_err() {
             unreachable!("fewer than CHANGES_IN_FLIGHT are in flight (reserved above), so the queue has room");
@@ -996,7 +1060,13 @@ impl GraphProcessor {
         let pool = &mut self.pool;
         self.thread.time(budget, || {
             if !held {
-                while let Ok(update) = updates.pop() {
+                while let Ok(next) = updates.peek() {
+                    // Held, and not yet to be taken on this block: it and
+                    // everything after it wait.
+                    if next.gate.as_ref().is_some_and(|gate| gate.load(Ordering::Acquire) > block.start) {
+                        break;
+                    }
+                    let Ok(update) = updates.pop() else { break };
                     // SAFETY: nothing else touches the schedule or the
                     // slots: the ahead pass holds nothing.
                     unsafe { apply(core, update, returns, max_frames) };

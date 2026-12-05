@@ -182,3 +182,39 @@ fn a_node_id_reads_as_slot_and_generation() {
     assert_eq!(std::format!("{id} {id:?}"), "3.2 3.2");
     assert_eq!(vec![id].len(), 1);
 }
+
+/// `diff` finds what `changes_to` finds, in the same order: nodes kept,
+/// gone and new; connections kept, broken, made, and those a removed node
+/// takes with it (not listed).
+#[test]
+fn diff_is_changes_to() {
+    let mut before: Description<u32> = Description::new();
+    before.connect(1, "out", 2, "in").connect(2, "out", 3, "in").connect(4, "out", 3, "in").connect(1, "out", 5, "in");
+    let mut after: Description<u32> = Description::new();
+    after.connect(1, "out", 2, "in").connect(6, "out", 3, "in").connect(2, "out", 5, "in").node(7);
+    after.connect(1, "out", 5, "in");
+    for (a, b) in [(&before, &after), (&after, &before), (&before, &before)] {
+        assert_eq!(a.diff(b), a.changes_to(b));
+    }
+}
+
+/// Built through the ordered index or by scanning, the same description:
+/// a node or connection given twice kept once, in the order first given;
+/// the scanning methods after the ordered ones (the index dropped) still
+/// right, and the ordered ones after them (the index made again).
+#[test]
+fn the_ordered_index_builds_what_the_scans_build() {
+    let (mut scanned, mut ordered): (Description<u32>, Description<u32>) = (Description::new(), Description::new());
+    for (from, to) in [(1, 2), (2, 3), (1, 2), (4, 3), (2, 3), (5, 1)] {
+        scanned.connect(from, "out", to, "in");
+        ordered.connect_ordered(from, "out", to, "in");
+    }
+    scanned.node(9).node(1);
+    ordered.node_ordered(9).node_ordered(1);
+    assert_eq!(scanned, ordered);
+    ordered.connect(6, "out", 9, "in");
+    ordered.connect_ordered(6, "out", 9, "in").connect_ordered(9, "out", 2, "in");
+    scanned.connect(6, "out", 9, "in").connect(9, "out", 2, "in");
+    assert_eq!(scanned, ordered);
+    assert_eq!(ordered.connections().len(), 6);
+}

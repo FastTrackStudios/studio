@@ -92,6 +92,13 @@ impl KindData {
     pub fn shares(&self, other: &KindData) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
+
+    /// The shared map's address: what a copy shares with this one (while
+    /// either is alive), to keep what was worked out of it by.
+    #[must_use]
+    pub fn address(&self) -> usize {
+        Arc::as_ptr(&self.0).cast::<()>() as usize
+    }
 }
 
 impl core::ops::Deref for KindData {

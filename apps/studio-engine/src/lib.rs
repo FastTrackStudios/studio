@@ -340,6 +340,8 @@ pub struct Engine {
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
     play_started: Mutex<Option<f64>>,
+    /// Where to land a setlist's song an outside player went to.
+    pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
     /// The computer's MIDI ports once opened, and the settings asked for
     /// before they were.
     midi: Mutex<MidiHost>,
@@ -606,6 +608,13 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         nodes,
         master,
         following: false,
+        checked: std::collections::HashMap::new(),
+        ready: BTreeMap::new(),
+        parked_lights: BTreeMap::new(),
+        coming: None,
+        open_song: None,
+        swapped: std::collections::BTreeSet::new(),
+        switching: false,
         metronome,
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
@@ -714,6 +723,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
+        switch_to: Arc::new(Mutex::new(None)),
         midi: Mutex::new(MidiHost::default()),
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),

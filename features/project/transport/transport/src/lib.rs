@@ -78,10 +78,30 @@ pub const DECLICK_FRAMES: u64 = 128;
 /// A locate while playing, under way: on clock frame `at` the playhead
 /// jumps to `to` (the target, as far past it as the old place played on,
 /// so the new place is heard when it would have been).
+///
+/// `on_block`: it lands on the first frame of the first block starting at
+/// or after `at`, never inside a block, with no fade (a setlist's song
+/// coming in: the graph changes on that block too).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Locate {
     pub at: u64,
     pub to: Samples,
+    #[serde(default)]
+    pub on_block: bool,
+}
+
+impl Locate {
+    /// The locate as it lands for the block from `start` to `end`: one on a
+    /// block lands on this block's first frame when it's due by then, else
+    /// waits for a block to start (never inside one). Any other, as it is.
+    #[must_use]
+    pub fn for_block(self, start: u64, end: u64) -> Locate {
+        match self.on_block {
+            true if self.at <= start => Locate { at: start, ..self },
+            true if self.at < end => Locate { at: end, ..self },
+            _ => self,
+        }
+    }
 }
 
 /// A stretch of the timeline to play round and round: from `start` up to,
@@ -171,6 +191,30 @@ impl TransportState {
     fn active_loop(&self) -> Option<LoopRange> {
         let range = self.loop_range.filter(|_| self.playing && self.looping)?;
         (self.anchor < range.end && range.length() > 0).then_some(range)
+    }
+
+    /// The state for the block from `start` to `end`: a locate on a block
+    /// due by `start` lands now (the playhead at its target on `start`, the
+    /// locate done); one due inside the block waits for the next to start;
+    /// anything else as it is.
+    #[must_use]
+    pub fn on_block(self, start: u64, end: u64) -> Self {
+        match self.locating {
+            Some(locate) if locate.on_block => {
+                let locate = locate.for_block(start, end);
+                if locate.at <= start {
+                    Self {
+                        anchor: locate.to,
+                        anchor_clock: start,
+                        locating: None,
+                        ..self
+                    }
+                } else {
+                    Self { locating: Some(locate), ..self }
+                }
+            }
+            _ => self,
+        }
     }
 
     /// The state from a locate's jump on, if `clock` is past it.
@@ -264,11 +308,21 @@ impl TransportState {
                 locating: Some(Locate {
                     at: clock + DECLICK_FRAMES,
                     to: Samples(self.timeline(seconds)?.0 + self.ran(DECLICK_FRAMES)),
+                    on_block: false,
+                }),
+                ..moved
+            }),
+            // Playing: lands on the first block from `from`, no fade.
+            TransportAction::LocateOnBlock { seconds, from } if self.playing => Ok(Self {
+                locating: Some(Locate {
+                    at: from.max(clock),
+                    to: self.timeline(seconds)?,
+                    on_block: true,
                 }),
                 ..moved
             }),
             TransportAction::CancelSeek => Ok(Self { locating: None, ..moved }),
-            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Ok(Self {
+            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => Ok(Self {
                 anchor: self.timeline(seconds)?,
                 locating: None,
                 ..moved
@@ -327,6 +381,11 @@ pub enum TransportAction {
     /// Move the playhead there at once, with no fade: a set handing over
     /// to its next song, which starts on its exact sample.
     SeekNow { seconds: f64 },
+    /// Move the playhead to `seconds` on the first frame of the first block
+    /// starting at or after frame `from` of the engine's clock, with no
+    /// fade (stopped, at once): a setlist's song coming in, its graph
+    /// changing on the same block.
+    LocateOnBlock { seconds: f64, from: u64 },
     /// Take back a seek that hasn't landed: playback goes on from where it
     /// is (sent before the seek is applied, it never happens; during its
     /// fade, the old place plays on). Nothing to take back: nothing done.
@@ -633,5 +692,32 @@ mod tests {
         ] {
             assert!(schema.contains(name) && schema.contains(about), "{name} is missing from {schema}");
         }
+    }
+
+    /// A locate on a block: playing, it's under way to land on the first
+    /// block from its frame (never before the frame it's sent on), no fade;
+    /// stopped, it's there now. For a block, one due by its start lands on
+    /// its start, one due inside it waits for the next, others are as they
+    /// are.
+    #[test]
+    fn a_locate_on_a_block_waits_for_a_block_to_start() {
+        let playing = START.apply(Play, 0).unwrap();
+        let going = playing.apply(LocateOnBlock { seconds: 1.0, from: 700 }, 500).unwrap();
+        let locate = going.locating.unwrap();
+        assert_eq!((locate.at, locate.to, locate.on_block), (700, Samples(48_000), true));
+        assert_eq!(playing.apply(LocateOnBlock { seconds: 1.0, from: 100 }, 500).unwrap().locating.unwrap().at, 500, "never before now");
+        assert_eq!(locate.for_block(512, 768), Locate { at: 768, ..locate }, "due inside: the next block's start");
+        assert_eq!(locate.for_block(768, 1024), Locate { at: 768, ..locate }, "due by the start: this block's");
+        assert_eq!(locate.for_block(256, 512), locate, "not yet due");
+        let plain = Locate { at: 600, to: Samples(0), on_block: false };
+        assert_eq!(plain.for_block(512, 768), plain, "a fading locate lands where it is due");
+        let stopped = START.apply(LocateOnBlock { seconds: 2.0, from: 9_000 }, 0).unwrap();
+        assert_eq!((stopped.anchor, stopped.locating), (Samples(96_000), None));
+        // On a block: waiting, then landed once (anchored on the block's start).
+        assert_eq!(going.on_block(512, 768).locating.unwrap().at, 768);
+        let landed = going.on_block(768, 1024);
+        assert_eq!((landed.locating, landed.anchor, landed.anchor_clock), (None, Samples(48_000), 768));
+        assert_eq!(landed.position_at(1_000), Samples(48_232));
+        assert_eq!(landed.on_block(1024, 1280), landed, "done: nothing more");
     }
 }

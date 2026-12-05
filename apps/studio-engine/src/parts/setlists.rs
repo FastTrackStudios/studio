@@ -79,6 +79,9 @@ impl Engine {
         };
         let stage = SetStage {
             lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default() },
+            mix: self.mix.clone(),
+            switch_to: self.switch_to.clone(),
+            lead: if matches!(self.config.output, Output::Offline) { 0 } else { 2 * u64::from(self.config.block_frames) },
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
@@ -214,7 +217,7 @@ pub(crate) struct Ready {
 /// each audio item's media loaded whole when playing would load it
 /// (streamed media is left to stream). A setlist opened after stops it and
 /// drops what the one before made ready.
-fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, lighting: &Cooking, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
+fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, lighting: &Cooking, mix: &Arc<Mutex<Mix>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
     use std::sync::atomic::Ordering;
     let folders = folders.to_vec();
     let opening = ready.opening.fetch_add(1, Ordering::AcqRel) + 1;
@@ -222,7 +225,8 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
     session.forget_prepared();
     media.0.forget_prepared();
     lighting.forget();
-    let (session, media, lighting, ready) = (session.clone(), media.clone(), lighting.clone(), ready.clone());
+    mix.lock().unwrap_or_else(PoisonError::into_inner).forget_players();
+    let (session, media, lighting, mix, ready) = (session.clone(), media.clone(), lighting.clone(), mix.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
         for folder in folders {
             if ready.opening.load(Ordering::Acquire) != opening {
@@ -233,6 +237,9 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
             }
             if let Some(project) = session.prepared_state(&folder) {
                 lighting.cook(&folder, &project);
+                let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+                mix.check_items(&project);
+                mix.prepare_players(Cooking::key(&folder), &project);
             }
             let (loaded, streamed) = prepare_song(&media.0, &folder);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -410,6 +417,16 @@ pub(crate) struct SetStage {
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
     /// Each lit song's lights, built ahead.
     pub(crate) lighting: Cooking,
+    /// The mix, to check each song's items in ahead.
+    pub(crate) mix: Arc<Mutex<Mix>>,
+    /// Where to land a song gone to by an outside player (the place it
+    /// says), in place of the song's start.
+    pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
+    /// How far ahead of the clock a song's landing is put, frames: two
+    /// blocks on a real-time output (the audio thread may start a block
+    /// while the landing is being sent), none offline (nothing renders
+    /// meanwhile, and a set's hand-over lands on its exact frame).
+    pub(crate) lead: u64,
     pub(crate) ready: Arc<Ready>,
     pub(crate) rate: u32,
 }
@@ -422,6 +439,8 @@ impl set_performance::Engine for SetStage {
             self.lighting.source.offer(cooked);
         }
         let outgoing = self.session.folder();
+        // Its players made ready swapped in by the follow its opening makes.
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.session.open(folder).map_err(|why| why.to_string())?;
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing the copy kept.
@@ -448,6 +467,26 @@ impl set_performance::Engine for SetStage {
     }
 
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
+        use transport::Transport as _;
+        // Where an outside player says, when it's what went to the song.
+        let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // A song came in while playing: the playhead lands on the block its
+        // graph is taken on, a couple of blocks on, both at once, no fade.
+        if mix.graph.is_holding() && self.transport.sent().playing {
+            let now = self.transport.now();
+            let from = now + self.lead;
+            // An outside player's place is where it is now: landed where it
+            // will be by then.
+            let seconds = outside.map_or(seconds, |at| at + (from - now) as f64 / f64::from(self.rate));
+            self.transport.execute(TransportAction::LocateOnBlock { seconds, from }).map_err(|why| why.to_string())?;
+            mix.graph.release_at(from);
+            return Ok(());
+        }
+        // Stopped (or nothing held): there now, the graph from the next block.
+        let seconds = outside.unwrap_or(seconds);
+        mix.graph.release_at(0);
+        drop(mix);
         // A hand-over starts the next song on its sample: no declick (its
         // old place is the song before).
         self.transport.execute(TransportAction::SeekNow { seconds }).map_err(|why| why.to_string())?;
@@ -471,6 +510,6 @@ impl set_performance::Engine for SetStage {
     }
 
     fn prepare(&self, folders: &[std::path::PathBuf]) {
-        prepare(&self.session, &self.streamed, &self.lighting, &self.ready, folders);
+        prepare(&self.session, &self.streamed, &self.lighting, &self.mix, &self.ready, folders);
     }
 }

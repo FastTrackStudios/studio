@@ -118,17 +118,43 @@ impl<K> Connection<K> {
 /// A graph as values: its nodes, each named once by a key, and its
 /// connections in the order they're made. The order matters where several
 /// sources merge into one input: the first connected comes first.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Built through [`node`](Self::node) and [`connect`](Self::connect), any
+/// key: each is looked for in what's there (a scan). Keys that are `Ord`
+/// can be built through [`node_ordered`](Self::node_ordered) and
+/// [`connect_ordered`](Self::connect_ordered) instead, which keep an
+/// ordered index beside the lists (made on first use, dropped by anything
+/// that changes the lists without it): a whole song's graph (hundreds of
+/// connections) is described without the scans. The index is never part
+/// of what the description is: equality is the lists'.
+#[derive(Debug, Clone)]
 pub struct Description<K> {
     nodes: Vec<K>,
     connections: Vec<Connection<K>>,
+    index: Option<Index<K>>,
 }
+
+/// The ordered index of a description's nodes and connections.
+#[derive(Debug, Clone)]
+struct Index<K> {
+    nodes: alloc::collections::BTreeSet<K>,
+    connections: alloc::collections::BTreeSet<Connection<K>>,
+}
+
+impl<K: PartialEq> PartialEq for Description<K> {
+    fn eq(&self, other: &Self) -> bool {
+        self.nodes == other.nodes && self.connections == other.connections
+    }
+}
+
+impl<K: Eq> Eq for Description<K> {}
 
 impl<K> Default for Description<K> {
     fn default() -> Self {
         Description {
             nodes: Vec::new(),
             connections: Vec::new(),
+            index: None,
         }
     }
 }
@@ -142,6 +168,7 @@ impl<K: Clone + PartialEq + fmt::Debug> Description<K> {
     pub fn node(&mut self, key: K) -> &mut Self {
         if !self.nodes.contains(&key) {
             self.nodes.push(key);
+            self.index = None;
         }
         self
     }
@@ -153,6 +180,7 @@ impl<K: Clone + PartialEq + fmt::Debug> Description<K> {
         let connection = Connection::new(from, output, to, input);
         if !self.connections.contains(&connection) {
             self.connections.push(connection);
+            self.index = None;
         }
         self
     }
@@ -220,6 +248,7 @@ impl<K: Clone + PartialEq + fmt::Debug> Description<K> {
     /// break, remove, add, connect.
     pub fn with(&self, changes: &Changes<K>) -> Description<K> {
         let mut next = self.clone();
+        next.index = None;
         next.connections.retain(|connection| !changes.disconnect.contains(connection));
         next.nodes.retain(|key| !changes.remove.contains(key));
         next.connections
@@ -231,6 +260,57 @@ impl<K: Clone + PartialEq + fmt::Debug> Description<K> {
             next.connect(connection.from.clone(), connection.output, connection.to.clone(), connection.input);
         }
         next
+    }
+}
+
+impl<K: Clone + Ord + fmt::Debug> Description<K> {
+    /// The index, made from the lists when there isn't one.
+    fn index(&mut self) -> &mut Index<K> {
+        let (nodes, connections) = (&self.nodes, &self.connections);
+        self.index.get_or_insert_with(|| Index {
+            nodes: nodes.iter().cloned().collect(),
+            connections: connections.iter().cloned().collect(),
+        })
+    }
+
+    /// [`node`](Self::node), through the ordered index.
+    pub fn node_ordered(&mut self, key: K) -> &mut Self {
+        if self.index().nodes.insert(key.clone()) {
+            self.nodes.push(key);
+        }
+        self
+    }
+
+    /// [`connect`](Self::connect), through the ordered index.
+    pub fn connect_ordered(&mut self, from: K, output: &'static str, to: K, input: &'static str) -> &mut Self {
+        self.node_ordered(from.clone()).node_ordered(to.clone());
+        let connection = Connection::new(from, output, to, input);
+        if self.index().connections.insert(connection.clone()) {
+            self.connections.push(connection);
+        }
+        self
+    }
+
+    /// [`changes_to`](Self::changes_to), the same changes in the same
+    /// order, found through ordered sets rather than by scanning: for a
+    /// whole song's graph against another's (going to another song of a
+    /// setlist), where the scans took most of the time.
+    pub fn diff(&self, next: &Description<K>) -> Changes<K> {
+        use alloc::collections::BTreeSet;
+        let (mine, theirs): (BTreeSet<&K>, BTreeSet<&K>) = (self.nodes.iter().collect(), next.nodes.iter().collect());
+        let (made, making): (BTreeSet<&Connection<K>>, BTreeSet<&Connection<K>>) = (self.connections.iter().collect(), next.connections.iter().collect());
+        Changes {
+            remove: self.nodes.iter().filter(|key| !theirs.contains(key)).cloned().collect(),
+            add: next.nodes.iter().filter(|key| !mine.contains(key)).cloned().collect(),
+            disconnect: self
+                .connections
+                .iter()
+                .filter(|connection| !making.contains(connection))
+                .filter(|connection| theirs.contains(&connection.from) && theirs.contains(&connection.to))
+                .cloned()
+                .collect(),
+            connect: next.connections.iter().filter(|connection| !made.contains(connection)).cloned().collect(),
+        }
     }
 }
 

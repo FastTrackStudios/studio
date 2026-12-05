@@ -929,6 +929,7 @@ actions! {
         Stop "stop" Changes,
         Seek "seek" Changes,
         SeekNow "seek_now" Changes,
+        LocateOnBlock "locate_on_block" Changes,
         CancelSeek "cancel_seek" Changes,
         SetTempo "set_tempo" Changes,
         SetLoopRange "set_loop_range" Changes,
