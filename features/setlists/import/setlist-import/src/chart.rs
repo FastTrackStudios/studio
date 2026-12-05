@@ -141,10 +141,19 @@ fn has_a_timeline(project: &ProjectState) -> bool {
 fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<(String, f64)>, song_start: Option<f64>) -> Result<Charted, NotLaid> {
     let chart = &applied.layout.tempo;
     let session = &project.tempo;
-    // Bar 1: the chart's, on the session's SONGSTART (else where the chart has it).
-    let bar_one = song_start.unwrap_or(applied.layout.song_start);
+    // Bar 1: the chart's, on the session's SONGSTART (else where the chart
+    // has it), unless the chart's sections line up with more of the
+    // session's regions from another region's start.
+    let bar_one = bar_one(
+        &applied.layout,
+        chart,
+        session,
+        &before,
+        song_start.unwrap_or(applied.layout.song_start),
+    );
     let shift = session.beats_at(Seconds(bar_one)).0 - chart.beats_at(Seconds(applied.layout.song_start)).0;
-    let place = |at: f64| session.seconds_at(Beats(chart.beats_at(Seconds(at.max(0.0))).0 + shift)).0;
+    let beat = |at: f64| chart.beats_at(Seconds(at.max(0.0))).0 + shift;
+    let place = |at: f64| session.seconds_at(Beats(beat(at))).0;
     let seconds_after = bar_one - applied.layout.song_start;
     let actions: Vec<ProjectAction> = applied
         .actions
@@ -155,11 +164,15 @@ fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<
             ProjectAction::SongKey(SongKeyAction::SetKeyChange { change }) if change.at > 0.0 => {
                 Some(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: place(change.at), ..change } }))
             }
-            ProjectAction::Item(ItemAction::AddItem { item }) => Some(ProjectAction::Item(ItemAction::AddItem { item: fitted(item, chart, session, &place, seconds_after) })),
+            ProjectAction::Item(ItemAction::AddItem { item }) => {
+                Some(ProjectAction::Item(ItemAction::AddItem { item: fitted(item, chart, session, &beat, &place, seconds_after) }))
+            }
             other => Some(other),
         })
         .collect();
     let laid = project.apply_all(&actions).map_err(|why| NotLaid::Refused(why.to_string()))?;
+    // Beside each chart section, in order, the session's regions from bar 1.
+    let from_bar_one: Vec<&(String, f64)> = before.iter().filter(|(_, start)| *start > bar_one - LINED_UP).collect();
     let sections = applied
         .layout
         .sections
@@ -168,7 +181,7 @@ fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<
         .map(|(n, section)| Lined {
             chart: section.name.clone(),
             chart_start: place(section.start),
-            session: before.get(n).cloned(),
+            session: from_bar_one.get(n).map(|region| (*region).clone()),
         })
         .collect();
     Ok(Charted {
@@ -181,15 +194,68 @@ fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<
     })
 }
 
+/// Where the chart's bar 1 goes in the session: `song_start`, unless the
+/// chart's sections, laid from one of the session's region starts, line up
+/// (within [`LINED_UP`]) with more of its regions. Drive To LA's chart
+/// leaves out the 4-bar intro the session's SONGSTART counts from (its
+/// bar 1 is the verse): from SONGSTART 2 of its 17 sections lined up, from
+/// the verse's region all of them.
+fn bar_one(layout: &chart_apply::Layout, chart: &TempoMap, session: &TempoMap, regions: &[(String, f64)], song_start: f64) -> f64 {
+    let lined_up = |bar_one: f64| {
+        let shift = session.beats_at(Seconds(bar_one)).0 - chart.beats_at(Seconds(layout.song_start)).0;
+        layout
+            .sections
+            .iter()
+            .map(|section| {
+                session
+                    .seconds_at(Beats(chart.beats_at(Seconds(section.start.max(0.0))).0 + shift))
+                    .0
+            })
+            .filter(|at| regions.iter().any(|(_, start)| (start - at).abs() < LINED_UP))
+            .count()
+    };
+    let from_song_start = lined_up(song_start);
+    regions
+        .iter()
+        .map(|(_, start)| (*start, lined_up(*start)))
+        .filter(|&(_, count)| count > from_song_start)
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.total_cmp(&a.0)))
+        .map_or(song_start, |(start, _)| start)
+}
+
+/// A chart section this close to a session region's start lines up with it.
+const LINED_UP: f64 = 0.05;
+
 /// A chart item placed on the session's map: from and to the places its
 /// start and end beats come to (`place`); its notes, in the project's
-/// quarter notes, fall on the session's beats. The lyrics are the
-/// exception: an `.lrc` is timed in seconds against the recording, so each
-/// line is put at its own time from SONGSTART (`seconds_after` later than
-/// the chart has it) and written in the session's quarter notes.
-fn fitted(item: Item, chart: &TempoMap, session: &TempoMap, place: &dyn Fn(f64) -> f64, seconds_after: f64) -> Item {
+/// quarter notes, fall on the session's beats. An item that would start
+/// before 0 (the chart's count-in, with bar 1 nearer 0 than the count-in is
+/// long) starts at 0 without what comes before it, its notes kept on their
+/// beats ([`from_beat`]). The lyrics are the exception: an `.lrc` is timed
+/// in seconds against the recording, so each line is put at its own time
+/// from SONGSTART (`seconds_after` later than the chart has it) and written
+/// in the session's quarter notes.
+fn fitted(
+    item: Item,
+    chart: &TempoMap,
+    session: &TempoMap,
+    beat: &dyn Fn(f64) -> f64,
+    place: &dyn Fn(f64) -> f64,
+    seconds_after: f64,
+) -> Item {
     let start = place(item.position);
     let end = place(item.position + item.length);
+    let before_zero = (-beat(item.position)).max(0.0);
+    let item = match midi_item::MidiItem::from_data(&item.data) {
+        Some(content) if before_zero > 0.0 => {
+            let ticks = (before_zero * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+            Item {
+                data: from_beat(content, ticks).write_into(&item.data),
+                ..item
+            }
+        }
+        _ => item,
+    };
     let lyrics = midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Lyrics);
     let data = match (lyrics, midi_item::MidiItem::from_data(&item.data)) {
         (true, Some(mut content)) => {
@@ -210,6 +276,37 @@ fn fitted(item: Item, chart: &TempoMap, session: &TempoMap, place: &dyn Fn(f64) 
         data,
         ..item
     }
+}
+
+/// `content` from `ticks` in: everything `ticks` earlier, what ends before
+/// then gone, a note sounding over it cut there, and the key in force kept
+/// at 0.
+fn from_beat(mut content: midi_item::MidiItem, ticks: i64) -> midi_item::MidiItem {
+    content.notes.retain(|_, note| note.start + note.length > ticks);
+    for note in content.notes.values_mut() {
+        let start = note.start - ticks;
+        note.length += start.min(0);
+        note.start = start.max(0);
+    }
+    let notes = &content.notes;
+    content.notation.retain(|id, _| notes.contains_key(id));
+    let key_in_force = content
+        .events
+        .iter()
+        .filter(|(_, event)| event.at <= ticks && matches!(event.body, midi_item::Body::Key { .. }))
+        .max_by_key(|(_, event)| event.at)
+        .map(|(id, _)| *id);
+    content.events.retain(|id, event| match &event.body {
+        midi_item::Body::Expression { note, .. } => notes.contains_key(note) && event.at >= ticks,
+        _ => event.at >= ticks || Some(*id) == key_in_force,
+    });
+    for event in content.events.values_mut() {
+        event.at = (event.at - ticks).max(0);
+    }
+    if content.length > 0 {
+        content.length = (content.length - ticks).max(1);
+    }
+    content
 }
 
 /// Less than this apart, a chart is laid where it is: a millisecond.
@@ -271,4 +368,30 @@ fn sections_of(project: &ProjectState) -> Vec<(String, f64)> {
         .collect();
     regions.sort_by(|a, b| a.1.total_cmp(&b.1));
     regions
+}
+
+/// `project` with the chart's folder (`chart_apply::midi::FOLDER`) at the
+/// top, right after the Guide family: the golden template's order (`first
+/// (Guide Chart Keyflow)`, old Studio's `order_top_level`: Guide, then its
+/// Keyflow folder). A chart laid after the show was organised lands at the
+/// bottom, out of the window below every family. None to move: as it was.
+#[must_use]
+pub fn chart_at_the_top(project: &ProjectState) -> ProjectState {
+    let tracks = project.tracks.all();
+    let top = |name: &str| tracks.iter().find(|t| t.parent.is_none() && t.name.eq_ignore_ascii_case(name)).map(|t| t.id);
+    let Some(chart) = top(chart_apply::midi::FOLDER) else { return project.clone() };
+    let within = |id: track::TrackId, folder: track::TrackId| id == folder || project.tracks.is_within(id, folder);
+    let moving: Vec<&track::Track> = tracks.iter().filter(|t| within(t.id, chart)).collect();
+    // Where it goes: after the Guide family's last row, else first.
+    let after_guide = top("Guide").and_then(|guide| tracks.iter().rposition(|t| within(t.id, guide))).map_or(0, |last| last + 1);
+    let mut moved = project.clone();
+    for (n, track) in moving.iter().enumerate() {
+        let to = (after_guide + n) as u32;
+        let action = project::ProjectAction::Track(track::TrackAction::MoveTrack { id: track.id, to, parent: track.parent });
+        match moved.apply_all(std::slice::from_ref(&action)) {
+            Ok(next) => moved = next,
+            Err(_) => return project.clone(),
+        }
+    }
+    moved
 }

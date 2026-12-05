@@ -2145,7 +2145,7 @@ impl CuePlayer {
         let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut intents: light_arena::Map<'a, ChanId, Intent> = a.map();
         for stage in &self.stack {
-            let resolved = self.resolve_with_aims(&stage.layers, show, transient);
+            let resolved = self.resolve_with_aims(&stage.layers, show, transient, Some(defaults));
             let (target, target_aims, target_intents) = (resolved.values, resolved.aims, resolved.intents);
             let mut next = blend(&out, &target, stage, defaults, a);
             intents = blend_intents(&intents, &target_intents, stage, a);
@@ -2235,7 +2235,7 @@ impl CuePlayer {
     // r[impl cues.tracking-carries-sources]
     // r[impl playback.output-is-pure]
     fn resolve<'a>(&self, layers: &Layers, show: &Show<'a>, transient: &light_arena::Set<'_, (ChanId, Attribute)>) -> light_arena::Map<'a, (ChanId, Attribute), f32> {
-        self.resolve_with_aims(layers, show, transient).values
+        self.resolve_with_aims(layers, show, transient, None).values
     }
 
     /// `resolve`, plus the room point each aimed channel is looking at
@@ -2254,7 +2254,17 @@ impl CuePlayer {
         clippy::too_many_lines,
         reason = "four passes over one shared cascade state, each depending on the pass before it; see the comment above"
     )]
-    fn resolve_with_aims<'a>(&self, layers: &Layers, show: &Show<'a>, transient: &light_arena::Set<'_, (ChanId, Attribute)>) -> Resolved<'a> {
+    ///
+    /// `rest`: what an attribute is when nothing here sets it (the floor
+    /// the player plays over), which a relative value on it moves; none
+    /// is 0.
+    fn resolve_with_aims<'a>(
+        &self,
+        layers: &Layers,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        rest: Option<&light_arena::Map<'_, (ChanId, Attribute), f32>>,
+    ) -> Resolved<'a> {
         let a = show.alloc;
         let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut intents: light_arena::Map<'a, ChanId, Intent> = a.map();
@@ -2307,7 +2317,10 @@ impl CuePlayer {
                     Some(v) => *v,
                     None => continue,
                 },
-                None => 0.0,
+                // Nothing here set it: its rest, the floor the player plays
+                // over (#1149: a desk FX column's chase, played over the
+                // level the look set, cut it by its delta from there).
+                None => rest.and_then(|rest| rest.get(key)).copied().unwrap_or(0.0),
             };
             // Modulation is applied *after* the cascade has picked a
             // winner, not as another competitor for the slot. That is

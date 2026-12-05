@@ -49,12 +49,12 @@
    3 chart-heard
   26 chart-midi
   22 chart-reader
-  42 chord-chart
+  43 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  44 color-palette
+  45 color-palette
   44 comp
    3 comp-engine
  138 comping
@@ -68,23 +68,23 @@
   28 delay-dsp
    3 delay-engine
   10 delay-view
-   6 desk-items
+   7 desk-items
    1 desk-view
    3 device-input
    6 device-settings
    2 device-settings-conformance
    0 device-settings-fake
    3 device-settings-file
-  16 dmx
+  17 dmx
    3 dmx-artnet
-  17 dmx-encode
+  18 dmx-encode
   12 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    3 dmx-outlet
    1 dock
    2 dock-model
-   5 drum-hits
+   6 drum-hits
   18 drum-trigger
    7 drum-trigger-dsp
    3 drum-trigger-engine
@@ -145,28 +145,28 @@
    1 key-sequence
    2 keyboard-focus
    5 keyflow-annotate
-  34 keyflow-lang
+  35 keyflow-lang
    0 keyflow-lsp
    0 kf
   13 level-scale
-  23 light-arena
+  24 light-arena
    1 light-beams
-  22 light-colour
-  14 light-effects
-  18 light-fixture
+  23 light-colour
+  15 light-effects
+  19 light-fixture
    3 light-frames
-  17 light-patch
-  13 light-playback
+  18 light-patch
+  14 light-playback
   66 light-safety
-  12 light-safety-engine
-  16 light-show
+  13 light-safety-engine
+  17 light-show
    0 light-show-authoring
   29 lighting-data
   36 lighting-item
    3 lighting-item-document
    3 lighting-item-player
   10 lighting-item-view
-   3 lighting-lens
+   4 lighting-lens
    3 lighting-pictures
    8 lights
   14 limiter
@@ -219,7 +219,7 @@
   10 modulation-view
   12 multiband
    0 multiband-dsp
-  43 music-catalog
+  44 music-catalog
   18 nam
    3 nam-engine
    0 nam-library
@@ -323,10 +323,10 @@
    3 setlist-files
    1 setlist-import
   75 show
-  11 show-cook
+  12 show-cook
    0 show-engine
    6 show-import
-  12 show-player
+  13 show-player
    0 showcase
    3 showcase-kit
   90 signal
@@ -351,12 +351,12 @@
   16 song
   62 song-chart
   68 song-key
-  17 song-map
+  18 song-map
    3 sound-card
    1 sound-space
   14 sound-tags
  109 spelling
-  10 stage-picture
+  11 stage-picture
    2 stage-view
    0 stage-viz
    3 streaming-store

@@ -557,3 +557,40 @@ fn a_hits_colour_deltas_past_the_range_still_solve_to_their_colour() {
     assert_eq!((r, b, w), (255, 0, 0), "r, g, b, w: {rgbw:?}");
     assert!(g < 32, "r, g, b, w: {rgbw:?}");
 }
+
+/// Warm White on Room 138's tree pars (red, green and blue LEDs, no white):
+/// the triple written for a warm white, as any colour is sent them, not
+/// the amber 3200 K's colour as light makes of three LEDs (#1149, the
+/// recital pilots: #ff8532 on the pars). Open White is white.
+#[test]
+fn a_white_on_an_rgb_par_is_the_white_a_person_sees() {
+    let table = venue_with_one(141, 1, 141, "", "36 LED Par Can");
+    let profile = &table.by_chan(141).unwrap().profile;
+    assert!(profile.emitters.as_ref().is_some_and(|e| !e.beyond_rgb()), "red, green and blue alone");
+    let values = HashMap::from([((141, Attribute::Dimmer), 1.0)]);
+    let bytes = |kelvin: f32| {
+        let intents = HashMap::from([(141, Intent::Cct { kelvin, tint: 0.0 })]);
+        let dmx = run(&table, &OutputFrame { values: &values, intents: &intents, parked_dmx: &BTreeMap::new() });
+        let c = |channel| at(&dmx, &table, 141, &colour(channel));
+        [c(ColorChannel::Red), c(ColorChannel::Green), c(ColorChannel::Blue)]
+    };
+    // The colour those bytes make of the par's LEDs, as the stage reads it
+    // (`stage_picture`'s): the light summed, its brightest channel at 1.
+    let seen = |[r, g, b]: [u8; 3]| {
+        let mut xyz = light_colour::color::Xyz::default();
+        for (channel, byte) in [(ColorChannel::Red, r), (ColorChannel::Green, g), (ColorChannel::Blue, b)] {
+            let e = dmx_encode::typical_emitter(channel);
+            let one = light_colour::color::Xyy { x: e.x, y: e.y, luminance: e.max_lumens * f32::from(byte) / 255.0 }.to_xyz();
+            xyz = light_colour::color::Xyz { x: xyz.x + one.x, y: xyz.y + one.y, z: xyz.z + one.z };
+        }
+        let rgb = xyz.to_xyy().to_rgb();
+        let max = rgb.red.max(rgb.green).max(rgb.blue);
+        [rgb.red / max, rgb.green / max, rgb.blue / max]
+    };
+    let warm = bytes(3200.0);
+    let [r, g, b] = seen(warm);
+    assert!(r > 0.99 && (0.65..=0.85).contains(&g) && (0.35..=0.6).contains(&b), "a warm white, not amber: {warm:?} reads ({r:.2}, {g:.2}, {b:.2})");
+    let open = bytes(6500.0);
+    let [r, g, b] = seen(open);
+    assert!(r.min(g).min(b) > 0.9, "open white: {open:?} reads ({r:.2}, {g:.2}, {b:.2})");
+}

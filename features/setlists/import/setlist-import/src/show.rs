@@ -220,7 +220,7 @@ fn crop_item(item: &item::Item, start: f64, end: f64) -> Option<item::Item> {
 ///   own).
 #[must_use]
 pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
-    const SAME: f64 = 1e-9;
+    const AT_START: f64 = 1e-6;
     let (start, end) = (part.start, part.end);
     let length = (end - start).max(0.0);
     let items: Vec<item::Item> = show.items.all().iter().filter_map(|item| crop_item(item, start, end)).collect();
@@ -261,9 +261,12 @@ pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
     mark(&mut markers, "SONGSTART", song_start.unwrap_or(0.0).clamp(0.0, length));
     mark(&mut markers, "SONGEND", length);
     mark(&mut markers, "=END", length);
+    // A point a hair after the song's marker (the show's points and markers
+    // are saved apart, Fire's 3e-13 s) is the song's own starting tempo.
     let tempo = {
-        let at = time::Seconds(start);
-        let points = show.tempo.points().iter().filter(|p| p.at > start + SAME && p.at < end).map(|p| tempo_map::TempoPoint { at: p.at - start, ..*p });
+        let at = time::Seconds(start + AT_START);
+        let points =
+            show.tempo.points().iter().filter(|p| p.at > start + AT_START && p.at < end).map(|p| tempo_map::TempoPoint { at: p.at - start, ..*p });
         tempo_map::TempoMap::from_points(show.tempo.tempo_at(at), show.tempo.signature_at(at), points)
     };
     let mut parts = Parts::from(show.clone());

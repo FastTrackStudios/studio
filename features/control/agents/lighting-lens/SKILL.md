@@ -7,14 +7,14 @@ description: Program a light show for the open song, or every song of a set, thr
 
 You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, no rig, no eyes. Each write is one undo step; a refusal says what's wrong and what to read before trying again.
 
-**Tools.** Start the server with the lighting set: the client's config `{"command": "studio", "args": ["mcp", "--tools", "core,lighting"]}`. A set chosen with `tools {"sets": ["core", "lighting"]}` lasts only for that connection, so on a new connection choose it again (or use the config's `--tools`). Any action is reachable through `run {"name": …}` whatever the sets.
+**Tools.** The `lighting` set holds what programming a song needs; fixture types, safety rules, DMX outputs and the cue list by hand are `lighting_rig` (big schemas, ask for it only when you edit those). Start the server with the lighting set: the client's config `{"command": "studio", "args": ["mcp", "--tools", "core,lighting"]}`. A set chosen with `tools {"sets": ["core", "lighting"]}` lasts only for that connection, so on a new connection choose it again (or use the config's `--tools`). Any action is reachable through `run {"name": …}` whatever the sets.
 
 ## A fresh song, in order
 
 A song with no rig yet (`lighting_rig` lists no fixtures) is lit in this order; each step is below.
 
 1. **The venue**: `lighting_import_venue {"venue": "<the venue folder's path>"}`. The folder (`fixtures.json`, `groups.json`, `palettes.json`…) becomes the song's rig: fixtures, groups, focus points, and the venue's colours as palettes. It answers what came in and what didn't (a fixture type Studio doesn't know). One undo step.
-2. **The scheme**, before the desk: a venue brings colours but no scheme, and the desk's colour and hit columns take the scheme's slots (`Primary`, `Accent`…) only if one is in use when it's made. A desk is made once (a second `lighting_desk_from_rig` is refused), so choose the song's colours now: `palette_add_scheme {"scheme": {"name": "Song", "slots": {"Primary": "Blue", "Accent": "Amber"}}}`, then `palette_set_scheme {"scheme": "Song"}` (the slots name colour palettes from `lighting_palettes`). With no scheme in use, `lighting_desk_from_rig` refuses and says how. Changed the scheme after the desk (or added palettes)? `lighting_desk_refresh {}` adds what's new (the slots, their `<slot> Full` hits) and changes nothing that's there, hand-made entries included.
+2. **The scheme**, before the desk: a venue brings colours but no scheme, and the desk's colour and hit columns take the scheme's slots (`Primary`, `Accent`…) only if one is in use when it's made. A desk is made once (a second `lighting_desk_from_rig` is refused), so choose the song's colours now: `lighting_set_scheme {"name": "Song", "slots": {"Primary": "Blue", "Accent": "Amber"}}` makes it and puts it in use (the slots name colour palettes from `lighting_palettes`). The same call with a scheme's name gives it new slots: redefine a scheme rather than making a second and leaving the first unused. With no scheme in use, `lighting_desk_from_rig` refuses and says how. Changed the scheme after the desk (or added palettes)? `lighting_desk_refresh {}` adds what's new (the slots, their `<slot> Full` hits) and changes nothing that's there, hand-made entries included.
 3. **The desk**: `lighting_desk_from_rig {}`. A starting desk: for each group a level column (`Low` 0.3, `Half` 0.5, `Soft` 0.6, `High` 0.8, `Full`, `OFF`), a colour column (the scheme's slots first, `Primary`, `Accent`…, then the colour palettes), position (movers only), beam, FX, and a hits column (`Full`, then each slot and colour at full, `Blue Full`, then the one-shot effects). It answers how many columns and entries and one line per group: its columns' ids by family (`{"group": "Wall Bars", "columns": {"intensity": 41, "colour": 42, "hit": 45}}`); `lighting_palettes {"group": "Wall Bars"}` gives that group's entries. A show programmed with looks before there was a desk: `lighting_convert_show {}` makes it presses instead.
 4. **Read** (step 1 below): `lighting_song`, `lighting_rig`, `lighting_palettes`, `lighting_brief`, `lighting_hits`.
 5. **Start the show** with a lane per column you'll press (`{"name": "Pars colour", "column": 3}`): see "Programming with the desk".
@@ -66,7 +66,7 @@ Write down, per section, one line: which group, which colour, which level, movin
 - **Hits on markers** (`Hit`, `Drop`, a downbeat): a short clip, one bar or less, priority 4, on top of the section's look. A hit holds colour and level, never a position (movers stay where they are).
 - **Hits on the drums**, when `lighting_hits` finds onsets: hit the big ones, not every one. A hit per kick is hundreds of clips and reads as flicker. Use `picks`: the crashes and cymbals, the snares at 80% or more and the band's hit markers, at most one a beat and two a bar. A verse with soft snares has no picks: leave it unhit.
 - **Movers** (`mover: true`) take a position and may take a beam; give them their own lane. A position is a focus point by name (`lighting_rig`'s `focus_points`, e.g. `"Centre"`) or a position palette (a focus point, a direction or pan/tilt).
-- **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_item_edit_lighting {"id": item, "edit": {"edit": "add_lane", "lane": n, "name": "Hits", "index": n}}`). A clip overlapping another on its lane is refused, saying so.
+- **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_add_lane {"item": 12, "name": "Hits", "target": {"group": "Pars"}}` (or `"column": 7`), which answers the new lane's id). A clip overlapping another on its lane is refused, saying so.
 - **No strobing faster than 3 times a second.** The check reports it, and the venue's safety rules clamp it anyway.
 
 ## 3. Write
@@ -80,10 +80,10 @@ Write down, per section, one line: which group, which colour, which level, movin
    ```json
    {"item": 12, "lane": 1, "at": {"section": "Chorus", "nth": 2}, "look": {"colour": "Primary", "level": 1.0}, "fade_in": 1}
    ```
-   - `at`: a section (`nth` for its 2nd time), `{"bars": [17, 24]}` (first and last bar), or `{"seconds": [a, b]}`.
+   - `at`: a section (`nth` for its 2nd time), `{"bars": [17, 24]}` (first and last bar, whole bars), `{"bar": 33, "beat": 2.5, "beats": 0.5}` (from a beat for so many beats: a hit), or `{"seconds": [a, b]}`.
    - The content is a `look` (palettes by name: `colour`, `position`, `beam`, `level`, and `effects` riding on it), an `effect` (`{"effect": "chase", "bars": 1}`), or any `content` that `lighting_item_edit_lighting` takes. Every name must be in `lighting_palettes`' `names`; anything else is refused, listing what there is.
    - Optional: `fade_in`/`fade_out` in beats, `intensity`, `priority` (2 a look, 3 pinned over looks, 4 a hit), and a `target` of its own.
-   - Hits: `{"at": {"bars": [13, 13]}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
+   - Hits: `{"at": {"bar": 13, "beat": 1, "beats": 0.5}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
 3. Hits on the drums, cheaply: take `lighting_hits`' `picks` and place them all in **one** call, each a beat or less (`{"seconds": [s, s + 0.25]}` at 120 bpm), on a hit lane:
    ```json
    {"item": 12, "placements": [{"lane": 5, "at": {"seconds": [24.0, 24.25]}, "press": {"column": 7, "entry": "Accent Full"}}, {"lane": 5, "at": {"seconds": [24.5, 24.75]}, "press": {"column": 7, "entry": "Accent Full"}}]}
@@ -107,6 +107,7 @@ Write down, per section, one line: which group, which colour, which level, movin
   | finding | what it means |
   |---|---|
   | `dark` | everything is dark for two seconds or more |
+  | `dips_dark` | everything dips to black for more than a beat inside a section that's lit around it (a level fading up from zero, a gap between two clips on a level lane) |
   | `nothing_programmed` | a section with no clip in it |
   | `never_lit` | a group never lit |
   | `flashing` | a group flashing faster than 3 times a second |
@@ -131,7 +132,7 @@ Findings also include `never_aimed`: movers lit but still at their rest position
 
 Before reporting, judge the show: `lighting_review` scores it by this recipe's rules:
 - every section lit;
-- verses calmer than choruses;
+- verses calmer than choruses (big: a chorus, refrain, hook or drop; a pre-chorus, a down chorus and a breakdown aren't big);
 - a hit at every hit marker;
 - movers used and aimed, and pointing where the position pressed aims them (`not_aimed_as_pressed`: a movement effect or another lane's position has replaced the aim);
 - colours through the scheme;
@@ -139,7 +140,7 @@ Before reporting, judge the show: `lighting_review` scores it by this recipe's r
 - each group's colour rendering as pressed (`colours_as_pressed`: a press of Blue that renders green is a finding, naming the group and section);
 - when the song has drum onsets, hits that follow the drums: each lands on an onset or a marker, a section with cymbals gets one, and no section takes more than two a bar.
 
-Each rule passes or comes with findings in words; a rule that doesn't apply (no verse and no chorus to compare: a pre-chorus is neither) says why in `says`. A score that passes with rules not applying isn't a show checked: look at the picture. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}`. Fix until `ok`, or say in the report why a rule is left.
+Each rule passes or comes with findings in words; a rule that doesn't apply (no verse and no chorus to compare: a pre-chorus is neither) says why in `says`. A score that passes with rules not applying isn't a show checked: look at the picture. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}` (`lighting_check` takes `declared` too). No bar takes more than two hits; a band figure you light stab for stab goes in `{"declared": {"busy_bars": [85]}}`. Fix until `ok`, or say in the report why a rule is left.
 
 ## 6. Report
 
@@ -169,7 +170,7 @@ When the show has a desk (`lighting_palettes` lists `desk` columns), program it 
    - A lane that plays no column takes the press's column. A lane playing another column refuses the press.
    - An entry the column doesn't have is refused, and the refusal names the entries it does have.
 5. Check as before. `lighting_item_read_unreachable {"item": 12}` lists the clips no press could play (looks, effects, cues): in a show programmed on the desk, it's empty.
-6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour and level together (`Blue Full`), or a one-shot effect, never a position, so movers stay put. A hit is one press, for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bars": [13, 13]}, "press": {"column": 7, "entry": "Blue Full"}}`. A press on the timeline plays its entry for the clip's span whatever the entry's mode: `lighting_desk_from_rig`'s hit columns (`<group> hits`, flash entries for a hand: `Full`, each slot and colour at full, each one-shot effect) take timeline presses as they are.
+6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour and level together (`Blue Full`), or a one-shot effect, never a position, so movers stay put. A hit is one press, for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bar": 13, "beat": 1, "beats": 0.5}, "press": {"column": 7, "entry": "Blue Full"}}` (`{"bars": [13, 13]}` would be the whole bar). A press on the timeline plays its entry for the clip's span whatever the entry's mode: `lighting_desk_from_rig`'s hit columns (`<group> hits`, flash entries for a hand: `Full`, each slot and colour at full, each one-shot effect) take timeline presses as they are.
 
 While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
 

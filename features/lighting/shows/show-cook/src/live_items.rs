@@ -54,6 +54,8 @@ struct Prepared {
     /// An effect that only moves relatively ([`crate::items::moves_relatively`]):
     /// its pan and tilt are offsets from the rest, added over the frame's.
     relative: bool,
+    /// An effect played over what the layers below show (`items::modulates`).
+    modulates: bool,
 }
 
 /// The show-clock time of `seconds`.
@@ -225,6 +227,8 @@ struct Found {
     clip: Source,
     at: f64,
     level: f64,
+    /// Its fades alone: how far it has crossfaded from what's under it.
+    fade: f64,
     blend: Blend,
     priority: u8,
 }
@@ -555,12 +559,15 @@ impl ItemLights {
                         clip,
                         at: c.at,
                         level: c.level,
+                        fade: c.fade,
                         blend: c.blend,
                         priority: c.priority,
                     },
                 );
             });
         }
+        // Within a priority, an effect after what it plays over.
+        found.sort_by_key(|f| (f.priority, matches!(f.clip, Source::Clip(clip) if clips[clip].modulates)));
         let seconds_per_beat = 60.0 / bpm.max(1.0);
         let mut out: Map<'_, (ChanId, Attribute), f32> = alloc.map();
         let mut intents = alloc.map();
@@ -572,10 +579,14 @@ impl ItemLights {
         let mut moved: Map<'_, (ChanId, Attribute), f32> = alloc.map();
         for found in &found {
             let mut relative = false;
+            let mut modulates = false;
+            // Fixtures this effect recoloured: their colour is its triple.
+            let mut recoloured = alloc.set();
             let (player, on) = match found.clip {
                 Source::Clip(clip) => {
                     let prepared = &mut clips[clip];
                     relative = prepared.relative;
+                    modulates = prepared.modulates;
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = (found.at * seconds_per_beat) as f32;
                     prepared.player.set_elapsed(elapsed);
@@ -587,10 +598,20 @@ impl ItemLights {
                 },
             };
             player.set_clock(clock);
-            let (values, own) = player.output_in(&show, &none, &floor);
+            // An effect plays over what the layers below show: its steps'
+            // deltas move their level and colour (#1149: a desk FX column's
+            // chase held the wall bars at their level, or dark without one).
+            let mut below = alloc.map();
+            if modulates {
+                below.extend(defaults.get().iter().map(|(k, v)| (k.clone(), *v)));
+                below.extend(out.iter().map(|(k, v)| (k.clone(), *v)));
+            }
+            let (values, own) = player.output_in(&show, &none, if modulates { &below } else { &floor });
             let plays = |chan: &ChanId| on.is_none_or(|on| on.binary_search(chan).is_ok());
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let level = found.level as f32;
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let fade = found.fade as f32;
             for (key, value) in values {
                 if !plays(&key.0) {
                     continue;
@@ -600,16 +621,31 @@ impl ItemLights {
                     *moved.entry(key).or_insert(0.0) += value - rest;
                     continue;
                 }
+                if modulates {
+                    let under = below.get(&key).copied().unwrap_or(0.0);
+                    let moved = crate::items::modulated(under, value, level);
+                    // A colour it moves is the triple it made, not the
+                    // look's intent beneath (as a hit's, below).
+                    if matches!(key.1, Attribute::ColorAdd { .. }) && (moved - under).abs() > f32::EPSILON {
+                        recoloured.insert(key.0);
+                    }
+                    out.insert(key, moved);
+                    continue;
+                }
                 let value = if key.1 == Attribute::Dimmer { value * level } else { value };
                 match found.blend {
                     Blend::Ltp if key.1 == Attribute::Dimmer && dimmed.get(&key.0) == Some(&found.priority) => {
                         let slot = out.entry(key).or_insert(value);
                         *slot = slot.max(value);
                     }
+                    // A level over the layers below crossfades from them
+                    // (`items::faded_over`), as the cook does.
+                    Blend::Ltp if key.1 == Attribute::Dimmer => {
+                        dimmed.insert(key.0, found.priority);
+                        let below = out.get(&key).copied().unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
+                        out.insert(key, crate::items::faded_over(below, value, fade));
+                    }
                     Blend::Ltp => {
-                        if key.1 == Attribute::Dimmer {
-                            dimmed.insert(key.0, found.priority);
-                        }
                         out.insert(key, value);
                     }
                     Blend::Htp => {
@@ -621,6 +657,9 @@ impl ItemLights {
             }
             if found.blend == Blend::Ltp {
                 intents.extend(own.into_iter().filter(|(chan, _)| plays(chan)));
+            }
+            for chan in recoloured.iter() {
+                intents.remove(chan);
             }
         }
         for (key, offset) in moved.iter() {
@@ -874,6 +913,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     on: c.target.map(|_| chans),
                     taken: Some(taken_at(clip)),
                     relative: false,
+                    modulates: false,
                 });
                 return;
             }
@@ -887,6 +927,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     on,
                     taken: taken_time,
                     relative,
+                    modulates: crate::items::modulates(c.content, &show),
                 });
             }
         });

@@ -213,6 +213,18 @@ pub fn encode_in<'a>(
             *master = master.max(own(*chan));
         }
     }
+    // Its one strobe byte the same way: the fastest any record asks for
+    // (a strobe on a tower's lamps strobes the tower).
+    let mut strobes: Map<'_, (u16, u16), f32> = alloc.map();
+    for ((chan, attr), value) in frame.values {
+        if *attr == Attribute::Strobe
+            && let Some(fixture) = patch.by_chan(*chan)
+            && fixture.cell.is_some()
+        {
+            let strobe = strobes.entry((fixture.address.universe, fixture.address.start_channel)).or_insert(0.0);
+            *strobe = strobe.max(value.clamp(0.0, 1.0));
+        }
+    }
     let master_of = |fixture: &Patched| -> f32 {
         masters
             .get(&(fixture.address.universe, fixture.address.start_channel))
@@ -241,6 +253,9 @@ pub fn encode_in<'a>(
         let master = master_of(fixture);
         if *attr == Attribute::Dimmer {
             return Some(master);
+        }
+        if *attr == Attribute::Strobe && fixture.map.offset_of(&Attribute::Strobe).is_some() {
+            return Some(strobes.get(&(fixture.address.universe, fixture.address.start_channel)).copied().unwrap_or(0.0));
         }
         let writes = if *cell == 0 { !mine.contains(attr) } else { mine.contains(attr) };
         if !writes {
@@ -353,7 +368,12 @@ fn solve_colors<'a>(
         let Some(fixture) = patch.by_chan(*chan) else {
             continue;
         };
-        if let Some(color) = solve_intent_in(&fixture.profile, intent, alloc) {
+        // Against the record's own emitters: a tower's master mixes its
+        // bar-wide red, green and blue alone, not its lamps' warm whites
+        // (#1149: a white hit on the towers put the lamps' small trim of
+        // RGB on the bar, the master a dim cyan).
+        let own = patch.emitters_of(*chan).or(fixture.profile.emitters.as_ref());
+        if let Some(color) = solve_intent_with(&fixture.profile, own, intent, alloc) {
             out.insert(*chan, color);
         }
     }
@@ -434,8 +454,13 @@ pub fn solve_intent(profile: &FixtureProfile, intent: &Intent) -> Option<SolvedC
 /// [`solve_intent`] in a frame's working memory.
 #[must_use]
 pub fn solve_intent_in<'a>(profile: &FixtureProfile, intent: &Intent, alloc: Alloc<'a>) -> Option<SolvedColor<'a>> {
+    solve_intent_with(profile, profile.emitters.as_ref(), intent, alloc)
+}
+
+/// [`solve_intent_in`] mixing with `mix` (a lamp-narrowed record's own
+/// emitters) in place of the type's.
+fn solve_intent_with<'a>(profile: &FixtureProfile, mix: Option<&crate::profile::FixtureEmitters>, intent: &Intent, alloc: Alloc<'a>) -> Option<SolvedColor<'a>> {
     let intent = profile.color_space.interpret(intent);
-    let mix = profile.emitters.as_ref();
     let wheel = !profile.wheel.is_empty();
     match (profile.color_preference, mix, wheel) {
         (ColorPreference::Mix, Some(emitters), _) | (ColorPreference::Wheel, Some(emitters), false) => Some(SolvedColor {

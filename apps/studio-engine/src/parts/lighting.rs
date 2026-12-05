@@ -110,11 +110,15 @@ impl Engine {
         if !refresh && !project.show.desk.columns.is_empty() {
             return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
         }
-        let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library)
-            .map(|(profile, _)| profile.effects.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect())
-            .unwrap_or_default();
+        let library = light_show::contract::library_from_contract(&project.show.library).map(|(profile, _)| profile.effects).unwrap_or_default();
+        let effects: Vec<(String, bool)> = library.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect();
+        // Each group's FX column only what its fixtures can show.
+        let needs = |name: &str| {
+            let (moves, beam, strobe) = library.get(name).map(show_cook::items::effect_needs).unwrap_or_default();
+            desk_items::Needs { moves, beam, strobe }
+        };
         let scenes: Vec<String> = project.show.library.scenes.keys().cloned().collect();
-        let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects, &scenes);
+        let made = desk_items::starting_desk_needing(&project.patch, &project.fixtures, &project.show.palettes, &effects, &needs, &scenes);
         let mut actions: Vec<ProjectAction> = made.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
         // Its hits' scenes (a colour at full) into the library, with it.
         if !made.scenes.is_empty() {
