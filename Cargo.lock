@@ -18247,6 +18247,7 @@ version = "0.1.0"
 dependencies = [
  "desk-items",
  "drum-hits",
+ "fixture",
  "flate2",
  "item",
  "light-fixture",

@@ -281,3 +281,46 @@ fn a_movement_effect_moves_each_head_about_its_aim() {
         assert!(moved != aimed, "{fx} moves them");
     }
 }
+
+/// Each of Room 138's colours on its movers' wheel (white, red, pale blue,
+/// orange, blue, yellow, green, pink) lands on the slot a person would
+/// choose (the second pilot's finding 3: Amber and Deep Amber took yellow
+/// though there's an orange; Gold, Straw and Warm White took white; Blue
+/// took pale blue). The wheel's order is the data's guess, and the type
+/// says so.
+#[test]
+fn each_colour_takes_the_wheel_slot_a_person_would() {
+    let room = room();
+    let chan = room.patch.groups().iter().find(|g| g.name == "Movers").unwrap().chans[0];
+    let head = room.patch.get(chan).unwrap();
+    let kind = room.fixtures.get(&head.fixture.fixture_type).unwrap();
+    assert!(kind.colour.wheel_guessed, "the heads' wheel order is unverified, and said");
+    let wheel = kind.modes.get(&head.fixture.mode).unwrap().channels.offset_of(&fixture::Attribute::ColorWheel { slot: 0 }).unwrap();
+    let at = usize::from(head.addresses[0].start_channel) - 1 + usize::from(wheel);
+    let slot = |colour: &str| -> String {
+        let b = bytes(&room, &[pressing(&[(column(&room, "Movers colour"), colour, 1.0), (column(&room, "Movers level"), "Full", 1.0)])]);
+        kind.colour.wheel.iter().min_by_key(|s| s.value.abs_diff(b[at])).unwrap().name.clone()
+    };
+    for (colour, want) in [
+        ("Open White", "white"),
+        ("Warm White", "white"),
+        ("Cool White", "white"),
+        ("Straw", "yellow"),
+        ("Gold", "yellow"),
+        ("Amber", "orange"),
+        ("Deep Amber", "orange"),
+        ("Red", "red"),
+        ("Deep Red", "red"),
+        ("Magenta", "pink"),
+        ("Pink", "pink"),
+        ("Sky", "pale blue"),
+        ("Cyan", "pale blue"),
+        ("Blue", "blue"),
+        ("Deep Blue", "blue"),
+        ("Congo", "blue"),
+        ("Green", "green"),
+        ("Deep Green", "green"),
+    ] {
+        assert_eq!(slot(colour), want, "{colour}");
+    }
+}
