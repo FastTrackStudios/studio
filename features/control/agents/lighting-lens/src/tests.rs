@@ -498,6 +498,7 @@ fn facts_and_the_brief_say_what_an_agent_starts_from() {
     // A chord guide and a video over the whole song aren't the band.
     let brief = lens.call("lighting.brief", json!({})).unwrap();
     assert!(brief["density"].as_str().unwrap().starts_with("tells nothing"), "{}", brief["density"]);
+    assert!(brief["sections"][0].get("density").is_none() && brief["sections"][0].get("playing").is_none(), "said once, not per section: {}", brief["sections"][0]);
     assert_eq!(brief["chart"]["says"], "the song has no chart of its own");
     for (id, name) in [(50, "Drums"), (51, "Vocal"), (52, "CHORDS"), (53, "Video")] {
         surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
@@ -506,7 +507,7 @@ fn facts_and_the_brief_say_what_an_agent_starts_from() {
         surface.call("item.add_item", json!({ "item": { "id": id, "track": track, "kind": kind, "position": position, "length": length, "data": {} } })).unwrap();
     }
     let brief = lens.call("lighting.brief", json!({})).unwrap();
-    assert!(brief["density"].as_str().unwrap().starts_with("how many"), "{}", brief["density"]);
+    assert!(brief["density"].as_str().unwrap().starts_with("per section"), "{}", brief["density"]);
     let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
     assert_eq!(section("Intro")["density"], 0);
     assert_eq!((section("Verse")["playing"].clone(), section("Verse")["enter"].clone()), (json!(["Drums"]), json!(["Drums"])));
@@ -830,7 +831,10 @@ fn the_brief_carries_what_the_chart_says() {
     let text = "Made Up Ride - Nobody\n#B 86bpm 4/4\n\nCount 2\n\nIN 4\n@drums \"Drums in\"\nr1\n>E/F#_8. >E/F#_16 ~ E/F#_8 >E/F#_8 ~ E/F#_2\n[lyrics lrc]\n@4:3 Just hear\n\nVS 8\ndyn mf\nFm9 /// Bb9 / Ebmaj9 x2\n>C#m9_8 !STOP r8 r2.\n\n[TAG] 5 #C\ndyn f\nhairpin < 1..+3\n->84bpm Cmaj7 \"Let ring\" F/G_4 ~\nC_1 \\fermata\n";
     *document.1.lock().unwrap() = json!({ "source": "chart", "title": "Made Up Ride", "count_in": 2, "text": text, "sections": [{ "name": "Intro", "first_bar": 1, "bars": 4 }, { "name": "Verse 1", "first_bar": 5, "bars": 8 }, { "name": "Tag", "first_bar": 13, "bars": 5 }] });
     let lens = Lens::new(surface);
-    let chart = lens.call("lighting.brief", json!({})).unwrap()["chart"].clone();
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let dynamics: Vec<Value> = brief["sections"].as_array().unwrap().iter().map(|s| s["dynamic"].clone()).collect();
+    assert_eq!(dynamics, vec![Value::Null, json!("mf"), json!("f")], "each section's dynamic, the chart's at its start: {:#}", brief["sections"]);
+    let chart = brief["chart"].clone();
     assert_eq!(chart["initial_key"], "B");
     let sections = chart["sections"].as_array().unwrap();
     assert_eq!(sections.iter().map(|s| s["name"].clone()).collect::<Vec<_>>(), vec![json!("Intro"), json!("Verse 1"), json!("Tag")], "{chart:#}");

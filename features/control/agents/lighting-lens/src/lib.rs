@@ -1018,7 +1018,7 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         names
     };
     let mut before: Vec<String> = Vec::new();
-    let sections: Vec<Value> = project
+    let mut sections: Vec<Value> = project
         .marks
         .regions()
         .iter()
@@ -1037,21 +1037,39 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         })
         .collect();
     let densities: Vec<u64> = sections.iter().filter_map(|s| s["density"].as_u64()).collect();
+    let playing_in = densities.iter().filter(|d| **d > 0).count();
     let density_says = match densities.iter().max() {
-        None => "no sections: nothing to compare".to_owned(),
-        Some(0) => "tells nothing: no audio or MIDI track plays in any section (the song's guides, chord, chart, lyrics, click and video tracks, aren't counted)".to_owned(),
-        Some(top) if densities.iter().all(|d| d == top) => format!("tells nothing: the same {top} tracks play in every section; go by the chart's dynamics"),
-        Some(_) => "how many of the band's audio and MIDI tracks play in each section (guide tracks aren't counted): more is fuller".to_owned(),
+        None => None,
+        Some(0) => Some("tells nothing: no audio or MIDI track plays in any section (the song's guides, chord, chart, lyrics, click and video tracks, aren't counted)".to_owned()),
+        Some(top) if densities.iter().all(|d| d == top) => Some(format!("tells nothing: the same {top} tracks play in every section")),
+        Some(_) if playing_in < 2 => Some(format!("tells nothing: the band's tracks play in {playing_in} section of {} (the rest are guides or empty)", densities.len())),
+        Some(_) => None,
     };
+    let chart = chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo));
+    // The chart's dynamic in force at each section's start: where the
+    // energy is, said by whoever wrote the chart.
+    let dynamics: Vec<(f64, String)> = chart["events"].as_array().into_iter().flatten().filter(|e| e["kind"] == "dynamic").filter_map(|e| Some((e["at"]["seconds"].as_f64()?, e["what"].as_str()?.to_owned()))).collect();
+    for (section, region) in sections.iter_mut().zip(project.marks.regions()) {
+        if let Some((_, what)) = dynamics.iter().filter(|(at, _)| *at <= region.start + NEAR).last().or_else(|| dynamics.iter().find(|(at, _)| *at < region.end)) {
+            section["dynamic"] = json!(what);
+        }
+        if density_says.is_some() {
+            if let Some(fields) = section.as_object_mut() {
+                for field in ["playing", "density", "enter", "leave"] {
+                    fields.remove(field);
+                }
+            }
+        }
+    }
     json!({
         "tempo": { "bpm": tempo.bpm, "signature": tempo.signature, "changes": changes },
         "key": project.key.key(),
         "markers": markers,
         "sections": sections,
-        "density": density_says,
-        "chart": chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo)),
+        "density": density_says.unwrap_or_else(|| "per section, how many of the band's audio and MIDI tracks play (guide tracks aren't counted), and who enters and leaves: more is fuller".to_owned()),
+        "chart": chart,
         "loudness": null,
-        "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Density (how many tracks play) is the arrangement's own picture of where the energy is.",
+        "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Each section's `dynamic` (the chart's, in force at its start) and density (how many tracks play, when it tells anything) are the honest picture of where the energy is.",
     })
 }
 
