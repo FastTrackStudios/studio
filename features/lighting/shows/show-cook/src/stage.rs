@@ -39,6 +39,10 @@ pub struct Stage {
     /// The show library's scenes by name (`show::Library::scenes`): what a
     /// set clip with no palettes of its own plays.
     pub scenes: std::collections::BTreeMap<String, lighting_item::Palettes>,
+    /// The show's position palettes that aren't a point (a direction, or
+    /// pan and tilt), by name: what a set's `position` plays when no focus
+    /// point has the name (#1149).
+    pub positions: std::collections::BTreeMap<String, palette::Position>,
 }
 
 /// Why a stage couldn't be read.
@@ -160,12 +164,13 @@ impl Stage {
             profile,
             beams: std::collections::BTreeMap::new(),
             scenes: std::collections::BTreeMap::new(),
+            positions: std::collections::BTreeMap::new(),
         })
     }
 
     /// The project's own: its patch and fixture types, its groups and
-    /// placements, the roles its venue binds (`patch::Bindings`), and what
-    /// its show carries of the profile (`show::Library`: effects, bundles,
+    /// placements, its focus points, the roles its venue binds
+    /// (`patch::Bindings`), and what its show carries of the profile (`show::Library`: effects, bundles,
     /// looks, tricks, colours, the venue's palettes). A library entry that
     /// doesn't read leaves the whole library out (the show plays its cues'
     /// own values and inline recipes, as one saved before it did).
@@ -189,8 +194,26 @@ impl Stage {
         );
         let (mut profile, mut palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
         let mut beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
-        // The show's typed palettes over its library, by name (#868).
+        // The room's focus points over the library's, by name: a look's
+        // `position: "Centre"` aims at the patch's Centre.
+        for point in patch.focus_points() {
+            let preset = light_colour::FocusPointPreset { name: point.name.clone(), target: point.at };
+            match palettes.focus.iter_mut().find(|f| f.name == point.name) {
+                Some(was) => *was = preset,
+                None => palettes.focus.push(preset),
+            }
+        }
+        // The show's typed palettes over both, by name (#868).
         light_show::contract::lay_palettes(&show.palettes, &mut profile, &mut palettes, &mut beams);
+        let positions = show
+            .palettes
+            .palettes
+            .iter()
+            .filter_map(|p| match &p.body {
+                palette::Body::Position(position @ (palette::Position::Direction { .. } | palette::Position::PanTilt { .. })) => Some((p.name.clone(), position.clone())),
+                _ => None,
+            })
+            .collect();
         let trick_presets = light_show::contract::trick_presets_from_contract(&show.library).unwrap_or_default();
         let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
         Stage {
@@ -204,6 +227,7 @@ impl Stage {
             palettes,
             roles: light_show::contract::bindings_from_contract(patch.bindings()),
             profile,
+            positions,
         }
     }
 

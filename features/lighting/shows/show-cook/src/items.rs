@@ -18,8 +18,11 @@
 //!
 //! A `Preset` clip puts a palette entry on its target (every patched
 //! fixture when the lane names none): a colour (`Color` of the named colour
-//! or split), a position (`FocusPoint` of the named focus point), or a beam
-//! (the beam preset's attribute values, from the show's library).
+//! or split), a position (`FocusPoint` of the named focus point; else the
+//! show's direction palette of the name, `FocusDirection`; else its pan
+//! and tilt palette, as each fixture's pan and tilt in degrees from the
+//! middle), or a beam (the beam preset's attribute values, from the show's
+//! library).
 //!
 //! An item's own clips that play in its cue stack (`LightingItem::takes`:
 //! sets of palettes and looks played as written) are one contribution, at
@@ -96,8 +99,13 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
         let split = show.palettes.splits.iter().any(|split| &split.name == colour);
         apply.push(if split { serde_json::json!({ "Split": colour }) } else { serde_json::json!({ "Color": colour }) });
     }
+    let mut aimed = None;
     if let Some(position) = position {
-        apply.push(serde_json::json!({ "FocusPoint": position }));
+        match stage.positions.get(position).filter(|_| show.palettes.focus(position).is_none()) {
+            Some(palette::Position::Direction { x, y, z }) => apply.push(serde_json::json!({ "FocusDirection": patch::Vec3 { x: *x, y: *y, z: *z } })),
+            Some(palette::Position::PanTilt { pan, tilt }) => aimed = Some((*pan, *tilt)),
+            _ => apply.push(serde_json::json!({ "FocusPoint": position })),
+        }
     }
     if let Some(direction) = direction {
         apply.push(serde_json::json!({ "FocusDirection": direction }));
@@ -126,6 +134,13 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
                 .collect()
         })
         .unwrap_or_default();
+    let mut values: Vec<CueValue> = values;
+    if let Some((pan, tilt)) = aimed {
+        for chan in light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles) {
+            values.push(CueValue { chan, attr: Attribute::Pan, value: pan });
+            values.push(CueValue { chan, attr: Attribute::Tilt, value: tilt });
+        }
+    }
     Cue {
         recipes,
         values,

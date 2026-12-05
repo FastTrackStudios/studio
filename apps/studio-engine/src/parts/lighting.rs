@@ -61,14 +61,15 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
-                let next = lighting.live().apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
+                let next = self.live_now(&lighting).apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
                 lighting.set_live(next.clone());
                 Ok(answer(serde_json::to_value(next)))
             }
-            // What's pressed on the desk now.
+            // What's pressed on the desk now, the holds that have ended
+            // dropped.
             Action::PlaybackRead(playback::PlaybackRead::DeskState) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
-                Ok(answer(serde_json::to_value(lighting.live())))
+                Ok(answer(serde_json::to_value(self.live_now(&lighting))))
             }
             // What a lighting item plays that no press of the desk could.
             Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
@@ -82,6 +83,21 @@ impl Engine {
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// The desk live at the playhead: a hold whose column's next clip has
+    /// come (or whose bars have run out) dropped, and the desk kept so
+    /// (#1149 step 5), so what's read and what's pressed next agree with
+    /// what plays.
+    fn live_now(&self, lighting: &lighting_item_player::LightingSource) -> playback::Live {
+        let project = self.project.state();
+        let items: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+        let live = lighting.live();
+        let now = desk_items::expire(&live, &items, &project.tempo, self.playhead());
+        if now != live {
+            lighting.set_live(now.clone());
+        }
+        now
     }
 
     /// `read` answered from the lights the outlet last published: none

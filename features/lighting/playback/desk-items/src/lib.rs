@@ -85,7 +85,7 @@ pub fn content(entry: &Entry, family: Family, palettes: &palette::Palettes) -> O
             PaletteKind::Beam => Some(set(Palettes { beam: Some(palette.name.clone()), ..Palettes::default() })),
             PaletteKind::Position => match palettes.find(palette).map(|p| &p.body) {
                 Some(Body::Position(Position::Direction { x, y, z })) => Some(set(Palettes { direction: Some(patch::Vec3 { x: *x, y: *y, z: *z }), ..Palettes::default() })),
-                Some(Body::Position(Position::FocusPoint { .. })) => Some(set(Palettes { position: Some(palette.name.clone()), ..Palettes::default() })),
+                Some(Body::Position(Position::FocusPoint { .. } | Position::PanTilt { .. })) => Some(set(Palettes { position: Some(palette.name.clone()), ..Palettes::default() })),
                 _ => None,
             },
             PaletteKind::Intensity => match palettes.find(palette).map(|p| &p.body) {
@@ -204,6 +204,26 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
             (*column, Hold { since, until })
         })
         .collect()
+}
+
+/// `live` at `now` seconds of the timeline, the holds that have ended
+/// dropped: each such column's selects released, back to the timeline
+/// (what `playback_read.desk_state` answers, and what a press starts from).
+/// A hold ends at its column's next press in `items` or after its bars
+/// ([`holds`]); a locked one, or one no lane plays, never ends by itself.
+#[must_use]
+pub fn expire(live: &Live, items: &[item::Item], tempo: &TempoMap, now: f64) -> Live {
+    let ended: Vec<ColumnId> = holds(live, &press_starts(items, tempo), tempo).into_iter().filter(|(_, hold)| hold.until <= now).map(|(column, _)| column).collect();
+    let mut next = live.clone();
+    for column in ended {
+        if let Some(state) = next.columns.get_mut(&column) {
+            state.live.clear();
+            state.owner = Owner::Timeline;
+            state.since = None;
+        }
+    }
+    next.columns.retain(|_, state| *state != playback::ColumnState::default());
+    next
 }
 
 /// The desk, as `live` has it, as one lighting item's content (on the
