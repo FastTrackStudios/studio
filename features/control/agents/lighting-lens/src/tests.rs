@@ -1540,3 +1540,24 @@ fn a_scheme_is_made_or_redefined_by_name() {
     let fault = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Nope" } })).unwrap_err();
     assert!(fault.message.contains("no colour palette Nope"), "{}", fault.message);
 }
+
+/// Who enters and leaves: a band track whose item runs on past a region
+/// plays in the next section and doesn't leave; and a region on another
+/// ruler lane (a note, "Drums out" over a gap) isn't the section before,
+/// so the drums don't "enter" the chorus after playing through the verse.
+#[test]
+fn the_band_playing_on_past_a_region_does_not_leave() {
+    let (surface, lens) = song();
+    surface.call("marker.add_region", json!({ "region": { "id": 9, "start": 22.5, "end": 23.5, "name": "Drums out", "lane": 1 } })).unwrap();
+    for (id, name) in [(70, "Bass"), (71, "Drums")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    surface.call("item.add_item", json!({ "item": { "id": 80, "track": 70, "kind": "audio", "position": 0.0, "length": 40.0, "data": {} } })).unwrap();
+    surface.call("item.add_item", json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 0.0, "length": 22.5, "data": {} } })).unwrap();
+    surface.call("item.add_item", json!({ "item": { "id": 82, "track": 71, "kind": "audio", "position": 23.5, "length": 16.5, "data": {} } })).unwrap();
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
+    let chorus = section("Chorus");
+    assert!(chorus["playing"].as_array().unwrap().contains(&json!("Bass")), "{chorus}");
+    assert_eq!((chorus["enter"].clone(), chorus["leave"].clone()), (json!([]), json!([])), "against the Verse on its own lane, not the note: {chorus}");
+}

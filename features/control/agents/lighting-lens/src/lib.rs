@@ -1250,22 +1250,26 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         names.dedup();
         names
     };
-    let mut before: Vec<String> = Vec::new();
+    // Who enters and leaves, against the section before on the same ruler
+    // lane: a region on another lane (a note, a lyric) isn't the section
+    // before.
+    let mut before: BTreeMap<Option<u32>, Vec<String>> = BTreeMap::new();
     let mut sections: Vec<Value> = project
         .marks
         .regions()
         .iter()
         .map(|region| {
             let now = playing(region.start, region.end);
-            let enter: Vec<&String> = now.iter().filter(|name| !before.contains(name)).collect();
-            let leave: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
+            let was = before.get(&region.lane).cloned().unwrap_or_default();
+            let enter: Vec<&String> = now.iter().filter(|name| !was.contains(name)).collect();
+            let leave: Vec<&String> = was.iter().filter(|name| !now.contains(name)).collect();
             let answer = json!({
                 "name": region.name,
                 "start": place_of(tempo, region.start),
                 "end": place_of(tempo, region.end),
                 "playing": now, "density": now.len(), "enter": enter, "leave": leave,
             });
-            before = now;
+            before.insert(region.lane, now);
             answer
         })
         .collect();
