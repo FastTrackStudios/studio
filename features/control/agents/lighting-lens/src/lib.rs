@@ -1464,6 +1464,19 @@ fn place_of(tempo: &TempoMap, at: f64) -> Value {
     json!({ "seconds": round(at), "bar": bar.bar, "beat": beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
 }
 
+/// How many bars a span from `start` to `end` seconds covers: its first
+/// bar to its last, a span's edges a millisecond either side of a barline
+/// on it (a 2-bar intro whose end rounds a hair past bar 3's start is 2
+/// bars); a bar it ends in partway counts.
+fn bars_between(tempo: &TempoMap, start: f64, end: f64) -> i32 {
+    if end <= start {
+        return 0;
+    }
+    let first = tempo.bar_at(Seconds(start + NEAR)).bar;
+    let last = tempo.bar_at(Seconds((end - NEAR).max(start))).bar;
+    last - first + 1
+}
+
 fn song(project: &ProjectState) -> Value {
     let tempo = &project.tempo;
     let sections: Vec<Value> = project
@@ -1471,8 +1484,7 @@ fn song(project: &ProjectState) -> Value {
         .regions()
         .iter()
         .map(|region| {
-            let (start, end) = (tempo.bar_at(Seconds(region.start)), tempo.bar_at(Seconds(region.end)));
-            let bars = (end.bar - start.bar) + i32::from(end.beat > 1 || end.fraction > 0.0);
+            let bars = bars_between(tempo, region.start, region.end);
             json!({
                 "name": region.name,
                 "start": place_of(tempo, region.start),

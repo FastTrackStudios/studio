@@ -1434,3 +1434,20 @@ fn the_picture_reports_a_fractional_beat_and_takes_seconds() {
     let by_seconds = lens.call("lighting.picture", json!({ "seconds": 12.75, "width": 64, "height": 64 })).unwrap()["at"].clone();
     assert_eq!(by_seconds, at);
 }
+
+/// A section's bars come from its start and end on the tempo map, a hair
+/// of rounding either way: a 2-bar intro ending a millisecond past bar 3's
+/// start is 2 bars, one starting a hair before its barline too.
+#[test]
+fn a_sections_bars_allow_for_rounding_at_its_edges() {
+    let (surface, lens) = song();
+    for id in 1..=3 {
+        surface.call("marker.remove_region", json!({ "id": id })).unwrap();
+    }
+    for (n, (name, start, end)) in [("Intro", 0.0, 4.0004), ("Verse", 4.0004, 19.9996), ("Build", 19.9996, 30.0)].into_iter().enumerate() {
+        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    }
+    let song = lens.call("lighting.song", json!({})).unwrap();
+    let bars: Vec<Value> = song["sections"].as_array().unwrap().iter().map(|s| s["bars"].clone()).collect();
+    assert_eq!(bars, vec![json!(2), json!(8), json!(5)], "{:#}", song["sections"]);
+}
