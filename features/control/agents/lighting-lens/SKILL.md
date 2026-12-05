@@ -17,6 +17,7 @@ You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, n
 | `lighting_rig` | the fixtures (chan, name, type, `mover`, where they hang, their groups), the groups and how many fixtures each has, the focus points |
 | `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits, and positions that can't aim yet); the desk |
 | `lighting_shows` | what's already programmed: lighting items, lanes, clips (with the section each starts in) |
+| `lighting_brief` | the song beyond its form: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
 
 Don't read `read_get_project` unless something here is missing: it is the whole project.
 
@@ -85,6 +86,16 @@ Findings also include `never_aimed`: movers lit but still at their rest position
   - remove it: `{"edit": "delete_clip", "clip": n}`.
 - Wrong look: undo it (`history_undo`), or place again over it (the later clip on the same lane wins where they overlap only if it has a higher priority; better to delete and place).
 - Check again until every section matches your plan.
+
+Before reporting, judge the show: `lighting_review` scores it by this recipe's rules:
+- every section lit;
+- verses calmer than choruses;
+- a hit at every hit marker;
+- movers used and aimed;
+- colours through the scheme;
+- no section the same as the one before.
+
+Each rule passes or comes with findings in words. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}`. Fix until `ok`, or say in the report why a rule is left.
 
 ## 6. Report
 

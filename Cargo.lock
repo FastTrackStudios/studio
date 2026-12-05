@@ -11217,6 +11217,7 @@ dependencies = [
  "lighting-item",
  "marker",
  "palette 0.1.0",
+ "patch",
  "playback",
  "project",
  "serde_json",

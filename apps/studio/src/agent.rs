@@ -429,3 +429,86 @@ pub fn look(args: &[String]) -> i32 {
         }
     }
 }
+
+/// `studio light-set <setlist> [--start] [--session … | --socket …]`: each
+/// song of a setlist with what an agent needs to start lighting it, a JSON
+/// line each: its place in the set, the entry, its session folder and
+/// `.session` file, and the song's facts (`lighting_lens::facts`: sections
+/// and where they come from, whether it's lit, its length, the rig's size)
+/// read from that saved text, so no song is opened in Studio to list it. A
+/// song not here, or never saved, says so. The setlist is the running
+/// Studio's (`read.get_setlist`); `--start` starts a headless one.
+pub fn light_set(args: &[String]) -> i32 {
+    let Some(setlist) = args.first().filter(|name| !name.starts_with("--")) else {
+        eprintln!("studio light-set <setlist id> [--start]   (studio do read.get_setlists lists them)");
+        return exit::REFUSED;
+    };
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(_) if args.iter().any(|arg| arg == "--start") => match start(None) {
+            Ok(client) => client,
+            Err(why) => {
+                eprintln!("studio: {why}");
+                return exit::NO_STUDIO;
+            }
+        },
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    let resolved = match surface(client).call("read.get_setlist", json!({ "setlist": setlist })) {
+        Ok(resolved) => resolved,
+        Err(fault) => {
+            eprintln!("studio light-set: {fault}");
+            return exit::REFUSED;
+        }
+    };
+    let entries = resolved["setlist"]["entries"].as_array().cloned().unwrap_or_default();
+    let here = resolved["availability"].as_array().cloned().unwrap_or_default();
+    for (n, (entry, available)) in entries.iter().zip(&here).enumerate() {
+        let mut line = json!({ "n": n + 1, "entry": entry["piece"] });
+        match (available["state"] == "here").then_some(available) {
+            Some(found) => {
+                let folder = PathBuf::from(found["folder"].as_str().unwrap_or_default());
+                line["folder"] = json!(folder);
+                line["length_said"] = found["length"].clone();
+                match session_text_in(&folder) {
+                    Ok((file, project)) => {
+                        line["session"] = json!(file);
+                        line["facts"] = lighting_lens::facts(&project);
+                    }
+                    Err(why) => line["problem"] = json!(why),
+                }
+            }
+            None => line["problem"] = json!(format!("not here: {}", available)),
+        }
+        println!("{line}");
+    }
+    0
+}
+
+/// The `.session` text in `folder` (its own name's, else the only one),
+/// read as a project.
+fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::ProjectState), String> {
+    let named = folder.file_name().map(|name| folder.join(format!("{}.session", name.to_string_lossy())));
+    let file = match named.filter(|file| file.is_file()) {
+        Some(file) => file,
+        None => {
+            let texts: Vec<PathBuf> = std::fs::read_dir(folder)
+                .map_err(|why| format!("{}: {why}", folder.display()))?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|e| e == "session"))
+                .collect();
+            match texts.as_slice() {
+                [only] => only.clone(),
+                [] => return Err(format!("{} has no .session text (never saved: open it in Studio and save)", folder.display())),
+                _ => return Err(format!("{} has {} .session files; which is the song's isn't clear", folder.display(), texts.len())),
+            }
+        }
+    };
+    let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+    let project = session_text::from_text(&text).map_err(|why| format!("{}: {why}", file.display()))?;
+    Ok((file, project))
+}
