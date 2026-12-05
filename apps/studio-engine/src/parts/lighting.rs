@@ -61,14 +61,19 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
-                let next = lighting.live().apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
+                let next = self.live_now(&lighting).apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
                 lighting.set_live(next.clone());
                 Ok(answer(serde_json::to_value(next)))
             }
-            // What's pressed on the desk now.
+            // What's pressed on the desk now, the holds that have ended
+            // dropped.
             Action::PlaybackRead(playback::PlaybackRead::DeskState) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
-                Ok(answer(serde_json::to_value(lighting.live())))
+                Ok(answer(serde_json::to_value(self.live_now(&lighting))))
+            }
+            // A whole rig into the session (#927): one undo step.
+            Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
+                Ok(answer(Ok(self.import_venue(venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
             }
             // What a lighting item plays that no press of the desk could.
             Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
@@ -82,6 +87,56 @@ impl Engine {
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// `venue` (a venue of the lighting data by name, or a folder) as the
+    /// session's rig, its roles bound for `profile` (the lighting data's
+    /// `ignition.ig-profile` by default), as one undo step; what came in,
+    /// and what didn't (fixtures whose type Studio doesn't know).
+    fn import_venue(&self, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
+        use patch::PatchImportError as E;
+        let data = lighting_data::root().join("data");
+        let venues = data.join("venues");
+        let dir = [venues.join(venue), std::path::PathBuf::from(venue)].into_iter().find(|dir| dir.join("fixtures.json").is_file()).ok_or_else(|| {
+            let mut known: Vec<String> = std::fs::read_dir(&venues).into_iter().flatten().flatten().filter(|e| e.path().join("fixtures.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            known.sort();
+            E::NoVenue { venue: venue.to_string(), known: known.join(", ") }
+        })?;
+        let profile = profile.map_or_else(|| data.join("profiles/ignition.ig-profile"), std::path::PathBuf::from);
+        let mut documents = light_fixture::Library::load_dir(data.join("fixtures"));
+        documents.load_aliases(data.join("gdtf/aliases.json"));
+        let imported = show_cook::stage::venue_project(&dir, &profile, &documents).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        if imported.patch.fixtures().next().is_none() {
+            return Err(E::NothingPatched);
+        }
+        let (patch, notes) = imported.patch.buildable();
+        let actions = self.project.state().rig_actions(&imported.fixtures, &patch);
+        self.project.execute_all(actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        Ok(serde_json::json!({
+            "venue": patch.venue,
+            "fixtures": patch.fixtures().count(),
+            "types": imported.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(),
+            "groups": patch.groups().iter().map(|g| serde_json::json!({ "name": g.name, "count": g.chans.len() })).collect::<Vec<_>>(),
+            "focus_points": patch.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+            "roles": patch.bindings().roles.keys().collect::<Vec<_>>(),
+            "notes": notes,
+            "left_out": imported.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// The desk live at the playhead: a hold whose column's next clip has
+    /// come (or whose bars have run out) dropped, and the desk kept so
+    /// (#1149 step 5), so what's read and what's pressed next agree with
+    /// what plays.
+    fn live_now(&self, lighting: &lighting_item_player::LightingSource) -> playback::Live {
+        let project = self.project.state();
+        let items: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+        let live = lighting.live();
+        let now = desk_items::expire(&live, &items, &project.tempo, self.playhead());
+        if now != live {
+            lighting.set_live(now.clone());
+        }
+        now
     }
 
     /// `read` answered from the lights the outlet last published: none

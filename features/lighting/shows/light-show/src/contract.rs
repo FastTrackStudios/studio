@@ -323,8 +323,12 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
 /// - the scheme in use puts each slot in as a colour (or a split) under
 ///   the slot's name, so `Primary` re-colours with the scheme.
 ///
-/// Positions as a direction or as pan and tilt, intensities and FX are
-/// nothing the library names; the desk (#1149) plays them itself.
+/// Positions as a direction or as pan and tilt aren't laid: the venue's
+/// pool names only points. The stage keeps them by name (`show_cook::Stage::
+/// positions`) and a set's `position` plays them there: a direction as
+/// every beam parallel to it, pan and tilt as each fixture's. Intensities
+/// and FX are nothing the library names; the desk (#1149) plays them as a
+/// level and an effect.
 pub fn lay_palettes(typed: &palette::Palettes, profile: &mut crate::profile::Profile, venue: &mut light_colour::Palettes, beams: &mut std::collections::BTreeMap<String, crate::library::Beam>) {
     use palette::{Body, Distribute as By, Position};
     fn put<T>(into: &mut Vec<T>, name: &str, of: impl Fn(&T) -> &str, entry: T) {

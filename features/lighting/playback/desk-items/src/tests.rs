@@ -207,3 +207,15 @@ fn an_item_that_presses_round_trips_its_column_and_presses() {
     let resolved = LightingItem::from_data(&resolve_item(&engine, &desk(), &book(), &Holds::new(), &tempo()).data).expect("still a lighting item");
     assert!(!presses(&resolved), "every press resolved");
 }
+
+#[test]
+fn a_hold_that_has_ended_is_dropped_from_the_desk() {
+    let timeline = timeline().item(item::ItemId(3), track::TrackId(1), 0.0, 60.0);
+    // The press starts at beat 4 (2 s at 120): a hand at 0.5 s holds until then.
+    let live = hand_at(0.5, &[select(COLOUR, 2)]);
+    assert_eq!(expire(&live, std::slice::from_ref(&timeline), &tempo(), 1.0), live, "still held at 1 s");
+    let after = expire(&live, std::slice::from_ref(&timeline), &tempo(), 2.5);
+    assert!(after.columns.get(&COLOUR).is_none(), "at 2.5 s the clip took it back: {after:?}");
+    let locked = hand_at(0.5, &[select(COLOUR, 2), PlaybackAction::LockColumn { column: COLOUR, on: true }]);
+    assert_eq!(expire(&locked, std::slice::from_ref(&timeline), &tempo(), 99.0), locked, "a lock never ends by itself");
+}

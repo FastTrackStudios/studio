@@ -484,6 +484,22 @@ pub enum SetlistAction {
     RemoveSeries { series: SeriesId },
 }
 
+/// A set lit as one (#1149): the open song's rig, palettes and desk kept
+/// the same across a setlist's songs. The engine's, as it writes the songs'
+/// files: `setlist_lighting.*`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SetlistLighting {
+    /// The open song's fixture types and patch, safety rules, palettes and
+    /// desk into every other song of `setlist` whose session folder is
+    /// here: written into each song's session text as the difference from
+    /// what it holds, so the song takes it as one undo step when it next
+    /// opens. Each song keeps its own lighting items, cue lists and
+    /// library. Answers, per song, whether it changed, was already the
+    /// same, or couldn't be written (and why).
+    CopyToSet { setlist: SetlistId },
+}
+
 /// Why a setlist action was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -531,6 +547,9 @@ pub enum SetlistError {
     /// The files couldn't be written (the store's): the words, and where.
     #[error("{path}: {why}")]
     Files { path: String, why: String },
+    /// A set's lighting is copied from the song open, and none is.
+    #[error("no song is open: open the song whose lighting the set takes")]
+    NoSongOpen,
 }
 
 impl Setlists {

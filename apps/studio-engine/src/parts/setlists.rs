@@ -27,6 +27,13 @@ impl Engine {
         match action {
             // Songs, setlists and playing one: once the app said where they are.
             Action::Setlist(change) => self.setlist_store().ok_or_else(not_served).and_then(|store| store.execute(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
+            // A set lit as one: the open song's lighting into the others'.
+            Action::SetlistLighting(setlist::SetlistLighting::CopyToSet { setlist }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let resolved = store.resolve(setlist.clone()).map_err(Refusal::Setlist)?;
+                let open = self.session.folder().ok_or(Refusal::Setlist(setlist::SetlistError::NoSongOpen))?;
+                Ok(answer(Ok(copy_lighting(&self.project.state(), &open, &resolved))))
+            }
             Action::Library(change) => {
                 self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
             }
@@ -149,6 +156,42 @@ impl Engine {
 pub(crate) struct Setlists {
     pub(crate) store: SetlistStoreRef,
     pub(crate) performer: Arc<Performer<SetStage>>,
+}
+
+/// `source`'s lighting (the song open in `open`) written into the session
+/// text of every other song of `set` that's here; what happened to each.
+/// A song folder whose text isn't there (never saved) is left, and said.
+fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) -> serde_json::Value {
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    let songs: Vec<serde_json::Value> = set
+        .availability
+        .iter()
+        .filter_map(|found| match found {
+            setlist::Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+            _ => None,
+        })
+        .filter(|folder| !same(folder, open))
+        .map(|folder| {
+            let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
+            let done = (|| -> Result<&'static str, String> {
+                let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why} (open the song once and save it)", file.display()))?;
+                let song = session_text::from_text(&text).map_err(|why| why.to_string())?;
+                let actions = song.lighting_actions_from(source);
+                if actions.is_empty() {
+                    return Ok("same");
+                }
+                let lit = song.apply_all(&actions).map_err(|why| why.to_string())?;
+                std::fs::write(&file, session_text::to_text(&lit)).map_err(|why| format!("{}: {why}", file.display()))?;
+                Ok("changed")
+            })();
+            match done {
+                Ok(what) => serde_json::json!({ "song": name, "folder": folder, "lighting": what }),
+                Err(why) => serde_json::json!({ "song": name, "folder": folder, "refused": why }),
+            }
+        })
+        .collect();
+    serde_json::json!({ "from": open, "songs": songs })
 }
 
 /// The engine as playing a setlist needs it: handles on its own parts.

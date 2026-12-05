@@ -119,6 +119,10 @@ lighting-item-player.workspace = true
 desk-items.workspace = true
 # What lighting items play against, made from the project; the DMX rate.
 show-cook.workspace = true
+# `patch_import.import_venue`: a venue folder read as a rig, its fixture types from the lighting data.
+lighting-data.workspace = true
+light-fixture.workspace = true
+patch.workspace = true
 show-player.workspace = true
 light-show.workspace = true
 # The lighting outlet and where its DMX goes: the output contract, and sACN

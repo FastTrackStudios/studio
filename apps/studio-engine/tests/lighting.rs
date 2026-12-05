@@ -835,6 +835,8 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
     assert_eq!(gap, white, "3.5 s, between the clips: still the hand's");
     let next = par_one(&engine, 1.0);
     assert_eq!(next, blue, "4.5 s: the next clip took the column back");
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
+    assert!(state["columns"].get("1").is_none(), "the hold that ended is dropped from the desk: {state}");
 }
 
 /// Locked, a hand's select outlasts the next clip; released, the timeline's
@@ -850,4 +852,26 @@ fn a_locked_column_outlasts_the_next_clip_until_released() {
     press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
     let again = par_one(&engine, 0.05);
     assert_eq!(again, blue, "released: the timeline's Blue");
+}
+
+/// A real rig into a session in one action (#927's import): Room 138's
+/// folder becomes the patch, groups, focus points and role bindings, as one
+/// undo step; a venue that isn't there is refused with the ones that are.
+#[test]
+fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let answer = press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }));
+    let fixtures = answer["fixtures"].as_u64().expect("how many came in");
+    assert!(fixtures > 10, "{answer}");
+    assert!(!answer["focus_points"].as_array().unwrap().is_empty() && !answer["groups"].as_array().unwrap().is_empty(), "{answer}");
+    let state = engine.project.state();
+    assert_eq!(state.patch.fixtures().count() as u64, fixtures);
+    assert!(!state.patch.focus_points().is_empty() && !state.patch.bindings().is_empty());
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
+    assert_eq!(engine.project.state().patch.fixtures().count(), 0, "one undo takes the whole rig back");
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();
+    let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("no such venue");
+    assert!(refused.to_string().contains("room138-cbu"), "{refused}");
 }

@@ -159,7 +159,7 @@
   12 light-safety-engine
   16 light-show
    0 light-show-authoring
-  28 lighting-data
+  29 lighting-data
   36 lighting-item
    3 lighting-item-document
    3 lighting-item-player
