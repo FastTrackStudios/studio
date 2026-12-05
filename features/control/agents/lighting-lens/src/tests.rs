@@ -1523,3 +1523,20 @@ fn density_leaves_out_the_guide_family() {
     let chorus = brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Chorus").unwrap().clone();
     assert_eq!(chorus["playing"], json!(["Bass", "Drums"]), "{chorus}");
 }
+
+/// A scheme is made, then redefined under its own name (its slots
+/// replaced, ones not given gone), and in use, by lighting.set_scheme; a
+/// slot naming no colour palette is refused.
+#[test]
+fn a_scheme_is_made_or_redefined_by_name() {
+    let (_, lens) = song();
+    let made = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Blue", "Accent": "Red" } })).unwrap();
+    assert_eq!((made["made"].clone(), made["in_use"].clone()), (json!(true), json!(true)), "{made}");
+    let again = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Red" } })).unwrap();
+    assert_eq!(again["replaced"], true, "{again}");
+    let palettes = lens.call("lighting.palettes", json!({})).unwrap();
+    let night = palettes["schemes"].as_array().unwrap().iter().find(|s| s["name"] == "Night").unwrap().clone();
+    assert_eq!((night["slots"].clone(), palettes["scheme"].clone()), (json!({ "Primary": "Red" }), json!("Night")), "{palettes:#}");
+    let fault = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Nope" } })).unwrap_err();
+    assert!(fault.message.contains("no colour palette Nope"), "{}", fault.message);
+}

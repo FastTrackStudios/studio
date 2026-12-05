@@ -159,6 +159,12 @@ impl Lens {
                 object(json!({ "item": { "type": "integer" }, "name": { "type": "string" }, "target": target, "column": { "type": "integer" }, "lanes": { "type": "array", "items": { "type": "object" } } }), &["item"]),
             ),
             Op::new(
+                "lighting.set_scheme",
+                Effect::Changes,
+                "Make a colour scheme or give one its slots anew, and use it: `name`, `slots` ({\"Primary\": \"Deep Blue\", \"Accent\": \"Amber\"}, each a colour palette by name). A scheme of that name already there has its slots replaced (ones not given go). `use` (default true) makes it the scheme in use. One undo step. Then lighting.desk_refresh adds new slots to the desk.",
+                object(json!({ "name": { "type": "string" }, "slots": { "type": "object", "additionalProperties": { "type": "string" } }, "use": { "type": "boolean" } }), &["name", "slots"]),
+            ),
+            Op::new(
                 "lighting.clear",
                 Effect::Destroys,
                 "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
@@ -284,6 +290,7 @@ impl Surface for Lens {
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
             "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
             "lighting.add_lane" => self.grouped("Lighting: add a lane", |lens| lens.add_lane(&args)),
+            "lighting.set_scheme" => self.grouped("Lighting: set the scheme", |lens| lens.set_scheme(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -455,6 +462,36 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn set_scheme(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let name = args["name"].as_str().filter(|n| !n.trim().is_empty()).ok_or_else(|| Fault::bad_arguments("lighting.set_scheme", "`name` is the scheme's name"))?;
+        let slots: BTreeMap<String, String> = serde_json::from_value(args["slots"].clone()).map_err(|_| Fault::bad_arguments("lighting.set_scheme", "`slots` is {slot: colour palette's name}"))?;
+        let colours: Vec<&str> = project.show.palettes.palettes.iter().filter(|p| p.kind() == palette::PaletteKind::Colour).map(|p| p.name.as_str()).collect();
+        if let Some((slot, colour)) = slots.iter().find(|(_, colour)| !colours.contains(&colour.as_str())) {
+            return Err(Fault::new(Class::NotFound, format!("slot {slot}: there's no colour palette {colour}; there are: {}", colours.join(", "))).with_see(["lighting.palettes"]).with_retry(Retry::AfterReading));
+        }
+        let made = match project.show.palettes.scheme_named(name) {
+            Some(was) => {
+                for slot in was.slots.keys().filter(|slot| !slots.contains_key(*slot)) {
+                    self.inner.call("palette.set_scheme_slot", json!({ "scheme": name, "slot": slot, "colour": null }))?;
+                }
+                for (slot, colour) in &slots {
+                    self.inner.call("palette.set_scheme_slot", json!({ "scheme": name, "slot": slot, "colour": colour }))?;
+                }
+                "replaced"
+            }
+            None => {
+                self.inner.call("palette.add_scheme", json!({ "scheme": { "name": name, "slots": slots } }))?;
+                "made"
+            }
+        };
+        let using = args["use"].as_bool().unwrap_or(true);
+        if using {
+            self.inner.call("palette.set_scheme", json!({ "scheme": name }))?;
+        }
+        Ok(json!({ "scheme": name, "slots": slots, made: true, "in_use": using, "next": "lighting_desk_refresh {} adds new slots to the desk's colour and hit columns" }))
     }
 
     fn add_lane(&self, args: &Value) -> Result<Value, Fault> {
