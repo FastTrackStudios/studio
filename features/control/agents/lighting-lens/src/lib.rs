@@ -114,7 +114,7 @@ impl Lens {
         });
         let ops = vec![
             Op::new("lighting.song", Effect::Reads, "The song as a light show is laid on it: its sections (regions) and markers, each in seconds, bars (from 1) and quarter-note beats from the start; the tempo and meter, with every change; and its length. Read this first.", object(json!({}), &[])),
-            Op::new("lighting.rig", Effect::Reads, "The rig: every fixture (channel number, name, type, mover or not, where it hangs, its groups and tags), the groups (name and how many), and the focus points movers can aim at.", object(json!({}), &[])),
+            Op::new("lighting.rig", Effect::Reads, "The rig: every fixture (channel number, name, type, mover or not, where it hangs, its groups and tags; a fixture patched lamp by lamp: its `cell` and its `master`), the groups (name, how many, and `overlaps`: the other groups sharing its fixtures, inside, contains, same or shares), and the focus points movers can aim at. Light a set of groups that don't overlap.", object(json!({}), &[])),
             Op::new(
                 "lighting.palettes",
                 Effect::Reads,
@@ -1145,6 +1145,13 @@ fn song(project: &ProjectState) -> Value {
 
 fn rig(project: &ProjectState) -> Value {
     let groups = project.patch.groups();
+    let patched: Vec<&patch::Patched> = project.patch.fixtures().collect();
+    // A fixture patched lamp by lamp: its lamps share its first address,
+    // the one with cell 0 (or none) the master.
+    let master_of = |lamp: &patch::Patched| -> Option<fixture::ChanId> {
+        lamp.cell.filter(|cell| *cell > 0)?;
+        patched.iter().find(|other| other.fixture.chan != lamp.fixture.chan && other.addresses.first() == lamp.addresses.first() && other.cell.is_none_or(|c| c == 0)).map(|m| m.fixture.chan)
+    };
     let fixtures: Vec<Value> = project
         .patch
         .fixtures()
@@ -1159,15 +1166,41 @@ fn rig(project: &ProjectState) -> Value {
                 "at": patched.placement.as_ref().map(|place| [round(place.position.x), round(place.position.y), round(place.position.z)]),
                 "groups": groups.iter().filter(|group| group.chans.contains(&chan)).map(|group| group.name.clone()).collect::<Vec<_>>(),
                 "tags": patched.tags,
+                "cell": patched.cell,
+                "master": master_of(patched),
             })
         })
         .collect();
     json!({
         "fixtures": fixtures,
-        "groups": groups.iter().map(|group| json!({ "name": group.name, "count": group.chans.len() })).collect::<Vec<_>>(),
+        "groups": groups.iter().map(|group| json!({ "name": group.name, "count": group.chans.len(), "overlaps": overlaps(group, groups) })).collect::<Vec<_>>(),
         "focus_points": project.patch.focus_points().iter().map(|point| json!(point)).collect::<Vec<_>>(),
         "roles": project.patch.bindings().roles.keys().collect::<Vec<_>>(),
     })
+}
+
+/// The other groups `group` shares fixtures with: `inside` (all of it is
+/// in that one), `contains` (all of that one is in it), `same`, or
+/// `shares` and how many. Two lanes on overlapping groups fight over the
+/// fixtures they share: light a set of groups with no overlaps.
+fn overlaps(group: &patch::Group, groups: &[patch::Group]) -> Vec<Value> {
+    groups
+        .iter()
+        .filter(|other| other.name != group.name)
+        .filter_map(|other| {
+            let shared = group.chans.iter().filter(|c| other.chans.contains(c)).count();
+            if shared == 0 {
+                return None;
+            }
+            let relation = match (shared == group.chans.len(), shared == other.chans.len()) {
+                (true, true) => "same",
+                (true, false) => "inside",
+                (false, true) => "contains",
+                (false, false) => "shares",
+            };
+            Some(json!({ "group": other.name, "relation": relation, "shared": shared }))
+        })
+        .collect()
 }
 
 /// What a desk entry plays, in a word or two.

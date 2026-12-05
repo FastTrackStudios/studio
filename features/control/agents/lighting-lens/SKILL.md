@@ -22,6 +22,24 @@ A song with no rig yet (`lighting_rig` lists no fixtures) is lit in this order; 
 7. **Check** (`lighting_check`), fix, then **review** (`lighting_review`) until it's `ok`.
 8. **Report**, then **save** (always last).
 
+## On a real rig
+
+A venue's rig is dozens of groups and a desk of a hundred columns. Before placing the whole song:
+
+- **Read narrowly.** `lighting_palettes` is compact (each column's entries by name); narrow it to what you're programming: `{"group": "Wall Bars"}`, `{"family": "colour"}`, `{"columns_only": true}`. Ask for `{"full": true}` only for one group when you need what an entry plays.
+- **Choose groups that don't overlap.** `lighting_rig`'s groups each list their `overlaps`: `inside` another group, `contains` one, `same`, or `shares` some fixtures. Two lanes on overlapping groups fight over the shared fixtures (the higher priority wins, then the later clip), so a look you pressed on one may never show. Pick a set with no overlaps between them (e.g. the lamps of each tower, the wall bars, the floor strips, the movers), and use a bigger group only when a whole section is one look.
+- **Master and cells.** A fixture patched lamp by lamp has one record per lamp (`cell` 1, 2, …, each with a `master`) and a master record (cell 0, or none) holding the fixture's own level, strobe and bar-wide colour. Colour and level the lamps' group; give the master's group a level (Full) and no colour of its own (its bar-wide colour is the whole fixture's and can cover the lamps'; check with `lighting_picture`). If the venue groups the masters (Room 138's `Towers`) apart from the lamps (`Tower Lamps`), they're two groups that don't overlap, and a look needs both.
+- **A look needs a colour and a level.** A colour column only colours: with no level press on that group the fixtures stay dark. A hit needs both too: a hit column's `Full` lights, its colour entries colour; press both, or press a hit entry that holds both.
+- **Verify one fixture per group first.** Place one section, then `lighting_picture` at a bar in it and read one fixture of each group: its colour (`#rrggbb`) and level. If a group shows the wrong colour or none, fix the group or the column before placing the rest. `lighting_check`'s `colours` and its `not_as_pressed` findings say the same for every group and section once the song is placed.
+- **One call per kind of thing.** Every section's presses in one `lighting_place` with `placements`; the hits in one more. `batch` takes several different tools in one undo step, by op or tool name:
+  ```json
+  {"label": "Hit entries", "calls": [
+    {"name": "desk.add_desk_entry", "args": {"column": 40, "index": 9, "entry": {"id": 20, "name": "White", "mode": "latch", "content": {"content": "palette", "palette": {"kind": "colour", "name": "White"}}}}},
+    {"name": "desk_add_desk_entry", "args": {"column": 41, "index": 9, "entry": {"id": 20, "name": "White", "mode": "latch", "content": {"content": "palette", "palette": {"kind": "colour", "name": "White"}}}}}
+  ]}
+  ```
+- **Time outside the sections counts.** A count-in before the first section and a tail after the last are spans of their own in the check and the review (`(before the first section)`, `(after the last section)`). Light them, or declare them dark: `{"declared": {"dark": ["before", "after"]}}`.
+
 ## 1. Read (five calls)
 
 | call | what you learn |
@@ -31,7 +49,7 @@ A song with no rig yet (`lighting_rig` lists no fixtures) is lit in this order; 
 | `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits); the desk |
 | `lighting_shows` | what's already programmed: lighting items, lanes, clips (with the section each starts in) |
 | `lighting_hits` | where the drums hit: per section each onset (`kick`, `snare`, `crash`…) with its strength, seconds, bar and beat; the counts; the band's other markers apart (`notes`); and **`picks`**, the onsets a light hit suits (see "Hits on the drums") |
-| `lighting_brief` | the song beyond its form: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
+| `lighting_brief` | the song beyond its form, including **`chart`**: per chart section its dynamics (`mp`, `mf`, `f`, crescendo), a key or tempo change, its accented hits and stops, its cues. Light by these: a section marked `f` is fuller than one marked `mp`; accents and stops are hits; a key change is a place to change colour. Also: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
 
 Don't read `read_get_project` unless something here is missing: it is the whole project.
 
@@ -114,9 +132,10 @@ Before reporting, judge the show: `lighting_review` scores it by this recipe's r
 - movers used and aimed;
 - colours through the scheme;
 - no section the same as the one before;
+- each group's colour rendering as pressed (`colours_as_pressed`: a press of Blue that renders green is a finding, naming the group and section);
 - when the song has drum onsets, hits that follow the drums: each lands on an onset or a marker, a section with cymbals gets one, and no section takes more than two a bar.
 
-Each rule passes or comes with findings in words. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}`. Fix until `ok`, or say in the report why a rule is left.
+Each rule passes or comes with findings in words; a rule that doesn't apply (no verse and no chorus to compare: a pre-chorus is neither) says why in `says`. A score that passes with rules not applying isn't a show checked: look at the picture. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}`. Fix until `ok`, or say in the report why a rule is left.
 
 ## 6. Report
 
