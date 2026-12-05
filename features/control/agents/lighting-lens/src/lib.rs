@@ -186,7 +186,7 @@ impl Lens {
                 "lighting.review",
                 Effect::Reads,
                 "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed (pointing where their position aims them), colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
-                object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
+                object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } }, "busy_bars": { "type": "array", "items": { "type": "integer" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
                 "lighting.brief",
@@ -963,7 +963,8 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
 
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
-    let (drums, found) = hits_follow_the_drums(project, &shown);
+    let busy_ok: Vec<i64> = args["declared"]["busy_bars"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+    let (drums, found) = hits_follow_the_drums(project, &shown, &busy_ok);
     said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one) and no Hits track; lighting_hits reads both".to_owned()));
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
@@ -1092,7 +1093,7 @@ fn hit_clips(project: &ProjectState, shown: &Value) -> Vec<f64> {
 /// The review's seventh rule: whether it applies (the song has drum
 /// onsets), and its findings. Hits land on an onset or a marker; a
 /// section with cymbals gets one; no section has more than two a bar.
-fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Value>) {
+fn hits_follow_the_drums(project: &ProjectState, shown: &Value, busy_ok: &[i64]) -> (bool, Vec<Value>) {
     let mut found = drum_hits::hits(&project.marks, &project.tempo);
     // A session's Hits track counts as the drums do: each of its notes an
     // onset (kind `track`), placed, covered and counted the same way.
@@ -1112,11 +1113,15 @@ fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Va
     }
     let onsets: Vec<&drum_hits::Onset> = found.sections.iter().flat_map(|s| &s.onsets).chain(&found.outside).collect();
     let drums = onsets.iter().filter(|o| !BANDS.contains(&o.kind.as_str())).count();
-    if drums == 0 {
+    let starts = hit_clips(project, shown);
+    if drums == 0 && starts.is_empty() {
         return (false, Vec::new());
     }
-    let starts = hit_clips(project, shown);
-    let mut findings = Vec::new();
+    let mut findings = busy_bars(project, &starts, busy_ok);
+    if drums == 0 {
+        // Hits with no drums to follow: only how many a bar is judged.
+        return (true, findings);
+    }
     if starts.is_empty() {
         let picked: usize = found.sections.iter().map(|s| picks(&s.onsets).len()).sum();
         findings.push(json!({ "says": format!("the drums hit {drums} times and no hit is placed: place hits on lighting.hits' {picked} picks (crashes, strong snares), all in one lighting.place with placements") }));
@@ -1142,6 +1147,23 @@ fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Va
         }
     }
     (true, findings)
+}
+
+/// Each bar holding more than [`PER_BAR`] hits (`starts`, seconds), unless
+/// declared (`busy_ok`, bars: a figure the band plays, stab for stab).
+fn busy_bars(project: &ProjectState, starts: &[f64], busy_ok: &[i64]) -> Vec<Value> {
+    let mut per_bar: BTreeMap<i32, usize> = BTreeMap::new();
+    for at in starts {
+        *per_bar.entry(project.tempo.bar_at(Seconds(at + NEAR)).bar).or_default() += 1;
+    }
+    per_bar
+        .into_iter()
+        .filter(|(bar, n)| *n > PER_BAR && !busy_ok.contains(&i64::from(*bar)))
+        .map(|(bar, n)| {
+            let at = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+            json!({ "bar": bar, "hits": n, "section": section_at(project, at), "says": format!("{n} hits in bar {bar}: more than two a bar reads as flicker; keep the strongest two, or, if it's a figure the band plays stab for stab, declare it (declared.busy_bars: [{bar}])") })
+        })
+        .collect()
 }
 
 /// What an orchestrator needs to hand a song to an agent, from its project

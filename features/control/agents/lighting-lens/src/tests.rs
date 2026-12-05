@@ -547,7 +547,7 @@ fn a_show_by_the_recipe_passes_the_review() {
     lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(review["ok"], true, "{review:#}");
-    assert_eq!(review["score"], "7/7");
+    assert_eq!(review["score"], "8/8", "the drums rule applies to its hits now: none busier than two a bar");
 }
 
 /// One look for the whole song fails, with the findings that say what to do.
@@ -733,7 +733,8 @@ fn a_hit_per_kick_is_too_dense_and_none_is_said() {
     let review = drums_review(&lens, &kicks);
     let drums = rule(&review, "hits_follow_the_drums");
     assert_eq!(drums["passed"], false);
-    let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker")).collect();
+    let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker") && f["bar"].is_null()).collect();
+    assert!(drums["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 13 && f["hits"] == 4), "and bar by bar: {drums:#}");
     assert_eq!(dense.iter().map(|f| f["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"), json!("Chorus"), json!("Chorus")], "{drums:#}");
 }
 
@@ -1450,4 +1451,23 @@ fn a_sections_bars_allow_for_rounding_at_its_edges() {
     let song = lens.call("lighting.song", json!({})).unwrap();
     let bars: Vec<Value> = song["sections"].as_array().unwrap().iter().map(|s| s["bars"].clone()).collect();
     assert_eq!(bars, vec![json!(2), json!(8), json!(5)], "{:#}", song["sections"]);
+}
+
+/// Five hits in one bar fail the review though the section's average is
+/// low; declared a band figure (`declared.busy_bars`), they pass.
+#[test]
+fn a_bar_with_five_hits_is_caught_unless_declared() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let mut placements = vec![json!({ "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } })];
+    for beat in [1.0, 1.5, 2.0, 3.0, 4.5] {
+        placements.push(json!({ "lane": 2, "at": { "bar": 9, "beat": beat, "beats": 0.25 }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let drums = rule(&review, "hits_follow_the_drums");
+    assert_eq!(drums["applies"], true, "hits with no drums: how many a bar is judged");
+    assert!(drums["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9 && f["hits"] == 5), "{drums:#}");
+    let declared = lens.call("lighting.review", json!({ "declared": { "busy_bars": [9] } })).unwrap();
+    assert!(!rule(&declared, "hits_follow_the_drums")["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9), "{declared:#}");
 }
