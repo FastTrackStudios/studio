@@ -53,6 +53,13 @@ pub trait Engine: Send + Sync {
     fn stop(&self);
     /// The engine's sample rate, in Hz.
     fn rate(&self) -> u32;
+    /// Make every song of the setlist just opened ready to go to (their
+    /// session folders, in order): an engine that can, starts on it and
+    /// returns; going to a song then waits on as little as it can. Nothing
+    /// by default.
+    fn prepare(&self, folders: &[std::path::PathBuf]) {
+        let _ = folders;
+    }
 }
 
 /// The actions that put `project` in `key`: none when it's in it already;
@@ -407,6 +414,17 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 }
                 let span = self.enter(&mut inner, &performance, performance.current)?;
                 self.engine.locate(span.start, false).map_err(stage_error(""))?;
+                // Every song of it made ready, the open one first loaded.
+                let folders: Vec<std::path::PathBuf> = inner
+                    .resolved
+                    .iter()
+                    .flat_map(|resolved| &resolved.availability)
+                    .filter_map(|found| match found {
+                        setlist::Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+                        _ => None,
+                    })
+                    .collect();
+                self.engine.prepare(&folders);
             }
             (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
                 let span = self.enter(&mut inner, &performance, performance.current)?;

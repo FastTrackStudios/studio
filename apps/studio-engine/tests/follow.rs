@@ -659,3 +659,138 @@ fn recital_a_jump_from_song_to_song() {
     let later = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
     eprintln!("a second on: lit channels {:?}", lit(&later));
 }
+
+/// This process's resident memory, MiB (Linux).
+fn rss_mib() -> f64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| status.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<f64>().ok()))
+        .map_or(0.0, |kib| kib / 1024.0)
+}
+
+/// What opening each recital song costs on the output the show plays
+/// through (the null output streams long media as a sound card does; the
+/// offline output decodes everything): each song opened in turn, its time
+/// and the memory after it, then song 1 again (warm). On a copy of the data.
+#[test]
+#[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
+fn recital_what_opening_each_song_costs() {
+    let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
+    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let mut folders: Vec<_> = std::fs::read_dir(root.join("Songs")).unwrap().map(|e| e.unwrap().path()).collect();
+    folders.sort();
+    let base = rss_mib();
+    eprintln!("engine started: {base:.0} MiB");
+    let mut total = std::time::Duration::ZERO;
+    for folder in &folders {
+        let began = std::time::Instant::now();
+        engine.open(folder).unwrap();
+        let took = began.elapsed();
+        total += took;
+        eprintln!("{:<28} {:>8.0?}  {:>6.0} MiB", folder.file_name().unwrap().to_string_lossy(), took, rss_mib());
+    }
+    let began = std::time::Instant::now();
+    engine.open(&folders[0]).unwrap();
+    eprintln!("all 18: {total:.1?}; the first again: {:?}; memory {:.0} MiB", began.elapsed(), rss_mib());
+    // Warm opens, for a profile: `WARM_OPENS=n`.
+    let n: usize = std::env::var("WARM_OPENS").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let began = std::time::Instant::now();
+    for k in 0..n {
+        engine.open(&folders[k % folders.len()]).unwrap();
+    }
+    if n > 0 {
+        eprintln!("{n} warm opens: {:?} each", began.elapsed() / n as u32);
+    }
+}
+
+/// The recital's setlist opened and made ready, on the null output (it
+/// streams as the show's sound card does), on a copy of its data: how long
+/// the first song takes, how long until every song is ready, the memory
+/// then; then a tab click (go to a song) and a jump by the outside player,
+/// each timed.
+#[test]
+#[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
+fn recital_the_setlist_made_ready() {
+    use setlist::{EntryId, PerformAction, SetPerformer as _, SetlistId};
+    let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
+    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    engine.open_setlists(setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") });
+    let base = rss_mib();
+    let began = std::time::Instant::now();
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: SetlistId("recital".into()), from: None }).unwrap();
+    eprintln!("the first song open in {:?} ({:.0} MiB)", began.elapsed(), rss_mib());
+    while !engine.setlist_ready().unwrap().done {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let ready = engine.setlist_ready().unwrap();
+    eprintln!("every song ready in {:?}: {ready:?}; memory {:.0} MiB (the engine alone {base:.0})", began.elapsed(), rss_mib());
+    for entry in [13, 17, 2, 13] {
+        let began = std::time::Instant::now();
+        performer.perform(PerformAction::GoToSong { entry: EntryId(entry) }).unwrap();
+        eprintln!("a tab click to entry {entry}: {:?}", began.elapsed());
+    }
+    let mut table: Arrangement = serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
+    for (n, song) in table.songs.iter_mut().enumerate() {
+        song.note = Some(40 + n as u8);
+    }
+    let note = |entry: u64| table.songs.iter().find(|s| s.entry == entry).and_then(|s| s.note).unwrap();
+    let start = |entry: u64| table.songs.iter().find(|s| s.entry == entry).map(|s| s.start_beats).unwrap();
+    let mut rig = Rig::on(engine, "midi_clock", "recital ready");
+    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    rig.send(0, &[0x90, note(12), 100]);
+    rig.send(10, &pointer(start(12) + 64.0));
+    rig.send(20, &[0xfb]);
+    let began = std::time::Instant::now();
+    rig.tick(20);
+    eprintln!("a jump into Sad But True: {:?}", began.elapsed());
+    rig.send(2_000_000, &[0x80, note(12), 0]);
+    rig.send(2_000_010, &[0x90, note(13), 100]);
+    rig.send(2_000_020, &pointer(start(13) + 100.0));
+    rig.send(2_000_030, &[0xfb]);
+    let began = std::time::Instant::now();
+    let following = rig.tick(2_000_030);
+    eprintln!("a jump into Out Of The Black: {:?}; {following:?}", began.elapsed());
+    assert_eq!(current(&rig.engine), 13);
+}
+
+/// The lights of a song of a session a song against the same song in the
+/// one-session import, at the same places (`RECITAL_COPY`: a copy of the
+/// recital's data; `RECITAL_ONE_SESSION`: the show imported with
+/// `--one-session`). Audio items are left out of both (they play no part
+/// in the lights, and the offline output would decode every file): Out Of
+/// The Black at each place, and the show at 3,846.609 s on from there.
+#[test]
+#[ignore = "needs RECITAL_COPY and RECITAL_ONE_SESSION"]
+fn recital_lights_per_song_against_one_session() {
+    let unlit_audio = |file: std::path::PathBuf| -> project::ProjectState {
+        let state = session_text::from_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let mut value = serde_json::to_value(&state).unwrap();
+        if let Some(items) = value.pointer_mut("/items/items").and_then(Value::as_array_mut).or(None) {
+            items.retain(|item| item["kind"] != json!("audio"));
+        } else if let Some(items) = value.get_mut("items").and_then(Value::as_array_mut) {
+            items.retain(|item| item["kind"] != json!("audio"));
+        }
+        serde_json::from_value(value).unwrap()
+    };
+    let song = unlit_audio(std::path::PathBuf::from(std::env::var("RECITAL_COPY").unwrap()).join("Songs/Out Of The Black/Out Of The Black.session"));
+    let show = unlit_audio(std::path::PathBuf::from(std::env::var("RECITAL_ONE_SESSION").unwrap()).join("Songs/Sr. Recital Showcase/Sr. Recital Showcase.session"));
+    let lights_at = |project: &project::ProjectState, seconds: f64| -> Vec<u8> {
+        let engine = offline();
+        engine.project.execute_all(project.building_actions()).unwrap();
+        run(&engine, "transport.seek", json!({"seconds": seconds})).unwrap();
+        run(&engine, "transport.play", json!({})).unwrap();
+        let mut samples = Vec::new();
+        engine.render_into(4_800, &mut samples).unwrap();
+        engine
+            .lights()
+            .map(|l| l.numbers.iter().filter(|n| **n > 0).flat_map(|n| l.universe(*n).map_or_else(Vec::new, |u| u.to_vec())).collect())
+            .unwrap_or_default()
+    };
+    for at in [5.0, 12.0, 20.0, 45.0, 60.0, 120.0, 200.0, 250.0, 269.0, 320.0] {
+        let (a, b) = (lights_at(&song, at), lights_at(&show, 3_846.60921077994 + at));
+        let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+        let most = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+        eprintln!("{at:>6} s: {} lit / {} lit, {differ} channels differ, by up to {most}", a.iter().filter(|v| **v > 0).count(), b.iter().filter(|v| **v > 0).count());
+    }
+}

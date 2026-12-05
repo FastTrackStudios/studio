@@ -275,3 +275,40 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     let back = by_name(&engine, serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" })).unwrap().unwrap();
     assert_eq!(back["songs"][0]["lighting"], "same", "{back}");
 }
+
+/// A setlist opened is made ready, every song, on a thread of its own: the
+/// first song is loaded and can play at once; once ready, every song's
+/// media is held, so going to song 3 reads nothing from the disk (its file
+/// gone by then, it still sounds).
+#[test]
+fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = engine();
+    for n in 1..=3 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders.clone());
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() }).unwrap();
+    for n in 1..=3 {
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(format!("song-{n}")), ""), at: None }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"), "the first song is loaded at once");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !engine.setlist_ready().unwrap().done {
+        assert!(std::time::Instant::now() < deadline, "made ready within ten seconds: {:?}", engine.setlist_ready());
+        std::thread::yield_now();
+    }
+    let ready = engine.setlist_ready().unwrap();
+    assert_eq!((ready.songs, ready.ready, ready.loaded, ready.streamed), (3, 3, 3, 0), "{ready:?}");
+    std::fs::remove_file(folders.songs.join("Song 3/Media/song3.wav")).unwrap();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    let mut samples = Vec::new();
+    engine.render_into(1024, &mut samples).unwrap();
+    assert_eq!(left(&samples, 512), level(3), "song 3 sounds from what was made ready");
+}

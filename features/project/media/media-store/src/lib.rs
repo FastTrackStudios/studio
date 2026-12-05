@@ -47,11 +47,13 @@ impl Streaming {
     }
 }
 
-/// The store: media files, loaded once each.
+/// The store: media files, loaded once each, kept by the file they are
+/// (the same name in two songs' folders is two files; a file loaded by its
+/// full path is found again by a song naming it from its own folder).
 pub struct FileStore {
     rate: u32,
     folder: Mutex<PathBuf>,
-    loaded: Mutex<HashMap<MediaId, Arc<Decoded>>>,
+    loaded: Mutex<HashMap<PathBuf, Arc<Decoded>>>,
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
@@ -88,6 +90,32 @@ impl FileStore {
 }
 
 impl FileStore {
+    /// The file `id` names, opened to stream, when it's streamed while it
+    /// plays (streaming on, a WAV at the store's rate, longer than
+    /// [`Streaming::longer_than`]); `None`, and it's loaded whole.
+    fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, stream::WavFrames)> {
+        let streaming = self.streaming?;
+        let path = self.path(id);
+        if !is_riff_wave(&path) {
+            return None;
+        }
+        let source = stream::WavFrames::open(&path).ok()?;
+        (source.rate() == self.rate && source.frames() >= streaming.longer_than).then_some((streaming, path, source))
+    }
+
+    /// Make `id` ready to play, as playing it would: loaded whole when it
+    /// would be (held, so playing it later reads nothing), left on disk
+    /// when it's streamed while it plays (its window is opened where play
+    /// lands, as a locate within a session opens one). Whether it was
+    /// loaded. For a setlist's songs, made ready before they're played.
+    pub fn prepare(&self, id: MediaId) -> Result<bool, MediaError> {
+        use media::MediaStore as _;
+        if self.streams(&id).is_some() {
+            return Ok(false);
+        }
+        self.load(id).map(|_| true)
+    }
+
     /// The windows its reader fills, and the memory they hold, bytes.
     pub fn streamed(&self) -> (usize, usize) {
         self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or((0, 0), stream::Reader::held)
@@ -113,12 +141,13 @@ impl media::MediaStore for FileStore {
         };
         let decoded = Arc::new(Decoded::new(source_rate, self.rate, channels));
         let info = decoded.info;
-        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(id, decoded);
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(self.path(&id), decoded);
         Ok(info)
     }
 
     fn audio(&self, id: MediaId) -> Option<Arc<Decoded>> {
-        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned()
+        let path = self.path(&id);
+        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).get(&path).cloned()
     }
 
     fn set_folder(&self, folder: String) {
@@ -126,15 +155,7 @@ impl media::MediaStore for FileStore {
     }
 
     fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
-        let streaming = self.streaming?;
-        let path = self.path(&id);
-        if !is_riff_wave(&path) {
-            return None;
-        }
-        let mut source = stream::WavFrames::open(&path).ok()?;
-        if source.rate() != self.rate || source.frames() < streaming.longer_than {
-            return None;
-        }
+        let (streaming, _, mut source) = self.streams(&id)?;
         let info = MediaInfo {
             source_rate: self.rate,
             rate: self.rate,
