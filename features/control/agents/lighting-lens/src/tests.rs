@@ -839,16 +839,16 @@ fn a_span_read_to_three_places_snaps_to_its_neighbour_and_lists_in_its_section()
     assert_eq!(last["section"], "Chorus", "{last}");
 }
 
-/// The rig says which groups overlap (two lanes on them would fight over
-/// the fixtures they share).
+/// The rig says how its groups stand, as the patch works it out: a group
+/// within another, one covering it, and none for one apart.
 #[test]
-fn the_rig_says_which_groups_overlap() {
+fn the_rig_says_how_its_groups_stand() {
     let (surface, lens) = song();
     surface.call("patch.add_fixture_group", json!({ "group": { "name": "Front pars", "chans": [1, 2] } })).expect("a group");
     let rig = lens.call("lighting.rig", json!({})).unwrap();
     let group = |name: &str| rig["groups"].as_array().unwrap().iter().find(|g| g["name"] == name).unwrap().clone();
-    assert_eq!(group("Front pars")["overlaps"], json!([{ "group": "Pars", "relation": "inside", "shared": 2 }]), "{rig:#}");
-    assert_eq!(group("Pars")["overlaps"], json!([{ "group": "Front pars", "relation": "contains", "shared": 2 }]));
-    assert_eq!(group("Heads")["overlaps"], json!([]));
+    assert_eq!(group("Front pars")["within"], json!(["Pars"]), "{rig:#}");
+    assert_eq!(group("Pars")["covers"], json!(["Front pars"]));
+    assert!(group("Heads").get("overlaps").is_none() && group("Heads").get("covers").is_none());
     assert!(rig["fixtures"][0]["cell"].is_null() && rig["fixtures"][0]["master"].is_null());
 }
