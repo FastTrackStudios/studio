@@ -1683,6 +1683,16 @@ pub fn spawn_venue(
                             ));
                             emitters.push(head);
                         }
+                        // No yoke split: the mesh is the body. A fixture
+                        // with a tilt channel still gets a head to tilt,
+                        // the beam on it (#1149: such a mover's beam
+                        // never tilted, whatever the wire said).
+                        None if crate::channel_map::channel_map_for(manufacturer, model).is_some_and(|map| map.offset_of(&fixture::Attribute::Tilt).is_some()) => {
+                            let head = commands
+                                .spawn((FixtureHead, Transform::from_translation(anchor), Visibility::default(), ChildOf(root)))
+                                .id();
+                            emitters.push(head);
+                        }
                         None => emitters.push(root),
                     }
                 }
@@ -1909,7 +1919,7 @@ pub fn update_live_fixtures(
     mut fixtures: Query<(Entity, &Fixture, &mut Transform), Without<FixtureHead>>,
     mut heads: Query<(&ChildOf, &mut Transform), (With<FixtureHead>, Without<Fixture>)>,
     mut pan_joints: Query<
-        (&ChildOf, &mut Transform),
+        (&ChildOf, &PanJoint, &mut Transform),
         (
             With<PanJoint>,
             Without<Fixture>,
@@ -1918,7 +1928,7 @@ pub fn update_live_fixtures(
         ),
     >,
     mut tilt_joints: Query<
-        (&ChildOf, &mut Transform),
+        (&ChildOf, &TiltJoint, &mut Transform),
         (
             With<TiltJoint>,
             Without<Fixture>,
@@ -2063,23 +2073,26 @@ pub fn update_live_fixtures(
     // GDTF joints: the file itself said which node each attribute drives,
     // so a live reading rotates the manufacturer's own axis. Everything
     // below the joint follows because Bevy propagates transforms.
-    for (parent, mut transform) in &mut pan_joints {
+    for (parent, joint, mut transform) in &mut pan_joints {
         let Some(live) = fixture_index_of(parent.parent())
             .and_then(|i| resolved.get(i))
             .and_then(|o| o.as_ref())
         else {
             continue;
         };
-        transform.rotation = live.pan;
+        // From the node's own rotation in the file: a reading replaced it,
+        // which turned a head whose axis isn't the file's identity about
+        // the wrong axis (#1149).
+        transform.rotation = joint.rest * live.pan;
     }
-    for (parent, mut transform) in &mut tilt_joints {
+    for (parent, joint, mut transform) in &mut tilt_joints {
         let Some(live) = fixture_index_of(parent.parent())
             .and_then(|i| resolved.get(i))
             .and_then(|o| o.as_ref())
         else {
             continue;
         };
-        transform.rotation = live.tilt;
+        transform.rotation = joint.rest * live.tilt;
     }
 
     for (emitter, mut state, optics, photometry) in &mut emitters {
