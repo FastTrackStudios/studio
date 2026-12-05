@@ -955,3 +955,25 @@ fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
     undo();
     assert_eq!(engine.project.state().patch.fixtures().count(), 0, "the rig undone");
 }
+
+/// An edit to nothing lit (a strip's volume) doesn't build the show again;
+/// an edit to a lighting item does.
+#[test]
+fn an_edit_to_nothing_lit_builds_no_show() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    let built = engine.lighting_builds();
+    assert!(built >= 1, "built once to play");
+    engine
+        .project
+        .execute(project::ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }))
+        .unwrap();
+    assert_eq!(engine.lighting_builds(), built, "a strip's volume: nothing lit changed");
+    engine
+        .project
+        .execute(project::ProjectAction::Item(item::ItemAction::MoveItem { id: ItemId(1), track: TrackId(1), position: 1.5 }))
+        .unwrap();
+    assert_eq!(engine.lighting_builds(), built + 1, "a lighting item moved: built again");
+}

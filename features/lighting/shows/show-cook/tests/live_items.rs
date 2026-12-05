@@ -431,3 +431,117 @@ fn a_full_trick_preset_resolves_through_the_stage() {
     assert_eq!(recipe.effective_tricks(&show).first(), Some(&light_patch::tricks::Trick::Reverse));
     assert_eq!(recipe.effective_timing(&show).direction, light_show::Play::Bounce);
 }
+
+/// Sixty sets on the wash a beat each, the level and colour another on
+/// each, every fifth dark (so the next one's colour moves in black),
+/// every third riding an effect and every fourth crossfading; set
+/// `edited` half as bright, in the next colour.
+fn sixty_sets(stage: &Stage, edited: u32) -> Vec<Item> {
+    let effects: Vec<&String> = stage.profile.effects.keys().collect();
+    let mut sets = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Role("Wash".into())),
+            ..Lane::new(LaneId(1), "Wash palettes")
+        }],
+        clips: BTreeMap::new(),
+    };
+    for n in 0..60_u32 {
+        let level = if n % 5 == 4 { 0.0 } else { f64::from(n % 5 + 1) / 5.0 * if n == edited { 0.5 } else { 1.0 } };
+        let colour = n as usize + usize::from(n == edited);
+        let set = ClipContent::Preset {
+            kind: PresetKind::Set,
+            name: "set".into(),
+            palettes: Palettes {
+                level: Some(level),
+                colour: stage.palettes.colors.get(colour % stage.palettes.colors.len()).map(|c| c.name.clone()),
+                effects: if n % 3 == 0 { vec![EffectRef::named(effects[n as usize % effects.len()].clone())] } else { Vec::new() },
+                ..Palettes::default()
+            },
+        };
+        let clip = Clip {
+            tracks: n % 2 == 1,
+            fade_in: if n % 4 == 0 { 0.5 } else { 0.0 },
+            ..clip(n + 1, 1, f64::from(n), 1.0, set)
+        };
+        sets.clips.insert(clip.id, clip);
+    }
+    vec![sets.item(ItemId(1), TrackId(1), 1.0, 30.0)]
+}
+
+/// An edit late in a cue stack rebuilt from what the build before played
+/// (its takes before the edit kept, the play-through resumed after them)
+/// gives every frame a build from nothing gives.
+#[test]
+fn a_stack_rebuilt_from_the_build_before_is_one_built_from_nothing() {
+    let stage = Arc::new(norco());
+    let list = show_list();
+    let lists = lists(std::slice::from_ref(&list));
+    let tempo = TempoMap::constant(128.0, TimeSignature::COMMON);
+    let numbers = stage.table.universes();
+    let playing = |items| PlayingItems {
+        stage: stage.clone(),
+        lists: &lists,
+        items,
+        tempo: &tempo,
+        rate: RATE,
+        hz: HZ,
+        hand: None,
+    };
+    let (was, now) = (sixty_sets(&stage, u32::MAX), sixty_sets(&stage, 50));
+    let before = ItemLights::build(&playing(&was));
+    let (mut resumed, _) = ItemLights::rebuild_around(&playing(&now), before.working_memory(), &[(1.0, 31.0)], &before.played());
+    let mut fresh = ItemLights::build(&playing(&now));
+    let mut changing = 0;
+    let mut last = None;
+    for k in 0..1_300 {
+        let want: Vec<[u8; 512]> = numbers.iter().map(|n| *fresh.evaluate(k).universe(*n).unwrap()).collect();
+        let got: Vec<[u8; 512]> = numbers.iter().map(|n| *resumed.evaluate(k).universe(*n).unwrap()).collect();
+        assert!(got == want, "frame {k}");
+        changing += usize::from(last.as_ref() != Some(&want));
+        last = Some(want);
+    }
+    assert!(changing > 100, "the sets move ({changing})");
+}
+
+/// A show plays the same wherever its items sit (#1160): every frame of
+/// the items at the timeline's start is the frame of the same items
+/// 3,846.609 s later (where the recital's Out Of The Black sat in one
+/// session), at the same time since they start. At 123 bpm, a beat
+/// never on the frame grid.
+#[test]
+fn the_same_items_later_on_the_timeline_give_the_same_frames_from_their_start() {
+    const LATER: f64 = 3_846.609;
+    let stage = Arc::new(norco());
+    let list = show_list();
+    let lists = lists(std::slice::from_ref(&list));
+    let tempo = TempoMap::constant(123.0, TimeSignature::COMMON);
+    let numbers = stage.table.universes();
+    let here = items(&stage, &list);
+    let there: Vec<Item> = here.iter().map(|item| Item { position: item.position + LATER, ..item.clone() }).collect();
+    let build = |items: &[Item]| {
+        ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items,
+            tempo: &tempo,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        })
+    };
+    let (mut at_start, mut later) = (build(&here), build(&there));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a frame number")]
+    let first_later = (LATER * f64::from(HZ)) as u64;
+    let mut changing = 0;
+    let mut before = None;
+    for j in 0..FRAMES {
+        #[expect(clippy::cast_precision_loss, reason = "a frame number")]
+        let since = j as f64 / f64::from(HZ);
+        let want: Vec<[u8; 512]> = numbers.iter().map(|n| *at_start.evaluate_at(j, time::Seconds(since), 0.0).universe(*n).unwrap()).collect();
+        let got: Vec<[u8; 512]> = numbers.iter().map(|n| *later.evaluate_at(first_later + j, time::Seconds(LATER + since), 0.0).universe(*n).unwrap()).collect();
+        assert!(got == want, "{since:.3} s from the start");
+        changing += usize::from(before.as_ref() != Some(&want));
+        before = Some(want);
+    }
+    assert!(changing > 1_000, "the items move ({changing} of {FRAMES})");
+}

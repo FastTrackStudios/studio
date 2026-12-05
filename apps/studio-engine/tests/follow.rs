@@ -480,7 +480,7 @@ fn a_rehearsed_timecode_is_followed_across_beat_4096_without_notes() {
     let (from, until) = (table.seconds_at(4_080.0), table.seconds_at(4_290.0));
     let stream = midi_sync::rehearsal::timecode(from, until, transport_link::FrameRate::Ebu25, 3_600.0);
     // The stream starts on the first even frame at or after `from`.
-    let first = stream.first().map(|_| ((from + 3_600.0) * 25.0).ceil() as u64 + 1 & !1).unwrap();
+    let first = stream.first().map(|_| (((from + 3_600.0) * 25.0).ceil() as u64 + 1) & !1).unwrap();
     let seen = rehearse(&mut rig, &table, &stream[..stream.len() - 1], first as f64 / 25.0 - 3_600.0);
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), [None, Some(17), Some(18)]);
     let (end, full) = stream.last().unwrap();
@@ -989,4 +989,44 @@ fn a_switch_lands_whole_on_one_block() {
     }
     let (_, landed) = read[first_two].unwrap();
     assert!(landed < 2.0, "song 2 comes in at its start, not song 1's place: its frame {landed}");
+}
+
+/// What an edit costs on Out Of The Black (its 275 lighting items), on the
+/// null output: a lighting item moved a hair and back, and a change to
+/// nothing lit (a strip's volume), each timed. On a copy of its session
+/// (`RECITAL_COPY`).
+#[test]
+#[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
+fn recital_what_an_edit_costs_on_a_lit_song() {
+    use project::Project as _;
+    let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
+    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    engine.open(&root.join("Songs/Out Of The Black")).unwrap();
+    let state = engine.project.state();
+    let mut lit: Vec<item::Item> = state.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+    lit.sort_by(|a, b| a.position.total_cmp(&b.position));
+    assert!(!lit.is_empty(), "a lighting item");
+    let track = state.tracks.all()[0].id;
+    // Each one a change: the item a millisecond further each time, the
+    // volume another each time.
+    let time = |what: &str, action: &dyn Fn(usize) -> project::ProjectAction| {
+        let mut took: Vec<std::time::Duration> = Vec::new();
+        for k in 1..=8 {
+            let began = std::time::Instant::now();
+            engine.project.execute(action(k)).unwrap();
+            took.push(began.elapsed());
+        }
+        took.sort();
+        eprintln!("{what}: least {:?}, median {:?}, most {:?}", took[0], took[4], took[7]);
+    };
+    // The first lighting item (every take after it played again), the
+    // middle one and the last (the takes before it kept).
+    let count = lit.len();
+    for (which, lit) in [("first", &lit[0]), ("middle", &lit[count / 2]), ("last", &lit[count - 1])] {
+        eprintln!("the {which} of {count} lighting items, at {:.1} s", lit.position);
+        time(&format!("the {which} lighting item moved"), &|k| {
+            project::ProjectAction::Item(item::ItemAction::MoveItem { id: lit.id, track: lit.track, position: lit.position + k as f64 * 0.001 })
+        });
+    }
+    time("a strip's volume", &|k| project::ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.5 + k as f64 * 0.01 }));
 }

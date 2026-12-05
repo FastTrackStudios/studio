@@ -10,6 +10,8 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+# The lighting stage's fixture types, kept to tell when the stage changed.
+fixture.workspace = true
 # A song prepared by the golden template (moved out of the engine).
 golden-prepare.workspace = true
 # The notes a song sounds, for the chart derived from its MIDI (moved out of the engine).

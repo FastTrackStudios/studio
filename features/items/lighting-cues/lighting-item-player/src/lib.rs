@@ -32,7 +32,7 @@ use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
-use show_cook::live_items::{ItemLights, PlayingItems};
+use show_cook::live_items::{ItemLights, Played, PlayingItems};
 use show_cook::tick::{self, Control, Running, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
@@ -202,6 +202,8 @@ pub struct Cook<'s> {
 pub struct Cooked {
     made_from: MadeFrom,
     lights: ItemLights,
+    /// What its cue stack played, for the first edit after it comes in.
+    played: Played,
 }
 
 #[derive(Default)]
@@ -231,6 +233,18 @@ struct Shared {
     offered: Option<Cooked>,
     /// Builds made ahead that were taken.
     taken: u64,
+    /// The leader's builds made here (not taken from an offer), ever.
+    built: u64,
+    /// What the last build was made from (every lighting track's items):
+    /// an edit to items alone sizes the next build around what changed.
+    last_timeline: Option<Vec<Item>>,
+    /// Something besides the items changed since the last build (the
+    /// stage, the tempo, the hand, the desk, the safety rules): the next
+    /// build sizes over the whole show.
+    whole: bool,
+    /// What the last build's cue stack played (`ItemLights::played`): an
+    /// edit to items alone plays on from the last take it can't change.
+    played: Played,
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -269,7 +283,9 @@ impl LightingSource {
             lists: Arc::new(lists(show)),
         });
         *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
-        self.lock().stage_changed = true;
+        let mut shared = self.lock();
+        shared.stage_changed = true;
+        shared.whole = true;
     }
 
     /// From now on the lights go out under `rules` (the project's safety
@@ -280,6 +296,7 @@ impl LightingSource {
         if shared.safety != *rules {
             shared.safety = rules.clone();
             shared.stage_changed = true;
+            shared.whole = true;
         }
     }
 
@@ -292,6 +309,7 @@ impl LightingSource {
             shared.desk = desk.clone();
             shared.palettes = palettes.clone();
             shared.stage_changed = true;
+            shared.whole = true;
         }
     }
 
@@ -305,6 +323,7 @@ impl LightingSource {
             return;
         }
         shared.live = live;
+        shared.whole = true;
         if shared.held > 0 {
             shared.pending = true;
             return;
@@ -327,6 +346,7 @@ impl LightingSource {
             return;
         }
         shared.hand = hand;
+        shared.whole = true;
         drop(shared);
         self.rebuild();
     }
@@ -364,6 +384,7 @@ impl LightingSource {
             *own = Some(track);
         }
         let mut changed = shared.tempo.as_ref() != Some(tempo);
+        shared.whole |= changed;
         if let Some(track) = *own {
             let was = shared.items.get(&track);
             changed |= was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
@@ -408,13 +429,21 @@ impl LightingSource {
         let lists = lists(show);
         let all = desk_items::played(&made_from.timeline, &made_from.desk, &made_from.live, &made_from.palettes, tempo, DESK);
         let lights = ItemLights::rebuild(&PlayingItems { stage: Arc::new(stage), lists: &lists, items: &all, tempo, rate, hz, hand }, 0).with_safety(safety);
-        Cooked { made_from, lights }
+        let played = lights.played();
+        Cooked { made_from, lights, played }
     }
 
     /// The next build takes `cooked` (made for the song coming in) instead
     /// of building, when it would build from the same; it's dropped either way.
     pub fn offer(&self, cooked: Cooked) {
         self.lock().offered = Some(cooked);
+    }
+
+    /// How many times the show was built here (not taken from an offer),
+    /// ever: what an edit cost.
+    #[must_use]
+    pub fn builds(&self) -> u64 {
+        self.lock().built
     }
 
     /// How many builds made ahead were taken, ever.
@@ -436,6 +465,14 @@ impl LightingSource {
         // rule (#1149 steps 4 and 5), and the desk over them.
         let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();
         let mut offered = shared.offered.take();
+        // An edit to items alone: the spans that changed (each item not as
+        // it was, where it was and where it is), to size the build around.
+        let spans: Option<Vec<(f64, f64)>> = match (std::mem::take(&mut shared.whole), &shared.last_timeline) {
+            (false, Some(before)) => Some(changed_spans(before, &timeline)),
+            _ => None,
+        };
+        shared.last_timeline = Some(timeline.clone());
+        let before = shared.played.clone();
         let (desk, live, palettes) = (shared.desk.clone(), shared.live.clone(), shared.palettes.clone());
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
@@ -464,24 +501,35 @@ impl LightingSource {
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
             let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
-                self.lock().taken += 1;
+                let mut shared = self.lock();
+                shared.taken += 1;
+                shared.played = cooked.played;
                 cooked.lights
             } else if track.is_some() && track == leader {
+                self.lock().built += 1;
                 // Sized from a few frames and what the build before needed:
                 // a rebuild on every edit stays quick.
                 let at_least = player.memory.load(std::sync::atomic::Ordering::Relaxed);
-                let built = ItemLights::rebuild(
-                    &PlayingItems {
-                        stage: lighting.stage.clone(),
-                        lists: &lighting.lists,
-                        items: &all,
-                        tempo: &tempo,
-                        rate: player.rate,
-                        hz: player.hz,
-                        hand,
-                    },
-                    at_least,
-                );
+                let playing = PlayingItems {
+                    stage: lighting.stage.clone(),
+                    lists: &lighting.lists,
+                    items: &all,
+                    tempo: &tempo,
+                    rate: player.rate,
+                    hz: player.hz,
+                    hand,
+                };
+                let (built, played) = match (&spans, at_least) {
+                    // Sized before, and only items changed: around them,
+                    // the cue stack played on from what the edit can't change.
+                    (Some(spans), at_least) if at_least > 0 => ItemLights::rebuild_around(&playing, at_least, spans, &before),
+                    _ => {
+                        let built = ItemLights::rebuild(&playing, at_least);
+                        let played = built.played();
+                        (built, played)
+                    }
+                };
+                self.lock().played = played;
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
                 built
                 // The safety stage, last before the wire: the project's own
@@ -496,6 +544,15 @@ impl LightingSource {
             let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish(lights);
         }
     }
+}
+
+/// The stretches (seconds) where `before` and `after` differ: each item
+/// not in the other as it is, where it was and where it is.
+fn changed_spans(before: &[Item], after: &[Item]) -> Vec<(f64, f64)> {
+    let span = |item: &Item| (item.position, item.end());
+    let mut spans: Vec<(f64, f64)> = before.iter().filter(|item| !after.contains(item)).map(span).collect();
+    spans.extend(after.iter().filter(|item| !before.contains(item)).map(span));
+    spans
 }
 
 /// One player's shared part.
