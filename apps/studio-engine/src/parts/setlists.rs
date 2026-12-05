@@ -191,20 +191,25 @@ pub(crate) struct Ready {
     pub(crate) opening: std::sync::atomic::AtomicU64,
 }
 
-/// Every song in `folders` made ready, on a thread of its own: its
-/// session's text read, and each audio item's media loaded whole when
-/// playing would load it (streamed media is left to stream). A setlist
-/// opened after stops it.
-fn prepare(media: &Arc<Traced<media_store::FileStore>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
+/// Every song in `folders` made ready, on a thread of its own: its session
+/// opened ahead (`SessionHistory::prepare`: going to it swaps it in), and
+/// each audio item's media loaded whole when playing would load it
+/// (streamed media is left to stream). A setlist opened after stops it and
+/// drops what the one before made ready.
+fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
     use std::sync::atomic::Ordering;
     let folders = folders.to_vec();
     let opening = ready.opening.fetch_add(1, Ordering::AcqRel) + 1;
     *ready.state.lock().unwrap_or_else(PoisonError::into_inner) = Readiness { songs: folders.len(), ..Readiness::default() };
-    let (media, ready) = (media.clone(), ready.clone());
+    session.forget_prepared();
+    let (session, media, ready) = (session.clone(), media.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
         for folder in folders {
             if ready.opening.load(Ordering::Acquire) != opening {
                 return;
+            }
+            if let Err(why) = session.prepare(&folder) {
+                tracing::warn!(folder = %folder.display(), %why, "a song couldn't be made ready: it opens when it's gone to");
             }
             let (loaded, streamed) = prepare_song(&media.0, &folder);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -338,6 +343,6 @@ impl set_performance::Engine for SetStage {
     }
 
     fn prepare(&self, folders: &[std::path::PathBuf]) {
-        prepare(&self.streamed, &self.ready, folders);
+        prepare(&self.session, &self.streamed, &self.ready, folders);
     }
 }

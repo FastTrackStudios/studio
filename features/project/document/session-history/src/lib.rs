@@ -58,6 +58,12 @@ pub struct SessionHistory {
 
 struct Shared {
     inner: Mutex<Inner>,
+    /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
+    /// each opened whole, its project worked out. Opening one swaps it in.
+    prepared: Mutex<std::collections::HashMap<PathBuf, Prepared>>,
+    /// The project as the followers were last told it: the open song's,
+    /// kept so swapping it out works nothing out.
+    told: Mutex<Option<ProjectState>>,
     followers: Mutex<Vec<Follower>>,
     /// While a group (a named history step) is open: since when, and
     /// whether a change is waiting to be told.
@@ -75,6 +81,21 @@ struct Held {
 /// A group open longer than this tells its changes anyway: one never
 /// closed doesn't leave the followers behind for good.
 const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A song opened ahead: the document, its project as it is, and its text
+/// file as it was then (a text changed since is read again on opening, by
+/// the rules above, not swapped in stale).
+struct Prepared {
+    inner: Inner,
+    state: ProjectState,
+    text: Option<(u64, std::time::SystemTime)>,
+}
+
+/// A text file's length and when it was last written: whether it changed.
+fn stamp(file: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let meta = fs::metadata(file).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
 
 struct Inner {
     doc: LoroProject,
@@ -200,6 +221,8 @@ impl SessionHistory {
                         kept: kept::Kept::untitled("Untitled", version),
                     }
                 }),
+                prepared: Mutex::new(std::collections::HashMap::new()),
+                told: Mutex::new(None),
                 followers: Mutex::new(Vec::new()),
                 held: Mutex::new(Held::default()),
             }),
@@ -263,52 +286,59 @@ impl SessionHistory {
         for follower in followers.iter() {
             follower(&project);
         }
+        *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner) = Some(project);
     }
 
-    /// The project as it is now.
-    pub fn state(&self) -> ProjectState {
-        self.inner().doc.state()
-    }
-
-    /// The folder open, if one is.
-    pub fn folder(&self) -> Option<PathBuf> {
-        self.inner().folder.as_ref().map(|folder| folder.path.clone())
-    }
-
-    /// The text file the open folder saves to.
-    pub fn text_file(&self) -> Option<PathBuf> {
-        self.inner().folder.as_ref().map(Folder::text_file)
-    }
-
-    /// Run actions as one step, kept in the history as it happens.
-    pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<(), ProjectError> {
-        {
-            let mut inner = self.inner();
-            inner.doc.execute_all(actions)?;
-            inner.keep();
+    /// The followers told `project`, the project now (a prepared song's,
+    /// worked out when it was made ready).
+    fn tell_state(&self, project: &ProjectState) {
+        let followers = self.shared.followers.lock().unwrap_or_else(PoisonError::into_inner);
+        let _span = tracing::info_span!("history.followers", count = followers.len()).entered();
+        for follower in followers.iter() {
+            follower(project);
         }
-        self.changed();
+        *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner) = Some(project.clone());
+    }
+
+    fn prepared(&self) -> MutexGuard<'_, std::collections::HashMap<PathBuf, Prepared>> {
+        self.shared.prepared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The key a folder is prepared under: itself, as the disk names it.
+    fn key(folder: &Path) -> PathBuf {
+        fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+    }
+
+    /// Open the session in `folder` ahead, as [`open`](Self::open) would,
+    /// and keep it ready: opening it later swaps it in, with nothing read
+    /// or worked out then. The open folder isn't touched; one prepared
+    /// already is left as it is.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn prepare(&self, folder: &Path) -> Result<(), SessionError> {
+        let key = Self::key(folder);
+        if self.prepared().contains_key(&key) || self.folder().is_some_and(|open| Self::key(&open) == key) {
+            return Ok(());
+        }
+        let before = self.inner().kept.files.clone();
+        let (inner, _) = Self::read(folder, &before)?;
+        let state = inner.doc.state();
+        let text = inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
+        self.prepared().entry(key).or_insert(Prepared { inner, state, text });
         Ok(())
     }
 
-    /// Make a new session in `folder` (made if it isn't there) and open it.
-    /// Refused if the folder holds a session already.
-    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
-    pub fn create(&self, folder: &Path) -> Result<Opened, SessionError> {
-        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
-        for path in [folder.join(HISTORY), text] {
-            if path.exists() {
-                return Err(SessionError::AlreadyASession { path: shown(folder) });
-            }
-        }
-        fs::create_dir_all(folder).map_err(file_error(folder))?;
-        self.open(folder)
+    /// The songs made ready dropped (another setlist opened).
+    pub fn forget_prepared(&self) {
+        self.prepared().clear();
     }
 
-    /// Open the session in `folder` by the rules above, in place of
-    /// whatever was open. Its media is the folder's.
-    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
-    pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
+    /// The prepared songs' folders.
+    pub fn prepared_folders(&self) -> Vec<PathBuf> {
+        self.prepared().keys().cloned().collect()
+    }
+
+    /// Opened the way [`open`](Self::open) opens it, not yet in place.
+    fn read(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
         if !folder.join(HISTORY).exists() && old_studio(folder) {
             return Err(SessionError::OldStudio { path: shown(folder) });
         }
@@ -365,13 +395,85 @@ impl SessionHistory {
             (true, None) => Opened::History,
             (false, None) => Opened::New,
         };
+        let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
+        Ok((Inner { doc, folder: Some(folder), kept }, opened))
+    }
+
+    /// The project as it is now.
+    pub fn state(&self) -> ProjectState {
+        self.inner().doc.state()
+    }
+
+    /// The folder open, if one is.
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.inner().folder.as_ref().map(|folder| folder.path.clone())
+    }
+
+    /// The text file the open folder saves to.
+    pub fn text_file(&self) -> Option<PathBuf> {
+        self.inner().folder.as_ref().map(Folder::text_file)
+    }
+
+    /// Run actions as one step, kept in the history as it happens.
+    pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<(), ProjectError> {
+        {
+            let mut inner = self.inner();
+            inner.doc.execute_all(actions)?;
+            inner.keep();
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// Make a new session in `folder` (made if it isn't there) and open it.
+    /// Refused if the folder holds a session already.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn create(&self, folder: &Path) -> Result<Opened, SessionError> {
+        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+        for path in [folder.join(HISTORY), text] {
+            if path.exists() {
+                return Err(SessionError::AlreadyASession { path: shown(folder) });
+            }
+        }
+        fs::create_dir_all(folder).map_err(file_error(folder))?;
+        self.open(folder)
+    }
+
+    /// Open the session in `folder` by the rules above, in place of
+    /// whatever was open. Its media is the folder's. One made ready
+    /// ([`prepare`](Self::prepare)) is swapped in, and the one it replaces
+    /// kept ready in its place (as it is, edits and all), so going back is
+    /// a swap too.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
+        let key = Self::key(folder);
+        // Ready, unless its text was written since (then read by the rules).
+        let ready = self.prepared().remove(&key).filter(|prepared| {
+            prepared.inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file())) == prepared.text
+        });
+        if let Some(Prepared { mut inner, state, .. }) = ready {
+            let outgoing = {
+                let mut current = self.inner();
+                inner.kept.reopened(&current.kept.files);
+                std::mem::replace(&mut *current, inner)
+            };
+            if let Some(path) = outgoing.folder.as_ref().map(|folder| Self::key(&folder.path)) {
+                // As last told (every change is told; a group still open
+                // works it out).
+                let told = self.shared.told.lock().unwrap_or_else(PoisonError::into_inner).take();
+                let state = match told {
+                    Some(told) if self.shared.held.lock().unwrap_or_else(PoisonError::into_inner).since.is_none() => told,
+                    _ => outgoing.doc.state(),
+                };
+                let text = outgoing.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
+                self.prepared().insert(path, Prepared { inner: outgoing, state, text });
+            }
+            self.tell_state(&state);
+            return Ok(Opened::History);
+        }
         let before = self.inner().kept.files.clone();
-        let kept = kept::Kept::load(&folder, doc.version(), &before).map_err(history_error(&history))?;
-        *self.inner() = Inner {
-            doc,
-            folder: Some(folder),
-            kept,
-        };
+        let (inner, opened) = Self::read(folder, &before)?;
+        *self.inner() = inner;
         self.changed();
         Ok(opened)
     }

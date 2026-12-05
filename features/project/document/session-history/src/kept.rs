@@ -75,6 +75,14 @@ impl Kept {
         }
     }
 
+    /// Opened again (a song made ready, swapped in): the songs opened
+    /// lately as `before` has them, this one now the newest.
+    pub fn reopened(&mut self, before: &ProjectFile) {
+        if let Some(song) = self.files.song.clone() {
+            self.files = before.opened(song, When(now()));
+        }
+    }
+
     /// What `folder`'s history file keeps, with the document as it opened.
     pub fn load(folder: &Folder, version: Vec<u8>, before: &ProjectFile) -> Result<Kept, StoreError> {
         let mut versions = BTreeMap::from([(0, version)]);
