@@ -203,6 +203,35 @@ impl Patch {
         }
     }
 
+    /// This patch as its own actions can make it (what a venue's files may
+    /// not be: [`Patch::from_parts`] refuses nothing), and what that took,
+    /// in words: each group holding only fixtures patched (a venue's group
+    /// may name one whose type wasn't known), and one group of a name (the
+    /// first kept).
+    #[must_use]
+    pub fn buildable(&self) -> (Patch, Vec<String>) {
+        let mut next = self.clone();
+        let mut notes = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        next.groups.retain(|group| {
+            let again = seen.contains(&group.name);
+            if again {
+                notes.push(alloc::format!("a second group {} left out (the first kept)", group.name));
+            } else {
+                seen.push(group.name.clone());
+            }
+            !again
+        });
+        for group in &mut next.groups {
+            let before = group.chans.len();
+            group.chans.retain(|chan| self.fixtures.contains_key(chan));
+            if group.chans.len() < before {
+                notes.push(alloc::format!("group {} holds {} fixtures not patched, left out of it", group.name, before - group.chans.len()));
+            }
+        }
+        (next, notes)
+    }
+
     /// This patch binding the profile's roles as `bindings` says, or why
     /// it's refused: a role with no name. The rule of the `SetBindings`
     /// action `features/lighting/WIRING.md` asks for.
@@ -723,6 +752,38 @@ pub enum PatchAction {
     /// Bind the profile's roles to this venue's fixtures (its whole binding,
     /// as its `profile.json` has it). Refused when a role has no name.
     SetBindings { bindings: Bindings },
+}
+
+/// A whole rig brought into the session (#927's import): the engine's, as
+/// it reads files, `patch_import.*`. What it reads becomes the session's
+/// fixture types and patch by ordinary `fixture.*` and `patch.*` actions, as
+/// one undo step.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PatchImport {
+    /// A venue folder's fixtures (with their types), addresses, places,
+    /// labels, gels and tags, its groups, its focus points and the role
+    /// bindings it gives `profile`'s roles, in place of the session's rig.
+    /// `venue`: a venue of Studio's lighting data by name (`room138-cbu`),
+    /// or a folder's path. `profile`: an `.ig-profile`'s path, by default
+    /// the lighting data's `ignition.ig-profile`. The show stays.
+    ImportVenue {
+        venue: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+    },
+}
+
+/// Why a rig wasn't imported.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum PatchImportError {
+    #[error("there's no venue {venue} (a name of the lighting data's venues, or a folder with a fixtures.json); the venues are: {known}")]
+    NoVenue { venue: String, known: String },
+    #[error("the venue doesn't read: {why}")]
+    Unreadable { why: String },
+    #[error("the venue patches nothing Studio knows the type of")]
+    NothingPatched,
 }
 
 /// Why a patch action was refused.

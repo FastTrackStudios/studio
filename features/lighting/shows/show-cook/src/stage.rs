@@ -325,10 +325,14 @@ pub struct VenueProject {
     /// Records a project can't hold yet: a lamp of a fixture patched lamp by
     /// lamp (`cell`), by channel.
     pub not_carried: Vec<ChanId>,
+    /// Fixtures left out because no fixture type of `documents` is theirs
+    /// (or none of its modes fits their footprint): channel, maker, model.
+    pub unknown: Vec<(ChanId, String, String)>,
 }
 
-/// A venue folder and a profile, as a project's fixture types, patch and
-/// show library.
+/// A venue folder and a profile, as a project's fixture types, patch (its
+/// focus points the venue's palettes', its bindings the profile's roles
+/// bound as the venue binds them) and show library.
 ///
 /// # Errors
 /// A file that's there and doesn't read.
@@ -351,6 +355,7 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
     let mut types: Vec<fixture::FixtureType> = Vec::new();
     let mut fixtures = Vec::new();
     let not_carried = Vec::new();
+    let mut unknown = Vec::new();
     for (((record, hung), extra), gap) in records.iter().zip(&hung).zip(&extra).zip(gaps) {
         let (Some(chan), Some(address)) = (record.chan, record.address()) else { continue };
         let (manufacturer, model) = if record.wired_as.is_empty() {
@@ -358,8 +363,11 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
         } else {
             ("", record.wired_as.as_str())
         };
-        let Some(document) = documents.find(manufacturer, model) else { continue };
-        let Some(mode) = document.mode_for(model, gap) else { continue };
+        let Some(mode) = documents.find(manufacturer, model).and_then(|document| Some((document, document.mode_for(model, gap)?))) else {
+            unknown.push((chan, manufacturer.to_string(), model.to_string()));
+            continue;
+        };
+        let (document, mode) = mode;
         let resolved = document.resolved();
         if !types.iter().any(|t| t.name == resolved.name) {
             types.push(resolved);
@@ -386,7 +394,8 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
         name: g.label,
         chans: chans_of(&g.channels),
     });
-    let patch = patch::Patch::from_parts(dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), fixtures, groups, [])
+    let focus = stage.palettes.focus.iter().map(|f| patch::FocusPoint { name: f.name.clone(), at: f.target });
+    let patch = patch::Patch::from_parts(dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), fixtures, groups, focus)
         .set_bindings(&light_show::contract::bindings_to_contract(&stage.roles))
         .map_err(|why| StageError::Binding(why.to_string()))?;
     Ok(VenueProject {
@@ -394,6 +403,7 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
         patch,
         library: light_show::contract::library_to_contract(&stage.profile, Some(&stage.palettes)),
         not_carried,
+        unknown,
     })
 }
 

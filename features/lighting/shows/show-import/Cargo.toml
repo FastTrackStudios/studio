@@ -30,6 +30,8 @@ thiserror = "2"
 
 [dev-dependencies]
 light-safety.workspace = true
+# A desk, for a set lit as one.
+playback.workspace = true
 lighting-data.workspace = true
 session-text.workspace = true
 loro-project.workspace = true
