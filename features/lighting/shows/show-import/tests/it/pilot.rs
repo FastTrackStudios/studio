@@ -292,8 +292,9 @@ fn a_movement_effect_moves_each_head_about_its_aim() {
 /// orange, blue, yellow, green, pink) lands on the slot a person would
 /// choose (the second pilot's finding 3: Amber and Deep Amber took yellow
 /// though there's an orange; Gold, Straw and Warm White took white; Blue
-/// took pale blue). The wheel's order is the data's guess, and the type
-/// says so.
+/// took pale blue; recital pilots: Gold, on the yellow gel, read olive in
+/// the haze, and takes the orange). The wheel's order is the data's
+/// guess, and the type says so.
 #[test]
 fn each_colour_takes_the_wheel_slot_a_person_would() {
     let room = room();
@@ -312,7 +313,7 @@ fn each_colour_takes_the_wheel_slot_a_person_would() {
         ("Warm White", "white"),
         ("Cool White", "white"),
         ("Straw", "yellow"),
-        ("Gold", "yellow"),
+        ("Gold", "orange"),
         ("Amber", "orange"),
         ("Deep Amber", "orange"),
         ("Red", "red"),
