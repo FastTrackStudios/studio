@@ -358,6 +358,7 @@ impl Action {
             | Action::SetPlayback(_)
             // Songs, setlists and who one is: files and an account, not the document.
             | Action::Setlist(_)
+            | Action::SetlistLighting(_)
             | Action::Library(_)
             | Action::Perform(_)
             | Action::Account(_)
@@ -1499,6 +1500,9 @@ actions! {
         StopSong "stop_song" Changes,
         QueueSong "queue_song" Changes,
         Unqueue "unqueue" Changes,
+    }
+    SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
+        CopyToSet "copy_to_set" Changes,
     }
     Setlist("setlist", setlist::SetlistAction, setlist::SetlistAction) {
         CreateSetlist "create_setlist" Changes,

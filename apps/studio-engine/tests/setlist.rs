@@ -233,3 +233,45 @@ fn set_playback_by_name_plays_a_song_of_the_set_and_hands_over_on_the_sample() {
         Err(actions::Refusal::SetPlayback(set_playback::SetError::NotHere { .. }))
     ));
 }
+
+/// A set lit as one (#1149): song 1 given Room 138's rig, a palette and a
+/// desk column; `setlist_lighting.copy_to_set` writes them into song 2's
+/// session, which opens with them (its own show kept); copied back from
+/// song 2, song 1 is already the same.
+#[test]
+fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
+    use project::Project as _;
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = engine();
+    for n in 1..=2 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders.clone());
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() }).unwrap();
+    for n in 1..=2 {
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(format!("song-{n}")), ""), at: None }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"));
+    by_name(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" })).expect("the rig");
+    by_name(&engine, serde_json::json!({ "action": "palette.add_palette", "palette": { "name": "Red", "body": { "kind": "colour", "red": 1.0, "green": 0.0, "blue": 0.0 } } })).expect("a palette");
+    let group = engine.project.state().patch.groups()[0].name.clone();
+    let column = serde_json::json!({ "id": 1, "name": "Front colour", "target": { "group": group }, "family": "colour", "tier": "look", "exclusive": "one", "entries": [{ "id": 1, "name": "Red", "mode": "latch", "content": { "content": "palette", "palette": { "kind": "colour", "name": "Red" } } }] });
+    by_name(&engine, serde_json::json!({ "action": "desk.add_column", "index": 0, "column": column })).expect("a column");
+    let lit = engine.project.state();
+    let copied = by_name(&engine, serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" })).expect("copied").expect("an answer");
+    assert_eq!(copied["songs"].as_array().map(Vec::len), Some(1), "the other song, not the one open: {copied}");
+    assert_eq!(copied["songs"][0]["lighting"], "changed", "{copied}");
+    engine.save().unwrap();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 2"));
+    let two = engine.project.state();
+    assert_eq!((&two.patch, &two.show.palettes, &two.show.desk), (&lit.patch, &lit.show.palettes, &lit.show.desk), "song 2 opens lit as song 1");
+    assert_eq!(two.tracks.all().first().map(|t| t.name.clone()), Some("Song 2".into()), "its own song kept");
+    let back = by_name(&engine, serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" })).unwrap().unwrap();
+    assert_eq!(back["songs"][0]["lighting"], "same", "{back}");
+}

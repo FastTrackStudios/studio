@@ -304,6 +304,23 @@ impl ProjectState {
         actions
     }
 
+    /// The actions that give this project `source`'s lighting (#1149, a
+    /// set lit as one): its rig (fixture types and patch, as
+    /// [`rig_actions`](Self::rig_actions) puts them), its safety rules,
+    /// its palettes and its desk; nothing for what's already the same. The
+    /// lighting items, cue lists and library stay this project's own.
+    #[must_use]
+    pub fn lighting_actions_from(&self, source: &ProjectState) -> Vec<ProjectAction> {
+        let mut actions = Vec::new();
+        if self.patch != source.patch || self.fixtures != source.fixtures {
+            actions.extend(self.rig_actions(&source.fixtures, &source.patch));
+        }
+        actions.extend(self.safety.actions_to(&source.safety).into_iter().map(ProjectAction::Safety));
+        actions.extend(self.show.palettes.actions_to(&source.show.palettes).into_iter().map(ProjectAction::Palette));
+        actions.extend(self.show.desk.actions_to(&source.show.desk).into_iter().map(ProjectAction::Desk));
+        actions
+    }
+
     /// The fixture types, the patch and the show, from nothing. A fixture
     /// is added unpatched and then given its addresses, forced: a patch
     /// may hold a conflict (reported), which only `force` makes again.

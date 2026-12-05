@@ -18222,6 +18222,7 @@ dependencies = [
  "marker",
  "palette 0.1.0",
  "patch",
+ "playback",
  "project",
  "serde",
  "serde_json",

@@ -35,3 +35,27 @@ fn a_venue_becomes_the_sessions_rig_and_another_replaces_it() {
     assert_eq!(moved.patch, norco_patch, "Norco's, none of Room 138's left");
     assert_eq!(moved.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(), norco.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>());
 }
+
+/// A set lit as one (#1149, `setlist_lighting.copy_to_set`): one song's rig,
+/// palettes and desk given to another, written as its session text and
+/// read back; the other song's own show stays; a second copy changes
+/// nothing.
+#[test]
+fn a_songs_lighting_is_given_to_another_and_kept_through_its_text() {
+    let room = venue("room138-cbu");
+    let (patch, _) = room.patch.buildable();
+    let empty = project::ProjectState::default();
+    let mut source = empty.apply_all(&empty.rig_actions(&room.fixtures, &patch)).unwrap();
+    source.show.palettes = palette::Palettes { palettes: vec![palette::Palette::new("Red", palette::Body::Colour(palette::Colour::rgb(1.0, 0.0, 0.0)))], ..palette::Palettes::default() };
+    let column = playback::Column::new(playback::ColumnId(1), "Front colour", Some(palette::Target::Group(patch.groups()[0].name.clone())), playback::Family::Colour);
+    source.show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
+    let other = project::ProjectState { show: show::ShowDocument { name: "The other song".into(), ..show::ShowDocument::default() }, ..project::ProjectState::default() };
+    let actions = other.lighting_actions_from(&source);
+    assert!(!actions.is_empty());
+    let lit = other.apply_all(&actions).expect("the lighting applies");
+    assert_eq!((&lit.patch, &lit.fixtures, &lit.show.palettes, &lit.show.desk), (&source.patch, &source.fixtures, &source.show.palettes, &source.show.desk));
+    assert_eq!(lit.show.name, "The other song", "its own show stays");
+    assert!(lit.lighting_actions_from(&source).is_empty(), "the same: nothing to do");
+    let read = session_text::from_text(&session_text::to_text(&lit)).expect("its text reads");
+    assert_eq!((&read.patch, &read.show.palettes, &read.show.desk), (&lit.patch, &lit.show.palettes, &lit.show.desk), "what's written is what the song opens with");
+}
