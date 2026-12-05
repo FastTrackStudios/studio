@@ -356,7 +356,7 @@
    1 sound-space
   14 sound-tags
  109 spelling
-   9 stage-picture
+  10 stage-picture
    2 stage-view
    0 stage-viz
    3 streaming-store
