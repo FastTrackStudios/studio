@@ -376,7 +376,7 @@ impl Mix {
         project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
         // Leading a clock is the computer's setting, not the project's.
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
-            next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
+            next.connect_ordered(Role::Transport, "timeline", Role::ClockOut, "timeline");
         }
         // An effect given another processor (or state) is made again; so
         // is one run in a chain of its block whenever the block changes

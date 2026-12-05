@@ -316,7 +316,7 @@ pub fn place_taps(
 ) {
     for place in taps {
         let node = Role::LiveTap(place);
-        description.node(node);
+        description.node_ordered(node);
         let (fader, chain) = match place.strip {
             TapStrip::Track(track) => (Role::Fader(track), Chain::Track(track)),
             TapStrip::Master => (Role::Master, Chain::Master),
@@ -361,7 +361,7 @@ pub fn place_taps(
                 .collect(),
         };
         for (from, output) in heard {
-            description.connect(from, output, node, "in");
+            description.connect_ordered(from, output, node, "in");
         }
     }
 }
@@ -397,18 +397,18 @@ pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Play
 pub fn fixed() -> Description<Role> {
     let mut description = Description::new();
     description
-        .node(Role::Transport)
-        .node(Role::Metronome)
-        .node(Role::Master)
-        .node(Role::Outlet)
-        .connect(Role::Transport, "timeline", Role::Metronome, "timeline")
-        .connect(Role::Metronome, "out", Role::Outlet, "in")
-        .connect(Role::Master, "out", Role::Outlet, "in")
-        .connect(Role::Master, "out", Role::MasterMeter, "in")
+        .node_ordered(Role::Transport)
+        .node_ordered(Role::Metronome)
+        .node_ordered(Role::Master)
+        .node_ordered(Role::Outlet)
+        .connect_ordered(Role::Transport, "timeline", Role::Metronome, "timeline")
+        .connect_ordered(Role::Metronome, "out", Role::Outlet, "in")
+        .connect_ordered(Role::Master, "out", Role::Outlet, "in")
+        .connect_ordered(Role::Master, "out", Role::MasterMeter, "in")
         // The master's fader plays its automation at the transport's place,
         // and fades out and in round a locate while playing (the declick).
-        .connect(Role::Transport, "timeline", Role::Master, "timeline")
-        .connect(Role::Transport, "declick", Role::Master, "declick");
+        .connect_ordered(Role::Transport, "timeline", Role::Master, "timeline")
+        .connect_ordered(Role::Transport, "declick", Role::Master, "declick");
     description
 }
 
@@ -449,19 +449,19 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
 
     for track in project.tracks.all() {
         let fader = Role::Fader(track.id);
-        description.node(fader);
+        description.node_ordered(fader);
         // Its meter reads what its fader puts out (the old engine metered
         // post-fader); its fader plays its automation at the transport's place.
         description
-            .connect(fader, "out", Role::Meter(track.id), "in")
-            .connect(Role::Transport, "timeline", fader, "timeline");
+            .connect_ordered(fader, "out", Role::Meter(track.id), "in")
+            .connect_ordered(Role::Transport, "timeline", fader, "timeline");
         let plays: Vec<&Plays> = makes
             .players
             .iter()
             .filter(|plays| project.items.on(track.id).any(|item| item.kind == plays.kind))
             .collect();
         for plays in &plays {
-            description.node(Role::Player { track: track.id, kind: plays.kind });
+            description.node_ordered(Role::Player { track: track.id, kind: plays.kind });
         }
         let effects = in_graph(project, makes, Chain::Track(track.id));
         // The track's own sound goes in through its trim, when it has one,
@@ -471,16 +471,16 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         let after_trim = if project.pre_fx_automated(track.id) {
             let pre = Role::PreFx(track.id);
             description
-                .node(pre)
-                .connect(Role::Transport, "timeline", pre, "timeline")
-                .connect(pre, "out", chain_entry, "in");
+                .node_ordered(pre)
+                .connect_ordered(Role::Transport, "timeline", pre, "timeline")
+                .connect_ordered(pre, "out", chain_entry, "in");
             pre
         } else {
             chain_entry
         };
         let into = match trimmed(project, track.id) {
             Some(trim) => {
-                description.node(trim).connect(trim, "out", after_trim, "in");
+                description.node_ordered(trim).connect_ordered(trim, "out", after_trim, "in");
                 trim
             }
             None => after_trim,
@@ -495,28 +495,28 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         // instrument, else its click; and through its MIDI sends.
         let mut route_midi = |description: &mut Description<Role>, from: Role, output: &'static str| {
             sources.push((from, output));
-            description.connect(from, output, Role::MidiOutlet(track.id), "in");
+            description.connect_ordered(from, output, Role::MidiOutlet(track.id), "in");
             if let Some(instrument) = instrument {
-                description.connect(from, output, instrument, "midi");
+                description.connect_ordered(from, output, instrument, "midi");
             }
             if let Some(click) = click {
-                description.connect(from, output, click, "midi").connect(click, "out", into, "in");
+                description.connect_ordered(from, output, click, "midi").connect_ordered(click, "out", into, "in");
             }
         };
         for plays in &plays {
             let player = Role::Player { track: track.id, kind: plays.kind };
-            description.connect(Role::Transport, "timeline", player, "timeline");
+            description.connect_ordered(Role::Transport, "timeline", player, "timeline");
             for port in plays.outputs {
                 match Destination::of(port.kind) {
                     Some(Destination::Fader) => {
-                        description.connect(player, port.name, into, "in");
+                        description.connect_ordered(player, port.name, into, "in");
                     }
                     Some(Destination::Midi) => route_midi(&mut description, player, port.name),
                     Some(Destination::Lighting) => {
-                        description.connect(player, port.name, Role::LightingOutlet, "in");
+                        description.connect_ordered(player, port.name, Role::LightingOutlet, "in");
                     }
                     Some(Destination::Video) => {
-                        description.connect(player, port.name, Role::VideoOutlet(track.id), "in");
+                        description.connect_ordered(player, port.name, Role::VideoOutlet(track.id), "in");
                     }
                     None => {}
                 }
@@ -524,21 +524,21 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         }
         if hears_midi_live(project, track.id) {
             let live = Role::MidiInput(track.id);
-            description.node(live).connect(Role::Transport, "timeline", live, "timeline");
+            description.node_ordered(live).connect_ordered(Role::Transport, "timeline", live, "timeline");
             route_midi(&mut description, live, "out");
         }
         if hears_audio_live(project, track.id) {
             let input = Role::Input(track.id);
             description
-                .node(input)
-                .connect(Role::Transport, "timeline", input, "timeline")
-                .connect(input, "out", into, "in");
+                .node_ordered(input)
+                .connect_ordered(Role::Transport, "timeline", input, "timeline")
+                .connect_ordered(input, "out", into, "in");
         }
         chain(&mut description, &effects, fader);
         for placed in effects.iter().filter(|placed| (makes.midi_out)(&placed.block)) {
             let effect = Role::Effect(placed.id);
             sources.push((effect, "midi"));
-            description.connect(effect, "midi", Role::MidiOutlet(track.id), "in");
+            description.connect_ordered(effect, "midi", Role::MidiOutlet(track.id), "in");
         }
         midi.push((track.id, sources));
         // MIDI sent here plays what this track's own MIDI would: its first
@@ -552,7 +552,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
     // The lighting outlet follows the transport too: what the rig does when
     // it stops (the safety rules' on-stop) starts on the block it stops.
     if description.has_node(&Role::LightingOutlet) {
-        description.connect(Role::Transport, "timeline", Role::LightingOutlet, "timeline");
+        description.connect_ordered(Role::Transport, "timeline", Role::LightingOutlet, "timeline");
     }
 
     for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {
@@ -561,7 +561,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else { continue };
         for &(from, output) in &sources {
             for &(node, input) in &into {
-                description.connect(from, output, node, input);
+                description.connect_ordered(from, output, node, input);
             }
         }
     }
@@ -580,14 +580,14 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             Pass::On | Pass::Off => None,
         };
         if let Some(share) = share {
-            description.connect(Role::Fader(track.id), "out", share, "in");
+            description.connect_ordered(Role::Fader(track.id), "out", share, "in");
         }
     }
     sends(&mut description, project, makes);
     for track in project.tracks.all() {
         let outlet = Role::MidiOutlet(track.id);
         if project.mixer.strip(track.id).midi_output.is_some() && description.has_node(&outlet) {
-            description.connect(outlet, "out", Role::MidiOutput(track.id), "in");
+            description.connect_ordered(outlet, "out", Role::MidiOutput(track.id), "in");
         }
     }
     description
@@ -632,8 +632,8 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .collect();
     for (send, (to, input)) in &sounding {
         description
-            .connect(Role::Send(send.id), "out", *to, input)
-            .connect(Role::Transport, "timeline", Role::Send(send.id), "timeline");
+            .connect_ordered(Role::Send(send.id), "out", *to, input)
+            .connect_ordered(Role::Transport, "timeline", Role::Send(send.id), "timeline");
     }
     let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = sounding
         .iter()
@@ -660,7 +660,7 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .collect();
     for (id, from) in taps {
         for (node, output) in from {
-            description.connect(node, output, Role::Send(id), "in");
+            description.connect_ordered(node, output, Role::Send(id), "in");
         }
     }
 }
@@ -674,17 +674,17 @@ fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role
     let mut pending: Vec<Role> = Vec::new();
     for Placed { id, takes, .. } in effects {
         let node = Role::Effect(*id);
-        description.node(node);
-        description.connect(Role::Transport, "timeline", node, "timeline");
+        description.node_ordered(node);
+        description.connect_ordered(Role::Transport, "timeline", node, "timeline");
         if takes.audio() {
             for from in pending.drain(..) {
-                description.connect(from, "out", node, "in");
+                description.connect_ordered(from, "out", node, "in");
             }
         }
         pending.push(node);
     }
     for from in pending {
-        description.connect(from, "out", then, "in");
+        description.connect_ordered(from, "out", then, "in");
     }
 }
 

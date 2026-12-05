@@ -197,3 +197,24 @@ fn diff_is_changes_to() {
         assert_eq!(a.diff(b), a.changes_to(b));
     }
 }
+
+/// Built through the ordered index or by scanning, the same description:
+/// a node or connection given twice kept once, in the order first given;
+/// the scanning methods after the ordered ones (the index dropped) still
+/// right, and the ordered ones after them (the index made again).
+#[test]
+fn the_ordered_index_builds_what_the_scans_build() {
+    let (mut scanned, mut ordered): (Description<u32>, Description<u32>) = (Description::new(), Description::new());
+    for (from, to) in [(1, 2), (2, 3), (1, 2), (4, 3), (2, 3), (5, 1)] {
+        scanned.connect(from, "out", to, "in");
+        ordered.connect_ordered(from, "out", to, "in");
+    }
+    scanned.node(9).node(1);
+    ordered.node_ordered(9).node_ordered(1);
+    assert_eq!(scanned, ordered);
+    ordered.connect(6, "out", 9, "in");
+    ordered.connect_ordered(6, "out", 9, "in").connect_ordered(9, "out", 2, "in");
+    scanned.connect(6, "out", 9, "in").connect(9, "out", 2, "in");
+    assert_eq!(scanned, ordered);
+    assert_eq!(ordered.connections().len(), 6);
+}
