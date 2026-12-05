@@ -1692,16 +1692,6 @@ pub fn spawn_venue(
                             ));
                             emitters.push(head);
                         }
-                        // No yoke split: the mesh is the body. A fixture
-                        // with a tilt channel still gets a head to tilt,
-                        // the beam on it (#1149: such a mover's beam
-                        // never tilted, whatever the wire said).
-                        None if crate::channel_map::channel_map_for(manufacturer, model).is_some_and(|map| map.offset_of(&fixture::Attribute::Tilt).is_some()) => {
-                            let head = commands
-                                .spawn((FixtureHead, Transform::from_translation(anchor), Visibility::default(), ChildOf(root)))
-                                .id();
-                            emitters.push(head);
-                        }
                         None => emitters.push(root),
                     }
                 }
@@ -1739,6 +1729,17 @@ pub fn spawn_venue(
                     emitters.push(root);
                 }
             }
+        }
+
+        // A fixture with a tilt channel whose only emitter is its root (a
+        // placeholder body with no yoke split, a box) tilts its beam all
+        // the same: a head at the root carries the emitter, and the tilt
+        // turns it (#1149: Room 138's heads drew straight up whatever
+        // their tilt, the root turning only with pan).
+        let tilts = venue.patch().get(index).is_some_and(|patch| patch.map.offset_of(&fixture::Attribute::Tilt).is_some());
+        if tilts && emitters == [root] {
+            let head = commands.spawn((FixtureHead, Transform::default(), Visibility::default(), ChildOf(root))).id();
+            emitters = vec![head];
         }
 
         // Beam and spill exist from the start and are simply hidden while
