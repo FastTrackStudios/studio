@@ -257,3 +257,22 @@ fn two_takers_at_the_same_moment_leave_one_host_every_time() {
         }
     }
 }
+
+/// Session sockets and tickets left by a process that's gone are cleared;
+/// a live process's, and anything else, are left.
+#[test]
+fn sockets_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = 4_194_000 + std::process::id() % 1000;
+    let mine = std::process::id();
+    let names = [format!("session-{gone}-0.sock"), format!("session-{gone}-0.sock.ticket"), format!("session-{mine}-0.sock"), format!("session-{gone}-x.sock"), "control-1.sock".into(), ".session-host".into()];
+    for name in &names {
+        std::fs::write(dir.path().join(name), b"").unwrap();
+    }
+    assert_eq!(socket_carrier::clear_dead(dir.path()), 2);
+    let mut left: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    let mut expected: Vec<String> = names[2..].to_vec();
+    expected.sort();
+    assert_eq!(left, expected);
+}

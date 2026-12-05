@@ -33,7 +33,7 @@ mod peer;
 mod relay;
 mod wire;
 
-pub use self::network::SocketNetwork;
+pub use self::network::{SocketNetwork, clear_dead};
 pub use self::peer::{SocketCarrier, join, join_with};
 pub use self::relay::{Admit, Relay};
 pub use self::wire::MAX_MESSAGE;

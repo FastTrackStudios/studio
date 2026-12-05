@@ -39,13 +39,50 @@ pub struct SocketNetwork {
     ready: Mutex<Option<(PathBuf, Pass, Relay)>>,
 }
 
+/// Whether process `pid` is running (or is someone else's: not ours to
+/// judge). Only a process that isn't there at all is gone.
+fn alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    // SAFETY: signal 0 only asks whether the process exists; nothing is sent.
+    let asked = unsafe { libc::kill(pid, 0) };
+    asked == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// The session sockets and their tickets in `folder` left by processes that
+/// are gone (a Studio killed before it could take its own away), removed:
+/// only `session-<pid>-<n>.sock` and `session-<pid>-<n>.sock.ticket` whose
+/// pid isn't running. Answers how many were removed.
+pub fn clear_dead(folder: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
+    let mut removed = 0;
+    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
+        let Some(rest) = name.strip_prefix("session-") else { continue };
+        let pid: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let after = &rest[pid.len()..];
+        let Some(after) = after.strip_prefix('-') else { continue };
+        let n: String = after.chars().take_while(char::is_ascii_digit).collect();
+        if n.is_empty() || !matches!(&after[n.len()..], ".sock" | ".sock.ticket") {
+            continue;
+        }
+        let Ok(pid) = pid.parse::<u32>() else { continue };
+        if pid != std::process::id() && !alive(pid) && std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 impl SocketNetwork {
     /// Sockets in the user's runtime folder ([`door::runtime_folder`]).
     ///
     /// # Errors
     /// The folder can't be made, or isn't private.
     pub fn new(wrap: impl Fn(SocketCarrier) -> carrier::CarrierRef + Send + Sync + 'static) -> Result<SocketNetwork, DoorError> {
-        Ok(SocketNetwork::in_folder(door::runtime_folder()?, Traffic::default(), wrap))
+        let folder = door::runtime_folder()?;
+        // How many were left behind isn't the caller's concern.
+        let _ = clear_dead(&folder);
+        Ok(SocketNetwork::in_folder(folder, Traffic::default(), wrap))
     }
 
     /// Sockets in `folder` (private already), counting in `traffic` (a test
