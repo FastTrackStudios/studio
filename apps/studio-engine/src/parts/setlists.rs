@@ -71,15 +71,18 @@ impl Engine {
     /// handed down) and play setlists from them. Replaces any before.
     pub fn open_setlists(&self, folders: Folders) {
         let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
+        let ready = Arc::new(Ready::default());
         let stage = SetStage {
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
             media: self.media.clone(),
+            streamed: self.streamed.clone(),
+            ready: ready.clone(),
             rate: self.config.rate.hz(),
         };
         let performer = Arc::new(Performer::new(stage, store.clone()));
-        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer });
+        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
     }
 
     pub(crate) fn set(&self) -> Option<Setlists> {
@@ -139,9 +142,16 @@ impl Engine {
         self.set().map(|set| set.store)
     }
 
-    /// The setlist being played, and playing one.
+    /// The setlist being played, and playing one. A setlist opened is
+    /// made ready, every song of it, on a thread of its own
+    /// ([`setlist_ready`](Self::setlist_ready)).
     pub fn performer(&self) -> Option<SetPerformerRef> {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
+    /// How far the setlist open is made ready: songs and files.
+    pub fn setlist_ready(&self) -> Option<Readiness> {
+        self.set().map(|set| *set.ready.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Set playback, the setlist's songs one after another: the same
@@ -156,6 +166,90 @@ impl Engine {
 pub(crate) struct Setlists {
     pub(crate) store: SetlistStoreRef,
     pub(crate) performer: Arc<Performer<SetStage>>,
+    pub(crate) ready: Arc<Ready>,
+}
+
+/// How far the setlist open is made ready (every song's media that's
+/// loaded whole loaded, so going to a song reads nothing from disk but
+/// where it's streamed from).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Readiness {
+    /// The setlist's songs that are here, and those made ready so far.
+    pub songs: usize,
+    pub ready: usize,
+    /// Files loaded whole, and files left to stream while they play.
+    pub loaded: usize,
+    pub streamed: usize,
+    /// Every song is ready.
+    pub done: bool,
+}
+
+/// The readiness, and which opening it's for (a later one stops it).
+#[derive(Default)]
+pub(crate) struct Ready {
+    pub(crate) state: Mutex<Readiness>,
+    pub(crate) opening: std::sync::atomic::AtomicU64,
+}
+
+/// Every song in `folders` made ready, on a thread of its own: its
+/// session's text read, and each audio item's media loaded whole when
+/// playing would load it (streamed media is left to stream). A setlist
+/// opened after stops it.
+fn prepare(media: &Arc<Traced<media_store::FileStore>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
+    use std::sync::atomic::Ordering;
+    let folders = folders.to_vec();
+    let opening = ready.opening.fetch_add(1, Ordering::AcqRel) + 1;
+    *ready.state.lock().unwrap_or_else(PoisonError::into_inner) = Readiness { songs: folders.len(), ..Readiness::default() };
+    let (media, ready) = (media.clone(), ready.clone());
+    let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
+        for folder in folders {
+            if ready.opening.load(Ordering::Acquire) != opening {
+                return;
+            }
+            let (loaded, streamed) = prepare_song(&media.0, &folder);
+            let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.ready += 1;
+            state.loaded += loaded;
+            state.streamed += streamed;
+        }
+        ready.state.lock().unwrap_or_else(PoisonError::into_inner).done = true;
+    });
+    if let Err(why) = spawned {
+        tracing::warn!(%why, "no thread to make the setlist ready: each song loads when it's gone to");
+    }
+}
+
+/// The song in `folder` made ready: each audio item's media (a relative
+/// name found from the folder) prepared as playing it would. Files loaded
+/// whole, files left to stream.
+fn prepare_song(media: &media_store::FileStore, folder: &Path) -> (usize, usize) {
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
+    let Some(song) = std::fs::read_to_string(&file).ok().and_then(|text| session_text::from_text(&text).ok()) else {
+        return (0, 0);
+    };
+    let mut sources: Vec<String> = song
+        .items
+        .all()
+        .iter()
+        .filter_map(|item| audio_item::AudioItem::from_data(&item.data))
+        .map(|audio| {
+            let path = Path::new(&audio.source.0);
+            if path.is_absolute() { audio.source.0.clone() } else { folder.join(path).to_string_lossy().into_owned() }
+        })
+        .collect();
+    sources.sort();
+    sources.dedup();
+    let (mut loaded, mut streamed) = (0, 0);
+    for source in sources {
+        match media.prepare(media::MediaId(source)) {
+            Ok(true) => loaded += 1,
+            Ok(false) => streamed += 1,
+            // Not here or unreadable: its item is silent when it plays, as now.
+            Err(_) => {}
+        }
+    }
+    (loaded, streamed)
 }
 
 /// `source`'s lighting (the song open in `open`) written into the session
@@ -200,6 +294,9 @@ pub(crate) struct SetStage {
     pub(crate) project: ProjectRef,
     pub(crate) transport: TransportRef,
     pub(crate) media: MediaStoreRef,
+    /// The media store itself, to make songs ready in.
+    pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
+    pub(crate) ready: Arc<Ready>,
     pub(crate) rate: u32,
 }
 
@@ -238,5 +335,9 @@ impl set_performance::Engine for SetStage {
 
     fn rate(&self) -> u32 {
         self.rate
+    }
+
+    fn prepare(&self, folders: &[std::path::PathBuf]) {
+        prepare(&self.streamed, &self.ready, folders);
     }
 }

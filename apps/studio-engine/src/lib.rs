@@ -58,6 +58,7 @@ pub(crate) use parts::video::{Capture, Pictures};
 pub(crate) use parts::midi::{MidiHost};
 pub(crate) use parts::devices::{Device};
 pub(crate) use parts::setlists::{Setlists};
+pub use parts::setlists::Readiness;
 pub(crate) use parts::mix::{Mix, Live, wire};
 
 /// Who asked for an action [`Engine::run`] hands a part: its request's author.

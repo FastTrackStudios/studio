@@ -92,6 +92,11 @@ impl Engine for FakeEngine {
     fn rate(&self) -> u32 {
         RATE
     }
+
+    fn prepare(&self, folders: &[std::path::PathBuf]) {
+        let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
+        self.room().log.push(format!("prepare {}", folders.join(" ")));
+    }
 }
 
 fn id() -> SetlistId {
@@ -159,6 +164,19 @@ fn opening_loads_the_first_song_that_is_here_and_doesnt_play() {
     assert_eq!((followed.entry, followed.song.0.as_str(), followed.folder.as_str()), (EntryId(2), "one", "/One"));
     assert_eq!(followed.key, Some(Key::major(4)), "the song's own key");
     assert_eq!(performer.performance().unwrap().playable, vec![EntryId(2), EntryId(3), EntryId(5)]);
+}
+
+/// Opened, the first song is loaded, then the engine is asked to make
+/// every song that's here ready (a song not here is left out).
+#[test]
+fn opening_asks_the_engine_to_make_every_song_here_ready_after_the_first_is_loaded() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let log = engine.room().log.clone();
+    let load = log.iter().position(|line| line == "load /One").expect("the first song loaded");
+    let prepare = log.iter().position(|line| line.starts_with("prepare")).expect("asked to make the songs ready");
+    assert!(load < prepare, "{log:?}");
+    assert_eq!(log[prepare], "prepare /One /Two /Three");
 }
 
 #[test]
