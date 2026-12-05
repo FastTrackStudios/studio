@@ -123,9 +123,15 @@ fn message_bytes(channel: u8, message: Message) -> [u8; 3] {
 /// item's edges (a note that starts before its item isn't played; one that
 /// runs past it ends with it).
 pub fn schedule(items: &[&Item], song: &Song<'_>, rate: SampleRate) -> Schedule {
+    schedule_with(items, song, rate, |item| MidiItem::of(item).map(std::sync::Arc::new))
+}
+
+/// [`schedule`], each item's content as `content` gives it (decoded, or
+/// kept from before).
+fn schedule_with(items: &[&Item], song: &Song<'_>, rate: SampleRate, mut content: impl FnMut(&Item) -> Option<std::sync::Arc<MidiItem>>) -> Schedule {
     let mut schedule = Schedule::default();
     for item in items.iter().filter(|item| !item.muted) {
-        if let Some(content) = MidiItem::of(item) {
+        if let Some(content) = content(item) {
             add_item(&mut schedule, item, &content, song, rate);
         }
     }
@@ -373,7 +379,7 @@ impl KindPlayer for MidiItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = MidiItemPlayer::pair();
-        (Box::new(processor), Box::new(Follower { controller, rate: self.rate }))
+        (Box::new(processor), Box::new(Follower { controller, rate: self.rate, decoded: std::sync::Mutex::default() }))
     }
 }
 
@@ -381,10 +387,35 @@ impl KindPlayer for MidiItems {
 struct Follower {
     controller: MidiItemPlayerController,
     rate: SampleRate,
+    /// Each item's content decoded, by its data's shared map (the copy kept
+    /// so the address stays its own): decoded once a map, not on every
+    /// follow (going to another song of a setlist and back decoded every
+    /// item each time).
+    decoded: std::sync::Mutex<std::collections::HashMap<usize, (item::KindData, std::sync::Arc<MidiItem>)>>,
 }
+
+/// Decoded contents kept at most, then begun again.
+const DECODED_AT_MOST: usize = 50_000;
 
 impl ItemPlayer for Follower {
     fn follow(&self, items: &[&Item], song: &Song<'_>) {
-        self.controller.play(schedule(items, song, self.rate));
+        let mut decoded = self.decoded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let content = |item: &Item| {
+            let key = item.data.address();
+            if let Some((data, content)) = decoded.get(&key)
+                && data.shares(&item.data)
+            {
+                return Some(content.clone());
+            }
+            let content = std::sync::Arc::new(MidiItem::of(item)?);
+            if decoded.len() >= DECODED_AT_MOST {
+                decoded.clear();
+            }
+            decoded.insert(key, (item.data.clone(), content.clone()));
+            Some(content)
+        };
+        let schedule = schedule_with(items, song, self.rate, content);
+        drop(decoded);
+        self.controller.play(schedule);
     }
 }
