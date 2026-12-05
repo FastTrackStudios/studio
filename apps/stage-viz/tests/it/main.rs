@@ -4,4 +4,5 @@
 //! structure (fixture count, lit count), never by pixels.
 
 mod colour;
+mod frame;
 mod scene;

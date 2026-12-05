@@ -358,10 +358,10 @@ impl LightingSource {
         let hand = shared.hand;
         let safety = shared.safety.clone();
         let leader = shared.items.keys().next().copied();
-        // The timeline's presses as the desk plays them (#1149 step 4).
-        let mut all: Vec<Item> = shared.items.values().flatten().map(|item| desk_items::resolve_item(item, &shared.desk, &shared.live, &shared.palettes)).collect();
-        // The desk, over the timeline's items (its clips above theirs).
-        all.extend(desk_items::item(&shared.desk, &shared.live, &shared.palettes, DESK));
+        // The timeline's presses as the desk plays them, under the override
+        // rule (#1149 steps 4 and 5), and the desk over them.
+        let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        let all = desk_items::played(&timeline, &shared.desk, &shared.live, &shared.palettes, &tempo, DESK);
         let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
         drop(shared);
         let lighting = self.get();

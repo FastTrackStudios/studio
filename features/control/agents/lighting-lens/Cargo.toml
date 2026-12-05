@@ -19,6 +19,9 @@ track.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 lighting-item.workspace = true
+# The desk: its columns and entries read, presses placed and played.
+playback.workspace = true
+desk-items.workspace = true
 show-cook.workspace = true
 stage-picture.workspace = true
 

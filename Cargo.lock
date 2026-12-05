@@ -5700,6 +5700,8 @@ dependencies = [
  "palette 0.1.0",
  "patch",
  "playback",
+ "tempo-map",
+ "time 0.1.0",
  "track",
 ]
 
@@ -11209,8 +11211,10 @@ dependencies = [
  "actions",
  "architect-surface",
  "base64 0.22.1",
+ "desk-items",
  "item",
  "lighting-item",
+ "playback",
  "project",
  "serde_json",
  "session",

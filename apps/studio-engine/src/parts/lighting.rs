@@ -61,7 +61,7 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
-                let next = lighting.live().apply(&desk, press, &by).map_err(Refusal::Playback)?;
+                let next = lighting.live().apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
                 lighting.set_live(next.clone());
                 Ok(answer(serde_json::to_value(next)))
             }

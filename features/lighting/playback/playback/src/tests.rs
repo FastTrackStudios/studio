@@ -49,7 +49,7 @@ fn hand() -> Owner {
 }
 
 fn press(live: &Live, action: PlaybackAction, by: &Owner) -> Live {
-    live.apply(&desk(), &action, by).unwrap_or_else(|why| panic!("{action:?}: {why}"))
+    live.apply(&desk(), &action, by, 0.0).unwrap_or_else(|why| panic!("{action:?}: {why}"))
 }
 
 #[test]
@@ -122,15 +122,15 @@ fn a_select_in_an_exclusive_column_releases_the_one_before_and_is_the_same_twice
     assert_eq!(press(&accent, PlaybackAction::SelectEntry { column: WASH, entry: EntryId(2) }, &hand()), accent, "the same press twice");
     let zones = press(&press(&Live::default(), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) }, &hand()), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) }, &hand());
     assert_eq!(zones.columns[&ZONES].live, vec![EntryId(1)], "stacked once in a column of any");
-    assert_eq!(Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(9) }, &hand()), Err(PlaybackError::UnknownEntry { column: 1, entry: 9 }));
-    assert_eq!(Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: ColumnId(9), entry: EntryId(1) }, &hand()), Err(PlaybackError::UnknownColumn { column: 9 }));
+    assert_eq!(Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(9) }, &hand(), 0.0), Err(PlaybackError::UnknownEntry { column: 1, entry: 9 }));
+    assert_eq!(Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: ColumnId(9), entry: EntryId(1) }, &hand(), 0.0), Err(PlaybackError::UnknownColumn { column: 9 }));
 }
 
 #[test]
 fn a_flash_is_held_never_selected_and_never_takes_the_column() {
     let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &Owner::Auto);
-    assert_eq!(live.apply(&desk(), &PlaybackAction::SelectEntry { column: HITS, entry: EntryId(1) }, &hand()), Err(PlaybackError::FlashSelected { column: 2, entry: 1 }));
-    assert_eq!(live.apply(&desk(), &PlaybackAction::FlashEntry { column: WASH, entry: EntryId(1), down: true }, &hand()), Err(PlaybackError::LatchFlashed { column: 1, entry: 1 }));
+    assert_eq!(live.apply(&desk(), &PlaybackAction::SelectEntry { column: HITS, entry: EntryId(1) }, &hand(), 0.0), Err(PlaybackError::FlashSelected { column: 2, entry: 1 }));
+    assert_eq!(live.apply(&desk(), &PlaybackAction::FlashEntry { column: WASH, entry: EntryId(1), down: true }, &hand(), 0.0), Err(PlaybackError::LatchFlashed { column: 1, entry: 1 }));
     let held = press(&live, PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: true }, &hand());
     assert_eq!(held.columns[&HITS].held, vec![EntryId(1)]);
     assert_eq!(held.columns[&HITS].owner, Owner::Timeline, "a flash doesn't change the owner");
@@ -161,7 +161,7 @@ fn a_release_lets_go_of_the_lock_and_a_lock_holds() {
     assert!(locked.columns[&WASH].locked);
     let released = press(&locked, PlaybackAction::ReleaseColumn { column: WASH }, &hand());
     assert_eq!((released.columns[&WASH].live.len(), released.columns[&WASH].locked), (0, false));
-    assert_eq!(live.apply(&desk(), &PlaybackAction::LockColumn { column: ColumnId(9), on: true }, &hand()), Err(PlaybackError::UnknownColumn { column: 9 }));
+    assert_eq!(live.apply(&desk(), &PlaybackAction::LockColumn { column: ColumnId(9), on: true }, &hand(), 0.0), Err(PlaybackError::UnknownColumn { column: 9 }));
 }
 
 #[test]
@@ -171,15 +171,15 @@ fn a_parameter_is_set_within_its_range() {
     let half = press(&live, PlaybackAction::SetColumnParam { column: WASH, param: Param::Rate, value: 0.5 }, &hand());
     assert_eq!((half.columns[&WASH].params.rate, half.columns[&WASH].params.level), (0.5, 0.4));
     for (param, value) in [(Param::Level, 1.5), (Param::Rate, 16.0), (Param::Size, -0.1), (Param::Phase, 400.0), (Param::Fade, f32::NAN)] {
-        assert!(matches!(live.apply(&desk(), &PlaybackAction::SetColumnParam { column: WASH, param, value }, &hand()), Err(PlaybackError::ParamOutOfRange { .. })), "{param:?} {value}");
+        assert!(matches!(live.apply(&desk(), &PlaybackAction::SetColumnParam { column: WASH, param, value }, &hand(), 0.0), Err(PlaybackError::ParamOutOfRange { .. })), "{param:?} {value}");
     }
 }
 
 #[test]
 fn the_automation_never_changes_a_pin() {
     for action in [PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) }, PlaybackAction::ReleaseColumn { column: ZONES }, PlaybackAction::SetColumnParam { column: ZONES, param: Param::Level, value: 0.5 }] {
-        assert_eq!(Live::default().apply(&desk(), &action, &Owner::Auto), Err(PlaybackError::PinnedColumn { column: 4 }), "{action:?}");
-        assert!(Live::default().apply(&desk(), &action, &hand()).is_ok(), "a hand may");
+        assert_eq!(Live::default().apply(&desk(), &action, &Owner::Auto, 0.0), Err(PlaybackError::PinnedColumn { column: 4 }), "{action:?}");
+        assert!(Live::default().apply(&desk(), &action, &hand(), 0.0).is_ok(), "a hand may");
     }
 }
 
@@ -194,4 +194,14 @@ fn the_actions_read_from_their_names() {
     .unwrap();
     assert!(matches!(add, DeskAction::AddDeskEntry { entry, .. } if entry.mode == Mode::Latch && !entry.releases_all));
     let _ = "x".to_string();
+}
+
+#[test]
+fn a_press_takes_the_column_from_the_playhead_and_the_timeline_from_nowhere() {
+    let by_hand = Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &hand(), 12.5).unwrap();
+    assert_eq!(by_hand.columns[&WASH].since, Some(12.5));
+    let by_timeline = Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &Owner::Timeline, 12.5).unwrap();
+    assert_eq!(by_timeline.columns[&WASH].since, None, "the timeline holds nothing: its clips say when");
+    let all = by_hand.apply(&desk(), &PlaybackAction::ReleaseAll, &hand(), 20.0).unwrap();
+    assert!(all.columns.get(&WASH).is_none_or(|state| state.since.is_none()));
 }

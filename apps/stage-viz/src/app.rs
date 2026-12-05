@@ -53,6 +53,9 @@ pub struct Input {
     /// The UDP port the Art-Net listener binds (`dmx::ARTNET_PORT`, 6454,
     /// by default).
     pub artnet_port: u16,
+    /// One frame given instead of the wire (`--frame`: a show's moment
+    /// rendered offline): its universes' levels; nothing is listened to.
+    pub frame: Option<Vec<(u16, Vec<u8>)>>,
 }
 
 /// Everything the CLI can set. A plain struct, so `main.rs` stays
@@ -1103,14 +1106,21 @@ impl Plugin for VizPlugin {
 
 /// Opens a window on the venue, lit by what arrives on the wire, until it
 /// is closed; or, for a still, waits for the first frame to arrive and
-/// renders it. The wire is the only input: what the viewer shows is what
-/// was sent.
+/// renders it. The wire is the only input, what the viewer shows is what
+/// was sent; or a frame given (`Input::frame`), which is all it shows.
 pub fn run(config: VizConfig, input: &Input, gdtf: Option<GdtfLibrary>) {
     let dmx = DmxUniverses::new();
-    start_input(&config.venue, input, &dmx);
+    match &input.frame {
+        Some(frame) => {
+            for (universe, levels) in frame {
+                dmx.write_universe(*universe, levels);
+            }
+        }
+        None => start_input(&config.venue, input, &dmx),
+    }
     match config.snapshot.clone() {
         Some(path) => {
-            let arrived = wait_for_dmx(&dmx, config.wait);
+            let arrived = input.frame.is_some() || wait_for_dmx(&dmx, config.wait);
             tracing::info!(arrived, wait_secs = config.wait.as_secs_f64(), "stage-viz: still");
             run_snapshot(config, dmx, gdtf, &path);
         }

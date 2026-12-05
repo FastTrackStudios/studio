@@ -33,6 +33,43 @@ pub const SACN_PORT: u16 = 5568;
 /// The standard Art-Net port, where an Art-Net listener binds by default.
 pub const ARTNET_PORT: u16 = 6454;
 
+/// One frame's universes from JSON, as Studio answers them: the engine's
+/// `lights_read.frame` (with `bytes`), the lighting lens's `lighting.frame`,
+/// or either wrapped as an MCP tool's `{"result": …}`. Each universe is
+/// `{"universe": n, "bytes": [512 levels]}`.
+///
+/// # Errors
+/// What's missing or isn't a byte, in words.
+pub fn frame_from_json(value: &serde_json::Value) -> Result<Vec<(u16, Vec<u8>)>, String> {
+    let body = value.get("result").unwrap_or(value);
+    let universes = body
+        .get("universes")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("a frame has `universes`: [{\"universe\": n, \"bytes\": [...]}] (ask lights_read.frame with bytes, or lighting.frame)")?;
+    if universes.is_empty() {
+        return Err("the frame has no universes: nothing is patched".into());
+    }
+    universes
+        .iter()
+        .map(|universe| {
+            let number = universe
+                .get("universe")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or("each universe has a `universe` number")?;
+            let bytes = universe
+                .get("bytes")
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| format!("universe {number} has no `bytes`"))?
+                .iter()
+                .map(|b| b.as_u64().and_then(|b| u8::try_from(b).ok()))
+                .collect::<Option<Vec<u8>>>()
+                .ok_or_else(|| format!("universe {number}'s bytes are 0 to 255"))?;
+            Ok((number, bytes))
+        })
+        .collect()
+}
+
 /// Shared live state: one 512-byte frame per universe, last-write-wins
 /// across whichever protocol delivered it. Cheap to clone (`Arc`) — hand a
 /// copy to the render loop and to each listener thread.

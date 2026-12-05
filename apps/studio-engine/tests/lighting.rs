@@ -811,3 +811,43 @@ fn an_item_reads_back_what_no_press_could_play() {
     let unreachable = press(&engine, serde_json::json!({ "action": "lighting_item_read.unreachable", "item": 1 }));
     assert_eq!(unreachable, serde_json::json!([1, 2]), "{unreachable}");
 }
+
+/// [`pressing`] Blue on the Left colour column twice: beats 0 to 4 (1 s to
+/// 3 s at 120, the item starting at 1 s) and 6 to 10 (4 s to 6 s).
+fn pressing_blue_twice() -> LightingItem {
+    let item = pressing(1, "Blue", 0.0, 4.0, 0.0);
+    let clip = Clip::new(ClipId(4), LaneId(3), 6.0, 4.0, ClipContent::Press { entry: "Blue".into() });
+    item.apply(&Edit::AddClip { clip }).unwrap()
+}
+
+/// The override rule (#1149 step 5): a hand's White, pressed at 2 s during
+/// the timeline's first Blue, holds through the gap and until the column's
+/// next clip at 4 s, which takes the column back.
+#[test]
+fn a_hands_select_holds_until_the_columns_next_clip() {
+    let engine = desk_engine_of(&pressing_blue_twice());
+    let blue = par_one(&engine, 2.0);
+    assert!(blue[3] > 200 && blue[1] < 30, "the timeline's first Blue: {blue:?}");
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }));
+    let white = par_one(&engine, 0.05);
+    assert!(white[1] > 200 && white[2] > 200, "the hand's White: {white:?}");
+    let gap = par_one(&engine, 1.45);
+    assert_eq!(gap, white, "3.5 s, between the clips: still the hand's");
+    let next = par_one(&engine, 1.0);
+    assert_eq!(next, blue, "4.5 s: the next clip took the column back");
+}
+
+/// Locked, a hand's select outlasts the next clip; released, the timeline's
+/// press plays at once (#1149 step 5).
+#[test]
+fn a_locked_column_outlasts_the_next_clip_until_released() {
+    let engine = desk_engine_of(&pressing_blue_twice());
+    let blue = par_one(&engine, 2.0);
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }));
+    press(&engine, serde_json::json!({ "action": "playback.lock_column", "column": 1, "on": true }));
+    let white = par_one(&engine, 2.5);
+    assert!(white[1] > 200 && white[2] > 200, "4.5 s, in the next clip: still the hand's White: {white:?}");
+    press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
+    let again = par_one(&engine, 0.05);
+    assert_eq!(again, blue, "released: the timeline's Blue");
+}

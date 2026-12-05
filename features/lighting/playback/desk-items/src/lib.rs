@@ -28,14 +28,23 @@
 //! selecting that entry makes (the same content, the column's target, its
 //! tier's priority), over the press's own time, fades, level, rate and
 //! phase: what the timeline presses and what a hand presses light alike.
-//! A column is the timeline's unless someone else has something live on
-//! it ([`timelines`]); its presses then wait (until the hand lets go: the
-//! override rule of step 5 refines it). [`unreachable`] lists what an item
-//! plays that no press could.
+//! [`unreachable`] lists what an item plays that no press could.
+//!
+//! **The override rule** (#1149 step 5, stated in `playback`): a hand's
+//! select holds its column from when it was pressed until the column's next
+//! press on the timeline, [`playback::HOLD_BARS`] bars where there is none,
+//! or until released when locked ([`holds`]). Each hold is a window of the
+//! timeline: the hand's clip plays inside it and the timeline's presses of
+//! that column are cut out of it ([`resolve`]), so a frame anywhere, played
+//! to or sought to, is the rule's without a rebuild per frame.
+
+use std::collections::BTreeMap;
 
 use lighting_item::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem, Palettes, PresetKind};
 use palette::{Body, PaletteKind, Position};
-use playback::{Column, ColumnId, Content, Desk, Entry, Family, Live, Owner, Params, Tier};
+use playback::{Column, ColumnId, Content, Desk, Entry, Family, HOLD_BARS, Live, Owner, Params, Tier};
+use tempo_map::TempoMap;
+use time::{Beats, Seconds};
 
 /// A look column's priority: above every timeline clip (the timeline's
 /// run 2 to 4, Daslight's).
@@ -98,33 +107,133 @@ pub fn content(entry: &Entry, family: Family, palettes: &palette::Palettes) -> O
     }
 }
 
-/// One clip of `column`'s lane playing `entry` with `params`, numbered `id`.
-fn clip(id: u32, column: &Column, content: ClipContent, params: &Params) -> Clip {
+/// One clip of `column`'s lane playing `content` with `params`, numbered
+/// `id`, from beat `start` for `length`.
+fn clip(id: u32, column: &Column, content: ClipContent, params: &Params, (start, length): (f64, f64)) -> Clip {
     Clip {
         intensity: f64::from(params.level.clamp(0.0, 1.0)),
         speed: f64::from(params.rate),
         phase: f64::from(params.phase / 360.0).clamp(0.0, 1.0),
         blend: Blend::Ltp,
         priority: priority(column.tier),
-        ..Clip::new(ClipId(id), LaneId(column.id.0), 0.0, FOREVER_BEATS, content)
+        ..Clip::new(ClipId(id), LaneId(column.id.0), start, length, content)
     }
 }
 
-/// The desk, as `live` has it, as one lighting item's content: a lane per
-/// column, a clip per live entry and held flash. Empty (no lanes) for a
-/// desk with no columns.
+/// A hold of the override rule: from `since` until `until` seconds of the
+/// timeline (`until` infinite: until released).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hold {
+    pub since: f64,
+    pub until: f64,
+}
+
+/// Every column someone other than the timeline holds, and when.
+pub type Holds = BTreeMap<ColumnId, Hold>;
+
+/// Where a timeline item's content is: its beats as seconds and back.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    /// The tempo map's beat where its content starts.
+    origin: f64,
+    rate: f64,
+}
+
+impl Place {
+    fn of(item: &item::Item, tempo: &TempoMap) -> Place {
+        Place { origin: tempo.beats_at(Seconds(item.position - item.offset)).0, rate: item.rate }
+    }
+
+    fn seconds(self, beat: f64, tempo: &TempoMap) -> f64 {
+        tempo.seconds_at(Beats(self.origin + beat / self.rate)).0
+    }
+
+    /// Beat of the content at `seconds`; infinite stays infinite.
+    fn beat(self, seconds: f64, tempo: &TempoMap) -> f64 {
+        if seconds.is_finite() { (tempo.beats_at(Seconds(seconds)).0 - self.origin) * self.rate } else { seconds }
+    }
+}
+
+/// When each column's presses start on the timeline, in seconds, by start:
+/// every press of `items` (lighting items on the timeline, not muted) on a
+/// lane that plays a column, inside its item. A column a lane plays with
+/// no press in it is there, with none.
 #[must_use]
-pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes) -> LightingItem {
+pub fn press_starts(items: &[item::Item], tempo: &TempoMap) -> BTreeMap<ColumnId, Vec<f64>> {
+    let mut starts: BTreeMap<ColumnId, Vec<f64>> = BTreeMap::new();
+    for item in items.iter().filter(|item| item.kind == lighting_item::KIND && !item.muted) {
+        let Some(lighting) = LightingItem::from_data(&item.data) else { continue };
+        let place = Place::of(item, tempo);
+        for lane in lighting.lanes.iter().filter(|lane| !lane.muted) {
+            let Some(column) = lane.column else { continue };
+            let found = starts.entry(column).or_default();
+            for clip in lighting.clips_on(lane.id).filter(|clip| !clip.muted && matches!(clip.content, ClipContent::Press { .. })) {
+                let at = place.seconds(clip.start, tempo);
+                if at >= item.position && at < item.position + item.length {
+                    found.push(at);
+                }
+            }
+        }
+    }
+    for found in starts.values_mut() {
+        found.sort_by(f64::total_cmp);
+    }
+    starts
+}
+
+/// The override rule over `live`: each column someone other than the
+/// timeline has something selected on, held from its `since` until the
+/// column's next press in `starts` ([`press_starts`]), [`HOLD_BARS`] bars
+/// where it has none, or until released when locked or when no lane of the
+/// timeline plays it.
+#[must_use]
+pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMap) -> Holds {
+    live.columns
+        .iter()
+        .filter(|(_, state)| state.owner != Owner::Timeline && !state.live.is_empty())
+        .map(|(column, state)| {
+            let since = state.since.unwrap_or(0.0);
+            let until = match starts.get(column) {
+                _ if state.locked => f64::INFINITY,
+                None => f64::INFINITY,
+                Some(starts) => starts.iter().copied().find(|at| *at > since).unwrap_or_else(|| {
+                    let bar = tempo.bar_at(Seconds(since));
+                    tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.bar + HOLD_BARS, ..bar }).0
+                }),
+            };
+            (*column, Hold { since, until })
+        })
+        .collect()
+}
+
+/// The desk, as `live` has it, as one lighting item's content (on the
+/// timeline from its start, beats from 0 s): a lane per column, a clip per
+/// live entry and held flash. A held column's entries play over its hold
+/// ([`Holds`]); the timeline's own selections and held flashes for as long
+/// as anything plays. Empty (no lanes) for a desk with no columns.
+#[must_use]
+pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Holds, tempo: &TempoMap) -> LightingItem {
     let mut lanes = Vec::new();
-    let mut clips = std::collections::BTreeMap::new();
+    let mut clips = BTreeMap::new();
     let mut next = 1;
+    let beat = |seconds: f64| tempo.beats_at(Seconds(seconds)).0;
     for column in &desk.columns {
         lanes.push(Lane { target: column.target.clone(), ..Lane::new(LaneId(column.id.0), column.name.clone()) });
         let Some(state) = live.columns.get(&column.id) else { continue };
-        for id in state.live.iter().chain(&state.held) {
+        let held = match holds.get(&column.id) {
+            Some(hold) if hold.until.is_finite() => (beat(hold.since), beat(hold.until) - beat(hold.since)),
+            Some(hold) => (beat(hold.since), FOREVER_BEATS),
+            None => (0.0, FOREVER_BEATS),
+        };
+        let selected = state.live.iter().map(|id| (id, held));
+        let flashed = state.held.iter().map(|id| (id, (0.0, FOREVER_BEATS)));
+        for (id, time) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };
             let Some(content) = content(entry, column.family, palettes) else { continue };
-            let made = clip(next, column, content, &state.params);
+            if time.1 <= 0.0 {
+                continue;
+            }
+            let made = clip(next, column, content, &state.params, time);
             clips.insert(made.id, made);
             next += 1;
         }
@@ -136,16 +245,9 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes) -> Lightin
 /// from the timeline's start, as long as anything plays. None while
 /// nothing on the desk plays (no clip).
 #[must_use]
-pub fn item(desk: &Desk, live: &Live, palettes: &palette::Palettes, (id, track): (item::ItemId, track::TrackId)) -> Option<item::Item> {
-    let lights = lights(desk, live, palettes);
+pub fn item(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Holds, tempo: &TempoMap, (id, track): (item::ItemId, track::TrackId)) -> Option<item::Item> {
+    let lights = lights(desk, live, palettes, holds, tempo);
     (!lights.clips.is_empty()).then(|| lights.item(id, track, 0.0, FOREVER_BEATS))
-}
-
-/// Whether `column` is the timeline's: nobody else has anything of it live
-/// or held (a hand or the automation that let go gives it back).
-#[must_use]
-pub fn timelines(live: &Live, column: ColumnId) -> bool {
-    live.columns.get(&column).is_none_or(|state| state.owner == Owner::Timeline || (state.live.is_empty() && state.held.is_empty()))
 }
 
 /// The column `lane` of `lighting` plays, as `desk` has it.
@@ -153,29 +255,66 @@ fn column_of<'d>(lighting: &LightingItem, lane: LaneId, desk: &'d Desk) -> Optio
     desk.column(lighting.lane(lane)?.column?)
 }
 
+/// `clip` with `[from, to)` beats cut out of it: nothing, one piece or two
+/// (the second numbered `new_id`). A cut piece starts or ends without the
+/// fade it lost (a split's rule); the second's content starts where it was.
+fn cut(clip: &Clip, (from, to): (f64, f64), new_id: ClipId) -> Vec<Clip> {
+    if clip.end() <= from || clip.start >= to {
+        return vec![clip.clone()];
+    }
+    let mut pieces = Vec::new();
+    if clip.start < from {
+        let length = from - clip.start;
+        pieces.push(Clip { length, fade_in: clip.fade_in.min(length), fade_out: 0.0, ..clip.clone() });
+    }
+    if clip.end() > to {
+        let length = clip.end() - to;
+        pieces.push(Clip {
+            id: if pieces.is_empty() { clip.id } else { new_id },
+            start: to,
+            length,
+            offset: clip.offset + (to - clip.start) * clip.speed,
+            fade_in: 0.0,
+            fade_out: clip.fade_out.min(length),
+            ..clip.clone()
+        });
+    }
+    pieces
+}
+
 /// `lighting` with its presses resolved against the desk: each the clip a
-/// hand selecting its entry makes, over the press's time; a press of a
-/// column someone else holds, of an entry its column doesn't have, on a
-/// lane that plays no column, or of an entry that plays nothing, gone.
-/// Its other clips as they are.
+/// hand selecting its entry makes, over the press's time less what a hold
+/// of its column covers (`held`: the hold in this item's beats); a press
+/// of an entry its column doesn't have, on a lane that plays no column, or
+/// of an entry that plays nothing, gone. Its other clips as they are.
 #[must_use]
-pub fn resolve(lighting: &LightingItem, desk: &Desk, live: &Live, palettes: &palette::Palettes) -> LightingItem {
-    let mut resolved = lighting.clone();
-    resolved.clips.retain(|_, clip| {
-        let ClipContent::Press { entry } = &clip.content else { return true };
-        let Some(column) = column_of(lighting, clip.lane, desk) else { return false };
-        if !timelines(live, column.id) {
-            return false;
-        }
-        let Some(content) = column.entries.iter().find(|e| e.name == *entry).and_then(|e| content(e, column.family, palettes)) else {
-            return false;
+pub fn resolve(lighting: &LightingItem, desk: &Desk, palettes: &palette::Palettes, held: &dyn Fn(ColumnId) -> Option<(f64, f64)>) -> LightingItem {
+    let mut resolved = LightingItem { lanes: lighting.lanes.clone(), clips: BTreeMap::new() };
+    let mut spare = lighting.clips.keys().last().map_or(1, |id| id.0 + 1);
+    for clip in lighting.clips.values() {
+        let ClipContent::Press { entry } = &clip.content else {
+            resolved.clips.insert(clip.id, clip.clone());
+            continue;
         };
-        clip.content = content;
-        clip.target.clone_from(&column.target);
-        clip.priority = priority(column.tier);
-        clip.blend = Blend::Ltp;
-        true
-    });
+        let Some(column) = column_of(lighting, clip.lane, desk) else { continue };
+        let Some(content) = column.entries.iter().find(|e| e.name == *entry).and_then(|e| content(e, column.family, palettes)) else {
+            continue;
+        };
+        let pieces = match held(column.id) {
+            Some(hold) => {
+                spare += 1;
+                cut(clip, hold, ClipId(spare - 1))
+            }
+            None => vec![clip.clone()],
+        };
+        for mut piece in pieces {
+            piece.content = content.clone();
+            piece.target.clone_from(&column.target);
+            piece.priority = priority(column.tier);
+            piece.blend = Blend::Ltp;
+            resolved.clips.insert(piece.id, piece);
+        }
+    }
     resolved
 }
 
@@ -185,14 +324,29 @@ pub fn presses(lighting: &LightingItem) -> bool {
     lighting.clips.values().any(|clip| matches!(clip.content, ClipContent::Press { .. }))
 }
 
-/// [`resolve`] for an item of the engine's: a lighting item that presses
-/// anything with its presses resolved, any other as it is.
+/// [`resolve`] for an item of the timeline's: a lighting item that presses
+/// anything with its presses resolved under `holds`, any other as it is.
 #[must_use]
-pub fn resolve_item(item: &item::Item, desk: &Desk, live: &Live, palettes: &palette::Palettes) -> item::Item {
+pub fn resolve_item(item: &item::Item, desk: &Desk, palettes: &palette::Palettes, holds: &Holds, tempo: &TempoMap) -> item::Item {
     match (item.kind == lighting_item::KIND).then(|| LightingItem::from_data(&item.data)).flatten() {
-        Some(lighting) if presses(&lighting) => item::Item { data: resolve(&lighting, desk, live, palettes).to_data(), ..item.clone() },
+        Some(lighting) if presses(&lighting) => {
+            let place = Place::of(item, tempo);
+            let held = |column: ColumnId| holds.get(&column).map(|hold| (place.beat(hold.since, tempo), place.beat(hold.until, tempo)));
+            item::Item { data: resolve(&lighting, desk, palettes, &held).to_data(), ..item.clone() }
+        }
         _ => item.clone(),
     }
+}
+
+/// What the engine plays of the timeline's `items` and the desk: each item
+/// with its presses resolved under the override rule, then the desk's own
+/// item (as [`item`], numbered `desk_item`) when anything on it plays.
+#[must_use]
+pub fn played(items: &[item::Item], desk: &Desk, live: &Live, palettes: &palette::Palettes, tempo: &TempoMap, desk_item: (item::ItemId, track::TrackId)) -> Vec<item::Item> {
+    let holds = holds(live, &press_starts(items, tempo), tempo);
+    let mut all: Vec<item::Item> = items.iter().map(|item| resolve_item(item, desk, palettes, &holds, tempo)).collect();
+    all.extend(item(desk, live, palettes, &holds, tempo, desk_item));
+    all
 }
 
 /// What `lighting` plays that no press of the desk could (the clips a

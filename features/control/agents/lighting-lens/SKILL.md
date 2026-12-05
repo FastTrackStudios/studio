@@ -70,6 +70,8 @@ Write down, per section, one line: which group, which colour, which level, movin
 
 Compare each section's line in your plan with what the check says. Look at one moment with `lighting_picture {"bar": 33}`: the stage from above as a picture, plus each fixture's colour and level.
 
+For the 3D stage: `lighting_frame {"bar": 33}` answers that moment's DMX bytes. Saved as a file, `stage-viz --venue <venue folder> --frame frame.json --snapshot chorus.png` renders the venue lit by exactly that, with no network and no engine playing.
+
 ## 5. Fix, and check again
 
 - A finding you meant (a blackout intro): leave it, and say so when you report.
@@ -83,6 +85,20 @@ Compare each section's line in your plan with what the check says. Look at one m
 
 Say, per section: what's lit, in what colour, at what level, moving or not; which hits are where; every finding left and why. Attach one `lighting_picture` of the chorus.
 
-## What changes when the desk lands (#1149 steps 2 to 4)
+## Programming with the desk (#1149 steps 4 and 5)
 
-The desk's columns and entries (`desk.*`) become what a show selects: a section's look will be an item that **presses desk entries** (one entry per column), not a clip with its own palettes. The plan above stays the same, and only step 3's write changes. You'll add the columns and entries once (colour, intensity/fx, position, beam per zone), then place items that select them. The check doesn't change, because it reads what the lights do.
+When the show has a desk (`lighting_palettes` lists `desk` columns), program it as **presses**, not as looks with their own palettes. A press selects one entry of one column for a span, exactly as a hand would, so the show and the person at the desk play the same thing.
+
+1. Read the desk: `lighting_palettes` answers each column (`column` id, `name`, `target`, `family`, `tier`), its `entries` (`entry` id, `name`, `plays`, `mode`) and what's `live` on it now.
+2. Missing a column? Add one: `desk_add_column {"index": 9, "column": {"id": 3, "name": "Pars colour", "target": {"group": "Pars"}, "family": "colour", "tier": "look", "exclusive": "one", "entries": [{"id": 1, "name": "Red", "mode": "latch", "content": {"content": "palette", "palette": {"kind": "colour", "name": "Red"}}}]}}`. Add an entry: `desk_add_desk_entry {"column": 3, "index": 9, "entry": {…}}`. A column sets one family only: a colour column colours, and an intensity column (an `intensity` palette like `{"kind": "intensity", "level": 1.0}`) lights. Most looks need both.
+3. `lighting_start_show` with a lane per column: `{"lanes": [{"name": "Pars colour", "column": 3}, {"name": "Pars level", "column": 4}]}`. The lane takes its column's target.
+4. `lighting_place` with `press`, once per section per column:
+   ```json
+   {"item": 12, "lane": 1, "at": {"section": "Chorus", "nth": 2}, "press": {"column": 3, "entry": "Red"}, "fade_in": 1}
+   ```
+   - `intensity` is the press's level, and `fade_in`/`fade_out` are in beats. No `target` or `priority`: those come from the column and its tier.
+   - A lane that plays no column takes the press's column. A lane playing another column refuses the press.
+   - An entry the column doesn't have is refused, and the refusal names the entries it does have.
+5. Check as before. `lighting_item_read_unreachable {"item": 12}` lists the clips no press could play (looks, effects, cues): in a show programmed on the desk, it's empty.
+
+While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
