@@ -77,3 +77,50 @@ fn out_of_the_black_as_presses_of_a_desk_plays_as_it_does_today() {
     assert!(lit > 10_000, "the song lights the rig ({lit} frames)");
     assert!(differ.is_empty(), "{} of 12,960 frames differ, the first: {:?}", differ.len(), &differ[..differ.len().min(8)]);
 }
+
+/// A press's fade in fades when sought into, as the engine plays it (#1149;
+/// the engine's own test is `seeking_mid_press_lands_where_playing_to_it_does`):
+/// on Out of the Black's rig, a level column on its first group pressed to
+/// Half from beat 8, fading in over 4 beats, nothing else playing. Read
+/// mid-fade it's between dark and Half; sought to straight, it's where
+/// playing through to it is.
+#[test]
+fn a_press_fades_in_when_sought_into() {
+    use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId};
+    let imported = imported();
+    let project = &imported.project;
+    let group = project.patch.groups().iter().find(|g| !g.chans.is_empty()).unwrap().name.clone();
+    let mut show = project.show.clone();
+    show.palettes.palettes.push(palette::Palette::new("Half", palette::Body::Intensity(palette::Intensity { level: 0.5 })));
+    let half = playback::Entry { id: playback::EntryId(1), name: "Half".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: "Half".into() } }, mode: playback::Mode::Latch, releases_all: false };
+    let column = playback::Column { entries: vec![half], ..playback::Column::new(playback::ColumnId(1), "level", Some(palette::Target::Group(group)), playback::Family::Intensity) };
+    show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
+    let press = Clip { fade_in: 4.0, ..Clip::new(ClipId(1), LaneId(1), 8.0, 8.0, ClipContent::Press { entry: "Half".into() }) };
+    let item = LightingItem { lanes: vec![Lane { column: Some(playback::ColumnId(1)), ..Lane::new(LaneId(1), "level") }], clips: [(press.id, press)].into_iter().collect() }
+        .item(item::ItemId(1), track::TrackId(1), 0.0, 10.0);
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(&[item], &show.desk, &playback::Live::default(), &show.palettes, &tempo, DESK);
+    let stage = || Stage::from_project(&project.patch, &project.fixtures, &show);
+    let frame = |lights: &mut ItemLights, k: u64, t: f64| lights.evaluate_at(k, time::Seconds(t), 0.0).universe(1).unwrap().to_vec();
+    // The press from beat 8 (4 s: the item at 0 s, 120 BPM) to beat 16
+    // (8 s), its fade over 4 beats to 6 s. Played through: 40 frames a
+    // second from 0 to 5 s (mid-fade), on to 6.5 s (faded in).
+    let mut through = lights(stage(), &played, &tempo);
+    let mut at = |k: u64| frame(&mut through, k, k as f64 / 40.0);
+    let dark = at(120);
+    let mut mid = Vec::new();
+    for k in 121..=200 {
+        mid = at(k);
+    }
+    let mut end = Vec::new();
+    for k in 201..=260 {
+        end = at(k);
+    }
+    // Sought to 5 s straight.
+    let mut sought = lights(stage(), &played, &tempo);
+    let seek = frame(&mut sought, 0, 5.0);
+    let lit = |frame: &[u8]| frame.iter().map(|b| u32::from(*b)).sum::<u32>();
+    assert!(lit(&dark) < lit(&mid) && lit(&mid) < lit(&end), "dark {} < mid-fade {} < at Half {}", lit(&dark), lit(&mid), lit(&end));
+    assert!(mid.iter().zip(&seek).all(|(a, b)| a.abs_diff(*b) <= 1), "sought to mid-fade lands where playing does");
+}
+

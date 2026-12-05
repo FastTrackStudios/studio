@@ -785,22 +785,27 @@ fn a_hand_on_a_pressed_column_takes_it_and_gives_it_back() {
 }
 
 /// Seeking into the middle of a press's fade lands where playing through
-/// to it does: the Left level column's Half fading in over 4 beats (two
-/// seconds at the test's 120), read half way (#1149 step 4). Within a
-/// byte: the frames after a seek fall on their own clock, a frame's step of
-/// the fade at most apart.
+/// to it does: the Left level column's Half from beat 8 (5 s: the item
+/// starts at 1 s, 120 BPM), fading in over 4 beats (to 7 s), read half way
+/// at 6 s (#1149 step 4). After the red cue on Left has ended (beat 8): a
+/// timeline press is one of the timeline's looks, its level highest-wins
+/// with another timeline clip's on the same fixtures, so over the cue at
+/// full a Half shows nothing (a hand's select, over the timeline, would).
+/// Within a byte: the frames after a seek fall on their own clock, a
+/// frame's step of the fade at most apart.
 #[test]
 fn seeking_mid_press_lands_where_playing_to_it_does() {
     use studio_engine::EngineAction;
-    let played = desk_engine_of(&pressing(2, "Half", 0.0, 8.0, 4.0));
-    let through = par_one(&played, 2.05);
-    let sought = desk_engine_of(&pressing(2, "Half", 0.0, 8.0, 4.0));
-    sought.execute(EngineAction::Transport(TransportAction::Seek { seconds: 2.0 })).unwrap();
+    let played = desk_engine_of(&pressing(2, "Half", 8.0, 8.0, 4.0));
+    let through = par_one(&played, 6.05);
+    let sought = desk_engine_of(&pressing(2, "Half", 8.0, 8.0, 4.0));
+    sought.execute(EngineAction::Transport(TransportAction::Seek { seconds: 6.0 })).unwrap();
     let seek = par_one(&sought, 0.05);
     assert!((i32::from(through[0]) - i32::from(seek[0])).abs() <= 1, "the level played through {through:?}, sought {seek:?}");
     assert_eq!(through[1..], seek[1..], "the colour alike");
     let faded = par_one(&played, 1.5);
-    assert_ne!(through[0], faded[0], "read mid-fade, not after it: {through:?} against {faded:?}");
+    assert!((i32::from(faded[0]) - 128).abs() <= 2, "at Half once faded in: {faded:?}");
+    assert!(through[0] > 20 && through[0] < 110, "read mid-fade, between dark and Half: {through:?}");
 }
 
 /// What an item plays that no press could, read back: the two cue clips,
@@ -905,3 +910,4 @@ fn a_show_is_converted_to_presses_only_once_and_says_what_it_left() {
     let answer = press(&engine, serde_json::json!({ "action": "desk_convert.convert_show" }));
     assert_eq!((answer["presses"].clone(), answer["left_as_they_were"].clone(), answer["columns"].clone()), (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)), "{answer}");
 }
+
