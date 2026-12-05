@@ -170,6 +170,8 @@ struct Found {
     clip: Source,
     at: f64,
     level: f64,
+    /// Its fades alone: how far it has crossfaded from what's under it.
+    fade: f64,
     blend: Blend,
     priority: u8,
 }
@@ -454,6 +456,7 @@ impl ItemLights {
                         clip,
                         at: c.at,
                         level: c.level,
+                        fade: c.fade,
                         blend: c.blend,
                         priority: c.priority,
                     },
@@ -490,6 +493,8 @@ impl ItemLights {
             let plays = |chan: &ChanId| on.is_none_or(|on| on.binary_search(chan).is_ok());
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let level = found.level as f32;
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let fade = found.fade as f32;
             for (key, value) in values {
                 if !plays(&key.0) {
                     continue;
@@ -505,10 +510,14 @@ impl ItemLights {
                         let slot = out.entry(key).or_insert(value);
                         *slot = slot.max(value);
                     }
+                    // A level over the layers below crossfades from them
+                    // (`items::faded_over`), as the cook does.
+                    Blend::Ltp if key.1 == Attribute::Dimmer => {
+                        dimmed.insert(key.0.clone(), found.priority);
+                        let below = out.get(&key).copied().unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
+                        out.insert(key, crate::items::faded_over(below, value, fade));
+                    }
                     Blend::Ltp => {
-                        if key.1 == Attribute::Dimmer {
-                            dimmed.insert(key.0, found.priority);
-                        }
                         out.insert(key, value);
                     }
                     Blend::Htp => {

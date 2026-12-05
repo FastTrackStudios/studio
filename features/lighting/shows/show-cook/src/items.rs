@@ -260,6 +260,20 @@ pub fn values_of(
     out.over(defaults)
 }
 
+/// A dimmer set at `value` (its level × its fades, `fade`) over the layers
+/// below showing `below`: crossfaded from them as its fades move, as a
+/// desk's fader takes a level over what's under it, not raised from black
+/// (#1149: a pinned level press faded in from 1%). Faded all the way in,
+/// `value`.
+#[must_use]
+pub(crate) fn faded_over(below: f32, value: f32, fade: f32) -> f32 {
+    if fade >= 1.0 {
+        return value;
+    }
+    let scaled = if fade > f32::EPSILON { value / fade } else { 0.0 };
+    below + (scaled - below) * fade
+}
+
 /// Contributions' values stacked in order.
 #[derive(Default)]
 struct Layers {
@@ -286,6 +300,8 @@ impl Layers {
         let Layers { out, intents, dimmed, moved } = self;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let fade = contribution.fade as f32;
         for (key, value) in values {
             if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
                 let rest = defaults.get(&key).copied().unwrap_or(0.0);
@@ -300,10 +316,12 @@ impl Layers {
                     let slot = out.entry(key).or_insert(value);
                     *slot = slot.max(value);
                 }
+                Blend::Ltp if key.1 == Attribute::Dimmer => {
+                    dimmed.insert(key.0.clone(), contribution.priority);
+                    let below = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
+                    out.insert(key, faded_over(below, value, fade));
+                }
                 Blend::Ltp => {
-                    if key.1 == Attribute::Dimmer {
-                        dimmed.insert(key.0, contribution.priority);
-                    }
                     out.insert(key, value);
                 }
                 Blend::Htp => {

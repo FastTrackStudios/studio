@@ -86,7 +86,8 @@ pub struct Reading {
 /// [`picture`] reads them, in the patch's order: what `lights_read.frame`
 /// answers.
 pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u16) -> Option<&'u [u8; CHANNELS]>) -> Vec<Reading> {
-    patch
+    let mut own_dark = Vec::new();
+    let mut read: Vec<Reading> = patch
         .fixtures()
         .map(|patched| {
             let placement = patched.placement.as_ref();
@@ -131,8 +132,11 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
                 .unwrap_or_default();
             let wheel = read(&Attribute::ColorWheel { slot: 0 }).and_then(|level| fixture_type.and_then(|t| wheel_colour(&t.colour.wheel, level)));
             let brightest = emitters.iter().map(|(_, level)| *level).fold(0.0_f32, f32::max);
+            own_dark.push(!emitters.is_empty() && brightest <= 0.0);
             let colour = if emitters.is_empty() { wheel.unwrap_or([1.0, 1.0, 1.0]) } else { seen(&emitters) };
-            let intensity = read(&Attribute::Dimmer).unwrap_or(brightest);
+            // What it gives out: its level, times its brightest emitter when
+            // it mixes its colour (a level over dark emitters lights nothing).
+            let intensity = read(&Attribute::Dimmer).map_or(brightest, |level| if emitters.is_empty() { level } else { level * brightest });
             let fixture = StageFixture {
                 chan: patched.fixture.chan,
                 name: if patched.fixture.name.is_empty() { format!("{}", patched.fixture.chan) } else { patched.fixture.name.clone() },
@@ -148,7 +152,39 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
             };
             Reading { fixture, placed: placement.is_some(), address: address.map(|a| (a.universe, a.start_channel)), strobe: read(&Attribute::Strobe) }
         })
-        .collect()
+        .collect();
+    follow_cells(&mut read, &own_dark);
+    read
+}
+
+/// A fixture's master (lamp 0 of one patched lamp by lamp: a tower's level,
+/// strobe and bar-wide colour) whose own colour is dark lights nothing of
+/// its own: it reads as its lamps, their colour (each as bright as it's
+/// lit) as bright as the brightest of them (each already at its level: they
+/// share it) (#1149: Fire's four tower masters, left uncoloured as the
+/// recipe has them, read #ffffff at full).
+/// `own_dark`: each reading's own emitters all at 0, by index.
+fn follow_cells(read: &mut [Reading], own_dark: &[bool]) {
+    for at in 0..read.len() {
+        let (Some(0), Some(address), true) = (read[at].fixture.cell, read[at].address, own_dark.get(at).copied().unwrap_or(false)) else { continue };
+        let lamps: Vec<(f32, [u8; 3])> = read
+            .iter()
+            .filter(|lamp| lamp.address == Some(address) && lamp.fixture.cell.is_some_and(|cell| cell > 0))
+            .map(|lamp| (lamp.fixture.intensity.clamp(0.0, 1.0), lamp.fixture.colour))
+            .collect();
+        if lamps.is_empty() {
+            continue;
+        }
+        let brightest = lamps.iter().map(|(level, _)| *level).fold(0.0_f32, f32::max);
+        let weight: f32 = lamps.iter().map(|(level, _)| *level).sum();
+        let master = &mut read[at].fixture;
+        master.intensity = brightest;
+        if weight > 0.0 {
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::as_conversions, reason = "a colour byte")]
+            let mix = |c: usize| (lamps.iter().map(|(level, colour)| level * f32::from(colour[c])).sum::<f32>() / weight).round() as u8;
+            master.colour = [mix(0), mix(1), mix(2)];
+        }
+    }
 }
 
 /// The colour `emitters` (each its channel and level) make together, at

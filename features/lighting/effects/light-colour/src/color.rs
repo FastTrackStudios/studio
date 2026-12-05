@@ -548,21 +548,50 @@ impl Intent {
     }
 
     /// The RGB triple that stands in for this intent on a fixture with
-    /// no emitter data. A white intent (CCT) renders at full brightness
-    /// rather than at the locus point's raw luminance.
+    /// no emitter data. A white intent (CCT) is the triple written for
+    /// that white ([`white_as_written`](Self::white_as_written)), at full.
     // r[impl color.emitter-solve] - fixtures without emitter data fall back to RGB
     #[must_use]
     pub fn rgb(&self) -> Option<Rgb> {
         Some(match self {
             Self::Rgb(rgb) => *rgb,
-            Self::Cct { .. } => {
-                let xyy = self.xyy()?;
-                let rgb = xyy.to_rgb();
-                let max = rgb.red.max(rgb.green).max(rgb.blue).max(1e-6);
-                Rgb::new(rgb.red / max, rgb.green / max, rgb.blue / max)
-            }
+            Self::Cct { .. } => self.white_as_written()?,
             _ => self.xyy()?.to_rgb(),
         })
+    }
+
+    /// What the emitters are solved to make: the intent's own colour, a
+    /// white (CCT) as the triple written for it.
+    fn target(&self) -> Option<Xyy> {
+        match self {
+            Self::Cct { .. } => Some(self.white_as_written()?.to_xyy()),
+            _ => self.xyy(),
+        }
+    }
+}
+
+impl Intent {
+    /// A colour temperature as the triple a person writes for that white:
+    /// its colour at full, its brightest channel at 1, encoded as a screen
+    /// shows it (sRGB's curve), as the show's triples are written (Gold is
+    /// (1, 0.7, 0.22) as it looks, not as light). 3200 K is (1, 0.75,
+    /// 0.48), a warm white; its colour as light, (1, 0.52, 0.2), taken as
+    /// a triple is amber (#1149: Warm White on Room 138's pars read
+    /// #ff8532, the recital's White hits orange). `None` for anything but a
+    /// colour temperature.
+    #[must_use]
+    pub fn white_as_written(&self) -> Option<Rgb> {
+        if !matches!(self, Self::Cct { .. }) {
+            return None;
+        }
+        let light = self.xyy()?.to_rgb();
+        let max = light.red.max(light.green).max(light.blue).max(1e-6);
+        let linear = Rgb::new(light.red / max, light.green / max, light.blue / max);
+        let encode = |c: f32| {
+            let c = c.clamp(0.0, 1.0);
+            if c <= 0.003_130_8 { c * 12.92 } else { 1.055_f32.mul_add(c.powf(1.0 / 2.4), -0.055) }
+        };
+        Some(Rgb::new(encode(linear.red), encode(linear.green), encode(linear.blue)))
     }
 }
 
@@ -842,7 +871,7 @@ pub const MAX_EMITTERS: usize = 64;
 /// nothing: what the real-time evaluator calls. Nothing for an intent that
 /// can't be read, or more than [`MAX_EMITTERS`] emitters.
 pub fn solve_into(intent: &Intent, emitters: &[Emitter], quality: f32, out: &mut [f32; MAX_EMITTERS]) -> usize {
-    let Some(target) = intent.xyy() else {
+    let Some(target) = intent.target() else {
         return 0;
     };
     if emitters.is_empty() {
