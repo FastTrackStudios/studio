@@ -188,7 +188,7 @@ impl Lens {
             Op::new(
                 "lighting.hits",
                 Effect::Reads,
-                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers, at most one per beat and two per bar; and every hit on a track named for hits, a MIDI note each, `kind: track`): place hits on these, not on every kick. `track_hits`: that track's hits alone. The chart's accents and stops, timed, are in lighting_brief's chart events.",
+                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers, at most one per beat and two per bar; and every hit on a track named for hits, a MIDI note each, `kind: track`): place hits on these, not on every kick. `track_hits`: that track's hits alone, each with the section it falls in (a hit in the wrong section says the track sits at the wrong bar). The chart's accents and stops, timed, are in lighting_brief's chart events.",
                 object(json!({}), &[]),
             ),
             Op::new(
@@ -991,7 +991,7 @@ fn track_hits(project: &ProjectState) -> Vec<Value> {
                     return;
                 }
                 let bar = tempo.bar_at(Seconds(seconds));
-                found.push(json!({ "kind": "track", "track": track.name, "strength": round(strength), "seconds": round(seconds), "bar": bar.bar, "beat": round(f64::from(bar.beat) + bar.fraction), "beats": round(tempo.beats_at(Seconds(seconds)).0) }));
+                found.push(json!({ "kind": "track", "track": track.name, "strength": round(strength), "seconds": round(seconds), "bar": bar.bar, "beat": round(f64::from(bar.beat) + bar.fraction), "beats": round(tempo.beats_at(Seconds(seconds)).0), "section": section_at(project, seconds) }));
             };
             match midi_item::MidiItem::from_data(&item.data).filter(|_| item.kind == midi_item::KIND) {
                 Some(midi) => {

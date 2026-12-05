@@ -1125,6 +1125,7 @@ fn a_hits_track_is_read_as_picks() {
     let tracked = hits["track_hits"].as_array().unwrap();
     assert_eq!(tracked.iter().map(|h| (h["seconds"].clone(), h["bar"].clone(), h["track"].clone())).collect::<Vec<_>>(), vec![(json!(24.0), json!(13), json!("Hits")), (json!(26.0), json!(14), json!("Hits")), (json!(30.0), json!(16), json!("Band hits"))]);
     assert_eq!(tracked[0]["strength"], 0.787);
+    assert_eq!(tracked.iter().map(|h| h["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"); 3], "each with the section it falls in");
     let chorus = hits["picks"].as_array().unwrap().iter().find(|p| p["section"] == "Chorus").unwrap();
     assert_eq!(chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(), 3, "{chorus}");
 }
