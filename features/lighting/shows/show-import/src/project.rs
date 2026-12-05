@@ -186,7 +186,10 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
         .iter()
         .map(|(from, to, name)| Region::new(next(), seconds(*from), seconds(to.min(end_beat)), name.clone()))
         .collect();
-    project.marks = Marks::from_parts(Vec::<Marker>::new(), regions, []);
+    // The drums' onsets and the band's notes, as markers after the regions:
+    // what a person or an agent places hits on.
+    let markers: Vec<Marker> = translation.markers.iter().map(|(beat, name)| Marker::new(next(), seconds(beat.min(end_beat)), name.clone())).collect();
+    project.marks = Marks::from_parts(markers, regions, []);
     let venue = show_cook::stage::venue_project(sources.venue, sources.profile, sources.fixtures)?;
     project.fixtures = venue.fixtures;
     project.patch = venue.patch;

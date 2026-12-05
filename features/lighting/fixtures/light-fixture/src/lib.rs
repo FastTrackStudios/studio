@@ -279,7 +279,8 @@ impl FixtureType {
 impl FixtureType {
     /// This document resolved into the `fixture` contract's type (what a
     /// project holds): every mode as its channel map and rest values, the
-    /// colour wheel (from the widest mode that has one), its names. The
+    /// colour wheel (from the widest mode that has one), how far it turns,
+    /// its names. The
     /// prose, ranges and research notes stay in the document.
     #[must_use]
     pub fn resolved(&self) -> fixture::FixtureType {
@@ -317,7 +318,9 @@ impl FixtureType {
                 wheel,
             },
             beam: fixture::Beam::default(),
-            movement: None,
+            // How far it turns, where the document knows both ranges: what
+            // makes it a mover to the stage, the desk and an agent.
+            movement: self.movement.as_ref().and_then(|m| Some(fixture::Movement { pan_deg: m.pan_deg?, tilt_deg: m.tilt_deg? })),
             confidence: match self.confidence {
                 Confidence::ManualFound => fixture::Confidence::ManualFound,
                 Confidence::ListingOnly => fixture::Confidence::ListingOnly,

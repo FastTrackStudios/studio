@@ -5695,6 +5695,7 @@ dependencies = [
 name = "desk-items"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "item",
  "lighting-item",
  "palette 0.1.0",
@@ -5703,6 +5704,17 @@ dependencies = [
  "tempo-map",
  "time 0.1.0",
  "track",
+]
+
+[[package]]
+name = "desk-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "palette 0.1.0",
+ "playback",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6634,6 +6646,16 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
+name = "drum-hits"
+version = "0.1.0"
+dependencies = [
+ "marker",
+ "serde",
+ "tempo-map",
+ "time 0.1.0",
+]
 
 [[package]]
 name = "drum-trigger"
@@ -18214,6 +18236,8 @@ dependencies = [
 name = "show-import"
 version = "0.1.0"
 dependencies = [
+ "desk-items",
+ "drum-hits",
  "flate2",
  "item",
  "light-fixture",
@@ -19336,6 +19360,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "comping",
+ "desk-view",
  "dioxus",
  "dioxus-native",
  "dioxus-ssr",
@@ -19379,6 +19404,7 @@ dependencies = [
  "mixer-view-model",
  "notation-view",
  "palette 0.1.0",
+ "playback",
  "png 0.17.16",
  "progress-view",
  "progress-view-model",
@@ -19512,6 +19538,7 @@ dependencies = [
  "dmx-out",
  "dmx-out-fake",
  "dmx-outlet",
+ "drum-hits",
  "drum-trigger",
  "drum-trigger-engine",
  "edit-classes-dsp",
@@ -19631,6 +19658,7 @@ dependencies = [
  "setlist-files",
  "show",
  "show-cook",
+ "show-import",
  "show-player",
  "signal",
  "signal-dsp",

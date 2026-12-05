@@ -17,6 +17,8 @@ item.workspace = true
 track.workspace = true
 # A direction palette's vector.
 patch.workspace = true
+# A starting desk: what a group's fixtures can do.
+fixture.workspace = true
 # The override rule's holds, in seconds and bars of the timeline.
 tempo-map.workspace = true
 time.workspace = true

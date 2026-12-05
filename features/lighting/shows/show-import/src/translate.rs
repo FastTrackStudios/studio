@@ -96,6 +96,10 @@ pub struct Translation {
     pub cue_marks: Vec<(f64, String)>,
     /// Each section: start and end beat, name (the project's regions).
     pub sections: Vec<(f64, f64, String)>,
+    /// The song's markers (the drums' onsets and the band's notes), each at
+    /// its song beat, named as a session's marker is: the kind, its
+    /// strength after it as a percentage when under full (`snare 53%`).
+    pub markers: Vec<(f64, String)>,
     /// Where the song's last bar ends, in beats.
     pub end_beat: f64,
     pub counts: Counts,
@@ -399,12 +403,7 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
     for clip in clips {
         item.clips.insert(clip.id, clip);
     }
-    if !song.markers.is_empty() {
-        out.not_carried.push(NotCarried {
-            what: format!("{} drum markers (kick, snare, crash, tom, stop)", song.markers.len()),
-            why: "the authoring's input, not lighting: the hits made from them are carried".into(),
-        });
-    }
+    markers(song, &starts, &mut out);
     out.item = item;
     out
 }
@@ -417,6 +416,26 @@ fn sections(song: &OldSong, out: &mut Translation) {
         beat = end;
     }
     out.counts.sections = song.sections.len();
+}
+
+/// The song's markers at their song beats (`{bar, beat, kind, strength}`),
+/// named for the session: a marker that doesn't read is listed as not
+/// carried.
+fn markers(song: &OldSong, starts: &[f64], out: &mut Translation) {
+    let mut unread = 0;
+    for marker in &song.markers {
+        let (Some(bar), Some(beat), Some(kind)) = (marker["bar"].as_u64().and_then(|b| u32::try_from(b).ok()), marker["beat"].as_f64(), marker["kind"].as_str()) else {
+            unread += 1;
+            continue;
+        };
+        let strength = marker["strength"].as_f64().unwrap_or(1.0);
+        #[expect(clippy::cast_possible_truncation, clippy::as_conversions, reason = "a percentage")]
+        let name = if strength < 0.995 { format!("{kind} {}%", (strength * 100.0).round() as i64) } else { kind.to_string() };
+        out.markers.push((crate::clock::beat_of(starts, bar, beat), name));
+    }
+    if unread > 0 {
+        out.not_carried.push(NotCarried { what: format!("{unread} markers"), why: "no bar, beat or kind".into() });
+    }
 }
 
 fn note_role(roles: &mut Vec<String>, targets: &mut BTreeMap<String, Target>, role: &str, target: &Target) {

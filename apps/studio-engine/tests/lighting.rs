@@ -785,22 +785,27 @@ fn a_hand_on_a_pressed_column_takes_it_and_gives_it_back() {
 }
 
 /// Seeking into the middle of a press's fade lands where playing through
-/// to it does: the Left level column's Half fading in over 4 beats (two
-/// seconds at the test's 120), read half way (#1149 step 4). Within a
-/// byte: the frames after a seek fall on their own clock, a frame's step of
-/// the fade at most apart.
+/// to it does: the Left level column's Half from beat 8 (5 s: the item
+/// starts at 1 s, 120 BPM), fading in over 4 beats (to 7 s), read half way
+/// at 6 s (#1149 step 4). After the red cue on Left has ended (beat 8): a
+/// timeline press is one of the timeline's looks, its level highest-wins
+/// with another timeline clip's on the same fixtures, so over the cue at
+/// full a Half shows nothing (a hand's select, over the timeline, would).
+/// Within a byte: the frames after a seek fall on their own clock, a
+/// frame's step of the fade at most apart.
 #[test]
 fn seeking_mid_press_lands_where_playing_to_it_does() {
     use studio_engine::EngineAction;
-    let played = desk_engine_of(&pressing(2, "Half", 0.0, 8.0, 4.0));
-    let through = par_one(&played, 2.05);
-    let sought = desk_engine_of(&pressing(2, "Half", 0.0, 8.0, 4.0));
-    sought.execute(EngineAction::Transport(TransportAction::Seek { seconds: 2.0 })).unwrap();
+    let played = desk_engine_of(&pressing(2, "Half", 8.0, 8.0, 4.0));
+    let through = par_one(&played, 6.05);
+    let sought = desk_engine_of(&pressing(2, "Half", 8.0, 8.0, 4.0));
+    sought.execute(EngineAction::Transport(TransportAction::Seek { seconds: 6.0 })).unwrap();
     let seek = par_one(&sought, 0.05);
     assert!((i32::from(through[0]) - i32::from(seek[0])).abs() <= 1, "the level played through {through:?}, sought {seek:?}");
     assert_eq!(through[1..], seek[1..], "the colour alike");
     let faded = par_one(&played, 1.5);
-    assert_ne!(through[0], faded[0], "read mid-fade, not after it: {through:?} against {faded:?}");
+    assert!((i32::from(faded[0]) - 128).abs() <= 2, "at Half once faded in: {faded:?}");
+    assert!(through[0] > 20 && through[0] < 110, "read mid-fade, between dark and Half: {through:?}");
 }
 
 /// What an item plays that no press could, read back: the two cue clips,
@@ -866,12 +871,59 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     let fixtures = answer["fixtures"].as_u64().expect("how many came in");
     assert!(fixtures > 10, "{answer}");
     assert!(!answer["focus_points"].as_array().unwrap().is_empty() && !answer["groups"].as_array().unwrap().is_empty(), "{answer}");
+    assert!(!answer["palettes"].as_array().unwrap().is_empty(), "the venue's colours come too: {answer}");
     let state = engine.project.state();
     assert_eq!(state.patch.fixtures().count() as u64, fixtures);
     assert!(!state.patch.focus_points().is_empty() && !state.patch.bindings().is_empty());
+    // A starting desk from it, once.
+    let desk = press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
+    assert!(desk["columns"].as_array().is_some_and(|c| c.len() > 10), "{desk}");
+    assert!(!engine.project.state().show.desk.columns.is_empty());
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.desk_from_rig" })).unwrap();
+    assert!(engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).is_err(), "a desk is there");
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
     press(&engine, serde_json::json!({ "action": "history.undo" }));
     assert_eq!(engine.project.state().patch.fixtures().count(), 0, "one undo takes the whole rig back");
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();
     let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("no such venue");
     assert!(refused.to_string().contains("room138-cbu"), "{refused}");
+    // By its folder's path: as an installed Studio names it.
+    let folder = lighting_data::root().join("data/venues/room138-cbu");
+    let by_path = press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": folder }));
+    assert_eq!(by_path["fixtures"], fixtures, "{by_path}");
+}
+
+/// `desk_convert.convert_show` (#1149): refused while the show has a desk;
+/// a show of cue clips has nothing a press plays, left as it was and said
+/// (Out of the Black's conversion, every frame the same, is show-import's
+/// test).
+#[test]
+fn a_show_is_converted_to_presses_only_once_and_says_what_it_left() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let with_desk = desk_engine();
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.convert_show" })).unwrap();
+    let refused = with_desk.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("a desk is there");
+    assert!(refused.to_string().contains("desk already"), "{refused}");
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    let answer = press(&engine, serde_json::json!({ "action": "desk_convert.convert_show" }));
+    assert_eq!((answer["presses"].clone(), answer["left_as_they_were"].clone(), answer["columns"].clone()), (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)), "{answer}");
+}
+
+/// `lighting_item_read.drum_hits` (#1149): a session's drum markers, read
+/// per section with bar and beat.
+#[test]
+fn the_drums_hits_are_read_from_the_sessions_markers() {
+    use project::Project as _;
+    let engine = desk_engine();
+    let marks = [
+        project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse") }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(2), 2.0, "kick") }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(3), 3.0, "drums out") }),
+    ];
+    engine.project.execute_all(marks.to_vec()).unwrap();
+    let hits = press(&engine, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
+    assert_eq!(hits["sections"][0]["onsets"][0]["kind"], "kick", "{hits}");
+    assert_eq!(hits["notes"][0]["name"], "drums out", "{hits}");
 }

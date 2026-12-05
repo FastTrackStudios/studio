@@ -5,4 +5,5 @@ mod plays_as_old;
 mod items_vs_cue_list;
 mod scenes;
 mod rig;
+mod presses;
 mod session_stage;

@@ -50,15 +50,20 @@ fn every_cue_effect_and_hit_comes_across_or_is_listed() {
     // each.
     println!("faded: {:?}", imported.translation.faded);
     assert_eq!(imported.translation.faded.len(), FADED, "{:?}", imported.translation.faded);
-    // Left out: the drum markers (the hits' input), the cues' per-class
+    // Left out: the cues' per-class
     // fade timing (a clip crossfades every attribute over one time), and
     // one cue whose steps follow its effects on the movers.
     let left: Vec<&str> = imported.translation.not_carried.iter().map(|n| n.what.as_str()).collect();
     let per_class = left.iter().filter(|w| w.contains("per-class timing")).count();
     assert_eq!(per_class, 7, "{left:?}");
     assert!(left.contains(&"cue \"· riser\": the order of Movers's steps and effects"), "{left:?}");
-    assert!(left.contains(&"882 drum markers (kick, snare, crash, tom, stop)"), "{left:?}");
-    assert_eq!(left.len(), 9, "{left:?}");
+    assert_eq!(left.len(), 8, "{left:?}");
+    // The drums' onsets and the band's notes are the session's markers now
+    // (what hits are placed on), each at its bar and beat.
+    let markers = imported.project.marks.markers();
+    assert_eq!(markers.len(), 882);
+    assert_eq!(markers.iter().filter(|m| m.name.starts_with("kick")).count(), 509);
+    assert!(markers.iter().any(|m| m.name == "snare 53%"), "a strength under full, said");
 }
 
 #[test]
@@ -140,4 +145,21 @@ fn the_shows_palettes_are_typed_and_play_as_the_library_did() {
     for (name, colour) in &was.0 {
         assert_eq!(now.0.get(name), Some(colour), "named colour {name}");
     }
+}
+
+/// Where its drums hit, read from the session's markers (#1149): every
+/// onset in a section with its bar and beat, the kinds as the old show
+/// had them, the band's notes apart.
+#[test]
+fn its_drum_hits_read_per_section_from_the_sessions_markers() {
+    let imported = imported();
+    let hits = drum_hits::hits(&imported.project.marks, &imported.tempo);
+    assert_eq!((hits.counts.get("kick"), hits.counts.get("snare"), hits.counts.get("crash"), hits.counts.get("tom")), (Some(&509), Some(&285), Some(&42), Some(&41)));
+    assert_eq!(hits.sections.len(), 21);
+    let placed: usize = hits.sections.iter().map(|s| s.onsets.len()).sum();
+    assert_eq!(placed + hits.outside.len(), 877);
+    assert!(hits.outside.is_empty(), "{:?}", &hits.outside[..hits.outside.len().min(4)]);
+    assert_eq!(hits.notes.len(), 5, "{:?}", hits.notes);
+    let first = &hits.sections[1].onsets[0];
+    assert_eq!((first.kind.as_str(), first.bar, first.beat), ("kick", 3, 1.0), "the song's first kick, bar 3 beat 1 as the old show has it");
 }

@@ -764,9 +764,11 @@ pub enum PatchImport {
     /// A venue folder's fixtures (with their types), addresses, places,
     /// labels, gels and tags, its groups, its focus points and the role
     /// bindings it gives `profile`'s roles, in place of the session's rig.
-    /// `venue`: a venue of Studio's lighting data by name (`room138-cbu`),
-    /// or a folder's path. `profile`: an `.ig-profile`'s path, by default
-    /// the lighting data's `ignition.ig-profile`. The show stays.
+    /// `venue`: a venue folder's path (an installed Studio's way), or a
+    /// venue of Studio's lighting data by name (`room138-cbu`) where a
+    /// checkout has it. `profile`: an `.ig-profile`'s path, by default
+    /// Studio's own `ignition.ig-profile`. The fixture types are those
+    /// Studio carries in itself. The show stays.
     ImportVenue {
         venue: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -778,7 +780,7 @@ pub enum PatchImport {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum PatchImportError {
-    #[error("there's no venue {venue} (a name of the lighting data's venues, or a folder with a fixtures.json); the venues are: {known}")]
+    #[error("there's no venue {venue} (a folder with a fixtures.json, or a venue of the lighting data by name); by name: {known}")]
     NoVenue { venue: String, known: String },
     #[error("the venue doesn't read: {why}")]
     Unreadable { why: String },
