@@ -439,6 +439,22 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
 /// # Errors
 /// The text doesn't read, or the engraver's fonts didn't load.
 pub fn engrave_chart(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry, inks: Option<Inks>) -> Result<Engraved, String> {
+    chart_along(text, bars, geometry, inks, false)
+}
+
+/// [`engrave_chart`] as the chart's form, for a zoom too far out to read
+/// its bars (#1139): its sections' labels at their first bars, a tick at
+/// each barline, its chords' symbols where they change and fit
+/// (`ChartLayoutEngine::layout_chart_form`): what a whole song across a
+/// window reads as.
+///
+/// # Errors
+/// The text doesn't read, or the engraver's fonts didn't load.
+pub fn engrave_chart_form(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry, inks: Option<Inks>) -> Result<Engraved, String> {
+    chart_along(text, bars, geometry, inks, true)
+}
+
+fn chart_along(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry, inks: Option<Inks>, form: bool) -> Result<Engraved, String> {
     use engraver::api::pipeline::{ChartPipeline, Preset, PresetOptions};
     use engraver::layout::chart::BarAlong;
     let chart = keyflow_lang::text::chart::parse_chart(text).map_err(|why| why.to_string())?;
@@ -459,7 +475,11 @@ pub fn engrave_chart(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geo
             laid
         })
         .collect();
-    let laid = pipeline.engine().layout_chart_along_with_config(&chart, &along, geometry.staff_top() / scale, &config);
+    let laid = if form {
+        pipeline.engine().layout_chart_form_with_config(&chart, &along, geometry.staff_top() / scale, &config)
+    } else {
+        pipeline.engine().layout_chart_along_with_config(&chart, &along, geometry.staff_top() / scale, &config)
+    };
     let mut root = laid.scene;
     let width = geometry.width();
     // Its staff lines found in the chart's own units, then scaled.

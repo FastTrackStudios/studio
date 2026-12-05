@@ -282,6 +282,8 @@ pub struct Engine {
     /// Renders and listens, offline, through a copy of the song
     /// (`render-engine` over [`mixdown::EngineMixdown`]).
     pub listening: render::ListeningRef,
+    /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
+    pub live_taps: Arc<dyn render::LiveTapping>,
     /// The history's steps and marks, kept in the session beside the
     /// document (`session-history`).
     pub history: history::HistoryStoreRef,
@@ -674,8 +676,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         listening: Arc::new(Traced(
             render_engine::RenderEngine::new(mixdown.clone())
                 .with_jobs(jobs.clone())
-                .with_live_taps(live_taps),
+                .with_live_taps(live_taps.clone()),
         )),
+        live_taps,
         history,
         files,
         jobs,

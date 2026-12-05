@@ -1446,7 +1446,11 @@ impl Screen {
             let transport = studio.transport();
             (transport.state(), transport.now())
         };
-        let seconds = playhead_seconds(&state, now);
+        // What the speakers play is what the device was handed its output
+        // latency ago: the cursor is drawn there, where the sound is (as a
+        // video's picture is, `Engine::heard_frame`).
+        let late = self.platform.hub.as_ref().map_or(0, |hub| hub.borrow().engine().device_status().latency.output_frames);
+        let seconds = playhead_seconds(&state, heard(now, late));
         let mut playhead = self.playhead;
         if (*playhead.peek() - seconds).abs() > 0.000_5 {
             playhead.set(seconds);
@@ -1492,6 +1496,13 @@ fn put<T: PartialEq + 'static>(mut signal: Signal<T>, value: T) -> bool {
 /// Where the playhead is, in seconds, on frame `now` of the engine's clock.
 pub fn playhead_seconds(state: &TransportState, now: u64) -> f32 {
     state.rate.seconds(state.position_at(now)).0 as f32
+}
+
+/// The engine clock's frame being heard at clock frame `now`, `late`
+/// frames of output latency after it was handed to the device.
+#[must_use]
+pub fn heard(now: u64, late: u32) -> u64 {
+    now.saturating_sub(u64::from(late))
 }
 
 // ── the window ──────────────────────────────────────────────────────────
@@ -2644,4 +2655,26 @@ fn CueEditorPanel() -> Element {
     let running = screen.clone();
     let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
     rsx! { lighting_item_view::CueEditor { editor, look, execute } }
+}
+
+#[cfg(test)]
+mod playhead_tests {
+    use super::{heard, playhead_seconds};
+    use time::{SampleRate, Samples};
+    use transport::TransportState;
+
+    /// Playing from 28.2352 s since clock frame 1,000, a device 0.68 s deep:
+    /// what's heard at clock frame 1,000 + 1 s is the song at 28.2352 + 1 −
+    /// 0.68 s, and that's where the cursor is drawn.
+    #[test]
+    fn the_cursor_is_where_the_sound_is_not_where_the_device_was_handed_it() {
+        let rate = SampleRate::constant(48_000);
+        let state = TransportState { playing: true, anchor: Samples((28.2352f64 * 48_000.0).round() as i64), anchor_clock: 1_000, ..TransportState::new(rate, 85.001) };
+        let late = 32_640; // 0.68 s
+        let now = 1_000 + 48_000;
+        let drawn = f64::from(playhead_seconds(&state, heard(now, late)));
+        assert!((drawn - (28.2352 + 1.0 - 0.68)).abs() < 1e-3, "{drawn}");
+        assert_eq!(heard(now, 0), now, "no latency: the frame handed is the one heard");
+        assert_eq!(heard(10, 480), 0, "never before the clock's start");
+    }
 }

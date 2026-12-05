@@ -180,4 +180,98 @@ impl ChartLayoutEngine {
         }
         ChartAlong { scene: root, prefix_width }
     }
+
+    /// `chart`'s `bars` as its form, for a zoom too far out for its bars
+    /// (#1139: a whole song across a window, a bar a few dozen pixels):
+    /// one line along the song, a tick at each barline and a line the
+    /// staff's height where a section starts, each section's label above its
+    /// first bar (as the chart draws it), and a bar's first chord's symbol
+    /// (as the chart draws it) where the chord changes and there's room
+    /// past the last one. Bars under four spaces wide drop their ticks and
+    /// symbols: what's left is the sections, the song's form at a glance.
+    #[must_use]
+    pub fn layout_chart_form(&self, chart: &Chart, bars: &[BarAlong], staff_y: f64) -> ChartAlong {
+        use crate::engraver::layout::tlayout::harmony::layout_harmony;
+        use crate::engraver::scene::paint::PaintCommand;
+        let ctx_owned = LayoutContextOwned::new_minimal(self.styled_for_config());
+        let ctx = ctx_owned.as_context();
+        let (_, harmony_style) = self.measured_fonts();
+        let spatium = self.config.spatium;
+        let staff_height = spatium * 4.0;
+        let middle = staff_y + staff_height / 2.0;
+        let mut root = SceneNode::group(SemanticId::new(ElementType::Page, 0));
+        let (Some(first), Some(last)) = (bars.first(), bars.last()) else {
+            return ChartAlong { scene: root, prefix_width: 0.0 };
+        };
+        let ink = peniko::Color::BLACK;
+        let line = |x0: f64, y0: f64, x1: f64, y1: f64, width: f64| PaintCommand::Line {
+            start: kurbo::Point::new(x0, y0),
+            end: kurbo::Point::new(x1, y1),
+            width,
+            color: ink,
+            line_cap: Default::default(),
+        };
+        let thin = spatium * 0.12;
+        let mut lines = vec![line(first.x, middle, last.x + last.width, middle, thin)];
+        let section_letters = self.compute_section_letters(&chart.sections);
+        let mean = bars.iter().map(|bar| bar.width).sum::<f64>() / bars.len() as f64;
+        let detailed = mean >= 4.0 * spatium;
+        let mut id_counter = 100u64;
+        let mut shown_to = f64::NEG_INFINITY;
+        let mut last_symbol: Option<String> = None;
+        for along in bars {
+            let Some((section_idx, measure_idx)) = along.bar else { continue };
+            let Some(section) = chart.sections.get(section_idx) else { continue };
+            let starts = measure_idx == 0 && !section.implicit && section.section.section_type.should_show_header();
+            if starts {
+                lines.push(line(along.x, staff_y, along.x, staff_y + staff_height, thin * 1.5));
+                let mut label = self.create_section_label(&section.section, along.x, self.config.margins.left, staff_y, staff_height, section_letters.get(&section_idx).copied(), &ctx, id_counter);
+                // Above the chords' symbols, its comment ("keys only") too.
+                label.transform = kurbo::Affine::translate((0.0, -(staff_height + 4.5 * spatium))) * label.transform;
+                id_counter += 1;
+                root.add_child(label);
+                // A section starts its chords afresh.
+                last_symbol = None;
+            } else if detailed {
+                lines.push(line(along.x, middle - spatium, along.x, middle + spatium, thin));
+            }
+            if !detailed {
+                continue;
+            }
+            let Some(chord) = section
+                .measures()
+                .get(measure_idx)
+                .and_then(|measure| measure.chords.iter().find(|chord| !chord_renderer::is_placeholder_chord(&chord.full_symbol)))
+            else {
+                continue;
+            };
+            if last_symbol.as_deref() == Some(chord.full_symbol.as_str()) {
+                continue;
+            }
+            let params = super::chord_layout::chord_to_harmony_params(chord, &harmony_style);
+            let (laid, mut node) = layout_harmony(&params, &ctx);
+            let x = along.x + spatium * 0.4;
+            if x < shown_to {
+                continue;
+            }
+            node.transform = kurbo::Affine::translate((x - laid.bounds.x0, middle - spatium * 0.8)) * node.transform;
+            root.add_child(node);
+            shown_to = x + laid.bounds.width() + spatium * 0.8;
+            last_symbol = Some(chord.full_symbol.clone());
+        }
+        root.add_child(SceneNode::anonymous_leaf(lines));
+        ChartAlong { scene: root, prefix_width: 0.0 }
+    }
+
+    /// [`Self::layout_chart_form`] under `config`.
+    #[must_use]
+    pub fn layout_chart_form_with_config(&self, chart: &Chart, bars: &[BarAlong], staff_y: f64, config: &super::ChartLayoutConfig) -> ChartAlong {
+        let engine = ChartLayoutEngine {
+            config: config.clone(),
+            style: std::sync::Arc::clone(&self.style),
+            text_font_data: self.text_font_data.clone(),
+            symbol_font_data: self.symbol_font_data.clone(),
+        };
+        engine.layout_chart_form(chart, bars, staff_y)
+    }
 }
