@@ -28,6 +28,25 @@ impl action_surface::Runner for Document {
             }
             "watch.changes_since" => return Ok(Some(json!({ "next": held.1.len(), "actions": [], "lost": false }))),
             "project_history.begin_history_step" | "project_history.end_history_step" => return Ok(None),
+            // The engine's starting desk, as it makes it (apps/studio-engine
+            // parts/lighting.rs), one step.
+            "desk_convert.desk_from_rig" => {
+                let project = held.0.clone();
+                if !project.show.desk.columns.is_empty() {
+                    return Err(Refusal::Playback(playback::PlaybackError::HasADesk));
+                }
+                let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library).map(|(profile, _)| profile.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect()).unwrap_or_default();
+                let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects, &project.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+                let mut next = project.clone();
+                next.show.palettes.palettes.extend(made.palettes.iter().cloned());
+                for (name, palettes) in &made.scenes {
+                    next.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+                }
+                next.show.desk = made.desk;
+                let before = std::mem::replace(&mut held.0, next);
+                held.1.push(before);
+                return Ok(Some(json!({ "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>() })));
+            }
             _ => {}
         }
         // A lighting item's edit comes to edits of its item, as the engine
@@ -479,6 +498,7 @@ fn facts_and_the_brief_say_what_an_agent_starts_from() {
     // A chord guide and a video over the whole song aren't the band.
     let brief = lens.call("lighting.brief", json!({})).unwrap();
     assert!(brief["density"].as_str().unwrap().starts_with("tells nothing"), "{}", brief["density"]);
+    assert!(brief["sections"][0].get("density").is_none() && brief["sections"][0].get("playing").is_none(), "said once, not per section: {}", brief["sections"][0]);
     assert_eq!(brief["chart"]["says"], "the song has no chart of its own");
     for (id, name) in [(50, "Drums"), (51, "Vocal"), (52, "CHORDS"), (53, "Video")] {
         surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
@@ -487,7 +507,7 @@ fn facts_and_the_brief_say_what_an_agent_starts_from() {
         surface.call("item.add_item", json!({ "item": { "id": id, "track": track, "kind": kind, "position": position, "length": length, "data": {} } })).unwrap();
     }
     let brief = lens.call("lighting.brief", json!({})).unwrap();
-    assert!(brief["density"].as_str().unwrap().starts_with("how many"), "{}", brief["density"]);
+    assert!(brief["density"].as_str().unwrap().starts_with("per section"), "{}", brief["density"]);
     let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
     assert_eq!(section("Intro")["density"], 0);
     assert_eq!((section("Verse")["playing"].clone(), section("Verse")["enter"].clone()), (json!(["Drums"]), json!(["Drums"])));
@@ -811,7 +831,10 @@ fn the_brief_carries_what_the_chart_says() {
     let text = "Made Up Ride - Nobody\n#B 86bpm 4/4\n\nCount 2\n\nIN 4\n@drums \"Drums in\"\nr1\n>E/F#_8. >E/F#_16 ~ E/F#_8 >E/F#_8 ~ E/F#_2\n[lyrics lrc]\n@4:3 Just hear\n\nVS 8\ndyn mf\nFm9 /// Bb9 / Ebmaj9 x2\n>C#m9_8 !STOP r8 r2.\n\n[TAG] 5 #C\ndyn f\nhairpin < 1..+3\n->84bpm Cmaj7 \"Let ring\" F/G_4 ~\nC_1 \\fermata\n";
     *document.1.lock().unwrap() = json!({ "source": "chart", "title": "Made Up Ride", "count_in": 2, "text": text, "sections": [{ "name": "Intro", "first_bar": 1, "bars": 4 }, { "name": "Verse 1", "first_bar": 5, "bars": 8 }, { "name": "Tag", "first_bar": 13, "bars": 5 }] });
     let lens = Lens::new(surface);
-    let chart = lens.call("lighting.brief", json!({})).unwrap()["chart"].clone();
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let dynamics: Vec<Value> = brief["sections"].as_array().unwrap().iter().map(|s| s["dynamic"].clone()).collect();
+    assert_eq!(dynamics, vec![Value::Null, json!("mf"), json!("f")], "each section's dynamic, the chart's at its start: {:#}", brief["sections"]);
+    let chart = brief["chart"].clone();
     assert_eq!(chart["initial_key"], "B");
     let sections = chart["sections"].as_array().unwrap();
     assert_eq!(sections.iter().map(|s| s["name"].clone()).collect::<Vec<_>>(), vec![json!("Intro"), json!("Verse 1"), json!("Tag")], "{chart:#}");
@@ -819,6 +842,19 @@ fn the_brief_carries_what_the_chart_says() {
     assert_eq!((sections[1]["dynamics"].clone(), sections[1]["stops"].clone(), sections[1]["accents"].clone()), (json!(["mf"]), json!(1), json!(1)));
     let tag = &sections[2];
     assert_eq!((tag["key_change"].clone(), tag["dynamics"].clone(), tag["tempo_change"].clone(), tag["fermatas"].clone(), tag["cues"].clone()), (json!("C"), json!(["f", "crescendo"]), json!(84.0), json!(1), json!(["Let ring"])), "{tag:#}");
+    // One bar numbering, the project's (at.bars takes it); the chart's own
+    // beside it. Two bars of count-in, 2 s a bar: chart bar 5 is bar 7, 12 s.
+    assert_eq!((sections[1]["bar"].clone(), sections[1]["chart_bar"].clone(), sections[1]["seconds"].clone()), (json!(7), json!(5), json!(12.0)), "{chart:#}");
+    // Every accent, stop, cue, dynamic and key change, when.
+    let events = chart["events"].as_array().unwrap();
+    let event = |kind: &str, n: usize| events.iter().filter(|e| e["kind"] == kind).nth(n).unwrap_or_else(|| panic!("no {kind} {n}: {events:#?}"))["at"].clone();
+    assert_eq!(event("accent", 0), json!({ "seconds": 6.0, "bar": 4, "beat": 1.0, "chart_bar": 2 }));
+    assert_eq!(event("accent", 1)["beat"], 1.75, "the accent on the 'and' after a dotted eighth");
+    assert_eq!((event("stop", 0)["bar"].clone(), event("stop", 0)["seconds"].clone()), (json!(11), json!(20.0)));
+    assert_eq!(event("cue", 0)["bar"], 3, "Drums in, the intro's first bar");
+    assert_eq!(event("dynamic", 0)["bar"], 7, "mf at the verse");
+    assert_eq!(event("key", 0)["bar"], 15, "C at the tag");
+    assert_eq!(events.iter().filter(|e| e["kind"] == "accent").count(), 4, "three in the intro, one in the verse");
 }
 
 /// A span given in seconds read back to three places (a section's end at
@@ -862,6 +898,11 @@ fn room138() -> (Arc<dyn Surface>, Lens) {
 
 /// [`room138`] for the venue folder `folder`.
 fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
+    venue_with(folder, true)
+}
+
+/// [`venue`], with its starting desk or none.
+fn venue_with(folder: &std::path::Path, with_desk: bool) -> (Arc<dyn Surface>, Lens) {
     let data = lighting_data::root().join("data");
     let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
     docs.load_aliases(data.join("gdtf/aliases.json"));
@@ -870,11 +911,13 @@ fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
     let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
     let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
     let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
-    lit.show.palettes.palettes.extend(made.palettes);
-    for (name, palettes) in &made.scenes {
-        lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    if with_desk {
+        lit.show.palettes.palettes.extend(made.palettes);
+        for (name, palettes) in &made.scenes {
+            lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+        }
+        lit.show.desk = made.desk;
     }
-    lit.show.desk = made.desk;
     let document = Arc::new(Document::default());
     document.0.lock().unwrap().0 = lit;
     let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document, session::Author::LOCAL));
@@ -894,7 +937,7 @@ fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
 #[test]
 fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
     let (surface, lens) = room138();
-    let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap()["desk"].clone();
+    let desk = lens.call("lighting.palettes", json!({ "columns_only": true, "full": true })).unwrap()["desk"].clone();
     let column = |name: &str| desk.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no column {name}"))["column"].as_u64().unwrap();
     let groups = ["Wall Bars", "Tower Lamps", "Movers", "RockStrips"];
     let mut lanes = Vec::new();
@@ -1002,7 +1045,143 @@ fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
     let check = lens.call("lighting.check", json!({ "per_second": 20 })).unwrap();
     let compared = check["colours"].as_array().unwrap().len();
     assert!(compared >= 25, "the colours (not the splits) compared: {compared} of {}", colours.len());
-    let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 0.5).collect();
+    let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 1.0).collect();
     assert!(wrong.is_empty(), "{} colours, these not as pressed: {wrong:#?}", colours.len());
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+}
+
+/// The desk is made once, from the scheme in use: with none it's refused,
+/// saying how to make one; then a hundred-column desk answers a line per
+/// group, the colour columns' slots first, and the palettes read stays
+/// small until narrowed.
+#[test]
+fn the_desk_waits_for_a_scheme_and_answers_a_line_per_group() {
+    let (surface, lens) = venue_with(&lighting_data::root().join("data/venues/room138-cbu"), false);
+    let fault = lens.call("lighting.desk_from_rig", json!({})).unwrap_err();
+    assert!(fault.message.contains("no colour scheme") && fault.message.contains("palette_add_scheme"), "{}", fault.message);
+    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } })).unwrap();
+    surface.call("palette.set_scheme", json!({ "scheme": "Song" })).unwrap();
+    let made = lens.call("lighting.desk_from_rig", json!({})).unwrap();
+    assert!(made["columns"].as_u64().unwrap() > 100, "{made}");
+    assert!(made.to_string().len() < 12_000, "a line per group: {} characters", made.to_string().len());
+    let wall = made["groups"].as_array().unwrap().iter().find(|g| g["group"] == "Wall Bars").unwrap().clone();
+    assert!(wall["columns"]["colour"].is_u64() && wall["columns"]["intensity"].is_u64() && wall["columns"]["hit"].is_u64(), "{wall}");
+    let read = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap();
+    assert!(read.to_string().len() < 12_000 && read["desk"]["groups"].is_array(), "a summary until narrowed: {} characters", read.to_string().len());
+    let colour = lens.call("lighting.palettes", json!({ "group": "Wall Bars", "family": "colour", "columns_only": true })).unwrap();
+    assert_eq!(colour["desk"][0]["entries"].as_array().unwrap()[..2], [json!("Accent"), json!("Primary")], "the slots first: {colour}");
+    assert!(lens.call("lighting.desk_from_rig", json!({})).is_err(), "made once");
+}
+
+/// Where the heads point is compared with the position pressed: aimed at
+/// Centre they pass; with another lane's Audience over the chorus (as a
+/// movement effect over the aim would), the check and the review say the
+/// Heads in Chorus were pressed Centre and point elsewhere.
+#[test]
+fn heads_pointing_away_from_their_pressed_position_are_found() {
+    let (_, lens, item) = with_heads();
+    lens.call("lighting.place", json!({ "item": item, "placements": [
+        { "lane": 1, "at": { "section": "Intro" }, "look": { "colour": "Red", "level": 0.4 } },
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
+        { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } },
+        { "lane": 2, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0, "position": "Centre" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let aims = check["aims"].as_array().unwrap();
+    assert_eq!((aims.len(), aims[0]["pressed"].clone(), aims[0]["off"].clone(), aims[0]["all_alike"].clone()), (1, json!("Centre"), json!(0), json!(false)), "two heads converge on a point: {aims:#?}");
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
+
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 2);
+    lens.call("lighting.start_show", json!({ "name": "Over", "lanes": [{ "name": "Heads over", "target": { "group": "Heads" } }] })).map(|over| {
+        lens.call("lighting.place", json!({ "item": over["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "level": 1.0, "position": "Audience" }, "priority": 3 })).unwrap();
+    }).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let found: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_aimed_as_pressed").collect();
+    assert_eq!(found.len(), 1, "{:#}", check["findings"]);
+    assert!(found[0]["says"].as_str().unwrap().starts_with("Heads in Chorus: pressed Centre, but 2 of 2 heads point elsewhere"), "{}", found[0]["says"]);
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let movers = rule(&review, "movers_used_and_aimed");
+    assert_eq!(movers["passed"], false, "{movers:#}");
+}
+
+
+/// A session's Hits track: each MIDI note of its items, and an item where
+/// it isn't MIDI, is a hit in lighting.hits' `track_hits` and its section's
+/// picks, timed.
+#[test]
+fn a_hits_track_is_read_as_picks() {
+    let (surface, lens) = song();
+    for (id, name) in [(70, "Hits"), (71, "Band hits")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    let mut midi = midi_item::MidiItem::new();
+    for (n, start) in [0i64, 4 * 960].into_iter().enumerate() {
+        midi.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 100));
+    }
+    let item = midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0);
+    surface.call("item.add_item", json!({ "item": item })).unwrap();
+    surface.call("item.add_item", json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 30.0, "length": 1.0, "data": {} } })).unwrap();
+    let hits = lens.call("lighting.hits", json!({})).unwrap();
+    let tracked = hits["track_hits"].as_array().unwrap();
+    assert_eq!(tracked.iter().map(|h| (h["seconds"].clone(), h["bar"].clone(), h["track"].clone())).collect::<Vec<_>>(), vec![(json!(24.0), json!(13), json!("Hits")), (json!(26.0), json!(14), json!("Hits")), (json!(30.0), json!(16), json!("Band hits"))]);
+    assert_eq!(tracked[0]["strength"], 0.787);
+    let chorus = hits["picks"].as_array().unwrap().iter().find(|p| p["section"] == "Chorus").unwrap();
+    assert_eq!(chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(), 3, "{chorus}");
+}
+
+/// lighting.clear removes clips in one call: those on a lane starting in a
+/// section, then every clip; one undo step brings them back.
+#[test]
+fn clear_removes_clips_by_lane_and_section_in_one_step() {
+    let (surface, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let item = show["item"].clone();
+    let mut placements = Vec::new();
+    for lane in [1, 2] {
+        for section in ["Intro", "Verse", "Chorus"] {
+            placements.push(json!({ "lane": lane, "at": { "section": section }, "look": { "colour": "Red", "level": 0.5 } }));
+        }
+    }
+    lens.call("lighting.place", json!({ "item": item, "placements": placements })).unwrap();
+    let cleared = lens.call("lighting.clear", json!({ "item": item, "lane": 1, "section": "Verse" })).unwrap();
+    assert_eq!((cleared["removed"].clone(), cleared["left"].clone()), (json!(1), json!(5)));
+    let all = lens.call("lighting.clear", json!({ "item": item })).unwrap();
+    assert_eq!((all["removed"].clone(), all["left"].clone()), (json!(5), json!(0)));
+    surface.call("history.undo", json!({})).unwrap();
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 5, "one undo brings the clear back");
+}
+
+/// Movers make colour with a wheel: pressed a colour the wheel shows as
+/// another, the finding names what the wheel has.
+#[test]
+fn a_wheel_fixture_not_as_pressed_lists_its_wheel() {
+    let (_, lens) = room138();
+    let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
+    let column = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].clone();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "c", "column": column("colour") }, { "name": "l", "column": column("intensity") }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "section": "Verse" }, "press": { "column": column("colour"), "entry": "Blue" } },
+        { "lane": 2, "at": { "section": "Verse" }, "press": { "column": column("intensity"), "entry": "Full" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let found = check["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "not_as_pressed").cloned().unwrap_or_else(|| panic!("{:#}", check["findings"]));
+    assert!(found["wheel"].as_array().unwrap().iter().any(|c| c == "blue") && found["says"].as_str().unwrap().contains("with a wheel, which has: white, red"), "{found:#}");
+}
+
+/// A crossfade between two colours isn't read as either being wrong: each
+/// is read once faded in and until its fade out, so both are wholly as
+/// pressed.
+#[test]
+fn colours_are_read_away_from_their_fades() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 }, "fade_out": 4 },
+        { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Blue", "level": 1.0 }, "fade_in": 4 },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
+    let colours = check["colours"].as_array().unwrap();
+    assert_eq!(colours.iter().map(|c| c["as_pressed"].clone()).collect::<Vec<_>>(), vec![json!(1.0), json!(1.0)], "{colours:#?}");
 }

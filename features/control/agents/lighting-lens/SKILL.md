@@ -14,13 +14,14 @@ You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, n
 A song with no rig yet (`lighting_rig` lists no fixtures) is lit in this order; each step is below.
 
 1. **The venue**: `lighting_import_venue {"venue": "<the venue folder's path>"}`. The folder (`fixtures.json`, `groups.json`, `palettes.json`…) becomes the song's rig: fixtures, groups, focus points, and the venue's colours as palettes. It answers what came in and what didn't (a fixture type Studio doesn't know). One undo step.
-2. **The desk**: `lighting_desk_from_rig {}`. A starting desk: for each group a level column (`Low` 0.3, `Half` 0.5, `Soft` 0.6, `High` 0.8, `Full`, `OFF`), a colour column (the scheme's slots first, `Primary`, `Accent`…, then the colour palettes), position (movers only), beam, FX, and a hits column (`Full`, then each slot and colour at full, `Blue Full`, then the one-shot effects). It answers the desk, each column's id, target, family and tier with its entries. A show programmed with looks before there was a desk: `lighting_convert_show {}` makes it presses instead.
-3. **Read** (step 1 below): `lighting_song`, `lighting_rig`, `lighting_palettes`, `lighting_brief`, `lighting_hits`.
-4. **Start the show** with a lane per column you'll press (`{"name": "Pars colour", "column": 3}`): see "Programming with the desk".
-5. **Place the presses**: per section, a level and a colour for each group you light, a position for the movers. All of them in **one** `lighting_place` with `placements`.
-6. **Place the hits** on `lighting_hits`' `picks`, on the hit columns' lanes, in one more `placements` call (see "Hits on the drums").
-7. **Check** (`lighting_check`), fix, then **review** (`lighting_review`) until it's `ok`.
-8. **Report**, then **save** (always last).
+2. **The scheme**, before the desk: a venue brings colours but no scheme, and the desk's colour and hit columns take the scheme's slots (`Primary`, `Accent`…) only if one is in use when it's made. A desk is made once (a second `lighting_desk_from_rig` is refused), so choose the song's colours now: `palette_add_scheme {"scheme": {"name": "Song", "slots": {"Primary": "Blue", "Accent": "Amber"}}}`, then `palette_set_scheme {"scheme": "Song"}` (the slots name colour palettes from `lighting_palettes`). With no scheme in use, `lighting_desk_from_rig` refuses and says how.
+3. **The desk**: `lighting_desk_from_rig {}`. A starting desk: for each group a level column (`Low` 0.3, `Half` 0.5, `Soft` 0.6, `High` 0.8, `Full`, `OFF`), a colour column (the scheme's slots first, `Primary`, `Accent`…, then the colour palettes), position (movers only), beam, FX, and a hits column (`Full`, then each slot and colour at full, `Blue Full`, then the one-shot effects). It answers how many columns and entries and one line per group: its columns' ids by family (`{"group": "Wall Bars", "columns": {"intensity": 41, "colour": 42, "hit": 45}}`); `lighting_palettes {"group": "Wall Bars"}` gives that group's entries. A show programmed with looks before there was a desk: `lighting_convert_show {}` makes it presses instead.
+4. **Read** (step 1 below): `lighting_song`, `lighting_rig`, `lighting_palettes`, `lighting_brief`, `lighting_hits`.
+5. **Start the show** with a lane per column you'll press (`{"name": "Pars colour", "column": 3}`): see "Programming with the desk".
+6. **Place the presses**: per section, a level and a colour for each group you light, a position for the movers. All of them in **one** `lighting_place` with `placements`.
+7. **Place the hits** on `lighting_hits`' `picks`, on the hit columns' lanes, in one more `placements` call (see "Hits on the drums").
+8. **Check** (`lighting_check`), fix, then **review** (`lighting_review`) until it's `ok`.
+9. **Report**, then **save** (always last).
 
 ## On a real rig
 
@@ -28,7 +29,7 @@ A venue's rig is dozens of groups and a desk of a hundred columns. Before placin
 
 - **Read narrowly.** `lighting_palettes` is compact (each column's entries by name); narrow it to what you're programming: `{"group": "Wall Bars"}`, `{"family": "colour"}`, `{"columns_only": true}`. Ask for `{"full": true}` only for one group when you need what an entry plays.
 - **Choose groups that don't overlap.** `lighting_rig`'s groups each list their `overlaps`: `inside` another group, `contains` one, `same`, or `shares` some fixtures. Two lanes on overlapping groups fight over the shared fixtures (the higher priority wins, then the later clip), so a look you pressed on one may never show. Pick a set with no overlaps between them (e.g. the lamps of each tower, the wall bars, the floor strips, the movers), and use a bigger group only when a whole section is one look.
-- **Master and cells.** A fixture patched lamp by lamp has one record per lamp (`cell` 1, 2, …, each with a `master`) and a master record (cell 0, or none) holding the fixture's own level, strobe and bar-wide colour. Colour and level the lamps' group; give the master's group a level (Full) and no colour of its own (its bar-wide colour is the whole fixture's and can cover the lamps'; check with `lighting_picture`). If the venue groups the masters (Room 138's `Towers`) apart from the lamps (`Tower Lamps`), they're two groups that don't overlap, and a look needs both.
+- **Master and cells.** A fixture patched lamp by lamp has one record per lamp (`cell` 1, 2, …, each with a `master`) and a master record (cell 0) holding the fixture's own level, strobe and bar-wide colour. `lighting_rig` says it: the lamps' group `needs_master` (Room 138's `Tower Lamps` needs `Towers`), the masters' group has `lamps_in`. The masters' level column covers the masters and their lamps both: `Towers level` `Full` opens every tower lamp, so press it once and colour the lamps' group (`Tower Lamps colour`); the lamps' own level column dims them one by one. Don't colour the masters' group as well (its bar-wide colour is the whole fixture's and can cover the lamps'). With no level pressed on either, the lamps stay dark.
 - **A look needs a colour and a level.** A colour column only colours: with no level press on that group the fixtures stay dark. How bright is the level press's entry (`Low` to `Full`); `intensity` on a level press scales it, and on a colour press does nothing, so it's refused. A hit is one press: a hits column's `Blue Full` holds the colour and the level together and lights even a dark group.
 - **Verify one fixture per group first.** Place one section, then `lighting_picture` at a bar in it and read one fixture of each group: its colour (`#rrggbb`) and level. If a group shows the wrong colour or none, fix the group or the column before placing the rest. `lighting_check`'s `colours` and its `not_as_pressed` findings say the same for every group and section once the song is placed.
 - **One call per kind of thing.** Every section's presses in one `lighting_place` with `placements`; the hits in one more. `batch` takes several different tools in one undo step, by op or tool name:
@@ -48,8 +49,8 @@ A venue's rig is dozens of groups and a desk of a hundred columns. Before placin
 | `lighting_rig` | the fixtures (chan, name, type, `mover`, where they hang, their groups), the groups and how many fixtures each has, the focus points |
 | `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits); the desk |
 | `lighting_shows` | what's already programmed: lighting items, lanes, clips (with the section each starts in) |
-| `lighting_hits` | where the drums hit: per section each onset (`kick`, `snare`, `crash`…) with its strength, seconds, bar and beat; the counts; the band's other markers apart (`notes`); and **`picks`**, the onsets a light hit suits (see "Hits on the drums") |
-| `lighting_brief` | the song beyond its form, including **`chart`**: per chart section its dynamics (`mp`, `mf`, `f`, crescendo), a key or tempo change, its accented hits and stops, its cues. Light by these: a section marked `f` is fuller than one marked `mp`; accents and stops are hits; a key change is a place to change colour. Also: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
+| `lighting_hits` | where the drums hit, and the session's Hits track (each MIDI note a hit, `kind: track`): per section each onset (`kick`, `snare`, `crash`…) with its strength, seconds, bar and beat; the counts; the band's other markers apart (`notes`); and **`picks`**, the onsets a light hit suits (see "Hits on the drums") |
+| `lighting_brief` | the song beyond its form, including **`chart`**: per chart section its dynamics (`mp`, `mf`, `f`, crescendo), a key or tempo change, its accented hits and stops, its cues. Light by these: a section marked `f` is fuller than one marked `mp`; accents and stops are hits, and `chart.events` gives each one (and every cue, dynamic and key change) its seconds, bar and beat, ready for `at`; a key change is a place to change colour. Every `bar` in the lighting reads is the project's, the one `at.bars` takes; a chart's own number is `chart_bar` (1 after the count-in). Also: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
 
 Don't read `read_get_project` unless something here is missing: it is the whole project.
 
@@ -122,6 +123,7 @@ Findings also include `never_aimed`: movers lit but still at their rest position
 - A finding you didn't mean: place what's missing, or move or remove the clip:
   - move it: `lighting_item_edit_lighting {"id": item, "edit": {"edit": "move_clip", …}}`;
   - remove it: `{"edit": "delete_clip", "clip": n}`.
+  - remove many at once (a lane, a section, or the whole item), one call and one undo step: `lighting_clear {"item": 12, "lane": 3, "section": "Verse", "nth": 2}`. Don't `batch` deletes one by one.
 - Wrong look: undo it (`history_undo`), or place again over it (the later clip on the same lane wins where they overlap only if it has a higher priority; better to delete and place).
 - Check again until every section matches your plan.
 
@@ -129,7 +131,7 @@ Before reporting, judge the show: `lighting_review` scores it by this recipe's r
 - every section lit;
 - verses calmer than choruses;
 - a hit at every hit marker;
-- movers used and aimed;
+- movers used and aimed, and pointing where the position pressed aims them (`not_aimed_as_pressed`: a movement effect or another lane's position has replaced the aim);
 - colours through the scheme;
 - no section the same as the one before;
 - each group's colour rendering as pressed (`colours_as_pressed`: a press of Blue that renders green is a finding, naming the group and section);

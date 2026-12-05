@@ -118,7 +118,7 @@ impl Lens {
             Op::new(
                 "lighting.palettes",
                 Effect::Reads,
-                "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a real desk is a hundred columns, so narrow it: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
+                "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a desk of more than 24 columns comes as one line per group (its columns' ids by family) until narrowed: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
                 object(json!({ "group": { "type": "string" }, "family": { "type": "string" }, "columns_only": { "type": "boolean" }, "full": { "type": "boolean" } }), &[]),
             ),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
@@ -149,9 +149,15 @@ impl Lens {
                 ),
             ),
             Op::new(
+                "lighting.clear",
+                Effect::Destroys,
+                "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
+                object(json!({ "item": { "type": "integer" }, "lane": { "type": "integer" }, "at": span_schema(), "section": { "type": "string" }, "nth": { "type": "integer", "minimum": 1 } }), &["item"]),
+            ),
+            Op::new(
                 "lighting.check",
                 Effect::Reads,
-                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`). Run it after every change.",
+                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change.",
                 object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
@@ -169,7 +175,7 @@ impl Lens {
             Op::new(
                 "lighting.review",
                 Effect::Reads,
-                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
+                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed (pointing where their position aims them), colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
                 object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
@@ -181,7 +187,7 @@ impl Lens {
             Op::new(
                 "lighting.hits",
                 Effect::Reads,
-                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers), at most one per beat and two per bar: place hits on these, not on every kick.",
+                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers, at most one per beat and two per bar; and every hit on a track named for hits, a MIDI note each, `kind: track`): place hits on these, not on every kick. `track_hits`: that track's hits alone. The chart's accents and stops, timed, are in lighting_brief's chart events.",
                 object(json!({}), &[]),
             ),
             Op::new(
@@ -193,8 +199,8 @@ impl Lens {
             Op::new(
                 "lighting.desk_from_rig",
                 Effect::Changes,
-                "A starting desk made from the rig: for each group its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and effects (made when there are none). Answers the desk (each column's id, name, target, family, tier, entries), as lighting.palettes would. One undo step; refused while the show has a desk.",
-                object(json!({}), &[]),
+                "A starting desk made from the rig: for each group its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and effects (made when there are none) and the scheme in use's slots. Make or choose the scheme first: with none in use it's refused (or give `without_scheme: true`), since a desk is made once. Answers how many columns and entries, and one line per group: its columns' ids by family; lighting_palettes {\"group\": …} gives a group's entries. One undo step; refused while the show has a desk.",
+                object(json!({ "without_scheme": { "type": "boolean" } }), &[]),
             ),
             Op::new(
                 "lighting.convert_show",
@@ -260,6 +266,7 @@ impl Surface for Lens {
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
+            "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -286,10 +293,24 @@ impl Surface for Lens {
                 Ok(answer)
             }
             "lighting.desk_from_rig" => {
+                let before = self.project()?;
+                if before.show.palettes.scheme.is_none() && args["without_scheme"] != true {
+                    let schemes: Vec<&str> = before.show.palettes.schemes.iter().map(|s| s.name.as_str()).collect();
+                    return Err(Fault::new(
+                        Class::Refused,
+                        format!(
+                            "no colour scheme is in use, so the desk's colour columns would have no slot entries (Primary, Accent…), and a desk is made once. First {}; or give `without_scheme: true`",
+                            if schemes.is_empty() { "make one: palette_add_scheme {\"scheme\": {\"name\": \"Song\", \"slots\": {\"Primary\": \"Blue\", \"Accent\": \"Red\"}}}, then palette_set_scheme {\"scheme\": \"Song\"}".to_owned() } else { format!("choose one of {}: palette_set_scheme {{\"scheme\": …}}", schemes.join(", ")) },
+                        ),
+                    )
+                    .with_see(["lighting.palettes"]));
+                }
                 let made = self.inner.call("desk_convert.desk_from_rig", json!({}))?;
-                let desk = self.desk_made()?;
-                let desk = if desk.as_array().is_some_and(|d| !d.is_empty()) { desk } else { made["columns"].clone() };
-                Ok(json!({ "palettes_made": made["palettes_made"], "columns": desk.as_array().map_or(0, Vec::len), "desk": desk, "next": "lighting_palettes {\"group\": …} narrows the desk to one group's columns" }))
+                self.desk_made()?;
+                let project = self.project()?;
+                let mut answer = desk_summary(&project);
+                answer["palettes_made"] = made["palettes_made"].clone();
+                Ok(answer)
             }
             "lighting.convert_show" => {
                 let mut answer = self.inner.call("desk_convert.convert_show", json!({}))?;
@@ -382,6 +403,31 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn clear(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let item_id = item::ItemId(args["item"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.clear", "`item` is a lighting item's id"))?);
+        let item = project
+            .items
+            .get(item_id)
+            .filter(|item| item.kind == lighting_item::KIND)
+            .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
+        let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
+        let lane = args["lane"].as_u64().map(|lane| lighting_item::LaneId(lane as u32));
+        let at = match (&args["at"], args["section"].as_str()) {
+            (Value::Null, Some(section)) => json!({ "section": section, "nth": args["nth"].as_u64().unwrap_or(1) }),
+            (at, _) => at.clone(),
+        };
+        let span = if at.is_null() { None } else { Some(span(&project, &at)?) };
+        let (start, end) = span.map_or((f64::NEG_INFINITY, f64::INFINITY), |(from, to)| (beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to)));
+        let before = lighting.clips.len();
+        lighting.clips.retain(|_, clip| !(lane.is_none_or(|lane| clip.lane == lane) && clip.start >= start - SNAP_BEATS && clip.start < end - SNAP_BEATS));
+        let removed = before - lighting.clips.len();
+        if removed > 0 {
+            self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
+        }
+        Ok(json!({ "removed": removed, "left": lighting.clips.len() }))
     }
 
     fn place_one(&self, project: &ProjectState, item: &item::Item, lighting: &mut LightingItem, known: &Known, args: &Value) -> Result<Value, Fault> {
@@ -746,7 +792,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     // 4. Movers used and aimed.
     let movers: Vec<fixture::ChanId> = project.patch.fixtures().filter(|p| project.fixtures.get(&p.fixture.fixture_type).is_some_and(|t| t.movement.is_some())).map(|p| p.fixture.chan).collect();
     let mover_groups: Vec<&patch::Group> = project.patch.groups().iter().filter(|g| !g.chans.is_empty() && g.chans.iter().all(|c| movers.contains(c))).collect();
-    let mut mover_findings: Vec<Value> = findings.iter().filter(|f| f["kind"] == "never_aimed").map(|f| json!({ "says": f["says"] })).collect();
+    let mut mover_findings: Vec<Value> = findings.iter().filter(|f| matches!(f["kind"].as_str(), Some("never_aimed" | "not_aimed_as_pressed"))).map(|f| json!({ "says": f["says"] })).collect();
     for group in &mover_groups {
         let used = sections.iter().any(|s| s["groups"][&group.name]["lit"].as_f64().unwrap_or(0.0) > 0.0);
         if !used {
@@ -851,15 +897,55 @@ const PER_BAR: usize = 2;
 /// section the onsets a hit suits.
 fn hits(project: &ProjectState) -> Value {
     let found = drum_hits::hits(&project.marks, &project.tempo);
+    let tracked = track_hits(project);
     let picked: Vec<Value> = found
         .sections
         .iter()
-        .map(|section| json!({ "section": section.name, "from": round(section.from), "to": round(section.to), "onsets": picks(&section.onsets) }))
+        .map(|section| {
+            let mut onsets: Vec<Value> = picks(&section.onsets).into_iter().map(|o| json!(o)).collect();
+            onsets.extend(tracked.iter().filter(|h| h["seconds"].as_f64().is_some_and(|at| section.from <= at && at < section.to)).cloned());
+            onsets.sort_by(|a, b| a["seconds"].as_f64().unwrap_or(0.0).total_cmp(&b["seconds"].as_f64().unwrap_or(0.0)));
+            json!({ "section": section.name, "from": round(section.from), "to": round(section.to), "onsets": onsets })
+        })
         .collect();
     let mut answer = serde_json::to_value(&found).unwrap_or_default();
     answer["picks"] = json!(picked);
+    answer["track_hits"] = json!(tracked);
     answer["note"] = json!("Place hits on `picks` (one lighting.place with `placements`), a beat or less each, on a hit column or at priority 4: a hit on every kick is hundreds of clips and reads as flicker.");
     answer
+}
+
+/// The hits a session keeps on a track of its own (a track named for hits,
+/// `Hits`, `Band hits`): each MIDI note of its items, or each item where it
+/// isn't MIDI, as an onset of kind `track` with its track, strength (the
+/// note's velocity), seconds, bar, beat and beats.
+fn track_hits(project: &ProjectState) -> Vec<Value> {
+    let tempo = &project.tempo;
+    let mut found = Vec::new();
+    for track in project.tracks.all().iter().filter(|t| t.name.to_lowercase().contains("hit")) {
+        for item in project.items.all().iter().filter(|i| i.track == track.id && !i.muted && i.kind != lighting_item::KIND) {
+            let mut at = |seconds: f64, strength: f64| {
+                if seconds < item.position - NEAR || seconds > item.position + item.length + NEAR {
+                    return;
+                }
+                let bar = tempo.bar_at(Seconds(seconds));
+                found.push(json!({ "kind": "track", "track": track.name, "strength": round(strength), "seconds": round(seconds), "bar": bar.bar, "beat": round(f64::from(bar.beat) + bar.fraction), "beats": round(tempo.beats_at(Seconds(seconds)).0) }));
+            };
+            match midi_item::MidiItem::from_data(&item.data).filter(|_| item.kind == midi_item::KIND) {
+                Some(midi) => {
+                    let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+                    let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
+                    for note in midi.notes.values() {
+                        let beats = origin + note.start as f64 / midi_item::TICKS_PER_QUARTER as f64 / rate;
+                        at(tempo.seconds_at(Beats(beats)).0, f64::from(note.velocity) / 127.0);
+                    }
+                }
+                None => at(item.position, 1.0),
+            }
+        }
+    }
+    found.sort_by(|a, b| a["seconds"].as_f64().unwrap_or(0.0).total_cmp(&b["seconds"].as_f64().unwrap_or(0.0)));
+    found
 }
 
 /// The hit clips of `shown` (`lighting.shows`' answer): on a lane playing a
@@ -964,7 +1050,7 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         names
     };
     let mut before: Vec<String> = Vec::new();
-    let sections: Vec<Value> = project
+    let mut sections: Vec<Value> = project
         .marks
         .regions()
         .iter()
@@ -983,21 +1069,39 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         })
         .collect();
     let densities: Vec<u64> = sections.iter().filter_map(|s| s["density"].as_u64()).collect();
+    let playing_in = densities.iter().filter(|d| **d > 0).count();
     let density_says = match densities.iter().max() {
-        None => "no sections: nothing to compare".to_owned(),
-        Some(0) => "tells nothing: no audio or MIDI track plays in any section (the song's guides, chord, chart, lyrics, click and video tracks, aren't counted)".to_owned(),
-        Some(top) if densities.iter().all(|d| d == top) => format!("tells nothing: the same {top} tracks play in every section; go by the chart's dynamics"),
-        Some(_) => "how many of the band's audio and MIDI tracks play in each section (guide tracks aren't counted): more is fuller".to_owned(),
+        None => None,
+        Some(0) => Some("tells nothing: no audio or MIDI track plays in any section (the song's guides, chord, chart, lyrics, click and video tracks, aren't counted)".to_owned()),
+        Some(top) if densities.iter().all(|d| d == top) => Some(format!("tells nothing: the same {top} tracks play in every section")),
+        Some(_) if playing_in < 2 => Some(format!("tells nothing: the band's tracks play in {playing_in} section of {} (the rest are guides or empty)", densities.len())),
+        Some(_) => None,
     };
+    let chart = chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo));
+    // The chart's dynamic in force at each section's start: where the
+    // energy is, said by whoever wrote the chart.
+    let dynamics: Vec<(f64, String)> = chart["events"].as_array().into_iter().flatten().filter(|e| e["kind"] == "dynamic").filter_map(|e| Some((e["at"]["seconds"].as_f64()?, e["what"].as_str()?.to_owned()))).collect();
+    for (section, region) in sections.iter_mut().zip(project.marks.regions()) {
+        if let Some((_, what)) = dynamics.iter().filter(|(at, _)| *at <= region.start + NEAR).last().or_else(|| dynamics.iter().find(|(at, _)| *at < region.end)) {
+            section["dynamic"] = json!(what);
+        }
+        if density_says.is_some() {
+            if let Some(fields) = section.as_object_mut() {
+                for field in ["playing", "density", "enter", "leave"] {
+                    fields.remove(field);
+                }
+            }
+        }
+    }
     json!({
         "tempo": { "bpm": tempo.bpm, "signature": tempo.signature, "changes": changes },
         "key": project.key.key(),
         "markers": markers,
         "sections": sections,
-        "density": density_says,
-        "chart": chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), chart_cues),
+        "density": density_says.unwrap_or_else(|| "per section, how many of the band's audio and MIDI tracks play (guide tracks aren't counted), and who enters and leaves: more is fuller".to_owned()),
+        "chart": chart,
         "loudness": null,
-        "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Density (how many tracks play) is the arrangement's own picture of where the energy is.",
+        "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Each section's `dynamic` (the chart's, in force at its start) and density (how many tracks play, when it tells anything) are the honest picture of where the energy is.",
     })
 }
 
@@ -1014,8 +1118,13 @@ fn guide(name: &str) -> bool {
 /// hairpins), a key change (`#C`, `bF` on the header), a tempo change
 /// (`->84bpm`), how many accented hits (`>`), stops (`!STOP`, `\stop`) and
 /// fermatas, and its cues (`@drums "Drums in"`, quoted text).
-fn chart_cues(chart: &Value) -> Value {
+fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
     let text = chart["text"].as_str().unwrap_or_default();
+    let parsed = keyflow_lang::text::chart::parse_chart(text).ok();
+    // The bars before chart bar 1: the summary's, else the chart's own count.
+    let count_in = chart["count_in"].as_i64().map(|n| n as i32).or_else(|| {
+        parsed.as_ref().map(|c| c.sections.iter().filter(|s| s.section.section_type.is_compact()).map(|s| s.measures().len() as i32).sum())
+    }).unwrap_or(0);
     let named = chart["sections"].as_array().cloned().unwrap_or_default();
     let header = |line: &str| -> Option<(String, Option<String>)> {
         let line = line.trim();
@@ -1071,15 +1180,82 @@ fn chart_cues(chart: &Value) -> Value {
     if sections.len() == named.len() {
         for (section, summary) in sections.iter_mut().zip(&named) {
             section["name"] = summary["name"].clone();
-            section["first_bar"] = summary["first_bar"].clone();
+            if let Some(first) = summary["first_bar"].as_i64() {
+                let at = chart_place(tempo, count_in, first as i32, 0, 0);
+                section["bar"] = at["bar"].clone();
+                section["chart_bar"] = json!(first);
+                section["seconds"] = at["seconds"].clone();
+            }
             section["bars"] = summary["bars"].clone();
         }
     }
+    let events = parsed.as_ref().map(|chart| chart_events(chart, tempo, count_in)).unwrap_or_default();
     json!({
         "initial_key": initial_key,
+        "count_in": count_in,
         "sections": sections,
-        "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them); a key change is a natural place to change colour. Bars count from 1 after the count-in.",
+        "events": events,
+        "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them: `events` gives each its seconds, bar and beat); a key change is a natural place to change colour. `bar` is the project's bar, as lighting_song and lighting_place's `at.bars` count; `chart_bar` is the chart's own number (1 after the count-in).",
     })
+}
+
+/// Where chart bar `chart_bar` (1 after the count-in), `beat` (from 0) and
+/// `subdivision` (thousandths of a beat) falls on the project's timeline:
+/// its seconds, the project's bar and beat, and the chart's own bar.
+fn chart_place(tempo: &TempoMap, count_in: i32, chart_bar: i32, beat: i32, subdivision: i32) -> Value {
+    let bar = chart_bar + count_in;
+    let seconds = tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: beat + 1, fraction: f64::from(subdivision) / 1000.0 }).0;
+    json!({ "seconds": round(seconds), "bar": bar, "beat": round(f64::from(beat + 1) + f64::from(subdivision) / 1000.0), "chart_bar": chart_bar })
+}
+
+/// Every timed thing a chart marks beyond its chords, in order: accented
+/// hits, stops and fermatas (on a chord), cues (`@drums "…"`), dynamics
+/// (`dyn mf`, `<Build>`) and key changes, each with its seconds, the
+/// project's bar and beat, and the chart's own bar. A repeat's bars count
+/// once (as written).
+fn chart_events(chart: &chord_chart::chart::Chart, tempo: &TempoMap, count_in: i32) -> Vec<Value> {
+    let mut events = Vec::new();
+    let mut next_bar = 0;
+    for (index, section) in chart.sections.iter().enumerate() {
+        let kind = &section.section.section_type;
+        if kind.is_compact() || matches!(kind, chord_chart::sections::SectionType::End) {
+            continue;
+        }
+        let first_bar = section.measures().iter().find_map(|m| m.chords.first().map(|c| c.position.total_duration.measure)).unwrap_or(next_bar);
+        if chart.key_changes.iter().any(|k| k.position.section_index == index) {
+            for key in chart.key_changes.iter().filter(|k| k.position.section_index == index) {
+                events.push(json!({ "kind": "key", "what": key.to_key.to_string(), "at": chart_place(tempo, count_in, first_bar + 1, 0, 0) }));
+            }
+        }
+        for measure in section.measures() {
+            let bar = measure.chords.first().map_or(next_bar, |c| c.position.total_duration.measure);
+            next_bar = bar + 1;
+            for chord in &measure.chords {
+                let at = chord.position.total_duration;
+                let place = || chart_place(tempo, count_in, at.measure + 1, at.beat, at.subdivision);
+                if chord.commands.iter().any(|c| c.is_accent()) {
+                    events.push(json!({ "kind": "accent", "what": chord.full_symbol, "at": place() }));
+                }
+                if chord.commands.iter().any(|c| c.is_stop()) {
+                    events.push(json!({ "kind": "stop", "what": chord.full_symbol, "at": place() }));
+                }
+                if chord.commands.iter().any(|c| matches!(c, chord_chart::chart::Command::Fermata)) {
+                    events.push(json!({ "kind": "fermata", "what": chord.full_symbol, "at": place() }));
+                }
+            }
+            for cue in &measure.text_cues {
+                let beat = cue.beat.map_or(0, |b| i32::from(b).saturating_sub(1).max(0));
+                events.push(json!({ "kind": "cue", "what": cue.text, "at": chart_place(tempo, count_in, bar + 1, beat, 0) }));
+            }
+            for dynamic in &measure.classical_dynamics {
+                events.push(json!({ "kind": "dynamic", "what": format!("{:?}", dynamic.level).to_lowercase(), "at": chart_place(tempo, count_in, bar + 1, i32::from(dynamic.beat).saturating_sub(1).max(0), 0) }));
+            }
+            for marking in &measure.dynamics {
+                events.push(json!({ "kind": "dynamic", "what": marking.text, "at": chart_place(tempo, count_in, bar + 1, marking.beat.map_or(0, i32::from), 0) }));
+            }
+        }
+    }
+    events
 }
 
 /// The chart's sections (`read.get_chart`'s answer) as regions on the
@@ -1238,10 +1414,43 @@ fn desk(project: &ProjectState, live: Option<&Value>, args: &Value) -> Value {
         .collect()
 }
 
+/// The desk in a line per group: its columns' ids by family, and how many
+/// entries; counts over all. What a desk of a hundred columns answers
+/// until a `group` or `family` asks for entries.
+fn desk_summary(project: &ProjectState) -> Value {
+    let columns = &project.show.desk.columns;
+    let mut groups: Vec<(String, serde_json::Map<String, Value>, usize)> = Vec::new();
+    for column in columns {
+        let target = match &column.target {
+            Some(palette::Target::Group(group)) => group.clone(),
+            Some(other) => serde_json::to_string(other).unwrap_or_default(),
+            None => "(no target)".to_owned(),
+        };
+        let family = json!(column.family).as_str().unwrap_or("other").to_owned();
+        let at = groups.iter().position(|(name, _, _)| *name == target).unwrap_or_else(|| {
+            groups.push((target.clone(), serde_json::Map::new(), 0));
+            groups.len() - 1
+        });
+        groups[at].1.insert(family, json!(column.id.0));
+        groups[at].2 += column.entries.len();
+    }
+    json!({
+        "columns": columns.len(),
+        "entries": columns.iter().map(|c| c.entries.len()).sum::<usize>(),
+        "groups": groups.into_iter().map(|(group, columns, entries)| json!({ "group": group, "columns": columns, "entries": entries })).collect::<Vec<_>>(),
+        "next": "lighting_palettes {\"group\": …} (or {\"family\": …}) gives those columns with their entries",
+    })
+}
+
+/// A desk this big or smaller is answered whole; a bigger one by its
+/// summary unless narrowed.
+const WHOLE_DESK: usize = 24;
+
 fn palettes(project: &ProjectState, live: Option<Value>, args: &Value) -> Value {
     let full = args["full"] == true;
-    let desk = desk(project, live.as_ref(), args);
+    let narrowed = args["group"].is_string() || args["family"].is_string() || full;
     let columns = project.show.desk.columns.len();
+    let desk = if narrowed || columns <= WHOLE_DESK { desk(project, live.as_ref(), args) } else { desk_summary(project) };
     if args["columns_only"] == true {
         return json!({ "desk": desk, "columns": columns });
     }
@@ -1508,6 +1717,8 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let span_at = |at: f64| spans.iter().find(|(_, a, b)| at >= *a && at < *b).or(spans.last()).map(|(name, _, _)| name.clone());
     let pressed = pressed_colours(project);
     let mut tallies: Vec<Tally> = Vec::new();
+    let positions = asked(project, palette::PaletteKind::Position);
+    let mut aims: Vec<AimTally> = Vec::new();
     let mut summaries: Vec<BTreeMap<String, Summary>> = spans.iter().map(|_| BTreeMap::new()).collect();
     let mut findings = Vec::new();
     let mut dark_from: Option<f64> = None;
@@ -1538,6 +1749,20 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             }
         }
         let span = spans.iter().position(|(_, a, b)| at >= *a && at < *b);
+        for want in positions.iter().filter(|p| at >= p.settled && at < p.to) {
+            let section = span.map_or_else(|| "(outside)".to_owned(), |n| spans[n].0.clone());
+            let key = (want.group.clone(), section, want.name.clone());
+            let n = aims.iter().position(|t| t.key == key).unwrap_or_else(|| {
+                aims.push(AimTally { key, heads: BTreeMap::new() });
+                aims.len() - 1
+            });
+            for reading in readings.iter().filter(|r| want.chans.contains(&r.fixture.chan)) {
+                if let (Some(pan), Some(tilt)) = (reading.fixture.pan, reading.fixture.tilt) {
+                    let head = aims[n].heads.entry(reading.fixture.chan).or_insert((0.0, 0.0, 0));
+                    *head = (head.0 + f64::from(pan), head.1 + f64::from(tilt), head.2 + 1);
+                }
+            }
+        }
         for want in pressed.iter().filter(|p| at >= p.settled && at < p.to) {
             let lit: Vec<&Reading> = readings.iter().filter(|r| want.chans.contains(&r.fixture.chan) && r.fixture.intensity > DARK).collect();
             if lit.is_empty() {
@@ -1549,16 +1774,14 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             let tally = match tallies.iter().position(|t| t.key == key) {
                 Some(n) => &mut tallies[n],
                 None => {
-                    tallies.push(Tally { key, expected: want.rgb, samples: 0, off: 0, rendered: [0.0; 3] });
+                    tallies.push(Tally { key, chans: want.chans.clone(), expected: want.rgb, samples: 0, off: 0, rendered: BTreeMap::new() });
                     tallies.last_mut().expect("just pushed")
                 }
             };
             tally.samples += 1;
             if hue_distance(mean, tally.expected) > COLOUR_TOLERANCE {
                 tally.off += 1;
-                for (sum, value) in tally.rendered.iter_mut().zip(mean) {
-                    *sum += value;
-                }
+                *tally.rendered.entry(rgb_name(mean)).or_default() += 1;
             }
         }
         for group in groups {
@@ -1610,19 +1833,53 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         }
     }
     let colours: Vec<Value> = tallies.iter().map(Tally::answer).collect();
+    // Where the heads point against where their position aims them.
+    let mut expected: BTreeMap<(String, String), BTreeMap<fixture::ChanId, (f32, f32)>> = BTreeMap::new();
+    let mut aimed = Vec::new();
+    for tally in aims.iter().filter(|t| !t.heads.is_empty()) {
+        let (group, section, position) = &tally.key;
+        let wants = expected.entry((group.clone(), position.clone())).or_insert_with(|| aim_of(project, group, position));
+        let points: Vec<(fixture::ChanId, f32, f32)> = tally.heads.iter().map(|(chan, (pan, tilt, n))| (*chan, (*pan / *n as f64) as f32, (*tilt / *n as f64) as f32)).collect();
+        let off: Vec<Value> = points
+            .iter()
+            .filter_map(|(chan, pan, tilt)| {
+                let (want_pan, want_tilt) = wants.get(chan)?;
+                let apart = pan_apart(*pan, *want_pan).max((tilt - want_tilt).abs());
+                (apart > AIM_TOLERANCE).then(|| json!({ "chan": chan, "points": [round(f64::from(*pan)), round(f64::from(*tilt))], "aimed": [round(f64::from(*want_pan)), round(f64::from(*want_tilt))], "apart": round(f64::from(apart)) }))
+            })
+            .collect();
+        let alike = points.len() > 1 && points.windows(2).all(|w| pan_apart(w[0].1, w[1].1) < 1.0 && (w[0].2 - w[1].2).abs() < 1.0);
+        aimed.push(json!({ "group": group, "section": section, "pressed": position, "heads": points.len(), "off": off.len(), "all_alike": alike }));
+        if !off.is_empty() {
+            let worst = off.iter().filter_map(|o| o["apart"].as_f64()).fold(0.0, f64::max);
+            findings.push(json!({
+                "kind": "not_aimed_as_pressed", "group": group, "section": section, "position": position, "heads": off,
+                "says": format!("{group} in {section}: pressed {position}, but {} of {} heads point elsewhere (up to {worst:.0} degrees off){}: something over the position wins (a movement effect, another lane's position)", off.len(), points.len(), if alike { ", all at one pan and tilt" } else { "" }),
+            }));
+        }
+    }
     for tally in tallies.iter().filter(|t| t.wrong()) {
         let (group, section, colour) = &tally.key;
-        findings.push(json!({
+        let wheel = wheel_colours(project, &tally.chans);
+        let why = match &wheel {
+            Some(slots) => format!("{group}'s fixtures make colour with a wheel, which has: {} (press the nearest of these)", slots.join(", ")),
+            None => "the fixtures can't make it, or something over it on another lane or a higher priority wins".to_owned(),
+        };
+        let mut finding = json!({
             "kind": "not_as_pressed", "group": group, "section": section, "colour": colour,
-            "says": format!("{group} in {section}: pressed {colour} ({}), renders {} ({:.0}% of the time): the fixtures can't make it, or something over it on another lane or a higher priority wins; see lighting_picture there", rgb_name(tally.expected), tally.renders(), 100.0 * tally.off as f64 / tally.samples as f64),
-        }));
+            "says": format!("{group} in {section}: pressed {colour} ({}), renders {} ({:.0}% of the time): {why}; see lighting_picture there", rgb_name(tally.expected), tally.renders(), 100.0 * tally.off as f64 / tally.samples as f64),
+        });
+        if let Some(slots) = wheel {
+            finding["wheel"] = json!(slots);
+        }
+        findings.push(finding);
     }
     let sections: Vec<Value> = spans
         .iter()
         .zip(&summaries)
         .map(|((name, a, b), groups)| json!({ "section": name, "name": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
         .collect();
-    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "findings": findings, "ok": findings.is_empty() }))
+    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "ok": findings.is_empty() }))
 }
 
 /// The spans the check sums up: each section (region) from `from` to `to`,
@@ -1679,8 +1936,32 @@ struct Pressed {
 /// colour, on a lane, column or clip targeting a group. Splits and other
 /// targets aren't compared.
 fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
+    asked(project, palette::PaletteKind::Colour)
+        .into_iter()
+        .filter_map(|ask| {
+            let made = project.show.palettes.colour(&ask.name)?;
+            let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
+            Some(Pressed { group: ask.group, chans: ask.chans, colour: ask.name, rgb, settled: ask.settled, to: ask.to })
+        })
+        .collect()
+}
+
+/// A palette of one kind a clip asks a group for: by a press of an entry
+/// playing it, or a look naming it; its span from when it has settled.
+struct Asked {
+    group: String,
+    chans: Vec<fixture::ChanId>,
+    name: String,
+    settled: f64,
+    to: f64,
+}
+
+/// Every clip's ask of a `kind` of palette (colour, position) on a group
+/// ([`Asked`]): a press of an entry playing that kind's palette, or a
+/// look naming one, on a column, clip or lane targeting a group.
+fn asked(project: &ProjectState, kind: palette::PaletteKind) -> Vec<Asked> {
     let tempo = &project.tempo;
-    let mut pressed = Vec::new();
+    let mut asked = Vec::new();
     for item in project.items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
         let Some(lighting) = LightingItem::from_data(&item.data) else { continue };
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
@@ -1688,29 +1969,87 @@ fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
         let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / rate)).0;
         for clip in lighting.clips.values().filter(|c| !c.muted) {
             let Some(lane) = lighting.lane(clip.lane) else { continue };
-            let (colour, target) = match &clip.content {
+            let (name, target) = match &clip.content {
                 ClipContent::Press { entry } => {
                     let Some(column) = lane.column.and_then(|id| project.show.desk.columns.iter().find(|c| c.id == id)) else { continue };
                     let palette = column.entries.iter().find(|e| e.name == *entry).and_then(|e| match &e.content {
-                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => Some(palette.name.clone()),
+                        playback::Content::Palette { palette } if palette.kind == kind => Some(palette.name.clone()),
                         _ => None,
                     });
                     (palette, column.target.clone())
                 }
-                ClipContent::Preset { palettes, .. } => (palettes.colour.clone(), clip.target.clone().or_else(|| lane.target.clone())),
+                ClipContent::Preset { palettes, .. } => {
+                    let named = match kind {
+                        palette::PaletteKind::Colour => palettes.colour.clone(),
+                        palette::PaletteKind::Position => palettes.position.clone(),
+                        _ => None,
+                    };
+                    (named, clip.target.clone().or_else(|| lane.target.clone()))
+                }
                 _ => continue,
             };
-            let (Some(colour), Some(palette::Target::Group(group))) = (colour, target) else { continue };
-            let Some(made) = project.show.palettes.colour(&colour) else { continue };
+            let (Some(name), Some(palette::Target::Group(group))) = (name, target) else { continue };
             let Some(chans) = project.patch.groups().iter().find(|g| g.name == group).map(|g| g.chans.clone()) else { continue };
             let (from, to) = (seconds(clip.start), seconds(clip.start + clip.length));
             let fade = seconds(clip.start + clip.fade_in) - from;
             let settled = from + fade.max(SETTLING).min((to - from) / 2.0);
-            let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
-            pressed.push(Pressed { group, chans, colour, rgb, settled, to });
+            // Read away from its fades: until its fade out begins, or a
+            // little short of its end where the next clip fades in.
+            let fade_out = to - seconds(clip.start + clip.length - clip.fade_out);
+            let to = to - fade_out.max(EDGE).min((to - from) / 4.0);
+            asked.push(Asked { group, chans, name, settled, to });
         }
     }
-    pressed
+    asked
+}
+
+/// Where `position` aims each of `chans`, alone: the rig with only a look
+/// of that position on `group`, evaluated as the show is. Pan and tilt by
+/// chan.
+fn aim_of(project: &ProjectState, group: &str, position: &str) -> BTreeMap<fixture::ChanId, (f32, f32)> {
+    let mut probe = project.clone();
+    let lighting: Vec<&item::Item> = probe.items.all().iter().filter(|item| item.kind == lighting_item::KIND).collect();
+    let Some(track) = lighting.first().map(|item| item.track) else { return BTreeMap::new() };
+    let ids: Vec<item::ItemId> = lighting.iter().map(|item| item.id).collect();
+    for id in ids {
+        if let Ok(next) = probe.apply(&project::ProjectAction::Item(item::ItemAction::RemoveItem { id })) {
+            probe = next;
+        }
+    }
+    let lane = lighting_item::LaneId(1);
+    let mut only = LightingItem::default();
+    only.lanes.push(Lane { target: Some(palette::Target::Group(group.to_owned())), ..Lane::new(lane, "probe") });
+    let palettes = Palettes { position: Some(position.to_owned()), level: Some(1.0), ..Palettes::default() };
+    let clip = Clip::new(lighting_item::ClipId(1), lane, 0.0, 16.0, ClipContent::Preset { kind: PresetKind::Set, name: "probe".into(), palettes });
+    only.clips.insert(clip.id, clip);
+    let item = only.item(item::ItemId(u64::MAX - 1), track, 0.0, 8.0);
+    let Ok(probe) = probe.apply(&project::ProjectAction::Item(item::ItemAction::AddItem { item })) else { return BTreeMap::new() };
+    let mut evaluated = Evaluated::of(&probe);
+    let frame = evaluated.settled(2.0).clone();
+    stage_picture::readings(&probe.patch, &probe.fixtures, |u| frame.universe(u)).into_iter().filter_map(|r| Some((r.fixture.chan, (r.fixture.pan?, r.fixture.tilt?)))).collect()
+}
+
+/// How far before a clip's end its colour and aim stop being read: the
+/// next clip may be fading in.
+const EDGE: f64 = 0.25;
+
+/// How far apart two pans are, degrees, the same aim a turn apart (a head
+/// with 540 degrees reaches some aims twice).
+fn pan_apart(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+/// Further apart than this, degrees, a head isn't where its position
+/// aims it.
+const AIM_TOLERANCE: f32 = 10.0;
+
+/// One group's pressed position in one span: each head's pan and tilt
+/// summed over the samples once settled.
+struct AimTally {
+    /// Group, span, position pressed.
+    key: (String, String, String),
+    heads: BTreeMap<fixture::ChanId, (f64, f64, usize)>,
 }
 
 /// The colour a palette's colour makes, as the stage reads it back: its
@@ -1745,15 +2084,37 @@ fn rgb_name(rgb: [f64; 3]) -> String {
     name_of(rgb.map(|c| c.round().clamp(0.0, 255.0) as u8))
 }
 
+/// The colours a wheel can make, when every fixture of `chans` that makes
+/// colour does it with a wheel and no mixing: its slots by colour name, in
+/// wheel order, each once. `None` when any mixes.
+fn wheel_colours(project: &ProjectState, chans: &[fixture::ChanId]) -> Option<Vec<String>> {
+    let mut slots: Vec<String> = Vec::new();
+    for chan in chans {
+        let patched = project.patch.fixtures().find(|p| p.fixture.chan == *chan)?;
+        let kind = project.fixtures.get(&patched.fixture.fixture_type)?;
+        if !kind.colour.emitters.is_empty() {
+            return None;
+        }
+        for slot in &kind.colour.wheel {
+            let name = if slot.colour.is_empty() { slot.name.clone() } else { slot.colour.clone() };
+            if !slots.contains(&name) {
+                slots.push(name);
+            }
+        }
+    }
+    (!slots.is_empty()).then_some(slots)
+}
+
 /// One group's pressed colour in one span, summed up over the check.
 struct Tally {
     /// Group, span, colour pressed.
     key: (String, String, String),
+    chans: Vec<fixture::ChanId>,
     expected: [f64; 3],
     samples: usize,
     off: usize,
-    /// The sum of the colours rendered when off.
-    rendered: [f64; 3],
+    /// The colours rendered when off, by name, how often each.
+    rendered: BTreeMap<String, usize>,
 }
 
 impl Tally {
@@ -1762,9 +2123,9 @@ impl Tally {
         self.samples > 0 && self.off * 2 > self.samples
     }
 
-    /// What it rendered when off, by name.
+    /// What it rendered most often when off, by name (no blend of them).
     fn renders(&self) -> String {
-        rgb_name(self.rendered.map(|c| c / self.off.max(1) as f64))
+        self.rendered.iter().max_by_key(|(_, n)| **n).map(|(name, _)| name.clone()).unwrap_or_default()
     }
 
     fn answer(&self) -> Value {

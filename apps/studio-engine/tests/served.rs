@@ -573,12 +573,15 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
     made_up_venue(&folder);
     let venue = call("lighting_import_venue", json!({ "venue": folder }));
     assert_eq!((venue["fixtures"].clone(), venue["left_out"].clone()), (json!(6), json!([])), "{venue:#}");
-    // 2. The desk from that rig.
+    // 2. The scheme, then the desk from that rig (refused with no scheme).
+    call("palette_add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }));
+    call("palette_set_scheme", json!({ "scheme": "Song" }));
     let made = call("lighting_desk_from_rig", json!({}));
-    let desk = made["desk"].as_array().expect("the desk").clone();
+    assert!(made["groups"].as_array().is_some_and(|g| g.len() == 2), "a line per group: {made:#}");
+    let desk = call("lighting_palettes", json!({ "columns_only": true, "full": true }))["desk"].as_array().expect("the desk").clone();
     let column = |group: &str, family: &str| -> (u64, Vec<String>) {
         let found = desk.iter().find(|c| c["target"]["group"] == group && c["family"] == family).unwrap_or_else(|| panic!("a {family} column on {group}: {desk:#?}"));
-        (found["column"].as_u64().unwrap(), found["entries"].as_array().unwrap().iter().filter_map(|e| e.as_str().map(str::to_owned)).filter(|n| n != "OFF").collect())
+        (found["column"].as_u64().unwrap(), found["entries"].as_array().unwrap().iter().filter_map(|e| e["name"].as_str().map(str::to_owned)).filter(|n| n != "OFF").collect())
     };
     let (pars_level, levels) = column("Pars", "intensity");
     let (pars_colour, colours) = column("Pars", "colour");
