@@ -1,0 +1,86 @@
+{
+  "raw: ColorAdd White 100%": {
+    "values": [
+      [
+        {
+          "ColorAdd": {
+            "channel": "White"
+          }
+        },
+        1.0
+      ]
+    ]
+  },
+  "raw: ColorAdd White 60%": {
+    "values": [
+      [
+        {
+          "ColorAdd": {
+            "channel": "White"
+          }
+        },
+        0.6
+      ]
+    ]
+  },
+  "raw: GoboWheel 0 1%": {
+    "values": [
+      [
+        {
+          "GoboWheel": {
+            "slot": 0
+          }
+        },
+        0.0078
+      ]
+    ]
+  },
+  "raw: GoboWheel 0 7%": {
+    "values": [
+      [
+        {
+          "GoboWheel": {
+            "slot": 0
+          }
+        },
+        0.0706
+      ]
+    ]
+  },
+  "raw: GoboWheel 0 10%": {
+    "values": [
+      [
+        {
+          "GoboWheel": {
+            "slot": 0
+          }
+        },
+        0.102
+      ]
+    ]
+  },
+  "raw: GoboWheel 0 13%": {
+    "values": [
+      [
+        {
+          "GoboWheel": {
+            "slot": 0
+          }
+        },
+        0.1333
+      ]
+    ]
+  },
+  "raw: GoboWheel 0 16%": {
+    "values": [
+      [
+        {
+          "GoboWheel": {
+            "slot": 0
+          }
+        },
+        0.1647
+      ]
+    ]
+  }
+}

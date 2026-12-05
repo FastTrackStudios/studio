@@ -50,6 +50,12 @@ lens at 1.64 m and 180° of tilt, they reach the horizon and no lower, so
 a beam over the crowd runs level at standing head height. The profile's
 `Audience` is the middle of the crowd, `House` the back.
 
+**Beam presets** (`beams.json`): the raw channel values the recital's
+shows press by name (`raw: GoboWheel 0 1%` the movers' gobo wheel byte,
+`raw: ColorAdd White 100%` a white emitter), as Out of the Black's import
+made them. They're this rig's (a slot of these movers' wheel), so they're
+the venue's: a session paired with Room 138 presses them by name.
+
 ## The rig — 42 fixtures, universe 1
 
 **4 towers, 24 lights.** Symmetric at x = ±6 ft and ±18 ft, just in front of

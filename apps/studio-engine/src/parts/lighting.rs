@@ -238,6 +238,7 @@ impl Engine {
             "notes": read.notes,
             "copy_dropped": migration.dropped,
             "differences": migration.differences,
+            "kept": migration.kept,
             "left_out": read.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
         }))
     }
@@ -293,7 +294,7 @@ impl Engine {
             "dir": rig.venue.as_ref().map(|v| v.dir.display().to_string()),
             "holds_a_copy": pairing::holds_a_venue(&state),
             "opened": match opened {
-                Some(Ok(migration)) => serde_json::json!({ "venue": migration.venue, "dropped": migration.dropped, "differences": migration.differences }),
+                Some(Ok(migration)) => serde_json::json!({ "venue": migration.venue, "dropped": migration.dropped, "differences": migration.differences, "kept": migration.kept }),
                 Some(Err(why)) => serde_json::json!({ "error": why.to_string() }),
                 None => serde_json::Value::Null,
             },

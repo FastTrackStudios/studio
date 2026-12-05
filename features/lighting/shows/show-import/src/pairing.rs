@@ -133,7 +133,16 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
     let made = show_cook::stage::venue_project_text(dir, &text, &documents).map_err(|why| fail(why.to_string()))?;
     let (patch, notes) = made.patch.buildable();
     let (library, typed) = light_show::contract::split_library(&made.library).map_err(|why| fail(why.to_string()))?;
-    let (palettes, colours): (Vec<Palette>, Vec<Palette>) = typed.palettes.into_iter().partition(venue_owned);
+    let (mut palettes, colours): (Vec<Palette>, Vec<Palette>) = typed.palettes.into_iter().partition(venue_owned);
+    // Its beam presets (`beams.json`: name to `{"values": [[attribute,
+    // level], …]}`, the library's form): raw fixture channels, the venue's.
+    if let Ok(text) = std::fs::read_to_string(dir.join("beams.json")) {
+        let beams: BTreeMap<String, palette::Beam> = serde_json::from_str(&text).map_err(|why| fail(format!("beams.json: {why}")))?;
+        for (beam, body) in beams {
+            palettes.retain(|p| !(p.kind() == PaletteKind::Beam && p.name == beam));
+            palettes.push(Palette::new(beam, Body::Beam(body)));
+        }
+    }
     Ok(Venue { dir: dir.to_path_buf(), name, fixtures: made.fixtures, patch, palettes, colours, library, notes, unknown: made.unknown })
 }
 
@@ -180,7 +189,8 @@ pub struct Rig<'a> {
 /// A name the show uses that the paired venue lacks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unmapped {
-    /// `group`, `role`, `position` or `fixtures` (channel numbers).
+    /// `group`, `role`, `fixtures` (channel numbers), or a palette's kind:
+    /// `colour`, `position`, `beam`, `intensity`, `fx`.
     pub kind: &'static str,
     pub name: String,
     /// What uses it: a desk column, a lane or a clip, by name.
@@ -211,7 +221,7 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     if show.library.is_empty() {
         show.library = venue.library.clone();
     }
-    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project);
+    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes);
     show.palettes.palettes.extend(palettes);
     Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), venue: Some(venue), error: None, unmapped }
 }
@@ -232,9 +242,22 @@ pub fn paired(project: &ProjectState) -> Cow<'_, ProjectState> {
     Cow::Owned(next)
 }
 
-/// Every name `project`'s show uses for whom it lights and where it aims:
-/// (kind, name, user) for a group, a role, channel numbers and a position
-/// palette, from its desk and its lighting items' lanes and clips.
+/// The word a palette kind is named by in an [`Unmapped`] finding.
+fn kind_word(kind: PaletteKind) -> &'static str {
+    match kind {
+        PaletteKind::Colour => "colour",
+        PaletteKind::Position => "position",
+        PaletteKind::Beam => "beam",
+        PaletteKind::Intensity => "intensity",
+        PaletteKind::Fx => "fx",
+    }
+}
+
+/// Every name `project`'s show uses for whom it lights and what it shows:
+/// (kind, name, user) for a group, a role, channel numbers, and every
+/// palette by its kind (`colour`, `position`, `beam`, `intensity`, `fx`),
+/// from its desk's columns and entries, its lighting items' lanes and
+/// clips, and the library scenes either presses or plays (their contents).
 fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str, String, String)> {
     fn of(target: &Target, user: &str, out: &mut Vec<(&'static str, String, String)>) {
         match target {
@@ -246,17 +269,25 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
             Target::Tag(_) => {}
         }
     }
+    fn set(palettes: &lighting_item::Palettes, user: &str, out: &mut Vec<(&'static str, String, String)>) {
+        for (kind, name) in [(PaletteKind::Colour, &palettes.colour), (PaletteKind::Position, &palettes.position), (PaletteKind::Beam, &palettes.beam)] {
+            if let Some(name) = name {
+                out.push((kind_word(kind), name.clone(), user.to_string()));
+            }
+        }
+    }
     let mut out = Vec::new();
+    let mut scenes: Vec<(String, String)> = Vec::new();
     for column in &show.desk.columns {
         let user = format!("desk column {}", column.name);
         if let Some(target) = &column.target {
             of(target, &user, &mut out);
         }
         for entry in &column.entries {
-            if let playback::Content::Palette { palette } = &entry.content
-                && palette.kind == PaletteKind::Position
-            {
-                out.push(("position", palette.name.clone(), format!("{user}, entry {}", entry.name)));
+            match &entry.content {
+                playback::Content::Palette { palette } => out.push((kind_word(palette.kind), palette.name.clone(), format!("{user}, entry {}", entry.name))),
+                playback::Content::Scene { scene } => scenes.push((scene.clone(), format!("{user}, entry {}", entry.name))),
+                _ => {}
             }
         }
     }
@@ -273,13 +304,26 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
                 of(target, &user, &mut out);
             }
             if let lighting_item::ClipContent::Preset { kind, name, palettes } = &clip.content {
-                if *kind == lighting_item::PresetKind::Position {
-                    out.push(("position", name.clone(), user.clone()));
+                match kind {
+                    lighting_item::PresetKind::Colour => out.push(("colour", name.clone(), user.clone())),
+                    lighting_item::PresetKind::Position => out.push(("position", name.clone(), user.clone())),
+                    lighting_item::PresetKind::Beam => out.push(("beam", name.clone(), user.clone())),
+                    // A set holding no palettes of its own is the library's
+                    // scene of its name.
+                    lighting_item::PresetKind::Set if *palettes == lighting_item::Palettes::default() => scenes.push((name.clone(), user.clone())),
+                    lighting_item::PresetKind::Set => {}
                 }
-                if let Some(position) = &palettes.position {
-                    out.push(("position", position.clone(), user.clone()));
-                }
+                set(palettes, &user, &mut out);
             }
+        }
+    }
+    // The scenes pressed or played: what they hold.
+    let mut seen = BTreeSet::new();
+    for (scene, user) in scenes {
+        let Some(json) = show.library.scenes.get(&scene) else { continue };
+        let Ok(palettes) = serde_json::from_str::<lighting_item::Palettes>(&json.0) else { continue };
+        if seen.insert((scene.clone(), user.clone())) {
+            set(&palettes, &format!("scene {scene}, by {user}"), &mut out);
         }
     }
     out
@@ -289,7 +333,7 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
 /// it lacks but binds as a role (that role's fixtures), and a position
 /// palette for each position name it lacks that's one of its focus roles;
 /// what stays unmapped.
-fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
+fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, offered: &[Palette]) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
     let mut found: BTreeMap<(&'static str, String), (BTreeSet<String>, Option<String>)> = BTreeMap::new();
     let mut groups: Vec<Group> = patch.groups().to_vec();
     let mut palettes: Vec<Palette> = Vec::new();
@@ -315,14 +359,36 @@ fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState) -
             "role" => None,
             "fixtures" if name.parse::<ChanId>().is_ok_and(|chan| patch.get(chan).is_some()) => continue,
             "fixtures" => None,
-            "position" if show.palettes.get(PaletteKind::Position, &name).is_some() || palettes.iter().any(|p| p.name == name) => continue,
-            "position" => match bindings.focus.get(&name).and_then(|point| patch.focus_points().iter().find(|p| &p.name == point)) {
-                Some(point) => {
-                    palettes.push(Palette::new(name.clone(), Body::Position(Position::FocusPoint { x: point.at.x, y: point.at.y, z: point.at.z })));
-                    Some(format!("focus role {name}"))
+            "position" if palettes.iter().any(|p| p.name == name) => continue,
+            "colour" | "position" | "beam" | "intensity" | "fx" => {
+                let kind = match kind {
+                    "colour" => PaletteKind::Colour,
+                    "position" => PaletteKind::Position,
+                    "beam" => PaletteKind::Beam,
+                    "intensity" => PaletteKind::Intensity,
+                    _ => PaletteKind::Fx,
+                };
+                let offered = offered.iter().any(|p| p.kind() == kind && p.name == name);
+                let slot = kind == PaletteKind::Colour && show.palettes.schemes.iter().any(|scheme| scheme.slots.contains_key(&name));
+                match show.palettes.get(kind, &name) {
+                    // The venue's, or the show's own of a kind that's the
+                    // show's: it plays.
+                    Some(_) if offered => continue,
+                    Some(own) if !venue_owned(own) => continue,
+                    // The session's own copy of a venue's palette the venue
+                    // lacks: it plays, and is said (the venue should hold it).
+                    Some(_) => Some("the session's own copy: add it to the venue".to_string()),
+                    None if slot => continue,
+                    None if kind == PaletteKind::Position => match bindings.focus.get(&name).and_then(|point| patch.focus_points().iter().find(|p| &p.name == point)) {
+                        Some(point) => {
+                            palettes.push(Palette::new(name.clone(), Body::Position(Position::FocusPoint { x: point.at.x, y: point.at.y, z: point.at.z })));
+                            Some(format!("focus role {name}"))
+                        }
+                        None => None,
+                    },
+                    None => None,
                 }
-                None => None,
-            },
+            }
             _ => continue,
         };
         let entry = found.entry((kind, name)).or_insert_with(|| (BTreeSet::new(), fallback.clone()));
@@ -346,8 +412,12 @@ pub struct Migration {
     /// venue-owned palettes removed. One undo step.
     #[serde(skip)]
     pub actions: Vec<ProjectAction>,
-    /// Every way the copy differed from the venue, in words: none kept.
+    /// Every way the copy differed from the venue, in words.
     pub differences: Vec<String>,
+    /// The venue-owned palettes kept in the session because the show uses
+    /// them and the venue lacks them (never dropped silently): each to add
+    /// to the venue.
+    pub kept: Vec<String>,
     /// What was dropped, counted: fixtures, fixture types, groups, focus
     /// points, palettes.
     pub dropped: BTreeMap<&'static str, usize>,
@@ -397,11 +467,23 @@ pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairE
     if copy.fixtures().next().is_some() || project.fixtures.types().next().is_some() || !copy.groups().is_empty() || !copy.focus_points().is_empty() || !copy.bindings().is_empty() || !copy.venue.is_empty() {
         out.actions.extend(project.rig_actions(&FixtureLibrary::default(), &Patch::default()));
     }
+    // A venue-owned palette the venue offers too is the copy: dropped. One
+    // the venue lacks that the show uses is kept, so the show plays as it
+    // did, and said (`kept`): the venue should hold it. One nothing uses
+    // and the venue lacks is dropped, and said.
+    let used: BTreeSet<(String, String)> = names(project, &project.show).into_iter().map(|(kind, name, _)| (kind.to_string(), name)).collect();
     let owned: Vec<&Palette> = project.show.palettes.palettes.iter().filter(|p| venue_owned(p)).collect();
-    out.dropped.insert("palettes", owned.len());
+    let mut dropped = 0;
     for palette in owned {
+        let offered = read.palettes.iter().any(|p| p.kind() == palette.kind() && p.name == palette.name);
+        if !offered && used.contains(&(kind_word(palette.kind()).to_string(), palette.name.clone())) {
+            out.kept.push(format!("{} palette {}: the show uses it and the venue lacks it, kept in the session until the venue holds it", kind_word(palette.kind()), palette.name));
+            continue;
+        }
+        dropped += 1;
         out.actions.push(palette::PaletteAction::RemovePalette { kind: palette.kind(), name: palette.name.clone() }.into());
     }
+    out.dropped.insert("palettes", dropped);
     Ok(out)
 }
 
@@ -444,7 +526,7 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
     }
     for palette in project.show.palettes.palettes.iter().filter(|p| venue_owned(p)) {
         match venue.palettes.iter().find(|p| p.kind() == palette.kind() && p.name == palette.name) {
-            None => out.push(format!("{:?} palette {} is the session's own and not the venue's: dropped (add it to the venue to keep it)", palette.kind(), palette.name).to_lowercase()),
+            None => out.push(format!("{} palette {} is the session's own and not the venue's", kind_word(palette.kind()), palette.name)),
             Some(there) if there.body != palette.body => out.push(format!("{:?} palette {}: the copy's {:?}, the venue's {:?}", palette.kind(), palette.name, palette.body, there.body)),
             Some(_) => {}
         }

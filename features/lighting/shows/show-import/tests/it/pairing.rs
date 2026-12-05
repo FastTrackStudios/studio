@@ -211,3 +211,113 @@ fn moving_the_venues_audience_back_moves_the_movers_with_no_session_edit() {
 }
 
 
+
+/// `project` with a beam column on the movers (the pilot's desk had no beam
+/// palettes to make one from), and its id.
+fn with_beam_column(project: &ProjectState) -> (ProjectState, playback::ColumnId) {
+    let id = playback::ColumnId(project.show.desk.columns.iter().map(|c| c.id.0).max().unwrap_or(0) + 1);
+    let column = playback::Column::new(id, "Movers beam", Some(palette::Target::Group("Movers".into())), playback::Family::Beam);
+    let index = project.show.desk.columns.len();
+    (project.apply(&project::ProjectAction::Desk(playback::DeskAction::AddColumn { column, index })).unwrap(), id)
+}
+
+/// Out of the Black, imported with Room 138 copied in, migrated: the movers
+/// (their gobo wheel, the raw beam palettes its scenes press: `raw:
+/// GoboWheel 0 1%` and the rest, now Room 138's own `beams.json`) and every
+/// other byte play the same before and after, frame for frame through the
+/// song; nothing it uses was dropped, nothing is unmapped.
+#[test]
+fn out_of_the_black_migrated_plays_its_movers_beams_as_before() {
+    let imported = crate::out_of_the_black::imported();
+    let copied = imported.project.clone();
+    assert!(copied.show.palettes.palettes.iter().any(|p| p.name == "raw: GoboWheel 0 1%"), "the copy holds the raw beams");
+    let (paired, migration) = migrated(&copied, "room138-cbu");
+    assert!(migration.kept.is_empty(), "the venue holds every one it uses: {:#?}", migration.kept);
+    assert!(pairing::rig(&paired).unmapped.is_empty(), "{:#?}", pairing::rig(&paired).unmapped);
+    let play = |project: &ProjectState| {
+        let rig = pairing::rig(project);
+        let stage = Arc::new(Stage::from_project(&rig.patch, &rig.fixtures, &rig.show));
+        let items: Vec<item::Item> = project.items.all().to_vec();
+        ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &items, tempo: &imported.tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None })
+    };
+    let (mut before, mut after) = (play(&copied), play(&paired));
+    let rig = pairing::rig(&paired);
+    let movers = &rig.patch.groups().iter().find(|g| g.name == "Movers").unwrap().chans;
+    let gobo_at: Vec<usize> = movers
+        .iter()
+        .map(|chan| {
+            let patched = rig.patch.get(*chan).unwrap();
+            let map = &rig.fixtures.get(&patched.fixture.fixture_type).unwrap().modes.get(&patched.fixture.mode).unwrap().channels;
+            usize::from(patched.addresses[0].start_channel) - 1 + usize::from(map.offset_of(&fixture::Attribute::GoboWheel { slot: 0 }).unwrap())
+        })
+        .collect();
+    let length = imported.project.items.all().iter().map(item::Item::end).fold(0.0, f64::max);
+    let frames = (length * 40.0) as u64;
+    let mut gobo_lit = 0;
+    for k in 0..frames {
+        let at = time::Seconds(k as f64 / 40.0);
+        let a = before.evaluate_at(k, at, 0.0).universe(1).map(|u| u.to_vec()).unwrap_or_default();
+        let b = after.evaluate_at(k, at, 0.0).universe(1).map(|u| u.to_vec()).unwrap_or_default();
+        assert_eq!(a, b, "frame {k} ({:.2} s) differs after the migration", k as f64 / 40.0);
+        gobo_lit += usize::from(gobo_at.iter().any(|at| a.get(*at).is_some_and(|byte| *byte > 0)));
+    }
+    assert!(gobo_lit > 100, "the movers' gobo was pressed ({gobo_lit} frames)");
+}
+
+/// `unmapped` covers every palette kind the show presses or plays: a beam
+/// palette Room 138 lacks, pressed from the desk and named by a scene the
+/// desk presses, is unmapped (it plays nothing); with the session's own
+/// copy it plays and is still said (the venue should hold it).
+#[test]
+fn a_beam_palette_the_venue_lacks_is_unmapped() {
+    let (song, _) = song();
+    let (paired, _) = migrated(&song, "room138-cbu");
+    let (paired, beam) = with_beam_column(&paired);
+    let mut library = paired.show.library.clone();
+    library.scenes.insert("Prism Full".into(), show::Json(serde_json::json!({ "beam": "raw: Prism 50%", "level": 1.0 }).to_string()));
+    let entry = |id: u32, name: &str, content: playback::Content| playback::Entry { id: playback::EntryId(id), name: name.into(), content, mode: playback::Mode::Latch, releases_all: false };
+    let actions: Vec<project::ProjectAction> = vec![
+        show::ShowAction::SetLibrary { library }.into(),
+        playback::DeskAction::AddDeskEntry { column: beam, index: 0, entry: entry(900, "Prism", playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }) }.into(),
+        playback::DeskAction::AddDeskEntry { column: column(&paired, "Movers hits"), index: 0, entry: playback::Entry { mode: playback::Mode::Flash, ..entry(901, "Prism Full", playback::Content::Scene { scene: "Prism Full".into() }) } }.into(),
+    ];
+    let pressing = paired.apply_all(&actions).unwrap();
+    let unmapped = pairing::rig(&pressing).unmapped;
+    let prism = unmapped.iter().find(|u| u.kind == "beam" && u.name == "raw: Prism 50%").unwrap_or_else(|| panic!("unmapped: {unmapped:#?}"));
+    assert!(prism.fallback.is_none(), "it plays nothing: {prism:?}");
+    assert!(prism.used_by.iter().any(|u| u.contains("entry Prism")) && prism.used_by.iter().any(|u| u.contains("scene Prism Full")), "{prism:?}");
+    // The session's own copy of it: it plays, and is still said.
+    let own = palette::Palette::new("raw: Prism 50%", palette::Body::Beam(palette::Beam { values: vec![(fixture::Attribute::Custom("Prism".into()), 0.5)] }));
+    let with_copy = pressing.apply(&project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: own })).unwrap();
+    let unmapped = pairing::rig(&with_copy).unmapped;
+    let prism = unmapped.iter().find(|u| u.name == "raw: Prism 50%").unwrap();
+    assert_eq!(prism.fallback.as_deref(), Some("the session's own copy: add it to the venue"));
+}
+
+/// The migration never drops a palette the show uses that the venue lacks:
+/// a copy's beam palette pressed by the desk is kept (and said), one
+/// nothing uses is dropped (and said).
+#[test]
+fn the_migration_keeps_a_used_palette_the_venue_lacks() {
+    let (song, _) = song();
+    let (song, beam) = with_beam_column(&song);
+    let raw = |name: &str| palette::Palette::new(name, palette::Body::Beam(palette::Beam { values: vec![(fixture::Attribute::Custom("Prism".into()), 0.5)] }));
+    let actions: Vec<project::ProjectAction> = vec![
+        palette::PaletteAction::AddPalette { palette: raw("raw: Prism 50%") }.into(),
+        palette::PaletteAction::AddPalette { palette: raw("raw: Unused 10%") }.into(),
+        playback::DeskAction::AddDeskEntry {
+            column: beam,
+            index: 0,
+            entry: playback::Entry { id: playback::EntryId(900), name: "Prism".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }, mode: playback::Mode::Latch, releases_all: false },
+        }
+        .into(),
+    ];
+    let copy = song.apply_all(&actions).unwrap();
+    let (paired, migration) = migrated(&copy, "room138-cbu");
+    assert!(paired.show.palettes.get(palette::PaletteKind::Beam, "raw: Prism 50%").is_some(), "the used one kept");
+    assert!(paired.show.palettes.get(palette::PaletteKind::Beam, "raw: Unused 10%").is_none(), "the unused one dropped");
+    assert!(migration.kept.iter().any(|k| k.contains("raw: Prism 50%")), "{:#?}", migration.kept);
+    assert!(migration.differences.iter().any(|d| d.contains("raw: Unused 10%")), "{:#?}", migration.differences);
+    let unmapped = pairing::rig(&paired).unmapped;
+    assert!(unmapped.iter().any(|u| u.name == "raw: Prism 50%" && u.fallback.is_some()), "still said: {unmapped:#?}");
+}
