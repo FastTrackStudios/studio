@@ -285,7 +285,6 @@ impl Lens {
             .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
         let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
         let known = Known::of(&project);
-        let mut new_palettes: Vec<palette::Palette> = Vec::new();
         let placements: Vec<Value> = match args.get("placements") {
             Some(Value::Array(many)) if !many.is_empty() => many.clone(),
             Some(_) => return Err(Fault::bad_arguments("lighting.place", "`placements` is a list of placements (each as a single place takes, without `item`)")),
@@ -294,19 +293,14 @@ impl Lens {
         let mut placed = Vec::new();
         for (step, one) in placements.iter().enumerate() {
             let said = |fault: Fault| if placements.len() > 1 { Fault { message: format!("placement {step}: {}", fault.message), ..fault } } else { fault };
-            let answer = self.place_one(&project, item, &mut lighting, &known, &mut new_palettes, one).map_err(said)?;
+            let answer = self.place_one(&project, item, &mut lighting, &known, one).map_err(said)?;
             placed.push(answer);
-        }
-        // A focus point named as a position is made a position palette (what
-        // the evaluator aims by), once, in the same step.
-        for palette in &new_palettes {
-            self.inner.call("palette.add_palette", json!({ "palette": palette }))?;
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
     }
 
-    fn place_one(&self, project: &ProjectState, item: &item::Item, lighting: &mut LightingItem, known: &Known, new_palettes: &mut Vec<palette::Palette>, args: &Value) -> Result<Value, Fault> {
+    fn place_one(&self, project: &ProjectState, item: &item::Item, lighting: &mut LightingItem, known: &Known, args: &Value) -> Result<Value, Fault> {
         let lane = lighting_item::LaneId(args["lane"].as_u64().map(|lane| lane as u32).ok_or_else(|| Fault::bad_arguments("lighting.place", "`lane` is a lane's id"))?);
         if lighting.lane(lane).is_none() {
             let lanes: Vec<String> = lighting.lanes.iter().map(|l| format!("{} {}", l.id.0, l.name)).collect();
@@ -322,7 +316,7 @@ impl Lens {
         let content = match &args["press"] {
             Value::Null => {
                 let content = content_of(args)?;
-                known.check(&content, project, new_palettes)?;
+                known.check(&content)?;
                 content
             }
             press => self.pressing(project, lighting, lane, press, args)?,
@@ -380,8 +374,6 @@ impl Lens {
 struct Known {
     colours: Vec<String>,
     positions: Vec<String>,
-    /// Position palettes the evaluator doesn't aim by yet (pan/tilt), and why.
-    unplayable: Vec<(String, &'static str)>,
     beams: Vec<String>,
     effects: Vec<String>,
 }
@@ -395,18 +387,15 @@ impl Known {
         colours.sort();
         colours.dedup();
         let mut positions: Vec<String> = stage.palettes.focus.iter().map(|f| f.name.clone()).collect();
-        let mut unplayable = Vec::new();
         for entry in &project.show.palettes.palettes {
-            match &entry.body {
-                palette::Body::Position(palette::Position::Direction { .. }) => positions.push(entry.name.clone()),
-                palette::Body::Position(palette::Position::PanTilt { .. }) => unplayable.push((entry.name.clone(), "a pan/tilt position palette, which the evaluator doesn't aim by yet (show-cook lays only focus-point and direction positions)")),
-                _ => {}
+            if matches!(entry.body, palette::Body::Position(_)) {
+                positions.push(entry.name.clone());
             }
         }
         positions.extend(project.patch.focus_points().iter().map(|point| point.name.clone()));
         positions.sort();
         positions.dedup();
-        Known { colours, positions, unplayable, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect() }
+        Known { colours, positions, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect() }
     }
 
     fn missing(what: &str, name: &str, there: &[String], read: &str) -> Fault {
@@ -416,15 +405,14 @@ impl Known {
     }
 
     /// `content`'s names, each one the stage knows. A position naming a
-    /// patch focus point that no palette makes is made one (`new_palettes`).
-    fn check(&self, content: &ClipContent, project: &ProjectState, new_palettes: &mut Vec<palette::Palette>) -> Result<(), Fault> {
+    fn check(&self, content: &ClipContent) -> Result<(), Fault> {
         match content {
             ClipContent::Effect { effect, .. } => self.effect(effect),
             ClipContent::Preset { kind, name, palettes } => {
                 let palettes_empty = palettes.colour.is_none() && palettes.position.is_none() && palettes.beam.is_none() && palettes.effects.is_empty() && palettes.level.is_none() && palettes.direction.is_none();
                 match (kind, palettes_empty) {
                     (PresetKind::Colour, _) => self.colour(name),
-                    (PresetKind::Position, _) => self.position(name, project, new_palettes),
+                    (PresetKind::Position, _) => self.position(name),
                     (PresetKind::Beam, _) => self.beam(name),
                     (PresetKind::Set, true) => Ok(()),
                     (PresetKind::Set, false) => {
@@ -432,7 +420,7 @@ impl Known {
                             self.colour(colour)?;
                         }
                         if let Some(position) = &palettes.position {
-                            self.position(position, project, new_palettes)?;
+                            self.position(position)?;
                         }
                         if let Some(beam) = &palettes.beam {
                             self.beam(beam)?;
@@ -457,21 +445,8 @@ impl Known {
         if self.effects.iter().any(|e| e == name) { Ok(()) } else { Err(Known::missing("effect", name, &self.effects, "lighting.palettes")) }
     }
 
-    fn position(&self, name: &str, project: &ProjectState, new_palettes: &mut Vec<palette::Palette>) -> Result<(), Fault> {
-        if let Some((_, why)) = self.unplayable.iter().find(|(n, _)| n == name) {
-            return Err(Fault::new(Class::Refused, format!("{name} is {why}: aim at a focus point by name, or a direction position palette")).with_see(["lighting.palettes"]));
-        }
-        if !self.positions.iter().any(|p| p == name) {
-            return Err(Known::missing("position (focus point or position palette)", name, &self.positions, "lighting.rig"));
-        }
-        let palette_made = project.show.palettes.palettes.iter().any(|p| p.name == name && matches!(p.body, palette::Body::Position(_))) || new_palettes.iter().any(|p| p.name == name);
-        let stage_has = Stage::from_project(&project.patch, &project.fixtures, &project.show).palettes.focus.iter().any(|f| f.name == name);
-        if !palette_made && !stage_has
-            && let Some(point) = project.patch.focus_points().iter().find(|point| point.name == name)
-        {
-            new_palettes.push(palette::Palette { name: name.to_owned(), body: palette::Body::Position(palette::Position::FocusPoint { x: point.at.x, y: point.at.y, z: point.at.z }), meta: palette::Meta::default() });
-        }
-        Ok(())
+    fn position(&self, name: &str) -> Result<(), Fault> {
+        if self.positions.iter().any(|p| p == name) { Ok(()) } else { Err(Known::missing("position (focus point or position palette)", name, &self.positions, "lighting.rig")) }
     }
 }
 
@@ -507,10 +482,20 @@ fn content_of(args: &Value) -> Result<ClipContent, Fault> {
     }
 }
 
-/// Seconds on the timeline as beats of `item`'s content (the clip's time).
+/// The grid a clip's beats are snapped to: a millionth of a beat, far
+/// finer than anything heard (a microsecond at 60 bpm), far coarser than
+/// the rounding of a seconds-to-beats conversion (about 1e-14).
+const BEAT_GRID: f64 = 1_000_000.0;
+
+/// Seconds on the timeline as beats of `item`'s content (the clip's time),
+/// snapped to [`BEAT_GRID`]. Two spans that touch in seconds or bars (one's
+/// end the next one's start) convert through the tempo map to beats that
+/// can differ by a rounding, and the lane refuses the pair as overlapping;
+/// snapped, the same time is the same beat, and touching is legal.
 fn beats_in(tempo: &TempoMap, item: &item::Item, at: f64) -> f64 {
     let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
-    (tempo.beats_at(Seconds(at)).0 - tempo.beats_at(Seconds(item.position - item.offset)).0) * rate
+    let beats = (tempo.beats_at(Seconds(at)).0 - tempo.beats_at(Seconds(item.position - item.offset)).0) * rate;
+    (beats * BEAT_GRID).round() / BEAT_GRID
 }
 
 /// Where `at` (a section, bars or seconds) is, in seconds.
@@ -903,7 +888,6 @@ fn names(project: &ProjectState) -> Value {
         "positions": known.positions,
         "beams": known.beams,
         "effects": effects,
-        "not_aimable": known.unplayable.iter().map(|(name, why)| json!({ "name": name, "why": why })).collect::<Vec<_>>(),
     })
 }
 

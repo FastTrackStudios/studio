@@ -317,8 +317,10 @@ fn movers_aim_at_a_focus_point_by_name_and_the_check_finds_movers_never_aimed() 
     for (now, before) in aimed.iter().zip(&rest) {
         assert!((now.0 - before.0).abs() > 1.0 || (now.1 - before.1).abs() > 1.0, "aimed at Centre: {aimed:?} from rest {rest:?}");
     }
+    // The evaluator's own stage aims at the patch's focus points: nothing is
+    // added to the palettes for it.
     let palettes = lens.call("lighting.palettes", json!({})).unwrap();
-    assert!(palettes["palettes"]["position"].as_array().unwrap().iter().any(|p| p["name"] == "Centre"), "Centre became a position palette");
+    assert!(palettes["palettes"]["position"].is_null(), "{}", palettes["palettes"]);
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "never_aimed"), "{}", check["findings"]);
 }
@@ -355,7 +357,7 @@ fn many_placements_are_one_undo_step_and_one_refused_keeps_none() {
     let clips = |lens: &Lens| lens.call("lighting.shows", json!({})).unwrap()["items"][0]["clips"].as_array().unwrap().len();
     assert_eq!(clips(&lens), 4, "the refused batch kept nothing");
     surface.call("history.undo", json!({})).unwrap();
-    assert_eq!(clips(&lens), 0, "one undo takes all four back (the Audience palette was its own step)");
+    assert_eq!(clips(&lens), 0, "one undo takes all four back");
 }
 
 #[test]
@@ -551,4 +553,34 @@ fn declared_dark_and_same_sections_pass() {
     let declared = lens.call("lighting.review", json!({ "declared": { "dark": ["Intro"], "same": ["Chorus"] } })).unwrap();
     assert_eq!(rule(&declared, "every_section_lit")["passed"], true, "{declared:#}");
     assert_eq!(rule(&declared, "each_section_its_own_look")["passed"], true, "{declared:#}");
+}
+
+/// Spans placed end to end (twenty in seconds, sixteen bars, as many as the
+/// made-up song holds at its slower tempo), all kept:
+/// touching isn't overlapping, whatever rounding the conversion to beats
+/// makes (spans of 0.04 s and 0.1 s, which aren't exact in binary, and a
+/// tempo change mid-way).
+#[test]
+fn spans_touching_end_to_end_in_seconds_or_bars_are_all_placed() {
+    let (surface, lens) = song();
+    surface.call("tempo.add_tempo_point", json!({ "point": { "at": 13.7, "bpm": 97.3 } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "A", "target": { "group": "Pars" } }, { "name": "B", "target": { "group": "Pars" } }, { "name": "C", "target": { "group": "Pars" } }] })).unwrap();
+    let content = json!({ "content": "preset", "kind": "set", "name": "Scene" });
+    let seconds = |lane: u32, step: f64| -> Vec<Value> { (0..20).map(|n| json!({ "lane": lane, "at": { "seconds": [f64::from(n) * step, f64::from(n) * step + step] }, "content": content })).collect() };
+    let bars: Vec<Value> = (0..16).map(|n| json!({ "lane": 3, "at": { "bars": [n + 1, n + 1] }, "content": content })).collect();
+    for (lane, placements) in [(1, seconds(1, 0.04)), (2, seconds(2, 0.1)), (3, bars)] {
+        let placed = lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap_or_else(|fault| panic!("lane {lane}: {fault}"));
+        let placed = placed["placed"].as_array().unwrap();
+        assert_eq!(placed.len(), if lane == 3 { 16 } else { 20 });
+        for pair in placed.windows(2) {
+            assert_eq!(pair[0]["end_beat"], pair[1]["start_beat"], "lane {lane}: touching, not overlapping");
+        }
+    }
+    // One at a time, as an agent places them, too.
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "D", "target": { "group": "Pars" } }] })).unwrap();
+    for placement in seconds(1, 0.07) {
+        let mut one = placement.clone();
+        one["item"] = show["item"].clone();
+        lens.call("lighting.place", one).unwrap();
+    }
 }

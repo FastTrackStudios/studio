@@ -717,8 +717,11 @@ fn a_batch_of_twenty_placements_is_one_undo_over_mcp() {
     let started = engine.mcp(1, "tools/call", json!({ "name": "run", "arguments": { "name": "lighting.start_show", "args": { "lanes": [{ "name": "All" }] } } }));
     let item = started["result"]["structuredContent"]["item"].clone();
     assert!(item.is_u64(), "{started}");
+    // Twenty short clips with a gap between each: touching end to end, a
+    // span's end and the next's start, turned into beats, can overlap by a
+    // rounding and the lane refuses it.
     let calls: Vec<Value> = (0..20)
-        .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.04, f64::from(n) * 0.04 + 0.04] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
+        .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.045, f64::from(n) * 0.045 + 0.03] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
         .collect();
     let batch = engine.mcp(2, "tools/call", json!({ "name": "batch", "arguments": { "calls": calls, "label": "Twenty" } }));
     assert_eq!(batch["result"]["isError"], false, "{batch}");
