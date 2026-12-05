@@ -137,7 +137,7 @@ impl Clone for ItemLights {
         ItemLights {
             state: self.state.clone(),
             safety: self.safety.clone(),
-            reading: self.reading.clone(),
+            reading: self.reading,
             byte_safety: self.byte_safety.clone(),
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
@@ -196,7 +196,7 @@ impl ItemLights {
     /// (found by evaluating a spread of them here, on a copy).
     #[must_use]
     pub fn build(playing: &PlayingItems<'_>) -> ItemLights {
-        ItemLights::make(playing, Some(0))
+        ItemLights::make(playing, Some((0, &[])))
     }
 
     /// [`ItemLights::build`] with the working memory the build before
@@ -207,7 +207,19 @@ impl ItemLights {
     /// seconds on Room 138).
     #[must_use]
     pub fn rebuild(playing: &PlayingItems<'_>, at_least: usize) -> ItemLights {
-        ItemLights::make(playing, Some(at_least))
+        ItemLights::make(playing, Some((at_least, &[])))
+    }
+
+    /// [`ItemLights::rebuild`] after an edit to items alone: its working
+    /// memory sized from frames inside `spans` only (the edited items'
+    /// stretches, before and after, in seconds: the only frames whose need
+    /// it can change), each widened by a second, 16 frames a span (about as
+    /// close as 256 through a whole show), never below `at_least`.
+    /// The sizing over the whole show was most of an edit (0.6 of 0.8 s on
+    /// a 275-item light show).
+    #[must_use]
+    pub fn rebuild_around(playing: &PlayingItems<'_>, at_least: usize, spans: &[(f64, f64)]) -> ItemLights {
+        ItemLights::make(playing, Some((at_least, spans)))
     }
 
     /// The working memory this build sized (what [`ItemLights::rebuild`]
@@ -228,8 +240,9 @@ impl ItemLights {
     }
 
     /// `sized`: the working memory sized for the real-time thread, at least
-    /// this; `None`: grown as frames need.
-    fn make(playing: &PlayingItems<'_>, sized: Option<usize>) -> ItemLights {
+    /// this, from frames in these spans (none: spread through the show);
+    /// `None`: grown as frames need.
+    fn make(playing: &PlayingItems<'_>, sized: Option<(usize, &[(f64, f64)])>) -> ItemLights {
         let PlayingItems { stage, lists, items, tempo, rate, hz, hand } = playing;
         let items: Vec<(Item, LightingItem)> = items
             .iter()
@@ -278,18 +291,30 @@ impl ItemLights {
             arena: Arena::new(),
             frame: frame.clone(),
         };
-        let Some(at_least) = sized else {
+        let Some((at_least, spans)) = sized else {
             // Off the audio thread: its working memory grows as frames need.
             return trial;
         };
         // The most a frame needs, from 256 frames spread through the show
-        // (twice that, and never less than the build before needed).
+        // or 16 through each span edited (twice that, and never less than
+        // the build before needed).
         let frames = crate::list::frames_for(end, *rate, *hz) + 1;
-        let stride = (frames / 256).max(4);
         let mut most = at_least / 2;
-        for k in (0..frames).step_by(usize::try_from(stride).unwrap_or(4)) {
-            trial.evaluate(k);
-            most = most.max(trial.arena.allocated_bytes());
+        if spans.is_empty() {
+            let stride = (frames / 256).max(4);
+            for k in (0..frames).step_by(usize::try_from(stride).unwrap_or(4)) {
+                trial.evaluate(k);
+                most = most.max(trial.arena.allocated_bytes());
+            }
+        }
+        for (start, stop) in spans {
+            let from = crate::list::frames_for((start - 1.0).max(0.0), *rate, *hz);
+            let until = crate::list::frames_for(stop + 1.0, *rate, *hz).min(frames);
+            let stride = ((until.saturating_sub(from)) / 16).max(1);
+            for k in (from..until).step_by(usize::try_from(stride).unwrap_or(1)) {
+                trial.evaluate(k);
+                most = most.max(trial.arena.allocated_bytes());
+            }
         }
         ItemLights {
             safety: None,
