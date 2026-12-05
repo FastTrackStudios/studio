@@ -168,8 +168,31 @@ pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     Arc::new(Joined::new(vec![actions, windows, lighting]))
 }
 
+/// What `studio mcp --help` prints.
+pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached to the running Studio (its session and windows)
+
+  studio mcp [--tools core,lighting] [--session <folder> | --socket <path>] [--start] [--http 127.0.0.1:<port>]
+  studio mcp --offline [--session <folder>]
+
+  --tools a,b      the tool sets offered from the start (default: core,window); every action is reachable
+                   through `run` whatever the sets. Sets: core, transport, mix, edit, midi, comp, chart,
+                   lighting, setlist, listen, session, window, devices, more, all, aliases
+  --session        attach to the Studio hosting that session folder (default: the newest running)
+  --socket         attach to the Studio serving that control socket
+  --start          start a headless Studio when none is running
+  --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
+  --offline        an engine of this process's own, no window (tests)
+
+An MCP client's config: {\"command\": \"studio\", \"args\": [\"mcp\", \"--tools\", \"core,lighting\"]}
+From a shell: studio do <action> field=value… | studio look --out window.png
+";
+
 /// `studio mcp …`.
 pub fn mcp(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{MCP_HELP}");
+        return Ok(());
+    }
     let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or_else(|| studio_mcp::DEFAULT_SETS.iter().map(|set| (*set).to_owned()).chain(["window".to_owned()]).collect());
     let surface: Arc<dyn Surface> = if args.iter().any(|arg| arg == "--offline") {
         offline(flag(args, "--session").map(PathBuf::from))?

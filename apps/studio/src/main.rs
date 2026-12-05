@@ -734,6 +734,22 @@ fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), S
     Ok(())
 }
 
+// layout:allow(static) set by a signal handler, which can reach nothing else
+static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// SIGTERM and SIGINT end a kept headless Studio's loop, so it returns and
+/// takes its sockets and lock away (a killed one leaves them for the next
+/// start to clear).
+fn stop_on_signal() {
+    extern "C" fn stop(_: libc::c_int) {
+        STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        // SAFETY: the handler only stores to an atomic, which is signal-safe.
+        unsafe { libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+}
+
 /// Every window drawn off screen and ticked at 60 Hz until the process is
 /// stopped: a Studio for agents to act on (`--headless --keep`).
 fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
@@ -746,13 +762,16 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
         windows.push((dom, screen));
     }
     eprintln!("studio: headless, kept running: stop it to end");
-    loop {
+    stop_on_signal();
+    while !STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
         std::thread::sleep(Duration::from_micros(16_667));
         for (dom, screen) in &mut windows {
             dom.in_runtime(|| screen.tick());
             dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
         }
     }
+    eprintln!("studio: stopped");
+    Ok(())
 }
 
 /// A number no other studio on this machine has now: the process id and

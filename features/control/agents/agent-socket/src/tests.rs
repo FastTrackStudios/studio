@@ -103,3 +103,18 @@ fn the_action_surface_over_a_client_is_the_whole_table() {
     let fault = surface.call("mixer.set_mute", json!({ "id": 4, "muted": true })).unwrap_err();
     assert_eq!(fault.detail["error"], "no_such_track");
 }
+
+#[test]
+fn files_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
+    let dir = tempfile::tempdir().unwrap();
+    // A pid no process has (above the system's highest), and this one's.
+    let gone = 4_194_000 + std::process::id() % 1000;
+    assert!(!crate::alive(gone), "{gone} isn't running");
+    for name in [format!("control-{gone}.sock"), format!("control-{gone}.json"), format!("control-{}.json", std::process::id()), "control-x.sock".into(), "session-1-0.sock".into()] {
+        std::fs::write(dir.path().join(&name), b"").unwrap();
+    }
+    assert_eq!(crate::clear_dead(dir.path()), 2);
+    let mut left: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, [format!("control-{}.json", std::process::id()), "control-x.sock".into(), "session-1-0.sock".to_owned()]);
+}

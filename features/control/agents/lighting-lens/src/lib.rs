@@ -120,7 +120,7 @@ impl Lens {
             Op::new(
                 "lighting.place",
                 Effect::Changes,
-                "Put one clip on a lane of a lighting item over a section, bars or seconds (`at`): a `press` of a desk entry ({\"column\": 1, \"entry\": \"Red\"}: the entry selected for the span, as a hand would; the lane then plays that column, and a lane playing another column refuses it), a `look` (palettes by name), an `effect` (a catalogue effect: {\"effect\": \"Pulse\", \"bars\": 1, \"params\": {}}), or `content` (any clip content, as lighting_item.edit_lighting's add_clip takes). Fades in/out in beats and intensity (a press's level) are optional; priority (2 look, 3 pinned over looks, 4 a hit) and a target of its own too, except on a press (its column's tier and target). Answers the clip's id, its beats and seconds. One undo step.",
+                "Put one clip on a lane of a lighting item over a section, bars or seconds (`at`): a `press` of a desk entry ({\"column\": 1, \"entry\": \"Red\"}: the entry selected for the span, as a hand would; the lane then plays that column, and a lane playing another column refuses it), a `look` (palettes by name), an `effect` (a catalogue effect: {\"effect\": \"Pulse\", \"bars\": 1, \"params\": {}}), or `content` (any clip content, as lighting_item.edit_lighting's add_clip takes). Fades in/out in beats and intensity (a press's level) are optional; priority (2 look, 3 pinned over looks, 4 a hit) and a target of its own too, except on a press (its column's tier and target). Answers the clip's id, its beats and seconds. One undo step. Many at once: `placements`, a list of these (each without `item`), written as one undo step, all or nothing.",
                 object(
                     json!({
                         "item": { "type": "integer" }, "lane": { "type": "integer" },
@@ -132,8 +132,9 @@ impl Lens {
                         "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
                         "priority": { "type": "integer", "minimum": 1, "maximum": 4 },
                         "target": target,
+                        "placements": { "type": "array", "items": { "type": "object" }, "description": "Many placements, each as one call takes (lane, at, and its content), as one undo step." },
                     }),
-                    &["item", "lane", "at"],
+                    &["item"],
                 ),
             ),
             Op::new(
@@ -227,6 +228,10 @@ impl Lens {
         Ok(json!({ "track": track, "item": item, "start": 0.0, "length": length, "lanes": lanes }))
     }
 
+    /// One clip, or many (`placements`): each applied to the item by its
+    /// own rule, the item then written once (`item.set_item_data`), so a
+    /// whole show placed at once is one undo step wherever it runs (in a
+    /// window as in the engine).
     fn place(&self, args: &Value) -> Result<Value, Fault> {
         let project = self.project()?;
         let item_id = item::ItemId(args["item"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.place", "`item` is a lighting item's id"))?);
@@ -235,21 +240,49 @@ impl Lens {
             .get(item_id)
             .filter(|item| item.kind == lighting_item::KIND)
             .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
-        let lighting = LightingItem::from_data(&item.data).unwrap_or_default();
+        let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
+        let known = Known::of(&project);
+        let mut new_palettes: Vec<palette::Palette> = Vec::new();
+        let placements: Vec<Value> = match args.get("placements") {
+            Some(Value::Array(many)) if !many.is_empty() => many.clone(),
+            Some(_) => return Err(Fault::bad_arguments("lighting.place", "`placements` is a list of placements (each as a single place takes, without `item`)")),
+            None => vec![args.clone()],
+        };
+        let mut placed = Vec::new();
+        for (step, one) in placements.iter().enumerate() {
+            let said = |fault: Fault| if placements.len() > 1 { Fault { message: format!("placement {step}: {}", fault.message), ..fault } } else { fault };
+            let answer = self.place_one(&project, item, &mut lighting, &known, &mut new_palettes, one).map_err(said)?;
+            placed.push(answer);
+        }
+        // A focus point named as a position is made a position palette (what
+        // the evaluator aims by), once, in the same step.
+        for palette in &new_palettes {
+            self.inner.call("palette.add_palette", json!({ "palette": palette }))?;
+        }
+        self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
+        Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn place_one(&self, project: &ProjectState, item: &item::Item, lighting: &mut LightingItem, known: &Known, new_palettes: &mut Vec<palette::Palette>, args: &Value) -> Result<Value, Fault> {
         let lane = lighting_item::LaneId(args["lane"].as_u64().map(|lane| lane as u32).ok_or_else(|| Fault::bad_arguments("lighting.place", "`lane` is a lane's id"))?);
         if lighting.lane(lane).is_none() {
-            return Err(Fault::new(Class::NotFound, format!("item {} has no lane {}", item_id.0, lane.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading));
+            let lanes: Vec<String> = lighting.lanes.iter().map(|l| format!("{} {}", l.id.0, l.name)).collect();
+            return Err(Fault::new(Class::NotFound, format!("item {} has no lane {}; its lanes are: {}", item.id.0, lane.0, lanes.join(", "))).with_see(["lighting.shows"]).with_retry(Retry::AfterReading));
         }
-        let (from, to) = span(&project, &args["at"])?;
+        let (from, to) = span(project, &args["at"])?;
         let (from, to) = (from.max(item.position), to.min(item.position + item.length));
         if to <= from {
-            return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item_id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
+            return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item.id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
         }
         let start = beats_in(&project.tempo, item, from);
         let end = beats_in(&project.tempo, item, to);
         let content = match &args["press"] {
-            Value::Null => content_of(args)?,
-            press => self.pressing(&project, item_id, &lighting, lane, press, args)?,
+            Value::Null => {
+                let content = content_of(args)?;
+                known.check(&content, project, new_palettes)?;
+                content
+            }
+            press => self.pressing(project, lighting, lane, press, args)?,
         };
         let id = lighting_item::ClipId(lighting.clips.keys().map(|id| id.0).max().unwrap_or(0) + 1);
         let mut clip = Clip::new(id, lane, start, end - start, content);
@@ -260,15 +293,21 @@ impl Lens {
         if !args["target"].is_null() {
             clip.target = Some(serde_json::from_value(args["target"].clone()).map_err(|why| Fault::bad_arguments("lighting.place", format!("target: {why}")))?);
         }
-        self.inner.call("lighting_item.edit_lighting", json!({ "id": item_id.0, "edit": { "edit": "add_clip", "clip": clip } }))?;
-        Ok(json!({ "clip": id.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) }))
+        *lighting = lighting.apply(&lighting_item::Edit::AddClip { clip }).map_err(|why| {
+            let mut fault = Fault::refused(&why).with_see(["lighting.shows"]);
+            if fault.message.contains("overlap") {
+                fault.message = format!("{} (one lane holds one clip at a time: put a second thing, an effect over a look, on a lane of its own: lighting_item.edit_lighting add_lane, or lighting.start_show's lanes)", fault.message);
+            }
+            fault
+        })?;
+        Ok(json!({ "clip": id.0, "lane": lane.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) }))
     }
 
     /// A press's content (#1149 step 4): `press`'s entry of its column, the
     /// lane set to play that column first when it plays none. Refused for
     /// a column or entry the desk doesn't have, a lane that plays another
     /// column, or a target or priority of its own (the column's).
-    fn pressing(&self, project: &ProjectState, item: item::ItemId, lighting: &LightingItem, lane: lighting_item::LaneId, press: &Value, args: &Value) -> Result<ClipContent, Fault> {
+    fn pressing(&self, project: &ProjectState, lighting: &mut LightingItem, lane: lighting_item::LaneId, press: &Value, args: &Value) -> Result<ClipContent, Fault> {
         let wrong = |why: &str| Fault::bad_arguments("lighting.place", why);
         if !(args["look"].is_null() && args["effect"].is_null() && args["content"].is_null()) {
             return Err(wrong("give exactly one of `press`, `look`, `effect` or `content`"));
@@ -286,10 +325,110 @@ impl Lens {
             Some(plays) if plays == column.id => {}
             Some(plays) => return Err(Fault::new(Class::Refused, format!("lane {} plays column {}; press column {} on a lane of its own (lighting.start_show's lanes take a column)", lane.0, plays.0, column.id.0)).with_see(["lighting.shows"])),
             None => {
-                self.inner.call("lighting_item.edit_lighting", json!({ "id": item.0, "edit": { "edit": "set_lane_column", "lane": lane.0, "column": column.id.0 } }))?;
+                *lighting = lighting.apply(&lighting_item::Edit::SetLaneColumn { lane, column: Some(column.id) }).map_err(|why| Fault::refused(&why))?;
             }
         }
         Ok(ClipContent::Press { entry: entry.to_owned() })
+    }
+}
+
+/// Every name a clip can play, as the evaluator's stage resolves them: what
+/// a look's colour, position and beam, and an effect, may name.
+struct Known {
+    colours: Vec<String>,
+    positions: Vec<String>,
+    /// Position palettes the evaluator doesn't aim by yet (pan/tilt), and why.
+    unplayable: Vec<(String, &'static str)>,
+    beams: Vec<String>,
+    effects: Vec<String>,
+}
+
+impl Known {
+    fn of(project: &ProjectState) -> Known {
+        let stage = Stage::from_project(&project.patch, &project.fixtures, &project.show);
+        let mut colours: Vec<String> = stage.palettes.colors.iter().map(|c| c.name.clone()).chain(stage.palettes.splits.iter().map(|s| s.name.clone())).collect();
+        colours.extend(stage.profile.colors.iter().map(|c| c.name.clone()));
+        colours.extend(project.show.palettes.schemes.iter().flat_map(|scheme| scheme.slots.keys().cloned()));
+        colours.sort();
+        colours.dedup();
+        let mut positions: Vec<String> = stage.palettes.focus.iter().map(|f| f.name.clone()).collect();
+        let mut unplayable = Vec::new();
+        for entry in &project.show.palettes.palettes {
+            match &entry.body {
+                palette::Body::Position(palette::Position::Direction { .. }) => positions.push(entry.name.clone()),
+                palette::Body::Position(palette::Position::PanTilt { .. }) => unplayable.push((entry.name.clone(), "a pan/tilt position palette, which the evaluator doesn't aim by yet (show-cook lays only focus-point and direction positions)")),
+                _ => {}
+            }
+        }
+        positions.extend(project.patch.focus_points().iter().map(|point| point.name.clone()));
+        positions.sort();
+        positions.dedup();
+        Known { colours, positions, unplayable, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect() }
+    }
+
+    fn missing(what: &str, name: &str, there: &[String], read: &str) -> Fault {
+        Fault::new(Class::NotFound, format!("there's no {what} {name}; there are: {}", if there.is_empty() { "none".into() } else { there.join(", ") }))
+            .with_see([read])
+            .with_retry(Retry::AfterReading)
+    }
+
+    /// `content`'s names, each one the stage knows. A position naming a
+    /// patch focus point that no palette makes is made one (`new_palettes`).
+    fn check(&self, content: &ClipContent, project: &ProjectState, new_palettes: &mut Vec<palette::Palette>) -> Result<(), Fault> {
+        match content {
+            ClipContent::Effect { effect, .. } => self.effect(effect),
+            ClipContent::Preset { kind, name, palettes } => {
+                let palettes_empty = palettes.colour.is_none() && palettes.position.is_none() && palettes.beam.is_none() && palettes.effects.is_empty() && palettes.level.is_none() && palettes.direction.is_none();
+                match (kind, palettes_empty) {
+                    (PresetKind::Colour, _) => self.colour(name),
+                    (PresetKind::Position, _) => self.position(name, project, new_palettes),
+                    (PresetKind::Beam, _) => self.beam(name),
+                    (PresetKind::Set, true) => Ok(()),
+                    (PresetKind::Set, false) => {
+                        if let Some(colour) = &palettes.colour {
+                            self.colour(colour)?;
+                        }
+                        if let Some(position) = &palettes.position {
+                            self.position(position, project, new_palettes)?;
+                        }
+                        if let Some(beam) = &palettes.beam {
+                            self.beam(beam)?;
+                        }
+                        palettes.effects.iter().try_for_each(|effect| self.effect(&effect.effect))
+                    }
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn colour(&self, name: &str) -> Result<(), Fault> {
+        if self.colours.iter().any(|c| c == name) { Ok(()) } else { Err(Known::missing("colour", name, &self.colours, "lighting.palettes")) }
+    }
+
+    fn beam(&self, name: &str) -> Result<(), Fault> {
+        if self.beams.iter().any(|b| b == name) { Ok(()) } else { Err(Known::missing("beam", name, &self.beams, "lighting.palettes")) }
+    }
+
+    fn effect(&self, name: &str) -> Result<(), Fault> {
+        if self.effects.iter().any(|e| e == name) { Ok(()) } else { Err(Known::missing("effect", name, &self.effects, "lighting.palettes")) }
+    }
+
+    fn position(&self, name: &str, project: &ProjectState, new_palettes: &mut Vec<palette::Palette>) -> Result<(), Fault> {
+        if let Some((_, why)) = self.unplayable.iter().find(|(n, _)| n == name) {
+            return Err(Fault::new(Class::Refused, format!("{name} is {why}: aim at a focus point by name, or a direction position palette")).with_see(["lighting.palettes"]));
+        }
+        if !self.positions.iter().any(|p| p == name) {
+            return Err(Known::missing("position (focus point or position palette)", name, &self.positions, "lighting.rig"));
+        }
+        let palette_made = project.show.palettes.palettes.iter().any(|p| p.name == name && matches!(p.body, palette::Body::Position(_))) || new_palettes.iter().any(|p| p.name == name);
+        let stage_has = Stage::from_project(&project.patch, &project.fixtures, &project.show).palettes.focus.iter().any(|f| f.name == name);
+        if !palette_made && !stage_has
+            && let Some(point) = project.patch.focus_points().iter().find(|point| point.name == name)
+        {
+            new_palettes.push(palette::Palette { name: name.to_owned(), body: palette::Body::Position(palette::Position::FocusPoint { x: point.at.x, y: point.at.y, z: point.at.z }), meta: palette::Meta::default() });
+        }
+        Ok(())
     }
 }
 
@@ -473,7 +612,27 @@ fn palettes(project: &ProjectState, live: Option<Value>) -> Value {
         "schemes": store.schemes.iter().map(|scheme| json!({ "name": scheme.name, "slots": scheme.slots })).collect::<Vec<_>>(),
         "scheme": store.scheme,
         "focus_points": project.patch.focus_points().iter().map(|point| json!(point)).collect::<Vec<_>>(),
+        "names": names(project),
         "desk": desk(project, live.as_ref()),
+    })
+}
+
+/// Every name a look or an effect clip may use, as the evaluator resolves
+/// them: what `lighting.place` accepts (and refuses anything else).
+fn names(project: &ProjectState) -> Value {
+    let known = Known::of(project);
+    let stage = Stage::from_project(&project.patch, &project.fixtures, &project.show);
+    let effects: Vec<Value> = known
+        .effects
+        .iter()
+        .map(|name| json!({ "name": name, "hit": stage.profile.effects.get(name).is_some_and(|recipe| recipe.timing.once) }))
+        .collect();
+    json!({
+        "colours": known.colours,
+        "positions": known.positions,
+        "beams": known.beams,
+        "effects": effects,
+        "not_aimable": known.unplayable.iter().map(|(name, why)| json!({ "name": name, "why": why })).collect::<Vec<_>>(),
     })
 }
 
@@ -560,6 +719,23 @@ impl Evaluated {
     }
 }
 
+/// Each mover's pan and tilt with nothing playing (its rest), by chan,
+/// with its name.
+fn resting_aims(project: &ProjectState) -> BTreeMap<fixture::ChanId, (String, (f32, f32))> {
+    let mut bare = project.clone();
+    let lighting: Vec<item::ItemId> = bare.items.all().iter().filter(|item| item.kind == lighting_item::KIND).map(|item| item.id).collect();
+    for id in lighting {
+        if let Ok(next) = bare.apply(&project::ProjectAction::Item(item::ItemAction::RemoveItem { id })) {
+            bare = next;
+        }
+    }
+    Evaluated::of(&bare)
+        .at(&bare, 0.0)
+        .into_iter()
+        .filter_map(|r| Some((r.fixture.chan, (r.fixture.name.clone(), (r.fixture.pan?, r.fixture.tilt?)))))
+        .collect()
+}
+
 /// What one group did over a span.
 #[derive(Default)]
 struct Summary {
@@ -567,15 +743,22 @@ struct Summary {
     level_sum: f64,
     level_peak: f32,
     colours: BTreeMap<String, usize>,
-    pan: (f32, f32),
-    tilt: (f32, f32),
-    moved: bool,
+    /// Each mover's own pan and tilt range, once the span has settled (a
+    /// re-aim at a section's start, fading in, isn't movement in it).
+    aims: BTreeMap<fixture::ChanId, ((f32, f32), (f32, f32))>,
     strobe: f32,
     lit_samples: usize,
 }
 
+/// How long into a span a mover may still be travelling to its aim
+/// without that counting as movement.
+const SETTLING: f64 = 1.0;
+
+/// A change of aim this big, degrees, is movement.
+const MOVES: f32 = 5.0;
+
 impl Summary {
-    fn take(&mut self, readings: &[&Reading]) {
+    fn take(&mut self, readings: &[&Reading], settling: bool) {
         if readings.is_empty() {
             return;
         }
@@ -590,17 +773,17 @@ impl Summary {
             }
         }
         for reading in readings {
-            if let (Some(pan), Some(tilt)) = (reading.fixture.pan, reading.fixture.tilt) {
-                if self.samples == 1 {
-                    self.pan = (pan, pan);
-                    self.tilt = (tilt, tilt);
-                }
-                self.pan = (self.pan.0.min(pan), self.pan.1.max(pan));
-                self.tilt = (self.tilt.0.min(tilt), self.tilt.1.max(tilt));
-                self.moved |= self.pan.1 - self.pan.0 > 5.0 || self.tilt.1 - self.tilt.0 > 5.0;
+            if let (false, Some(pan), Some(tilt)) = (settling, reading.fixture.pan, reading.fixture.tilt) {
+                let range = self.aims.entry(reading.fixture.chan).or_insert(((pan, pan), (tilt, tilt)));
+                range.0 = (range.0.0.min(pan), range.0.1.max(pan));
+                range.1 = (range.1.0.min(tilt), range.1.1.max(tilt));
             }
             self.strobe = self.strobe.max(reading.strobe.unwrap_or(0.0));
         }
+    }
+
+    fn moved(&self) -> bool {
+        self.aims.values().any(|((p0, p1), (t0, t1))| p1 - p0 > MOVES || t1 - t0 > MOVES)
     }
 
     fn answer(&self) -> Value {
@@ -611,7 +794,7 @@ impl Summary {
             "peak": round(f64::from(self.level_peak)),
             "lit": round(self.lit_samples as f64 / self.samples.max(1) as f64),
             "colours": colours.into_iter().take(3).map(|(name, _)| name.clone()).collect::<Vec<_>>(),
-            "moves": self.moved,
+            "moves": self.moved(),
             "strobe": round(f64::from(self.strobe)),
         })
     }
@@ -640,6 +823,9 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     }
     let groups = project.patch.groups();
     let mut evaluated = Evaluated::of(project);
+    // Where each mover rests when nothing aims it: what "never aimed" is.
+    let rest = resting_aims(project);
+    let mut movers: BTreeMap<fixture::ChanId, (String, bool, bool)> = rest.iter().map(|(chan, (name, _))| (*chan, (name.clone(), false, false))).collect();
     // Sections, and the stretches outside any.
     let mut spans: Vec<(String, f64, f64)> = project.marks.regions().iter().filter(|r| r.end > from && r.start < to).map(|r| (r.name.clone(), r.start.max(from), r.end.min(to))).collect();
     if spans.is_empty() {
@@ -666,11 +852,20 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             }
             _ => {}
         }
+        for reading in &readings {
+            if let (Some(seen), Some((_, (pan, tilt))), Some(here), Some(there)) = (movers.get_mut(&reading.fixture.chan), rest.get(&reading.fixture.chan), reading.fixture.pan, reading.fixture.tilt)
+                && reading.fixture.intensity > DARK
+            {
+                seen.1 = true;
+                seen.2 |= (here - pan).abs() > 1.0 || (there - tilt).abs() > 1.0;
+            }
+        }
         let span = spans.iter().position(|(_, a, b)| at >= *a && at < *b);
         for group in groups {
             let members: Vec<&Reading> = readings.iter().filter(|r| group.chans.contains(&r.fixture.chan)).collect();
             if let Some(span) = span {
-                summaries[span].entry(group.name.clone()).or_default().take(&members);
+                let settling = at - spans[span].1 < SETTLING;
+                summaries[span].entry(group.name.clone()).or_default().take(&members, settling);
             }
             let level = if members.is_empty() { 0.0 } else { members.iter().map(|r| r.fixture.intensity).sum::<f32>() / members.len() as f32 };
             if level > DARK {
@@ -703,6 +898,11 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         if !clips.iter().any(|(from, to)| from < b && to > a) {
             findings.push(json!({ "kind": "nothing_programmed", "section": name, "from": round(*a), "to": round(*b), "says": format!("nothing is programmed in {name} ({a:.1} s to {b:.1} s)") }));
         }
+    }
+    let unaimed: Vec<&String> = movers.values().filter(|(_, lit, aimed)| *lit && !*aimed).map(|(name, _, _)| name).collect();
+    if !unaimed.is_empty() {
+        let names: Vec<&str> = unaimed.iter().map(|name| name.as_str()).collect();
+        findings.push(json!({ "kind": "never_aimed", "fixtures": names, "says": format!("{} lit but never aimed: still at their rest position (give their lane a look with a position: a focus point or a position palette)", names.join(", ")) }));
     }
     for (group, lit) in &lit_groups {
         if !lit {

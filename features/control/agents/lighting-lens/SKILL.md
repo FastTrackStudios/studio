@@ -5,7 +5,9 @@ description: Program a light show for the open song through Studio's MCP and che
 
 # Light a song
 
-You have Studio's MCP: `studio mcp`, with the tool set `lighting` (call `tools {"sets": ["core", "lighting"]}` if `lighting_*` tools aren't listed). Everything here is a tool call: no files, no rig, no eyes. Each write is one undo step; a refusal says what to read before trying again.
+You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, no rig, no eyes. Each write is one undo step; a refusal says what's wrong and what to read before trying again.
+
+**Tools.** Start the server with the lighting set: the client's config `{"command": "studio", "args": ["mcp", "--tools", "core,lighting"]}`. A set chosen with `tools {"sets": ["core", "lighting"]}` lasts only for that connection, so on a new connection choose it again (or use the config's `--tools`). Any action is reachable through `run {"name": …}` whatever the sets.
 
 ## 1. Read (four calls)
 
@@ -13,7 +15,7 @@ You have Studio's MCP: `studio mcp`, with the tool set `lighting` (call `tools {
 |---|---|
 | `lighting_song` | the sections with start/end in seconds, **bar** (from 1) and **beats** (quarter notes from the song's start), the markers, tempo and meter, the length |
 | `lighting_rig` | the fixtures (chan, name, type, `mover`, where they hang, their groups), the groups and how many fixtures each has, the focus points |
-| `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use |
+| `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits, and positions that can't aim yet); the desk |
 | `lighting_shows` | what's already programmed: lighting items, lanes, clips (with the section each starts in) |
 
 Don't read `read_get_project` unless something here is missing: it is the whole project.
@@ -26,7 +28,8 @@ Write down, per section, one line: which group, which colour, which level, movin
 - **Colour by scheme slot, not by name**, when a scheme is in use: `Primary` for the song's main colour, `Accent` for the lift. Changing the scheme later recolours the whole show.
 - **Nothing dark by accident.** Every section has something lit unless the song asks for a blackout (an intro on a single spot, a dead stop): say so in your plan.
 - **Hits on markers** (`Hit`, `Drop`, a downbeat): a short clip, one bar or less, priority 4, on top of the section's look. A hit holds colour and level, never a position (movers stay where they are).
-- **Movers** (`mover: true`) take a position (a focus point) and may take a beam; give them their own lane.
+- **Movers** (`mover: true`) take a position and may take a beam; give them their own lane. A position is a focus point by name (`lighting_rig`'s `focus_points`, e.g. `"Centre"`) or a position palette; Studio makes a focus point named this way a position palette the first time. A `pan_tilt` position palette is refused: the evaluator doesn't aim by it yet.
+- **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_item_edit_lighting {"id": item, "edit": {"edit": "add_lane", "lane": n, "name": "Hits", "index": n}}`). A clip overlapping another on its lane is refused, saying so.
 - **No strobing faster than 3 times a second.** The check reports it, and the venue's safety rules clamp it anyway.
 
 ## 3. Write
@@ -41,10 +44,10 @@ Write down, per section, one line: which group, which colour, which level, movin
    {"item": 12, "lane": 1, "at": {"section": "Chorus", "nth": 2}, "look": {"colour": "Primary", "level": 1.0}, "fade_in": 1}
    ```
    - `at`: a section (`nth` for its 2nd time), `{"bars": [17, 24]}` (first and last bar), or `{"seconds": [a, b]}`.
-   - The content is a `look` (palettes by name: `colour`, `position`, `beam`, `level`), an `effect` (`{"effect": "Pulse", "bars": 1}`), or any `content` that `lighting_item_edit_lighting` takes.
+   - The content is a `look` (palettes by name: `colour`, `position`, `beam`, `level`, and `effects` riding on it), an `effect` (`{"effect": "chase", "bars": 1}`), or any `content` that `lighting_item_edit_lighting` takes. Every name must be in `lighting_palettes`' `names`; anything else is refused, listing what there is.
    - Optional: `fade_in`/`fade_out` in beats, `intensity`, `priority` (2 a look, 3 pinned over looks, 4 a hit), and a `target` of its own.
    - Hits: `{"at": {"bars": [13, 13]}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
-3. Many writes as **one undo step**: `batch` with `{"calls": [{"name": "lighting.place", "args": {…}}, …], "label": "Light the chorus"}`. If one is refused, none is kept, and the answer names the step.
+3. A whole show as **one undo step**: give `lighting_place` a list, `{"item": 12, "placements": [{"lane": 1, "at": {"section": "Intro"}, "look": {…}}, {"lane": 2, …}, …]}`. If one is refused, none is kept, and the answer names the placement (`placement 3: …`). Prefer this to `batch`: in a window, a `batch` of placements is still one step per placement (a gap being closed; see the report).
 4. Missing a colour? `palette_add_palette {"palette": {"name": "Teal", "body": {"kind": "colour", "red": 0.0, "green": 0.6, "blue": 0.6}}}`. A scheme: `palette_add_scheme` then `palette_set_scheme`.
 
 ## 4. Check (no rig needed)
@@ -72,6 +75,8 @@ Compare each section's line in your plan with what the check says. Look at one m
 
 For the 3D stage: `lighting_frame {"bar": 33}` answers that moment's DMX bytes. Saved as a file, `stage-viz --venue <venue folder> --frame frame.json --snapshot chorus.png` renders the venue lit by exactly that, with no network and no engine playing.
 
+Findings also include `never_aimed`: movers lit but still at their rest position (give their lane a look with a position).
+
 ## 5. Fix, and check again
 
 - A finding you meant (a blackout intro): leave it, and say so when you report.
@@ -81,7 +86,11 @@ For the 3D stage: `lighting_frame {"bar": 33}` answers that moment's DMX bytes. 
 - Wrong look: undo it (`history_undo`), or place again over it (the later clip on the same lane wins where they overlap only if it has a higher priority; better to delete and place).
 - Check again until every section matches your plan.
 
-## 6. Report
+## 6. Save
+
+A show is in the session's history as soon as it's placed. To write the session's text to disk: `project_file_save_session {}`. A song opened from a file with no session folder (a description, a REAPER project) has no folder yet: `project_file_save_session {"to": "<folder>/Song"}`.
+
+## 7. Report
 
 Say, per section: what's lit, in what colour, at what level, moving or not; which hits are where; every finding left and why. Attach one `lighting_picture` of the chorus.
 
@@ -100,5 +109,6 @@ When the show has a desk (`lighting_palettes` lists `desk` columns), program it 
    - A lane that plays no column takes the press's column. A lane playing another column refuses the press.
    - An entry the column doesn't have is refused, and the refusal names the entries it does have.
 5. Check as before. `lighting_item_read_unreachable {"item": 12}` lists the clips no press could play (looks, effects, cues): in a show programmed on the desk, it's empty.
+6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour, intensity or fx only, never a position, so movers stay put. Press one for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bars": [13, 13]}, "press": {"column": 7, "entry": "White hit"}}`. Use `latch` entries for the timeline (a `flash` entry is live only while a hand holds it).
 
 While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
