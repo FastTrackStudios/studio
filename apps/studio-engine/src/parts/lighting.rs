@@ -147,23 +147,30 @@ impl Engine {
         }))
     }
 
-    /// `venue` (a venue of the lighting data by name, or a folder) as the
-    /// session's rig, its roles bound for `profile` (the lighting data's
-    /// `ignition.ig-profile` by default), as one undo step; what came in,
+    /// `venue` (a venue folder's path, or a venue of the lighting data by
+    /// name where a checkout has it) as the session's rig, its roles bound
+    /// for `profile` (a path; Studio's own `ignition.ig-profile` by
+    /// default), its fixture types from those Studio carries, as one undo step; what came in,
     /// and what didn't (fixtures whose type Studio doesn't know).
     fn import_venue(&self, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
         use patch::PatchImportError as E;
-        let data = lighting_data::root().join("data");
-        let venues = data.join("venues");
-        let dir = [venues.join(venue), std::path::PathBuf::from(venue)].into_iter().find(|dir| dir.join("fixtures.json").is_file()).ok_or_else(|| {
+        // A venue folder by its path (an installed Studio's way), else by
+        // name among the lighting data's venues, where a checkout has them.
+        let venues = lighting_data::root().join("data/venues");
+        let dir = [std::path::PathBuf::from(venue), venues.join(venue)].into_iter().find(|dir| dir.join("fixtures.json").is_file()).ok_or_else(|| {
             let mut known: Vec<String> = std::fs::read_dir(&venues).into_iter().flatten().flatten().filter(|e| e.path().join("fixtures.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
             known.sort();
-            E::NoVenue { venue: venue.to_string(), known: known.join(", ") }
+            let known = if known.is_empty() { "none here by name: give the venue folder's path".to_string() } else { known.join(", ") };
+            E::NoVenue { venue: venue.to_string(), known }
         })?;
-        let profile = profile.map_or_else(|| data.join("profiles/ignition.ig-profile"), std::path::PathBuf::from);
-        let mut documents = light_fixture::Library::load_dir(data.join("fixtures"));
-        documents.load_aliases(data.join("gdtf/aliases.json"));
-        let imported = show_cook::stage::venue_project(&dir, &profile, &documents).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        // The fixture types and the default profile Studio carries in
+        // itself, so an installed one reads a venue as a checkout does.
+        let profile_text = match profile {
+            Some(path) => std::fs::read_to_string(path).map_err(|why| E::Unreadable { why: format!("{path}: {why}") })?,
+            None => lighting_data::IGNITION_PROFILE.to_string(),
+        };
+        let documents = light_fixture::Library::from_texts(lighting_data::FIXTURES, lighting_data::ALIASES);
+        let imported = show_cook::stage::venue_project_text(&dir, &profile_text, &documents).map_err(|why| E::Unreadable { why: why.to_string() })?;
         if imported.patch.fixtures().next().is_none() {
             return Err(E::NothingPatched);
         }

@@ -78,6 +78,20 @@ impl Library {
         library
     }
 
+    /// A library of documents given as text (`(file name, text)`, as
+    /// `lighting_data::FIXTURES` holds them) and the aliases' text: what an
+    /// installed Studio, with no data folder, knows. A document that
+    /// doesn't read is rejected by its name, as a file is.
+    #[must_use]
+    pub fn from_texts(documents: &[(&str, &str)], aliases: &str) -> Self {
+        let mut library = Self::default();
+        for (name, text) in documents {
+            library.add_text(Path::new(name), text);
+        }
+        library.aliases_from(Path::new("aliases.json"), aliases);
+        library
+    }
+
     /// Load `data/fixtures` and `data/gdtf/aliases.json`, looking from
     /// the working directory and then from the workspace root — the
     /// same two-place search the rest of the tree does, so a test that
@@ -100,7 +114,11 @@ impl Library {
                 return;
             }
         };
-        match serde_json::from_str::<FixtureType>(&text) {
+        self.add_text(path, &text);
+    }
+
+    fn add_text(&mut self, path: &Path, text: &str) {
+        match serde_json::from_str::<FixtureType>(text) {
             Ok(doc) => self.insert(doc),
             Err(error) => self.rejected.push(Rejected {
                 path: path.to_owned(),
@@ -139,9 +157,13 @@ impl Library {
         let Ok(text) = std::fs::read_to_string(path.as_ref()) else {
             return;
         };
-        let Ok(map) = serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&text) else {
+        self.aliases_from(path.as_ref(), &text);
+    }
+
+    fn aliases_from(&mut self, path: &Path, text: &str) {
+        let Ok(map) = serde_json::from_str::<BTreeMap<String, serde_json::Value>>(text) else {
             self.rejected.push(Rejected {
-                path: path.as_ref().to_owned(),
+                path: path.to_owned(),
                 message: "not a JSON object".to_owned(),
             });
             return;

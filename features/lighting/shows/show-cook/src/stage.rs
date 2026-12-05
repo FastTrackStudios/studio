@@ -113,12 +113,21 @@ impl Stage {
     /// # Errors
     /// A file that's there and doesn't read.
     pub fn from_venue(dir: &Path, profile: &Path, fixtures: &light_fixture::Library) -> Result<Stage, StageError> {
-        let profile_path = profile;
+        let text = std::fs::read_to_string(profile).map_err(|why| StageError::Binding(format!("{}: {why}", profile.display())))?;
+        Stage::from_venue_text(dir, &text, fixtures)
+    }
+
+    /// [`Stage::from_venue`] with the profile's text (an installed Studio's
+    /// own, `lighting_data::IGNITION_PROFILE`, has no file to read).
+    ///
+    /// # Errors
+    /// A file that's there and doesn't read; the profile doesn't read.
+    pub fn from_venue_text(dir: &Path, profile_text: &str, fixtures: &light_fixture::Library) -> Result<Stage, StageError> {
         let records: Vec<VenueFixture> = read(&dir.join("fixtures.json"))?;
         let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
         let groups: Vec<GroupRecord> = if dir.join("groups.json").is_file() { read(&dir.join("groups.json"))? } else { Vec::new() };
         let mut palettes: Palettes = if dir.join("palettes.json").is_file() { read(&dir.join("palettes.json"))? } else { Palettes::default() };
-        let profile: Profile = Profile::load(profile).map_err(|why| StageError::Binding(why.to_string()))?;
+        let profile: Profile = Profile::parse(profile_text).map_err(|why| StageError::Binding(why.to_string()))?;
         let roles = light_show::show_file::load_venue_binding(dir).map_err(|why| StageError::Binding(why.to_string()))?;
         for colour in profile.colors.iter().chain(&roles.colors) {
             if palettes.color(&colour.name).is_none() {
@@ -127,7 +136,7 @@ impl Stage {
         }
         // The profile's colour splits the venue lacks, read from the file's
         // own `splits` key (old viz `venue.rs:815-843`).
-        for split in profile_splits(profile_path) {
+        for split in profile_splits(profile_text) {
             if !palettes.splits.iter().any(|s| s.name == split.name) {
                 palettes.splits.push(split);
             }
@@ -301,15 +310,14 @@ fn chains_as_presets(chains: &std::collections::BTreeMap<String, Vec<light_patch
 /// The colour splits a profile file carries under its own `splits` key
 /// (`Profile` doesn't read them); none for a file that's missing or
 /// doesn't parse (old viz `venue.rs:815-843`).
-fn profile_splits(path: &Path) -> Vec<light_colour::ColorSplit> {
+fn profile_splits(raw: &str) -> Vec<light_colour::ColorSplit> {
     #[derive(Deserialize, Default)]
     struct Splits {
         #[serde(default)]
         splits: Vec<light_colour::ColorSplit>,
     }
-    std::fs::read_to_string(path)
+    serde_json::from_str::<Splits>(raw)
         .ok()
-        .and_then(|raw| serde_json::from_str::<Splits>(&raw).ok())
         .unwrap_or_default()
         .splits
 }
@@ -355,6 +363,15 @@ pub struct VenueProject {
 /// # Errors
 /// A file that's there and doesn't read.
 pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Library) -> Result<VenueProject, StageError> {
+    let text = std::fs::read_to_string(profile).map_err(|why| StageError::Binding(format!("{}: {why}", profile.display())))?;
+    venue_project_text(dir, &text, documents)
+}
+
+/// [`venue_project`] with the profile's text.
+///
+/// # Errors
+/// A file that's there and doesn't read; the profile doesn't read.
+pub fn venue_project_text(dir: &Path, profile_text: &str, documents: &light_fixture::Library) -> Result<VenueProject, StageError> {
     #[derive(Deserialize)]
     struct Extra {
         #[serde(default)]
@@ -368,7 +385,7 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
     let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
     let extra: Vec<Extra> = read(&dir.join("fixtures.json"))?;
     let groups: Vec<GroupRecord> = if dir.join("groups.json").is_file() { read(&dir.join("groups.json"))? } else { Vec::new() };
-    let stage = Stage::from_venue(dir, profile, documents)?;
+    let stage = Stage::from_venue_text(dir, profile_text, documents)?;
     let gaps = dmx_encode::table::address_gaps(&records);
     let mut types: Vec<fixture::FixtureType> = Vec::new();
     let mut fixtures = Vec::new();

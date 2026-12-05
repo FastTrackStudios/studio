@@ -882,6 +882,10 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();
     let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("no such venue");
     assert!(refused.to_string().contains("room138-cbu"), "{refused}");
+    // By its folder's path: as an installed Studio names it.
+    let folder = lighting_data::root().join("data/venues/room138-cbu");
+    let by_path = press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": folder }));
+    assert_eq!(by_path["fixtures"], fixtures, "{by_path}");
 }
 
 /// `desk_convert.convert_show` (#1149): refused while the show has a desk;

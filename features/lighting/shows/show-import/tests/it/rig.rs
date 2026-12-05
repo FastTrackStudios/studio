@@ -125,3 +125,35 @@ fn room_138_patches_every_fixture_and_its_heads_move() {
     let heads = room.fixtures.get("Mini Gobo Moving Head Light").expect("its heads' type");
     assert_eq!(heads.movement.map(|m| (m.pan_deg, m.tilt_deg)), Some((540.0, 180.0)));
 }
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_dir(&path, &to.join(entry.file_name()));
+        } else {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+/// A venue folder anywhere, read as an installed Studio reads it (#1149):
+/// by its path, the fixture types and the profile Studio carries in itself
+/// (`lighting_data::FIXTURES`, `IGNITION_PROFILE`); the rig the same as the
+/// checkout's files give.
+#[test]
+fn a_venue_folder_by_path_reads_with_the_types_studio_carries() {
+    let data = lighting_data::root().join("data");
+    let elsewhere = std::env::temp_dir().join(format!("venue-by-path-{}", std::process::id()));
+    copy_dir(&data.join("venues/room138-cbu"), &elsewhere.join("Room 138"));
+    let carried = light_fixture::Library::from_texts(lighting_data::FIXTURES, lighting_data::ALIASES);
+    let read = show_cook::stage::venue_project_text(&elsewhere.join("Room 138"), lighting_data::IGNITION_PROFILE, &carried).unwrap();
+    std::fs::remove_dir_all(&elsewhere).ok();
+    let checkout = venue("room138-cbu");
+    assert!(read.unknown.is_empty(), "{:?}", read.unknown);
+    assert_eq!(read.patch.fixtures().collect::<Vec<_>>(), checkout.patch.fixtures().collect::<Vec<_>>());
+    assert_eq!((read.patch.groups(), read.patch.focus_points(), read.patch.bindings()), (checkout.patch.groups(), checkout.patch.focus_points(), checkout.patch.bindings()));
+    assert_eq!(read.fixtures, checkout.fixtures);
+    assert_eq!(read.library, checkout.library);
+}
