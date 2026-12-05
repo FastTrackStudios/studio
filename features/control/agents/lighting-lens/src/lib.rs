@@ -149,6 +149,12 @@ impl Lens {
                 ),
             ),
             Op::new(
+                "lighting.clear",
+                Effect::Destroys,
+                "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
+                object(json!({ "item": { "type": "integer" }, "lane": { "type": "integer" }, "at": span_schema(), "section": { "type": "string" }, "nth": { "type": "integer", "minimum": 1 } }), &["item"]),
+            ),
+            Op::new(
                 "lighting.check",
                 Effect::Reads,
                 "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change.",
@@ -260,6 +266,7 @@ impl Surface for Lens {
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
+            "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -396,6 +403,31 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn clear(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let item_id = item::ItemId(args["item"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.clear", "`item` is a lighting item's id"))?);
+        let item = project
+            .items
+            .get(item_id)
+            .filter(|item| item.kind == lighting_item::KIND)
+            .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
+        let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
+        let lane = args["lane"].as_u64().map(|lane| lighting_item::LaneId(lane as u32));
+        let at = match (&args["at"], args["section"].as_str()) {
+            (Value::Null, Some(section)) => json!({ "section": section, "nth": args["nth"].as_u64().unwrap_or(1) }),
+            (at, _) => at.clone(),
+        };
+        let span = if at.is_null() { None } else { Some(span(&project, &at)?) };
+        let (start, end) = span.map_or((f64::NEG_INFINITY, f64::INFINITY), |(from, to)| (beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to)));
+        let before = lighting.clips.len();
+        lighting.clips.retain(|_, clip| !(lane.is_none_or(|lane| clip.lane == lane) && clip.start >= start - SNAP_BEATS && clip.start < end - SNAP_BEATS));
+        let removed = before - lighting.clips.len();
+        if removed > 0 {
+            self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
+        }
+        Ok(json!({ "removed": removed, "left": lighting.clips.len() }))
     }
 
     fn place_one(&self, project: &ProjectState, item: &item::Item, lighting: &mut LightingItem, known: &Known, args: &Value) -> Result<Value, Fault> {

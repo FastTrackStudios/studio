@@ -123,6 +123,7 @@ Findings also include `never_aimed`: movers lit but still at their rest position
 - A finding you didn't mean: place what's missing, or move or remove the clip:
   - move it: `lighting_item_edit_lighting {"id": item, "edit": {"edit": "move_clip", …}}`;
   - remove it: `{"edit": "delete_clip", "clip": n}`.
+  - remove many at once (a lane, a section, or the whole item), one call and one undo step: `lighting_clear {"item": 12, "lane": 3, "section": "Verse", "nth": 2}`. Don't `batch` deletes one by one.
 - Wrong look: undo it (`history_undo`), or place again over it (the later clip on the same lane wins where they overlap only if it has a higher priority; better to delete and place).
 - Check again until every section matches your plan.
 

@@ -1129,3 +1129,26 @@ fn a_hits_track_is_read_as_picks() {
     let chorus = hits["picks"].as_array().unwrap().iter().find(|p| p["section"] == "Chorus").unwrap();
     assert_eq!(chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(), 3, "{chorus}");
 }
+
+/// lighting.clear removes clips in one call: those on a lane starting in a
+/// section, then every clip; one undo step brings them back.
+#[test]
+fn clear_removes_clips_by_lane_and_section_in_one_step() {
+    let (surface, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let item = show["item"].clone();
+    let mut placements = Vec::new();
+    for lane in [1, 2] {
+        for section in ["Intro", "Verse", "Chorus"] {
+            placements.push(json!({ "lane": lane, "at": { "section": section }, "look": { "colour": "Red", "level": 0.5 } }));
+        }
+    }
+    lens.call("lighting.place", json!({ "item": item, "placements": placements })).unwrap();
+    let cleared = lens.call("lighting.clear", json!({ "item": item, "lane": 1, "section": "Verse" })).unwrap();
+    assert_eq!((cleared["removed"].clone(), cleared["left"].clone()), (json!(1), json!(5)));
+    let all = lens.call("lighting.clear", json!({ "item": item })).unwrap();
+    assert_eq!((all["removed"].clone(), all["left"].clone()), (json!(5), json!(0)));
+    surface.call("history.undo", json!({})).unwrap();
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 5, "one undo brings the clear back");
+}
