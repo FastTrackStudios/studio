@@ -1235,3 +1235,19 @@ fn a_circle_around_the_pressed_position_passes_the_aim_rule() {
     let moving = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap()["groups"]["Movers"]["moves"].clone();
     assert_eq!(moving, true, "the circle moves them");
 }
+
+/// A scheme slot and a palette sharing a name (Room 138's library has
+/// palettes named Primary, Secondary, Accent): pressing the name plays the
+/// slot, as the stage lays it, and the check expects the slot, not the
+/// palette.
+#[test]
+fn a_slot_and_a_palette_of_one_name_are_judged_as_the_slot() {
+    let (surface, lens) = song();
+    surface.call("palette.add_palette", json!({ "palette": { "name": "Primary", "body": { "kind": "colour", "red": 0.0, "green": 1.0, "blue": 0.0 } } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let chorus = check["colours"].as_array().unwrap().iter().find(|c| c["section"] == "Chorus").unwrap().clone();
+    assert!(chorus["expected"].as_str().unwrap().starts_with("red") && chorus["as_pressed"] == 1.0, "the scheme Fire's Primary (Red), not the green palette named Primary: {chorus}");
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+}

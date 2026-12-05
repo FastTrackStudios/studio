@@ -1958,7 +1958,7 @@ fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
     asked(project, palette::PaletteKind::Colour)
         .into_iter()
         .filter_map(|ask| {
-            let made = project.show.palettes.colour(&ask.name)?;
+            let made = played_colour(&project.show.palettes, &ask.name)?;
             let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
             Some(Pressed { group: ask.group, chans: ask.chans, colour: ask.name, rgb, settled: ask.settled, to: ask.to })
         })
@@ -2069,6 +2069,24 @@ struct AimTally {
     /// Group, span, position pressed.
     key: (String, String, String),
     heads: BTreeMap<fixture::ChanId, (f64, f64, usize)>,
+}
+
+/// The colour `name` plays, resolved as the stage does
+/// (`light_show::contract::lay_palettes`: the palettes laid by name, then
+/// each slot of the scheme in use laid over a palette of the same name):
+/// the scheme's slot first, then a colour palette. Room 138's library has
+/// palettes named Primary, Secondary and Accent; with a scheme in use,
+/// pressing Primary plays the slot. A split is no one colour: none.
+fn played_colour(palettes: &palette::Palettes, name: &str) -> Option<palette::Colour> {
+    let direct = |name: &str| match palettes.get(palette::PaletteKind::Colour, name).map(|p| &p.body) {
+        Some(palette::Body::Colour(colour)) => Some(colour.clone()),
+        _ => None,
+    };
+    let slot = palettes.scheme.as_deref().and_then(|scheme| palettes.scheme_named(scheme)).and_then(|scheme| scheme.slots.get(name));
+    match slot {
+        Some(named) => direct(named),
+        None => direct(name),
+    }
 }
 
 /// The colour a palette's colour makes, as the stage reads it back: its
