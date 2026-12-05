@@ -173,6 +173,90 @@ fn a_chart_at_another_tempo_falls_on_the_sessions_beats() {
     assert!((verse.chart_start - (2.0 + 16.0 * 0.6)).abs() < 1e-9, "{verse:?}");
 }
 
+/// Drive To LA in the recital: a session at 160 (a bar 1.5 s) whose
+/// SONGSTART is its 4-bar intro, and a chart with a 2-bar count-in that
+/// leaves the intro out (its bar 1 is the verse).
+const INTRO_LEFT_OUT: &str = r#"<REAPER_PROJECT 0.1 "7.0/x64" 0
+  SAMPLERATE 44100 0 0
+  TEMPO 160 4 4 0
+  MARKER 1 0 "SONGSTART" 0 0 0 B  0
+  MARKER 10 0 "Intro" 1 0 0 B  0
+  MARKER 10 6 "" 1
+  MARKER 11 6 "Verse" 1 0 0 B  0
+  MARKER 11 18 "" 1
+  MARKER 12 18 "Chorus" 1 0 0 B  0
+  MARKER 12 24 "" 1
+  <TRACK
+    NAME Reference
+    <ITEM
+      POSITION 0
+      LENGTH 24
+      NAME Reference
+      <SOURCE WAVE
+        FILE "Media/Song.wav"
+      >
+    >
+  >
+>
+"#;
+const VERSE_FIRST: &str = "Song\n#C 160bpm 4/4\n\nCount 2\n\nVS 8\nC\nC\nC\nC\nG\nG\nG\nG\n\nCH 4\nF\nF\nF\nF\n";
+
+/// Where each chart MIDI item's first note sounds in the session, seconds.
+fn first_notes(project: &project::ProjectState) -> Vec<f64> {
+    let tpq = midi_item::TICKS_PER_QUARTER as f64;
+    project
+        .items
+        .all()
+        .iter()
+        .filter_map(|item| {
+            let content = midi_item::MidiItem::from_data(&item.data)?;
+            let first = content.notes.values().map(|note| note.start).min()?;
+            let beats = project.tempo.beats_at(time::Seconds(item.position)).0 + first as f64 / tpq;
+            Some(project.tempo.seconds_at(time::Beats(beats)).0)
+        })
+        .collect()
+}
+
+/// The chart's bar 1 goes on the session region its sections line up with
+/// (the verse, 6 s), not SONGSTART (the intro, 0 s): its sections, its
+/// MIDI's first notes and its parts all on the session's regions.
+#[test]
+fn a_chart_that_leaves_the_intro_out_starts_at_the_sessions_verse() {
+    let imported = session::from_rpp(INTRO_LEFT_OUT, Path::new("/songs/Song")).unwrap();
+    let charted = chart::lay(&imported.project, VERSE_FIRST, None, "Song").unwrap();
+    assert_eq!(charted.song_start, (6.0, Some(0.0)), "bar 1 on the verse, SONGSTART as it was");
+    assert!(charted.worst().is_some_and(|worst| worst < 1e-9), "{:?}", charted.sections);
+    let notes = first_notes(&charted.project);
+    assert!(
+        !notes.is_empty() && notes.iter().all(|at| (at - 6.0).abs() < 1e-6),
+        "every chart item's first note on bar 1: {notes:?}"
+    );
+    assert_eq!(charted.project.marks, imported.project.marks, "the session's timeline kept");
+}
+
+/// Bar 1 nearer 0 than the count-in is long: the chart's items start at 0
+/// without the count-in, their notes still on their bars (not the whole
+/// item 2 bars late).
+#[test]
+fn a_count_in_longer_than_the_time_before_bar_one_is_left_out() {
+    let rpp = INTRO_LEFT_OUT.replace("  MARKER 10 0 \"Intro\" 1 0 0 B  0\n  MARKER 10 6 \"\" 1\n", "");
+    let rpp = rpp
+        .replace("MARKER 11 6 \"Verse\"", "MARKER 11 0 \"Verse\"")
+        .replace("MARKER 11 18 \"\"", "MARKER 11 12 \"\"");
+    let rpp = rpp
+        .replace("MARKER 12 18 \"Chorus\"", "MARKER 12 12 \"Chorus\"")
+        .replace("MARKER 12 24 \"\"", "MARKER 12 18 \"\"");
+    let imported = session::from_rpp(&rpp, Path::new("/songs/Song")).unwrap();
+    let charted = chart::lay(&imported.project, VERSE_FIRST, None, "Song").unwrap();
+    assert_eq!(charted.song_start, (0.0, Some(0.0)));
+    assert!(charted.worst().is_some_and(|worst| worst < 1e-9), "{:?}", charted.sections);
+    let notes = first_notes(&charted.project);
+    assert!(
+        !notes.is_empty() && notes.iter().all(|at| at.abs() < 1e-6),
+        "bar 1's notes at 0: {notes:?}"
+    );
+}
+
 /// A synced lyric line is where the recording has it: seconds from
 /// SONGSTART, whatever the chart's tempo.
 #[test]
@@ -784,6 +868,27 @@ fn a_song_is_cut_from_the_show_from_its_own_zero_as_old_studio_split_it() {
     assert_eq!(two.tempo.points().iter().map(|p| p.at).collect::<Vec<_>>(), [9.5]);
     // Every track kept, as old Studio kept them.
     assert_eq!(two.tracks.all().len(), show.tracks.all().len());
+}
+
+/// Fire in the recital: its 120 point saved 3e-13 s after its marker, the
+/// show at 107 before it. The song starts at 120, not 107.
+#[test]
+fn a_tempo_point_a_hair_after_a_songs_marker_is_its_starting_tempo() {
+    let mut parts = project::Parts::from(two_songs());
+    let point = tempo_map::TempoPoint::new;
+    parts.tempo = tempo_map::TempoMap::from_points(
+        107.0,
+        Default::default(),
+        [point(10.5 + 3e-13, 120.0), point(20.0, 140.0), point(30.0, 107.0)],
+    );
+    let show = project::ProjectState::from(parts);
+    let two = crate::show::cut(&show, setlist::Part { start: 10.5, end: 30.0 }, "Two");
+    assert_eq!(two.tempo.tempo_at(time::Seconds(0.0)), 120.0);
+    assert_eq!(
+        two.tempo.points().iter().map(|p| (p.at, p.bpm)).collect::<Vec<_>>(),
+        [(9.5, 140.0)],
+        "the start's point not a change, the end's not in it"
+    );
 }
 
 #[test]
