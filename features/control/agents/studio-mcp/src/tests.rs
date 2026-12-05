@@ -103,3 +103,11 @@ fn an_old_name_answers_as_the_action_it_became() {
     let listed = names(&tools(true, &["aliases"]));
     assert!(listed.contains(&"mix_snapshot".to_owned()) && listed.contains(&"session_tree".to_owned()));
 }
+
+#[test]
+fn the_lighting_set_holds_what_the_recipe_uses() {
+    let listed = names(&tools(true, &["lighting"]));
+    for tool in ["palette_add_palette", "desk_add_column", "desk_add_desk_entry", "playback_select_entry", "playback_read_desk_state", "lighting_item_read_unreachable", "lighting_item_edit_lighting"] {
+        assert!(listed.contains(&tool.to_owned()), "{tool} is in the lighting set");
+    }
+}

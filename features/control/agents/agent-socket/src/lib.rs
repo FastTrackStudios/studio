@@ -195,6 +195,7 @@ impl Drop for Serving {
 /// app hosts, written on its card.
 pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Path>) -> io::Result<Serving> {
     private_folder(folder)?;
+    clear_dead(folder);
     let pid = std::process::id();
     let socket = folder.join(format!("control-{pid}.sock"));
     // A socket left by an earlier process with this pid: nobody answers it.
@@ -234,6 +235,38 @@ pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Pat
         }
     })?;
     Ok(Serving { socket, card: card_path })
+}
+
+/// Whether process `pid` is running (or is someone else's: not ours to
+/// judge). Only a process that isn't there at all is gone.
+pub fn alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    // SAFETY: signal 0 only asks whether the process exists; nothing is sent.
+    let asked = unsafe { libc::kill(pid, 0) };
+    asked == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// The control sockets and cards in `folder` left by processes that are
+/// gone (a Studio killed before it could take its own away), removed: only
+/// `control-<pid>.sock`, `.json` and `.json.new` whose pid isn't running.
+/// Answers how many were removed.
+pub fn clear_dead(folder: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(folder) else { return 0 };
+    let mut removed = 0;
+    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
+        let Some(rest) = name.strip_prefix("control-") else { continue };
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let suffix = &rest[digits.len()..];
+        if !matches!(suffix, ".sock" | ".json" | ".json.new") {
+            continue;
+        }
+        let Ok(pid) = digits.parse::<u32>() else { continue };
+        if pid != std::process::id() && !alive(pid) && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 fn mint() -> io::Result<String> {
