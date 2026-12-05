@@ -21,8 +21,11 @@ pub fn room() -> project::ProjectState {
     let fresh = project::ProjectState::default();
     let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
     let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
-    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects);
+    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
     lit.show.palettes.palettes.extend(made.palettes);
+    for (name, palettes) in &made.scenes {
+        lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    }
     lit.show.desk = made.desk;
     lit
 }
@@ -134,4 +137,48 @@ fn a_towers_level_opens_its_lamps_and_the_groups_say_how_they_stand() {
     assert!(of("Towers").lamps_in.contains(&"Tower Lamps".to_string()), "{:?}", of("Towers"));
     assert!(of("Bars").covers.contains(&"Wall Bars".to_string()) && of("Wall Bars").within.contains(&"Bars".to_string()));
     assert!(of("Tower Lamps").covers.contains(&"Tower 1".to_string()));
+}
+
+/// The starting desk's colours follow the scheme and its levels are
+/// several (the pilot made 56 entries by hand), and a hit flashes a colour
+/// at full on a dark RGB group (finding 3: a hit entry held a colour alone,
+/// which flashes nothing there).
+#[test]
+fn the_starting_desk_has_scheme_slots_levels_and_hits_that_light() {
+    let mut room = room();
+    // A scheme, as the pilot's song had, then the desk made again.
+    room.show.palettes = room.show.palettes.apply(&palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: "Song".into(), slots: [("Primary".to_string(), "Blue".to_string()), ("Accent".to_string(), "Red".to_string())].into_iter().collect(), meta: palette::Meta::default() } }).unwrap();
+    room.show.palettes = room.show.palettes.apply(&palette::PaletteAction::SetScheme { scheme: Some("Song".into()) }).unwrap();
+    let effects: Vec<(String, bool)> = Vec::new();
+    let made = desk_items::starting_desk(&room.patch, &room.fixtures, &room.show.palettes, &effects, &[]);
+    room.show.palettes.palettes.extend(made.palettes.clone());
+    for (name, palettes) in &made.scenes {
+        room.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    }
+    room.show.desk = made.desk;
+    let names = |column: &str| room.show.desk.column(column_of(&room, column)).unwrap().entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let colours = names("Wall Bars colour");
+    assert_eq!(&colours[..2], ["Accent", "Primary"], "the scheme's slots first: {colours:?}");
+    assert_eq!(&names("Wall Bars level")[..5], ["Low", "Half", "Soft", "High", "Full"]);
+    assert!(names("Wall Bars hits").contains(&"Blue Full".to_string()));
+    // A hit alone on the dark Wall Bars: blue, at full.
+    let hits = column(&room, "Wall Bars hits");
+    let entry = room.show.desk.column(hits).unwrap().entries.iter().find(|e| e.name == "Blue Full").unwrap().clone();
+    let live = playback::Live::default().apply(&room.show.desk, &playback::PlaybackAction::FlashEntry { column: hits, entry: entry.id, down: true }, &playback::Owner::Hand { by: "test".into() }, 0.0).unwrap();
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(&[], &room.show.desk, &live, &room.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let frame = lights.evaluate_at(4, time::Seconds(0.1), 0.0).clone();
+    let read = stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u));
+    let bar = of_group(&room, &read, "Wall Bars")[0].fixture.colour;
+    assert!(bar[2] > 200 && bar[2] > bar[0], "the hit flashes blue: {bar:?}");
+    // Primary, through the scheme: Blue.
+    let primary = wall_bars(&room, &[(column(&room, "Wall Bars colour"), "Primary", 1.0), (column(&room, "Wall Bars level"), "Full", 1.0)]);
+    let blue = wall_bars(&room, &[(column(&room, "Wall Bars colour"), "Blue", 1.0), (column(&room, "Wall Bars level"), "Full", 1.0)]);
+    assert_eq!(primary, blue, "a slot plays the scheme's colour");
+}
+
+fn column_of(room: &project::ProjectState, name: &str) -> playback::ColumnId {
+    column(room, name)
 }
