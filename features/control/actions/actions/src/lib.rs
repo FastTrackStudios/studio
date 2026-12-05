@@ -1892,6 +1892,7 @@ actions! {
     }
     PatchImport("patch_import", patch::PatchImport, patch::PatchImport) {
         ImportVenue "import_venue" Changes,
+        Pairing "pairing" Reads,
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,

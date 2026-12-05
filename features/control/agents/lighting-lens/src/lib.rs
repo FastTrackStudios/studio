@@ -79,6 +79,10 @@ const DESK: (item::ItemId, track::TrackId) = (item::ItemId(u64::MAX), track::Tra
 pub struct Lens {
     inner: Arc<dyn Surface>,
     ops: Vec<Op>,
+    /// What the show names that its paired venue lacks, as the project was
+    /// last read ([`Lens::project_and_source`]): `lighting.check`'s
+    /// `unmapped` findings.
+    unmapped: std::sync::Mutex<Vec<show_import::pairing::Unmapped>>,
 }
 
 fn object(properties: Value, required: &[&str]) -> Value {
@@ -227,7 +231,7 @@ impl Lens {
             Op::new(
                 "lighting.import_venue",
                 Effect::Changes,
-                "A venue's rig as the session's, in place of the one it has: its fixtures (with their types), addresses, places, groups, focus points, role bindings and colours. `venue`: the venue folder's path (or a venue of Studio's lighting data by name, where a checkout has it); `profile`: an .ig-profile's path (Studio's own by default). Answers what came in (fixtures, groups with their sizes, focus points, palettes) and what didn't (fixture types Studio doesn't know). One undo step. Then lighting.desk_from_rig.",
+                "Pair the session with a venue: the show plays on the venue's rig (its fixtures, places, groups, focus points and role bindings), which stays the venue's, never copied into the session; pair another venue to play the same show there. A copy an older import made is dropped and each difference from the venue answered. The profile's colours (and its library when the show has none) become the show's. `venue`: a venue of Studio's lighting data by name, or its folder's path; `profile`: an .ig-profile's path (Studio's own by default). Answers the venue's rig (fixtures, groups with their sizes, focus points, roles), the palettes added, what a copy held that was dropped. One undo step. Then lighting.desk_from_rig; lighting.check lists each name the show uses that the venue lacks (`unmapped`).",
                 object(json!({ "venue": { "type": "string" }, "profile": { "type": "string" } }), &["venue"]),
             ),
             Op::new(
@@ -249,7 +253,7 @@ impl Lens {
                 object(json!({}), &[]),
             ),
         ];
-        Lens { inner, ops }
+        Lens { inner, ops, unmapped: std::sync::Mutex::default() }
     }
 
     /// The project as the lens reads it: a session with no regions has its
@@ -264,6 +268,12 @@ impl Lens {
     fn project_and_source(&self) -> Result<(ProjectState, &'static str), Fault> {
         let value = self.inner.call("read.get_project", json!({}))?;
         let project: ProjectState = serde_json::from_value(value).map_err(|why| Fault::new(Class::Failed, format!("the project doesn't read: {why}")))?;
+        // On its paired venue's rig (features/lighting/WIRING.md): the
+        // session holds the show, the venue the fixtures, places and points.
+        let rig = show_import::pairing::rig(&project);
+        *self.unmapped.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = rig.unmapped.clone();
+        drop(rig);
+        let project = show_import::pairing::paired(&project).into_owned();
         if !project.marks.regions().is_empty() {
             return Ok((project, "regions"));
         }
@@ -312,7 +322,11 @@ impl Surface for Lens {
             "lighting.declare" => self.grouped("Lighting: declare findings", |lens| lens.declare(&args)),
             "lighting.declarations" => Ok(declarations(&self.project()?)),
             "lighting.undeclare" => self.grouped("Lighting: undeclare findings", |lens| lens.undeclare(&args)),
-            "lighting.check" => check(&self.project()?, &args),
+            "lighting.check" => {
+                let project = self.project()?;
+                let unmapped = self.unmapped.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                check(&project, &args, &unmapped)
+            }
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
             "lighting.brief" => {
@@ -489,7 +503,7 @@ impl Lens {
         let project = self.project()?;
         let section = args["section"].as_str().ok_or_else(|| Fault::bad_arguments("lighting.declare", "`section` is the section the finding is in, as the check names it"))?;
         let reason = args["reason"].as_str().filter(|r| !r.trim().is_empty()).ok_or_else(|| Fault::bad_arguments("lighting.declare", "`reason`: why it's meant, in words"))?;
-        let checked = check(&project, &json!({ "per_second": 4 }))?;
+        let checked = check(&project, &json!({ "per_second": 4 }), &[])?;
         let declarable = |f: &&Value| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark"));
         let all: Vec<&Value> = checked["findings"].as_array().into_iter().flatten().filter(declarable).collect();
         let wanted: Vec<&Value> = all
@@ -999,7 +1013,7 @@ fn programmed(project: &ProjectState, from: f64, to: f64) -> String {
 
 /// `lighting.declarations`: each kept declaration and whether it holds.
 fn declarations(project: &ProjectState) -> Value {
-    let checked = check(project, &json!({ "per_second": 4 })).unwrap_or_default();
+    let checked = check(project, &json!({ "per_second": 4 }), &[]).unwrap_or_default();
     let listed: Vec<Value> = project
         .declared
         .declared
@@ -1024,7 +1038,7 @@ fn declared_dark(args: &Value, section: &str) -> bool {
 /// `lighting.review`: the show judged by the recipe's rules.
 fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let per_second = args["per_second"].as_f64().unwrap_or(4.0);
-    let checked = check(project, &json!({ "per_second": per_second }))?;
+    let checked = check(project, &json!({ "per_second": per_second }), &[])?;
     let declared = |key: &str| -> Vec<String> { args["declared"][key].as_array().map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_lowercase)).collect()).unwrap_or_default() };
     let same_ok = declared("same");
     let findings = checked["findings"].as_array().cloned().unwrap_or_default();
@@ -2133,7 +2147,7 @@ fn name_of(colour: [u8; 3]) -> String {
     format!("{nearest} #{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2])
 }
 
-fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+fn check(project: &ProjectState, args: &Value, unmapped: &[show_import::pairing::Unmapped]) -> Result<Value, Fault> {
     let length = song_length(project);
     let from = args["from"].as_f64().unwrap_or(0.0).max(0.0);
     let to = args["to"].as_f64().unwrap_or(length).min(length.max(from));
@@ -2359,7 +2373,20 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             None => kept.push(finding),
         }
     }
-    let findings = kept;
+    let mut findings = kept;
+    // Each name the show uses that the paired venue lacks: played as a
+    // role or focus role of the name, or not at all (WIRING.md).
+    for gap in unmapped {
+        let plays = gap.fallback.as_ref().map_or_else(|| "plays nothing".to_string(), |by| format!("plays as the venue's {by}"));
+        findings.push(json!({
+            "kind": "unmapped",
+            "what": gap.kind,
+            "name": gap.name,
+            "used_by": gap.used_by,
+            "fallback": gap.fallback,
+            "says": format!("the venue has no {} {}: {plays} ({})", gap.kind, gap.name, gap.used_by.join("; ")),
+        }));
+    }
     Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "declared": declared, "ok": findings.is_empty() }))
 }
 

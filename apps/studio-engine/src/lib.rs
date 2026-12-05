@@ -328,6 +328,10 @@ pub struct Engine {
     /// through `session_service`, the same host.
     session_host: session_host::Host,
     session_service: session::SessionHostRef,
+    /// What pairing the session open with its venue dropped and found
+    /// (`patch_import.pairing`): a session that copied a venue in, opened,
+    /// is paired and its copy dropped (features/lighting/WIRING.md).
+    paired: Mutex<Option<Result<show_import::pairing::Migration, show_import::pairing::PairError>>>,
     /// Each person's timeline presence (edit cursor, time selection, loop
     /// range, selection, razor areas) asked of the engine by a front end
     /// with no window of its own (an agent, the command line), by author:
@@ -739,6 +743,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         pictures,
         golden: golden_template::golden(),
         recorder,
+        paired: Mutex::new(None),
         midi_clock: midi_ports::Clock::monotonic(),
     })
 }

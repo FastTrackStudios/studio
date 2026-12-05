@@ -859,9 +859,12 @@ fn a_locked_column_outlasts_the_next_clip_until_released() {
     assert_eq!(again, blue, "released: the timeline's Blue");
 }
 
-/// A real rig into a session in one action (#927's import): Room 138's
-/// folder becomes the patch, groups, focus points and role bindings, as one
-/// undo step; a venue that isn't there is refused with the ones that are.
+/// A session paired with a real rig in one action (#927's import; #1149,
+/// the owner's correction): Room 138 by name pairs the session, nothing of
+/// the rig copied in (features/lighting/WIRING.md); the rig played is the
+/// venue's (patch, groups, focus points, role bindings) and a starting desk
+/// is made from it; one undo takes the pairing back; a venue that isn't
+/// there is refused with the ones that are.
 #[test]
 fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     use project::Project as _;
@@ -873,8 +876,13 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     assert!(!answer["focus_points"].as_array().unwrap().is_empty() && !answer["groups"].as_array().unwrap().is_empty(), "{answer}");
     assert!(!answer["palettes"].as_array().unwrap().is_empty(), "the venue's colours come too: {answer}");
     let state = engine.project.state();
-    assert_eq!(state.patch.fixtures().count() as u64, fixtures);
-    assert!(!state.patch.focus_points().is_empty() && !state.patch.bindings().is_empty());
+    assert_eq!(state.show.venue, "room138-cbu", "paired");
+    assert!(state.patch.fixtures().next().is_none() && state.fixtures.types().next().is_none(), "nothing of the rig in the session");
+    let rig = show_import::pairing::rig(&state);
+    assert_eq!(rig.patch.fixtures().count() as u64, fixtures);
+    assert!(!rig.patch.focus_points().is_empty() && !rig.patch.bindings().is_empty());
+    let pairing = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
+    assert_eq!((pairing["venue"].clone(), pairing["reads"].clone()), (serde_json::json!("room138-cbu"), serde_json::json!(true)), "{pairing}");
     // A starting desk from it, once.
     let desk = press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
     assert!(desk["columns"].as_array().is_some_and(|c| c.len() > 10), "{desk}");
@@ -883,7 +891,7 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     assert!(engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).is_err(), "a desk is there");
     press(&engine, serde_json::json!({ "action": "history.undo" }));
     press(&engine, serde_json::json!({ "action": "history.undo" }));
-    assert_eq!(engine.project.state().patch.fixtures().count(), 0, "one undo takes the whole rig back");
+    assert!(engine.project.state().show.venue.is_empty(), "one undo takes the pairing back");
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();
     let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("no such venue");
     assert!(refused.to_string().contains("room138-cbu"), "{refused}");
@@ -953,7 +961,7 @@ fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
     undo();
     assert!(engine.project.state().show.desk.columns.is_empty(), "the desk undone");
     undo();
-    assert_eq!(engine.project.state().patch.fixtures().count(), 0, "the rig undone");
+    assert!(engine.project.state().show.venue.is_empty(), "the pairing undone");
 }
 
 /// An edit to nothing lit (a strip's volume) doesn't build the show again;
@@ -976,4 +984,45 @@ fn an_edit_to_nothing_lit_builds_no_show() {
         .execute(project::ProjectAction::Item(item::ItemAction::MoveItem { id: ItemId(1), track: TrackId(1), position: 1.5 }))
         .unwrap();
     assert_eq!(engine.lighting_builds(), built + 1, "a lighting item moved: built again");
+}
+
+/// A session saved with a copy of Room 138 in it (an older import), opened:
+/// paired with the venue the copy came from, its copy dropped as one step
+/// (features/lighting/WIRING.md), `patch_import.pairing` saying what was
+/// dropped and how the copy differed; saved again, its text holds no
+/// address and no focus point.
+#[test]
+fn a_session_that_copied_a_venue_in_opens_paired_with_its_copy_dropped() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let here = tempfile::tempdir().unwrap();
+    let folder = here.path().join("Song");
+    let older = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    older.new_session(&folder).unwrap();
+    let data = lighting_data::root().join("data");
+    let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
+    docs.load_aliases(data.join("gdtf/aliases.json"));
+    let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let copied = show_import::venue::venue_actions(&older.project.state(), &venue).unwrap().actions;
+    older.project.execute_all(copied).unwrap();
+    assert!(older.project.state().patch.fixtures().count() > 10, "the copy, as an older import made it");
+    let saved = older.save().unwrap();
+    assert!(std::fs::read_to_string(&saved).unwrap().contains("start_channel"));
+    drop(older);
+
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.open(&folder).unwrap();
+    let state = engine.project.state();
+    assert_eq!(state.show.venue, "room138-cbu", "paired with the copy's own venue");
+    assert!(!show_import::pairing::holds_a_venue(&state), "the copy dropped");
+    assert!(show_import::pairing::rig(&state).patch.fixtures().count() > 10, "the venue's rig played");
+    let pairing = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
+    assert!(pairing["opened"]["dropped"]["fixtures"].as_u64().unwrap() > 10, "{pairing}");
+    assert!(pairing["opened"]["differences"].is_array(), "{pairing}");
+    let text = std::fs::read_to_string(engine.save().unwrap()).unwrap();
+    assert!(!text.contains("start_channel") && !text.contains("focus_point"), "no address, no focus point in the saved text");
+    // Opened again: paired already, nothing to drop.
+    engine.open(&folder).unwrap();
+    let again = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
+    assert_eq!(again["holds_a_copy"], false, "{again}");
 }

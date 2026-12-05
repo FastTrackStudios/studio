@@ -1644,3 +1644,25 @@ fn a_declared_finding_is_kept_with_the_show_until_its_span_changes() {
     assert_eq!(check["ok"], false, "{:#}", check["findings"]);
     assert!(check["findings"].as_array().unwrap().iter().any(|f| f["stale_declaration"].is_u64() && f["says"].as_str().unwrap().contains("it covered 0.00-8.00 s")), "the span grew: {:#}", check["findings"]);
 }
+
+/// A session paired with another venue (features/lighting/WIRING.md):
+/// Room 138's desk, paired with Riverside by its link alone, is read on
+/// Riverside's rig (its movers), and `lighting.check` lists each group the
+/// show names that Riverside lacks as an `unmapped` finding, saying what
+/// uses it; a group Riverside binds as a role plays as that role.
+#[test]
+fn a_show_paired_with_another_venue_is_checked_for_what_doesnt_map() {
+    let (surface, lens) = venue(&lighting_data::root().join("data/venues/room138-cbu"));
+    surface.call("show.set_show_venue", json!({ "venue": "riverside" })).unwrap();
+    let rig = lens.call("lighting.rig", json!({})).unwrap();
+    assert!(rig.to_string().contains("Back Wall Pars"), "Riverside's rig is read: {}", &rig.to_string()[..rig.to_string().len().min(400)]);
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let unmapped: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "unmapped").collect();
+    let named = |name: &str| unmapped.iter().find(|f| f["name"] == name).copied();
+    let wall = named("Wall Bars").unwrap_or_else(|| panic!("Wall Bars unmapped: {unmapped:#?}"));
+    assert!(wall["fallback"].is_null() && wall["used_by"].as_array().unwrap().iter().any(|u| u.as_str().unwrap().contains("desk column Wall Bars")), "{wall}");
+    assert!(named("Movers").is_none(), "Riverside has movers");
+    let bars = named("Bars").expect("Room 138's Bars, Riverside's role");
+    assert_eq!(bars["fallback"], "role Bars", "{bars}");
+    assert!(check["ok"] == false);
+}

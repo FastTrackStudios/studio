@@ -75,7 +75,9 @@ impl Show {
     /// `project`'s lighting, every item.
     #[must_use]
     pub fn of(project: Arc<ProjectState>) -> Show {
-        let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+        // On the paired venue's rig (features/lighting/WIRING.md).
+        let rig = show_import::pairing::rig(&project);
+        let stage = Arc::new(Stage::from_project(&rig.patch, &rig.fixtures, &rig.show));
         let items: Vec<item::Item> = project.items.all().iter().filter(|i| i.kind == lighting_item::KIND).cloned().collect();
         let lists = show_cook::items::lists(&project.show.lists);
         let lights = ItemLights::build_growing(&PlayingItems {

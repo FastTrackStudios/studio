@@ -161,7 +161,7 @@
   13 light-safety-engine
   17 light-show
    0 light-show-authoring
-  29 lighting-data
+  31 lighting-data
   36 lighting-item
    3 lighting-item-document
    3 lighting-item-player
@@ -325,7 +325,7 @@
   75 show
   12 show-cook
    0 show-engine
-   6 show-import
+   9 show-import
   13 show-player
    0 showcase
    3 showcase-kit

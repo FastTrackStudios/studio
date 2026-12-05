@@ -7,4 +7,5 @@ mod scenes;
 mod rig;
 mod presses;
 mod pilot;
+mod pairing;
 mod session_stage;

@@ -100,6 +100,8 @@ impl Engine {
             let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
             self.media_in(folder);
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
+            // Its venue: a copy it holds dropped for the paired venue.
+            self.pair_opened();
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();

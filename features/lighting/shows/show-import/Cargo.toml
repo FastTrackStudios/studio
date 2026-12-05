@@ -28,11 +28,13 @@ time.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true
 thiserror = "2"
+# A paired venue read where Studio's venues are, with its fixture types and profile.
+lighting-data.workspace = true
+# A desk's columns and entries, for the names a show uses.
+playback.workspace = true
 
 [dev-dependencies]
 light-safety.workspace = true
-# A desk, for a set lit as one.
-playback.workspace = true
 # Out of the Black as presses of a desk.
 desk-items.workspace = true
 # Where its drums hit, read from its markers.
@@ -41,7 +43,6 @@ drum-hits.workspace = true
 stage-picture.workspace = true
 # Whether a head can reach a focus point (the venue's audience).
 light-patch.workspace = true
-lighting-data.workspace = true
 session-text.workspace = true
 loro-project.workspace = true
 flate2 = "1"

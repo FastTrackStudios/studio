@@ -307,8 +307,9 @@ impl ProjectState {
     }
 
     /// The actions that give this project `source`'s lighting (#1149, a
-    /// set lit as one): its rig (fixture types and patch, as
-    /// [`rig_actions`](Self::rig_actions) puts them), its safety rules,
+    /// set lit as one): the venue it's paired with, its rig (fixture types
+    /// and patch, as [`rig_actions`](Self::rig_actions) puts them: none for
+    /// a paired one), its safety rules,
     /// its palettes and its desk; nothing for what's already the same. The
     /// lighting items, cue lists and library stay this project's own.
     #[must_use]
@@ -316,6 +317,10 @@ impl ProjectState {
         let mut actions = Vec::new();
         if self.patch != source.patch || self.fixtures != source.fixtures {
             actions.extend(self.rig_actions(&source.fixtures, &source.patch));
+        }
+        // The venue it's paired with (features/lighting/WIRING.md).
+        if self.show.venue != source.show.venue {
+            actions.push(ShowAction::SetShowVenue { venue: source.show.venue.clone() }.into());
         }
         actions.extend(self.safety.actions_to(&source.safety).into_iter().map(ProjectAction::Safety));
         actions.extend(self.show.palettes.actions_to(&source.show.palettes).into_iter().map(ProjectAction::Palette));

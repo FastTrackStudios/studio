@@ -181,8 +181,18 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
     for (group, target, chans) in &groups {
         let can = can(patch, fixtures, chans);
         let lamps: Vec<u32> = patch.lamps_of(chans).into_iter().filter(|chan| !chans.contains(chan)).collect();
+        // The lamps by the group that holds just them, as another venue can
+        // answer (features/lighting/WIRING.md); by channel only where none does.
+        let mut sorted = lamps.clone();
+        sorted.sort_unstable();
+        let lamps_group = patch.groups().iter().find(|g| {
+            let mut held = g.chans.clone();
+            held.sort_unstable();
+            held == sorted
+        });
+        let lamps_target = lamps_group.map_or(Target::Fixtures(lamps.clone()), |g| Target::Group(g.name.clone()));
         let level_target = match target {
-            Some(target) if !lamps.is_empty() => Some(Target::Union(vec![target.clone(), Target::Fixtures(lamps)])),
+            Some(target) if !lamps.is_empty() => Some(Target::Union(vec![target.clone(), lamps_target])),
             other => other.clone(),
         };
         add(format!("{group} level"), &level_target, Family::Intensity, Tier::Look, entries(&levels, true, Mode::Latch));

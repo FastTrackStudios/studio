@@ -32,14 +32,16 @@ and it plays there, every name looked up again.
 - **Venue-owned, never copied into a session:** the room and its model,
   the fixtures, their types and patch (addresses, places, orientations),
   the groups, the focus points and their coordinates, the position
-  palettes that are focus points or directions in the room, the beam
-  presets (a gobo slot or a zoom is a fixture type's), the cameras, the
+  palettes that are focus points (metres in the room), the beam presets
+  (a gobo slot or a zoom is a fixture type's), the cameras, the
   profile's mappings (`patch.set_bindings`: which group a role is, which
   point a focus role is), and anything else in metres or DMX addresses.
   The safety rules name fixtures by channel: venue-shaped too, still in
   the session for now (moved with the venue's own safety file, later).
 - **Session-owned:** the show. Its lanes, clips, presses, hits, the desk,
-  the schemes and colours, the intensity and FX palettes, the library
+  the schemes and colours, the intensity and FX palettes, the position
+  palettes that are directions or pan and tilt (no place in the room), the
+  library
   (the profile's effects, looks, tricks and scenes, which name no
   fixture). It names the rig only by names a venue answers: a role
   (`Audience`, `Vocal`, `Drums`, `Band Wall`), a focus point (`Audience
@@ -68,7 +70,8 @@ and it plays there, every name looked up again.
   copy (patch, fixture types, the venue-owned palettes) is dropped in
   favour of the paired venue (the link, or the copy's own venue name), as
   one step; every difference between the copy and the venue is reported,
-  never kept silently. The saved text then holds no coordinate and no
+  never kept silently (`patch_import.pairing` reads it, with the link and
+  what's unmapped). The saved text then holds no coordinate and no
   address.
 
 ## Busking and sound input, now that lighting is live

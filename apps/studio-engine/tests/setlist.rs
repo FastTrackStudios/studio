@@ -259,7 +259,7 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
     by_name(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" })).expect("the rig");
     // The venue brings its own palettes with the rig (a colour named Red among them), so the column below presses that one.
-    let group = engine.project.state().patch.groups()[0].name.clone();
+    let group = show_import::pairing::rig(&engine.project.state()).patch.groups()[0].name.clone();
     let column = serde_json::json!({ "id": 1, "name": "Front colour", "target": { "group": group }, "family": "colour", "tier": "look", "exclusive": "one", "entries": [{ "id": 1, "name": "Red", "mode": "latch", "content": { "content": "palette", "palette": { "kind": "colour", "name": "Red" } } }] });
     by_name(&engine, serde_json::json!({ "action": "desk.add_column", "index": 0, "column": column })).expect("a column");
     let lit = engine.project.state();
@@ -270,7 +270,7 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 2"));
     let two = engine.project.state();
-    assert_eq!((&two.patch, &two.show.palettes, &two.show.desk), (&lit.patch, &lit.show.palettes, &lit.show.desk), "song 2 opens lit as song 1");
+    assert_eq!((&two.show.venue, &two.patch, &two.show.palettes, &two.show.desk), (&lit.show.venue, &lit.patch, &lit.show.palettes, &lit.show.desk), "song 2 opens lit as song 1, paired as it");
     assert_eq!(two.tracks.all().first().map(|t| t.name.clone()), Some("Song 2".into()), "its own song kept");
     let back = by_name(&engine, serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" })).unwrap().unwrap();
     assert_eq!(back["songs"][0]["lighting"], "same", "{back}");

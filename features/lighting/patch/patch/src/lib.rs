@@ -797,26 +797,34 @@ pub enum PatchAction {
     SetBindings { bindings: Bindings },
 }
 
-/// A whole rig brought into the session (#927's import): the engine's, as
-/// it reads files, `patch_import.*`. What it reads becomes the session's
-/// fixture types and patch by ordinary `fixture.*` and `patch.*` actions, as
-/// one undo step.
+/// A session paired with a venue (#927's import; #1149, the owner: "pair
+/// any session with any venue"): the engine's, as it reads files,
+/// `patch_import.*`. The venue's rig stays the venue's, read where the show
+/// is played (`features/lighting/WIRING.md`, "A session and its venue").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PatchImport {
-    /// A venue folder's fixtures (with their types), addresses, places,
-    /// labels, gels and tags, its groups, its focus points and the role
-    /// bindings it gives `profile`'s roles, in place of the session's rig.
+    /// Pair the session with a venue: its fixtures (with their types),
+    /// addresses, places, groups, focus points and the role bindings it
+    /// gives `profile`'s roles are played from the venue, copied into the
+    /// session never (`show.venue` is set). A copy an older import made is
+    /// dropped, each difference from the venue answered. The profile's
+    /// colours, and its library when the show has none, are the show's.
     /// `venue`: a venue folder's path (an installed Studio's way), or a
     /// venue of Studio's lighting data by name (`room138-cbu`) where a
     /// checkout has it. `profile`: an `.ig-profile`'s path, by default
-    /// Studio's own `ignition.ig-profile`. The fixture types are those
-    /// Studio carries in itself. The show stays.
+    /// Studio's own `ignition.ig-profile`. The show stays.
     ImportVenue {
         venue: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<String>,
     },
+    /// The session's pairing: the venue it's paired with and whether it
+    /// reads, what a copy it held differed from the venue when it was
+    /// dropped (opening a session that copied a venue in pairs it), and
+    /// each name the show uses that the venue lacks (`unmapped`: played as
+    /// a role or focus role of the name, or nothing).
+    Pairing,
 }
 
 /// How one group stands to the others ([`Patch::relations`]).

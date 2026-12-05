@@ -42,6 +42,9 @@ stage-picture.workspace = true
 # The check's declared findings, kept with the show (`lighting_declared`).
 show.workspace = true
 
+# The show on its paired venue's rig (features/lighting/WIRING.md).
+show-import.workspace = true
+
 [dev-dependencies]
 action-surface.workspace = true
 actions.workspace = true
@@ -52,6 +55,5 @@ view-fixtures.workspace = true
 lighting-data.workspace = true
 light-fixture.workspace = true
 light-show.workspace = true
-show-import.workspace = true
 # A song saved as its session text and read back (tests: declarations kept).
 session-text.workspace = true

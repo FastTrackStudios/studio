@@ -78,6 +78,7 @@ impl Engine {
             Action::DeskConvert(playback::DeskConvert::DeskFromRig) => Ok(answer(Ok(self.desk_from_rig(request.by, false)?))),
             Action::DeskConvert(playback::DeskConvert::RefreshDesk) => Ok(answer(Ok(self.desk_from_rig(request.by, true)?))),
             // A whole rig into the session (#927): one undo step.
+            Action::PatchImport(patch::PatchImport::Pairing) => Ok(answer(Ok(self.pairing_read()))),
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(request.by, venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
             }
@@ -118,7 +119,10 @@ impl Engine {
             desk_items::Needs { moves, beam, strobe }
         };
         let scenes: Vec<String> = project.show.library.scenes.keys().cloned().collect();
-        let made = desk_items::starting_desk_needing(&project.patch, &project.fixtures, &project.show.palettes, &effects, &needs, &scenes);
+        // From the paired venue's rig, and the palettes it offers with the
+        // show's own (a focus point stays the venue's, not made again).
+        let rig = show_import::pairing::rig(&project);
+        let made = desk_items::starting_desk_needing(&rig.patch, &rig.fixtures, &rig.show.palettes, &effects, &needs, &scenes);
         let mut actions: Vec<ProjectAction> = made.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
         // Its hits' scenes (a colour at full) into the library, with it.
         if !made.scenes.is_empty() {
@@ -183,43 +187,118 @@ impl Engine {
     /// and what didn't (fixtures whose type Studio doesn't know).
     fn import_venue(&self, by: session::Author, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
         use patch::PatchImportError as E;
-        // A venue folder by its path (an installed Studio's way), else by
-        // name among the lighting data's venues, where a checkout has them.
-        let venues = lighting_data::root().join("data/venues");
-        let dir = [std::path::PathBuf::from(venue), venues.join(venue)].into_iter().find(|dir| dir.join("fixtures.json").is_file()).ok_or_else(|| {
-            let mut known: Vec<String> = std::fs::read_dir(&venues).into_iter().flatten().flatten().filter(|e| e.path().join("fixtures.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-            known.sort();
-            let known = if known.is_empty() { "none here by name: give the venue folder's path".to_string() } else { known.join(", ") };
-            E::NoVenue { venue: venue.to_string(), known }
-        })?;
-        // The fixture types and the default profile Studio carries in
-        // itself, so an installed one reads a venue as a checkout does.
-        let profile_text = match profile {
-            Some(path) => std::fs::read_to_string(path).map_err(|why| E::Unreadable { why: format!("{path}: {why}") })?,
-            None => lighting_data::IGNITION_PROFILE.to_string(),
+        use show_import::pairing::{self, PairError};
+        // Pairs the session with the venue (`show.venue`, a venue's name
+        // among Studio's or its folder's path): nothing of the rig copied in
+        // (features/lighting/WIRING.md, "A session and its venue"). A copy
+        // an older import made is dropped, its differences reported.
+        let refused = |why: PairError| match why {
+            PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
+            PairError::Unreadable { why, .. } => E::Unreadable { why },
         };
-        let documents = light_fixture::Library::from_texts(lighting_data::FIXTURES, lighting_data::ALIASES);
-        let imported = show_cook::stage::venue_project_text(&dir, &profile_text, &documents).map_err(|why| E::Unreadable { why: why.to_string() })?;
-        if imported.patch.fixtures().next().is_none() {
+        let state = self.project.state();
+        let mut actions: Vec<project::ProjectAction> = Vec::new();
+        if let Some(path) = profile
+            && state.show.profile != path
+        {
+            actions.push(show::ShowAction::SetProfile { profile: path.to_string() }.into());
+        }
+        let read = pairing::read(venue, profile.unwrap_or(&state.show.profile)).map_err(refused)?;
+        if read.patch.fixtures().next().is_none() {
             return Err(E::NothingPatched);
         }
-        let made = show_import::venue::venue_actions(&self.project.state(), &imported).map_err(|why| E::Unreadable { why: why.to_string() })?;
-        self.project.execute_all(made.actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        let migration = pairing::migration(&state, venue).map_err(refused)?;
+        actions.extend(migration.actions.iter().cloned());
+        // The profile's colours and splits, and its library when the show
+        // has none: the session's own from now on, as before.
+        let mut palettes = Vec::new();
+        for colour in &read.colours {
+            if state.show.palettes.get(colour.kind(), &colour.name).is_none() {
+                palettes.push(colour.name.clone());
+                actions.push(project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: colour.clone() }));
+            }
+        }
+        let library = state.show.library.is_empty() && !read.library.is_empty();
+        if library {
+            actions.push(show::ShowAction::SetLibrary { library: read.library.clone() }.into());
+        }
+        self.project.execute_all(actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
         self.record(by, vec!["patch_import.import_venue".to_string()], None);
-        let (patch, _) = imported.patch.buildable();
-        let notes = made.notes;
+        let patch = &read.patch;
         Ok(serde_json::json!({
-            "venue": patch.venue,
+            "venue": venue,
+            "paired": true,
             "fixtures": patch.fixtures().count(),
-            "types": imported.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(),
+            "types": read.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(),
             "groups": patch.groups().iter().map(|g| serde_json::json!({ "name": g.name, "count": g.chans.len() })).collect::<Vec<_>>(),
             "focus_points": patch.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
             "roles": patch.bindings().roles.keys().collect::<Vec<_>>(),
-            "palettes": made.palettes,
-            "library": if made.library { "the profile's effects, looks and tricks" } else { "the show's own, kept" },
-            "notes": notes,
-            "left_out": imported.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
+            "palettes": palettes,
+            "library": if library { "the profile's effects, looks and tricks" } else { "the show's own, kept" },
+            "notes": read.notes,
+            "copy_dropped": migration.dropped,
+            "differences": migration.differences,
+            "left_out": read.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
         }))
+    }
+
+    /// A session just opened, paired with its venue: one that copied a
+    /// venue in (its link, else the copy's own venue name) has the copy
+    /// dropped, as one step, each difference kept for
+    /// [`pairing_read`](Self::pairing_read); one paired already, nothing.
+    pub(crate) fn pair_opened(&self) {
+        use show_import::pairing;
+        let span = tracing::info_span!(
+            "engine.pair_opened",
+            lighting.venue = tracing::field::Empty,
+            lighting.pairing.steps = tracing::field::Empty,
+            lighting.pairing.differences = tracing::field::Empty,
+            error.reason = tracing::field::Empty
+        );
+        let _entered = span.enter();
+        let state = self.project.state();
+        let Some(venue) = pairing::venue_of(&state) else {
+            *self.paired.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            return;
+        };
+        span.record("lighting.venue", venue.as_str());
+        let migrated = pairing::migration(&state, &venue);
+        match &migrated {
+            Ok(migration) if !migration.actions.is_empty() => {
+                span.record("lighting.pairing.steps", migration.actions.len()).record("lighting.pairing.differences", migration.differences.len());
+                if let Err(why) = self.project.execute_all(migration.actions.clone()) {
+                    span.record("error.reason", why.to_string());
+                } else {
+                    self.record(session::Author::LOCAL, vec!["patch_import.import_venue".to_string()], Some(format!("Pair with {venue}")));
+                }
+            }
+            Ok(_) => {}
+            Err(why) => {
+                span.record("error.reason", why.to_string());
+            }
+        }
+        *self.paired.lock().unwrap_or_else(PoisonError::into_inner) = Some(migrated);
+    }
+
+    /// The session's pairing, read (`patch_import.pairing`).
+    fn pairing_read(&self) -> serde_json::Value {
+        use show_import::pairing;
+        let state = self.project.state();
+        let rig = pairing::rig(&state);
+        let opened = self.paired.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        serde_json::json!({
+            "venue": pairing::link(&state),
+            "reads": rig.venue.is_some(),
+            "error": rig.error.as_ref().map(ToString::to_string),
+            "dir": rig.venue.as_ref().map(|v| v.dir.display().to_string()),
+            "holds_a_copy": pairing::holds_a_venue(&state),
+            "opened": match opened {
+                Some(Ok(migration)) => serde_json::json!({ "venue": migration.venue, "dropped": migration.dropped, "differences": migration.differences }),
+                Some(Err(why)) => serde_json::json!({ "error": why.to_string() }),
+                None => serde_json::Value::Null,
+            },
+            "unmapped": rig.unmapped,
+        })
     }
 
     /// The desk live at the playhead: a hold whose column's next clip has
@@ -245,8 +324,9 @@ impl Engine {
         let answer = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
         match read {
             lights::LightsRead::Frame { universe, bytes } => {
-                let readings = stage_picture::readings(&project.patch, &project.fixtures, |n| sent.universe(n));
-                let groups = project.patch.groups();
+                let rig = show_import::pairing::rig(&project);
+                let readings = stage_picture::readings(&rig.patch, &rig.fixtures, |n| sent.universe(n));
+                let groups = rig.patch.groups();
                 let fixtures = readings
                     .into_iter()
                     .filter(|reading| universe.is_none_or(|u| reading.address.is_some_and(|(at, _)| at == u)))
@@ -272,7 +352,8 @@ impl Engine {
             }
             lights::LightsRead::Picture { width, height } => {
                 use base64::Engine as _;
-                let picture = stage_picture::picture(&project.patch, &project.fixtures, |n| sent.universe(n));
+                let rig = show_import::pairing::rig(&project);
+                let picture = stage_picture::picture(&rig.patch, &rig.fixtures, |n| sent.universe(n));
                 let png = stage_picture::png(&picture, (width, height));
                 Some(answer(serde_json::to_value(lights::StagePng { width, height, png_base64: base64::engine::general_purpose::STANDARD.encode(png) })))
             }

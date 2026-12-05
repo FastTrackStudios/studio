@@ -24,10 +24,11 @@ light-colour.workspace = true
 show-cook.workspace = true
 stage-picture.workspace = true
 time.workspace = true
+# The show on its paired venue's rig.
+show-import.workspace = true
 
 [dev-dependencies]
 light-colour.workspace = true
-show-import.workspace = true
 lighting-data.workspace = true
 light-fixture.workspace = true
 flate2 = "1"

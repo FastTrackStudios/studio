@@ -1,0 +1,453 @@
+//! **A session paired with a venue** (#1149, the owner: "pair any session
+//! with any venue with minimal adjustments"; `features/lighting/WIRING.md`,
+//! "A session and its venue"). The session holds the show and the link
+//! (`show.venue`, a venue's name among Studio's or its folder's path);
+//! the venue holds the rig. Where the show is played, read or drawn, the
+//! paired venue stands in for the rig: its fixture types, its patch
+//! (places, groups, focus points, the profile's bindings) and the position
+//! and beam palettes it offers ([`rig`], [`paired`]).
+//!
+//! A name the show uses that the venue lacks: a group plays as the role of
+//! that name where the venue binds one, a position palette as the focus
+//! role of that name; else it plays nothing and is an [`Unmapped`]
+//! finding. A session that copied a venue in is brought to the pairing by
+//! [`migration`]: its copy dropped, its differences from the venue
+//! reported.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
+
+use fixture::{ChanId, FixtureLibrary};
+use palette::{Body, Palette, PaletteKind, Position, Target};
+use patch::{Group, Patch, Selection};
+use project::{ProjectAction, ProjectState};
+use serde::Serialize;
+
+/// A venue read for pairing: its rig and what it offers the show.
+#[derive(Debug, Clone)]
+pub struct Venue {
+    /// Its folder.
+    pub dir: PathBuf,
+    /// Its name (the folder's).
+    pub name: String,
+    pub fixtures: FixtureLibrary,
+    /// Its patch as a project holds one (a second group of a name left
+    /// out, a group's member that isn't there dropped).
+    pub patch: Patch,
+    /// The palettes in its terms: each focus point as a position palette,
+    /// its beam presets.
+    pub palettes: Vec<Palette>,
+    /// The profile's colours and splits, which a session takes in once.
+    pub colours: Vec<Palette>,
+    /// The rest of the profile's library (effects, looks, tricks): a
+    /// session's own once it has none.
+    pub library: show::Library,
+    /// What was changed to make the patch.
+    pub notes: Vec<String>,
+    /// Fixtures left out because no fixture type Studio knows is theirs:
+    /// channel, maker, model.
+    pub unknown: Vec<(ChanId, String, String)>,
+}
+
+/// Why a venue couldn't be paired.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize)]
+pub enum PairError {
+    #[error("no venue {venue}: give a venue folder's path, or one of Studio's venues by name ({known})")]
+    NoVenue { venue: String, known: String },
+    #[error("venue {venue} doesn't read: {why}")]
+    Unreadable { venue: String, why: String },
+}
+
+/// Studio's venues: where a venue is found by name.
+#[must_use]
+pub fn venues() -> PathBuf {
+    lighting_data::root().join("data/venues")
+}
+
+/// The folder of venue `venue`: a folder's path, else one of Studio's
+/// venues by name.
+///
+/// # Errors
+/// Neither has a venue (`fixtures.json`).
+pub fn find(venue: &str) -> Result<PathBuf, PairError> {
+    let all = venues();
+    [PathBuf::from(venue), all.join(venue)].into_iter().find(|dir| !venue.is_empty() && dir.join("fixtures.json").is_file()).ok_or_else(|| {
+        let mut known: Vec<String> = std::fs::read_dir(&all).into_iter().flatten().flatten().filter(|e| e.path().join("fixtures.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        known.sort();
+        PairError::NoVenue { venue: venue.to_string(), known: if known.is_empty() { "none here by name".to_string() } else { known.join(", ") } }
+    })
+}
+
+/// When each file of `dir` was last written: a venue read again when it
+/// changes.
+fn stamp(dir: &Path) -> Vec<(String, Option<SystemTime>, u64)> {
+    let mut files: Vec<(String, Option<SystemTime>, u64)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            meta.is_file().then(|| (e.file_name().to_string_lossy().into_owned(), meta.modified().ok(), meta.len()))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+type Cache = Mutex<HashMap<(PathBuf, String), (Vec<(String, Option<SystemTime>, u64)>, Arc<Venue>)>>;
+
+/// Venue `venue` (a name or a path) read with `profile` (an `.ig-profile`'s
+/// path; Studio's own when empty or not a file), once until its files
+/// change.
+///
+/// # Errors
+/// There's no such venue, or it doesn't read.
+pub fn read(venue: &str, profile: &str) -> Result<Arc<Venue>, PairError> {
+    // layout:allow(static) — a read of the venue's files keyed by their stamps: the same answer as reading them, only faster
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let dir = find(venue)?;
+    let key = (dir.clone(), profile.to_string());
+    let now = stamp(&dir);
+    let cache = CACHE.get_or_init(Cache::default);
+    if let Some((at, read)) = cache.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
+        && *at == now
+    {
+        return Ok(read.clone());
+    }
+    let read = Arc::new(read_uncached(&dir, profile)?);
+    cache.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (now, read.clone()));
+    Ok(read)
+}
+
+fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let fail = |why: String| PairError::Unreadable { venue: name.clone(), why };
+    let text = match std::path::Path::new(profile) {
+        path if !profile.is_empty() && path.is_file() => std::fs::read_to_string(path).map_err(|why| fail(why.to_string()))?,
+        _ => lighting_data::IGNITION_PROFILE.to_string(),
+    };
+    let documents = light_fixture::Library::from_texts(lighting_data::FIXTURES, lighting_data::ALIASES);
+    let made = show_cook::stage::venue_project_text(dir, &text, &documents).map_err(|why| fail(why.to_string()))?;
+    let (patch, notes) = made.patch.buildable();
+    let (library, typed) = light_show::contract::split_library(&made.library).map_err(|why| fail(why.to_string()))?;
+    let (palettes, colours): (Vec<Palette>, Vec<Palette>) = typed.palettes.into_iter().partition(venue_owned);
+    Ok(Venue { dir: dir.to_path_buf(), name, fixtures: made.fixtures, patch, palettes, colours, library, notes, unknown: made.unknown })
+}
+
+/// Whether `palette` is in a venue's terms, never a session's: a focus
+/// point (metres in the room) or a beam preset (a fixture type's gobo
+/// slot, zoom or iris).
+#[must_use]
+pub fn venue_owned(palette: &Palette) -> bool {
+    matches!(palette.body, Body::Position(Position::FocusPoint { .. }) | Body::Beam(_))
+}
+
+/// The show's link to its venue, if it has one: `show.venue`.
+#[must_use]
+pub fn link(project: &ProjectState) -> Option<&str> {
+    Some(project.show.venue.as_str()).filter(|v| !v.is_empty())
+}
+
+/// `project`'s paired venue, read (cached: a stat of its files): its patch
+/// and fixture types, for what draws or reads the rig every frame and needs
+/// nothing of the show. `None` unpaired, or when the venue doesn't read.
+#[must_use]
+pub fn venue(project: &ProjectState) -> Option<Arc<Venue>> {
+    read(link(project)?, &project.show.profile).ok()
+}
+
+/// The rig a show plays on: its paired venue's, or (unpaired) the
+/// session's own.
+#[derive(Debug, Clone)]
+pub struct Rig<'a> {
+    pub patch: Cow<'a, Patch>,
+    pub fixtures: Cow<'a, FixtureLibrary>,
+    /// The show with the venue's palettes laid over its own by name.
+    pub show: Cow<'a, show::ShowDocument>,
+    /// The venue paired, read.
+    pub venue: Option<Arc<Venue>>,
+    /// Why the paired venue couldn't be read (the session's own rig then,
+    /// if it has one).
+    pub error: Option<PairError>,
+    /// What the show names that the venue answers only through a role, or
+    /// not at all.
+    pub unmapped: Vec<Unmapped>,
+}
+
+/// A name the show uses that the paired venue lacks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Unmapped {
+    /// `group`, `role`, `position` or `fixtures` (channel numbers).
+    pub kind: &'static str,
+    pub name: String,
+    /// What uses it: a desk column, a lane or a clip, by name.
+    pub used_by: Vec<String>,
+    /// What it plays as instead (`role Movers`, `focus role Audience`), if
+    /// anything: none means it plays nothing.
+    pub fallback: Option<String>,
+}
+
+/// `project`'s rig: its paired venue's ([`read`] with the show's profile),
+/// with the fallbacks for names it lacks; unpaired, the session's own.
+#[must_use]
+pub fn rig(project: &ProjectState) -> Rig<'_> {
+    let own = |error| Rig { patch: Cow::Borrowed(&project.patch), fixtures: Cow::Borrowed(&project.fixtures), show: Cow::Borrowed(&project.show), venue: None, error, unmapped: Vec::new() };
+    let Some(link) = link(project) else { return own(None) };
+    let venue = match read(link, &project.show.profile) {
+        Ok(venue) => venue,
+        Err(why) => return own(Some(why)),
+    };
+    let mut show = project.show.clone();
+    for palette in &venue.palettes {
+        let at = show.palettes.palettes.iter().position(|p| p.kind() == palette.kind() && p.name == palette.name);
+        match at {
+            Some(at) => show.palettes.palettes[at] = palette.clone(),
+            None => show.palettes.palettes.push(palette.clone()),
+        }
+    }
+    if show.library.is_empty() {
+        show.library = venue.library.clone();
+    }
+    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project);
+    show.palettes.palettes.extend(palettes);
+    Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), venue: Some(venue), error: None, unmapped }
+}
+
+/// `project` as its paired venue makes it: [`rig`]'s patch, fixture types
+/// and show in place of the session's (the session itself as it is when
+/// unpaired). What reads a project whole (the lens, a picture) reads this.
+#[must_use]
+pub fn paired(project: &ProjectState) -> Cow<'_, ProjectState> {
+    let rig = rig(project);
+    if rig.venue.is_none() {
+        return Cow::Borrowed(project);
+    }
+    let mut next = project.clone();
+    next.patch = rig.patch.into_owned();
+    next.fixtures = rig.fixtures.into_owned();
+    next.show = rig.show.into_owned();
+    Cow::Owned(next)
+}
+
+/// Every name `project`'s show uses for whom it lights and where it aims:
+/// (kind, name, user) for a group, a role, channel numbers and a position
+/// palette, from its desk and its lighting items' lanes and clips.
+fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str, String, String)> {
+    fn of(target: &Target, user: &str, out: &mut Vec<(&'static str, String, String)>) {
+        match target {
+            Target::Group(name) => out.push(("group", name.clone(), user.to_string())),
+            Target::Role(name) => out.push(("role", name.clone(), user.to_string())),
+            Target::Fixtures(chans) => out.extend(chans.iter().map(|chan| ("fixtures", chan.to_string(), user.to_string()))),
+            Target::Union(all) => all.iter().for_each(|t| of(t, user, out)),
+            Target::Half { of: inner, .. } => of(inner, user, out),
+            Target::Tag(_) => {}
+        }
+    }
+    let mut out = Vec::new();
+    for column in &show.desk.columns {
+        let user = format!("desk column {}", column.name);
+        if let Some(target) = &column.target {
+            of(target, &user, &mut out);
+        }
+        for entry in &column.entries {
+            if let playback::Content::Palette { palette } = &entry.content
+                && palette.kind == PaletteKind::Position
+            {
+                out.push(("position", palette.name.clone(), format!("{user}, entry {}", entry.name)));
+            }
+        }
+    }
+    for item in project.items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
+        let Some(read) = lighting_item::LightingItem::from_data(&item.data) else { continue };
+        for lane in &read.lanes {
+            if let Some(target) = &lane.target {
+                of(target, &format!("lane {}", lane.name), &mut out);
+            }
+        }
+        for clip in read.clips.values() {
+            let user = format!("clip {} on lane {}", clip.id.0, read.lanes.iter().find(|l| l.id == clip.lane).map_or("?", |l| l.name.as_str()));
+            if let Some(target) = &clip.target {
+                of(target, &user, &mut out);
+            }
+            if let lighting_item::ClipContent::Preset { kind, name, palettes } = &clip.content {
+                if *kind == lighting_item::PresetKind::Position {
+                    out.push(("position", name.clone(), user.clone()));
+                }
+                if let Some(position) = &palettes.position {
+                    out.push(("position", position.clone(), user.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The venue's `patch` with a group for each group name the show uses that
+/// it lacks but binds as a role (that role's fixtures), and a position
+/// palette for each position name it lacks that's one of its focus roles;
+/// what stays unmapped.
+fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
+    let mut found: BTreeMap<(&'static str, String), (BTreeSet<String>, Option<String>)> = BTreeMap::new();
+    let mut groups: Vec<Group> = patch.groups().to_vec();
+    let mut palettes: Vec<Palette> = Vec::new();
+    let bindings = patch.bindings();
+    let chans_of = |selection: &Selection, groups: &[Group]| -> Option<Vec<ChanId>> {
+        match selection {
+            Selection::Group(name) => groups.iter().find(|g| &g.name == name).map(|g| g.chans.clone()),
+            Selection::Chans(chans) => Some(chans.clone()),
+            _ => None,
+        }
+    };
+    for (kind, name, user) in names(project, show) {
+        let fallback = match kind {
+            "group" if groups.iter().any(|g| g.name == name) => continue,
+            "group" => match bindings.roles.get(&name).and_then(|selection| chans_of(selection, &groups)) {
+                Some(chans) => {
+                    groups.push(Group { name: name.clone(), chans });
+                    Some(format!("role {name}"))
+                }
+                None => None,
+            },
+            "role" if bindings.roles.contains_key(&name) => continue,
+            "role" => None,
+            "fixtures" if name.parse::<ChanId>().is_ok_and(|chan| patch.get(chan).is_some()) => continue,
+            "fixtures" => None,
+            "position" if show.palettes.get(PaletteKind::Position, &name).is_some() || palettes.iter().any(|p| p.name == name) => continue,
+            "position" => match bindings.focus.get(&name).and_then(|point| patch.focus_points().iter().find(|p| &p.name == point)) {
+                Some(point) => {
+                    palettes.push(Palette::new(name.clone(), Body::Position(Position::FocusPoint { x: point.at.x, y: point.at.y, z: point.at.z })));
+                    Some(format!("focus role {name}"))
+                }
+                None => None,
+            },
+            _ => continue,
+        };
+        let entry = found.entry((kind, name)).or_insert_with(|| (BTreeSet::new(), fallback.clone()));
+        entry.0.insert(user);
+        if entry.1.is_none() {
+            entry.1 = fallback;
+        }
+    }
+    let rebuilt = Patch::from_parts(patch.venue.clone(), patch.fixtures().cloned(), groups, patch.focus_points().iter().cloned());
+    let rebuilt = rebuilt.set_bindings(bindings).unwrap_or_else(|_| patch.clone());
+    let unmapped = found.into_iter().map(|((kind, name), (users, fallback))| Unmapped { kind, name, used_by: users.into_iter().collect(), fallback }).collect();
+    (rebuilt, palettes, unmapped)
+}
+
+/// What [`migration`] does to a session that copied a venue in.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Migration {
+    /// The venue paired (its name, or the path given).
+    pub venue: String,
+    /// The steps: the link set, the copy's patch, fixture types and
+    /// venue-owned palettes removed. One undo step.
+    #[serde(skip)]
+    pub actions: Vec<ProjectAction>,
+    /// Every way the copy differed from the venue, in words: none kept.
+    pub differences: Vec<String>,
+    /// What was dropped, counted: fixtures, fixture types, groups, focus
+    /// points, palettes.
+    pub dropped: BTreeMap<&'static str, usize>,
+}
+
+/// The venue a session that copied one in was copied from: its link, else
+/// the copy's own venue name, where either is a venue.
+#[must_use]
+pub fn venue_of(project: &ProjectState) -> Option<String> {
+    link(project).map(str::to_string).or_else(|| Some(project.patch.venue.clone()).filter(|v| !v.is_empty() && find(v).is_ok()))
+}
+
+/// Whether `project` holds anything of a venue's: a patch, fixture types or
+/// a venue-owned palette.
+#[must_use]
+pub fn holds_a_venue(project: &ProjectState) -> bool {
+    project.patch.fixtures().next().is_some()
+        || !project.patch.groups().is_empty()
+        || !project.patch.focus_points().is_empty()
+        || !project.patch.bindings().is_empty()
+        || project.fixtures.types().next().is_some()
+        || project.show.palettes.palettes.iter().any(venue_owned)
+}
+
+/// The steps that pair `project` with `venue` (its link, given or the
+/// copy's own) and drop what it copied of a venue: the patch, the fixture
+/// types, every venue-owned palette; each difference between the copy and
+/// the venue reported. Nothing when it holds no copy and is paired already.
+///
+/// # Errors
+/// The venue isn't there or doesn't read.
+pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairError> {
+    let read = read(venue, &project.show.profile)?;
+    let mut out = Migration { venue: venue.to_string(), ..Migration::default() };
+    if project.show.venue != venue {
+        out.actions.push(show::ShowAction::SetShowVenue { venue: venue.to_string() }.into());
+    }
+    if !holds_a_venue(project) {
+        return Ok(out);
+    }
+    out.differences = differences(project, &read);
+    let copy = &project.patch;
+    out.dropped.insert("fixtures", copy.fixtures().count());
+    out.dropped.insert("fixture types", project.fixtures.types().count());
+    out.dropped.insert("groups", copy.groups().len());
+    out.dropped.insert("focus points", copy.focus_points().len());
+    if copy.fixtures().next().is_some() || project.fixtures.types().next().is_some() || !copy.groups().is_empty() || !copy.focus_points().is_empty() || !copy.bindings().is_empty() || !copy.venue.is_empty() {
+        out.actions.extend(project.rig_actions(&FixtureLibrary::default(), &Patch::default()));
+    }
+    let owned: Vec<&Palette> = project.show.palettes.palettes.iter().filter(|p| venue_owned(p)).collect();
+    out.dropped.insert("palettes", owned.len());
+    for palette in owned {
+        out.actions.push(palette::PaletteAction::RemovePalette { kind: palette.kind(), name: palette.name.clone() }.into());
+    }
+    Ok(out)
+}
+
+/// How a session's copy of a venue differs from the venue, in words.
+fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
+    let (copy, real) = (&project.patch, &venue.patch);
+    let mut out = Vec::new();
+    for patched in copy.fixtures() {
+        let chan = patched.fixture.chan;
+        match real.get(chan) {
+            None => out.push(format!("fixture {chan} ({}) is in the session's copy and not in the venue", patched.fixture.name)),
+            Some(there) if there.addresses != patched.addresses => out.push(format!("fixture {chan} ({}): the copy patched it at {:?}, the venue at {:?}", patched.fixture.name, patched.addresses, there.addresses)),
+            Some(there) if there.placement != patched.placement => out.push(format!("fixture {chan} ({}): the copy hung it elsewhere than the venue", patched.fixture.name)),
+            Some(there) if there.fixture != patched.fixture => out.push(format!("fixture {chan}: the copy's {} {}/{}, the venue's {} {}/{}", there.fixture.name, patched.fixture.fixture_type, patched.fixture.mode, there.fixture.name, there.fixture.fixture_type, there.fixture.mode)),
+            Some(_) => {}
+        }
+    }
+    for patched in real.fixtures().filter(|p| copy.get(p.fixture.chan).is_none()) {
+        out.push(format!("fixture {} ({}) is in the venue and wasn't in the session's copy", patched.fixture.chan, patched.fixture.name));
+    }
+    for group in copy.groups() {
+        match real.groups().iter().find(|g| g.name == group.name) {
+            None => out.push(format!("group {} is in the session's copy and not in the venue", group.name)),
+            Some(there) if there.chans != group.chans => out.push(format!("group {}: the copy holds {:?}, the venue {:?}", group.name, group.chans, there.chans)),
+            Some(_) => {}
+        }
+    }
+    for group in real.groups().iter().filter(|g| !copy.groups().iter().any(|c| c.name == g.name)) {
+        out.push(format!("group {} is in the venue and wasn't in the session's copy", group.name));
+    }
+    for point in copy.focus_points() {
+        match real.focus_points().iter().find(|p| p.name == point.name) {
+            None => out.push(format!("focus point {} is in the session's copy and not in the venue", point.name)),
+            Some(there) if there.at != point.at => out.push(format!("focus point {}: the copy's {:?}, the venue's {:?}", point.name, point.at, there.at)),
+            Some(_) => {}
+        }
+    }
+    if copy.bindings() != real.bindings() && !copy.bindings().is_empty() {
+        out.push("the copy's role bindings differ from the venue's profile".to_string());
+    }
+    for palette in project.show.palettes.palettes.iter().filter(|p| venue_owned(p)) {
+        match venue.palettes.iter().find(|p| p.kind() == palette.kind() && p.name == palette.name) {
+            None => out.push(format!("{:?} palette {} is the session's own and not the venue's: dropped (add it to the venue to keep it)", palette.kind(), palette.name).to_lowercase()),
+            Some(there) if there.body != palette.body => out.push(format!("{:?} palette {}: the copy's {:?}, the venue's {:?}", palette.kind(), palette.name, palette.body, there.body)),
+            Some(_) => {}
+        }
+    }
+    out
+}

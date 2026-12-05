@@ -570,14 +570,17 @@ impl Mix {
             // The stage made again only when what it's made of changed: set,
             // the whole show is built again (an edit to anything else, a
             // strip's volume, built it every time: 0.8 s on a light show).
-            let same = self.lit_from.as_ref().is_some_and(|(patch, fixtures, show)| *patch == project.patch && *fixtures == project.fixtures && *show == project.show);
+            // On the paired venue's rig (features/lighting/WIRING.md): a
+            // venue edited is a stage made again too.
+            let rig = show_import::pairing::rig(project);
+            let same = self.lit_from.as_ref().is_some_and(|(patch, fixtures, show)| *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show);
             if !same {
-                let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
-                self.lighting.set(stage, &project.show.lists);
-                self.lit_from = Some((project.patch.clone(), project.fixtures.clone(), project.show.clone()));
+                let stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
+                self.lighting.set(stage, &rig.show.lists);
+                self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
             }
             self.lighting.set_safety(&project.safety);
-            self.lighting.set_desk(&project.show.desk, &project.show.palettes);
+            self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();

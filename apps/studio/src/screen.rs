@@ -1316,7 +1316,11 @@ impl Screen {
             };
             let stage = {
                 let project = self.project.peek();
-                stage_picture::picture(&project.patch, &project.fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)))
+                // The paired venue's rig (features/lighting/WIRING.md), else
+                // the session's own.
+                let venue = show_import::pairing::venue(&project);
+                let (patch, fixtures) = venue.as_ref().map_or((&project.patch, &project.fixtures), |venue| (&venue.patch, &venue.fixtures));
+                stage_picture::picture(patch, fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)))
             };
             let mut shown = self.stage;
             if shown.peek().as_ref() != Some(&stage) {

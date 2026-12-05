@@ -283,7 +283,8 @@ impl Cooking {
         if timeline.is_empty() {
             return;
         }
-        let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
+        let rig = show_import::pairing::rig(project);
+        let stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
         let song = lighting_item_player::Cook {
             stage,
             show: &project.show.lists,
