@@ -23,6 +23,54 @@ crates. Done and gone from here (round 6 of the showcase work, on
   stays out of the engine until a song's cue list plays by its places as
   well as by hand.
 
+## A session and its venue (#1149, the owner: "pair any session with any venue with minimal adjustments")
+
+A session is a show; a venue is a room with a rig in it. The session is
+paired with a venue and holds nothing of it: open it with another venue
+and it plays there, every name looked up again.
+
+- **Venue-owned, never copied into a session:** the room and its model,
+  the fixtures, their types and patch (addresses, places, orientations),
+  the groups, the focus points and their coordinates, the position
+  palettes that are focus points or directions in the room, the beam
+  presets (a gobo slot or a zoom is a fixture type's), the cameras, the
+  profile's mappings (`patch.set_bindings`: which group a role is, which
+  point a focus role is), and anything else in metres or DMX addresses.
+  The safety rules name fixtures by channel: venue-shaped too, still in
+  the session for now (moved with the venue's own safety file, later).
+- **Session-owned:** the show. Its lanes, clips, presses, hits, the desk,
+  the schemes and colours, the intensity and FX palettes, the library
+  (the profile's effects, looks, tricks and scenes, which name no
+  fixture). It names the rig only by names a venue answers: a role
+  (`Audience`, `Vocal`, `Drums`, `Band Wall`), a focus point (`Audience
+  Back`), a group (`Movers`, `Wall Bars`, `Towers`).
+- **The link:** `show.venue` (`show.set_show_venue`), a venue's name
+  among Studio's venues or its folder's path. `patch_import.import_venue`
+  pairs: it sets the link (and the library, when the session has none),
+  copying nothing of the rig in. Swapping the venue is setting the link.
+- **Resolving names:** where the show is played, read or drawn
+  (`show_import::pairing::paired`), the paired venue is read (cached by its
+  files' times: an edit to the venue reaches every session paired with it
+  the next time it's read) and stands in for the rig: its fixture types,
+  patch and the position and beam palettes it offers.
+- **A name the venue lacks:** a group the venue doesn't have plays as the
+  role of that name where the profile binds one; a position palette it
+  lacks plays as the profile's focus role of that name where there is one.
+  Otherwise the target plays nothing: never a silent dark, each is a typed
+  finding (`unmapped`: the name, what it was taken for, what uses it) in
+  `pairing::unmapped` and `lighting.check`.
+- **The desk:** session-owned, over names. `desk_convert.desk_from_rig`
+  makes columns from the paired venue's groups, by group name (a group of
+  masters' lamps as the group holding them, never as channel numbers); on
+  another venue a column whose group isn't there is an `unmapped` finding,
+  and `desk_convert.refresh_desk` adds that venue's groups' columns.
+- **A session that copied a venue in** (before the pairing): opened, its
+  copy (patch, fixture types, the venue-owned palettes) is dropped in
+  favour of the paired venue (the link, or the copy's own venue name), as
+  one step; every difference between the copy and the venue is reported,
+  never kept silently. The saved text then holds no coordinate and no
+  address.
+
 ## Busking and sound input, now that lighting is live
 
 The show is evaluated each DMX frame on the lighting tick
