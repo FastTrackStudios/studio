@@ -1176,7 +1176,7 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         Some(_) if playing_in < 2 => Some(format!("tells nothing: the band's tracks play in {playing_in} section of {} (the rest are guides or empty)", densities.len())),
         Some(_) => None,
     };
-    let chart = chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo));
+    let chart = chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo, project.marks.regions()));
     // The chart's dynamic in force at each section's start: where the
     // energy is, said by whoever wrote the chart.
     let dynamics: Vec<(f64, String)> = chart["events"].as_array().into_iter().flatten().filter(|e| e["kind"] == "dynamic").filter_map(|e| Some((e["at"]["seconds"].as_f64()?, e["what"].as_str()?.to_owned()))).collect();
@@ -1217,7 +1217,7 @@ fn guide(name: &str) -> bool {
 /// hairpins), a key change (`#C`, `bF` on the header), a tempo change
 /// (`->84bpm`), how many accented hits (`>`), stops (`!STOP`, `\stop`) and
 /// fermatas, and its cues (`@drums "Drums in"`, quoted text).
-fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
+fn chart_cues(chart: &Value, tempo: &TempoMap, regions: &[marker::Region]) -> Value {
     let text = chart["text"].as_str().unwrap_or_default();
     let parsed = keyflow_lang::text::chart::parse_chart(text).ok();
     // The bars before chart bar 1: the summary's, else the chart's own count.
@@ -1225,6 +1225,9 @@ fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
         parsed.as_ref().map(|c| c.sections.iter().filter(|s| s.section.section_type.is_compact()).map(|s| s.measures().len() as i32).sum())
     }).unwrap_or(0);
     let named = chart["sections"].as_array().cloned().unwrap_or_default();
+    // Where the chart's bar 1 sits in the session: as placed, its sections
+    // on the session's regions, not where its text's count-in would put it.
+    let offset = placed_offset(tempo, regions, &named, count_in);
     let header = |line: &str| -> Option<(String, Option<String>)> {
         let line = line.trim();
         let (label, rest) = if line.starts_with('[') {
@@ -1280,7 +1283,7 @@ fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
         for (section, summary) in sections.iter_mut().zip(&named) {
             section["name"] = summary["name"].clone();
             if let Some(first) = summary["first_bar"].as_i64() {
-                let at = chart_place(tempo, count_in, first as i32, 0, 0);
+                let at = chart_place(tempo, offset, first as i32, 0, 0);
                 section["bar"] = at["bar"].clone();
                 section["chart_bar"] = json!(first);
                 section["seconds"] = at["seconds"].clone();
@@ -1288,14 +1291,31 @@ fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
             section["bars"] = summary["bars"].clone();
         }
     }
-    let events = parsed.as_ref().map(|chart| chart_events(chart, tempo, count_in)).unwrap_or_default();
+    let events = parsed.as_ref().map(|chart| chart_events(chart, tempo, offset)).unwrap_or_default();
     json!({
         "initial_key": initial_key,
         "count_in": count_in,
+        "bar_one": 1 + offset,
         "sections": sections,
         "events": events,
         "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them: `events` gives each its seconds, bar and beat); a key change is a natural place to change colour. `bar` is the project's bar, as lighting_song and lighting_place's `at.bars` count; `chart_bar` is the chart's own number (1 after the count-in).",
     })
+}
+
+/// How many bars the session's bars are past the chart's (chart bar 1 is
+/// session bar `1 + offset`): the shift that puts the most of the chart's
+/// sections (`named`, the summary's, by first bar) on the starts of the
+/// session's regions, as the import places a chart (its bar 1 on the
+/// region its sections line up with: Drive To LA's on the verse, past a
+/// 4-bar intro its text doesn't have); the text's own count-in when no
+/// shift lines up more.
+fn placed_offset(tempo: &TempoMap, regions: &[marker::Region], named: &[Value], count_in: i32) -> i32 {
+    let starts: Vec<i32> = regions.iter().map(|r| tempo.bar_at(Seconds(r.start + NEAR)).bar).collect();
+    let firsts: Vec<i32> = named.iter().filter_map(|s| s["first_bar"].as_i64().map(|b| b as i32)).collect();
+    let lined_up = |offset: i32| firsts.iter().filter(|first| starts.contains(&(*first + offset))).count();
+    let by_count_in = lined_up(count_in);
+    let candidates = firsts.first().map(|first| starts.iter().map(|start| start - first).collect::<Vec<_>>()).unwrap_or_default();
+    candidates.into_iter().map(|offset| (offset, lined_up(offset))).filter(|(_, n)| *n > by_count_in).max_by_key(|(offset, n)| (*n, -offset.abs())).map_or(count_in, |(offset, _)| offset)
 }
 
 /// Where chart bar `chart_bar` (1 after the count-in), `beat` (from 0) and

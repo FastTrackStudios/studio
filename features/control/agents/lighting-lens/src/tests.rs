@@ -1351,3 +1351,25 @@ fn the_hits_track_is_judged_as_the_drums_are() {
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&review, "hits_follow_the_drums")["passed"], true, "{review:#}");
 }
+
+/// A chart whose bar 1 isn't where its count-in would put it: its text
+/// counts in 2 bars and starts at the verse, the session has a 4-bar
+/// intro before the verse (Drive To LA's shape). Its sections line up with
+/// the session's regions from bar 5, so its events are placed from there:
+/// the chorus's accent at bar 13, 24 s, not bar 11.
+#[test]
+fn chart_events_follow_where_the_chart_is_placed_not_its_count_in() {
+    let document = Arc::new(Document::default());
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document.clone(), session::Author::LOCAL));
+    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)].into_iter().enumerate() {
+        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    }
+    let text = "Made Up Drive - Nobody\n#D 120bpm 4/4\n\nCount 2\n\nVS 8\ndyn mp\nD % G %\nD % G %\n\nCH 8\ndyn f\n>Dm_4 r2. G\nD % G %\nD G\n";
+    *document.1.lock().unwrap() = json!({ "source": "chart", "title": "Made Up Drive", "count_in": 2, "text": text, "sections": [{ "name": "Verse", "first_bar": 1, "bars": 8 }, { "name": "Chorus", "first_bar": 9, "bars": 8 }] });
+    let lens = Lens::new(surface);
+    let chart = lens.call("lighting.brief", json!({})).unwrap()["chart"].clone();
+    assert_eq!(chart["bar_one"], 5, "{chart:#}");
+    let accent = chart["events"].as_array().unwrap().iter().find(|e| e["kind"] == "accent").unwrap()["at"].clone();
+    assert_eq!((accent["bar"].clone(), accent["chart_bar"].clone(), accent["seconds"].clone()), (json!(13), json!(9), json!(24.0)), "{chart:#}");
+    assert_eq!(chart["sections"][1]["bar"], 13);
+}
