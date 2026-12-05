@@ -150,3 +150,48 @@ fn a_fixtures_lamps_are_drawn_beside_it() {
     }
     assert!(rgba.chunks(4).any(|px| px[..3] == [255, 255, 255]), "the fixture's own disc too");
 }
+
+/// A tower as Room 138 patches its ZQ01334s: the fixture itself (lamp 0:
+/// the level and a bar-wide colour) and its lamps (each a white and a
+/// colour of its own), one address. A master left uncoloured reads as its
+/// lamps, not white (#1149, the recital pilots: Fire's tower masters
+/// #ffffff); one coloured reads as its own colour; with its lamps dark,
+/// dark.
+#[test]
+fn a_master_with_no_colour_of_its_own_reads_as_its_lamps() {
+    let colour = |offset, channel| (offset, Attribute::ColorAdd { channel });
+    let (r, g, b, w) = (ColorChannel::Red, ColorChannel::Green, ColorChannel::Blue, ColorChannel::White);
+    let map = ChannelMap::new(
+        12,
+        vec![(0, Attribute::Dimmer), colour(1, r), colour(2, g), colour(3, b), colour(4, w), colour(5, r), colour(6, g), colour(7, b), colour(8, w), colour(9, r), colour(10, g), colour(11, b)],
+    );
+    let (library, refused) = FixtureLibrary::from_types([FixtureType::new("Tower", "12ch", map)]);
+    assert!(refused.is_empty());
+    let lamp = |chan, cell| Patched {
+        addresses: vec![DmxAddress { universe: 1, start_channel: 1 }],
+        placement: Some(Placement { position: Vec3 { x: 0.0, y: 0.0, z: 2.0 }, orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 } }),
+        cell: Some(cell),
+        ..Patched::new(Fixture { chan, fixture_type: "Tower".into(), mode: "12ch".into(), name: format!("lamp {cell}") })
+    };
+    let patch = patch::Patch::from_parts("", [lamp(1, 0), lamp(2, 1), lamp(3, 2)], [], []);
+    let read = |bytes: &[(usize, u8)]| {
+        let mut universe = [0_u8; CHANNELS];
+        for (channel, byte) in bytes {
+            universe[channel - 1] = *byte;
+        }
+        let master = stage_picture::readings(&patch, &library, |_| Some(&universe)).into_iter().find(|r| r.fixture.cell == Some(0)).unwrap().fixture;
+        (master.intensity, master.colour)
+    };
+    // Full, the bar's colour off, both lamps red.
+    let (level, colour) = read(&[(1, 255), (6, 255), (10, 255)]);
+    assert!(level > 0.99 && colour[0] > 200 && colour[1] < 60 && colour[2] < 60, "as its red lamps: {level} {colour:?}");
+    // Half, one lamp red and one blue at full: half, between the two.
+    let (level, colour) = read(&[(1, 128), (6, 255), (12, 255)]);
+    assert!((level - 0.5).abs() < 0.02 && colour[0] > 60 && colour[2] > 60, "its lamps mixed: {level} {colour:?}");
+    // The bar's own colour blue: blue, whatever the lamps.
+    let (_, colour) = read(&[(1, 255), (4, 255), (6, 255), (10, 255)]);
+    assert!(colour[2] > 200 && colour[0] < 60, "its own colour: {colour:?}");
+    // Its lamps dark: dark, not a white at full.
+    let (level, _) = read(&[(1, 255)]);
+    assert!(level < 0.01, "dark with its lamps: {level}");
+}
