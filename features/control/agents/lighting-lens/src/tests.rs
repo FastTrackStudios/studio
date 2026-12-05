@@ -260,3 +260,19 @@ fn a_press_sets_its_lane_and_is_refused_what_the_desk_has_not() {
     let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Red" }, "priority": 3 })).unwrap_err();
     assert_eq!(fault.class, Class::BadCall);
 }
+
+/// One frame's bytes, for the 3D stage offline: the chorus's red on the
+/// pars as their channels carry it, every patched universe whole.
+#[test]
+fn a_frame_of_the_show_is_its_bytes_for_the_stage() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    let lit = lens.call("lighting.frame", json!({ "bar": 15 })).unwrap();
+    let dark = lens.call("lighting.frame", json!({ "bar": 1 })).unwrap();
+    assert_eq!(lit["section"], "Chorus");
+    let universe = &lit["universes"][0];
+    assert_eq!(universe["bytes"].as_array().unwrap().len(), 512, "{lit}");
+    let sum = |frame: &Value| frame["universes"][0]["bytes"].as_array().unwrap().iter().map(|b| b.as_u64().unwrap()).sum::<u64>();
+    assert!(sum(&lit) > sum(&dark), "the chorus sends more than the dark intro");
+}

@@ -36,6 +36,9 @@
 //!   programmed in, groups never lit.
 //! - `lighting.picture`: the stage seen from above at a time, as a PNG
 //!   (`stage_picture`'s plan), and each fixture's colour at its level.
+//! - `lighting.frame`: the DMX bytes of every universe at a time, as
+//!   `lights_read.frame` answers them, for the 3D stage to render offline
+//!   (`stage-viz --frame <file> --snapshot <png>`).
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -140,6 +143,12 @@ impl Lens {
                 object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
+                "lighting.frame",
+                Effect::Reads,
+                "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `stage-viz --venue <venue> --frame <file> --snapshot out.png`.",
+                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 } }), &[]),
+            ),
+            Op::new(
                 "lighting.picture",
                 Effect::Reads,
                 "The stage seen from above at a time (`at` seconds, or `bar`), every fixture drawn in its colour at its level, as a PNG; and each fixture's colour (#rrggbb at its level), level, pan and tilt.",
@@ -172,6 +181,7 @@ impl Surface for Lens {
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
+            "lighting.frame" => frame(&self.project()?, &args),
             other => unreachable!("{other} is in the list"),
         }
     }
@@ -530,9 +540,23 @@ impl Evaluated {
 
     /// Every fixture's reading at `at` seconds.
     fn at(&mut self, project: &ProjectState, at: f64) -> Vec<Reading> {
-        self.frames += 1;
-        let frame = self.lights.evaluate_at(self.frames, Seconds(at), 0.0);
+        let frame = self.frame(at);
         stage_picture::readings(&project.patch, &project.fixtures, |universe| frame.universe(universe))
+    }
+
+    /// The frame at `at` seconds.
+    fn frame(&mut self, at: f64) -> &show_cook::live::Frame {
+        self.frames += 1;
+        self.lights.evaluate_at(self.frames, Seconds(at), 0.0)
+    }
+
+    /// The frame at `at` seconds, after a few frames up to it so fades and
+    /// effects are where they'd be.
+    fn settled(&mut self, at: f64) -> &show_cook::live::Frame {
+        for back in [0.5, 0.25, 0.1] {
+            let _ = self.frame((at - back).max(0.0));
+        }
+        self.frame(at)
     }
 }
 
@@ -693,17 +717,33 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "findings": findings, "ok": findings.is_empty() }))
 }
 
-fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
-    let at = match (args["at"].as_f64(), args["bar"].as_i64()) {
-        (Some(at), _) => at,
-        (None, Some(bar)) => project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: 1, fraction: 0.0 }).0,
-        (None, None) => return Err(Fault::bad_arguments("lighting.picture", "give `at` (seconds) or `bar`")),
-    };
-    let mut evaluated = Evaluated::of(project);
-    // A few frames up to the moment, so fades and effects are where they'd be.
-    for back in [0.5, 0.25, 0.1] {
-        let _ = evaluated.at(project, (at - back).max(0.0));
+/// The moment `args` names: `at` seconds or the start of `bar`.
+fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> {
+    match (args["at"].as_f64(), args["bar"].as_i64()) {
+        (Some(at), _) => Ok(at),
+        (None, Some(bar)) => Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: 1, fraction: 0.0 }).0),
+        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds) or `bar`")),
     }
+}
+
+fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+    let at = moment(project, args, "lighting.frame")?;
+    let mut evaluated = Evaluated::of(project);
+    let frame = evaluated.settled(at);
+    let universes: Vec<Value> = frame
+        .numbers
+        .iter()
+        .zip(frame.levels.iter())
+        .filter(|(number, _)| **number != 0)
+        .map(|(number, levels)| json!({ "universe": number, "bytes": levels.to_vec() }))
+        .collect();
+    Ok(json!({ "at": place_of(&project.tempo, at), "section": section_at(project, at), "universes": universes }))
+}
+
+fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+    let at = moment(project, args, "lighting.picture")?;
+    let mut evaluated = Evaluated::of(project);
+    let _ = evaluated.settled(at);
     let readings = evaluated.at(project, at);
     let placed = stage_picture::StagePicture { fixtures: readings.iter().filter(|r| r.placed).map(|r| r.fixture.clone()).collect() };
     let size = (args["width"].as_u64().unwrap_or(640) as u32, args["height"].as_u64().unwrap_or(400) as u32);

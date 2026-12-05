@@ -70,6 +70,8 @@ Write down, per section, one line: which group, which colour, which level, movin
 
 Compare each section's line in your plan with what the check says. Look at one moment with `lighting_picture {"bar": 33}`: the stage from above as a picture, plus each fixture's colour and level.
 
+For the 3D stage: `lighting_frame {"bar": 33}` answers that moment's DMX bytes. Saved as a file, `stage-viz --venue <venue folder> --frame frame.json --snapshot chorus.png` renders the venue lit by exactly that, with no network and no engine playing.
+
 ## 5. Fix, and check again
 
 - A finding you meant (a blackout intro): leave it, and say so when you report.

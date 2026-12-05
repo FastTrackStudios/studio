@@ -4,7 +4,12 @@
 //! stage-viz --venue <dir>                                  # a window, lit by sACN/Art-Net
 //! stage-viz --venue <dir> --snapshot out.png [--view house] [--wait <s>]
 //! stage-viz ... --sacn-port 15568 --artnet-port 16454      # beside another viewer
+//! stage-viz --venue <dir> --frame frame.json --snapshot out.png   # one frame, offline
 //! ```
+//!
+//! `--frame` takes one frame as Studio answers it (`lights_read.frame`
+//! with bytes, or the lighting lens's `lighting.frame`): the stage lit by
+//! exactly that, no network listened to (a show's moment in 3D, offline).
 //!
 //! The wire is its only input, so it can't show anything but what was
 //! sent: run the engine with a DMX output (Art-Net or sACN) and the viewer
@@ -51,6 +56,8 @@ struct Args {
     camera_preset: Option<String>,
     env_lights: Vec<(String, bool)>,
     wait: std::time::Duration,
+    // One frame from a file instead of the wire.
+    frame: Option<PathBuf>,
     // Every flag given, so the venue's own look fills only the rest.
     given: Vec<String>,
 }
@@ -85,6 +92,7 @@ impl Args {
             camera_preset: None,
             env_lights: Vec::new(),
             wait: std::time::Duration::from_secs(10),
+            frame: None,
             given: Vec::new(),
         }
     }
@@ -144,6 +152,7 @@ impl Args {
                     cfg.env_lights.push((group.to_string(), parse_switch(state)?));
                 }
                 "--snapshot" => cfg.snapshot = Some(PathBuf::from(next("a path")?)),
+                "--frame" => cfg.frame = Some(PathBuf::from(next("a frame's JSON file")?)),
                 "--wait" => cfg.wait = std::time::Duration::from_secs_f64(next("seconds")?.parse()?),
                 other => anyhow::bail!("unknown argument {other}"),
             }
@@ -265,6 +274,7 @@ fn input(args: &Args, _venue: &Venue) -> anyhow::Result<Input> {
         max_universe: args.max_universe,
         sacn_port: args.sacn_port,
         artnet_port: args.artnet_port,
+        frame: args.frame.as_deref().map(read_frame).transpose()?,
     })
 }
 
@@ -340,4 +350,11 @@ fn parse_point(text: &str) -> anyhow::Result<Vec3> {
         anyhow::bail!("expected x,y,z but got {text}");
     };
     Ok(Vec3::new(x.trim().parse()?, y.trim().parse()?, z.trim().parse()?))
+}
+
+/// The frame in the file at `path` (`--frame`).
+fn read_frame(path: &Path) -> anyhow::Result<Vec<(u16, Vec<u8>)>> {
+    let text = std::fs::read_to_string(path).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|why| anyhow::anyhow!("--frame {}: not JSON: {why}", path.display()))?;
+    stage_viz::dmx::frame_from_json(&value).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))
 }
