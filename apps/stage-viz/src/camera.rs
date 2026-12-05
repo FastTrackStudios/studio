@@ -867,7 +867,7 @@ pub(crate) fn active_from_config(config: &crate::app::VizConfig) -> ActiveCamera
     let (min, max) = config.venue.bounds();
     let far = config.view.far(min, max);
     let fallback = if let Some((eye, look)) = config.camera {
-        CameraState::new(eye, look, config.view.fov_y_deg())
+        CameraState::new(eye, look, config.camera_fov.unwrap_or_else(|| config.view.fov_y_deg()))
     } else {
         let (eye, look) = config.view.eye_target(min, max);
         CameraState {
