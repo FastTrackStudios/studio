@@ -80,10 +80,10 @@ Write down, per section, one line: which group, which colour, which level, movin
    ```json
    {"item": 12, "lane": 1, "at": {"section": "Chorus", "nth": 2}, "look": {"colour": "Primary", "level": 1.0}, "fade_in": 1}
    ```
-   - `at`: a section (`nth` for its 2nd time), `{"bars": [17, 24]}` (first and last bar), or `{"seconds": [a, b]}`.
+   - `at`: a section (`nth` for its 2nd time), `{"bars": [17, 24]}` (first and last bar, whole bars), `{"bar": 33, "beat": 2.5, "beats": 0.5}` (from a beat for so many beats: a hit), or `{"seconds": [a, b]}`.
    - The content is a `look` (palettes by name: `colour`, `position`, `beam`, `level`, and `effects` riding on it), an `effect` (`{"effect": "chase", "bars": 1}`), or any `content` that `lighting_item_edit_lighting` takes. Every name must be in `lighting_palettes`' `names`; anything else is refused, listing what there is.
    - Optional: `fade_in`/`fade_out` in beats, `intensity`, `priority` (2 a look, 3 pinned over looks, 4 a hit), and a `target` of its own.
-   - Hits: `{"at": {"bars": [13, 13]}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
+   - Hits: `{"at": {"bar": 13, "beat": 1, "beats": 0.5}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
 3. Hits on the drums, cheaply: take `lighting_hits`' `picks` and place them all in **one** call, each a beat or less (`{"seconds": [s, s + 0.25]}` at 120 bpm), on a hit lane:
    ```json
    {"item": 12, "placements": [{"lane": 5, "at": {"seconds": [24.0, 24.25]}, "press": {"column": 7, "entry": "Accent Full"}}, {"lane": 5, "at": {"seconds": [24.5, 24.75]}, "press": {"column": 7, "entry": "Accent Full"}}]}
@@ -107,6 +107,7 @@ Write down, per section, one line: which group, which colour, which level, movin
   | finding | what it means |
   |---|---|
   | `dark` | everything is dark for two seconds or more |
+  | `dips_dark` | everything dips to black for more than a beat inside a section that's lit around it (a level fading up from zero, a gap between two clips on a level lane) |
   | `nothing_programmed` | a section with no clip in it |
   | `never_lit` | a group never lit |
   | `flashing` | a group flashing faster than 3 times a second |
@@ -131,7 +132,7 @@ Findings also include `never_aimed`: movers lit but still at their rest position
 
 Before reporting, judge the show: `lighting_review` scores it by this recipe's rules:
 - every section lit;
-- verses calmer than choruses;
+- verses calmer than choruses (big: a chorus, refrain, hook or drop; a pre-chorus, a down chorus and a breakdown aren't big);
 - a hit at every hit marker;
 - movers used and aimed, and pointing where the position pressed aims them (`not_aimed_as_pressed`: a movement effect or another lane's position has replaced the aim);
 - colours through the scheme;
@@ -169,7 +170,7 @@ When the show has a desk (`lighting_palettes` lists `desk` columns), program it 
    - A lane that plays no column takes the press's column. A lane playing another column refuses the press.
    - An entry the column doesn't have is refused, and the refusal names the entries it does have.
 5. Check as before. `lighting_item_read_unreachable {"item": 12}` lists the clips no press could play (looks, effects, cues): in a show programmed on the desk, it's empty.
-6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour and level together (`Blue Full`), or a one-shot effect, never a position, so movers stay put. A hit is one press, for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bars": [13, 13]}, "press": {"column": 7, "entry": "Blue Full"}}`. A press on the timeline plays its entry for the clip's span whatever the entry's mode: `lighting_desk_from_rig`'s hit columns (`<group> hits`, flash entries for a hand: `Full`, each slot and colour at full, each one-shot effect) take timeline presses as they are.
+6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour and level together (`Blue Full`), or a one-shot effect, never a position, so movers stay put. A hit is one press, for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bar": 13, "beat": 1, "beats": 0.5}, "press": {"column": 7, "entry": "Blue Full"}}` (`{"bars": [13, 13]}` would be the whole bar). A press on the timeline plays its entry for the clip's span whatever the entry's mode: `lighting_desk_from_rig`'s hit columns (`<group> hits`, flash entries for a hand: `Full`, each slot and colour at full, each one-shot effect) take timeline presses as they are.
 
 While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
 

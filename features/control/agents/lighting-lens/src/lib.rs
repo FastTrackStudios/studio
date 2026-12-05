@@ -88,13 +88,16 @@ fn object(properties: Value, required: &[&str]) -> Value {
 /// Where a write goes: a section by name (its nth, from 1), bars, or seconds.
 fn span_schema() -> Value {
     json!({
-        "description": "Where: {\"section\": \"Chorus\", \"nth\": 2} (the 2nd Chorus; nth defaults to 1), {\"bars\": [17, 24]} (first and last bar, whole bars), or {\"seconds\": [30.0, 45.5]}.",
+        "description": "Where: {\"section\": \"Chorus\", \"nth\": 2} (the 2nd Chorus; nth defaults to 1), {\"bars\": [17, 24]} (first and last bar, whole bars), {\"bar\": 33, \"beat\": 2.5, \"beats\": 0.5} (from a beat in a bar, from 1, for so many beats: a hit), or {\"seconds\": [30.0, 45.5]}.",
         "type": "object",
         "properties": {
             "section": { "type": "string" },
             "nth": { "type": "integer", "minimum": 1 },
             "bars": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
             "seconds": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+            "bar": { "type": "integer", "minimum": 1 },
+            "beat": { "type": "number", "minimum": 1 },
+            "beats": { "type": "number", "exclusiveMinimum": 0 },
         },
     })
 }
@@ -142,6 +145,7 @@ impl Lens {
                         "fade_in": { "type": "number", "minimum": 0 }, "fade_out": { "type": "number", "minimum": 0 },
                         "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
                         "priority": { "type": "integer", "minimum": 1, "maximum": 4 },
+                        "trim": { "type": "boolean", "description": "End the clip where the next clip on its lane begins, rather than be refused for overlapping it (a hit running into the next hit). For the whole call, or per placement." },
                         "target": target,
                         "placements": { "type": "array", "items": { "type": "object" }, "description": "Many placements, each as one call takes (lane, at, and its content), as one undo step." },
                     }),
@@ -164,13 +168,13 @@ impl Lens {
                 "lighting.frame",
                 Effect::Reads,
                 "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `stage-viz --venue <venue> --frame <file> --snapshot out.png`.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
             ),
             Op::new(
                 "lighting.picture",
                 Effect::Reads,
                 "The stage seen from above at a time (`at` seconds, or `bar`), every fixture drawn in its colour at its level, as a PNG; and each fixture's colour (#rrggbb at its level), level, pan and tilt.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
             ),
             Op::new(
                 "lighting.review",
@@ -187,7 +191,7 @@ impl Lens {
             Op::new(
                 "lighting.hits",
                 Effect::Reads,
-                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers, at most one per beat and two per bar; and every hit on a track named for hits, a MIDI note each, `kind: track`): place hits on these, not on every kick. `track_hits`: that track's hits alone. The chart's accents and stops, timed, are in lighting_brief's chart events.",
+                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers, at most one per beat and two per bar; and every hit on a track named for hits, a MIDI note each, `kind: track`): place hits on these, not on every kick. `track_hits`: that track's hits alone, each with the section it falls in (a hit in the wrong section says the track sits at the wrong bar). The chart's accents and stops, timed, are in lighting_brief's chart events.",
                 object(json!({}), &[]),
             ),
             Op::new(
@@ -413,10 +417,33 @@ impl Lens {
             Some(_) => return Err(Fault::bad_arguments("lighting.place", "`placements` is a list of placements (each as a single place takes, without `item`)")),
             None => vec![args.clone()],
         };
-        let mut placed = Vec::new();
+        let mut placed: Vec<Value> = Vec::new();
         for (step, one) in placements.iter().enumerate() {
-            let said = |fault: Fault| if placements.len() > 1 { Fault { message: format!("placement {step}: {}", fault.message), ..fault } } else { fault };
-            let answer = self.place_one(&project, item, &mut lighting, &known, one).map_err(said)?;
+            // `trim` given for the whole call holds for each placement.
+            let one = if args["trim"] == true && one["trim"].is_null() {
+                let mut one = one.clone();
+                one["trim"] = json!(true);
+                one
+            } else {
+                one.clone()
+            };
+            let said = |mut fault: Fault| {
+                // Overlapping one placed earlier in this call: say which, and when.
+                let with = fault.detail["with"].as_u64();
+                if let Some((earlier, other)) = with.and_then(|clip| placed.iter().enumerate().find(|(_, p)| p["clip"].as_u64() == Some(clip))) {
+                    let (from, to) = span(&project, &one["at"]).unwrap_or((0.0, 0.0));
+                    fault.message = format!(
+                        "placement {step} ({from:.3}-{to:.3} s) overlaps placement {earlier} ({}-{} s) on lane {}; end it sooner, or give `trim: true` to end it where the next clip on its lane begins",
+                        other["from"], other["to"], other["lane"]
+                    );
+                    return fault;
+                }
+                if placements.len() > 1 {
+                    fault.message = format!("placement {step}: {}", fault.message);
+                }
+                fault
+            };
+            let answer = self.place_one(&project, item, &mut lighting, &known, &one).map_err(said)?;
             placed.push(answer);
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
@@ -459,7 +486,16 @@ impl Lens {
         if to <= from {
             return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item.id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
         }
-        let (start, end) = snapped(lighting, lane, beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to));
+        let (start, mut end) = snapped(lighting, lane, beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to));
+        // `trim`: end where the next clip on the lane begins (a hit three
+        // quarters of a beat long running into the next hit).
+        let mut trimmed = None;
+        if args["trim"] == true
+            && let Some(next) = lighting.clips_on(lane).map(|c| c.start).filter(|at| *at > start + SNAP_BEATS && *at < end).min_by(f64::total_cmp)
+        {
+            trimmed = Some(round(end - next));
+            end = next;
+        }
         let content = match &args["press"] {
             Value::Null => {
                 let content = content_of(args)?;
@@ -484,7 +520,18 @@ impl Lens {
             }
             fault
         })?;
-        Ok(json!({ "clip": id.0, "lane": lane.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) }))
+        let to = match trimmed {
+            Some(_) => {
+                let origin = project.tempo.beats_at(Seconds(item.position - item.offset)).0;
+                project.tempo.seconds_at(Beats(origin + end / if item.rate > 0.0 { item.rate } else { 1.0 })).0
+            }
+            None => to,
+        };
+        let mut answer = json!({ "clip": id.0, "lane": lane.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) });
+        if let Some(by) = trimmed {
+            answer["trimmed_beats"] = json!(by);
+        }
+        Ok(answer)
     }
 
     /// A press's content (#1149 step 4): `press`'s entry of its column, the
@@ -674,7 +721,16 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
     if let Some([from, to]) = at["seconds"].as_array().map(Vec::as_slice) {
         return Ok((from.as_f64().unwrap_or(0.0), to.as_f64().unwrap_or(0.0)));
     }
-    Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]} or {\"seconds\": [from, to]}"))
+    if let Some(bar) = at["bar"].as_i64() {
+        // From a beat in a bar (from 1; 4.5 the and of four), for `beats`
+        // quarter notes (one when not given): a hit's span.
+        let beat = at["beat"].as_f64().unwrap_or(1.0).max(1.0);
+        let from = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1) as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0;
+        let beats = at["beats"].as_f64().filter(|b| *b > 0.0).unwrap_or(1.0);
+        let to = project.tempo.seconds_at(Beats(project.tempo.beats_at(Seconds(from)).0 + beats)).0;
+        return Ok((from, to));
+    }
+    Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]}, {\"bar\": b, \"beat\": n, \"beats\": 0.5} or {\"seconds\": [from, to]}"))
 }
 
 /// A section's energy in a check's summary: each group's mean level times
@@ -695,13 +751,19 @@ fn calm(name: &Value) -> bool {
     name.as_str().is_some_and(|name| name.to_lowercase().contains("verse"))
 }
 
-/// Whether a section named `name` is a big one: a chorus (not a
-/// pre-chorus), a refrain, a hook or a drop.
+/// What makes a section big, in words (the review says it).
+const BIG_SAYS: &str = "big: a chorus, refrain, hook or drop; not a pre-chorus (a build), a down chorus or a breakdown (pulled back)";
+
+/// Whether a section named `name` is a big one: a chorus, a refrain, a
+/// hook or a drop; not a pre-chorus, a down chorus (DownChorus, Down
+/// Chorus) or a breakdown, which are pulled back.
 fn big(name: &Value) -> bool {
     name.as_str().is_some_and(|name| {
         let name = name.to_lowercase();
-        let chorus = name.contains("chorus") && !name.contains("pre");
-        chorus || ["refrain", "hook", "drop"].iter().any(|word| name.contains(word))
+        if name.contains("pre") || name.contains("down") {
+            return false;
+        }
+        name.contains("chorus") || ["refrain", "hook", "drop"].iter().any(|word| name.contains(word))
     })
 }
 
@@ -763,7 +825,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     // 1. Every section lit, unless declared dark.
     let unlit: Vec<Value> = findings
         .iter()
-        .filter(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed")))
+        .filter(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark")))
         .filter(|f| !f["section"].as_str().is_some_and(declared_dark))
         .map(|f| json!({ "section": f["section"], "says": format!("{} (light it, or declare it dark: declared.dark, \"before\" and \"after\" for the time outside the sections)", f["says"].as_str().unwrap_or_default()) }))
         .collect();
@@ -781,9 +843,9 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         .collect();
     let names = |list: &[&Value]| list.iter().filter_map(|s| s["section"].as_str()).collect::<Vec<_>>().join(", ");
     let compared = if verses.is_empty() || choruses.is_empty() {
-        format!("nothing to compare: {} (calm: a verse; big: a chorus, refrain, hook or drop; a pre-chorus is neither)", if verses.is_empty() && choruses.is_empty() { "no verse and no chorus".to_owned() } else if verses.is_empty() { format!("no verse (big: {})", names(&choruses)) } else { format!("no chorus (calm: {})", names(&verses)) })
+        format!("nothing to compare: {} (calm: a verse; {BIG_SAYS})", if verses.is_empty() && choruses.is_empty() { "no verse and no chorus".to_owned() } else if verses.is_empty() { format!("no verse (big: {})", names(&choruses)) } else { format!("no chorus (calm: {})", names(&verses)) })
     } else {
-        format!("compared calm {} with big {}", names(&verses), names(&choruses))
+        format!("compared calm {} with big {} ({BIG_SAYS})", names(&verses), names(&choruses))
     };
     said("verses_calmer_than_choruses", !verses.is_empty() && !choruses.is_empty(), loud_verses, Some(compared));
 
@@ -805,7 +867,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             json!({ "marker": marker.name, "at": at, "says": format!("no hit at the marker {} (bar {}): place a short clip there, a bar or less, priority 4, on a lane of its own", marker.name, at["bar"]) })
         })
         .collect();
-    said("hits_on_hit_markers", !hit_markers.is_empty(), missed, None);
+    said("hits_on_hit_markers", !hit_markers.is_empty(), missed, hit_markers.is_empty().then(|| "doesn't apply: no marker is named hit, drop, stab or accent".to_owned()));
 
     // 4. Movers used and aimed.
     let movers: Vec<fixture::ChanId> = project.patch.fixtures().filter(|p| project.fixtures.get(&p.fixture.fixture_type).is_some_and(|t| t.movement.is_some())).map(|p| p.fixture.chan).collect();
@@ -817,7 +879,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             mover_findings.push(json!({ "group": group.name, "says": format!("the movers ({}) are never used: give them a lane with a look and a position in the bigger sections", group.name) }));
         }
     }
-    said("movers_used_and_aimed", !movers.is_empty(), mover_findings, None);
+    said("movers_used_and_aimed", !movers.is_empty(), mover_findings, movers.is_empty().then(|| "doesn't apply: the rig has no movers".to_owned()));
 
     // 5. Colours through the scheme in use.
     let scheme = project.show.palettes.scheme.as_ref().and_then(|name| project.show.palettes.schemes.iter().find(|s| &s.name == name));
@@ -836,14 +898,14 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             json!({ "colour": colour, "clips": n, "says": format!("{n} clips name {colour} directly while the scheme {} is in use: name a slot ({}) so changing the scheme recolours the show", scheme.map_or("", |s| s.name.as_str()), slots.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")) })
         })
         .collect();
-    said("colours_through_the_scheme", scheme.is_some(), scheme_findings, None);
+    said("colours_through_the_scheme", scheme.is_some(), scheme_findings, scheme.is_none().then(|| "doesn't apply: no colour scheme is in use".to_owned()));
 
     // 5b. What renders is what was pressed: each group's colour in each
     // section, as the check sees it, against the palette (or scheme slot)
     // pressed or named there.
     let not_as_pressed: Vec<Value> = findings.iter().filter(|f| f["kind"] == "not_as_pressed").map(|f| json!({ "group": f["group"], "section": f["section"], "says": f["says"] })).collect();
     let compared = checked["colours"].as_array().map_or(0, Vec::len);
-    said("colours_as_pressed", compared > 0, not_as_pressed, Some(format!("{compared} group colours compared, a group's pressed colour in a section against what renders there")));
+    said("colours_as_pressed", compared > 0, not_as_pressed, Some(if compared > 0 { format!("{compared} group colours compared, a group's pressed colour in a section against what renders there") } else { "doesn't apply: no clip asks a group for a colour (a press of a colour entry, or a look's colour, on a group)".to_owned() }));
 
     // 6. No section looking the same as the one before.
     let mut repeats = Vec::new();
@@ -854,12 +916,12 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             repeats.push(json!({ "section": name, "from": now["from"], "says": format!("{} at {:.1} s looks the same as {} before it: change a colour, level or movement, or declare it (declared.same)", name, now["from"].as_f64().unwrap_or(0.0), before["section"].as_str().unwrap_or_default()) }));
         }
     }
-    said("each_section_its_own_look", sections.len() > 1, repeats, None);
+    said("each_section_its_own_look", sections.len() > 1, repeats, (sections.len() < 2).then(|| "doesn't apply: one section, nothing before it to differ from".to_owned()));
 
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
     let (drums, found) = hits_follow_the_drums(project, &shown);
-    said("hits_follow_the_drums", drums, found, None);
+    said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one; lighting_hits reads them)".to_owned()));
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
     let passed = applying.iter().filter(|r| r["passed"] == true).count();
@@ -947,7 +1009,7 @@ fn track_hits(project: &ProjectState) -> Vec<Value> {
                     return;
                 }
                 let bar = tempo.bar_at(Seconds(seconds));
-                found.push(json!({ "kind": "track", "track": track.name, "strength": round(strength), "seconds": round(seconds), "bar": bar.bar, "beat": round(f64::from(bar.beat) + bar.fraction), "beats": round(tempo.beats_at(Seconds(seconds)).0) }));
+                found.push(json!({ "kind": "track", "track": track.name, "strength": round(strength), "seconds": round(seconds), "bar": bar.bar, "beat": round(f64::from(bar.beat) + bar.fraction), "beats": round(tempo.beats_at(Seconds(seconds)).0), "section": section_at(project, seconds) }));
             };
             match midi_item::MidiItem::from_data(&item.data).filter(|_| item.kind == midi_item::KIND) {
                 Some(midi) => {
@@ -1741,6 +1803,9 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let mut summaries: Vec<BTreeMap<String, Summary>> = spans.iter().map(|_| BTreeMap::new()).collect();
     let mut findings = Vec::new();
     let mut dark_from: Option<f64> = None;
+    // Shorter runs of everything dark: a dip inside a lit section is one
+    // more than a beat long.
+    let mut dips: Vec<(f64, f64)> = Vec::new();
     let mut lit_groups: BTreeMap<String, bool> = groups.iter().map(|g| (g.name.clone(), false)).collect();
     // Flash counting per group: last level side, and crossings in the last second.
     let mut flashes: BTreeMap<String, (bool, Vec<f64>, bool)> = BTreeMap::new();
@@ -1754,6 +1819,8 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             (false, Some(began)) => {
                 if at - began >= DARK_SPAN {
                     findings.push(json!({ "kind": "dark", "from": round(began), "to": round(at), "section": span_at(began), "says": format!("everything is dark from {began:.1} s to {at:.1} s") }));
+                } else {
+                    dips.push((began, at));
                 }
                 dark_from = None;
             }
@@ -1832,6 +1899,21 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         && to - began >= DARK_SPAN
     {
         findings.push(json!({ "kind": "dark", "from": round(began), "to": round(to), "section": span_at(began), "says": format!("everything is dark from {began:.1} s to the end ({to:.1} s)") }));
+    }
+    // A dip to black inside a lit section: every fixture under the dark
+    // level for more than a beat (too short for `dark`), while the section
+    // is lit around it (a level faded up from zero, say).
+    for (began, ended) in dips {
+        let beat = project.tempo.seconds_at(Beats(project.tempo.beats_at(Seconds(began)).0 + 1.0)).0 - began;
+        let Some(n) = spans.iter().position(|(_, a, b)| began >= *a && began < *b) else { continue };
+        let lit_around = summaries[n].values().any(|summary| summary.lit_samples > 0);
+        if ended - began > beat && lit_around {
+            let name = &spans[n].0;
+            findings.push(json!({
+                "kind": "dips_dark", "from": round(began), "to": round(ended), "section": name,
+                "says": format!("everything dips to black in {name} from {began:.2} s to {ended:.2} s (more than a beat, in a section lit around it): a level fading up from zero, or a gap between two clips on a level lane; declare it if it's meant (declared.dark)"),
+            }));
+        }
     }
     // Sections no clip starts or plays in.
     let shown = shows(project);
@@ -1958,7 +2040,7 @@ fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
     asked(project, palette::PaletteKind::Colour)
         .into_iter()
         .filter_map(|ask| {
-            let made = project.show.palettes.colour(&ask.name)?;
+            let made = played_colour(&project.show.palettes, &ask.name)?;
             let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
             Some(Pressed { group: ask.group, chans: ask.chans, colour: ask.name, rgb, settled: ask.settled, to: ask.to })
         })
@@ -2071,6 +2153,24 @@ struct AimTally {
     heads: BTreeMap<fixture::ChanId, (f64, f64, usize)>,
 }
 
+/// The colour `name` plays, resolved as the stage does
+/// (`light_show::contract::lay_palettes`: the palettes laid by name, then
+/// each slot of the scheme in use laid over a palette of the same name):
+/// the scheme's slot first, then a colour palette. Room 138's library has
+/// palettes named Primary, Secondary and Accent; with a scheme in use,
+/// pressing Primary plays the slot. A split is no one colour: none.
+fn played_colour(palettes: &palette::Palettes, name: &str) -> Option<palette::Colour> {
+    let direct = |name: &str| match palettes.get(palette::PaletteKind::Colour, name).map(|p| &p.body) {
+        Some(palette::Body::Colour(colour)) => Some(colour.clone()),
+        _ => None,
+    };
+    let slot = palettes.scheme.as_deref().and_then(|scheme| palettes.scheme_named(scheme)).and_then(|scheme| scheme.slots.get(name));
+    match slot {
+        Some(named) => direct(named),
+        None => direct(name),
+    }
+}
+
 /// The colour a palette's colour makes, as the stage reads it back: its
 /// intent's (a colour temperature, an xy, a gel) where it has one, in the
 /// linear RGB the readings are in; else its triple. (Warm White's triple
@@ -2161,8 +2261,12 @@ impl Tally {
 fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> {
     match (args["at"].as_f64(), args["bar"].as_i64()) {
         (Some(at), _) => Ok(at),
-        (None, Some(bar)) => Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: 1, fraction: 0.0 }).0),
-        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds) or `bar`")),
+        (None, Some(bar)) => {
+            // The beat in the bar from 1, as placements count it (4.5 is the "and" of four).
+            let beat = args["beat"].as_f64().unwrap_or(1.0).max(1.0);
+            Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0)
+        }
+        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds), or `bar` (and `beat` in it, from 1)")),
     }
 }
 

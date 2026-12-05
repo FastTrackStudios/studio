@@ -799,7 +799,16 @@ fn verses_calmer_than_choruses_says_what_it_compared() {
     assert!(found["says"].as_str().unwrap().starts_with("nothing to compare: no chorus (calm: Verse)"), "{found}");
     let (_, lens) = song();
     let review = lens.call("lighting.review", json!({})).unwrap();
-    assert_eq!(rule(&review, "verses_calmer_than_choruses")["says"], "compared calm Verse with big Chorus");
+    assert!(rule(&review, "verses_calmer_than_choruses")["says"].as_str().unwrap().starts_with("compared calm Verse with big Chorus (big: a chorus"), "{review:#}");
+    // A down chorus and a breakdown are pulled back, not big.
+    let (surface, lens) = song();
+    surface.call("marker.remove_region", json!({ "id": 3 })).unwrap();
+    surface.call("marker.add_region", json!({ "region": { "id": 3, "start": 24.0, "end": 32.0, "name": "DownChorus" } })).unwrap();
+    surface.call("marker.add_region", json!({ "region": { "id": 4, "start": 32.0, "end": 40.0, "name": "Breakdown" } })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let found = rule(&review, "verses_calmer_than_choruses");
+    assert_eq!(found["applies"], false, "{found}");
+    assert!(found["says"].as_str().unwrap().contains("not a pre-chorus (a build), a down chorus or a breakdown"), "{found}");
 }
 
 /// A real desk is a hundred columns: the read is compact by default (each
@@ -1125,6 +1134,7 @@ fn a_hits_track_is_read_as_picks() {
     let tracked = hits["track_hits"].as_array().unwrap();
     assert_eq!(tracked.iter().map(|h| (h["seconds"].clone(), h["bar"].clone(), h["track"].clone())).collect::<Vec<_>>(), vec![(json!(24.0), json!(13), json!("Hits")), (json!(26.0), json!(14), json!("Hits")), (json!(30.0), json!(16), json!("Band hits"))]);
     assert_eq!(tracked[0]["strength"], 0.787);
+    assert_eq!(tracked.iter().map(|h| h["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"); 3], "each with the section it falls in");
     let chorus = hits["picks"].as_array().unwrap().iter().find(|p| p["section"] == "Chorus").unwrap();
     assert_eq!(chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(), 3, "{chorus}");
 }
@@ -1234,4 +1244,84 @@ fn a_circle_around_the_pressed_position_passes_the_aim_rule() {
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
     let moving = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap()["groups"]["Movers"]["moves"].clone();
     assert_eq!(moving, true, "the circle moves them");
+}
+
+/// A scheme slot and a palette sharing a name (Room 138's library has
+/// palettes named Primary, Secondary, Accent): pressing the name plays the
+/// slot, as the stage lays it, and the check expects the slot, not the
+/// palette.
+#[test]
+fn a_slot_and_a_palette_of_one_name_are_judged_as_the_slot() {
+    let (surface, lens) = song();
+    surface.call("palette.add_palette", json!({ "palette": { "name": "Primary", "body": { "kind": "colour", "red": 0.0, "green": 1.0, "blue": 0.0 } } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let chorus = check["colours"].as_array().unwrap().iter().find(|c| c["section"] == "Chorus").unwrap().clone();
+    assert!(chorus["expected"].as_str().unwrap().starts_with("red") && chorus["as_pressed"] == 1.0, "the scheme Fire's Primary (Red), not the green palette named Primary: {chorus}");
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+}
+
+/// Two hits in one call, the first running into the second: refused,
+/// naming both placements and their times; with `trim`, the first ends
+/// where the second begins. The picture takes a bar and a beat.
+#[test]
+fn colliding_hits_are_named_or_trimmed_and_the_picture_takes_a_beat() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let hits = json!([
+        { "lane": 1, "at": { "seconds": [10.0, 10.5] }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 },
+        { "lane": 1, "at": { "seconds": [11.75, 12.125] }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 },
+        { "lane": 1, "at": { "seconds": [12.0, 12.25] }, "look": { "colour": "Blue", "level": 1.0 }, "priority": 4 },
+    ]);
+    let fault = lens.call("lighting.place", json!({ "item": show["item"], "placements": hits })).unwrap_err();
+    assert!(fault.message.starts_with("placement 2 (12.000-12.250 s) overlaps placement 1 (11.75-12.125 s) on lane 1") && fault.message.contains("trim"), "{}", fault.message);
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "placements": [hits[0], hits[2], hits[1]], "trim": true })).unwrap();
+    let trimmed = &placed["placed"][2];
+    assert_eq!((trimmed["to"].clone(), trimmed["trimmed_beats"].clone()), (json!(12.0), json!(0.25)), "{placed}");
+    let picture = lens.call("lighting.picture", json!({ "bar": 7, "beat": 1.5, "width": 64, "height": 64 })).unwrap();
+    assert_eq!(picture["at"]["seconds"], 12.25, "bar 7 beat 1.5 is 12.25 s at 120: {}", picture["at"]);
+}
+
+/// A dip to black inside a lit section (a level fading up from zero at
+/// the chorus's start): every fixture dark for over a beat, too short for
+/// `dark`, is a `dips_dark` finding, and the review's every-section-lit
+/// rule counts it.
+#[test]
+fn a_dip_to_black_inside_a_lit_section_is_found() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let mut placements = Vec::new();
+    for lane in [1, 2] {
+        placements.push(json!({ "lane": lane, "at": { "seconds": [0.0, 24.0] }, "look": { "colour": "Blue", "level": 0.6 } }));
+        placements.push(json!({ "lane": lane, "at": { "seconds": [25.2, 40.0] }, "look": { "colour": "Red", "level": 1.0 } }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
+    let dips: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "dips_dark").collect();
+    assert_eq!(dips.len(), 1, "{:#}", check["findings"]);
+    assert_eq!(dips[0]["section"], "Chorus");
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "dark"), "too short for dark");
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&review, "every_section_lit")["passed"], false);
+}
+
+/// Every rule that doesn't apply says why.
+#[test]
+fn a_rule_that_does_not_apply_says_why() {
+    let (_, lens) = song();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let silent: Vec<&Value> = review["rules"].as_array().unwrap().iter().filter(|r| r["applies"] == false && !r["says"].is_string()).collect();
+    assert!(silent.is_empty(), "{silent:#?}");
+    assert!(rule(&review, "hits_follow_the_drums")["says"].as_str().unwrap().starts_with("doesn't apply: no drum onsets"), "{review:#}");
+}
+
+/// A hit at a bar and beat for half a beat: `{"bar": 7, "beat": 2.5,
+/// "beats": 0.5}` is 12.75 to 13.0 s at 120 (bar 7 starts at 12 s).
+#[test]
+fn a_hit_is_placed_at_a_bar_and_beat_for_part_of_a_beat() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": 7, "beat": 2.5, "beats": 0.5 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
+    assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(12.75), json!(13.0), json!(25.5), json!(26.0)), "{placed}");
 }
