@@ -20,7 +20,8 @@
 //!   show has beam palettes: every beam palette;
 //! - **FX**: an FX palette for every effect that loops (made for each the
 //!   show has none of), OFF;
-//! - **hits** (the hit tier, any number at once), each a flash: Full; where
+//! - **hits** (the hit tier, any number at once; on the lamps too, as the
+//!   level is, so a hit flashes the whole tower), each a flash: Full; where
 //!   a fixture colours, every slot and colour at full together (a scene
 //!   made of the two, `Blue Full`: a colour alone flashes nothing on a dark
 //!   RGB group); every effect that fires once.
@@ -183,7 +184,9 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
                 unique.push(Entry { id: EntryId(u32::try_from(unique.len() + 1).unwrap_or(u32::MAX)), ..hit });
             }
         }
-        add(format!("{group} hits"), target, Family::Hit, Tier::Hit, unique);
+        // On the lamps too, as the level is: a hit flashes the whole tower
+        // (on the masters alone the lamps kept their colour).
+        add(format!("{group} hits"), &level_target, Family::Hit, Tier::Hit, unique);
     }
     let mut desk = Desk::default();
     for (index, column) in columns.into_iter().enumerate() {

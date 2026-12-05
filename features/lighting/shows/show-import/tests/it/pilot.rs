@@ -352,3 +352,24 @@ fn a_desk_refreshed_gains_the_schemes_slots_and_keeps_its_own() {
     assert_eq!(refreshed.columns.len(), desk.columns.len(), "no column added: the groups are the same");
     assert_eq!(desk_items::refreshed(&refreshed, &fresh.desk), refreshed, "again: nothing");
 }
+
+/// The towers' hit column flashes the whole tower (the recital pilots: a
+/// hit on "Towers hits" acted on the four masters alone, so the lamps kept
+/// their magenta and the master read orange): over lamps coloured red at
+/// a level, every lamp the hit's colour at full, and the master with them.
+#[test]
+fn a_hit_on_the_towers_hit_column_turns_every_lamp_its_colour_at_full() {
+    let room = room();
+    let (lamps, level, hits) = (column(&room, "Tower Lamps colour"), column(&room, "Towers level"), column(&room, "Towers hits"));
+    let read = shown(&room, &[pressing(&[(lamps, "Red", 1.0), (level, "Half", 1.0), (hits, "Blue Full", 1.0)])]);
+    let lamps = of_group(&room, &read, "Tower Lamps");
+    assert_eq!(lamps.len(), 24);
+    for lamp in &lamps {
+        let f = &lamp.fixture;
+        assert!(f.intensity > 0.95 && f.colour[2] > 200 && f.colour[0] < 60, "{} at {:.2}, {:?}: not the hit's Blue at full", f.name, f.intensity, f.colour);
+    }
+    for master in of_group(&room, &read, "Towers") {
+        let f = &master.fixture;
+        assert!(f.intensity > 0.95 && f.colour[2] > 200 && f.colour[0] < 60, "{} at {:.2}, {:?}", f.name, f.intensity, f.colour);
+    }
+}
