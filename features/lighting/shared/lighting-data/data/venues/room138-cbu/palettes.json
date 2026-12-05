@@ -53,16 +53,24 @@
       "name": "Audience Front",
       "target": {
         "x": 0,
-        "y": -2.4384,
-        "z": 1.55
+        "y": -2.0,
+        "z": 1.65
+      }
+    },
+    {
+      "name": "Audience Middle",
+      "target": {
+        "x": 0,
+        "y": -4.9,
+        "z": 1.65
       }
     },
     {
       "name": "Audience Back",
       "target": {
         "x": 0,
-        "y": -6.7056,
-        "z": 1.55
+        "y": -7.8,
+        "z": 1.65
       }
     },
     {

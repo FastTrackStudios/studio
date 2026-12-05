@@ -38,6 +38,18 @@ upstage(+), z = up, playing area centred on the origin):
 The band wall is a velvet curtain hung 12 cm off it, floor to 3.12 m.
 The lounge is the stage-right end, the mixing console the stage-left end.
 
+**The audience** (the owner, 2026-12): "on the same floor standing or
+sitting in front of the main vocalist all the way to the back wall". No
+riser: the band and the audience share the floor, from just downstage of
+the singer (y = −0.75, with room for the mic and a monitor) to the house
+back wall. **Audience Front** is at y = −2.0, **Audience Middle** at
+y = −4.9 and **Audience Back** at y = −7.8, all on the centre line, at
+1.65 m: a standing head's height. Lower (a mixed standing and seated
+1.4 m) the movers can't reach them: upright on the towers with their
+lens at 1.64 m and 180° of tilt, they reach the horizon and no lower, so
+a beam over the crowd runs level at standing head height. The profile's
+`Audience` is the middle of the crowd, `House` the back.
+
 ## The rig — 42 fixtures, universe 1
 
 **4 towers, 24 lights.** Symmetric at x = ±6 ft and ±18 ft, just in front of

@@ -585,3 +585,38 @@ fn a_deep_colour_reaches_full_output() {
         }
     }
 }
+
+/// Room 138's audience (the owner: "on the same floor standing or sitting
+/// in front of the main vocalist all the way to the back wall"): its focus
+/// points from just downstage of the singer to the back wall, at a
+/// standing head's height (the movers stand upright at 1.64 m with 180°
+/// of tilt: they reach the horizon and no lower), and every mover on its
+/// tower reaches each within its 540° pan and 180° tilt.
+#[test]
+fn every_mover_reaches_the_audience_from_front_to_back() {
+    let venue: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(lighting_data::root().join("data/venues/room138-cbu/palettes.json")).unwrap()).unwrap();
+    let point = |name: &str| {
+        let found = venue["focus"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap_or_else(|| panic!("no {name}"));
+        let t = &found["target"];
+        patch::Vec3 { x: t["x"].as_f64().unwrap(), y: t["y"].as_f64().unwrap(), z: t["z"].as_f64().unwrap() }
+    };
+    let (front, middle, back) = (point("Audience Front"), point("Audience Middle"), point("Audience Back"));
+    // Downstage of the singer (y -0.75) with room for the mic, to near the
+    // house back wall (y -8.29), in that order, at a head's height.
+    assert!(front.y < -1.5 && front.y > -2.5 && back.y < -7.5 && back.y > -8.29, "{front:?} {back:?}");
+    assert!(front.y > middle.y && middle.y > back.y);
+    for p in [front, middle, back] {
+        assert!((1.5..=1.8).contains(&p.z), "a head's height: {p:?}");
+    }
+    let room = room();
+    let movers = &room.patch.groups().iter().find(|g| g.name == "Movers").unwrap().chans;
+    let range = light_patch::focus::PanTiltRange { pan_deg: 540.0, tilt_deg: 180.0 };
+    for chan in movers {
+        let place = room.patch.get(*chan).unwrap().placement.clone().unwrap();
+        for (name, p) in [("Front", front), ("Middle", middle), ("Back", back)] {
+            let (angles, reach) = light_patch::focus::pan_tilt_deg_to_point_within(place.position, place.orientation, p, range);
+            assert_eq!(reach, light_patch::focus::Reach::Ok, "mover {chan} can't reach Audience {name}: {angles:?}");
+        }
+    }
+}
+

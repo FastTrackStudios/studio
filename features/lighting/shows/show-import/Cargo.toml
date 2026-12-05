@@ -39,6 +39,8 @@ desk-items.workspace = true
 drum-hits.workspace = true
 # What the rig shows, read as the stage reads it.
 stage-picture.workspace = true
+# Whether a head can reach a focus point (the venue's audience).
+light-patch.workspace = true
 lighting-data.workspace = true
 session-text.workspace = true
 loro-project.workspace = true

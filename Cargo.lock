@@ -18256,6 +18256,7 @@ dependencies = [
  "item",
  "light-fixture",
  "light-frames",
+ "light-patch",
  "light-safety",
  "light-show",
  "lighting-data",
