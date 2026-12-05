@@ -119,6 +119,25 @@ fn without_a_note_track_there_are_no_notes() {
     assert!(!other.arrangement.has_notes());
 }
 
+/// A setlist of a session a song (no parts, each song's session from its
+/// start): every song matched by its title, its session from 0; a number
+/// in a title is its word ("7 Nation Army" is "Seven Nation Army").
+#[test]
+fn a_session_a_song_is_matched_by_title_each_from_its_start() {
+    let setlist = Setlist {
+        entries: vec![song(2, "Second", None), song(3, "Intro Song", None)],
+        ..setlist()
+    };
+    let derived = derive(&show_file(), &setlist, Some("SONG NOTES")).unwrap();
+    let songs: Vec<_> = derived.arrangement.songs.iter().map(|s| (s.entry, s.session_start)).collect();
+    assert_eq!(songs, [(3, 0.0), (2, 0.0)]);
+    // Beat 130: ten beats at 60 into song 2's own session.
+    assert_eq!(derived.arrangement.place_beats(130.0, Some(41), true), Place::Song { entry: 2, seconds: 10.0 });
+    assert!(same_title("7 Nation Army", "Seven Nation Army"));
+    assert!(same_title("Track 12", "track twelve"));
+    assert!(!same_title("7 Rings", "Eight Rings"));
+}
+
 #[test]
 fn titles_are_matched_by_their_letters() {
     assert!(same_title("Know Me", "Know Me (Extended)"));
