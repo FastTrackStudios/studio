@@ -123,6 +123,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         late: late_meter,
         reported: HashMap::new(),
         workers: pool.handle(),
+        held_gate: None,
     };
     let processor = GraphProcessor {
         max_frames: format.max_frames,
@@ -264,7 +265,14 @@ struct Update {
     /// block, by slot: every processor added, and every one whose latency
     /// changed ([`GraphController::set_latency`]).
     grants: Vec<(usize, u32)>,
+    /// Held ([`GraphController::commit_held`]): taken on the first block
+    /// starting at or after the frame this says ([`HELD`] until released),
+    /// and every update after it waits behind it.
+    gate: Option<Arc<AtomicU64>>,
 }
+
+/// A held update's frame until it's released: never.
+pub const HELD: u64 = u64::MAX;
 
 // ── the control side ────────────────────────────────────────────────────
 
@@ -322,6 +330,8 @@ pub struct GraphController {
     late: Meter,
     reported: HashMap<Option<NodeId>, BlockStats>,
     workers: pool::Workers,
+    /// The gate of the held commit not yet released, if one is.
+    held_gate: Option<Arc<AtomicU64>>,
 }
 
 impl GraphController {
@@ -566,6 +576,35 @@ impl GraphController {
     /// Work out the order and the delays, and hand the graph as it now
     /// stands to the real-time side, which takes it at its next block.
     pub fn commit(&mut self) -> Result<(), GraphError> {
+        self.commit_gated(None)
+    }
+
+    /// [`commit`](Self::commit), held: the real-time side has it, but takes
+    /// it only once [`release_at`](Self::release_at) says from which frame,
+    /// on the first block starting there or after (the frame a locate lands
+    /// on, so the graph and the playhead change on one block). Commits after
+    /// it wait behind it.
+    pub fn commit_held(&mut self) -> Result<(), GraphError> {
+        let gate = Arc::new(AtomicU64::new(HELD));
+        self.commit_gated(Some(gate.clone()))?;
+        self.held_gate = Some(gate);
+        Ok(())
+    }
+
+    /// Whether a held commit waits to be released.
+    pub fn is_holding(&self) -> bool {
+        self.held_gate.is_some()
+    }
+
+    /// The held commit taken on the first block starting at or after
+    /// `frame` (0: the next block). Nothing when none is held.
+    pub fn release_at(&mut self, frame: u64) {
+        if let Some(gate) = self.held_gate.take() {
+            gate.store(frame.min(HELD - 1), Ordering::Release);
+        }
+    }
+
+    fn commit_gated(&mut self, gate: Option<Arc<AtomicU64>>) -> Result<(), GraphError> {
         self.returns
             .reserve()
             .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
@@ -680,6 +719,7 @@ impl GraphController {
                 ahead_depths,
             },
             grants,
+            gate,
         });
         if self.updates.push(update).is_err() {
             unreachable!("fewer than CHANGES_IN_FLIGHT are in flight (reserved above), so the queue has room");
@@ -1020,7 +1060,13 @@ impl GraphProcessor {
         let pool = &mut self.pool;
         self.thread.time(budget, || {
             if !held {
-                while let Ok(update) = updates.pop() {
+                while let Ok(next) = updates.peek() {
+                    // Held, and not yet to be taken on this block: it and
+                    // everything after it wait.
+                    if next.gate.as_ref().is_some_and(|gate| gate.load(Ordering::Acquire) > block.start) {
+                        break;
+                    }
+                    let Ok(update) = updates.pop() else { break };
                     // SAFETY: nothing else touches the schedule or the
                     // slots: the ahead pass holds nothing.
                     unsafe { apply(core, update, returns, max_frames) };

@@ -80,6 +80,8 @@ impl Engine {
         let stage = SetStage {
             lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default() },
             mix: self.mix.clone(),
+            switch_to: self.switch_to.clone(),
+            lead: if matches!(self.config.output, Output::Offline) { 0 } else { 2 * u64::from(self.config.block_frames) },
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
@@ -417,6 +419,14 @@ pub(crate) struct SetStage {
     pub(crate) lighting: Cooking,
     /// The mix, to check each song's items in ahead.
     pub(crate) mix: Arc<Mutex<Mix>>,
+    /// Where to land a song gone to by an outside player (the place it
+    /// says), in place of the song's start.
+    pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
+    /// How far ahead of the clock a song's landing is put, frames: two
+    /// blocks on a real-time output (the audio thread may start a block
+    /// while the landing is being sent), none offline (nothing renders
+    /// meanwhile, and a set's hand-over lands on its exact frame).
+    pub(crate) lead: u64,
     pub(crate) ready: Arc<Ready>,
     pub(crate) rate: u32,
 }
@@ -457,6 +467,26 @@ impl set_performance::Engine for SetStage {
     }
 
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
+        use transport::Transport as _;
+        // Where an outside player says, when it's what went to the song.
+        let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // A song came in while playing: the playhead lands on the block its
+        // graph is taken on, a couple of blocks on, both at once, no fade.
+        if mix.graph.is_holding() && self.transport.sent().playing {
+            let now = self.transport.now();
+            let from = now + self.lead;
+            // An outside player's place is where it is now: landed where it
+            // will be by then.
+            let seconds = outside.map_or(seconds, |at| at + (from - now) as f64 / f64::from(self.rate));
+            self.transport.execute(TransportAction::LocateOnBlock { seconds, from }).map_err(|why| why.to_string())?;
+            mix.graph.release_at(from);
+            return Ok(());
+        }
+        // Stopped (or nothing held): there now, the graph from the next block.
+        let seconds = outside.unwrap_or(seconds);
+        mix.graph.release_at(0);
+        drop(mix);
         // A hand-over starts the next song on its sample: no declick (its
         // old place is the song before).
         self.transport.execute(TransportAction::SeekNow { seconds }).map_err(|why| why.to_string())?;

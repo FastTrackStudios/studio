@@ -240,3 +240,30 @@ fn a_parked_processor_is_not_run_until_it_is_unparked() {
     graph.remove(gone).unwrap();
     assert_eq!(graph.park(gone, true), Err(GraphError::UnknownNode(gone)));
 }
+
+/// A held commit is with the real-time side but not taken until released,
+/// then on the first block starting at or after the frame it was released
+/// at (one starting earlier, even holding that frame, doesn't take it); a
+/// commit after it waits behind it.
+#[test]
+fn a_held_commit_is_taken_on_the_first_block_from_its_frame() {
+    use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    let (mut graph, mut processor) = graph(FORMAT, 4);
+    let rate = SampleRate::constant(48_000);
+    let block = |start: u64| Block::new(start, 64, rate);
+    let (held, after) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    graph.add(Counting(held.clone())).unwrap();
+    graph.commit_held().unwrap();
+    assert!(graph.is_holding());
+    graph.add(Counting(after.clone())).unwrap();
+    graph.commit().unwrap();
+    processor.process(&block(0)).unwrap();
+    assert_eq!((held.load(Ordering::Relaxed), after.load(Ordering::Relaxed)), (0, 0), "held, and the commit behind it waits");
+    graph.release_at(100);
+    assert!(!graph.is_holding());
+    processor.process(&block(64)).unwrap();
+    assert_eq!(held.load(Ordering::Relaxed), 0, "the block from 64 holds frame 100 but starts before it");
+    processor.process(&block(128)).unwrap();
+    assert_eq!((held.load(Ordering::Relaxed), after.load(Ordering::Relaxed)), (1, 1), "the first block from 100: both taken");
+    assert_eq!(graph.collect(), 2, "their memory came back");
+}

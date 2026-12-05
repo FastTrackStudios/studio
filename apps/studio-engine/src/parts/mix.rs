@@ -66,6 +66,10 @@ pub(crate) struct Mix {
     /// The players just swapped in: they follow their song already, so the
     /// follow that swapped them doesn't send them anything again.
     pub(crate) swapped: std::collections::BTreeSet<(TrackId, &'static str)>,
+    /// A song came in: the next commit is held, released with the locate
+    /// that lands it (`GraphController::commit_held`, `release_at`), so the
+    /// graph, its players and the playhead change on one block.
+    pub(crate) switching: bool,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
@@ -390,7 +394,7 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
-        if self.uncommitted && self.graph.commit().is_ok() {
+        if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
     }
@@ -474,7 +478,7 @@ impl Mix {
         self.follow_sides(project);
         // Busy only while the real-time side hasn't run since several
         // changes; what's staged goes with the next commit.
-        if self.uncommitted && self.graph.commit().is_ok() {
+        if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
         self.live.follow(project);
@@ -551,7 +555,7 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
-        if self.uncommitted && self.graph.commit().is_ok() {
+        if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
         let envelopes = automate::item_envelopes(project);
@@ -687,6 +691,16 @@ impl Mix {
             self.applied.node_ordered(role);
         }
         self.uncommitted = true;
+        self.switching = true;
+    }
+
+    /// Commit what's staged: held when a song came in (the first commit
+    /// since; any after it wait behind it). Whether it went.
+    fn commit(&mut self) -> bool {
+        if std::mem::take(&mut self.switching) {
+            return self.graph.commit_held().is_ok();
+        }
+        self.graph.commit().is_ok()
     }
 
     /// Every item of `project` checked ahead (a setlist's song made ready).

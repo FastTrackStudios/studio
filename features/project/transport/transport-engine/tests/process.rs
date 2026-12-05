@@ -180,3 +180,37 @@ fn ten_blocks_from_1_99_s_jump_back_to_1_s_on_the_loops_end() {
     assert_eq!(heard[4], [(0, 48_032, true)]);
     assert_eq!(heard[9], [(0, 48_032 + 5 * 128, true)]);
 }
+
+/// A locate on a block lands on the first frame of the first block that
+/// starts at or after its frame (one due inside a block waits for the next
+/// to start), with no declick; stopped, it's there at once.
+#[test]
+fn a_locate_on_a_block_lands_on_the_first_block_from_its_frame() {
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut block = Block::new(0, 256, RATE);
+    controller.execute(Play).unwrap();
+    rig.run(&mut processor, &block);
+    // Due on frame 600: inside the block from 512, so on the block from 768.
+    controller.execute(LocateOnBlock { seconds: 10.0, from: 600 }).unwrap();
+    block = block.next();
+    rig.run(&mut processor, &block);
+    assert_eq!(timeline(&rig), [(0, 256, true)], "not yet: the old place plays on");
+    block = block.next();
+    rig.run(&mut processor, &block);
+    assert_eq!(timeline(&rig), [(0, 512, true)], "the block from 512 holds frame 600 but doesn't land it inside");
+    assert!(rig.output::<Timeline>(1).unwrap().iter().next().is_none(), "no declick");
+    block = block.next();
+    rig.run(&mut processor, &block);
+    assert_eq!(timeline(&rig), [(0, 480_000, true)], "on the block from 768, its first frame: 10 s");
+    assert!(rig.output::<Timeline>(1).unwrap().iter().next().is_none(), "no declick");
+    block = block.next();
+    rig.run(&mut processor, &block);
+    assert_eq!(timeline(&rig), [(0, 480_256, true)], "and on from there, landed once");
+
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(LocateOnBlock { seconds: 2.0, from: 10_000 }).unwrap();
+    rig.run(&mut processor, &Block::new(0, 256, RATE));
+    assert_eq!(timeline(&rig), [(0, 96_000, false)], "stopped: at once");
+}

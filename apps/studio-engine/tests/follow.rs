@@ -889,3 +889,104 @@ fn going_back_and_forth_starts_no_lighting_thread() {
     assert!(started.is_empty(), "no lighting thread started by a switch: {started:?}");
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
 }
+
+// ── A switch, block by block, on a real-time output ──────────────────────
+
+/// A mono 32-bit float WAV of `seconds` at 48 kHz whose frame `k` is
+/// `base + k × 1e-7`: every sample says which song it is and where.
+fn ramp_wav(path: &std::path::Path, base: f32, seconds: u32) {
+    let frames = 48_000 * seconds;
+    let data = frames * 4;
+    let mut bytes = Vec::with_capacity(44 + data as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&3u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&48_000u32.to_le_bytes());
+    bytes.extend_from_slice(&192_000u32.to_le_bytes());
+    bytes.extend_from_slice(&4u16.to_le_bytes());
+    bytes.extend_from_slice(&32u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    bytes.extend((0..frames).flat_map(|k| (base + k as f32 * 1e-7).to_le_bytes()));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// Which song a sample is (1 or 2) and its frame in it, if either.
+fn which(sample: f32) -> Option<(u32, f64)> {
+    match sample {
+        s if (0.099..0.2).contains(&s) => Some((1, f64::from(s - 0.1) / 1e-7)),
+        s if (0.599..0.7).contains(&s) => Some((2, f64::from(s - 0.6) / 1e-7)),
+        _ => None,
+    }
+}
+
+/// Going from song 1 to song 2 of a setlist while it plays, on the null
+/// output (the audio thread running on its own, as on the show's card),
+/// each song a ramp that says where it is: what plays after song 1's fader
+/// is song 1, frame by frame, then song 2 from its start, frame by frame,
+/// with nothing between: no block of song 2 at song 1's place, none before
+/// song 2's items, no silence.
+#[test]
+fn a_switch_lands_whole_on_one_block() {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    for (n, base) in [(1, 0.1_f32), (2, 0.6)] {
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).unwrap();
+        ramp_wav(&folder.join("Media/ramp.wav"), base, 10);
+        let description = folder.join("song.json");
+        std::fs::write(
+            &description,
+            r#"{"tracks": [{"id": 1, "name": "Ramp"}], "items": [{"id": 1, "track": 1, "kind": "audio", "position": 0, "length": 10, "data": {"source": "Media/ramp.wav"}}]}"#,
+        )
+        .unwrap();
+        engine.open(&description).unwrap();
+        engine.save().unwrap();
+        std::fs::remove_file(description).unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    for n in 1..=2 {
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    until("made ready", || engine.setlist_ready().unwrap().done);
+    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    let point = render::Point::post_fader(track::TrackId(1));
+    engine.live_taps.open(&point, 4.0).unwrap();
+    run(&engine, "transport.play", json!({})).unwrap();
+    let at = |engine: &Engine| {
+        let state = engine.transport.state();
+        state.rate.seconds(state.position_at(engine.transport.now())).0
+    };
+    until_long("a second of song 1", || at(&engine) > 1.0);
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    until_long("song 2 landed", || at(&engine) < 0.9);
+    until_long("half a second of song 2", || at(&engine) > 0.5);
+    let heard = engine.live_taps.heard(&point, 1.5).expect("the tap");
+    let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
+    let read: Vec<Option<(u32, f64)>> = left.iter().map(|s| which(*s)).collect();
+    let first_two = read.iter().position(|r| matches!(r, Some((2, _)))).expect("song 2 heard");
+    let first_one = read.iter().position(|r| matches!(r, Some((1, _)))).expect("song 1 heard before");
+    for (k, r) in read.iter().enumerate().skip(first_one) {
+        match (k < first_two, r) {
+            (true, Some((1, _))) | (false, Some((2, _))) => {}
+            other => panic!("frame {k} of what the tap kept ({} before song 2): {other:?}, sample {}", first_two, left[k]),
+        }
+        if k > first_one && k != first_two {
+            let (Some((_, before)), Some((_, now))) = (read[k - 1], *r) else { unreachable!() };
+            assert!((now - before - 1.0).abs() < 2.0, "frame {k}: from frame {before} to {now} of its song");
+        }
+    }
+    let (_, landed) = read[first_two].unwrap();
+    assert!(landed < 2.0, "song 2 comes in at its start, not song 1's place: its frame {landed}");
+}
