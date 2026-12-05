@@ -110,3 +110,18 @@ fn a_starting_desk_is_made_from_the_rig_and_its_palettes() {
         }
     }
 }
+
+/// Room 138, checked (#1149): every fixture of its files patched with a
+/// type Studio knows (88: 12 fixtures and 76 lamps patched lamp by lamp),
+/// none in conflict, every one placed, and its moving heads movers (their
+/// documents' pan and tilt ranges carried into the type: they weren't).
+#[test]
+fn room_138_patches_every_fixture_and_its_heads_move() {
+    let room = venue("room138-cbu");
+    assert!(room.unknown.is_empty(), "left out for lack of a type: {:?}", room.unknown);
+    assert_eq!(room.patch.fixtures().count(), 88);
+    assert!(room.patch.conflicts(&room.fixtures).is_empty() && room.patch.problems(&room.fixtures).is_empty());
+    assert!(room.patch.fixtures().all(|p| p.placement.is_some()), "every fixture placed");
+    let heads = room.fixtures.get("Mini Gobo Moving Head Light").expect("its heads' type");
+    assert_eq!(heads.movement.map(|m| (m.pan_deg, m.tilt_deg)), Some((540.0, 180.0)));
+}
