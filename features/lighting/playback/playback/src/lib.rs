@@ -557,6 +557,11 @@ pub enum DeskConvert {
     /// Half and an FX palette per effect made when the show has none), as
     /// one undo step. Refused while the show has a desk.
     DeskFromRig,
+    /// The desk given what a starting desk made now has and it doesn't (a
+    /// scheme's slots added since, their hits; a new group's columns), as
+    /// one undo step; nothing of its own changed or removed, an entry made
+    /// by hand kept. On a show with no desk, [`DeskConvert::DeskFromRig`].
+    RefreshDesk,
 }
 
 /// What anyone can read of the desk live: `playback_read.*`.

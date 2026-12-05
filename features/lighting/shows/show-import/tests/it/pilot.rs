@@ -324,3 +324,31 @@ fn each_colour_takes_the_wheel_slot_a_person_would() {
         assert_eq!(slot(colour), want, "{colour}");
     }
 }
+
+/// A desk made before the song had a scheme, refreshed after: the colour
+/// columns gain the scheme's slots, the hit columns their hits, and an
+/// entry made by hand stays (the second pilot's finding 4: a second
+/// desk_from_rig was refused, the slots never came). Refreshed again,
+/// nothing changes.
+#[test]
+fn a_desk_refreshed_gains_the_schemes_slots_and_keeps_its_own() {
+    let room = room();
+    let effects: Vec<(String, bool)> = Vec::new();
+    let mut desk = room.show.desk.clone();
+    let colour = column(&room, "Wall Bars colour");
+    let mine = playback::Entry { id: playback::EntryId(900), name: "My Teal".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+    desk = desk.apply(&playback::DeskAction::AddDeskEntry { column: colour, entry: mine.clone(), index: 0 }).unwrap();
+    let mut palettes = room.show.palettes.clone();
+    palettes = palettes.apply(&palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: "Song".into(), slots: [("Primary".to_string(), "Blue".to_string()), ("Accent".to_string(), "Red".to_string())].into_iter().collect(), meta: palette::Meta::default() } }).unwrap();
+    let scenes: Vec<String> = room.show.library.scenes.keys().cloned().collect();
+    let fresh = desk_items::starting_desk(&room.patch, &room.fixtures, &palettes, &effects, &scenes);
+    let refreshed = desk_items::refreshed(&desk, &fresh.desk);
+    let names = |desk: &playback::Desk, name: &str| desk.columns.iter().find(|c| c.name == name).unwrap().entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let colours = names(&refreshed, "Wall Bars colour");
+    assert!(colours.contains(&"Primary".to_string()) && colours.contains(&"Accent".to_string()), "{colours:?}");
+    assert_eq!(colours[0], "My Teal", "the hand-made entry kept, where it was");
+    assert!(names(&refreshed, "Wall Bars hits").contains(&"Accent Full".to_string()));
+    assert!(fresh.scenes.iter().any(|(n, _)| n == "Accent Full"), "its scene made with it");
+    assert_eq!(refreshed.columns.len(), desk.columns.len(), "no column added: the groups are the same");
+    assert_eq!(desk_items::refreshed(&refreshed, &fresh.desk), refreshed, "again: nothing");
+}
