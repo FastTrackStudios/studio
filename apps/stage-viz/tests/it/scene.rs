@@ -220,19 +220,49 @@ fn a_movers_beam_turns_with_its_tilt() {
     assert!((turned - 100.0).abs() < 15.0, "the beam turned {turned:.1}° for a 100° tilt ({low:?} -> {high:?})");
 }
 
-/// A still with no view asked for frames the whole rig (#1149: the house
-/// view cut Room 138's tree pars off): every fixture inside the view the
-/// framed eye looks along.
+/// A still with no view asked for frames the whole rig, near enough to
+/// see it (#1149: the house view cut Room 138's tree pars off; a sphere
+/// round the rig put the eye outside the room and the rig a smudge): every
+/// fixture in the view, the rig across 50% to 90% of its width, each
+/// fixture at least a few pixels across, the eye inside the room at about
+/// standing height.
 #[test]
 fn a_still_frames_every_fixture_of_the_rig() {
     let venue = room138();
     let rig: Vec<Vec3> = venue.fixtures.iter().filter(|f| f.patched).map(|f| f.position.to_vec3()).collect();
-    let (fov, aspect) = (60.0_f32, 1600.0 / 1000.0);
-    let (eye, look) = stage_viz::ViewPreset::frame_points(&rig, fov, aspect).expect("a rig");
-    let forward = (look - eye).normalize();
-    let half = (fov.to_radians() * 0.5).min(((fov.to_radians() * 0.5).tan() * aspect).atan());
-    for point in &rig {
-        let angle = forward.angle_between((*point - eye).normalize());
-        assert!(angle <= half, "a fixture at {point:?} is {:.1}° off the view's centre, the view {:.1}°", angle.to_degrees(), half.to_degrees());
+    let (width, height) = (1600.0_f32, 1000.0_f32);
+    let room = venue.bounds();
+    let (eye, look, fov) = stage_viz::ViewPreset::frame_rig(&rig, room, width / height).expect("a rig");
+    assert!(eye.x > room.0.x && eye.x < room.1.x && eye.y > room.0.y && eye.y < room.1.y, "the eye {eye:?} inside the room {room:?}");
+    assert!(eye.z - room.0.z > 1.5 && eye.z - room.0.z < 3.5, "about standing height: {eye:?}");
+    let on: Vec<(f32, f32, f32)> = rig.iter().map(|p| stage_viz::ViewPreset::project(eye, look, fov, width / height, *p).expect("in front of the eye")).collect();
+    for (point, (x, y, _)) in rig.iter().zip(&on) {
+        assert!(x.abs() <= 1.0 && y.abs() <= 1.0, "{point:?} out of the view at ({x:.2}, {y:.2})");
     }
+    let (lo, hi) = on.iter().fold((f32::MAX, f32::MIN), |(lo, hi), (x, _, _)| (lo.min(*x), hi.max(*x)));
+    let across = (hi - lo) / 2.0;
+    assert!((0.5..=0.9).contains(&across), "the rig across {:.0}% of the width", across * 100.0);
+    // A fixture 20 cm across, as many pixels as its depth gives it.
+    let tan_y = (fov.to_radians() * 0.5).tan();
+    for (point, (_, _, depth)) in rig.iter().zip(&on) {
+        let pixels = 0.2 / (2.0 * depth * tan_y) * height;
+        assert!(pixels >= 4.0, "{point:?} only {pixels:.1} px across");
+    }
+    // The tree pars (front of house) are in it, the two trees side by side
+    // on the picture, not one behind the other.
+    let tree = |name: &str| -> f32 {
+        let xs: Vec<f32> = venue
+            .fixtures
+            .iter()
+            .filter(|f| f.patched && f.name.starts_with(name))
+            .map(|f| stage_viz::ViewPreset::project(eye, look, fov, width / height, f.position.to_vec3()).expect("in front").0)
+            .collect();
+        assert!(xs.len() >= 4, "{name}'s pars in the rig");
+        xs.iter().sum::<f32>() / xs.len() as f32
+    };
+    let (one, two) = (tree("Tree 1 "), tree("Tree 2 "));
+    assert!((one - two).abs() >= 0.05, "the trees at {one:.2} and {two:.2}: one hides the other");
+    // To the side of the rig: out of the beams of movers aimed at the audience.
+    let widest = rig.iter().map(|p| p.x).fold(f32::MIN, f32::max);
+    assert!(eye.x > widest, "the eye {eye:?} in front of the rig, in its beams");
 }

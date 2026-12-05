@@ -74,6 +74,9 @@ pub struct VizConfig {
     /// An explicit eye/target pair, overriding `view`'s framing. What
     /// `--eye`/`--look` set, for inspecting one corner of the room.
     pub camera: Option<(Vec3, Vec3)>,
+    /// The view's height (degrees) for that eye/target pair, over the
+    /// view preset's (a framed still's own).
+    pub camera_fov: Option<f32>,
     /// The venue's camera presets, slots and setups — see `camera.rs`.
     /// Loaded from `cameras.json` by whoever loads the venue; the three
     /// auto-framed views when there is no file.
@@ -150,6 +153,7 @@ impl VizConfig {
             wait: std::time::Duration::from_secs(10),
             show_props: true,
             camera: None,
+            camera_fov: None,
             cameras: crate::camera::Cameras::default(),
             camera_preset: None,
             exclude: Vec::new(),
@@ -894,6 +898,8 @@ pub struct MainCameraSpec(pub(crate) CameraSpec);
 pub(crate) struct CameraSpec {
     pub view: ViewPreset,
     pub free: Option<(Vec3, Vec3)>,
+    /// The free camera's view height, degrees, over the preset's.
+    pub fov: Option<f32>,
     pub min: Vec3,
     pub max: Vec3,
     pub quality: RenderQuality,
@@ -908,6 +914,7 @@ impl CameraSpec {
         Self {
             view: config.view,
             free: config.camera,
+            fov: config.camera_fov.filter(|_| config.camera.is_some()),
             min,
             max,
             quality,
@@ -1482,6 +1489,7 @@ pub(crate) fn spawn_camera(
     let CameraSpec {
         view,
         free,
+        fov,
         min,
         max,
         quality,
@@ -1511,7 +1519,7 @@ pub(crate) fn spawn_camera(
         // the stage, and the operator's `--exposure` is stops on it.
         stage_exposure(ev_offset),
         Projection::Perspective(PerspectiveProjection {
-            fov: view.fov_y_deg().to_radians(),
+            fov: fov.unwrap_or_else(|| view.fov_y_deg()).to_radians(),
             near: 0.05,
             far: view.far(min, max),
             ..default()

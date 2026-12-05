@@ -53,6 +53,8 @@ struct Args {
     canvas_content: std::collections::HashMap<String, String>,
     eye: Option<Vec3>,
     look: Option<Vec3>,
+    // A framed still's own view height, degrees.
+    fov: Option<f32>,
     camera_preset: Option<String>,
     env_lights: Vec<(String, bool)>,
     wait: std::time::Duration,
@@ -89,6 +91,7 @@ impl Args {
             canvas_content: std::collections::HashMap::default(),
             eye: None,
             look: None,
+            fov: None,
             camera_preset: None,
             env_lights: Vec::new(),
             wait: std::time::Duration::from_secs(10),
@@ -126,6 +129,7 @@ impl Args {
                 "--settle-frames" => cfg.settle_frames = next("a number")?.parse()?,
                 "--eye" => cfg.eye = Some(parse_point(&next("x,y,z in metres")?)?),
                 "--look" => cfg.look = Some(parse_point(&next("x,y,z in metres")?)?),
+                "--fov" => cfg.fov = Some(next("a vertical field of view in degrees")?.parse()?),
                 "--camera" => cfg.camera_preset = Some(next("a preset name from cameras.json")?),
                 "--assets" => cfg.assets_dir = next("a directory")?,
                 "--gdtf-dir" => cfg.gdtf_dir = Some(PathBuf::from(next("a folder of .gdtf files")?)),
@@ -228,9 +232,10 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         let rig: Vec<Vec3> = venue.fixtures.iter().filter(|f| f.patched).map(|f| f.position.to_vec3()).collect();
         #[expect(clippy::cast_precision_loss, clippy::as_conversions, reason = "a picture's aspect")]
         let aspect = args.width as f32 / args.height.max(1) as f32;
-        if let Some((eye, look)) = ViewPreset::frame_points(&rig, view.fov_y_deg(), aspect) {
+        if let Some((eye, look, fov)) = ViewPreset::frame_rig(&rig, venue.bounds(), aspect) {
             args.eye = Some(eye);
             args.look = Some(look);
+            args.fov = Some(fov);
         }
     }
     tracing::info!(
@@ -261,6 +266,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         wait: args.wait,
         show_props: args.show_props,
         camera: args.eye.zip(args.look),
+        camera_fov: args.fov,
         cameras,
         camera_preset: args.camera_preset.clone(),
         exclude: args.exclude.clone(),
