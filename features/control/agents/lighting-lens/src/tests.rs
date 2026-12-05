@@ -1471,3 +1471,34 @@ fn a_bar_with_five_hits_is_caught_unless_declared() {
     let declared = lens.call("lighting.review", json!({ "declared": { "busy_bars": [9] } })).unwrap();
     assert!(!rule(&declared, "hits_follow_the_drums")["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9), "{declared:#}");
 }
+
+/// On a tempo map with a point every bar (alternating 120 and 131, each
+/// with its meter, a hair off the barline, as a recital session's), what a
+/// read says is where a write lands: a section starting mid-bar is read
+/// at some bar and beat, and a hit placed at that bar and beat starts
+/// exactly there; and every bar and beat written reads back the same.
+#[test]
+fn a_bar_and_beat_read_is_where_one_written_lands_on_a_changing_tempo_map() {
+    use tempo_map::{TempoPoint, TimeSignature};
+    let (surface, lens) = song();
+    let mut at = 0.0;
+    for bar in 0..60 {
+        let bpm = if bar % 2 == 0 { 120.0 } else { 131.0 };
+        let point: TempoPoint = serde_json::from_value(json!({ "at": at, "bpm": bpm, "signature": TimeSignature::COMMON })).unwrap();
+        surface.call("tempo.add_tempo_point", json!({ "point": point })).expect("a tempo point");
+        at += 4.0 * 60.0 / bpm + 1e-7;
+    }
+    surface.call("marker.add_region", json!({ "region": { "id": 50, "start": 61.3, "end": 70.0, "name": "Mid" } })).unwrap();
+    let song = lens.call("lighting.song", json!({})).unwrap();
+    let mid = song["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Mid").unwrap()["start"].clone();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": mid["bar"], "beat": mid["beat"], "beats": 0.25 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
+    assert!((placed["from"].as_f64().unwrap() - 61.3).abs() < 0.002, "read at bar {} beat {}, written there: {placed}", mid["bar"], mid["beat"]);
+    // Each point a hair late starts a bar, leaving a sliver bar after each
+    // whole one: the whole ones are the odd bars.
+    for (bar, beat) in [(11, 2.0), (13, 3.0), (21, 4.5), (33, 1.0)] {
+        let picture = lens.call("lighting.picture", json!({ "bar": bar, "beat": beat, "width": 64, "height": 64 })).unwrap();
+        assert_eq!((picture["at"]["bar"].clone(), picture["at"]["beat"].clone()), (json!(bar), json!(beat)), "bar {bar} beat {beat} written reads back: {}", picture["at"]);
+    }
+}
+

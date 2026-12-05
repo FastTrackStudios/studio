@@ -754,7 +754,7 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         if last < first || first < 1 {
             return Err(Fault::bad_arguments("lighting.place", format!("bars {first} to {last}: the first is 1 or more and no later than the last")));
         }
-        let at_bar = |bar: i32| project.tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let at_bar = |bar: i32| seconds_of_bar(&project.tempo, bar, 1.0);
         return Ok((at_bar(first), at_bar(last + 1)));
     }
     if let Some([from, to]) = at["seconds"].as_array().map(Vec::as_slice) {
@@ -764,7 +764,7 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         // From a beat in a bar (from 1; 4.5 the and of four), for `beats`
         // quarter notes (one when not given): a hit's span.
         let beat = at["beat"].as_f64().unwrap_or(1.0).max(1.0);
-        let from = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1) as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0;
+        let from = seconds_of_bar(&project.tempo, bar.max(1) as i32, beat);
         let beats = at["beats"].as_f64().filter(|b| *b > 0.0).unwrap_or(1.0);
         let to = project.tempo.seconds_at(Beats(project.tempo.beats_at(Seconds(from)).0 + beats)).0;
         return Ok((from, to));
@@ -1160,7 +1160,7 @@ fn busy_bars(project: &ProjectState, starts: &[f64], busy_ok: &[i64]) -> Vec<Val
         .into_iter()
         .filter(|(bar, n)| *n > PER_BAR && !busy_ok.contains(&i64::from(*bar)))
         .map(|(bar, n)| {
-            let at = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+            let at = seconds_of_bar(&project.tempo, bar, 1.0);
             json!({ "bar": bar, "hits": n, "section": section_at(project, at), "says": format!("{n} hits in bar {bar}: more than two a bar reads as flicker; keep the strongest two, or, if it's a figure the band plays stab for stab, declare it (declared.busy_bars: [{bar}])") })
         })
         .collect()
@@ -1388,7 +1388,7 @@ fn placed_offset(tempo: &TempoMap, regions: &[marker::Region], named: &[Value], 
 /// its seconds, the project's bar and beat, and the chart's own bar.
 fn chart_place(tempo: &TempoMap, count_in: i32, chart_bar: i32, beat: i32, subdivision: i32) -> Value {
     let bar = chart_bar + count_in;
-    let seconds = tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: beat + 1, fraction: f64::from(subdivision) / 1000.0 }).0;
+    let seconds = seconds_of_bar(tempo, bar.max(1), f64::from(beat + 1) + f64::from(subdivision) / 1000.0);
     json!({ "seconds": round(seconds), "bar": bar, "beat": round(f64::from(beat + 1) + f64::from(subdivision) / 1000.0), "chart_bar": chart_bar })
 }
 
@@ -1446,7 +1446,7 @@ fn chart_events(chart: &chord_chart::chart::Chart, tempo: &TempoMap, count_in: i
 /// timeline: chart bar `n` is the tempo map's bar `n + count_in`.
 fn chart_regions(tempo: &TempoMap, chart: &Value) -> Vec<marker::Region> {
     let count_in = chart["count_in"].as_i64().unwrap_or(0) as i32;
-    let at_bar = |bar: i32| tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: 1, fraction: 0.0 }).0;
+    let at_bar = |bar: i32| seconds_of_bar(tempo, bar.max(1), 1.0);
     chart["sections"]
         .as_array()
         .into_iter()
@@ -1474,6 +1474,33 @@ fn song_length(project: &ProjectState) -> f64 {
     let markers = project.marks.markers().iter().map(|marker| marker.at);
     let items = project.items.all().iter().filter(|item| item.kind != lighting_item::KIND).map(|item| item.position + item.length);
     regions.chain(markers).chain(items).fold(0.0, f64::max)
+}
+
+/// Where bar `bar`, beat `beat` (from 1, with its fraction) is, in
+/// seconds: the exact inverse of the place every read gives
+/// ([`place_of`], the tempo map's `bar_at`), found by searching the beats
+/// for where that place begins. The tempo map's own `seconds_at_bar` can
+/// disagree with `bar_at` where meter points sit a hair off the barlines
+/// (a recital session's tempo map, a point every bar): a hit written at
+/// "bar 11 beat 2" landed a beat before where the song read bar 11 beat 2.
+/// One conversion, so what's read is where it's written.
+fn seconds_of_bar(tempo: &TempoMap, bar: i32, beat: f64) -> f64 {
+    let wanted = (bar.max(1), beat.max(1.0));
+    let reached = |beats: f64| {
+        let at = tempo.bar_at_beats(Beats(beats));
+        (at.bar, f64::from(at.beat) + at.fraction) >= (wanted.0, wanted.1 - 1e-9)
+    };
+    // A bracket: from 0 up to well past where the map's own sum puts it.
+    let guess = tempo.beats_at_bar(tempo_map::BarPosition { bar: wanted.0, beat: wanted.1.floor() as i32, fraction: wanted.1.fract() }).0;
+    let (mut low, mut high) = (0.0_f64, guess.max(1.0) * 2.0 + 64.0);
+    while !reached(high) {
+        high *= 2.0;
+    }
+    for _ in 0..80 {
+        let middle = (low + high) / 2.0;
+        if reached(middle) { high = middle } else { low = middle }
+    }
+    tempo.seconds_at(Beats(high)).0
 }
 
 /// Where `at` seconds is: its seconds, bar, beat in the bar (from 1, with
@@ -2391,7 +2418,7 @@ fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> 
         (None, Some(bar)) => {
             // The beat in the bar from 1, as placements count it (4.5 is the "and" of four).
             let beat = args["beat"].as_f64().unwrap_or(1.0).max(1.0);
-            Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0)
+            Ok(seconds_of_bar(&project.tempo, bar as i32, beat))
         }
         (None, None) => Err(Fault::bad_arguments(op, "give `at` or `seconds`, or `bar` (and `beat` in it, from 1)")),
     }
