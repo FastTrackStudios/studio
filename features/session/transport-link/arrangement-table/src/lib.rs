@@ -35,9 +35,34 @@ pub struct Derived {
     pub entries_unmatched: Vec<(EntryId, String)>,
 }
 
-/// Letters and digits, lower case: what two titles are compared by.
+/// The words of the numbers a title may spell either way, 0 to 20.
+const NUMBERS: [&str; 21] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+];
+
+/// Letters and digits, lower case, a number 0 to 20 as its word ("7 Nation
+/// Army" and "Seven Nation Army" are one): what two titles are compared by.
 fn plain(title: &str) -> String {
-    title.chars().filter(char::is_ascii_alphanumeric).flat_map(|c| c.to_lowercase()).collect()
+    let mut out = String::new();
+    let mut digits = String::new();
+    let flush = |digits: &mut String, out: &mut String| {
+        match digits.parse::<usize>().ok().and_then(|n| NUMBERS.get(n)) {
+            Some(word) => out.push_str(word),
+            None => out.push_str(digits),
+        }
+        digits.clear();
+    };
+    for c in title.chars().filter(char::is_ascii_alphanumeric) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else {
+            flush(&mut digits, &mut out);
+            out.extend(c.to_lowercase());
+        }
+    }
+    flush(&mut digits, &mut out);
+    out
 }
 
 /// Whether two titles name one song: the same, or one inside the other
