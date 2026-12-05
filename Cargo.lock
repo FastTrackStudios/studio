@@ -18259,6 +18259,7 @@ dependencies = [
  "show",
  "show-cook",
  "song-map",
+ "stage-picture",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",

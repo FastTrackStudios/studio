@@ -348,10 +348,30 @@ pub fn resolve(lighting: &LightingItem, desk: &Desk, palettes: &palette::Palette
             piece.content = content.clone();
             piece.target.clone_from(&column.target);
             piece.priority = piece.priority.max(timeline_priority(column.tier));
+            fold_intensity(&mut piece);
             resolved.clips.insert(piece.id, piece);
         }
     }
     resolved
+}
+
+/// A press's intensity folded into what it plays, so a press at any
+/// intensity stacks where it is in its item's cue stack (#1149, from the
+/// pilot: a clip at an intensity under 1 doesn't stack, so it played apart
+/// from the stack, and which of two overlapping groups' colours won moved
+/// with it): a level's palette level scaled by it; a colour, position or
+/// beam (a set of no level) has no level for it to scale, so it's dropped.
+/// An effect's or a scene's stays the clip's.
+fn fold_intensity(clip: &mut Clip) {
+    if let ClipContent::Preset { kind: PresetKind::Set, palettes, .. } = &mut clip.content
+        && !palettes.is_empty()
+        && palettes.effects.is_empty()
+    {
+        if let Some(level) = &mut palettes.level {
+            *level *= clip.intensity;
+        }
+        clip.intensity = 1.0;
+    }
 }
 
 /// Whether `lighting` presses anything.

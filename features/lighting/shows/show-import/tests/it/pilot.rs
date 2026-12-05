@@ -1,0 +1,100 @@
+//! What the pilot agent found lighting a real song for Room 138 (#1149):
+//! a fresh song given the venue and a desk from its rig, as the agent did,
+//! pressed, and read back as the stage reads the wire.
+
+use std::sync::Arc;
+
+use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
+use show_cook::Stage;
+use show_cook::live_items::{ItemLights, PlayingItems};
+use time::SampleRate;
+
+const DESK: (item::ItemId, track::TrackId) = (item::ItemId(u64::MAX), track::TrackId(u64::MAX));
+
+/// A fresh song with Room 138's rig, palettes and library, and its
+/// starting desk.
+pub fn room() -> project::ProjectState {
+    let data = lighting_data::root().join("data");
+    let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
+    docs.load_aliases(data.join("gdtf/aliases.json"));
+    let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let fresh = project::ProjectState::default();
+    let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
+    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
+    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects);
+    lit.show.palettes.palettes.extend(made.palettes);
+    lit.show.desk = made.desk;
+    lit
+}
+
+/// The column named `name`.
+pub fn column(project: &project::ProjectState, name: &str) -> playback::ColumnId {
+    project.show.desk.columns.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no column {name}")).id
+}
+
+/// An item of presses, from 0 s for 8 beats: `(column, entry, intensity)`,
+/// a lane each.
+pub fn pressing(presses: &[(playback::ColumnId, &str, f64)]) -> item::Item {
+    let mut lit = LightingItem::default();
+    for (n, (column, entry, intensity)) in presses.iter().enumerate() {
+        let lane = LaneId(u32::try_from(n + 1).unwrap());
+        lit.lanes.push(Lane { column: Some(*column), ..Lane::new(lane, format!("lane {n}")) });
+        let clip = Clip { intensity: *intensity, ..Clip::new(ClipId(lane.0), lane, 0.0, 8.0, ClipContent::Press { entry: (*entry).into() }) };
+        lit.clips.insert(clip.id, clip);
+    }
+    lit.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)
+}
+
+/// What the rig shows at 2 s with `items` playing, as the stage reads it.
+pub fn shown(project: &project::ProjectState, items: &[item::Item]) -> Vec<stage_picture::Reading> {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(items, &project.show.desk, &playback::Live::default(), &project.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let mut frame = Vec::new();
+    for k in 0..=80 {
+        frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).levels.to_vec();
+    }
+    let numbers = lights.evaluate_at(80, time::Seconds(2.0), 0.0).numbers;
+    stage_picture::readings(&project.patch, &project.fixtures, |u| numbers.iter().position(|n| *n == u && u != 0).map(|i| &frame[i]))
+}
+
+/// The readings of group `name`'s fixtures.
+pub fn of_group<'r>(project: &project::ProjectState, readings: &'r [stage_picture::Reading], name: &str) -> Vec<&'r stage_picture::Reading> {
+    let chans = &project.patch.groups().iter().find(|g| g.name == name).unwrap_or_else(|| panic!("no group {name}")).chans;
+    readings.iter().filter(|r| chans.contains(&r.fixture.chan)).collect()
+}
+
+/// The colour Wall Bars show, the first of them.
+fn wall_bars(room: &project::ProjectState, presses: &[(playback::ColumnId, &str, f64)]) -> [u8; 3] {
+    let read = shown(room, &[pressing(presses)]);
+    of_group(room, &read, "Wall Bars")[0].fixture.colour
+}
+
+/// A press's intensity scales its level and changes nothing else (the
+/// pilot: Wall Bars level Full at 0.3 under Wall Bars colour read green):
+/// on RGB bars with no dimmer channel the level scales the colour resolved;
+/// and which of two overlapping groups' presses wins (Bars holds Wall
+/// Bars) is their lanes' order, whatever either's intensity. Before, a
+/// press at an intensity under 1 played apart from its item's cue stack,
+/// so the winner moved with the intensity.
+#[test]
+fn a_press_intensity_scales_its_level_and_changes_nothing_else() {
+    let room = room();
+    let (level, colour) = (column(&room, "Wall Bars level"), column(&room, "Wall Bars colour"));
+    let (bars, bars_level) = (column(&room, "Bars colour"), column(&room, "Bars level"));
+    let full = wall_bars(&room, &[(colour, "Blue", 1.0), (level, "Full", 1.0)]);
+    let low = wall_bars(&room, &[(colour, "Blue", 1.0), (level, "Full", 0.3)]);
+    let scaled = full.map(|c| (f32::from(c) * 0.3).round() as i32);
+    assert!(low.iter().zip(scaled).all(|(a, b)| (i32::from(*a) - b).abs() <= 1), "Blue at 0.3: {low:?}, Blue full {full:?}");
+    assert!(low[2] > low[0] && low[2] > low[1], "still blue: {low:?}");
+    // The Bars' Green on a later lane wins Wall Bars at any intensity of
+    // either; on an earlier one, Wall Bars' Blue does.
+    let after = |blue: f64, lvl: (&'static str, f64)| wall_bars(&room, &[(colour, "Blue", blue), (level, lvl.0, lvl.1), (bars, "Green", 1.0)]);
+    for (blue, lvl) in [(1.0, ("Half", 1.0)), (0.8, ("Full", 1.0)), (1.0, ("Full", 0.3))] {
+        let shown = after(blue, lvl);
+        assert!(shown[1] > shown[0] && shown[1] > shown[2], "Green on the later lane, Blue at {blue}, level {lvl:?}: {shown:?}");
+    }
+    let before = |blue: f64| wall_bars(&room, &[(bars, "Green", 1.0), (bars_level, "Full", 1.0), (colour, "Blue", blue), (level, "Full", 1.0)]);
+    assert_eq!(before(0.8), before(1.0), "a colour press's intensity changes nothing");
+}
