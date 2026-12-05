@@ -870,6 +870,13 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     let state = engine.project.state();
     assert_eq!(state.patch.fixtures().count() as u64, fixtures);
     assert!(!state.patch.focus_points().is_empty() && !state.patch.bindings().is_empty());
+    // A starting desk from it, once.
+    let desk = press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
+    assert!(desk["columns"].as_array().is_some_and(|c| c.len() > 10), "{desk}");
+    assert!(!engine.project.state().show.desk.columns.is_empty());
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.desk_from_rig" })).unwrap();
+    assert!(engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).is_err(), "a desk is there");
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
     press(&engine, serde_json::json!({ "action": "history.undo" }));
     assert_eq!(engine.project.state().patch.fixtures().count(), 0, "one undo takes the whole rig back");
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();

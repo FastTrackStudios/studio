@@ -73,6 +73,7 @@ impl Engine {
             }
             // The show made presses of a desk (#1149): one undo step.
             Action::DeskConvert(playback::DeskConvert::ConvertShow) => Ok(answer(Ok(self.convert_show()?))),
+            Action::DeskConvert(playback::DeskConvert::DeskFromRig) => Ok(answer(Ok(self.desk_from_rig()?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
@@ -89,6 +90,27 @@ impl Engine {
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// A starting desk from the rig and the show's palettes and effects,
+    /// with the palettes it names made, as one undo step: what was made.
+    fn desk_from_rig(&self) -> Result<serde_json::Value, actions::Refusal> {
+        use project::ProjectAction;
+        let project = self.project.state();
+        if !project.show.desk.columns.is_empty() {
+            return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
+        }
+        let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library)
+            .map(|(profile, _)| profile.effects.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect())
+            .unwrap_or_default();
+        let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects);
+        let mut actions: Vec<ProjectAction> = made.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
+        actions.extend(project.show.desk.actions_to(&made.desk).into_iter().map(ProjectAction::Desk));
+        self.project.execute_all(actions).map_err(actions::Refusal::from)?;
+        Ok(serde_json::json!({
+            "columns": made.desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len() })).collect::<Vec<_>>(),
+            "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        }))
     }
 
     /// Every lighting item made presses of a desk made for them, the FX

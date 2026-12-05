@@ -80,3 +80,33 @@ fn a_venue_brings_its_palettes_and_library_with_its_rig() {
     assert!(again.palettes.is_empty() && !again.library, "{:?}", again.palettes);
     assert!(again.notes.iter().any(|n| n.contains("library kept")), "{:?}", again.notes);
 }
+
+/// A starting desk from Room 138's rig (#1149 step 10's generator): a level
+/// and a hits column for every group, a colour column where the fixtures
+/// colour, a position column only where they move; every entry of a
+/// palette plays something.
+#[test]
+fn a_starting_desk_is_made_from_the_rig_and_its_palettes() {
+    let room = venue("room138-cbu");
+    let fresh = project::ProjectState::default();
+    let lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &room).unwrap().actions).unwrap();
+    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
+    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects);
+    let names: Vec<&str> = made.desk.columns.iter().map(|c| c.name.as_str()).collect();
+    println!("{} columns: {names:?}", names.len());
+    let groups: Vec<&str> = lit.patch.groups().iter().filter(|g| !g.chans.is_empty()).map(|g| g.name.as_str()).collect();
+    for group in &groups {
+        assert!(names.contains(&format!("{group} level").as_str()) && names.contains(&format!("{group} hits").as_str()), "{group}: {names:?}");
+    }
+    assert!(names.iter().any(|n| n.ends_with(" colour")), "{names:?}");
+    let movers: Vec<&str> = names.iter().filter(|n| n.ends_with(" position")).copied().collect();
+    assert!(!movers.is_empty() && movers.len() < groups.len(), "position only where things move: {movers:?}");
+    assert!(made.palettes.iter().any(|p| p.name == "Full") && made.palettes.iter().any(|p| p.name == "Half"));
+    let mut book = lit.show.palettes.clone();
+    book.palettes.extend(made.palettes.iter().cloned());
+    for column in &made.desk.columns {
+        for entry in column.entries.iter().filter(|e| matches!(e.content, playback::Content::Palette { .. })) {
+            assert!(desk_items::content(entry, column.family, &book).is_some(), "{} / {} plays nothing", column.name, entry.name);
+        }
+    }
+}
