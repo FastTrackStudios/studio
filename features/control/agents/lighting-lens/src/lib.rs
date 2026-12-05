@@ -181,7 +181,7 @@ impl Lens {
             Op::new(
                 "lighting.hits",
                 Effect::Reads,
-                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers), at most one per beat and two per bar: place hits on these, not on every kick.",
+                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers, at most one per beat and two per bar; and every hit on a track named for hits, a MIDI note each, `kind: track`): place hits on these, not on every kick. `track_hits`: that track's hits alone. The chart's accents and stops, timed, are in lighting_brief's chart events.",
                 object(json!({}), &[]),
             ),
             Op::new(
@@ -865,15 +865,55 @@ const PER_BAR: usize = 2;
 /// section the onsets a hit suits.
 fn hits(project: &ProjectState) -> Value {
     let found = drum_hits::hits(&project.marks, &project.tempo);
+    let tracked = track_hits(project);
     let picked: Vec<Value> = found
         .sections
         .iter()
-        .map(|section| json!({ "section": section.name, "from": round(section.from), "to": round(section.to), "onsets": picks(&section.onsets) }))
+        .map(|section| {
+            let mut onsets: Vec<Value> = picks(&section.onsets).into_iter().map(|o| json!(o)).collect();
+            onsets.extend(tracked.iter().filter(|h| h["seconds"].as_f64().is_some_and(|at| section.from <= at && at < section.to)).cloned());
+            onsets.sort_by(|a, b| a["seconds"].as_f64().unwrap_or(0.0).total_cmp(&b["seconds"].as_f64().unwrap_or(0.0)));
+            json!({ "section": section.name, "from": round(section.from), "to": round(section.to), "onsets": onsets })
+        })
         .collect();
     let mut answer = serde_json::to_value(&found).unwrap_or_default();
     answer["picks"] = json!(picked);
+    answer["track_hits"] = json!(tracked);
     answer["note"] = json!("Place hits on `picks` (one lighting.place with `placements`), a beat or less each, on a hit column or at priority 4: a hit on every kick is hundreds of clips and reads as flicker.");
     answer
+}
+
+/// The hits a session keeps on a track of its own (a track named for hits,
+/// `Hits`, `Band hits`): each MIDI note of its items, or each item where it
+/// isn't MIDI, as an onset of kind `track` with its track, strength (the
+/// note's velocity), seconds, bar, beat and beats.
+fn track_hits(project: &ProjectState) -> Vec<Value> {
+    let tempo = &project.tempo;
+    let mut found = Vec::new();
+    for track in project.tracks.all().iter().filter(|t| t.name.to_lowercase().contains("hit")) {
+        for item in project.items.all().iter().filter(|i| i.track == track.id && !i.muted && i.kind != lighting_item::KIND) {
+            let mut at = |seconds: f64, strength: f64| {
+                if seconds < item.position - NEAR || seconds > item.position + item.length + NEAR {
+                    return;
+                }
+                let bar = tempo.bar_at(Seconds(seconds));
+                found.push(json!({ "kind": "track", "track": track.name, "strength": round(strength), "seconds": round(seconds), "bar": bar.bar, "beat": round(f64::from(bar.beat) + bar.fraction), "beats": round(tempo.beats_at(Seconds(seconds)).0) }));
+            };
+            match midi_item::MidiItem::from_data(&item.data).filter(|_| item.kind == midi_item::KIND) {
+                Some(midi) => {
+                    let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+                    let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
+                    for note in midi.notes.values() {
+                        let beats = origin + note.start as f64 / midi_item::TICKS_PER_QUARTER as f64 / rate;
+                        at(tempo.seconds_at(Beats(beats)).0, f64::from(note.velocity) / 127.0);
+                    }
+                }
+                None => at(item.position, 1.0),
+            }
+        }
+    }
+    found.sort_by(|a, b| a["seconds"].as_f64().unwrap_or(0.0).total_cmp(&b["seconds"].as_f64().unwrap_or(0.0)));
+    found
 }
 
 /// The hit clips of `shown` (`lighting.shows`' answer): on a lane playing a
@@ -1009,7 +1049,7 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         "markers": markers,
         "sections": sections,
         "density": density_says,
-        "chart": chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), chart_cues),
+        "chart": chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo)),
         "loudness": null,
         "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Density (how many tracks play) is the arrangement's own picture of where the energy is.",
     })
@@ -1028,8 +1068,13 @@ fn guide(name: &str) -> bool {
 /// hairpins), a key change (`#C`, `bF` on the header), a tempo change
 /// (`->84bpm`), how many accented hits (`>`), stops (`!STOP`, `\stop`) and
 /// fermatas, and its cues (`@drums "Drums in"`, quoted text).
-fn chart_cues(chart: &Value) -> Value {
+fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
     let text = chart["text"].as_str().unwrap_or_default();
+    let parsed = keyflow_lang::text::chart::parse_chart(text).ok();
+    // The bars before chart bar 1: the summary's, else the chart's own count.
+    let count_in = chart["count_in"].as_i64().map(|n| n as i32).or_else(|| {
+        parsed.as_ref().map(|c| c.sections.iter().filter(|s| s.section.section_type.is_compact()).map(|s| s.measures().len() as i32).sum())
+    }).unwrap_or(0);
     let named = chart["sections"].as_array().cloned().unwrap_or_default();
     let header = |line: &str| -> Option<(String, Option<String>)> {
         let line = line.trim();
@@ -1085,15 +1130,82 @@ fn chart_cues(chart: &Value) -> Value {
     if sections.len() == named.len() {
         for (section, summary) in sections.iter_mut().zip(&named) {
             section["name"] = summary["name"].clone();
-            section["first_bar"] = summary["first_bar"].clone();
+            if let Some(first) = summary["first_bar"].as_i64() {
+                let at = chart_place(tempo, count_in, first as i32, 0, 0);
+                section["bar"] = at["bar"].clone();
+                section["chart_bar"] = json!(first);
+                section["seconds"] = at["seconds"].clone();
+            }
             section["bars"] = summary["bars"].clone();
         }
     }
+    let events = parsed.as_ref().map(|chart| chart_events(chart, tempo, count_in)).unwrap_or_default();
     json!({
         "initial_key": initial_key,
+        "count_in": count_in,
         "sections": sections,
-        "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them); a key change is a natural place to change colour. Bars count from 1 after the count-in.",
+        "events": events,
+        "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them: `events` gives each its seconds, bar and beat); a key change is a natural place to change colour. `bar` is the project's bar, as lighting_song and lighting_place's `at.bars` count; `chart_bar` is the chart's own number (1 after the count-in).",
     })
+}
+
+/// Where chart bar `chart_bar` (1 after the count-in), `beat` (from 0) and
+/// `subdivision` (thousandths of a beat) falls on the project's timeline:
+/// its seconds, the project's bar and beat, and the chart's own bar.
+fn chart_place(tempo: &TempoMap, count_in: i32, chart_bar: i32, beat: i32, subdivision: i32) -> Value {
+    let bar = chart_bar + count_in;
+    let seconds = tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: beat + 1, fraction: f64::from(subdivision) / 1000.0 }).0;
+    json!({ "seconds": round(seconds), "bar": bar, "beat": round(f64::from(beat + 1) + f64::from(subdivision) / 1000.0), "chart_bar": chart_bar })
+}
+
+/// Every timed thing a chart marks beyond its chords, in order: accented
+/// hits, stops and fermatas (on a chord), cues (`@drums "…"`), dynamics
+/// (`dyn mf`, `<Build>`) and key changes, each with its seconds, the
+/// project's bar and beat, and the chart's own bar. A repeat's bars count
+/// once (as written).
+fn chart_events(chart: &chord_chart::chart::Chart, tempo: &TempoMap, count_in: i32) -> Vec<Value> {
+    let mut events = Vec::new();
+    let mut next_bar = 0;
+    for (index, section) in chart.sections.iter().enumerate() {
+        let kind = &section.section.section_type;
+        if kind.is_compact() || matches!(kind, chord_chart::sections::SectionType::End) {
+            continue;
+        }
+        let first_bar = section.measures().iter().find_map(|m| m.chords.first().map(|c| c.position.total_duration.measure)).unwrap_or(next_bar);
+        if chart.key_changes.iter().any(|k| k.position.section_index == index) {
+            for key in chart.key_changes.iter().filter(|k| k.position.section_index == index) {
+                events.push(json!({ "kind": "key", "what": key.to_key.to_string(), "at": chart_place(tempo, count_in, first_bar + 1, 0, 0) }));
+            }
+        }
+        for measure in section.measures() {
+            let bar = measure.chords.first().map_or(next_bar, |c| c.position.total_duration.measure);
+            next_bar = bar + 1;
+            for chord in &measure.chords {
+                let at = chord.position.total_duration;
+                let place = || chart_place(tempo, count_in, at.measure + 1, at.beat, at.subdivision);
+                if chord.commands.iter().any(|c| c.is_accent()) {
+                    events.push(json!({ "kind": "accent", "what": chord.full_symbol, "at": place() }));
+                }
+                if chord.commands.iter().any(|c| c.is_stop()) {
+                    events.push(json!({ "kind": "stop", "what": chord.full_symbol, "at": place() }));
+                }
+                if chord.commands.iter().any(|c| matches!(c, chord_chart::chart::Command::Fermata)) {
+                    events.push(json!({ "kind": "fermata", "what": chord.full_symbol, "at": place() }));
+                }
+            }
+            for cue in &measure.text_cues {
+                let beat = cue.beat.map_or(0, |b| i32::from(b).saturating_sub(1).max(0));
+                events.push(json!({ "kind": "cue", "what": cue.text, "at": chart_place(tempo, count_in, bar + 1, beat, 0) }));
+            }
+            for dynamic in &measure.classical_dynamics {
+                events.push(json!({ "kind": "dynamic", "what": format!("{:?}", dynamic.level).to_lowercase(), "at": chart_place(tempo, count_in, bar + 1, i32::from(dynamic.beat).saturating_sub(1).max(0), 0) }));
+            }
+            for marking in &measure.dynamics {
+                events.push(json!({ "kind": "dynamic", "what": marking.text, "at": chart_place(tempo, count_in, bar + 1, marking.beat.map_or(0, i32::from), 0) }));
+            }
+        }
+    }
+    events
 }
 
 /// The chart's sections (`read.get_chart`'s answer) as regions on the

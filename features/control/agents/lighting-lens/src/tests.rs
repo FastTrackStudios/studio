@@ -838,6 +838,19 @@ fn the_brief_carries_what_the_chart_says() {
     assert_eq!((sections[1]["dynamics"].clone(), sections[1]["stops"].clone(), sections[1]["accents"].clone()), (json!(["mf"]), json!(1), json!(1)));
     let tag = &sections[2];
     assert_eq!((tag["key_change"].clone(), tag["dynamics"].clone(), tag["tempo_change"].clone(), tag["fermatas"].clone(), tag["cues"].clone()), (json!("C"), json!(["f", "crescendo"]), json!(84.0), json!(1), json!(["Let ring"])), "{tag:#}");
+    // One bar numbering, the project's (at.bars takes it); the chart's own
+    // beside it. Two bars of count-in, 2 s a bar: chart bar 5 is bar 7, 12 s.
+    assert_eq!((sections[1]["bar"].clone(), sections[1]["chart_bar"].clone(), sections[1]["seconds"].clone()), (json!(7), json!(5), json!(12.0)), "{chart:#}");
+    // Every accent, stop, cue, dynamic and key change, when.
+    let events = chart["events"].as_array().unwrap();
+    let event = |kind: &str, n: usize| events.iter().filter(|e| e["kind"] == kind).nth(n).unwrap_or_else(|| panic!("no {kind} {n}: {events:#?}"))["at"].clone();
+    assert_eq!(event("accent", 0), json!({ "seconds": 6.0, "bar": 4, "beat": 1.0, "chart_bar": 2 }));
+    assert_eq!(event("accent", 1)["beat"], 1.75, "the accent on the 'and' after a dotted eighth");
+    assert_eq!((event("stop", 0)["bar"].clone(), event("stop", 0)["seconds"].clone()), (json!(11), json!(20.0)));
+    assert_eq!(event("cue", 0)["bar"], 3, "Drums in, the intro's first bar");
+    assert_eq!(event("dynamic", 0)["bar"], 7, "mf at the verse");
+    assert_eq!(event("key", 0)["bar"], 15, "C at the tag");
+    assert_eq!(events.iter().filter(|e| e["kind"] == "accent").count(), 4, "three in the intro, one in the verse");
 }
 
 /// A span given in seconds read back to three places (a section's end at
@@ -1086,4 +1099,29 @@ fn heads_pointing_away_from_their_pressed_position_are_found() {
     let review = lens.call("lighting.review", json!({})).unwrap();
     let movers = rule(&review, "movers_used_and_aimed");
     assert_eq!(movers["passed"], false, "{movers:#}");
+}
+
+
+/// A session's Hits track: each MIDI note of its items, and an item where
+/// it isn't MIDI, is a hit in lighting.hits' `track_hits` and its section's
+/// picks, timed.
+#[test]
+fn a_hits_track_is_read_as_picks() {
+    let (surface, lens) = song();
+    for (id, name) in [(70, "Hits"), (71, "Band hits")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    let mut midi = midi_item::MidiItem::new();
+    for (n, start) in [0i64, 4 * 960].into_iter().enumerate() {
+        midi.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 100));
+    }
+    let item = midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0);
+    surface.call("item.add_item", json!({ "item": item })).unwrap();
+    surface.call("item.add_item", json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 30.0, "length": 1.0, "data": {} } })).unwrap();
+    let hits = lens.call("lighting.hits", json!({})).unwrap();
+    let tracked = hits["track_hits"].as_array().unwrap();
+    assert_eq!(tracked.iter().map(|h| (h["seconds"].clone(), h["bar"].clone(), h["track"].clone())).collect::<Vec<_>>(), vec![(json!(24.0), json!(13), json!("Hits")), (json!(26.0), json!(14), json!("Hits")), (json!(30.0), json!(16), json!("Band hits"))]);
+    assert_eq!(tracked[0]["strength"], 0.787);
+    let chorus = hits["picks"].as_array().unwrap().iter().find(|p| p["section"] == "Chorus").unwrap();
+    assert_eq!(chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(), 3, "{chorus}");
 }

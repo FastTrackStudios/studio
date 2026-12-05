@@ -31,6 +31,12 @@ drum-hits.workspace = true
 # A palette's colour by its intent (a colour temperature, xy, a gel), as
 # the stage renders it (the check's colours as pressed).
 light-colour.workspace = true
+# The chart's text parsed as the engraver reads it: each bar's accents,
+# stops, cues and dynamics, for the brief (lighting.brief's chart).
+keyflow-lang.workspace = true
+chord-chart.workspace = true
+# A session's Hits track: its MIDI notes as hits (lighting.hits).
+midi-item.workspace = true
 show-cook.workspace = true
 stage-picture.workspace = true
 
