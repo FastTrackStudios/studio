@@ -28,6 +28,25 @@ impl action_surface::Runner for Document {
             }
             "watch.changes_since" => return Ok(Some(json!({ "next": held.1.len(), "actions": [], "lost": false }))),
             "project_history.begin_history_step" | "project_history.end_history_step" => return Ok(None),
+            // The engine's starting desk, as it makes it (apps/studio-engine
+            // parts/lighting.rs), one step.
+            "desk_convert.desk_from_rig" => {
+                let project = held.0.clone();
+                if !project.show.desk.columns.is_empty() {
+                    return Err(Refusal::Playback(playback::PlaybackError::HasADesk));
+                }
+                let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library).map(|(profile, _)| profile.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect()).unwrap_or_default();
+                let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects, &project.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+                let mut next = project.clone();
+                next.show.palettes.palettes.extend(made.palettes.iter().cloned());
+                for (name, palettes) in &made.scenes {
+                    next.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+                }
+                next.show.desk = made.desk;
+                let before = std::mem::replace(&mut held.0, next);
+                held.1.push(before);
+                return Ok(Some(json!({ "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>() })));
+            }
             _ => {}
         }
         // A lighting item's edit comes to edits of its item, as the engine
@@ -862,6 +881,11 @@ fn room138() -> (Arc<dyn Surface>, Lens) {
 
 /// [`room138`] for the venue folder `folder`.
 fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
+    venue_with(folder, true)
+}
+
+/// [`venue`], with its starting desk or none.
+fn venue_with(folder: &std::path::Path, with_desk: bool) -> (Arc<dyn Surface>, Lens) {
     let data = lighting_data::root().join("data");
     let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
     docs.load_aliases(data.join("gdtf/aliases.json"));
@@ -870,11 +894,13 @@ fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
     let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
     let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
     let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
-    lit.show.palettes.palettes.extend(made.palettes);
-    for (name, palettes) in &made.scenes {
-        lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    if with_desk {
+        lit.show.palettes.palettes.extend(made.palettes);
+        for (name, palettes) in &made.scenes {
+            lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+        }
+        lit.show.desk = made.desk;
     }
-    lit.show.desk = made.desk;
     let document = Arc::new(Document::default());
     document.0.lock().unwrap().0 = lit;
     let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document, session::Author::LOCAL));
@@ -894,7 +920,7 @@ fn venue(folder: &std::path::Path) -> (Arc<dyn Surface>, Lens) {
 #[test]
 fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
     let (surface, lens) = room138();
-    let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap()["desk"].clone();
+    let desk = lens.call("lighting.palettes", json!({ "columns_only": true, "full": true })).unwrap()["desk"].clone();
     let column = |name: &str| desk.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no column {name}"))["column"].as_u64().unwrap();
     let groups = ["Wall Bars", "Tower Lamps", "Movers", "RockStrips"];
     let mut lanes = Vec::new();
@@ -1005,4 +1031,27 @@ fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
     let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 0.5).collect();
     assert!(wrong.is_empty(), "{} colours, these not as pressed: {wrong:#?}", colours.len());
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+}
+
+/// The desk is made once, from the scheme in use: with none it's refused,
+/// saying how to make one; then a hundred-column desk answers a line per
+/// group, the colour columns' slots first, and the palettes read stays
+/// small until narrowed.
+#[test]
+fn the_desk_waits_for_a_scheme_and_answers_a_line_per_group() {
+    let (surface, lens) = venue_with(&lighting_data::root().join("data/venues/room138-cbu"), false);
+    let fault = lens.call("lighting.desk_from_rig", json!({})).unwrap_err();
+    assert!(fault.message.contains("no colour scheme") && fault.message.contains("palette_add_scheme"), "{}", fault.message);
+    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } })).unwrap();
+    surface.call("palette.set_scheme", json!({ "scheme": "Song" })).unwrap();
+    let made = lens.call("lighting.desk_from_rig", json!({})).unwrap();
+    assert!(made["columns"].as_u64().unwrap() > 100, "{made}");
+    assert!(made.to_string().len() < 12_000, "a line per group: {} characters", made.to_string().len());
+    let wall = made["groups"].as_array().unwrap().iter().find(|g| g["group"] == "Wall Bars").unwrap().clone();
+    assert!(wall["columns"]["colour"].is_u64() && wall["columns"]["intensity"].is_u64() && wall["columns"]["hit"].is_u64(), "{wall}");
+    let read = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap();
+    assert!(read.to_string().len() < 12_000 && read["desk"]["groups"].is_array(), "a summary until narrowed: {} characters", read.to_string().len());
+    let colour = lens.call("lighting.palettes", json!({ "group": "Wall Bars", "family": "colour", "columns_only": true })).unwrap();
+    assert_eq!(colour["desk"][0]["entries"].as_array().unwrap()[..2], [json!("Accent"), json!("Primary")], "the slots first: {colour}");
+    assert!(lens.call("lighting.desk_from_rig", json!({})).is_err(), "made once");
 }

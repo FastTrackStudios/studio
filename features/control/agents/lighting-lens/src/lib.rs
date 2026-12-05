@@ -118,7 +118,7 @@ impl Lens {
             Op::new(
                 "lighting.palettes",
                 Effect::Reads,
-                "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a real desk is a hundred columns, so narrow it: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
+                "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a desk of more than 24 columns comes as one line per group (its columns' ids by family) until narrowed: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
                 object(json!({ "group": { "type": "string" }, "family": { "type": "string" }, "columns_only": { "type": "boolean" }, "full": { "type": "boolean" } }), &[]),
             ),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
@@ -193,8 +193,8 @@ impl Lens {
             Op::new(
                 "lighting.desk_from_rig",
                 Effect::Changes,
-                "A starting desk made from the rig: for each group its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and effects (made when there are none). Answers the desk (each column's id, name, target, family, tier, entries), as lighting.palettes would. One undo step; refused while the show has a desk.",
-                object(json!({}), &[]),
+                "A starting desk made from the rig: for each group its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and effects (made when there are none) and the scheme in use's slots. Make or choose the scheme first: with none in use it's refused (or give `without_scheme: true`), since a desk is made once. Answers how many columns and entries, and one line per group: its columns' ids by family; lighting_palettes {\"group\": …} gives a group's entries. One undo step; refused while the show has a desk.",
+                object(json!({ "without_scheme": { "type": "boolean" } }), &[]),
             ),
             Op::new(
                 "lighting.convert_show",
@@ -286,10 +286,24 @@ impl Surface for Lens {
                 Ok(answer)
             }
             "lighting.desk_from_rig" => {
+                let before = self.project()?;
+                if before.show.palettes.scheme.is_none() && args["without_scheme"] != true {
+                    let schemes: Vec<&str> = before.show.palettes.schemes.iter().map(|s| s.name.as_str()).collect();
+                    return Err(Fault::new(
+                        Class::Refused,
+                        format!(
+                            "no colour scheme is in use, so the desk's colour columns would have no slot entries (Primary, Accent…), and a desk is made once. First {}; or give `without_scheme: true`",
+                            if schemes.is_empty() { "make one: palette_add_scheme {\"scheme\": {\"name\": \"Song\", \"slots\": {\"Primary\": \"Blue\", \"Accent\": \"Red\"}}}, then palette_set_scheme {\"scheme\": \"Song\"}".to_owned() } else { format!("choose one of {}: palette_set_scheme {{\"scheme\": …}}", schemes.join(", ")) },
+                        ),
+                    )
+                    .with_see(["lighting.palettes"]));
+                }
                 let made = self.inner.call("desk_convert.desk_from_rig", json!({}))?;
-                let desk = self.desk_made()?;
-                let desk = if desk.as_array().is_some_and(|d| !d.is_empty()) { desk } else { made["columns"].clone() };
-                Ok(json!({ "palettes_made": made["palettes_made"], "columns": desk.as_array().map_or(0, Vec::len), "desk": desk, "next": "lighting_palettes {\"group\": …} narrows the desk to one group's columns" }))
+                self.desk_made()?;
+                let project = self.project()?;
+                let mut answer = desk_summary(&project);
+                answer["palettes_made"] = made["palettes_made"].clone();
+                Ok(answer)
             }
             "lighting.convert_show" => {
                 let mut answer = self.inner.call("desk_convert.convert_show", json!({}))?;
@@ -1238,10 +1252,43 @@ fn desk(project: &ProjectState, live: Option<&Value>, args: &Value) -> Value {
         .collect()
 }
 
+/// The desk in a line per group: its columns' ids by family, and how many
+/// entries; counts over all. What a desk of a hundred columns answers
+/// until a `group` or `family` asks for entries.
+fn desk_summary(project: &ProjectState) -> Value {
+    let columns = &project.show.desk.columns;
+    let mut groups: Vec<(String, serde_json::Map<String, Value>, usize)> = Vec::new();
+    for column in columns {
+        let target = match &column.target {
+            Some(palette::Target::Group(group)) => group.clone(),
+            Some(other) => serde_json::to_string(other).unwrap_or_default(),
+            None => "(no target)".to_owned(),
+        };
+        let family = json!(column.family).as_str().unwrap_or("other").to_owned();
+        let at = groups.iter().position(|(name, _, _)| *name == target).unwrap_or_else(|| {
+            groups.push((target.clone(), serde_json::Map::new(), 0));
+            groups.len() - 1
+        });
+        groups[at].1.insert(family, json!(column.id.0));
+        groups[at].2 += column.entries.len();
+    }
+    json!({
+        "columns": columns.len(),
+        "entries": columns.iter().map(|c| c.entries.len()).sum::<usize>(),
+        "groups": groups.into_iter().map(|(group, columns, entries)| json!({ "group": group, "columns": columns, "entries": entries })).collect::<Vec<_>>(),
+        "next": "lighting_palettes {\"group\": …} (or {\"family\": …}) gives those columns with their entries",
+    })
+}
+
+/// A desk this big or smaller is answered whole; a bigger one by its
+/// summary unless narrowed.
+const WHOLE_DESK: usize = 24;
+
 fn palettes(project: &ProjectState, live: Option<Value>, args: &Value) -> Value {
     let full = args["full"] == true;
-    let desk = desk(project, live.as_ref(), args);
+    let narrowed = args["group"].is_string() || args["family"].is_string() || full;
     let columns = project.show.desk.columns.len();
+    let desk = if narrowed || columns <= WHOLE_DESK { desk(project, live.as_ref(), args) } else { desk_summary(project) };
     if args["columns_only"] == true {
         return json!({ "desk": desk, "columns": columns });
     }
