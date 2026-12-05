@@ -63,6 +63,8 @@ pub(crate) struct Mix {
     pub(crate) coming: Option<std::path::PathBuf>,
     /// The song open, its players kept ready when it's left.
     pub(crate) open_song: Option<std::path::PathBuf>,
+    /// What the lighting stage was last made of (patch, fixtures, show).
+    pub(crate) lit_from: Option<(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)>,
     /// The players just swapped in: they follow their song already, so the
     /// follow that swapped them doesn't send them anything again.
     pub(crate) swapped: std::collections::BTreeSet<(TrackId, &'static str)>,
@@ -565,8 +567,15 @@ impl Mix {
             envelopes: &envelopes,
         };
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
-            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
-            self.lighting.set(stage, &project.show.lists);
+            // The stage made again only when what it's made of changed: set,
+            // the whole show is built again (an edit to anything else, a
+            // strip's volume, built it every time: 0.8 s on a light show).
+            let same = self.lit_from.as_ref().is_some_and(|(patch, fixtures, show)| *patch == project.patch && *fixtures == project.fixtures && *show == project.show);
+            if !same {
+                let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
+                self.lighting.set(stage, &project.show.lists);
+                self.lit_from = Some((project.patch.clone(), project.fixtures.clone(), project.show.clone()));
+            }
             self.lighting.set_safety(&project.safety);
             self.lighting.set_desk(&project.show.desk, &project.show.palettes);
         }

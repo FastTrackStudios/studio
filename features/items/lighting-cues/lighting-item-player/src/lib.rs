@@ -231,6 +231,8 @@ struct Shared {
     offered: Option<Cooked>,
     /// Builds made ahead that were taken.
     taken: u64,
+    /// The leader's builds made here (not taken from an offer), ever.
+    built: u64,
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -417,6 +419,13 @@ impl LightingSource {
         self.lock().offered = Some(cooked);
     }
 
+    /// How many times the show was built here (not taken from an offer),
+    /// ever: what an edit cost.
+    #[must_use]
+    pub fn builds(&self) -> u64 {
+        self.lock().built
+    }
+
     /// How many builds made ahead were taken, ever.
     #[must_use]
     pub fn offers_taken(&self) -> u64 {
@@ -467,6 +476,7 @@ impl LightingSource {
                 self.lock().taken += 1;
                 cooked.lights
             } else if track.is_some() && track == leader {
+                self.lock().built += 1;
                 // Sized from a few frames and what the build before needed:
                 // a rebuild on every edit stays quick.
                 let at_least = player.memory.load(std::sync::atomic::Ordering::Relaxed);

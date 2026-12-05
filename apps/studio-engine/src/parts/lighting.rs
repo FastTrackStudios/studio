@@ -275,6 +275,12 @@ impl Engine {
         }
     }
 
+    /// How many times the lighting items' show was built, ever (an edit to
+    /// one builds it; an edit to nothing lit doesn't).
+    pub fn lighting_builds(&self) -> u64 {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.builds()
+    }
+
     /// The cue taken by hand over the lighting items, if one is.
     pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hand()

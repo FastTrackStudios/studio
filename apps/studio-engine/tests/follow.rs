@@ -990,3 +990,33 @@ fn a_switch_lands_whole_on_one_block() {
     let (_, landed) = read[first_two].unwrap();
     assert!(landed < 2.0, "song 2 comes in at its start, not song 1's place: its frame {landed}");
 }
+
+/// What an edit costs on Out Of The Black (its 275 lighting items), on the
+/// null output: a lighting item moved a hair and back, and a change to
+/// nothing lit (a strip's volume), each timed. On a copy of its session
+/// (`RECITAL_COPY`).
+#[test]
+#[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
+fn recital_what_an_edit_costs_on_a_lit_song() {
+    use project::Project as _;
+    let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
+    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    engine.open(&root.join("Songs/Out Of The Black")).unwrap();
+    let state = engine.project.state();
+    let lit = state.items.all().iter().find(|item| item.kind == lighting_item::KIND).expect("a lighting item").clone();
+    let track = state.tracks.all()[0].id;
+    // Each one a change: the item a millisecond further each time, the
+    // volume another each time.
+    let time = |what: &str, action: &dyn Fn(usize) -> project::ProjectAction| {
+        let mut took: Vec<std::time::Duration> = Vec::new();
+        for k in 1..=8 {
+            let began = std::time::Instant::now();
+            engine.project.execute(action(k)).unwrap();
+            took.push(began.elapsed());
+        }
+        took.sort();
+        eprintln!("{what}: least {:?}, median {:?}, most {:?}", took[0], took[4], took[7]);
+    };
+    time("a lighting item moved", &|k| project::ProjectAction::Item(item::ItemAction::MoveItem { id: lit.id, track: lit.track, position: lit.position + k as f64 * 0.001 }));
+    time("a strip's volume", &|k| project::ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.5 + k as f64 * 0.01 }));
+}
