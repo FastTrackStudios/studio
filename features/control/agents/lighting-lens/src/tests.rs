@@ -1055,3 +1055,35 @@ fn the_desk_waits_for_a_scheme_and_answers_a_line_per_group() {
     assert_eq!(colour["desk"][0]["entries"].as_array().unwrap()[..2], [json!("Accent"), json!("Primary")], "the slots first: {colour}");
     assert!(lens.call("lighting.desk_from_rig", json!({})).is_err(), "made once");
 }
+
+/// Where the heads point is compared with the position pressed: aimed at
+/// Centre they pass; with another lane's Audience over the chorus (as a
+/// movement effect over the aim would), the check and the review say the
+/// Heads in Chorus were pressed Centre and point elsewhere.
+#[test]
+fn heads_pointing_away_from_their_pressed_position_are_found() {
+    let (_, lens, item) = with_heads();
+    lens.call("lighting.place", json!({ "item": item, "placements": [
+        { "lane": 1, "at": { "section": "Intro" }, "look": { "colour": "Red", "level": 0.4 } },
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
+        { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } },
+        { "lane": 2, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0, "position": "Centre" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let aims = check["aims"].as_array().unwrap();
+    assert_eq!((aims.len(), aims[0]["pressed"].clone(), aims[0]["off"].clone(), aims[0]["all_alike"].clone()), (1, json!("Centre"), json!(0), json!(false)), "two heads converge on a point: {aims:#?}");
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
+
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 2);
+    lens.call("lighting.start_show", json!({ "name": "Over", "lanes": [{ "name": "Heads over", "target": { "group": "Heads" } }] })).map(|over| {
+        lens.call("lighting.place", json!({ "item": over["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "level": 1.0, "position": "Audience" }, "priority": 3 })).unwrap();
+    }).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let found: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_aimed_as_pressed").collect();
+    assert_eq!(found.len(), 1, "{:#}", check["findings"]);
+    assert!(found[0]["says"].as_str().unwrap().starts_with("Heads in Chorus: pressed Centre, but 2 of 2 heads point elsewhere"), "{}", found[0]["says"]);
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let movers = rule(&review, "movers_used_and_aimed");
+    assert_eq!(movers["passed"], false, "{movers:#}");
+}

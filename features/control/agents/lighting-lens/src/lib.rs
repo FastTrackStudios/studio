@@ -151,7 +151,7 @@ impl Lens {
             Op::new(
                 "lighting.check",
                 Effect::Reads,
-                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`). Run it after every change.",
+                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change.",
                 object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
@@ -169,7 +169,7 @@ impl Lens {
             Op::new(
                 "lighting.review",
                 Effect::Reads,
-                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
+                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed (pointing where their position aims them), colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
                 object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
@@ -760,7 +760,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     // 4. Movers used and aimed.
     let movers: Vec<fixture::ChanId> = project.patch.fixtures().filter(|p| project.fixtures.get(&p.fixture.fixture_type).is_some_and(|t| t.movement.is_some())).map(|p| p.fixture.chan).collect();
     let mover_groups: Vec<&patch::Group> = project.patch.groups().iter().filter(|g| !g.chans.is_empty() && g.chans.iter().all(|c| movers.contains(c))).collect();
-    let mut mover_findings: Vec<Value> = findings.iter().filter(|f| f["kind"] == "never_aimed").map(|f| json!({ "says": f["says"] })).collect();
+    let mut mover_findings: Vec<Value> = findings.iter().filter(|f| matches!(f["kind"].as_str(), Some("never_aimed" | "not_aimed_as_pressed"))).map(|f| json!({ "says": f["says"] })).collect();
     for group in &mover_groups {
         let used = sections.iter().any(|s| s["groups"][&group.name]["lit"].as_f64().unwrap_or(0.0) > 0.0);
         if !used {
@@ -1555,6 +1555,8 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let span_at = |at: f64| spans.iter().find(|(_, a, b)| at >= *a && at < *b).or(spans.last()).map(|(name, _, _)| name.clone());
     let pressed = pressed_colours(project);
     let mut tallies: Vec<Tally> = Vec::new();
+    let positions = asked(project, palette::PaletteKind::Position);
+    let mut aims: Vec<AimTally> = Vec::new();
     let mut summaries: Vec<BTreeMap<String, Summary>> = spans.iter().map(|_| BTreeMap::new()).collect();
     let mut findings = Vec::new();
     let mut dark_from: Option<f64> = None;
@@ -1585,6 +1587,20 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
             }
         }
         let span = spans.iter().position(|(_, a, b)| at >= *a && at < *b);
+        for want in positions.iter().filter(|p| at >= p.settled && at < p.to) {
+            let section = span.map_or_else(|| "(outside)".to_owned(), |n| spans[n].0.clone());
+            let key = (want.group.clone(), section, want.name.clone());
+            let n = aims.iter().position(|t| t.key == key).unwrap_or_else(|| {
+                aims.push(AimTally { key, heads: BTreeMap::new() });
+                aims.len() - 1
+            });
+            for reading in readings.iter().filter(|r| want.chans.contains(&r.fixture.chan)) {
+                if let (Some(pan), Some(tilt)) = (reading.fixture.pan, reading.fixture.tilt) {
+                    let head = aims[n].heads.entry(reading.fixture.chan).or_insert((0.0, 0.0, 0));
+                    *head = (head.0 + f64::from(pan), head.1 + f64::from(tilt), head.2 + 1);
+                }
+            }
+        }
         for want in pressed.iter().filter(|p| at >= p.settled && at < p.to) {
             let lit: Vec<&Reading> = readings.iter().filter(|r| want.chans.contains(&r.fixture.chan) && r.fixture.intensity > DARK).collect();
             if lit.is_empty() {
@@ -1657,6 +1673,31 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         }
     }
     let colours: Vec<Value> = tallies.iter().map(Tally::answer).collect();
+    // Where the heads point against where their position aims them.
+    let mut expected: BTreeMap<(String, String), BTreeMap<fixture::ChanId, (f32, f32)>> = BTreeMap::new();
+    let mut aimed = Vec::new();
+    for tally in aims.iter().filter(|t| !t.heads.is_empty()) {
+        let (group, section, position) = &tally.key;
+        let wants = expected.entry((group.clone(), position.clone())).or_insert_with(|| aim_of(project, group, position));
+        let points: Vec<(fixture::ChanId, f32, f32)> = tally.heads.iter().map(|(chan, (pan, tilt, n))| (*chan, (*pan / *n as f64) as f32, (*tilt / *n as f64) as f32)).collect();
+        let off: Vec<Value> = points
+            .iter()
+            .filter_map(|(chan, pan, tilt)| {
+                let (want_pan, want_tilt) = wants.get(chan)?;
+                let apart = pan_apart(*pan, *want_pan).max((tilt - want_tilt).abs());
+                (apart > AIM_TOLERANCE).then(|| json!({ "chan": chan, "points": [round(f64::from(*pan)), round(f64::from(*tilt))], "aimed": [round(f64::from(*want_pan)), round(f64::from(*want_tilt))], "apart": round(f64::from(apart)) }))
+            })
+            .collect();
+        let alike = points.len() > 1 && points.windows(2).all(|w| pan_apart(w[0].1, w[1].1) < 1.0 && (w[0].2 - w[1].2).abs() < 1.0);
+        aimed.push(json!({ "group": group, "section": section, "pressed": position, "heads": points.len(), "off": off.len(), "all_alike": alike }));
+        if !off.is_empty() {
+            let worst = off.iter().filter_map(|o| o["apart"].as_f64()).fold(0.0, f64::max);
+            findings.push(json!({
+                "kind": "not_aimed_as_pressed", "group": group, "section": section, "position": position, "heads": off,
+                "says": format!("{group} in {section}: pressed {position}, but {} of {} heads point elsewhere (up to {worst:.0} degrees off){}: something over the position wins (a movement effect, another lane's position)", off.len(), points.len(), if alike { ", all at one pan and tilt" } else { "" }),
+            }));
+        }
+    }
     for tally in tallies.iter().filter(|t| t.wrong()) {
         let (group, section, colour) = &tally.key;
         findings.push(json!({
@@ -1669,7 +1710,7 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         .zip(&summaries)
         .map(|((name, a, b), groups)| json!({ "section": name, "name": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
         .collect();
-    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "findings": findings, "ok": findings.is_empty() }))
+    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "ok": findings.is_empty() }))
 }
 
 /// The spans the check sums up: each section (region) from `from` to `to`,
@@ -1726,8 +1767,32 @@ struct Pressed {
 /// colour, on a lane, column or clip targeting a group. Splits and other
 /// targets aren't compared.
 fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
+    asked(project, palette::PaletteKind::Colour)
+        .into_iter()
+        .filter_map(|ask| {
+            let made = project.show.palettes.colour(&ask.name)?;
+            let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
+            Some(Pressed { group: ask.group, chans: ask.chans, colour: ask.name, rgb, settled: ask.settled, to: ask.to })
+        })
+        .collect()
+}
+
+/// A palette of one kind a clip asks a group for: by a press of an entry
+/// playing it, or a look naming it; its span from when it has settled.
+struct Asked {
+    group: String,
+    chans: Vec<fixture::ChanId>,
+    name: String,
+    settled: f64,
+    to: f64,
+}
+
+/// Every clip's ask of a `kind` of palette (colour, position) on a group
+/// ([`Asked`]): a press of an entry playing that kind's palette, or a
+/// look naming one, on a column, clip or lane targeting a group.
+fn asked(project: &ProjectState, kind: palette::PaletteKind) -> Vec<Asked> {
     let tempo = &project.tempo;
-    let mut pressed = Vec::new();
+    let mut asked = Vec::new();
     for item in project.items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
         let Some(lighting) = LightingItem::from_data(&item.data) else { continue };
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
@@ -1735,29 +1800,79 @@ fn pressed_colours(project: &ProjectState) -> Vec<Pressed> {
         let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / rate)).0;
         for clip in lighting.clips.values().filter(|c| !c.muted) {
             let Some(lane) = lighting.lane(clip.lane) else { continue };
-            let (colour, target) = match &clip.content {
+            let (name, target) = match &clip.content {
                 ClipContent::Press { entry } => {
                     let Some(column) = lane.column.and_then(|id| project.show.desk.columns.iter().find(|c| c.id == id)) else { continue };
                     let palette = column.entries.iter().find(|e| e.name == *entry).and_then(|e| match &e.content {
-                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => Some(palette.name.clone()),
+                        playback::Content::Palette { palette } if palette.kind == kind => Some(palette.name.clone()),
                         _ => None,
                     });
                     (palette, column.target.clone())
                 }
-                ClipContent::Preset { palettes, .. } => (palettes.colour.clone(), clip.target.clone().or_else(|| lane.target.clone())),
+                ClipContent::Preset { palettes, .. } => {
+                    let named = match kind {
+                        palette::PaletteKind::Colour => palettes.colour.clone(),
+                        palette::PaletteKind::Position => palettes.position.clone(),
+                        _ => None,
+                    };
+                    (named, clip.target.clone().or_else(|| lane.target.clone()))
+                }
                 _ => continue,
             };
-            let (Some(colour), Some(palette::Target::Group(group))) = (colour, target) else { continue };
-            let Some(made) = project.show.palettes.colour(&colour) else { continue };
+            let (Some(name), Some(palette::Target::Group(group))) = (name, target) else { continue };
             let Some(chans) = project.patch.groups().iter().find(|g| g.name == group).map(|g| g.chans.clone()) else { continue };
             let (from, to) = (seconds(clip.start), seconds(clip.start + clip.length));
             let fade = seconds(clip.start + clip.fade_in) - from;
             let settled = from + fade.max(SETTLING).min((to - from) / 2.0);
-            let rgb = intended(&made).map(|c| f64::from(c) * 255.0);
-            pressed.push(Pressed { group, chans, colour, rgb, settled, to });
+            asked.push(Asked { group, chans, name, settled, to });
         }
     }
-    pressed
+    asked
+}
+
+/// Where `position` aims each of `chans`, alone: the rig with only a look
+/// of that position on `group`, evaluated as the show is. Pan and tilt by
+/// chan.
+fn aim_of(project: &ProjectState, group: &str, position: &str) -> BTreeMap<fixture::ChanId, (f32, f32)> {
+    let mut probe = project.clone();
+    let lighting: Vec<&item::Item> = probe.items.all().iter().filter(|item| item.kind == lighting_item::KIND).collect();
+    let Some(track) = lighting.first().map(|item| item.track) else { return BTreeMap::new() };
+    let ids: Vec<item::ItemId> = lighting.iter().map(|item| item.id).collect();
+    for id in ids {
+        if let Ok(next) = probe.apply(&project::ProjectAction::Item(item::ItemAction::RemoveItem { id })) {
+            probe = next;
+        }
+    }
+    let lane = lighting_item::LaneId(1);
+    let mut only = LightingItem::default();
+    only.lanes.push(Lane { target: Some(palette::Target::Group(group.to_owned())), ..Lane::new(lane, "probe") });
+    let palettes = Palettes { position: Some(position.to_owned()), level: Some(1.0), ..Palettes::default() };
+    let clip = Clip::new(lighting_item::ClipId(1), lane, 0.0, 16.0, ClipContent::Preset { kind: PresetKind::Set, name: "probe".into(), palettes });
+    only.clips.insert(clip.id, clip);
+    let item = only.item(item::ItemId(u64::MAX - 1), track, 0.0, 8.0);
+    let Ok(probe) = probe.apply(&project::ProjectAction::Item(item::ItemAction::AddItem { item })) else { return BTreeMap::new() };
+    let mut evaluated = Evaluated::of(&probe);
+    let frame = evaluated.settled(2.0).clone();
+    stage_picture::readings(&probe.patch, &probe.fixtures, |u| frame.universe(u)).into_iter().filter_map(|r| Some((r.fixture.chan, (r.fixture.pan?, r.fixture.tilt?)))).collect()
+}
+
+/// How far apart two pans are, degrees, the same aim a turn apart (a head
+/// with 540 degrees reaches some aims twice).
+fn pan_apart(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+/// Further apart than this, degrees, a head isn't where its position
+/// aims it.
+const AIM_TOLERANCE: f32 = 10.0;
+
+/// One group's pressed position in one span: each head's pan and tilt
+/// summed over the samples once settled.
+struct AimTally {
+    /// Group, span, position pressed.
+    key: (String, String, String),
+    heads: BTreeMap<fixture::ChanId, (f64, f64, usize)>,
 }
 
 /// The colour a palette's colour makes, as the stage reads it back: its

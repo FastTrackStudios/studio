@@ -130,7 +130,7 @@ Before reporting, judge the show: `lighting_review` scores it by this recipe's r
 - every section lit;
 - verses calmer than choruses;
 - a hit at every hit marker;
-- movers used and aimed;
+- movers used and aimed, and pointing where the position pressed aims them (`not_aimed_as_pressed`: a movement effect or another lane's position has replaced the aim);
 - colours through the scheme;
 - no section the same as the one before;
 - each group's colour rendering as pressed (`colours_as_pressed`: a press of Blue that renders green is a finding, naming the group and section);
