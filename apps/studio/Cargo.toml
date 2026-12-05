@@ -105,6 +105,7 @@ actions.workspace = true
 agent-socket.workspace = true
 action-surface.workspace = true
 studio-mcp.workspace = true
+lighting-lens.workspace = true
 architect-surface.workspace = true
 base64.workspace = true
 png.workspace = true

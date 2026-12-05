@@ -416,7 +416,8 @@ fn rendered_op(engine: &Engine, args: &Value) -> Result<Value, architect_surface
 pub fn mcp_server(engine: Arc<Engine>) -> studio_mcp::Server {
     let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
     let commands: Arc<dyn architect_surface::Surface> = Arc::new(Commands::new(engine));
-    studio_mcp::server(Arc::new(architect_surface::Joined::new(vec![actions, commands])), None)
+    let lighting: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    studio_mcp::server(Arc::new(architect_surface::Joined::new(vec![actions, commands, lighting])), None)
 }
 
 /// Streamable HTTP at `/mcp`: each POST one JSON-RPC message answered with
