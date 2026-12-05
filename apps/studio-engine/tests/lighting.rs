@@ -835,6 +835,8 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
     assert_eq!(gap, white, "3.5 s, between the clips: still the hand's");
     let next = par_one(&engine, 1.0);
     assert_eq!(next, blue, "4.5 s: the next clip took the column back");
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
+    assert!(state["columns"].get("1").is_none(), "the hold that ended is dropped from the desk: {state}");
 }
 
 /// Locked, a hand's select outlasts the next clip; released, the timeline's
