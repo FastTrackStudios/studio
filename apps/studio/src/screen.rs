@@ -981,6 +981,40 @@ impl Screen {
         done
     }
 
+    /// What's live on the show's desk, as the engine has it
+    /// (`playback_read.desk_state`): nothing when no engine serves it here
+    /// (a window joined to another's).
+    pub fn desk_live(&self) -> playback::Live {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let read = self.platform.studio.borrow_mut().execute(Request { by, action: Action::PlaybackRead(playback::PlaybackRead::DeskState) }, now);
+        read.ok().flatten().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+    }
+
+    /// A press on the desk, as the named action it is (`playback.*`, the
+    /// engine's); the refusal said on the window's line and handed back.
+    pub fn run_playback(&self, action: playback::PlaybackAction) -> Result<(), String> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::Playback(action) }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
     /// A chart edit, as the named action it is (`chart`); the refusal, if
     /// any, said on the window's line and handed back to the chart.
     pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
@@ -1724,6 +1758,7 @@ fn catalog() -> Catalog {
         kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
+        kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
     ])
 }
@@ -2655,6 +2690,31 @@ fn CueEditorPanel() -> Element {
     let running = screen.clone();
     let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
     rsx! { lighting_item_view::CueEditor { editor, look, execute } }
+}
+
+/// The show's desk, live (#1149): each column's entries, what's selected
+/// or held, whose it is and whether it's locked, as the engine has it
+/// (read again as the playhead moves, a hold ending at a clip, and after
+/// each press); each press the `playback.*` action a hand's is.
+#[component]
+fn DeskPanel() -> Element {
+    let screen: Screen = use_context();
+    let desk = screen.project.read().show.desk.clone();
+    let _moved = (screen.playhead)();
+    let board = desk_view::model::board(&desk, &screen.desk_live());
+    let look = ::theme::current::use_look();
+    let look = desk_view::DeskLook {
+        ground: look.chrome.surface_sunken.css(),
+        card: look.chrome.surface_raised.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+        on_accent: look.chrome.surface_deep.css(),
+    };
+    let running = screen.clone();
+    let press = use_callback(move |action: playback::PlaybackAction| running.run_playback(action));
+    rsx! { desk_view::DeskView { board, look, press } }
 }
 
 #[cfg(test)]

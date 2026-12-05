@@ -153,6 +153,9 @@ chart-editing.workspace = true
 stage-picture.workspace = true
 stage-view.workspace = true
 lighting-item-view.workspace = true
+# The desk screen: a show's desk live, each press `playback.*`.
+desk-view.workspace = true
+playback.workspace = true
 lighting-item.workspace = true
 show.workspace = true
 # The signal chain screen and the mixer strip's faces.
