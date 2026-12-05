@@ -28,6 +28,10 @@ pub(crate) struct Mix {
     pub(crate) nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
     pub(crate) master: Fader,
+    /// Whether each item's data plays (`ItemKinds::plays` reads it whole),
+    /// by its shared map: worked out once a map (a setlist's songs, made
+    /// ready, ahead), the copy kept so the address stays its own.
+    pub(crate) checked: std::collections::HashMap<usize, (String, item::KindData, bool)>,
     /// Silent while the transport follows an outside player over MIDI:
     /// it plays the sound, Studio the lights (the transport link's follow).
     pub(crate) following: bool,
@@ -233,6 +237,25 @@ impl Live {
     }
 }
 
+/// Whether `item` plays, from `checked` when its data's map was checked
+/// before (as this kind), else checked now and kept. Kept for a few
+/// hundred thousand maps at most, then begun again.
+fn item_plays(checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>, kinds: &ItemKinds, item: &item::Item) -> bool {
+    let key = item.data.address();
+    if let Some((kind, data, plays)) = checked.get(&key)
+        && *kind == item.kind
+        && data.shares(&item.data)
+    {
+        return *plays;
+    }
+    let plays = kinds.plays(item);
+    if checked.len() >= 200_000 {
+        checked.clear();
+    }
+    checked.insert(key, (item.kind.clone(), item.data.clone(), plays));
+    plays
+}
+
 /// Add the engine's own processors, through the graph's meters, and
 /// connect them as `project-graph`'s fixed part says. Returns the node each
 /// is.
@@ -386,7 +409,7 @@ impl Mix {
             self.applied = self.applied.with(&gone);
             self.uncommitted = true;
         }
-        let changes = self.applied.changes_to(&next);
+        let changes = self.applied.diff(&next);
         if !changes.is_empty() {
             // The graph grows to fit (it is never full); anything else
             // refused is a fault in what the engine was asked to build:
@@ -494,6 +517,7 @@ impl Mix {
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
+        let mut checked = std::mem::take(&mut self.checked);
         for ((id, kind), player) in &self.players {
             let muted = plays
                 .iter()
@@ -512,10 +536,20 @@ impl Mix {
             } else {
                 on_track.cloned().collect()
             };
-            let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
+            let items: Vec<&item::Item> = sounding.iter().filter(|item| item_plays(&mut checked, &self.kinds, item)).collect();
             player.follow(&items, &song);
         }
+        self.checked = checked;
         drop(hold);
+    }
+
+    /// Every item of `project` checked ahead (a setlist's song made ready).
+    pub(crate) fn check_items(&mut self, project: &ProjectState) {
+        let mut checked = std::mem::take(&mut self.checked);
+        for item in project.items.all() {
+            item_plays(&mut checked, &self.kinds, item);
+        }
+        self.checked = checked;
     }
 
     /// The graph couldn't be built as the project describes: said on the

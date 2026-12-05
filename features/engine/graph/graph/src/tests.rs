@@ -182,3 +182,18 @@ fn a_node_id_reads_as_slot_and_generation() {
     assert_eq!(std::format!("{id} {id:?}"), "3.2 3.2");
     assert_eq!(vec![id].len(), 1);
 }
+
+/// `diff` finds what `changes_to` finds, in the same order: nodes kept,
+/// gone and new; connections kept, broken, made, and those a removed node
+/// takes with it (not listed).
+#[test]
+fn diff_is_changes_to() {
+    let mut before: Description<u32> = Description::new();
+    before.connect(1, "out", 2, "in").connect(2, "out", 3, "in").connect(4, "out", 3, "in").connect(1, "out", 5, "in");
+    let mut after: Description<u32> = Description::new();
+    after.connect(1, "out", 2, "in").connect(6, "out", 3, "in").connect(2, "out", 5, "in").node(7);
+    after.connect(1, "out", 5, "in");
+    for (a, b) in [(&before, &after), (&after, &before), (&before, &before)] {
+        assert_eq!(a.diff(b), a.changes_to(b));
+    }
+}

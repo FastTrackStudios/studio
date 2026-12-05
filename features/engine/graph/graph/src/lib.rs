@@ -234,6 +234,30 @@ impl<K: Clone + PartialEq + fmt::Debug> Description<K> {
     }
 }
 
+impl<K: Clone + Ord + fmt::Debug> Description<K> {
+    /// [`changes_to`](Self::changes_to), the same changes in the same
+    /// order, found through ordered sets rather than by scanning: for a
+    /// whole song's graph against another's (going to another song of a
+    /// setlist), where the scans took most of the time.
+    pub fn diff(&self, next: &Description<K>) -> Changes<K> {
+        use alloc::collections::BTreeSet;
+        let (mine, theirs): (BTreeSet<&K>, BTreeSet<&K>) = (self.nodes.iter().collect(), next.nodes.iter().collect());
+        let (made, making): (BTreeSet<&Connection<K>>, BTreeSet<&Connection<K>>) = (self.connections.iter().collect(), next.connections.iter().collect());
+        Changes {
+            remove: self.nodes.iter().filter(|key| !theirs.contains(key)).cloned().collect(),
+            add: next.nodes.iter().filter(|key| !mine.contains(key)).cloned().collect(),
+            disconnect: self
+                .connections
+                .iter()
+                .filter(|connection| !making.contains(connection))
+                .filter(|connection| theirs.contains(&connection.from) && theirs.contains(&connection.to))
+                .cloned()
+                .collect(),
+            connect: next.connections.iter().filter(|connection| !made.contains(connection)).cloned().collect(),
+        }
+    }
+}
+
 /// Port `name` of `node`, facing `direction`.
 fn port<'p, K: Clone + fmt::Debug>(
     ports: &impl Fn(&K) -> Option<&'p [Port]>,

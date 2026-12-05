@@ -79,6 +79,7 @@ impl Engine {
         };
         let stage = SetStage {
             lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default() },
+            mix: self.mix.clone(),
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
@@ -214,7 +215,7 @@ pub(crate) struct Ready {
 /// each audio item's media loaded whole when playing would load it
 /// (streamed media is left to stream). A setlist opened after stops it and
 /// drops what the one before made ready.
-fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, lighting: &Cooking, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
+fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, lighting: &Cooking, mix: &Arc<Mutex<Mix>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
     use std::sync::atomic::Ordering;
     let folders = folders.to_vec();
     let opening = ready.opening.fetch_add(1, Ordering::AcqRel) + 1;
@@ -222,7 +223,7 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
     session.forget_prepared();
     media.0.forget_prepared();
     lighting.forget();
-    let (session, media, lighting, ready) = (session.clone(), media.clone(), lighting.clone(), ready.clone());
+    let (session, media, lighting, mix, ready) = (session.clone(), media.clone(), lighting.clone(), mix.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
         for folder in folders {
             if ready.opening.load(Ordering::Acquire) != opening {
@@ -233,6 +234,7 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
             }
             if let Some(project) = session.prepared_state(&folder) {
                 lighting.cook(&folder, &project);
+                mix.lock().unwrap_or_else(PoisonError::into_inner).check_items(&project);
             }
             let (loaded, streamed) = prepare_song(&media.0, &folder);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -410,6 +412,8 @@ pub(crate) struct SetStage {
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
     /// Each lit song's lights, built ahead.
     pub(crate) lighting: Cooking,
+    /// The mix, to check each song's items in ahead.
+    pub(crate) mix: Arc<Mutex<Mix>>,
     pub(crate) ready: Arc<Ready>,
     pub(crate) rate: u32,
 }
@@ -471,6 +475,6 @@ impl set_performance::Engine for SetStage {
     }
 
     fn prepare(&self, folders: &[std::path::PathBuf]) {
-        prepare(&self.session, &self.streamed, &self.lighting, &self.ready, folders);
+        prepare(&self.session, &self.streamed, &self.lighting, &self.mix, &self.ready, folders);
     }
 }
