@@ -30,6 +30,10 @@ pub struct Contribution {
     /// 0 to 1: intensity × fade in × fade out (× the item's and every
     /// enclosing clip's).
     pub level: f64,
+    /// 0 to 1: the fades alone (in × out, the clip's, the item's and every
+    /// enclosing clip's): how far a layer has crossfaded from what's under
+    /// it, as a desk's fader moves it. `level` over `fade` is its scale.
+    pub fade: f64,
     pub blend: Blend,
     pub priority: u8,
     /// The clip's fade and delay fan, if it has one.
@@ -80,6 +84,8 @@ pub struct ContributionRef<'a> {
     pub at: f64,
     pub phase: f64,
     pub level: f64,
+    /// The fades alone ([`Contribution::fade`]).
+    pub fade: f64,
     pub blend: Blend,
     pub priority: u8,
     pub fan: Option<&'a ClipFan>,
@@ -97,6 +103,7 @@ impl ContributionRef<'_> {
             at: self.at,
             phase: self.phase,
             level: self.level,
+            fade: self.fade,
             blend: self.blend,
             priority: self.priority,
             fan: self.fan.cloned(),
@@ -159,7 +166,7 @@ impl LightingItem {
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
         let beat = (tempo.beats_at(at).0 - origin) * item.rate;
         let level = envelope(t, item.length, item.fade_in.seconds, item.fade_out.seconds);
-        self.visit_at(beat, nested, &mut |c| f(ContributionRef { level: c.level * level, ..c }));
+        self.visit_at(beat, nested, &mut |c| f(ContributionRef { level: c.level * level, fade: c.fade * level, ..c }));
     }
 
     /// Every clip at `beat` of the content, as [`visit`](Self::visit)
@@ -185,7 +192,7 @@ impl LightingItem {
         for lane in self.lanes.iter().filter(|lane| !lane.muted) {
             let playing = |clip: &&Clip| !clip.muted && beat.is_none_or(|beat| clip.start <= beat && beat < clip.end());
             for clip in self.clips_in_order(lane.id).filter(playing) {
-                let (at, level) = match beat {
+                let (at, level, fade) = match beat {
                     Some(beat) => {
                         let t = beat - clip.start;
                         // A crossfade is the player's to make, from the clip
@@ -193,6 +200,7 @@ impl LightingItem {
                         // showed); the level doesn't also rise from nothing.
                         let stacked = outer.depth == 0 && clip.stacks();
                         let fade_in = if stacked || self.follows(clip).is_some() { 0.0 } else { clip.fade_in };
+                        let fade = outer.fade * envelope(t, clip.length, fade_in, clip.fade_out);
                         let level = outer.level * clip.intensity * envelope(t, clip.length, fade_in, clip.fade_out);
                         let mut at = clip.offset + t * clip.speed;
                         if clip.looped
@@ -200,9 +208,9 @@ impl LightingItem {
                         {
                             at = wrap(at, period);
                         }
-                        (Some(at), level)
+                        (Some(at), level, fade)
                     }
-                    None => (None, outer.level),
+                    None => (None, outer.level, outer.fade),
                 };
                 let mut path = outer.path;
                 path[outer.depth] = clip.id;
@@ -220,6 +228,7 @@ impl LightingItem {
                                 path,
                                 depth,
                                 level,
+                                fade,
                                 target,
                                 visited,
                             };
@@ -234,6 +243,7 @@ impl LightingItem {
                         at: at.unwrap_or(0.0),
                         phase: clip.phase,
                         level,
+                        fade,
                         blend: clip.blend,
                         priority: clip.priority,
                         fan: clip.fan.as_ref(),
@@ -341,6 +351,7 @@ struct Context<'t> {
     /// How many of `path` (and `visited`) are in use.
     depth: usize,
     level: f64,
+    fade: f64,
     target: Option<&'t Target>,
     visited: [ItemId; MAX_PATH],
 }
@@ -351,6 +362,7 @@ impl Context<'_> {
             path: [ClipId(0); MAX_PATH],
             depth: 0,
             level: 1.0,
+            fade: 1.0,
             target: None,
             visited: [ItemId(0); MAX_PATH],
         }
