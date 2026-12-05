@@ -1403,3 +1403,23 @@ fn add_lane_answers_the_new_lanes_ids() {
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 4);
 }
+
+/// The check takes `declared` as the review does: a dark count-in meant
+/// dark is listed under `declared`, and the check reads ok.
+#[test]
+fn the_check_takes_what_is_declared_dark() {
+    let (surface, lens) = song();
+    surface.call("marker.remove_region", json!({ "id": 1 })).unwrap();
+    surface.call("patch.set_focus_point", json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let placements = vec![
+        json!({ "lane": 1, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } }),
+        json!({ "lane": 2, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } }),
+    ];
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let plain = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    assert_eq!(plain["ok"], false, "the count-in before the verse is dark: {:#}", plain["findings"]);
+    let declared = lens.call("lighting.check", json!({ "per_second": 2, "declared": { "dark": ["before"] } })).unwrap();
+    assert_eq!(declared["ok"], true, "{:#}", declared["findings"]);
+    assert!(!declared["declared"].as_array().unwrap().is_empty());
+}

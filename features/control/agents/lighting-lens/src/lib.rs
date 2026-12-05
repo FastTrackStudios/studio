@@ -167,8 +167,8 @@ impl Lens {
             Op::new(
                 "lighting.check",
                 Effect::Reads,
-                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change.",
-                object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
+                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change. `declared` as lighting.review takes it: a dark section you meant (`declared.dark`, with `before` and `after` for the time outside the sections) is listed under `declared`, not as a finding.",
+                object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 }, "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } }, "busy_bars": { "type": "array", "items": { "type": "integer" } } }, "additionalProperties": false } }), &[]),
             ),
             Op::new(
                 "lighting.frame",
@@ -839,12 +839,19 @@ fn same_look(a: &Value, b: &Value) -> bool {
         })
 }
 
+/// Whether `args`' `declared.dark` names `section` (case aside; `before`
+/// and `after` the time outside the sections).
+fn declared_dark(args: &Value, section: &str) -> bool {
+    let section = section.to_lowercase();
+    args["declared"]["dark"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).any(|dark| dark == section || (section == BEFORE && dark == "before") || (section == AFTER && dark == "after"))
+}
+
 /// `lighting.review`: the show judged by the recipe's rules.
 fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let per_second = args["per_second"].as_f64().unwrap_or(4.0);
     let checked = check(project, &json!({ "per_second": per_second }))?;
     let declared = |key: &str| -> Vec<String> { args["declared"][key].as_array().map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_lowercase)).collect()).unwrap_or_default() };
-    let (dark_ok, same_ok) = (declared("dark"), declared("same"));
+    let same_ok = declared("same");
     let findings = checked["findings"].as_array().cloned().unwrap_or_default();
     let sections = checked["sections"].as_array().cloned().unwrap_or_default();
     let sizes: BTreeMap<String, usize> = project.patch.groups().iter().map(|group| (group.name.clone(), group.chans.len())).collect();
@@ -856,10 +863,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         }
         rules.push(answer);
     };
-    let declared_dark = |section: &str| {
-        let section = section.to_lowercase();
-        dark_ok.contains(&section) || (section == BEFORE && dark_ok.iter().any(|d| d == "before")) || (section == AFTER && dark_ok.iter().any(|d| d == "after"))
-    };
+    let declared_dark = |section: &str| declared_dark(args, section);
 
     // 1. Every section lit, unless declared dark.
     let unlit: Vec<Value> = findings
@@ -2060,7 +2064,11 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         .zip(&summaries)
         .map(|((name, a, b), groups)| json!({ "section": name, "name": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
         .collect();
-    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "ok": findings.is_empty() }))
+    // What's declared dark is said apart, not held against the show.
+    let (declared, findings): (Vec<Value>, Vec<Value>) = findings
+        .into_iter()
+        .partition(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark")) && f["section"].as_str().is_some_and(|section| declared_dark(args, section)));
+    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "declared": declared, "ok": findings.is_empty() }))
 }
 
 /// The spans the check sums up: each section (region) from `from` to `to`,
