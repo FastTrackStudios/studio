@@ -258,7 +258,7 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
     by_name(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" })).expect("the rig");
-    by_name(&engine, serde_json::json!({ "action": "palette.add_palette", "palette": { "name": "Red", "body": { "kind": "colour", "red": 1.0, "green": 0.0, "blue": 0.0 } } })).expect("a palette");
+    // The venue brings its own palettes with the rig (a colour named Red among them), so the column below presses that one.
     let group = engine.project.state().patch.groups()[0].name.clone();
     let column = serde_json::json!({ "id": 1, "name": "Front colour", "target": { "group": group }, "family": "colour", "tier": "look", "exclusive": "one", "entries": [{ "id": 1, "name": "Red", "mode": "latch", "content": { "content": "palette", "palette": { "kind": "colour", "name": "Red" } } }] });
     by_name(&engine, serde_json::json!({ "action": "desk.add_column", "index": 0, "column": column })).expect("a column");
