@@ -223,6 +223,16 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     let mut venue = Venue::load(&args.venue_dir)?;
     switch_environment_lights(&mut venue, &args.env_lights)?;
     let cameras = resolve_cameras(&args.venue_dir, &venue, args.camera_preset.as_deref())?;
+    // A still with no view, eye or camera asked for frames the whole rig.
+    if args.snapshot.is_some() && args.eye.is_none() && args.camera_preset.is_none() && !args.given("--view") {
+        let rig: Vec<Vec3> = venue.fixtures.iter().filter(|f| f.patched).map(|f| f.position.to_vec3()).collect();
+        #[expect(clippy::cast_precision_loss, clippy::as_conversions, reason = "a picture's aspect")]
+        let aspect = args.width as f32 / args.height.max(1) as f32;
+        if let Some((eye, look)) = ViewPreset::frame_points(&rig, view.fov_y_deg(), aspect) {
+            args.eye = Some(eye);
+            args.look = Some(look);
+        }
+    }
     tracing::info!(
         venue = %args.venue_dir.display(),
         fixtures = venue.fixtures.len(),

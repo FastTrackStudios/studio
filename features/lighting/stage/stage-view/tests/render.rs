@@ -7,7 +7,7 @@ use stage_picture::{Kind, StageFixture, StagePicture};
 use stage_view::StageView;
 
 fn picture() -> StagePicture {
-    let fixture = |chan, name: &str, x, kind, intensity, colour, pan| StageFixture { chan, name: name.into(), x, y: if kind == Kind::Mover { 3.0 } else { 0.0 }, kind, intensity, colour, pan, tilt: pan.map(|_| 60.0), patched: true };
+    let fixture = |chan, name: &str, x, kind, intensity, colour, pan| StageFixture { chan, name: name.into(), x, y: if kind == Kind::Mover { 3.0 } else { 0.0 }, kind, intensity, colour, pan, tilt: pan.map(|_| 60.0), patched: true, cell: None };
     StagePicture {
         fixtures: vec![
             fixture(1, "Par 1", -1.0, Kind::Wash, 1.0, [255, 0, 0], None),

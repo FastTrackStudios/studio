@@ -927,3 +927,31 @@ fn the_drums_hits_are_read_from_the_sessions_markers() {
     assert_eq!(hits["sections"][0]["onsets"][0]["kind"], "kick", "{hits}");
     assert_eq!(hits["notes"][0]["name"], "drums out", "{hits}");
 }
+
+/// A rig, a desk, a scheme set and the desk refreshed, then each undone in
+/// turn (the second pilot's finding 4: after import_venue and
+/// desk_from_rig, three undos left the desk's 109 columns).
+#[test]
+fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }));
+    press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
+    let made = engine.project.state().show.desk.clone();
+    assert!(!made.columns.is_empty());
+    press(&engine, serde_json::json!({ "action": "palette.add_scheme", "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }));
+    press(&engine, serde_json::json!({ "action": "palette.set_scheme", "scheme": "Song" }));
+    let refreshed = press(&engine, serde_json::json!({ "action": "desk_convert.refresh_desk" }));
+    let colour = engine.project.state().show.desk.columns.iter().find(|c| c.name == "Wall Bars colour").unwrap().entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    assert!(colour.contains(&"Primary".to_string()), "{refreshed}");
+    let undo = || press(&engine, serde_json::json!({ "action": "history.undo" }));
+    undo();
+    assert_eq!(engine.project.state().show.desk, made, "the refresh undone");
+    undo();
+    undo();
+    undo();
+    assert!(engine.project.state().show.desk.columns.is_empty(), "the desk undone");
+    undo();
+    assert_eq!(engine.project.state().patch.fixtures().count(), 0, "the rig undone");
+}

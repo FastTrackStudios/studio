@@ -197,6 +197,11 @@ pub struct ColourSystem {
     pub emitters: Vec<ColorChannel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wheel: Vec<WheelSlot>,
+    /// The wheel's slot order is a guess (the type's document says it
+    /// wasn't checked against a fixture): a colour picked from it may land
+    /// on a neighbouring slot in the room.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub wheel_guessed: bool,
 }
 
 /// The beam: angles in degrees, where known.

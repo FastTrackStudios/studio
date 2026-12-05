@@ -191,3 +191,35 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
     }
     Starting { desk, palettes: book.made, scenes: made_scenes }
 }
+
+/// `desk` with what a starting desk made now (`fresh`, [`starting_desk`]
+/// for the rig, palettes and scheme as they are) has and it doesn't: each
+/// column of a name both have given the entries it lacks (by name, after
+/// its own: a slot of a scheme added since, its hit), each column only
+/// `fresh` has added after the desk's. Nothing of the desk's own is changed
+/// or removed: an entry made by hand stays as it is.
+///
+/// # Panics
+/// Never: an entry is added only under a name its column hasn't.
+#[must_use]
+pub fn refreshed(desk: &Desk, fresh: &Desk) -> Desk {
+    let mut next = desk.clone();
+    for made in &fresh.columns {
+        match next.columns.iter().position(|c| c.name == made.name) {
+            Some(at) => {
+                let column = next.columns[at].clone();
+                for entry in made.entries.iter().filter(|e| !column.entries.iter().any(|own| own.name == e.name)) {
+                    let id = next.columns[at].entries.iter().map(|e| e.id.0).max().unwrap_or(0) + 1;
+                    let entry = Entry { id: EntryId(id), ..entry.clone() };
+                    next = next.apply(&DeskAction::AddDeskEntry { column: column.id, entry, index: usize::MAX }).expect("a name its column hasn't");
+                }
+            }
+            None => {
+                let id = ColumnId(next.columns.iter().map(|c| c.id.0).max().unwrap_or(0) + 1);
+                let index = next.columns.len();
+                next = next.apply(&DeskAction::AddColumn { column: Column { id, ..made.clone() }, index }).expect("a name the desk hasn't");
+            }
+        }
+    }
+    next
+}
