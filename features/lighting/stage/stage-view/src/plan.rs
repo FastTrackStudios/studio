@@ -72,7 +72,7 @@ mod tests {
     use stage_picture::Kind;
 
     fn fixture(x: f64, y: f64, kind: Kind, pan: Option<f32>, tilt: Option<f32>) -> StageFixture {
-        StageFixture { chan: 1, name: "f".into(), x, y, kind, intensity: 1.0, colour: [255, 255, 255], pan, tilt, patched: true }
+        StageFixture { chan: 1, name: "f".into(), x, y, kind, intensity: 1.0, colour: [255, 255, 255], pan, tilt, patched: true, cell: None }
     }
 
     #[test]

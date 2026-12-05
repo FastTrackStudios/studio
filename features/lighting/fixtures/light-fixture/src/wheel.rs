@@ -55,7 +55,11 @@ const NAMED: &[(&str, (f32, f32))] = &[
     ("light blue", (0.2000, 0.2500)),
     ("pale blue", (0.2000, 0.2500)),
     ("dark blue", (0.1481, 0.0603)),
-    ("orange", (0.6025, 0.3832)),
+    // A stage orange, as the show's colours are written (linear sRGB 1,
+    // 0.35, 0): the spectral orange's (0.6025, 0.3832) reads nearly red on
+    // a screen and in the show's colour space, so Amber matched a wheel's
+    // yellow over its orange (#1149).
+    ("orange", (0.5064, 0.4361)),
     ("cyan", (0.2419, 0.3705)),
     ("pink", (0.4100, 0.2600)),
     ("purple", (0.2700, 0.1200)),

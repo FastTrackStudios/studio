@@ -49,6 +49,9 @@ pub struct StageFixture {
     pub tilt: Option<f32>,
     /// It's in the patch at an address (else it's drawn dark, as unpatched).
     pub patched: bool,
+    /// The lamp it is of a fixture patched lamp by lamp (from 1; 0 the
+    /// fixture's own record): drawn beside its fixture, not on it.
+    pub cell: Option<u8>,
 }
 
 impl StageFixture {
@@ -141,6 +144,7 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
                 pan: if mover { wide(&Attribute::Pan, &Attribute::PanFine, 540.0) } else { None },
                 tilt: if mover { wide(&Attribute::Tilt, &Attribute::TiltFine, 270.0) } else { None },
                 patched: address.is_some(),
+                cell: patched.cell,
             };
             Reading { fixture, placed: placement.is_some(), address: address.map(|a| (a.universe, a.start_channel)), strobe: read(&Attribute::Strobe) }
         })
@@ -242,8 +246,20 @@ pub fn draw(picture: &StagePicture, (width, height): (u32, u32)) -> Vec<u8> {
             rgba[at..at + 3].copy_from_slice(&colour);
         }
     };
-    for fixture in &picture.fixtures {
+    // A fixture's lamps after everything (a tower's six lamps hang where
+    // its own record and the mover on it are, and were drawn under them),
+    // each a smaller disc on a ring round its fixture's place, in order.
+    let lamp = |fixture: &StageFixture| fixture.cell.filter(|cell| *cell > 0);
+    let order = picture.fixtures.iter().filter(|f| lamp(f).is_none()).chain(picture.fixtures.iter().filter(|f| lamp(f).is_some()));
+    for fixture in order {
         let (cx, cy) = at(fixture.x, fixture.y);
+        let (cx, cy, radius) = match lamp(fixture) {
+            Some(cell) => {
+                let angle = f64::from(cell - 1) * std::f64::consts::TAU / 6.0;
+                (cx + radius * 1.8 * angle.sin(), cy - radius * 1.8 * angle.cos(), (radius * 0.6).max(2.0))
+            }
+            None => (cx, cy, radius),
+        };
         let level = fixture.intensity.clamp(0.0, 1.0);
         let lit = fixture.colour.map(|c| (f32::from(c) * level).round() as u8);
         if let (Some(pan), Kind::Mover) = (fixture.pan, fixture.kind)

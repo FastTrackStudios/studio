@@ -1878,6 +1878,7 @@ actions! {
     DeskConvert("desk_convert", playback::DeskConvert, playback::DeskConvert) {
         ConvertShow "convert_show" Changes,
         DeskFromRig "desk_from_rig" Changes,
+        RefreshDesk "refresh_desk" Changes,
     }
     PatchImport("patch_import", patch::PatchImport, patch::PatchImport) {
         ImportVenue "import_venue" Changes,

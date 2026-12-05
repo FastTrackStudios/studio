@@ -1175,10 +1175,10 @@ pub fn spawn_gdtf_tree(
         ChildOf(parent),
     ));
     if node.is_pan {
-        entity.insert(PanJoint);
+        entity.insert(PanJoint { rest: node.local_rot });
     }
     if node.is_tilt {
-        entity.insert(TiltJoint);
+        entity.insert(TiltJoint { rest: node.local_rot });
     }
     let id = entity.id();
     nodes.push(id);
@@ -1267,11 +1267,18 @@ pub fn spawn_gdtf_tree(
     }
 }
 
-/// The node a live Pan reading rotates, per the fixture's own file.
+/// The node a live Pan reading rotates, per the fixture's own file: from
+/// its own rotation in the file (`rest`), which a reading turns, never
+/// replaces.
 #[derive(Component)]
-pub struct PanJoint;
+pub struct PanJoint {
+    pub rest: Quat,
+}
 
-/// The node a live Tilt reading rotates, per the fixture's own file.
+/// The node a live Tilt reading rotates, per the fixture's own file, from
+/// its `rest` as [`PanJoint`].
 #[derive(Component)]
-pub struct TiltJoint;
+pub struct TiltJoint {
+    pub rest: Quat,
+}
 

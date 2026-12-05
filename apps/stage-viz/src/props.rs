@@ -22,10 +22,10 @@ use bevy::world_serialization::WorldAssetRoot;
 use std::f32::consts::PI;
 
 /// The character meshes, relative to the asset root.
-const MEN: [&str; 2] = ["people/man-casual.glb", "people/man-casual-2.glb"];
+pub const MEN: [&str; 2] = ["people/man-casual.glb", "people/man-casual-2.glb"];
 
 /// The kit, relative to the asset root.
-const DRUM_KIT: &str = "props/drum-kit.glb";
+pub const DRUM_KIT: &str = "props/drum-kit.glb";
 
 /// Which real dimension of the venue record drives a model's scale.
 ///
@@ -54,7 +54,7 @@ pub enum Fit {
 /// treatment `spawn_drum_kit` gives the kit.
 pub struct GlbProp {
     /// Path relative to the asset root.
-    path: &'static str,
+    pub path: &'static str,
     /// Which record dimension `span` is measured against.
     fit: Fit,
     /// The model's own extent, in its own units, along the same real axis
@@ -160,6 +160,11 @@ const GLB_PROPS: &[(&str, GlbProp)] = &[
 
 /// The model for a prop name, if one is installed.
 #[must_use]
+/// Every model the props above are drawn with, by its path in the assets.
+pub fn glb_paths() -> impl Iterator<Item = &'static str> {
+    GLB_PROPS.iter().map(|(_, prop)| prop.path)
+}
+
 pub fn glb_prop_for(name: &str) -> Option<&'static GlbProp> {
     GLB_PROPS
         .iter()

@@ -175,3 +175,64 @@ fn the_golden_lights_the_rig_its_bytes_light() {
     assert!(!lit.is_empty(), "something is lit a minute into Out of the Black");
     assert_eq!(lit, expected);
 }
+
+/// A mover's beam tilts with its tilt bytes (#1149: the 3D view showed
+/// Room 138's heads pointing the same way at tilt 17° and 91°, the
+/// picture reading them apart): one head driven to two tilts 100° apart,
+/// its beam's direction in the room turns by about that much.
+#[test]
+fn a_movers_beam_turns_with_its_tilt() {
+    let venue = room138();
+    let mover = (0..venue.fixtures.len())
+        .find(|i| venue.patch().get(*i).is_some_and(|p| p.map.channels.iter().any(|(_, a)| *a == Attribute::Tilt)))
+        .expect("room138 has a mover");
+    let patch = venue.patch().get(mover).unwrap().clone();
+    let offset = |wanted: &Attribute| patch.map.channels.iter().find(|(_, attr)| attr == wanted).map(|(offset, _)| usize::from(*offset));
+    let start = usize::from(patch.address.start_channel) - 1;
+    // The wire's tilt: degrees from the middle over 270° (the encoder's).
+    let byte = |degrees: f32| ((degrees / 270.0 + 0.5) * 255.0).round() as u8;
+    let frame = |tilt: f32| {
+        let mut frame = [0_u8; 512];
+        frame[start + offset(&Attribute::Tilt).unwrap()] = byte(tilt);
+        if let Some(pan) = offset(&Attribute::Pan) {
+            frame[start + pan] = byte(0.0);
+        }
+        if let Some(dimmer) = offset(&Attribute::Dimmer) {
+            frame[start + dimmer] = 255;
+        }
+        frame
+    };
+    // A head's first reading lands at once (its motors pace the moves
+    // after): a scene for each tilt.
+    let beam = |tilt: f32| -> Vec3 {
+        let dmx = DmxUniverses::new();
+        dmx.write_universe(patch.address.universe, &frame(tilt));
+        let mut app = scene(room138(), &dmx);
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let mut emitters = world.query::<(&BeamEmitter, &GlobalTransform)>();
+        let (_, at) = emitters.iter(world).find(|(e, _)| e.fixture == mover).expect("the mover's emitter");
+        at.compute_transform().rotation * Vec3::NEG_Z
+    };
+    let (low, high) = (beam(-20.0), beam(80.0));
+    let turned = low.angle_between(high).to_degrees();
+    assert!((turned - 100.0).abs() < 15.0, "the beam turned {turned:.1}° for a 100° tilt ({low:?} -> {high:?})");
+}
+
+/// A still with no view asked for frames the whole rig (#1149: the house
+/// view cut Room 138's tree pars off): every fixture inside the view the
+/// framed eye looks along.
+#[test]
+fn a_still_frames_every_fixture_of_the_rig() {
+    let venue = room138();
+    let rig: Vec<Vec3> = venue.fixtures.iter().filter(|f| f.patched).map(|f| f.position.to_vec3()).collect();
+    let (fov, aspect) = (60.0_f32, 1600.0 / 1000.0);
+    let (eye, look) = stage_viz::ViewPreset::frame_points(&rig, fov, aspect).expect("a rig");
+    let forward = (look - eye).normalize();
+    let half = (fov.to_radians() * 0.5).min(((fov.to_radians() * 0.5).tan() * aspect).atan());
+    for point in &rig {
+        let angle = forward.angle_between((*point - eye).normalize());
+        assert!(angle <= half, "a fixture at {point:?} is {:.1}° off the view's centre, the view {:.1}°", angle.to_degrees(), half.to_degrees());
+    }
+}

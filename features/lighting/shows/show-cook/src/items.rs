@@ -148,6 +148,25 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
     }
 }
 
+/// Whether the library's effect `name` only moves relatively (its every
+/// step a `Delta`, a relative fan or a focus delta) and moves pan or tilt:
+/// a circle, a sway, a nod. Played over a look, it moves each head about
+/// wherever the look aims it, not from the rest (#1149: a circle over the
+/// movers' Audience aim put every head on the circle's own offset).
+#[must_use]
+pub fn moves_relatively(name: &str, show: &Show<'_>) -> bool {
+    let Some(recipe) = show.library.get(name) else { return false };
+    let applies: Vec<&RecipeApply> = recipe.steps.iter().flat_map(|step| step.apply.iter()).collect();
+    let relative = |apply: &&RecipeApply| matches!(apply, RecipeApply::Delta(_) | RecipeApply::FocusDelta(_) | RecipeApply::Fan { relative: true, .. } | RecipeApply::FanKeyframes { relative: true, .. });
+    let moves = |apply: &&RecipeApply| match apply {
+        RecipeApply::Delta(values) => values.iter().any(|(attr, _)| matches!(attr, Attribute::Pan | Attribute::Tilt)),
+        RecipeApply::Fan { attr, .. } | RecipeApply::FanKeyframes { attr, .. } => matches!(attr, Attribute::Pan | Attribute::Tilt),
+        RecipeApply::FocusDelta(_) => true,
+        _ => false,
+    };
+    !applies.is_empty() && applies.iter().all(relative) && applies.iter().any(moves)
+}
+
 /// What a contribution sets: its values and its colour intents.
 type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 
@@ -236,7 +255,7 @@ pub fn values_of(
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let elapsed = (contribution.at * seconds_per_beat) as f32;
         let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock) else { continue };
-        out.add(values, own, contribution);
+        out.add(values, own, contribution, relative(contribution, show), defaults);
     }
     out.over(defaults)
 }
@@ -248,16 +267,31 @@ struct Layers {
     intents: HashMap<ChanId, Intent>,
     /// The priority each dimmer was set at: within one, the higher wins.
     dimmed: HashMap<ChanId, u8>,
+    /// Relative movers' pan and tilt offsets, added over the rest at the end.
+    moved: HashMap<(ChanId, Attribute), f32>,
+}
+
+/// Whether `contribution` plays an effect that only moves relatively
+/// ([`moves_relatively`]).
+fn relative(contribution: &Contribution, show: &Show<'_>) -> bool {
+    matches!(&contribution.content, ClipContent::Effect { effect, .. } if moves_relatively(effect, show))
 }
 
 impl Layers {
     /// What `contribution` sets (`values`, `own` intents), at its level,
     /// blended over what's there.
-    fn add(&mut self, values: HashMap<(ChanId, Attribute), f32>, own: HashMap<ChanId, Intent>, contribution: &Contribution) {
-        let Layers { out, intents, dimmed } = self;
+    /// A relative mover's pan and tilt are offsets from `defaults`, kept to
+    /// add over everything at the end.
+    fn add(&mut self, values: HashMap<(ChanId, Attribute), f32>, own: HashMap<ChanId, Intent>, contribution: &Contribution, relative: bool, defaults: &HashMap<(ChanId, Attribute), f32>) {
+        let Layers { out, intents, dimmed, moved } = self;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         for (key, value) in values {
+            if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
+                let rest = defaults.get(&key).copied().unwrap_or(0.0);
+                *moved.entry(key).or_insert(0.0) += value - rest;
+                continue;
+            }
             let value = if key.1 == Attribute::Dimmer { value * level } else { value };
             match contribution.blend {
                 // The latest takes over what it sets; a dimmer is the
@@ -286,7 +320,11 @@ impl Layers {
 
     /// Everything stacked, over `defaults`.
     fn over(self, defaults: &HashMap<(ChanId, Attribute), f32>) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
-        let Layers { mut out, intents, .. } = self;
+        let Layers { mut out, intents, moved, .. } = self;
+        for (key, offset) in moved {
+            let base = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
+            out.insert(key, base + offset);
+        }
         for (key, value) in defaults {
             out.entry(key.clone()).or_insert(*value);
         }
@@ -351,7 +389,8 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
             content(contribution, lists, &show, stage, elapsed, clock)
         };
         if let Some((values, own)) = layer {
-            out.add(values, own, contribution);
+            let relative = !in_stack && relative(contribution, &show);
+            out.add(values, own, contribution, relative, &stage.defaults);
         }
     }
     let (values, intents) = out.over(&stage.defaults);

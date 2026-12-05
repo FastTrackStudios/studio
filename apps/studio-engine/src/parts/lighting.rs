@@ -72,11 +72,14 @@ impl Engine {
                 Ok(answer(serde_json::to_value(self.live_now(&lighting))))
             }
             // The show made presses of a desk (#1149): one undo step.
-            Action::DeskConvert(playback::DeskConvert::ConvertShow) => Ok(answer(Ok(self.convert_show()?))),
-            Action::DeskConvert(playback::DeskConvert::DeskFromRig) => Ok(answer(Ok(self.desk_from_rig()?))),
+            // Each one undo step, the caller's (recorded as theirs, so
+            // their undo takes it back).
+            Action::DeskConvert(playback::DeskConvert::ConvertShow) => Ok(answer(Ok(self.convert_show(request.by)?))),
+            Action::DeskConvert(playback::DeskConvert::DeskFromRig) => Ok(answer(Ok(self.desk_from_rig(request.by, false)?))),
+            Action::DeskConvert(playback::DeskConvert::RefreshDesk) => Ok(answer(Ok(self.desk_from_rig(request.by, true)?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
-                Ok(answer(Ok(self.import_venue(venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
+                Ok(answer(Ok(self.import_venue(request.by, venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
             }
             // Where the drums hit, from the session's markers.
             Action::LightingItemRead(lighting_item::LightingItemRead::DrumHits) => {
@@ -98,11 +101,13 @@ impl Engine {
     }
 
     /// A starting desk from the rig and the show's palettes and effects,
-    /// with the palettes it names made, as one undo step: what was made.
-    fn desk_from_rig(&self) -> Result<serde_json::Value, actions::Refusal> {
+    /// with the palettes it names made, as one undo step, `by`'s: what was
+    /// made. `refresh`: given to the desk there is (what it lacks added,
+    /// nothing of its own changed); else refused while there is one.
+    fn desk_from_rig(&self, by: session::Author, refresh: bool) -> Result<serde_json::Value, actions::Refusal> {
         use project::ProjectAction;
         let project = self.project.state();
-        if !project.show.desk.columns.is_empty() {
+        if !refresh && !project.show.desk.columns.is_empty() {
             return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
         }
         let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library)
@@ -119,10 +124,14 @@ impl Engine {
             }
             actions.push(ProjectAction::Show(show::ShowAction::SetLibrary { library }));
         }
-        actions.extend(project.show.desk.actions_to(&made.desk).into_iter().map(ProjectAction::Desk));
+        let desk = if refresh { desk_items::refreshed(&project.show.desk, &made.desk) } else { made.desk.clone() };
+        let before: std::collections::BTreeMap<u32, usize> = project.show.desk.columns.iter().map(|c| (c.id.0, c.entries.len())).collect();
+        actions.extend(project.show.desk.actions_to(&desk).into_iter().map(ProjectAction::Desk));
+        let name = if refresh { "desk_convert.refresh_desk" } else { "desk_convert.desk_from_rig" };
         self.project.execute_all(actions).map_err(actions::Refusal::from)?;
+        self.record(by, vec![name.to_string()], None);
         Ok(serde_json::json!({
-            "columns": made.desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len() })).collect::<Vec<_>>(),
+            "columns": desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len(), "added": c.entries.len() - before.get(&c.id.0).copied().unwrap_or(0) })).collect::<Vec<_>>(),
             "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
             "scenes_made": made.scenes.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
         }))
@@ -131,7 +140,7 @@ impl Engine {
     /// Every lighting item made presses of a desk made for them, the FX
     /// palettes its entries name added, as one undo step: what was made,
     /// and how many clips stay as they were (no press plays them).
-    fn convert_show(&self) -> Result<serde_json::Value, actions::Refusal> {
+    fn convert_show(&self, by: session::Author) -> Result<serde_json::Value, actions::Refusal> {
         use project::ProjectAction;
         let project = self.project.state();
         if !project.show.desk.columns.is_empty() {
@@ -153,6 +162,7 @@ impl Engine {
             actions.push(ProjectAction::Item(item::ItemAction::SetItemData { id: item.id, data: lit.to_data() }));
         }
         self.project.execute_all(actions).map_err(actions::Refusal::from)?;
+        self.record(by, vec!["desk_convert.convert_show".to_string()], None);
         Ok(serde_json::json!({
             "columns": converted.desk.columns.len(),
             "entries": converted.desk.columns.iter().map(|c| c.entries.len()).sum::<usize>(),
@@ -167,7 +177,7 @@ impl Engine {
     /// for `profile` (a path; Studio's own `ignition.ig-profile` by
     /// default), its fixture types from those Studio carries, as one undo step; what came in,
     /// and what didn't (fixtures whose type Studio doesn't know).
-    fn import_venue(&self, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
+    fn import_venue(&self, by: session::Author, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
         use patch::PatchImportError as E;
         // A venue folder by its path (an installed Studio's way), else by
         // name among the lighting data's venues, where a checkout has them.
@@ -191,6 +201,7 @@ impl Engine {
         }
         let made = show_import::venue::venue_actions(&self.project.state(), &imported).map_err(|why| E::Unreadable { why: why.to_string() })?;
         self.project.execute_all(made.actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        self.record(by, vec!["patch_import.import_venue".to_string()], None);
         let (patch, _) = imported.patch.buildable();
         let notes = made.notes;
         Ok(serde_json::json!({

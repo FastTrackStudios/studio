@@ -253,3 +253,102 @@ fn a_placement_is_a_history_update_the_size_of_the_edit() {
     let palette = doc.execute_all(&[project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Cold", palette::Body::Colour(palette::Colour::rgb(0.2, 0.4, 1.0))) })]).unwrap();
     assert!(palette.len() < 1_000, "a palette: {} bytes", palette.len());
 }
+
+/// A movement effect moves each head about where the look aims it (the
+/// second pilot's finding 1: with "circle" on the movers aimed at
+/// Audience Front, every head had the circle's own pan and tilt). Under
+/// circle, sway and nod the four heads keep their aim's spread, all
+/// moved by one offset.
+#[test]
+fn a_movement_effect_moves_each_head_about_its_aim() {
+    let room = room();
+    let heads = |fx: Option<&str>| -> Vec<(f32, f32)> {
+        let mut presses = vec![(column(&room, "Movers position"), "Audience Front", 1.0), (column(&room, "Movers level"), "Full", 1.0)];
+        if let Some(fx) = fx {
+            presses.push((column(&room, "Movers FX"), fx, 1.0));
+        }
+        let read = shown(&room, &[pressing(&presses)]);
+        of_group(&room, &read, "Movers").iter().map(|r| (r.fixture.pan.unwrap(), r.fixture.tilt.unwrap())).collect()
+    };
+    let aimed = heads(None);
+    assert!(aimed.windows(2).any(|w| (w[0].0 - w[1].0).abs() > 5.0), "the heads aim apart: {aimed:?}");
+    for fx in ["circle", "sway", "nod"] {
+        let moved = heads(Some(fx));
+        let offset = (moved[0].0 - aimed[0].0, moved[0].1 - aimed[0].1);
+        for (head, (now, was)) in moved.iter().zip(&aimed).enumerate() {
+            assert!((now.0 - was.0 - offset.0).abs() < 2.5 && (now.1 - was.1 - offset.1).abs() < 2.5, "{fx}, head {head}: {now:?} from {was:?}, the others moved by {offset:?}");
+        }
+        assert!(moved != aimed, "{fx} moves them");
+    }
+}
+
+/// Each of Room 138's colours on its movers' wheel (white, red, pale blue,
+/// orange, blue, yellow, green, pink) lands on the slot a person would
+/// choose (the second pilot's finding 3: Amber and Deep Amber took yellow
+/// though there's an orange; Gold, Straw and Warm White took white; Blue
+/// took pale blue). The wheel's order is the data's guess, and the type
+/// says so.
+#[test]
+fn each_colour_takes_the_wheel_slot_a_person_would() {
+    let room = room();
+    let chan = room.patch.groups().iter().find(|g| g.name == "Movers").unwrap().chans[0];
+    let head = room.patch.get(chan).unwrap();
+    let kind = room.fixtures.get(&head.fixture.fixture_type).unwrap();
+    assert!(kind.colour.wheel_guessed, "the heads' wheel order is unverified, and said");
+    let wheel = kind.modes.get(&head.fixture.mode).unwrap().channels.offset_of(&fixture::Attribute::ColorWheel { slot: 0 }).unwrap();
+    let at = usize::from(head.addresses[0].start_channel) - 1 + usize::from(wheel);
+    let slot = |colour: &str| -> String {
+        let b = bytes(&room, &[pressing(&[(column(&room, "Movers colour"), colour, 1.0), (column(&room, "Movers level"), "Full", 1.0)])]);
+        kind.colour.wheel.iter().min_by_key(|s| s.value.abs_diff(b[at])).unwrap().name.clone()
+    };
+    for (colour, want) in [
+        ("Open White", "white"),
+        ("Warm White", "white"),
+        ("Cool White", "white"),
+        ("Straw", "yellow"),
+        ("Gold", "yellow"),
+        ("Amber", "orange"),
+        ("Deep Amber", "orange"),
+        ("Red", "red"),
+        ("Deep Red", "red"),
+        ("Magenta", "pink"),
+        ("Pink", "pink"),
+        ("Sky", "pale blue"),
+        ("Cyan", "pale blue"),
+        ("Blue", "blue"),
+        ("Deep Blue", "blue"),
+        ("Congo", "blue"),
+        ("Green", "green"),
+        ("Deep Green", "green"),
+    ] {
+        assert_eq!(slot(colour), want, "{colour}");
+    }
+}
+
+/// A desk made before the song had a scheme, refreshed after: the colour
+/// columns gain the scheme's slots, the hit columns their hits, and an
+/// entry made by hand stays (the second pilot's finding 4: a second
+/// desk_from_rig was refused, the slots never came). Refreshed again,
+/// nothing changes.
+#[test]
+fn a_desk_refreshed_gains_the_schemes_slots_and_keeps_its_own() {
+    let room = room();
+    let effects: Vec<(String, bool)> = Vec::new();
+    let mut desk = room.show.desk.clone();
+    let colour = column(&room, "Wall Bars colour");
+    let mine = playback::Entry { id: playback::EntryId(900), name: "My Teal".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+    desk = desk.apply(&playback::DeskAction::AddDeskEntry { column: colour, entry: mine.clone(), index: 0 }).unwrap();
+    let mut palettes = room.show.palettes.clone();
+    palettes = palettes.apply(&palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: "Song".into(), slots: [("Primary".to_string(), "Blue".to_string()), ("Accent".to_string(), "Red".to_string())].into_iter().collect(), meta: palette::Meta::default() } }).unwrap();
+    let scenes: Vec<String> = room.show.library.scenes.keys().cloned().collect();
+    let fresh = desk_items::starting_desk(&room.patch, &room.fixtures, &palettes, &effects, &scenes);
+    let refreshed = desk_items::refreshed(&desk, &fresh.desk);
+    let names = |desk: &playback::Desk, name: &str| desk.columns.iter().find(|c| c.name == name).unwrap().entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let colours = names(&refreshed, "Wall Bars colour");
+    assert!(colours.contains(&"Primary".to_string()) && colours.contains(&"Accent".to_string()), "{colours:?}");
+    assert_eq!(colours[0], "My Teal", "the hand-made entry kept, where it was");
+    assert!(names(&refreshed, "Wall Bars hits").contains(&"Accent Full".to_string()));
+    assert!(fresh.scenes.iter().any(|(n, _)| n == "Accent Full"), "its scene made with it");
+    assert_eq!(refreshed.columns.len(), desk.columns.len(), "no column added: the groups are the same");
+    assert_eq!(desk_items::refreshed(&refreshed, &fresh.desk), refreshed, "again: nothing");
+}

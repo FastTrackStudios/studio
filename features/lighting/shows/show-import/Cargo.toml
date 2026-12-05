@@ -16,6 +16,7 @@ lighting-item.workspace = true
 item.workspace = true
 track.workspace = true
 marker.workspace = true
+fixture.workspace = true
 patch.workspace = true
 project.workspace = true
 show-cook.workspace = true

@@ -316,6 +316,7 @@ impl FixtureType {
             colour: fixture::ColourSystem {
                 emitters: Vec::new(),
                 wheel,
+                wheel_guessed: self.wheels.as_ref().is_some_and(|w| w.extra.get("color_order_guess").and_then(serde_json::Value::as_bool) == Some(true)),
             },
             beam: fixture::Beam::default(),
             // How far it turns, where the document knows both ranges: what
