@@ -482,10 +482,20 @@ fn content_of(args: &Value) -> Result<ClipContent, Fault> {
     }
 }
 
-/// Seconds on the timeline as beats of `item`'s content (the clip's time).
+/// The grid a clip's beats are snapped to: a millionth of a beat, far
+/// finer than anything heard (a microsecond at 60 bpm), far coarser than
+/// the rounding of a seconds-to-beats conversion (about 1e-14).
+const BEAT_GRID: f64 = 1_000_000.0;
+
+/// Seconds on the timeline as beats of `item`'s content (the clip's time),
+/// snapped to [`BEAT_GRID`]. Two spans that touch in seconds or bars (one's
+/// end the next one's start) convert through the tempo map to beats that
+/// can differ by a rounding, and the lane refuses the pair as overlapping;
+/// snapped, the same time is the same beat, and touching is legal.
 fn beats_in(tempo: &TempoMap, item: &item::Item, at: f64) -> f64 {
     let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
-    (tempo.beats_at(Seconds(at)).0 - tempo.beats_at(Seconds(item.position - item.offset)).0) * rate
+    let beats = (tempo.beats_at(Seconds(at)).0 - tempo.beats_at(Seconds(item.position - item.offset)).0) * rate;
+    (beats * BEAT_GRID).round() / BEAT_GRID
 }
 
 /// Where `at` (a section, bars or seconds) is, in seconds.
