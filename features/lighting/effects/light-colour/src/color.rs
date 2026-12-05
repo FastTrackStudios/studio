@@ -741,16 +741,27 @@ pub fn nearest_wheel_slot(intent: &Intent, slots: &[(u8, Intent)]) -> Option<u8>
 
 /// [`nearest_wheel_slot`] over slots however they're held: nothing copied.
 pub fn nearest_wheel_slot_of<'i>(intent: &Intent, slots: impl IntoIterator<Item = (u8, &'i Intent)>) -> Option<u8> {
-    let want = intent.xyy()?;
+    let want = chroma_ab(intent.xyy()?);
     let mut best: Option<(u8, f32)> = None;
     for (slot, colour) in slots {
-        let Some(c) = colour.xyy() else { continue };
-        let d = (c.x - want.x).mul_add(c.x - want.x, (c.y - want.y).powi(2));
+        let Some(c) = colour.xyy().map(chroma_ab) else { continue };
+        let d = (c.0 - want.0).mul_add(c.0 - want.0, (c.1 - want.1).powi(2));
         if best.is_none_or(|(_, bd)| d < bd) {
             best = Some((slot, d));
         }
     }
     best.map(|(slot, _)| slot)
+}
+
+/// A chromaticity's CIELAB a* and b* (at a luminance of 1, D65): where a
+/// wheel's slot is matched, its hue and saturation as an eye weighs them.
+/// Plain xy distance put a stage red (0.59, 0.34) nearer a wheel's orange
+/// than its red (#1149: a mover pressed Red showed orange).
+fn chroma_ab(xyy: Xyy) -> (f32, f32) {
+    let xyz = Xyy { luminance: 1.0, ..xyy }.to_xyz();
+    let f = |t: f32| if t > 0.008_856 { t.cbrt() } else { 7.787_f32.mul_add(t, 16.0 / 116.0) };
+    let (fx, fy, fz) = (f(xyz.x / 0.950_47), f(xyz.y), f(xyz.z / 1.088_83));
+    (500.0 * (fx - fy), 200.0 * (fy - fz))
 }
 
 // --- Solve ---------------------------------------------------------------

@@ -109,8 +109,18 @@ const CHART: &str = "chart";
 const SAFETY: &str = "light-safety";
 /// The show's typed palettes and schemes (`palette.*`), one value.
 const PALETTES: &str = "palettes";
-/// The show's desk (`desk.*`), one value.
+/// The show's desk (`desk.*`) as one value: a document from before its
+/// columns were records of their own (read, never written now).
 const DESK: &str = "desk";
+/// The desk's columns, a record each by id, and their order (#1149: a
+/// whole desk rewritten for one entry made a placement's history the
+/// size of the desk).
+const DESK_COLUMNS: &str = "desk-columns";
+const DESK_ORDER: &str = "desk-order";
+/// The show's palettes, a record each by `kind/name`, and their order; the
+/// schemes and the one in use stay the one `palettes` value.
+const PALETTE_RECORDS: &str = "palette-records";
+const PALETTE_ORDER: &str = "palette-order";
 const LEVELERS: &str = "levelers";
 const POOLS: &str = "automation-pools";
 /// Each track's automation mode that isn't trim-read, by track id (`master`
@@ -800,7 +810,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
         patch: read_patch(doc),
-        show: show::ShowDocument { palettes: song_value(doc, PALETTES).unwrap_or_default(), desk: song_value(doc, DESK).unwrap_or_default(), ..read_show(doc) },
+        show: show::ShowDocument { palettes: read_palettes(doc), desk: read_desk(doc), ..read_show(doc) },
         track_marks: read_track_marks(doc),
         points_of_interest: marker::PointsOfInterest::from_parts(read_records::<marker::PointOfInterest>(doc, POINTS).into_iter().map(|(_, p)| p)),
         mix_variants: read_mix_variants(doc),
@@ -821,6 +831,72 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
     }
+}
+
+/// The desk: its column records in their order; a document from before
+/// them, its one value.
+fn read_desk(doc: &LoroDoc) -> playback::Desk {
+    let columns = read_records::<playback::Column>(doc, DESK_COLUMNS);
+    if columns.is_empty() {
+        return song_value(doc, DESK).unwrap_or_default();
+    }
+    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns) }
+}
+
+/// The desk as column records: a changed column field by field, its order.
+/// A document holding the desk as one value has it moved to records.
+fn write_desk(doc: &LoroDoc, before: &playback::Desk, after: &playback::Desk) -> LoroResult<()> {
+    let records = doc.get_map(DESK_COLUMNS);
+    let moving = records.is_empty() && doc.get_map(SONG).get(DESK).is_some();
+    if before == after && !moving {
+        return Ok(());
+    }
+    let keyed = |desk: &playback::Desk| -> BTreeMap<String, Fields> { desk.columns.iter().map(|c| (c.id.0.to_string(), fields_of(c))).collect() };
+    let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
+    write_records(&records, &was, &keyed(after))?;
+    write_order(&doc.get_movable_list(DESK_ORDER), &after.columns.iter().map(|c| c.id.0.to_string()).collect::<Vec<_>>())?;
+    if moving {
+        doc.get_map(SONG).delete(DESK)?;
+    }
+    Ok(())
+}
+
+/// A palette's record key: its kind and name.
+fn palette_key(palette: &palette::Palette) -> String {
+    format!("{}/{}", serde_json::to_value(palette.kind()).ok().and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default(), palette.name)
+}
+
+/// The palettes: their records in order, the schemes and the one in use
+/// from the `palettes` value; a document from before the records, that
+/// value whole.
+fn read_palettes(doc: &LoroDoc) -> palette::Palettes {
+    let base: palette::Palettes = song_value(doc, PALETTES).unwrap_or_default();
+    let records = read_records::<palette::Palette>(doc, PALETTE_RECORDS);
+    if records.is_empty() {
+        return base;
+    }
+    palette::Palettes { palettes: in_order(&read_list(doc, PALETTE_ORDER), records), ..base }
+}
+
+/// The palettes as records (a changed one field by field) and their order,
+/// the schemes and the one in use as the `palettes` value (its palettes
+/// left out). A document holding them all as one value has them moved.
+fn write_palettes(doc: &LoroDoc, before: &palette::Palettes, after: &palette::Palettes) -> LoroResult<()> {
+    let records = doc.get_map(PALETTE_RECORDS);
+    let rest = |palettes: &palette::Palettes| palette::Palettes { palettes: Vec::new(), ..palettes.clone() };
+    let moving = records.is_empty() && song_value::<palette::Palettes>(doc, PALETTES).is_some_and(|old| !old.palettes.is_empty());
+    if before == after && !moving {
+        return Ok(());
+    }
+    let keyed = |palettes: &palette::Palettes| -> BTreeMap<String, Fields> { palettes.palettes.iter().map(|p| (palette_key(p), fields_of(p))).collect() };
+    let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
+    write_records(&records, &was, &keyed(after))?;
+    write_order(&doc.get_movable_list(PALETTE_ORDER), &after.palettes.iter().map(palette_key).collect::<Vec<_>>())?;
+    if moving {
+        doc.get_map(SONG).insert(PALETTES, to_loro(&serde_json::to_value(rest(after)).expect("our own values serialize")))?;
+        return Ok(());
+    }
+    write_song_value(doc, PALETTES, &rest(before), &rest(after))
 }
 
 /// A value of the song's, or `None` when it isn't there or a merge left it
@@ -904,8 +980,8 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_song_value(doc, KEY, &before.key, &after.key)?;
     write_song_value(doc, CHART, &before.chart, &after.chart)?;
     write_song_value(doc, SAFETY, &before.safety, &after.safety)?;
-    write_song_value(doc, PALETTES, &before.show.palettes, &after.show.palettes)?;
-    write_song_value(doc, DESK, &before.show.desk, &after.show.desk)?;
+    write_palettes(doc, &before.show.palettes, &after.show.palettes)?;
+    write_desk(doc, &before.show.desk, &after.show.desk)?;
     let levelers = |project: &ProjectState| keyed(project.levelers.tracks().map(|(track, leveler)| (track.0, leveler)));
     write_records(&doc.get_map(LEVELERS), &levelers(before), &levelers(after))?;
     let pools = |project: &ProjectState| keyed(project.automation_items.pools().iter().map(|pool| (pool.id.0, pool)));
@@ -1097,6 +1173,10 @@ fn show_fields(project: &ProjectState) -> Fields {
     let mut fields = fields_of(&project.show);
     fields.remove("lists");
     fields.remove("library");
+    // Their own records (`write_palettes`, `write_desk`): here, every edit
+    // of the show wrote both whole again.
+    fields.remove("palettes");
+    fields.remove("desk");
     fields
 }
 
@@ -1131,6 +1211,12 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
         let own = doc.get_map(SHOW);
         let had = (!own.is_empty()).then(|| show_fields(before));
         write_fields(&own, had.as_ref(), &show_fields(after))?;
+        // A document from before kept them here too: gone, read from their own.
+        for stale in ["palettes", "desk"] {
+            if own.get(stale).is_some() {
+                own.delete(stale)?;
+            }
+        }
         write_records(&doc.get_map(CUE_LISTS), &cue_list_records(before), &cue_list_records(after))?;
         write_order(
             &doc.get_movable_list(CUE_LIST_ORDER),
@@ -2237,5 +2323,45 @@ mod items_read_again {
             .unwrap();
         theirs.receive(&[change]).unwrap();
         assert_eq!(theirs.state(), view(&theirs.doc));
+    }
+}
+
+#[cfg(test)]
+mod desk_records {
+    use super::*;
+
+    fn desk() -> playback::Desk {
+        let column = |id: u32, name: &str| playback::Column::new(playback::ColumnId(id), name, None, playback::Family::Colour);
+        playback::Desk { columns: vec![column(1, "Front colour"), column(2, "Back colour")] }
+    }
+
+    fn palettes() -> palette::Palettes {
+        palette::Palettes { palettes: vec![palette::Palette::new("Red", palette::Body::Colour(palette::Colour::rgb(1.0, 0.0, 0.0)))], ..palette::Palettes::default() }
+    }
+
+    /// A document from before the desk's columns and the palettes were
+    /// records of their own (each one value, and copies in the show's
+    /// fields) reads them; its next edit moves them to records, and an
+    /// edit of one column writes that column, not the desk (#1149).
+    #[test]
+    fn a_desk_kept_as_one_value_reads_and_moves_to_records() {
+        let mut doc = LoroProject::new(1);
+        let song = doc.doc.get_map(SONG);
+        song.insert(DESK, to_loro(&serde_json::to_value(desk()).unwrap())).unwrap();
+        song.insert(PALETTES, to_loro(&serde_json::to_value(palettes()).unwrap())).unwrap();
+        doc.doc.commit();
+        *doc.seen.lock().unwrap() = None;
+        let read = doc.state();
+        assert_eq!((read.show.desk.clone(), read.show.palettes.clone()), (desk(), palettes()), "the old form reads");
+        let entry = playback::Entry { id: playback::EntryId(1), name: "OFF".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+        doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: playback::ColumnId(2), entry: entry.clone(), index: 0 })]).unwrap();
+        assert!(doc.doc.get_map(SONG).get(DESK).is_none() && !doc.doc.get_map(DESK_COLUMNS).is_empty(), "moved to records");
+        *doc.seen.lock().unwrap() = None;
+        let after = doc.state();
+        assert_eq!(after.show.desk.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Front colour", "Back colour"], "in order");
+        assert_eq!(after.show.desk.columns[1].entries, vec![entry.clone()]);
+        assert_eq!(after.show.palettes, palettes(), "the palettes too");
+        let one = doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: playback::ColumnId(1), entry, index: 0 })]).unwrap();
+        assert!(one.len() < 2_000, "one column's change, {} bytes", one.len());
     }
 }

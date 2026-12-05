@@ -6,4 +6,5 @@ mod items_vs_cue_list;
 mod scenes;
 mod rig;
 mod presses;
+mod pilot;
 mod session_stage;

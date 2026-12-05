@@ -36,6 +36,8 @@ playback.workspace = true
 desk-items.workspace = true
 # Where its drums hit, read from its markers.
 drum-hits.workspace = true
+# What the rig shows, read as the stage reads it.
+stage-picture.workspace = true
 lighting-data.workspace = true
 session-text.workspace = true
 loro-project.workspace = true

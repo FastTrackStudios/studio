@@ -88,13 +88,21 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
         .map(|patched| {
             let placement = patched.placement.as_ref();
             let fixture_type = library.get(&patched.fixture.fixture_type);
-            let mode = fixture_type.and_then(|t| t.modes.get(&patched.fixture.mode));
+            // A lamp's record reads its own channels, as the encoder writes
+            // them (a tower's lamp its own white and RGB, not the bar's).
+            let map = fixture_type.and_then(|t| t.modes.get(&patched.fixture.mode)).map(|mode| {
+                let mut map = mode.channels.clone();
+                if let Some(cell) = patched.cell {
+                    dmx_encode::table::keep_cell(&mut map, cell);
+                }
+                map
+            });
             let mover = fixture_type.is_some_and(|t| t.movement.is_some());
             let address = patched.addresses.first();
             let bytes = address.and_then(|a| universe(a.universe).map(|levels| (levels, usize::from(a.start_channel.max(1)) - 1)));
             let read = |attr: &Attribute| -> Option<f32> {
                 let (levels, start) = bytes?;
-                let offset = usize::from(mode?.channels.offset_of(attr)?);
+                let offset = usize::from(map.as_ref()?.offset_of(attr)?);
                 levels.get(start + offset).map(|byte| f32::from(*byte) / 255.0)
             };
             let wide = |attr: &Attribute, fine: &Attribute, range: f32| -> Option<f32> {
@@ -105,13 +113,23 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
                 };
                 Some((value - 0.5) * range)
             };
-            let channel = |c: ColorChannel| read(&Attribute::ColorAdd { channel: c });
-            let (r, g, b) = (channel(ColorChannel::Red), channel(ColorChannel::Green), channel(ColorChannel::Blue));
-            let (white, amber) = (channel(ColorChannel::White).unwrap_or(0.0), channel(ColorChannel::Amber).unwrap_or(0.0));
-            let has_colour = r.is_some() || g.is_some() || b.is_some() || white > 0.0 || amber > 0.0;
-            let mix = |emitter: Option<f32>, from_amber: f32| (emitter.unwrap_or(0.0) + white + amber * from_amber).min(1.0);
-            let colour = if has_colour { [mix(r, 1.0), mix(g, 0.75), mix(b, 0.0)] } else { [1.0, 1.0, 1.0] };
-            let intensity = read(&Attribute::Dimmer).unwrap_or(if has_colour { 1.0 } else { 0.0 });
+            // Its emitters' levels, as the encoder solved them.
+            let emitters: Vec<(ColorChannel, f32)> = map
+                .as_ref()
+                .map(|map| {
+                    map.channels
+                        .iter()
+                        .filter_map(|(_, attr)| match attr {
+                            Attribute::ColorAdd { channel } => Some((*channel, read(attr).unwrap_or(0.0))),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let wheel = read(&Attribute::ColorWheel { slot: 0 }).and_then(|level| fixture_type.and_then(|t| wheel_colour(&t.colour.wheel, level)));
+            let brightest = emitters.iter().map(|(_, level)| *level).fold(0.0_f32, f32::max);
+            let colour = if emitters.is_empty() { wheel.unwrap_or([1.0, 1.0, 1.0]) } else { seen(&emitters) };
+            let intensity = read(&Attribute::Dimmer).unwrap_or(brightest);
             let fixture = StageFixture {
                 chan: patched.fixture.chan,
                 name: if patched.fixture.name.is_empty() { format!("{}", patched.fixture.chan) } else { patched.fixture.name.clone() },
@@ -127,6 +145,71 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
             Reading { fixture, placed: placement.is_some(), address: address.map(|a| (a.universe, a.start_channel)), strobe: read(&Attribute::Strobe) }
         })
         .collect()
+}
+
+/// The colour `emitters` (each its channel and level) make together, at
+/// full: each a typical LED of its colour (the encoder's model,
+/// `dmx_encode::profile::typical_emitter`) summed as light, read back as
+/// the linear RGB the show's colours are written in, its brightest channel
+/// at 1. The palette a fixture was solved for reads as itself, not as its
+/// emitters' bytes (Room 138's bars put red under a green: their green LED
+/// is bluer than the palette's). White, dark: nothing lit.
+fn seen(emitters: &[(ColorChannel, f32)]) -> [f32; 3] {
+    let led: Vec<(light_colour::color::Emitter, f32)> = emitters.iter().map(|(channel, level)| (dmx_encode::profile::typical_emitter(*channel), *level)).collect();
+    let peak = led.iter().map(|(e, _)| e.max_lumens).fold(0.0_f32, f32::max).max(1e-6);
+    let mut xyz = light_colour::color::Xyz::default();
+    for (emitter, level) in &led {
+        let one = light_colour::color::Xyy { x: emitter.x, y: emitter.y, luminance: emitter.max_lumens / peak * level }.to_xyz();
+        xyz = light_colour::color::Xyz { x: xyz.x + one.x, y: xyz.y + one.y, z: xyz.z + one.z };
+    }
+    if xyz.y <= 1e-6 {
+        return [1.0, 1.0, 1.0];
+    }
+    let rgb = xyz.to_xyy().to_rgb();
+    let max = rgb.red.max(rgb.green).max(rgb.blue).max(1e-6);
+    [rgb.red / max, rgb.green / max, rgb.blue / max].map(|c| c.clamp(0.0, 1.0))
+}
+
+/// The colour of the wheel slot `level` (0 to 1 of the wheel channel) is
+/// in: the slot whose value is nearest at or below it, by its colour's name
+/// (or its own). `None` for a wheel the type doesn't chart.
+fn wheel_colour(slots: &[fixture::WheelSlot], level: f32) -> Option<[f32; 3]> {
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::as_conversions, reason = "a DMX byte")]
+    let byte = (level * 255.0).round() as u8;
+    let slot = slots.iter().filter(|s| s.value <= byte.saturating_add(8)).max_by_key(|s| s.value).or_else(|| slots.first())?;
+    let name = if slot.colour.is_empty() { &slot.name } else { &slot.colour };
+    Some(named(name))
+}
+
+/// A wheel's colour by its name, as fixture charts write them.
+fn named(name: &str) -> [f32; 3] {
+    let name = name.to_lowercase();
+    let has = |word: &str| name.contains(word);
+    if has("pale blue") || has("light blue") || has("sky") {
+        [0.55, 0.75, 1.0]
+    } else if has("magenta") || has("pink") {
+        [1.0, 0.2, 0.75]
+    } else if has("orange") || has("amber") {
+        [1.0, 0.5, 0.0]
+    } else if has("yellow") {
+        [1.0, 0.9, 0.0]
+    } else if has("cyan") || has("turquoise") {
+        [0.0, 0.9, 0.9]
+    } else if has("purple") || has("violet") || has("uv") || has("lavender") {
+        [0.6, 0.2, 1.0]
+    } else if has("lime") {
+        [0.7, 1.0, 0.0]
+    } else if has("red") {
+        [1.0, 0.05, 0.03]
+    } else if has("green") {
+        [0.1, 0.85, 0.2]
+    } else if has("blue") {
+        [0.1, 0.32, 1.0]
+    } else if has("warm") || has("cto") {
+        [1.0, 0.8, 0.55]
+    } else {
+        [1.0, 1.0, 1.0]
+    }
 }
 
 /// Where the plan's fixtures are: the least and most `x` and `y`, a metre

@@ -1,0 +1,255 @@
+//! What the pilot agent found lighting a real song for Room 138 (#1149):
+//! a fresh song given the venue and a desk from its rig, as the agent did,
+//! pressed, and read back as the stage reads the wire.
+
+use std::sync::Arc;
+
+use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
+use show_cook::Stage;
+use show_cook::live_items::{ItemLights, PlayingItems};
+use time::SampleRate;
+
+const DESK: (item::ItemId, track::TrackId) = (item::ItemId(u64::MAX), track::TrackId(u64::MAX));
+
+/// A fresh song with Room 138's rig, palettes and library, and its
+/// starting desk.
+pub fn room() -> project::ProjectState {
+    let data = lighting_data::root().join("data");
+    let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
+    docs.load_aliases(data.join("gdtf/aliases.json"));
+    let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let fresh = project::ProjectState::default();
+    let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
+    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
+    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+    lit.show.palettes.palettes.extend(made.palettes);
+    for (name, palettes) in &made.scenes {
+        lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    }
+    lit.show.desk = made.desk;
+    lit
+}
+
+/// The column named `name`.
+pub fn column(project: &project::ProjectState, name: &str) -> playback::ColumnId {
+    project.show.desk.columns.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no column {name}")).id
+}
+
+/// An item of presses, from 0 s for 8 beats: `(column, entry, intensity)`,
+/// a lane each.
+pub fn pressing(presses: &[(playback::ColumnId, &str, f64)]) -> item::Item {
+    let mut lit = LightingItem::default();
+    for (n, (column, entry, intensity)) in presses.iter().enumerate() {
+        let lane = LaneId(u32::try_from(n + 1).unwrap());
+        lit.lanes.push(Lane { column: Some(*column), ..Lane::new(lane, format!("lane {n}")) });
+        let clip = Clip { intensity: *intensity, ..Clip::new(ClipId(lane.0), lane, 0.0, 8.0, ClipContent::Press { entry: (*entry).into() }) };
+        lit.clips.insert(clip.id, clip);
+    }
+    lit.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)
+}
+
+/// What the rig shows at 2 s with `items` playing, as the stage reads it.
+pub fn shown(project: &project::ProjectState, items: &[item::Item]) -> Vec<stage_picture::Reading> {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(items, &project.show.desk, &playback::Live::default(), &project.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let mut frame = Vec::new();
+    for k in 0..=80 {
+        frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).levels.to_vec();
+    }
+    let numbers = lights.evaluate_at(80, time::Seconds(2.0), 0.0).numbers;
+    stage_picture::readings(&project.patch, &project.fixtures, |u| numbers.iter().position(|n| *n == u && u != 0).map(|i| &frame[i]))
+}
+
+/// Universe 1's bytes at 2 s with `items` playing.
+pub fn bytes(project: &project::ProjectState, items: &[item::Item]) -> Vec<u8> {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(items, &project.show.desk, &playback::Live::default(), &project.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let mut frame = Vec::new();
+    for k in 0..=80 {
+        frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).universe(1).unwrap().to_vec();
+    }
+    frame
+}
+
+/// The readings of group `name`'s fixtures.
+pub fn of_group<'r>(project: &project::ProjectState, readings: &'r [stage_picture::Reading], name: &str) -> Vec<&'r stage_picture::Reading> {
+    let chans = &project.patch.groups().iter().find(|g| g.name == name).unwrap_or_else(|| panic!("no group {name}")).chans;
+    readings.iter().filter(|r| chans.contains(&r.fixture.chan)).collect()
+}
+
+/// The colour Wall Bars show (at full) and their level, the first of them.
+fn wall_bars_lit(room: &project::ProjectState, presses: &[(playback::ColumnId, &str, f64)]) -> ([u8; 3], f32) {
+    let read = shown(room, &[pressing(presses)]);
+    let bar = &of_group(room, &read, "Wall Bars")[0].fixture;
+    (bar.colour, bar.intensity)
+}
+
+/// The colour Wall Bars show, at full.
+fn wall_bars(room: &project::ProjectState, presses: &[(playback::ColumnId, &str, f64)]) -> [u8; 3] {
+    wall_bars_lit(room, presses).0
+}
+
+/// A press's intensity scales its level and changes nothing else (the
+/// pilot: Wall Bars level Full at 0.3 under Wall Bars colour read green):
+/// on RGB bars with no dimmer channel the level scales the colour resolved;
+/// and which of two overlapping groups' presses wins (Bars holds Wall
+/// Bars) is their lanes' order, whatever either's intensity. Before, a
+/// press at an intensity under 1 played apart from its item's cue stack,
+/// so the winner moved with the intensity.
+#[test]
+fn a_press_intensity_scales_its_level_and_changes_nothing_else() {
+    let room = room();
+    let (level, colour) = (column(&room, "Wall Bars level"), column(&room, "Wall Bars colour"));
+    let (bars, bars_level) = (column(&room, "Bars colour"), column(&room, "Bars level"));
+    let (full, at_full) = wall_bars_lit(&room, &[(colour, "Blue", 1.0), (level, "Full", 1.0)]);
+    let (low, at_low) = wall_bars_lit(&room, &[(colour, "Blue", 1.0), (level, "Full", 0.3)]);
+    assert!((at_low - 0.3 * at_full).abs() < 0.02, "the level at 0.3: {at_low} against {at_full}");
+    assert!(low.iter().zip(full).all(|(a, b)| a.abs_diff(b) <= 3), "the same Blue: {low:?} against {full:?}");
+    assert!(low[2] > low[0] && low[2] > low[1], "still blue: {low:?}");
+    // The Bars' Green on a later lane wins Wall Bars at any intensity of
+    // either; on an earlier one, Wall Bars' Blue does.
+    let after = |blue: f64, lvl: (&'static str, f64)| wall_bars(&room, &[(colour, "Blue", blue), (level, lvl.0, lvl.1), (bars, "Green", 1.0)]);
+    for (blue, lvl) in [(1.0, ("Half", 1.0)), (0.8, ("Full", 1.0)), (1.0, ("Full", 0.3))] {
+        let shown = after(blue, lvl);
+        assert!(shown[1] > shown[0] && shown[1] > shown[2], "Green on the later lane, Blue at {blue}, level {lvl:?}: {shown:?}");
+    }
+    let before = |blue: f64| wall_bars(&room, &[(bars, "Green", 1.0), (bars_level, "Full", 1.0), (colour, "Blue", blue), (level, "Full", 1.0)]);
+    assert_eq!(before(0.8), before(1.0), "a colour press's intensity changes nothing");
+}
+
+/// A tower's lamps and its master (the pilot's finding 2): Towers holds the
+/// four fixtures' own records (the master: level, strobe, the bar's
+/// colour), Tower Lamps their 24 lamps (each its own white and RGB). A
+/// colour on the lamps shows under the towers' level: the starting desk's
+/// Towers level is on their lamps too. Under no level the lamps are dark,
+/// as any fixture with a dimmer is. The patch says how the groups stand.
+#[test]
+fn a_towers_level_opens_its_lamps_and_the_groups_say_how_they_stand() {
+    let room = room();
+    let (colour, towers, lamps_level) = (column(&room, "Tower Lamps colour"), column(&room, "Towers level"), column(&room, "Tower Lamps level"));
+    let dark = bytes(&room, &[pressing(&[(colour, "Blue", 1.0)])]);
+    assert!(dark[..33].iter().all(|b| *b == 0), "no level, dark: {:?}", &dark[..33]);
+    let under_towers = bytes(&room, &[pressing(&[(colour, "Blue", 1.0), (towers, "Full", 1.0)])]);
+    let under_lamps = bytes(&room, &[pressing(&[(colour, "Blue", 1.0), (lamps_level, "Full", 1.0)])]);
+    assert_eq!(&under_towers[..33], &under_lamps[..33], "the towers' level opens the lamps as their own does");
+    assert!(under_towers[0] == 255 && under_towers[17] == 255, "the master open, lamp 1's blue up: {:?}", &under_towers[..33]);
+    let relations = room.patch.relations();
+    let of = |name: &str| relations.iter().find(|r| r.name == name).unwrap().clone();
+    assert_eq!(of("Tower Lamps").needs_master, vec!["Towers".to_string()]);
+    assert!(of("Towers").lamps_in.contains(&"Tower Lamps".to_string()), "{:?}", of("Towers"));
+    assert!(of("Bars").covers.contains(&"Wall Bars".to_string()) && of("Wall Bars").within.contains(&"Bars".to_string()));
+    assert!(of("Tower Lamps").covers.contains(&"Tower 1".to_string()));
+}
+
+/// The starting desk's colours follow the scheme and its levels are
+/// several (the pilot made 56 entries by hand), and a hit flashes a colour
+/// at full on a dark RGB group (finding 3: a hit entry held a colour alone,
+/// which flashes nothing there).
+#[test]
+fn the_starting_desk_has_scheme_slots_levels_and_hits_that_light() {
+    let mut room = room();
+    // A scheme, as the pilot's song had, then the desk made again.
+    room.show.palettes = room.show.palettes.apply(&palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: "Song".into(), slots: [("Primary".to_string(), "Blue".to_string()), ("Accent".to_string(), "Red".to_string())].into_iter().collect(), meta: palette::Meta::default() } }).unwrap();
+    room.show.palettes = room.show.palettes.apply(&palette::PaletteAction::SetScheme { scheme: Some("Song".into()) }).unwrap();
+    let effects: Vec<(String, bool)> = Vec::new();
+    let made = desk_items::starting_desk(&room.patch, &room.fixtures, &room.show.palettes, &effects, &[]);
+    room.show.palettes.palettes.extend(made.palettes.clone());
+    for (name, palettes) in &made.scenes {
+        room.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+    }
+    room.show.desk = made.desk;
+    let names = |column: &str| room.show.desk.column(column_of(&room, column)).unwrap().entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let colours = names("Wall Bars colour");
+    assert_eq!(&colours[..2], ["Accent", "Primary"], "the scheme's slots first: {colours:?}");
+    assert_eq!(&names("Wall Bars level")[..5], ["Low", "Half", "Soft", "High", "Full"]);
+    assert!(names("Wall Bars hits").contains(&"Blue Full".to_string()));
+    // A hit alone on the dark Wall Bars: blue, at full.
+    let hits = column(&room, "Wall Bars hits");
+    let entry = room.show.desk.column(hits).unwrap().entries.iter().find(|e| e.name == "Blue Full").unwrap().clone();
+    let live = playback::Live::default().apply(&room.show.desk, &playback::PlaybackAction::FlashEntry { column: hits, entry: entry.id, down: true }, &playback::Owner::Hand { by: "test".into() }, 0.0).unwrap();
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(&[], &room.show.desk, &live, &room.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let frame = lights.evaluate_at(4, time::Seconds(0.1), 0.0).clone();
+    let read = stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u));
+    let bar = of_group(&room, &read, "Wall Bars")[0].fixture.colour;
+    assert!(bar[2] > 200 && bar[2] > bar[0], "the hit flashes blue: {bar:?}");
+    // Primary, through the scheme: Blue.
+    let primary = wall_bars(&room, &[(column(&room, "Wall Bars colour"), "Primary", 1.0), (column(&room, "Wall Bars level"), "Full", 1.0)]);
+    let blue = wall_bars(&room, &[(column(&room, "Wall Bars colour"), "Blue", 1.0), (column(&room, "Wall Bars level"), "Full", 1.0)]);
+    assert_eq!(primary, blue, "a slot plays the scheme's colour");
+}
+
+fn column_of(room: &project::ProjectState, name: &str) -> playback::ColumnId {
+    column(room, name)
+}
+
+/// What the stage reads (the check's and the picture's) is what the rig
+/// shows (the pilot's finding 4): a mover's colour is its wheel's, a bar
+/// with no dimmer reads its level from its colour, a bar's colour reads as
+/// the palette it was solved for, not as its emitters' bytes, and a tower's
+/// lamp reads its own channels.
+#[test]
+fn the_stage_reads_what_the_rig_shows() {
+    let room = room();
+    let press = |presses: &[(&str, &str)]| -> Vec<stage_picture::Reading> {
+        let presses: Vec<(playback::ColumnId, &str, f64)> = presses.iter().map(|(c, e)| (column(&room, c), *e, 1.0)).collect();
+        shown(&room, &[pressing(&presses)])
+    };
+    let first = |read: &[stage_picture::Reading], group: &str| of_group(&room, read, group)[0].fixture.clone();
+    let movers = press(&[("Movers colour", "Red"), ("Movers level", "Full")]);
+    let mover = first(&movers, "Movers");
+    let m = room.patch.get(mover.chan).unwrap();
+    let b = bytes(&room, &[pressing(&[(column(&room, "Movers colour"), "Red", 1.0), (column(&room, "Movers level"), "Full", 1.0)])]);
+    let at = usize::from(m.addresses[0].start_channel) - 1;
+    println!("MOVERBYTES {:?}", &b[at..at + 11]);
+    assert!(mover.colour[0] > 200 && mover.colour[1] < 60 && mover.colour[2] < 60, "the wheel's red: {:?}", mover.colour);
+    let half = press(&[("Wall Bars colour", "Green"), ("Wall Bars level", "Half")]);
+    let bar = first(&half, "Wall Bars");
+    assert!((bar.intensity - 0.5).abs() < 0.1, "at Half, read from its colour: {}", bar.intensity);
+    let green = [0.1_f32, 0.85, 0.2].map(|c| c / 0.85 * 255.0);
+    assert!(bar.colour.iter().zip(green).all(|(a, b)| (f32::from(*a) - b).abs() < 30.0), "Green as the palette, at full: {:?} against {green:?}", bar.colour);
+    let lamps = press(&[("Tower Lamps colour", "Blue"), ("Tower Lamps level", "Full")]);
+    let lamp = first(&lamps, "Tower Lamps");
+    assert!(lamp.colour[2] > 200 && lamp.colour[2] > lamp.colour[0], "a lamp's own blue: {:?}", lamp.colour);
+    assert!(lamp.intensity > 0.9);
+}
+
+/// A press placed, an entry or a palette added, is a history update the
+/// size of the edit (the pilot's finding 5: 147 placements grew the
+/// history to 84 MB): on Room 138's song with its 109-column desk, each of
+/// 147 press clips added through the action the lens sends, a desk entry,
+/// a palette, kept to a few hundred bytes. (Times: the player's rebuild,
+/// what each edit costs most, is `ItemLights::rebuild`'s; not asserted.)
+#[test]
+fn a_placement_is_a_history_update_the_size_of_the_edit() {
+    let room = room();
+    let mut doc = loro_project::LoroProject::new(1);
+    doc.execute_all(&room.building_actions()).unwrap();
+    let columns: Vec<playback::ColumnId> = room.show.desk.columns.iter().filter(|c| c.name.ends_with(" level") || c.name.ends_with(" colour")).take(21).map(|c| c.id).collect();
+    let mut lit = LightingItem::default();
+    for (n, column) in columns.iter().enumerate() {
+        lit.lanes.push(Lane { column: Some(*column), ..Lane::new(LaneId(u32::try_from(n).unwrap() + 1), format!("lane {n}")) });
+    }
+    let item = lit.item(item::ItemId(1), track::TrackId(1), 0.0, 300.0);
+    doc.execute_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Lights") }), project::ProjectAction::Item(item::ItemAction::AddItem { item })]).unwrap();
+    for n in 0..147_u32 {
+        let column = columns[(n % 21) as usize];
+        let entry = room.show.desk.column(column).unwrap().entries[0].name.clone();
+        let clip = Clip::new(ClipId(n + 1), LaneId(n % 21 + 1), f64::from(n / 21) * 8.0, 8.0, ClipContent::Press { entry });
+        let action = lighting_item::LightingItemAction::EditLighting { id: item::ItemId(1), edit: lighting_item::Edit::AddClip { clip } };
+        let edits: Vec<project::ProjectAction> = action.to_item_actions(&doc.state().items).unwrap().into_iter().map(project::ProjectAction::from).collect();
+        let update = doc.execute_all(&edits).unwrap();
+        assert!(update.len() < 2_000, "clip {n}: {} bytes", update.len());
+    }
+    let entry = playback::Entry { id: playback::EntryId(99), name: "Extra".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+    let desk = doc.execute_all(&[project::ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: columns[0], entry, index: 99 })]).unwrap();
+    assert!(desk.len() < 2_000, "a desk entry: {} bytes (the desk was 747 KB a time)", desk.len());
+    let palette = doc.execute_all(&[project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Cold", palette::Body::Colour(palette::Colour::rgb(0.2, 0.4, 1.0))) })]).unwrap();
+    assert!(palette.len() < 1_000, "a palette: {} bytes", palette.len());
+}
