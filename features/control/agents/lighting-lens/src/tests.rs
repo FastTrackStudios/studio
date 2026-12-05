@@ -1423,3 +1423,14 @@ fn the_check_takes_what_is_declared_dark() {
     assert_eq!(declared["ok"], true, "{:#}", declared["findings"]);
     assert!(!declared["declared"].as_array().unwrap().is_empty());
 }
+
+/// The picture at the and of a beat says so (bar 7 beat 2.5, not 2), and
+/// takes `seconds` as well as `at`.
+#[test]
+fn the_picture_reports_a_fractional_beat_and_takes_seconds() {
+    let (_, lens) = song();
+    let at = lens.call("lighting.picture", json!({ "bar": 7, "beat": 2.5, "width": 64, "height": 64 })).unwrap()["at"].clone();
+    assert_eq!((at["bar"].clone(), at["beat"].clone(), at["seconds"].clone()), (json!(7), json!(2.5), json!(12.75)), "{at}");
+    let by_seconds = lens.call("lighting.picture", json!({ "seconds": 12.75, "width": 64, "height": 64 })).unwrap()["at"].clone();
+    assert_eq!(by_seconds, at);
+}

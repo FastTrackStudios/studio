@@ -174,13 +174,13 @@ impl Lens {
                 "lighting.frame",
                 Effect::Reads,
                 "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `stage-viz --venue <venue> --frame <file> --snapshot out.png`.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "seconds": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
             ),
             Op::new(
                 "lighting.picture",
                 Effect::Reads,
                 "The stage seen from above at a time (`at` seconds, or `bar`), every fixture drawn in its colour at its level, as a PNG; and each fixture's colour (#rrggbb at its level), level, pan and tilt.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "seconds": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
             ),
             Op::new(
                 "lighting.review",
@@ -1454,9 +1454,14 @@ fn song_length(project: &ProjectState) -> f64 {
     regions.chain(markers).chain(items).fold(0.0, f64::max)
 }
 
+/// Where `at` seconds is: its seconds, bar, beat in the bar (from 1, with
+/// its fraction: 2.5 is the and of two) and quarter-note beats.
 fn place_of(tempo: &TempoMap, at: f64) -> Value {
-    let bar = tempo.bar_at(Seconds(at));
-    json!({ "seconds": round(at), "bar": bar.bar, "beat": bar.beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
+    let bar = tempo.bar_at(Seconds(at + 1e-9));
+    let beat = f64::from(bar.beat) + bar.fraction;
+    // A beat a rounding short of the next is that beat.
+    let beat = if (beat - beat.round()).abs() < 1e-6 { beat.round() } else { round(beat) };
+    json!({ "seconds": round(at), "bar": bar.bar, "beat": beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
 }
 
 fn song(project: &ProjectState) -> Value {
@@ -2347,14 +2352,14 @@ impl Tally {
 
 /// The moment `args` names: `at` seconds or the start of `bar`.
 fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> {
-    match (args["at"].as_f64(), args["bar"].as_i64()) {
+    match (args["at"].as_f64().or_else(|| args["seconds"].as_f64()), args["bar"].as_i64()) {
         (Some(at), _) => Ok(at),
         (None, Some(bar)) => {
             // The beat in the bar from 1, as placements count it (4.5 is the "and" of four).
             let beat = args["beat"].as_f64().unwrap_or(1.0).max(1.0);
             Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0)
         }
-        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds), or `bar` (and `beat` in it, from 1)")),
+        (None, None) => Err(Fault::bad_arguments(op, "give `at` or `seconds`, or `bar` (and `beat` in it, from 1)")),
     }
 }
 
