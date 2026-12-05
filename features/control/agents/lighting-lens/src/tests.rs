@@ -237,7 +237,10 @@ fn a_show_is_programmed_as_presses_of_the_desk() {
     let (_, lens) = with_desk();
     let read = lens.call("lighting.palettes", json!({})).unwrap();
     let column = &read["desk"][0];
-    assert_eq!((column["column"].clone(), column["entries"][1]["name"].clone(), column["entries"][1]["plays"].clone()), (json!(1), json!("Blue"), json!("colour Blue")), "{read}");
+    assert_eq!((column["column"].clone(), column["entries"].clone(), column["family"].clone()), (json!(1), json!(["Red", "Blue"]), json!("colour")), "compact: {read}");
+    let read = lens.call("lighting.palettes", json!({ "full": true })).unwrap();
+    let column = &read["desk"][0];
+    assert_eq!((column["entries"][1]["name"].clone(), column["entries"][1]["plays"].clone()), (json!("Blue"), json!("colour Blue")), "{read}");
     let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] })).unwrap();
     assert_eq!(show["lanes"][0]["column"], 1);
     let item = show["item"].clone();
@@ -771,4 +774,24 @@ fn verses_calmer_than_choruses_says_what_it_compared() {
     let (_, lens) = song();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&review, "verses_calmer_than_choruses")["says"], "compared calm Verse with big Chorus");
+}
+
+/// A real desk is a hundred columns: the read is compact by default (each
+/// column's entries by name, each palette by name) and narrows to a
+/// group, a family, or the desk alone.
+#[test]
+fn the_palettes_read_is_compact_and_narrows() {
+    let (_, lens) = with_desk();
+    let all = lens.call("lighting.palettes", json!({})).unwrap();
+    assert_eq!(all["palettes"]["colour"], json!(["Red", "Blue"]), "names, not bodies");
+    assert_eq!(all["columns"], 2);
+    let level = lens.call("lighting.palettes", json!({ "group": "Pars", "family": "intensity" })).unwrap();
+    assert_eq!(level["desk"].as_array().unwrap().iter().map(|c| c["name"].clone()).collect::<Vec<_>>(), vec![json!("Pars level")]);
+    let none = lens.call("lighting.palettes", json!({ "group": "Heads" })).unwrap();
+    assert_eq!(none["desk"], json!([]));
+    let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap();
+    assert_eq!(desk.as_object().unwrap().keys().collect::<Vec<_>>(), vec!["columns", "desk"]);
+    let full = lens.call("lighting.palettes", json!({ "full": true })).unwrap();
+    assert!(full.to_string().len() > all.to_string().len());
+    assert!(full["palettes"]["colour"][0]["holds"].is_object());
 }

@@ -578,7 +578,7 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
     let desk = made["desk"].as_array().expect("the desk").clone();
     let column = |group: &str, family: &str| -> (u64, Vec<String>) {
         let found = desk.iter().find(|c| c["target"]["group"] == group && c["family"] == family).unwrap_or_else(|| panic!("a {family} column on {group}: {desk:#?}"));
-        (found["column"].as_u64().unwrap(), found["entries"].as_array().unwrap().iter().filter_map(|e| e["name"].as_str().map(str::to_owned)).filter(|n| n != "OFF").collect())
+        (found["column"].as_u64().unwrap(), found["entries"].as_array().unwrap().iter().filter_map(|e| e.as_str().map(str::to_owned)).filter(|n| n != "OFF").collect())
     };
     let (pars_level, levels) = column("Pars", "intensity");
     let (pars_colour, colours) = column("Pars", "colour");

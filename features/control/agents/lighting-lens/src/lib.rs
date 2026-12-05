@@ -115,7 +115,12 @@ impl Lens {
         let ops = vec![
             Op::new("lighting.song", Effect::Reads, "The song as a light show is laid on it: its sections (regions) and markers, each in seconds, bars (from 1) and quarter-note beats from the start; the tempo and meter, with every change; and its length. Read this first.", object(json!({}), &[])),
             Op::new("lighting.rig", Effect::Reads, "The rig: every fixture (channel number, name, type, mover or not, where it hangs, its groups and tags), the groups (name and how many), and the focus points movers can aim at.", object(json!({}), &[])),
-            Op::new("lighting.palettes", Effect::Reads, "Every palette by kind (colour, position, beam, intensity, fx) with what it holds, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use; and the desk: each column (id, name, target, family, tier) with its entries (id, name, what each plays, latch or flash) and what's live on it now. A clip's look names the palettes; a press names a column and one of its entries.", object(json!({}), &[])),
+            Op::new(
+                "lighting.palettes",
+                Effect::Reads,
+                "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a real desk is a hundred columns, so narrow it: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
+                object(json!({ "group": { "type": "string" }, "family": { "type": "string" }, "columns_only": { "type": "boolean" }, "full": { "type": "boolean" } }), &[]),
+            ),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
             Op::new(
                 "lighting.start_show",
@@ -247,7 +252,11 @@ impl Surface for Lens {
                 Ok(answer)
             }
             "lighting.rig" => Ok(rig(&self.project()?)),
-            "lighting.palettes" => Ok(palettes(&self.project()?, self.inner.call("playback_read.desk_state", json!({})).ok())),
+            "lighting.palettes" => {
+                let full = args["full"] == true;
+                let live = if full { self.inner.call("playback_read.desk_state", json!({})).ok() } else { None };
+                Ok(palettes(&self.project()?, live, &args))
+            }
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
@@ -274,11 +283,13 @@ impl Surface for Lens {
             }
             "lighting.desk_from_rig" => {
                 let made = self.inner.call("desk_convert.desk_from_rig", json!({}))?;
-                Ok(json!({ "palettes_made": made["palettes_made"], "desk": desk(&self.project()?, None) }))
+                let desk = self.desk_made()?;
+                let desk = if desk.as_array().is_some_and(|d| !d.is_empty()) { desk } else { made["columns"].clone() };
+                Ok(json!({ "palettes_made": made["palettes_made"], "columns": desk.as_array().map_or(0, Vec::len), "desk": desk, "next": "lighting_palettes {\"group\": …} narrows the desk to one group's columns" }))
             }
             "lighting.convert_show" => {
                 let mut answer = self.inner.call("desk_convert.convert_show", json!({}))?;
-                answer["desk"] = desk(&self.project()?, None);
+                answer["desk"] = self.desk_made()?;
                 Ok(answer)
             }
             other => unreachable!("{other} is in the list"),
@@ -287,6 +298,20 @@ impl Surface for Lens {
 }
 
 impl Lens {
+    /// The desk compactly, once a change to it shows in the project read: a
+    /// window's copy takes the engine's change a moment later, so it's
+    /// read again for up to a second while the desk is empty.
+    fn desk_made(&self) -> Result<Value, Fault> {
+        for _ in 0..20 {
+            let project = self.project()?;
+            if !project.show.desk.columns.is_empty() {
+                return Ok(desk(&project, None, &json!({})));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Ok(json!([]))
+    }
+
     /// `work` as one undo step, unless a step is open already (a batch's):
     /// then it's part of that one.
     fn grouped(&self, label: &str, work: impl FnOnce(&Lens) -> Result<Value, Fault>) -> Result<Value, Fault> {
@@ -1060,15 +1085,23 @@ fn plays(content: &playback::Content) -> String {
     }
 }
 
-/// The desk, compactly: each column with its entries and, from `live`
-/// (`playback_read.desk_state`), what's live on it and whose it is.
-fn desk(project: &ProjectState, live: Option<&Value>) -> Value {
+/// The desk: each column with its entries' names, narrowed by `args`'
+/// `group` (its target's group) and `family`; with `full`, each entry's
+/// id, what it plays and its mode, and from `live`
+/// (`playback_read.desk_state`) what's live on the column and whose it is.
+fn desk(project: &ProjectState, live: Option<&Value>, args: &Value) -> Value {
+    let full = args["full"] == true;
     project
         .show
         .desk
         .columns
         .iter()
+        .filter(|column| args["group"].as_str().is_none_or(|group| matches!(&column.target, Some(palette::Target::Group(g)) if g == group)))
+        .filter(|column| args["family"].as_str().is_none_or(|family| json!(column.family) == json!(family)))
         .map(|column| {
+            if !full {
+                return json!({ "column": column.id.0, "name": column.name, "target": column.target, "family": column.family, "tier": column.tier, "entries": column.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>() });
+            }
             let state = live.map(|live| &live["columns"][column.id.0.to_string()]).filter(|state| !state.is_null());
             json!({
                 "column": column.id.0,
@@ -1086,20 +1119,28 @@ fn desk(project: &ProjectState, live: Option<&Value>) -> Value {
         .collect()
 }
 
-fn palettes(project: &ProjectState, live: Option<Value>) -> Value {
+fn palettes(project: &ProjectState, live: Option<Value>, args: &Value) -> Value {
+    let full = args["full"] == true;
+    let desk = desk(project, live.as_ref(), args);
+    let columns = project.show.desk.columns.len();
+    if args["columns_only"] == true {
+        return json!({ "desk": desk, "columns": columns });
+    }
     let store = &project.show.palettes;
     let mut by_kind: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for palette in &store.palettes {
         let kind = serde_json::to_value(palette.kind()).ok().and_then(|kind| kind.as_str().map(str::to_owned)).unwrap_or_else(|| "other".into());
-        by_kind.entry(kind).or_default().push(json!({ "name": palette.name, "holds": palette.body }));
+        by_kind.entry(kind).or_default().push(if full { json!({ "name": palette.name, "holds": palette.body }) } else { json!(palette.name) });
     }
+    let focus: Vec<Value> = project.patch.focus_points().iter().map(|point| if full { json!(point) } else { json!(point.name) }).collect();
     json!({
         "palettes": by_kind,
         "schemes": store.schemes.iter().map(|scheme| json!({ "name": scheme.name, "slots": scheme.slots })).collect::<Vec<_>>(),
         "scheme": store.scheme,
-        "focus_points": project.patch.focus_points().iter().map(|point| json!(point)).collect::<Vec<_>>(),
+        "focus_points": focus,
         "names": names(project),
-        "desk": desk(project, live.as_ref()),
+        "desk": desk,
+        "columns": columns,
     })
 }
 
