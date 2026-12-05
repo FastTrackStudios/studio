@@ -165,7 +165,11 @@ impl Store {
         })
     }
 
-    /// Keep the whole document as of update `upto`.
+    /// Keep the whole document as of update `upto`, in place of the
+    /// snapshots before it: opening reads only the newest, and each holds
+    /// the whole document with its history, so an older one is never read
+    /// again (and a history kept every 64 updates would otherwise grow by
+    /// a whole document each time).
     pub fn snapshot(&self, upto: i64, document: &[u8]) -> StoreResult<()> {
         run(async {
             self.conn
@@ -175,7 +179,34 @@ impl Store {
                     (upto, now(), document.to_vec()),
                 )
                 .await?;
+            self.conn.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
             Ok(())
+        })
+    }
+
+    /// Fold the write-ahead log into the history file and empty it. Turso
+    /// leaves it growing a page per write otherwise (3.7 MB of log for a
+    /// 4 KB file after 192 small edits, each saved).
+    pub fn checkpoint(&self) -> StoreResult<()> {
+        run(async {
+            let mut rows = self.conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await?;
+            while rows.next().await?.is_some() {}
+            Ok(())
+        })
+    }
+
+    /// The bytes the history keeps: its updates', and its snapshots'.
+    pub fn bytes(&self) -> StoreResult<(u64, u64)> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query("SELECT COALESCE((SELECT SUM(LENGTH(data)) FROM updates), 0), COALESCE((SELECT SUM(LENGTH(data)) FROM snapshots), 0)", ())
+                .await?;
+            let (updates, snapshots): (i64, i64) = match rows.next().await? {
+                Some(row) => (row.get(0)?, row.get(1)?),
+                None => (0, 0),
+            };
+            Ok((u64::try_from(updates).unwrap_or(0), u64::try_from(snapshots).unwrap_or(0)))
         })
     }
 

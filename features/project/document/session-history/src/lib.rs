@@ -332,6 +332,13 @@ impl SessionHistory {
 
     /// Write the project as text to `<folder>/<name>.session`, and note in
     /// the history which update it was written at. Gives the file.
+    ///
+    /// No snapshot: a save adds nothing to the document, and the history
+    /// already holds every update. Opening reads the newest snapshot (one
+    /// every [`SNAPSHOT_EVERY`] updates) and at most that many updates after
+    /// it, saved or not; a snapshot on every save made an agent saving
+    /// after each placement keep the whole song again each time (half of
+    /// an 84 MB history for a 570 KB song).
     #[tracing::instrument(skip(self))]
     pub fn save(&self) -> Result<PathBuf, SessionError> {
         let mut inner = self.inner();
@@ -346,9 +353,8 @@ impl SessionHistory {
         fs::write(&partial, &text).map_err(file_error(&partial))?;
         fs::rename(&partial, &file).map_err(file_error(&file))?;
         folder.note_save(&text)?;
-        let history = folder.path.join(HISTORY);
-        folder.store.snapshot(folder.store.last_update().map_err(history_error(&history))?, &doc.snapshot())
-            .map_err(history_error(&history))?;
+        // The history file whole on disk, its log emptied, as of the save.
+        folder.store.checkpoint().map_err(history_error(&folder.path.join(HISTORY)))?;
         Ok(file)
     }
 
@@ -522,6 +528,14 @@ impl SessionHistory {
         let inner = self.inner();
         let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
         folder.store.last_save().map_err(history_error(&folder.path.join(HISTORY)))
+    }
+
+    /// The bytes the open folder's history keeps: its updates', and its
+    /// snapshots'.
+    pub fn history_bytes(&self) -> Result<(u64, u64), SessionError> {
+        let inner = self.inner();
+        let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+        folder.store.bytes().map_err(history_error(&folder.path.join(HISTORY)))
     }
 
     /// How many updates the open folder's history holds.
