@@ -182,17 +182,22 @@ fn the_movers_aim_at_the_venues_point_for_a_profile_focus_role() {
     assert_ne!(got[200..204], [128, 0, 128, 0], "aimed, not at rest");
 }
 
-/// A tower blinder (six warm-white lamps and six RGB zones: 27 emitters)
-/// solves its colour intent (old `colour/src/color.rs:841`, no emitter
-/// cap): the first hit's red on the tower's shared RGB.
+/// A tower blinder solves its colour intent: the first hit's red on the
+/// tower's shared RGB. Old Studio solved it across all 27 of the tower's
+/// emitters (its six warm whites and RGB zones too: old
+/// `colour/src/color.rs:841`) and sent the bar's share, (179, 12, 0); the
+/// bar is solved on its own red, green and blue now (#1149: a white hit
+/// solved that way left the bar only a trim of RGB, a dim cyan), so the
+/// red is old Studio's within one step and green and blue carry a small
+/// trim the LEDs need for the palette's red. Every other byte as recorded.
 #[test]
 fn a_tower_of_27_emitters_solves_its_colour() {
     let (want, got) = played_to(10);
-    // Within one step: the recital show's first hit leaves its red at 179
-    // in old Studio's recording and 178 here, a rounding not yet explained.
     for tower in [1, 34, 67, 100] {
         let (got, want) = (&got[tower - 1..tower + 10], &want[tower - 1..tower + 10]);
-        assert!(got.iter().zip(want).all(|(g, w)| g.abs_diff(*w) <= 1), "tower at {tower}: {got:?} against {want:?}");
+        assert!(got[..8].iter().zip(&want[..8]).all(|(g, w)| g.abs_diff(*w) <= 1), "tower at {tower}: {got:?} against {want:?}");
+        assert!(got[8].abs_diff(want[8]) <= 1, "tower at {tower}'s red: {got:?} against {want:?}");
+        assert!(got[9] <= 32 && got[10] <= 16, "tower at {tower}: a trim of green and blue under the red, {got:?}");
     }
     assert!(got[8] >= 178, "the tower's red");
 }
