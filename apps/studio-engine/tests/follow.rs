@@ -28,6 +28,15 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
     engine.run(Request { by: session::Author::LOCAL, action })
 }
 
+/// [`until`], for up to a minute (a measurement on a real-time output).
+fn until_long(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "{what}: not within a minute");
+        std::thread::yield_now();
+    }
+}
+
 fn until(what: &str, done: impl Fn() -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while !done() {
@@ -725,6 +734,19 @@ fn recital_the_setlist_made_ready() {
     }
     let ready = engine.setlist_ready().unwrap();
     eprintln!("every song ready in {:?}: {ready:?}; memory {:.0} MiB (the engine alone {base:.0})", began.elapsed(), rss_mib());
+    // The audio thread's load playing the song open, every song made ready.
+    let _ = engine.audio_health();
+    run(&engine, "transport.play", json!({})).unwrap();
+    let at = |engine: &Engine| {
+        let state = engine.transport.state();
+        state.rate.seconds(state.position_at(engine.transport.now())).0
+    };
+    let from = at(&engine);
+    until_long("four seconds played", || at(&engine) > from + 4.0);
+    if let Some(health) = engine.audio_health() {
+        eprintln!("the audio thread playing, every song ready: a block's budget {:.2} ms, mean {:.3} ms, worst {:.3} ms, over budget {}", health.budget_ms, health.mean_ms, health.peak_ms, health.over_budget);
+    }
+    run(&engine, "transport.stop", json!({})).unwrap();
     let began = std::time::Instant::now();
     let songs: Vec<_> = std::fs::read_dir(root.join("Songs")).unwrap().filter_map(|e| engine.prepared_song(&e.unwrap().path())).collect();
     eprintln!("prepared_song for every song: {} of them in {:?}", songs.len(), began.elapsed());
@@ -809,4 +831,61 @@ fn recital_lights_per_song_against_one_session() {
         let most = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
         eprintln!("{at:>6} s: {} lit / {} lit, {differ} channels differ, by up to {most}", a.iter().filter(|v| **v > 0).count(), b.iter().filter(|v| **v > 0).count());
     }
+}
+
+/// The ids of this process's threads named `name`.
+fn threads_named(name: &str) -> std::collections::BTreeSet<String> {
+    std::fs::read_dir("/proc/self/task")
+        .map(|tasks| {
+            tasks
+                .filter_map(|task| {
+                    let path = task.ok()?.path();
+                    let comm = std::fs::read_to_string(path.join("comm")).ok()?;
+                    (comm.trim() == name).then(|| path.file_name().map(|id| id.to_string_lossy().into_owned())).flatten()
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A lit song and one with no lighting, each a session, in a setlist, on
+/// the null output (the lighting players tick on threads of their own, as
+/// on the show's sound card): going back and forth starts no lighting
+/// thread (the lit song's lighting players are kept parked while the other
+/// plays, not made again), and the lit song's lights come back.
+#[test]
+fn going_back_and_forth_starts_no_lighting_thread() {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let unlit = project::ProjectState::from(project::Parts { tracks: vec![track::Track::new(track::TrackId(1), "Lights").into()], ..project::Parts::default() });
+    for (n, project) in [(1, follow_support::lit_song()), (2, unlit)] {
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).unwrap();
+        let description = folder.join("song.json");
+        std::fs::write(&description, serde_json::to_string(&project).unwrap()).unwrap();
+        engine.open(&description).unwrap();
+        engine.save().unwrap();
+        std::fs::remove_file(description).unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    for n in 1..=2 {
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    until("made ready", || engine.setlist_ready().unwrap().done);
+    let ticking = threads_named("lighting tick");
+    assert!(!ticking.is_empty(), "the lit song's lighting ticks");
+    for _ in 0..3 {
+        performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+        performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    }
+    let started: Vec<String> = threads_named("lighting tick").difference(&ticking).cloned().collect();
+    assert!(started.is_empty(), "no lighting thread started by a switch: {started:?}");
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"));
 }

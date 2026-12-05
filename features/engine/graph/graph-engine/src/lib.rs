@@ -280,6 +280,8 @@ struct NodeInfo {
     /// Its processor must run on the device's block
     /// ([`Processor::never_ahead`]).
     never_ahead: bool,
+    /// Parked ([`GraphController::park`]): not run, nor its connections.
+    parked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -380,6 +382,7 @@ impl GraphController {
                 ahead: false,
                 substitute: false,
                 never_ahead,
+                parked: false,
             },
         );
         self.staged.push(node);
@@ -445,6 +448,22 @@ impl GraphController {
         Ok(())
     }
 
+    /// Park processor `id` (or take it out of the park) from the next
+    /// commit: parked, it isn't run, and nor is any connection to or from
+    /// it; it keeps its slot and its state, and runs on as the same instance
+    /// when it's taken out. For a setlist song's players, made ready ahead
+    /// and not yet heard (a meter, a MIDI out: a node feeding no outlet that
+    /// must run all the same, so nothing is parked by the shape of the graph).
+    pub fn park(&mut self, id: NodeId, parked: bool) -> Result<(), GraphError> {
+        self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?.parked = parked;
+        Ok(())
+    }
+
+    /// Whether node `id` is parked as the next commit will have it.
+    pub fn is_parked(&self, id: NodeId) -> bool {
+        self.nodes.get(&id).is_some_and(|info| info.parked)
+    }
+
     /// Whether node `id` is rendered ahead as the next commit will have it.
     pub fn is_ahead(&self, id: NodeId) -> bool {
         self.sides().get(&id).copied().unwrap_or(false)
@@ -458,7 +477,8 @@ impl GraphController {
         let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute && !info.never_ahead)).collect();
         loop {
             let mut changed = false;
-            for edge in &self.edges {
+            // A parked node's connections don't run: they decide nothing.
+            for edge in self.edges.iter().filter(|edge| !self.nodes[&edge.from].parked && !self.nodes[&edge.to].parked) {
                 let (from, to) = (ahead[&edge.from], ahead[&edge.to]);
                 if !from && to && !self.nodes[&edge.from].substitute {
                     ahead.insert(edge.to, false);
@@ -549,16 +569,20 @@ impl GraphController {
         self.returns
             .reserve()
             .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
+        // What runs: every node not parked, and the connections between them.
         let nodes: Vec<compile::Node<NodeId>> = self
             .nodes
             .iter()
+            .filter(|(_, info)| !info.parked)
             .map(|(id, info)| compile::Node {
                 id: *id,
                 latency: info.latency,
                 outlet: info.outlet,
             })
             .collect();
-        let pairs: Vec<(NodeId, NodeId)> = self.edges.iter().map(|edge| (edge.from, edge.to)).collect();
+        let parked = |id: &NodeId| self.nodes.get(id).is_some_and(|info| info.parked);
+        let edges: Vec<Edge> = self.edges.iter().filter(|edge| !parked(&edge.from) && !parked(&edge.to)).copied().collect();
+        let pairs: Vec<(NodeId, NodeId)> = edges.iter().map(|edge| (edge.from, edge.to)).collect();
         let plan = compile::plan(&nodes, &pairs);
 
         let sides = self.sides();
@@ -578,7 +602,7 @@ impl GraphController {
                 feeds: Vec::new(),
                 lanes: Vec::new(),
             };
-            for (n, edge) in self.edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
+            for (n, edge) in edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
                 let delay = plan.delays.get(n).copied().unwrap_or(0);
                 let from_ahead = sides.get(&edge.from).copied().unwrap_or(false);
                 let fed = from_ahead && !to_ahead;

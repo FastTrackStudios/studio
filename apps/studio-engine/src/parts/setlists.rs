@@ -223,6 +223,7 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
     session.forget_prepared();
     media.0.forget_prepared();
     lighting.forget();
+    mix.lock().unwrap_or_else(PoisonError::into_inner).forget_players();
     let (session, media, lighting, mix, ready) = (session.clone(), media.clone(), lighting.clone(), mix.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
         for folder in folders {
@@ -234,7 +235,9 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
             }
             if let Some(project) = session.prepared_state(&folder) {
                 lighting.cook(&folder, &project);
-                mix.lock().unwrap_or_else(PoisonError::into_inner).check_items(&project);
+                let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+                mix.check_items(&project);
+                mix.prepare_players(Cooking::key(&folder), &project);
             }
             let (loaded, streamed) = prepare_song(&media.0, &folder);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -426,6 +429,8 @@ impl set_performance::Engine for SetStage {
             self.lighting.source.offer(cooked);
         }
         let outgoing = self.session.folder();
+        // Its players made ready swapped in by the follow its opening makes.
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.session.open(folder).map_err(|why| why.to_string())?;
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing the copy kept.

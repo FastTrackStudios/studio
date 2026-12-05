@@ -209,3 +209,34 @@ fn a_refused_change_leaves_the_graph_as_it_was() {
     processor.process(&BLOCK).unwrap();
     assert_eq!(graph.meters().len(), 2 + 3, "the graph, three processors, the lateness");
 }
+
+/// A parked processor (a setlist song's player made ready, not yet heard)
+/// isn't run, nor anything connected through it, until it's unparked: then
+/// it runs on as the same instance, with its own state. Parking an unknown
+/// node is refused.
+#[test]
+fn a_parked_processor_is_not_run_until_it_is_unparked() {
+    use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    let (mut graph, mut processor) = graph(FORMAT, 4);
+    let (kept, parked) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    graph.add(Counting(kept.clone())).unwrap();
+    let id = graph.add(Counting(parked.clone())).unwrap();
+    graph.commit().unwrap();
+    processor.process(&BLOCK).unwrap();
+    assert_eq!(parked.load(Ordering::Relaxed), 1);
+    graph.park(id, true).unwrap();
+    assert!(graph.is_parked(id));
+    graph.commit().unwrap();
+    for _ in 0..5 {
+        processor.process(&BLOCK).unwrap();
+    }
+    assert_eq!(parked.load(Ordering::Relaxed), 1, "parked: not run");
+    assert_eq!(kept.load(Ordering::Relaxed), 6, "the rest run on");
+    graph.park(id, false).unwrap();
+    graph.commit().unwrap();
+    processor.process(&BLOCK).unwrap();
+    assert_eq!(parked.load(Ordering::Relaxed), 2, "unparked: the same instance runs on");
+    let gone = graph.add(Counting(Arc::new(AtomicU32::new(0)))).unwrap();
+    graph.remove(gone).unwrap();
+    assert_eq!(graph.park(gone, true), Err(GraphError::UnknownNode(gone)));
+}
