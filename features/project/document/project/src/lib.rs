@@ -616,6 +616,15 @@ pub trait Project {
     /// last, a moment behind; any other copy reads now.
     #[traced(skip)]
     fn latest(&self) -> Latest;
+
+    /// From now until [`end_group`](Project::end_group), this copy's steps
+    /// undo and redo as one: a script's run, an agent's batch of calls. A
+    /// group begun while one is open joins it. Undo is per copy (each
+    /// person's own), so a window groups on its own copy.
+    fn begin_group(&self);
+
+    /// The steps since [`begin_group`](Project::begin_group) are one undo.
+    fn end_group(&self);
 }
 
 /// The project as last read ([`Project::latest`]), and whether that is the

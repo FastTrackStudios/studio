@@ -21,6 +21,8 @@ struct Recorded {
     undo: Vec<ProjectState>,
     redo: Vec<ProjectState>,
     seen: Vec<ProjectState>,
+    /// While a group is open: how many undo steps there were when it began.
+    group: Option<usize>,
 }
 
 impl Project for Recorder {
@@ -59,6 +61,23 @@ impl Project for Recorder {
 
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
+    }
+
+    fn begin_group(&self) {
+        let mut recorded = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if recorded.group.is_none() {
+            recorded.group = Some(recorded.undo.len());
+        }
+    }
+
+    fn end_group(&self) {
+        let mut recorded = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        // The steps since it began are one: the state before the first.
+        if let Some(began) = recorded.group.take()
+            && recorded.undo.len() > began + 1
+        {
+            recorded.undo.truncate(began + 1);
+        }
     }
 }
 

@@ -491,6 +491,14 @@ impl project::Project for SessionHistory {
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
     }
+
+    fn begin_group(&self) {
+        self.inner().doc.begin_group();
+    }
+
+    fn end_group(&self) {
+        self.inner().doc.end_group();
+    }
 }
 
 impl track::TrackList for SessionHistory {

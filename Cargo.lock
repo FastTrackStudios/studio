@@ -19351,6 +19351,7 @@ dependencies = [
  "futures-timer",
  "golden-template",
  "headless-window",
+ "history",
  "hound",
  "item",
  "key-bindings",

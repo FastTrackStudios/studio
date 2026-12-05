@@ -89,7 +89,7 @@ pub struct ActionSurface<R> {
     by: Author,
     ops: Vec<Op>,
     /// The open group: its label, and the revision the document was at.
-    group: Mutex<Option<(String, u64)>>,
+    group: Mutex<Option<(String, Value)>>,
 }
 
 impl<R: Runner + 'static> ActionSurface<R> {
@@ -109,10 +109,6 @@ impl<R: Runner + 'static> ActionSurface<R> {
         &self.runner
     }
 
-    fn revision(&self) -> Result<u64, Fault> {
-        let happened = self.call("watch.changes_since", json!({}))?;
-        Ok(happened["next"].as_u64().unwrap_or(0))
-    }
 }
 
 /// Every op of the table, a window's own unavailable unless `window`.
@@ -309,26 +305,24 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         if let Some((open, _)) = &*group {
             return Err(Fault::new(Class::Conflict, format!("the step {open} is open: end it first")));
         }
-        let revision = self.revision()?;
+        // The project as the runner holds it (a window's own copy, or the
+        // engine's): what a discarded group is compared with.
+        let before = self.call("read.get_project", json!({}))?;
         self.call("project_history.begin_history_step", json!({ "name": label }))?;
-        *group = Some((label.to_owned(), revision));
+        *group = Some((label.to_owned(), before));
         Ok(())
     }
 
     fn end_group(&self, label: &str, keep: bool) -> Result<(), Fault> {
         let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((open, revision)) = group.take() else {
+        let Some((open, before)) = group.take() else {
             return Err(Fault::new(Class::Conflict, format!("no step {label} is open")));
         };
         self.call("project_history.end_history_step", json!({ "name": open }))?;
         if !keep {
-            // Taken back only if the group changed the document: undoing a
+            // Taken back only if the group changed the project: undoing a
             // group that did nothing would undo the step before it.
-            let changed = self.call("watch.changes_since", json!({ "since": revision }))?;
-            let edits = changed["actions"].as_array().is_some_and(|steps| {
-                steps.iter().any(|step| step["name"] != "project_history.begin_history_step" && step["name"] != "project_history.end_history_step")
-            });
-            if edits {
+            if self.call("read.get_project", json!({}))? != before {
                 self.call("history.undo", json!({}))?;
             }
         }

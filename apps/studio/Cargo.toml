@@ -100,6 +100,7 @@ marker.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
+history.workspace = true
 # What an agent acts through (control.rs, agent.rs): the control socket, the
 # action table as a surface, the MCP server.
 agent-socket.workspace = true

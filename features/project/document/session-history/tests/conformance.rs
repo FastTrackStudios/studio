@@ -34,6 +34,14 @@ impl Project for InAFolder {
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
     }
+
+    fn begin_group(&self) {
+        Project::begin_group(&self.session);
+    }
+
+    fn end_group(&self) {
+        Project::end_group(&self.session);
+    }
 }
 
 impl TrackList for InAFolder {

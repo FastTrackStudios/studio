@@ -708,3 +708,25 @@ fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     assert!(refused["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("1 to 4096"), "{refused}");
 }
+
+/// A batch of twenty lighting placements over MCP is one undo step on the
+/// engine (the session's history groups it), as it is in a window.
+#[test]
+fn a_batch_of_twenty_placements_is_one_undo_over_mcp() {
+    let engine = Engine::start();
+    let started = engine.mcp(1, "tools/call", json!({ "name": "run", "arguments": { "name": "lighting.start_show", "args": { "lanes": [{ "name": "All" }] } } }));
+    let item = started["result"]["structuredContent"]["item"].clone();
+    assert!(item.is_u64(), "{started}");
+    let calls: Vec<Value> = (0..20)
+        .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.04, f64::from(n) * 0.04 + 0.04] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
+        .collect();
+    let batch = engine.mcp(2, "tools/call", json!({ "name": "batch", "arguments": { "calls": calls, "label": "Twenty" } }));
+    assert_eq!(batch["result"]["isError"], false, "{batch}");
+    let clips = || {
+        let shows = engine.mcp(3, "tools/call", json!({ "name": "run", "arguments": { "name": "lighting.shows" } }));
+        shows["result"]["structuredContent"]["items"][0]["clips"].as_array().map_or(0, Vec::len)
+    };
+    assert_eq!(clips(), 20);
+    engine.mcp(4, "tools/call", json!({ "name": "run", "arguments": { "name": "history.undo" } }));
+    assert_eq!(clips(), 0, "one undo took the whole batch back");
+}

@@ -27,6 +27,8 @@ impl Runner for Fake {
                 let steps: Vec<_> = changes.iter().enumerate().skip(since).map(|(at, name)| json!({ "revision": at, "name": name })).collect();
                 Ok(Some(json!({ "next": changes.len(), "actions": steps, "lost": false })))
             }
+            // The project as its edits left it (the history's own step marks aren't edits).
+            Action::Read(actions::read::ReadAction::GetProject) => Ok(Some(json!({ "edits": changes.iter().filter(|name| !name.starts_with("project_history.")).count() }))),
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
             action if action.is_document_edit() || matches!(action, Action::ProjectHistory(_) | Action::History(_)) => {
                 changes.push(name);
