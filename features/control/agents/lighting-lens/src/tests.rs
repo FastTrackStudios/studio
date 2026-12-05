@@ -456,3 +456,24 @@ fn a_song_already_lit_reads_back_and_checks() {
     let findings = check["findings"].as_array().unwrap();
     assert!(findings.iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Chorus"), "{findings:?}");
 }
+
+#[test]
+fn facts_and_the_brief_say_what_an_agent_starts_from() {
+    let (surface, lens) = song();
+    let facts = crate::facts(&serde_json::from_value(surface.call("read.get_project", json!({})).unwrap()).unwrap());
+    assert_eq!((facts["sections"].clone(), facts["sections_from"].clone(), facts["lit"]["items"].clone(), facts["length"].clone(), facts["fixtures"].clone()), (json!(3), json!("regions"), json!(0), json!(40.0), json!(10)));
+    // A drum track from the verse on, a vocal only in the chorus.
+    for (id, name) in [(50, "Drums"), (51, "Vocal")] {
+        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    }
+    for (id, track, position, length) in [(60, 50, 8.0, 32.0), (61, 51, 24.0, 16.0)] {
+        surface.call("item.add_item", json!({ "item": { "id": id, "track": track, "kind": "audio", "position": position, "length": length, "data": {} } })).unwrap();
+    }
+    let brief = lens.call("lighting.brief", json!({})).unwrap();
+    let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
+    assert_eq!(section("Intro")["density"], 0);
+    assert_eq!((section("Verse")["playing"].clone(), section("Verse")["enter"].clone()), (json!(["Drums"]), json!(["Drums"])));
+    assert_eq!((section("Chorus")["density"].clone(), section("Chorus")["enter"].clone()), (json!(2), json!(["Vocal"])));
+    assert_eq!(brief["markers"][0]["section"], "Chorus");
+    assert!(brief["loudness"].is_null() && brief["loudness_note"].as_str().unwrap().contains("not measured"));
+}

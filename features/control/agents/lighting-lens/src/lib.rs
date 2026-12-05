@@ -155,6 +155,12 @@ impl Lens {
                 "The stage seen from above at a time (`at` seconds, or `bar`), every fixture drawn in its colour at its level, as a PNG; and each fixture's colour (#rrggbb at its level), level, pan and tilt.",
                 object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
             ),
+            Op::new(
+                "lighting.brief",
+                Effect::Reads,
+                "What to light the song by, beyond its form: the tempo and meter (and where they change), the key, the markers with their bars, and per section the tracks that play in it (named, and which enter or leave from the section before): the arrangement's density, the honest picture of where the energy is. Loudness isn't measured here (nothing stored holds it; measuring renders the song), and says so.",
+                object(json!({}), &[]),
+            ),
         ];
         Lens { inner, ops }
     }
@@ -212,6 +218,7 @@ impl Surface for Lens {
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
+            "lighting.brief" => Ok(brief(&self.project()?)),
             other => unreachable!("{other} is in the list"),
         }
     }
@@ -522,6 +529,80 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         return Ok((from.as_f64().unwrap_or(0.0), to.as_f64().unwrap_or(0.0)));
     }
     Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]} or {\"seconds\": [from, to]}"))
+}
+
+/// What an orchestrator needs to hand a song to an agent, from its project
+/// alone (`studio light-set` reads each song's saved text into one): its
+/// sections and where they come from, whether it's lit already, and its
+/// length. `chart_written`: the song has a chart of its own (its sections,
+/// with no regions, come from it once Studio reads it).
+pub fn facts(project: &ProjectState) -> Value {
+    let regions = project.marks.regions().len();
+    let lighting: Vec<&item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).collect();
+    let clips: usize = lighting.iter().filter_map(|item| LightingItem::from_data(&item.data)).map(|item| item.clips.len()).sum();
+    let chart_written = project.chart.text.as_deref().is_some_and(|text| !text.trim().is_empty());
+    json!({
+        "sections": regions,
+        "sections_from": if regions > 0 { "regions" } else if chart_written { "chart" } else { "none" },
+        "chart_written": chart_written,
+        "lit": { "items": lighting.len(), "clips": clips },
+        "length": round(song_length(project)),
+        "tempo": { "bpm": project.tempo.bpm, "changes": project.tempo.points().len() },
+        "fixtures": project.patch.fixtures().count(),
+    })
+}
+
+/// The song beyond its form (`lighting.brief`): tempo, key, markers, and
+/// per section who plays.
+fn brief(project: &ProjectState) -> Value {
+    let tempo = &project.tempo;
+    let changes: Vec<Value> = tempo
+        .points()
+        .iter()
+        .map(|point| json!({ "at": place_of(tempo, point.at), "bpm": point.bpm, "signature": point.signature }))
+        .collect();
+    let markers: Vec<Value> = project.marks.markers().iter().map(|marker| json!({ "name": marker.name, "at": place_of(tempo, marker.at), "section": section_at(project, marker.at) })).collect();
+    // The tracks with an unmuted item (audio, MIDI: anything but lighting)
+    // sounding in a span.
+    let playing = |from: f64, to: f64| -> Vec<String> {
+        let mut names: Vec<String> = project
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.kind != lighting_item::KIND && !item.muted && item.position < to && item.position + item.length > from)
+            .filter_map(|item| project.tracks.get(item.track).map(|track| track.name.clone()))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    };
+    let mut before: Vec<String> = Vec::new();
+    let sections: Vec<Value> = project
+        .marks
+        .regions()
+        .iter()
+        .map(|region| {
+            let now = playing(region.start, region.end);
+            let enter: Vec<&String> = now.iter().filter(|name| !before.contains(name)).collect();
+            let leave: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
+            let answer = json!({
+                "name": region.name,
+                "start": place_of(tempo, region.start),
+                "end": place_of(tempo, region.end),
+                "playing": now, "density": now.len(), "enter": enter, "leave": leave,
+            });
+            before = now;
+            answer
+        })
+        .collect();
+    json!({
+        "tempo": { "bpm": tempo.bpm, "signature": tempo.signature, "changes": changes },
+        "key": project.key.key(),
+        "markers": markers,
+        "sections": sections,
+        "loudness": null,
+        "loudness_note": "not measured: nothing Studio keeps holds a section's loudness (the listen cache keeps recordings, not measurements), and measuring renders the song. Density (how many tracks play) is the arrangement's own picture of where the energy is.",
+    })
 }
 
 /// The chart's sections (`read.get_chart`'s answer) as regions on the

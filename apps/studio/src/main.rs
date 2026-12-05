@@ -8,6 +8,7 @@
 //! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
 //! studio look [--out picture.png] [--window <n>]
+//! studio light-set <setlist> [--start]        each song: its session, sections, lighting, length
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
@@ -218,6 +219,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(("mcp", rest)) => return studio::agent::mcp(rest),
         Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
+        Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
         _ => {}
     }
     // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
