@@ -204,9 +204,50 @@ impl ProjectState {
         }
     }
 
+    /// Why `action` is refused on a session paired with a venue, if it is:
+    /// anything that would put the venue's rig back in it (a fixture type,
+    /// a fixture, a group, a focus point, a binding, a position palette
+    /// that's a point in the room, a protected fixture, the venue's strobe
+    /// ceiling). Taking one away is never refused: that's how a copy is
+    /// dropped (features/lighting/WIRING.md).
+    #[must_use]
+    pub fn paired_refusal(&self, action: &ProjectAction) -> Option<ProjectRefusal> {
+        use palette::{Body, PaletteAction, Position};
+        use patch::PatchAction as P;
+        if self.show.venue.is_empty() {
+            return None;
+        }
+        let edit_the_venue = "edit the venue's files, or pair another venue";
+        let (what, how) = match action {
+            ProjectAction::Fixture(fixture::FixtureAction::RemoveType { .. }) => return None,
+            ProjectAction::Fixture(_) => ("a fixture type", edit_the_venue),
+            ProjectAction::Patch(P::RemoveFixture { .. } | P::RemoveFixtureGroup { .. } | P::RemoveFocusPoint { .. }) => return None,
+            // The patch's name: no place, no address.
+            ProjectAction::Patch(P::SetVenue { .. }) => return None,
+            ProjectAction::Patch(P::SetBindings { bindings }) if bindings.is_empty() => return None,
+            ProjectAction::Patch(P::SetFocusPoint { .. }) => ("a focus point", "patch_import.set_venue_focus_point writes it into the venue"),
+            ProjectAction::Patch(_) => ("the patch", edit_the_venue),
+            ProjectAction::Palette(PaletteAction::AddPalette { palette } | PaletteAction::ReplacePalette { palette, .. })
+                if matches!(palette.body, Body::Position(Position::FocusPoint { .. })) =>
+            {
+                ("a position palette that's a point in the room", "patch_import.set_venue_focus_point writes the point into the venue; the show presses it by name")
+            }
+            ProjectAction::Palette(PaletteAction::AddPalette { palette } | PaletteAction::ReplacePalette { palette, .. }) if matches!(palette.body, Body::Beam(_)) => {
+                ("a beam palette (raw fixture channels)", "patch_import.set_venue_beam writes it into the venue's beams.json; the show presses it by name")
+            }
+            ProjectAction::Safety(light_safety::SafetyAction::SetProtected { protected }) if !protected.is_empty() => ("the protected fixtures", "the venue's safety.json holds them"),
+            ProjectAction::Safety(light_safety::SafetyAction::SetVenueCeiling { .. }) => ("the strobe ceiling", "the venue's safety.json holds it"),
+            _ => return None,
+        };
+        Some(ProjectRefusal::Paired { venue: self.show.venue.clone(), what: what.to_string(), how: how.to_string() })
+    }
+
     /// The project after `action`, or why it's refused. Undo and redo
     /// change nothing here: they're the document's (it keeps the history).
     pub fn apply(&self, action: &ProjectAction) -> Result<ProjectState, ProjectError> {
+        if let Some(refused) = self.paired_refusal(action) {
+            return Err(refused.into());
+        }
         let mut next = self.clone();
         match action {
             ProjectAction::Track(action) => {

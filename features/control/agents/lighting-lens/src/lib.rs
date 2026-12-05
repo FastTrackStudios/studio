@@ -235,6 +235,18 @@ impl Lens {
                 object(json!({ "venue": { "type": "string" }, "profile": { "type": "string" } }), &["venue"]),
             ),
             Op::new(
+                "lighting.set_focus_point",
+                Effect::Changes,
+                "Set a focus point in the paired venue (or move the one of that name): metres, x across (stage left +), y downstage (house −), z up. The venue is edited, never the session: every session paired with it aims there, and a position palette or press of that name follows. Refused when the session isn't paired (lighting.import_venue first). Not a step of the session's undo.",
+                object(json!({ "name": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } }), &["name", "x", "y", "z"]),
+            ),
+            Op::new(
+                "lighting.remove_focus_point",
+                Effect::Changes,
+                "Take a focus point out of the paired venue (the venue edited, never the session). A press of its name then shows in lighting.check as unmapped.",
+                object(json!({ "name": { "type": "string" } }), &["name"]),
+            ),
+            Op::new(
                 "lighting.desk_from_rig",
                 Effect::Changes,
                 "A starting desk made from the rig: for each group its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and effects (made when there are none) and the scheme in use's slots. Make or choose the scheme first: with none in use it's refused (or give `without_scheme: true`), since a desk is made once. Answers how many columns and entries, and one line per group: its columns' ids by family; lighting_palettes {\"group\": …} gives a group's entries. One undo step; refused while the show has a desk.",
@@ -350,6 +362,10 @@ impl Surface for Lens {
                 let mut answer = self.inner.call("patch_import.import_venue", asked)?;
                 answer["next"] = json!("lighting.desk_from_rig makes a starting desk from this rig; lighting.rig reads it");
                 Ok(answer)
+            }
+            "lighting.set_focus_point" | "lighting.remove_focus_point" => {
+                let action = if name == "lighting.set_focus_point" { "patch_import.set_venue_focus_point" } else { "patch_import.remove_venue_focus_point" };
+                self.inner.call(action, args)
             }
             "lighting.desk_from_rig" => {
                 let before = self.project()?;

@@ -79,6 +79,12 @@ impl Engine {
             Action::DeskConvert(playback::DeskConvert::RefreshDesk) => Ok(answer(Ok(self.desk_from_rig(request.by, true)?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::Pairing) => Ok(answer(Ok(self.pairing_read()))),
+            Action::PatchImport(patch::PatchImport::SetVenueFocusPoint { name, x, y, z }) => {
+                Ok(answer(Ok(self.venue_focus(name, Some(patch::Vec3 { x: *x, y: *y, z: *z })).map_err(Refusal::PatchImport)?)))
+            }
+            Action::PatchImport(patch::PatchImport::RemoveVenueFocusPoint { name }) => Ok(answer(Ok(self.venue_focus(name, None).map_err(Refusal::PatchImport)?))),
+            Action::PatchImport(patch::PatchImport::SetVenueBeam { name, values }) => Ok(answer(Ok(self.venue_beam(name, Some(values)).map_err(Refusal::PatchImport)?))),
+            Action::PatchImport(patch::PatchImport::RemoveVenueBeam { name }) => Ok(answer(Ok(self.venue_beam(name, None).map_err(Refusal::PatchImport)?))),
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(request.by, venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
             }
@@ -279,6 +285,50 @@ impl Engine {
             }
         }
         *self.paired.lock().unwrap_or_else(PoisonError::into_inner) = Some(migrated);
+    }
+
+    /// A focus point of the paired venue set at `at` (or taken out, `None`):
+    /// the venue's `palettes.json` written, the stage made again from it.
+    /// Not a step of the session's history (the session didn't change):
+    /// undo doesn't reach it.
+    fn venue_focus(&self, name: &str, at: Option<patch::Vec3>) -> Result<serde_json::Value, patch::PatchImportError> {
+        use patch::PatchImportError as E;
+        use show_import::pairing::{self, PairError};
+        let refused = |why: PairError| match why {
+            PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
+            PairError::Unreadable { why, .. } => E::Unreadable { why },
+        };
+        let state = self.project.state();
+        let venue = pairing::link(&state).ok_or(E::NotPaired)?.to_string();
+        match at {
+            Some(at) => pairing::set_focus_point(&venue, name, at).map_err(refused)?,
+            None if pairing::remove_focus_point(&venue, name).map_err(refused)? => {}
+            None => return Err(E::NoFocusPoint { name: name.to_string() }),
+        }
+        // The venue read again (its files' stamps changed): the stage too.
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+        Ok(serde_json::json!({ "venue": venue, "name": name, "at": at, "dir": pairing::find(&venue).ok().map(|d| d.display().to_string()) }))
+    }
+
+    /// A beam preset of the paired venue set to `values` (or taken out,
+    /// `None`): the venue's `beams.json` written, the stage made again from
+    /// it. Not a step of the session's history.
+    fn venue_beam(&self, name: &str, values: Option<&[(fixture::Attribute, f32)]>) -> Result<serde_json::Value, patch::PatchImportError> {
+        use patch::PatchImportError as E;
+        use show_import::pairing::{self, PairError};
+        let refused = |why: PairError| match why {
+            PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
+            PairError::Unreadable { why, .. } => E::Unreadable { why },
+        };
+        let state = self.project.state();
+        let venue = pairing::link(&state).ok_or(E::NotPaired)?.to_string();
+        match values {
+            Some(values) => pairing::set_beam(&venue, name, values).map_err(refused)?,
+            None if pairing::remove_beam(&venue, name).map_err(refused)? => {}
+            None => return Err(E::NoBeam { name: name.to_string() }),
+        }
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+        Ok(serde_json::json!({ "venue": venue, "name": name, "values": values }))
     }
 
     /// The session's pairing, read (`patch_import.pairing`).

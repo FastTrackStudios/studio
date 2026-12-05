@@ -33,15 +33,18 @@ and it plays there, every name looked up again.
   the fixtures, their types and patch (addresses, places, orientations),
   the groups, the focus points and their coordinates, the position
   palettes that are focus points (metres in the room), the beam presets
-  (a gobo slot or a zoom is a fixture type's), the cameras, the
+  (raw fixture channels: a slot of these movers' gobo wheel, a level of a
+  white emitter; its `beams.json`), the cameras, the
   profile's mappings (`patch.set_bindings`: which group a role is, which
   point a focus role is), and anything else in metres or DMX addresses.
-  The safety rules name fixtures by channel: venue-shaped too, still in
-  the session for now (moved with the venue's own safety file, later).
+  The safety rules' fixtures and strobe ceiling are the venue's too: its
+  `safety.json` (`{"protected": [...], "venue_ceiling_hz": 10}`, each
+  optional), laid over the show's own rules (its strobe use, what happens
+  on stop, panic) where it plays.
 - **Session-owned:** the show. Its lanes, clips, presses, hits, the desk,
   the schemes and colours, the intensity and FX palettes, the position
-  palettes that are directions or pan and tilt (no place in the room), the
-  library
+  palettes that are directions or pan and tilt (no place in the room),
+  the library
   (the profile's effects, looks, tricks and scenes, which name no
   fixture). It names the rig only by names a venue answers: a role
   (`Audience`, `Vocal`, `Drums`, `Band Wall`), a focus point (`Audience
@@ -51,10 +54,37 @@ and it plays there, every name looked up again.
   pairs: it sets the link (and the library, when the session has none),
   copying nothing of the rig in. Swapping the venue is setting the link.
 - **Resolving names:** where the show is played, read or drawn
-  (`show_import::pairing::paired`), the paired venue is read (cached by its
-  files' times: an edit to the venue reaches every session paired with it
-  the next time it's read) and stands in for the rig: its fixture types,
-  patch and the position and beam palettes it offers.
+  (`show_import::pairing::paired`), the paired venue is read and stands in
+  for the rig: its fixture types, patch, safety and the position and beam
+  palettes it offers.
+- **The venue cache** (`pairing::read`, one map in the process, allowed by
+  a layout marker): sound because it's a pure read keyed by the venue's
+  folder, its profile and its files' stamps (name, time written, length):
+  a hit is exactly what reading the files would give, and nothing writes
+  through it (a venue edit writes the file, which changes the stamp).
+  When it's asked: whenever the engine follows the project (every session
+  edit), on opening a session, on every lens call and on a venue edit made
+  through Studio (`patch_import.set_venue_focus_point`,
+  `set_venue_beam`, which make the stage
+  again at once). So a venue folder edited by hand while a show plays
+  reaches it at the next session edit or the next load, not the next
+  frame: the stage is made on the control side, never on the DMX tick.
+- **On a paired session, nothing puts the venue back** (the project's
+  apply refuses it, typed `paired`, whoever asks: an action, a session
+  text's diff, an agent): adding or changing a fixture type, a fixture,
+  a group, a binding, a focus point, a position palette that's a point in
+  the room, a beam palette, a protected fixture or the strobe ceiling. Taking one away is
+  allowed (that's how a copy is dropped). The patch and fixture types are
+  edited in the venue's files (the venue folder is the owner's, with its
+  model: Studio doesn't rewrite them); a focus point through
+  `patch_import.set_venue_focus_point` / `remove_venue_focus_point` (the
+  lens's `lighting.set_focus_point`), which write the venue's
+  `palettes.json`; a beam preset through `patch_import.set_venue_beam` /
+  `remove_venue_beam`, which write its `beams.json`.
+- **A palette the show uses that the venue lacks** is never dropped by the
+  migration: the session's copy is kept (answered `kept`) and stays an
+  `unmapped` finding (fallback "the session's own copy") until the venue
+  holds it.
 - **A name the venue lacks:** a group the venue doesn't have plays as the
   role of that name where the profile binds one; a position palette it
   lacks plays as the profile's focus role of that name where there is one.

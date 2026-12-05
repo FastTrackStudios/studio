@@ -579,7 +579,7 @@ impl Mix {
                 self.lighting.set(stage, &rig.show.lists);
                 self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
             }
-            self.lighting.set_safety(&project.safety);
+            self.lighting.set_safety(&rig.safety);
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.

@@ -48,6 +48,11 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
         state: from.clone(),
         actions: Vec::new(),
     };
+    // Another venue (or none): unpaired before anything else, so what the
+    // target holds of a venue can go in; paired with its own last.
+    if from.show.venue != to.show.venue && !from.show.venue.is_empty() {
+        plan.push(ShowAction::SetShowVenue { venue: String::new() });
+    }
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
@@ -74,8 +79,22 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.editing(to);
     plan.lighting(to);
     plan.extras(to);
+    // The venue it's paired with, last: a paired session refuses what puts
+    // a venue's part back, so a target holding both (an older Studio's
+    // text) is built whole, then paired, as building does; one paired
+    // already that a text would give a copy is refused below.
+    if plan.state.show.venue != to.show.venue {
+        plan.push(ShowAction::SetShowVenue { venue: to.show.venue.clone() });
+    }
     if plan.state == *to {
         plan.actions
+    } else if let Some(refused) = venue_put_back(&plan.state, to) {
+        // A paired session's text edited to hold its venue again: the steps
+        // that would put it back, refused where they're run (typed
+        // `paired`, features/lighting/WIRING.md), never applied quietly.
+        let mut actions = plan.actions;
+        actions.extend(refused);
+        actions
     } else {
         // Every case above comes out exact; should one not, the whole
         // project replaced is still one step and still right.
@@ -84,6 +103,17 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
         actions.extend(to.building_actions());
         actions
     }
+}
+
+/// The steps that would give paired `state` the venue's parts `to` holds
+/// (fixture types, patch, focus-point palettes, safety fixtures), where a
+/// paired session refuses them; `None` when there are none.
+fn venue_put_back(state: &ProjectState, to: &ProjectState) -> Option<Vec<ProjectAction>> {
+    let mut wanted = state.rig_actions(&to.fixtures, &to.patch);
+    wanted.extend(state.show.palettes.actions_to(&to.show.palettes).into_iter().map(ProjectAction::Palette));
+    wanted.extend(state.safety.actions_to(&to.safety).into_iter().map(ProjectAction::Safety));
+    let refused: Vec<ProjectAction> = wanted.into_iter().filter(|action| state.paired_refusal(action).is_some()).collect();
+    (!refused.is_empty()).then_some(refused)
 }
 
 /// The project as the actions so far leave it, and the actions.
@@ -1768,9 +1798,8 @@ impl Plan {
         if now.profile != will.profile {
             self.push(ShowAction::SetProfile { profile: will.profile.clone() });
         }
-        if now.venue != will.venue {
-            self.push(ShowAction::SetShowVenue { venue: will.venue.clone() });
-        }
+        // The venue a show is paired with: unpaired first and set last
+        // ([`changes`]).
         // The library, whole: a changed one is one action.
         if now.library != will.library {
             self.push(ShowAction::SetLibrary { library: will.library.clone() });

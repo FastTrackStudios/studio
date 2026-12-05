@@ -2413,7 +2413,12 @@ proptest! {
     #[test]
     fn an_import_between_two_random_projects_lands_on_the_second(from in project(), to in project()) {
         let actions = import(&to_text(&to), &from).unwrap();
-        prop_assert_eq!(from.apply_all(&actions), Ok(to));
+        match from.apply_all(&actions) {
+            // A session paired with a venue refuses a text that would give
+            // it the venue's parts back (features/lighting/WIRING.md).
+            Err(project::ProjectError::Project(project::ProjectRefusal::Paired { .. })) if !from.show.venue.is_empty() => {}
+            landed => prop_assert_eq!(landed, Ok(to)),
+        }
     }
 
     #[test]

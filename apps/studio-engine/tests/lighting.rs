@@ -1026,3 +1026,53 @@ fn a_session_that_copied_a_venue_in_opens_paired_with_its_copy_dropped() {
     let again = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
     assert_eq!(again["holds_a_copy"], false, "{again}");
 }
+
+/// On a paired session the rig is edited in the venue (WIRING.md): a focus
+/// point set through `patch_import.set_venue_focus_point` is written into the
+/// venue's `palettes.json` (a copy of Room 138's folder here) and played at
+/// once; a patch edit is refused, typed `paired`; on a session with no
+/// venue the venue edit is refused as `not_paired`.
+#[test]
+fn a_paired_sessions_rig_is_edited_in_the_venue() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let here = tempfile::tempdir().unwrap();
+    let dir = here.path().join("room138");
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let call = |body: serde_json::Value| {
+        let body: action_call::Value = serde_json::from_value(body).unwrap();
+        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() })
+    };
+    let refused = call(serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 })).expect_err("not paired");
+    assert!(refused.to_string().contains("isn't paired"), "{refused}");
+    press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": dir }));
+    let set = press(&engine, serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }));
+    assert_eq!(set["name"], "Back Row", "{set}");
+    let written = std::fs::read_to_string(dir.join("palettes.json")).unwrap();
+    assert!(written.contains("Back Row"), "in the venue's file");
+    let state = engine.project.state();
+    assert!(state.patch.focus_points().is_empty(), "not in the session");
+    assert!(show_import::pairing::rig(&state).patch.focus_points().iter().any(|p| p.name == "Back Row" && (p.at.y + 7.0).abs() < 1e-9), "played from the venue");
+    let moved = press(&engine, serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 1.0, "y": -7.5, "z": 1.65 }));
+    assert_eq!(moved["at"]["y"], -7.5);
+    assert!(show_import::pairing::rig(&engine.project.state()).patch.focus_points().iter().any(|p| p.name == "Back Row" && (p.at.y + 7.5).abs() < 1e-9));
+    // A patch edit on the paired session: refused, typed.
+    let fixture = show_import::pairing::rig(&state).patch.fixtures().next().unwrap().fixture.clone();
+    let refused = call(serde_json::json!({ "action": "patch.set_name", "chan": fixture.chan, "name": "Mine" })).expect_err("the venue's");
+    assert!(refused.to_string().contains("paired with the venue"), "{refused}");
+    press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }));
+    assert!(!std::fs::read_to_string(dir.join("palettes.json")).unwrap().contains("Back Row"));
+    // A beam preset: into the venue's beams.json, played from the venue.
+    press(&engine, serde_json::json!({ "action": "patch_import.set_venue_beam", "name": "raw: GoboWheel 0 20%", "values": [[{ "GoboWheel": { "slot": 0 } }, 0.2]] }));
+    assert!(std::fs::read_to_string(dir.join("beams.json")).unwrap().contains("raw: GoboWheel 0 20%"));
+    let now = engine.project.state();
+    let rig = show_import::pairing::rig(&now);
+    assert!(rig.show.palettes.get(palette::PaletteKind::Beam, "raw: GoboWheel 0 20%").is_some(), "played from the venue");
+    assert!(engine.project.state().show.palettes.get(palette::PaletteKind::Beam, "raw: GoboWheel 0 20%").is_none(), "not in the session");
+    press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_beam", "name": "raw: GoboWheel 0 20%" }));
+    assert!(!std::fs::read_to_string(dir.join("beams.json")).unwrap().contains("raw: GoboWheel 0 20%"));
+}

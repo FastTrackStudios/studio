@@ -290,7 +290,7 @@ impl Cooking {
             show: &project.show.lists,
             timeline,
             tempo: &project.tempo,
-            safety: &project.safety,
+            safety: &rig.safety,
             desk: &project.show.desk,
             palettes: &project.show.palettes,
         };

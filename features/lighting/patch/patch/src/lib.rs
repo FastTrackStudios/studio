@@ -825,6 +825,20 @@ pub enum PatchImport {
     /// each name the show uses that the venue lacks (`unmapped`: played as
     /// a role or focus role of the name, or nothing).
     Pairing,
+    /// Set a focus point in the paired venue (its `palettes.json`), or move
+    /// the one of that name: metres, x across (stage left +), y downstage
+    /// (house −), z up. Every session paired with the venue aims at it the
+    /// next time it's read. Refused when the session isn't paired.
+    SetVenueFocusPoint { name: String, x: f64, y: f64, z: f64 },
+    /// Take a focus point out of the paired venue.
+    RemoveVenueFocusPoint { name: String },
+    /// Set a beam preset in the paired venue (its `beams.json`), or change
+    /// the one of that name: raw attribute values (`[[attribute, level],
+    /// …]`, each level 0 to 1), these fixtures' own. Refused when the
+    /// session isn't paired.
+    SetVenueBeam { name: String, values: Vec<(fixture::Attribute, f32)> },
+    /// Take a beam preset out of the paired venue.
+    RemoveVenueBeam { name: String },
 }
 
 /// How one group stands to the others ([`Patch::relations`]).
@@ -856,6 +870,12 @@ pub enum PatchImportError {
     Unreadable { why: String },
     #[error("the venue patches nothing Studio knows the type of")]
     NothingPatched,
+    #[error("the session isn't paired with a venue: pair one (patch_import.import_venue) to edit it")]
+    NotPaired,
+    #[error("the venue has no focus point {name}")]
+    NoFocusPoint { name: String },
+    #[error("the venue has no beam preset {name}")]
+    NoBeam { name: String },
 }
 
 /// Why a patch action was refused.

@@ -190,6 +190,12 @@ impl ProjectState {
         );
         actions.extend(self.lighting_building_actions());
         actions.extend(self.extras_building_actions());
+        // The venue it's paired with, last: a text an older Studio wrote
+        // holding a copy of the venue as well builds whole, then pairs, and
+        // opening drops the copy (features/lighting/WIRING.md).
+        if !self.show.venue.is_empty() {
+            actions.push(ShowAction::SetShowVenue { venue: self.show.venue.clone() }.into());
+        }
         actions
     }
 
@@ -342,9 +348,6 @@ impl ProjectState {
         }
         if !show.profile.is_empty() {
             actions.push(ShowAction::SetProfile { profile: show.profile.clone() }.into());
-        }
-        if !show.venue.is_empty() {
-            actions.push(ShowAction::SetShowVenue { venue: show.venue.clone() }.into());
         }
         for list in &show.lists {
             actions.extend(list_building_actions(list));

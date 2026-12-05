@@ -266,8 +266,7 @@ fn out_of_the_black_migrated_plays_its_movers_beams_as_before() {
 
 /// `unmapped` covers every palette kind the show presses or plays: a beam
 /// palette Room 138 lacks, pressed from the desk and named by a scene the
-/// desk presses, is unmapped (it plays nothing); with the session's own
-/// copy it plays and is still said (the venue should hold it).
+/// desk presses, is unmapped (it plays nothing).
 #[test]
 fn a_beam_palette_the_venue_lacks_is_unmapped() {
     let (song, _) = song();
@@ -286,12 +285,8 @@ fn a_beam_palette_the_venue_lacks_is_unmapped() {
     let prism = unmapped.iter().find(|u| u.kind == "beam" && u.name == "raw: Prism 50%").unwrap_or_else(|| panic!("unmapped: {unmapped:#?}"));
     assert!(prism.fallback.is_none(), "it plays nothing: {prism:?}");
     assert!(prism.used_by.iter().any(|u| u.contains("entry Prism")) && prism.used_by.iter().any(|u| u.contains("scene Prism Full")), "{prism:?}");
-    // The session's own copy of it: it plays, and is still said.
-    let own = palette::Palette::new("raw: Prism 50%", palette::Body::Beam(palette::Beam { values: vec![(fixture::Attribute::Custom("Prism".into()), 0.5)] }));
-    let with_copy = pressing.apply(&project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: own })).unwrap();
-    let unmapped = pairing::rig(&with_copy).unmapped;
-    let prism = unmapped.iter().find(|u| u.name == "raw: Prism 50%").unwrap();
-    assert_eq!(prism.fallback.as_deref(), Some("the session's own copy: add it to the venue"));
+    // (The session's own copy, kept by the migration, is the next test's:
+    // a paired session refuses a beam palette put in.)
 }
 
 /// The migration never drops a palette the show uses that the venue lacks:
@@ -320,4 +315,92 @@ fn the_migration_keeps_a_used_palette_the_venue_lacks() {
     assert!(migration.differences.iter().any(|d| d.contains("raw: Unused 10%")), "{:#?}", migration.differences);
     let unmapped = pairing::rig(&paired).unmapped;
     assert!(unmapped.iter().any(|u| u.name == "raw: Prism 50%" && u.fallback.is_some()), "still said: {unmapped:#?}");
+}
+
+/// On a paired session nothing puts the venue back (WIRING.md): adding or
+/// changing a fixture type, a fixture, a group, a binding, a focus point, a
+/// position palette that's a point in the room, a protected fixture or the
+/// strobe ceiling is refused, typed `paired` with what and how; taking one
+/// away isn't; a session text edited to hold a copy again doesn't apply;
+/// and a text an older Studio wrote holding a link and a copy builds whole
+/// (the link last) for the migration to drop it.
+#[test]
+fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
+    use project::{ProjectAction as A, ProjectError, ProjectRefusal};
+    let (song, _) = song();
+    let copy = song.clone();
+    let (paired, _) = migrated(&song, "room138-cbu");
+    let fixture = copy.patch.fixtures().next().unwrap().clone();
+    let kind = copy.fixtures.types().next().unwrap().clone();
+    let point = patch::FocusPoint { name: "Somewhere".into(), at: patch::Vec3 { x: 1.0, y: -3.0, z: 1.6 } };
+    let tries: Vec<(&str, A)> = vec![
+        ("a fixture type", A::Fixture(fixture::FixtureAction::AddType { fixture_type: kind })),
+        ("the patch", A::Patch(patch::PatchAction::AddFixture { fixture: fixture.fixture.clone(), address: fixture.addresses.first().cloned(), force: true })),
+        ("the patch", A::Patch(patch::PatchAction::AddFixtureGroup { group: patch::Group { name: "Mine".into(), chans: vec![1] } })),
+        ("the patch", A::Patch(patch::PatchAction::SetBindings { bindings: copy.patch.bindings().clone() })),
+        ("a focus point", A::Patch(patch::PatchAction::SetFocusPoint { point })),
+        ("a position palette that's a point in the room", A::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Somewhere", palette::Body::Position(palette::Position::FocusPoint { x: 1.0, y: -3.0, z: 1.6 })) })),
+        (
+            "the protected fixtures",
+            A::Safety(light_safety::SafetyAction::SetProtected { protected: vec![light_safety::Protected { target: patch::Selection::Group("Movers".into()), max_level: 0.5, min_level: 0.0, survives_blackout: false }] }),
+        ),
+        ("the strobe ceiling", A::Safety(light_safety::SafetyAction::SetVenueCeiling { hz: 5.0 })),
+    ];
+    for (what, action) in tries {
+        match paired.apply(&action) {
+            Err(ProjectError::Project(ProjectRefusal::Paired { venue, what: said, how })) => {
+                assert_eq!((venue.as_str(), said.as_str()), ("room138-cbu", what), "{action:?}");
+                assert!(!how.is_empty());
+            }
+            other => panic!("{what}: {action:?} wasn't refused: {other:?}"),
+        }
+    }
+    // A beam palette (raw fixture channels) is the venue's too.
+    let beam = A::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Narrow", palette::Body::Beam(palette::Beam { values: vec![(fixture::Attribute::Zoom, 0.1)] })) });
+    assert!(matches!(paired.apply(&beam), Err(ProjectError::Project(ProjectRefusal::Paired { .. }))), "a beam palette is the venue's");
+    // The show's own palettes still go in: a direction, a colour.
+    for palette in [
+        palette::Palette::new("Straight Out", palette::Body::Position(palette::Position::Direction { x: 0.0, y: -1.0, z: 0.0 })),
+        palette::Palette::new("Teal Mine", palette::Body::Colour(palette::Colour { red: 0.0, green: 0.8, blue: 0.7, ..palette::Colour::default() })),
+    ] {
+        paired.apply(&A::Palette(palette::PaletteAction::AddPalette { palette })).expect("the show's own");
+    }
+    // A text edited to hold a copy again: its diff doesn't apply.
+    let with_copy = ProjectState { patch: copy.patch.clone(), fixtures: copy.fixtures.clone(), ..paired.clone() };
+    assert!(paired.apply_all(&session_text::changes(&paired, &with_copy)).is_err(), "a text edit can't put the copy back");
+    // A text holding a link and a copy (an older Studio's): builds, and
+    // the migration drops the copy.
+    let both = copy.apply(&A::Show(show::ShowAction::SetShowVenue { venue: "room138-cbu".into() })).unwrap();
+    let back = session_text::from_text(&session_text::to_text(&both)).expect("an older text with link and copy builds");
+    assert!(pairing::holds_a_venue(&back) && back.show.venue == "room138-cbu");
+    let (dropped, _) = migrated(&back, "room138-cbu");
+    assert!(!pairing::holds_a_venue(&dropped));
+}
+
+/// The safety rules' fixtures are the venue's (its `safety.json`): played
+/// over the show's own rules; a session's own protected fixtures and strobe
+/// ceiling are dropped by the migration, the difference said.
+#[test]
+fn the_safety_fixtures_are_the_venues() {
+    let dir = std::env::temp_dir().join(format!("room138-safety-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    std::fs::write(dir.join("safety.json"), r#"{"protected": [{"target": {"Group": "Movers"}, "max_level": 0.5, "min_level": 0.0, "survives_blackout": false}], "venue_ceiling_hz": 8.0}"#).unwrap();
+    let (song, _) = song();
+    let own = light_safety::Protected { target: patch::Selection::Group("Trees".into()), max_level: 0.3, min_level: 0.0, survives_blackout: true };
+    let guarded = song
+        .apply_all(&[light_safety::SafetyAction::SetProtected { protected: vec![own] }.into(), light_safety::SafetyAction::SetVenueCeiling { hz: 6.0 }.into()])
+        .unwrap();
+    let (paired, migration) = migrated(&guarded, dir.to_str().unwrap());
+    assert!(paired.safety.protected.is_empty() && (paired.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() < f32::EPSILON, "the session's own dropped");
+    assert!(migration.differences.iter().any(|d| d.contains("protected")) && migration.differences.iter().any(|d| d.contains("ceiling")), "{:#?}", migration.differences);
+    let rig = pairing::rig(&paired);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(rig.safety.protected.len(), 1, "the venue's");
+    assert_eq!(rig.safety.protected[0].target, patch::Selection::Group("Movers".into()));
+    assert!((rig.safety.venue_ceiling_hz - 8.0).abs() < f32::EPSILON);
+    assert_eq!(rig.safety.strobe, paired.safety.strobe, "the show's own strobe rule");
 }

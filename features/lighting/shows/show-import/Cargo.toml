@@ -32,9 +32,10 @@ thiserror = "2"
 lighting-data.workspace = true
 # A desk's columns and entries, for the names a show uses.
 playback.workspace = true
+# A venue's safety fixtures (`safety.json`), laid over the show's rules.
+light-safety.workspace = true
 
 [dev-dependencies]
-light-safety.workspace = true
 # Out of the Black as presses of a desk.
 desk-items.workspace = true
 # Where its drums hit, read from its markers.

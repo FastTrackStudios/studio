@@ -577,6 +577,11 @@ pub enum ProjectError {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum ProjectRefusal {
+    /// The session is paired with a venue (`show.venue`): the rig, its
+    /// focus points and its safety fixtures are the venue's, never the
+    /// session's (features/lighting/WIRING.md). Edit the venue.
+    #[error("the session is paired with the venue {venue}: {what} is the venue's ({how})")]
+    Paired { venue: String, what: String, how: String },
     #[error("there's no track {} to put an item on", track.0)]
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]

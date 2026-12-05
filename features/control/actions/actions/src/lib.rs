@@ -1893,6 +1893,10 @@ actions! {
     PatchImport("patch_import", patch::PatchImport, patch::PatchImport) {
         ImportVenue "import_venue" Changes,
         Pairing "pairing" Reads,
+        SetVenueFocusPoint "set_venue_focus_point" Changes,
+        RemoveVenueFocusPoint "remove_venue_focus_point" Changes,
+        SetVenueBeam "set_venue_beam" Changes,
+        RemoveVenueBeam "remove_venue_beam" Changes,
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,

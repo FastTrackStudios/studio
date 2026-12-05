@@ -619,5 +619,3 @@ fn every_mover_reaches_the_audience_from_front_to_back() {
         }
     }
 }
-
-

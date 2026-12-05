@@ -50,6 +50,20 @@ pub struct Venue {
     /// Fixtures left out because no fixture type Studio knows is theirs:
     /// channel, maker, model.
     pub unknown: Vec<(ChanId, String, String)>,
+    /// Its safety (`safety.json`, where it has one): the fixtures held to
+    /// a level and its cap on a strobe's rate.
+    pub safety: VenueSafety,
+}
+
+/// A venue's part of the safety rules: who's protected, and its strobe
+/// ceiling (`safety.json`: `{"protected": [...], "venue_ceiling_hz": 10}`,
+/// each optional).
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+pub struct VenueSafety {
+    #[serde(default)]
+    pub protected: Vec<light_safety::Protected>,
+    #[serde(default)]
+    pub venue_ceiling_hz: Option<f32>,
 }
 
 /// Why a venue couldn't be paired.
@@ -143,12 +157,16 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
             palettes.push(Palette::new(beam, Body::Beam(body)));
         }
     }
-    Ok(Venue { dir: dir.to_path_buf(), name, fixtures: made.fixtures, patch, palettes, colours, library, notes, unknown: made.unknown })
+    let safety = match std::fs::read_to_string(dir.join("safety.json")) {
+        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
+        Err(_) => VenueSafety::default(),
+    };
+    Ok(Venue { dir: dir.to_path_buf(), name, fixtures: made.fixtures, patch, palettes, colours, library, notes, unknown: made.unknown, safety })
 }
 
 /// Whether `palette` is in a venue's terms, never a session's: a focus
-/// point (metres in the room) or a beam preset (a fixture type's gobo
-/// slot, zoom or iris).
+/// point (metres in the room) or a beam preset (raw fixture channels: a
+/// slot of these fixtures' gobo wheel, a level of their white emitter).
 #[must_use]
 pub fn venue_owned(palette: &Palette) -> bool {
     matches!(palette.body, Body::Position(Position::FocusPoint { .. }) | Body::Beam(_))
@@ -176,6 +194,9 @@ pub struct Rig<'a> {
     pub fixtures: Cow<'a, FixtureLibrary>,
     /// The show with the venue's palettes laid over its own by name.
     pub show: Cow<'a, show::ShowDocument>,
+    /// The safety rules played: the show's, with the venue's protected
+    /// fixtures and strobe ceiling.
+    pub safety: Cow<'a, light_safety::SafetyRules>,
     /// The venue paired, read.
     pub venue: Option<Arc<Venue>>,
     /// Why the paired venue couldn't be read (the session's own rig then,
@@ -204,7 +225,7 @@ pub struct Unmapped {
 /// with the fallbacks for names it lacks; unpaired, the session's own.
 #[must_use]
 pub fn rig(project: &ProjectState) -> Rig<'_> {
-    let own = |error| Rig { patch: Cow::Borrowed(&project.patch), fixtures: Cow::Borrowed(&project.fixtures), show: Cow::Borrowed(&project.show), venue: None, error, unmapped: Vec::new() };
+    let own = |error| Rig { patch: Cow::Borrowed(&project.patch), fixtures: Cow::Borrowed(&project.fixtures), show: Cow::Borrowed(&project.show), safety: Cow::Borrowed(&project.safety), venue: None, error, unmapped: Vec::new() };
     let Some(link) = link(project) else { return own(None) };
     let venue = match read(link, &project.show.profile) {
         Ok(venue) => venue,
@@ -223,7 +244,12 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     }
     let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes);
     show.palettes.palettes.extend(palettes);
-    Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), venue: Some(venue), error: None, unmapped }
+    let safety = light_safety::SafetyRules {
+        protected: venue.safety.protected.clone(),
+        venue_ceiling_hz: venue.safety.venue_ceiling_hz.unwrap_or(light_safety::DEFAULT_MAX_HZ),
+        ..project.safety.clone()
+    };
+    Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), safety: Cow::Owned(safety), venue: Some(venue), error: None, unmapped }
 }
 
 /// `project` as its paired venue makes it: [`rig`]'s patch, fixture types
@@ -239,6 +265,7 @@ pub fn paired(project: &ProjectState) -> Cow<'_, ProjectState> {
     next.patch = rig.patch.into_owned();
     next.fixtures = rig.fixtures.into_owned();
     next.show = rig.show.into_owned();
+    next.safety = rig.safety.into_owned();
     Cow::Owned(next)
 }
 
@@ -440,6 +467,8 @@ pub fn holds_a_venue(project: &ProjectState) -> bool {
         || !project.patch.bindings().is_empty()
         || project.fixtures.types().next().is_some()
         || project.show.palettes.palettes.iter().any(venue_owned)
+        || !project.safety.protected.is_empty()
+        || (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON
 }
 
 /// The steps that pair `project` with `venue` (its link, given or the
@@ -452,10 +481,11 @@ pub fn holds_a_venue(project: &ProjectState) -> bool {
 pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairError> {
     let read = read(venue, &project.show.profile)?;
     let mut out = Migration { venue: venue.to_string(), ..Migration::default() };
-    if project.show.venue != venue {
-        out.actions.push(show::ShowAction::SetShowVenue { venue: venue.to_string() }.into());
-    }
+    // The link last: on a paired session what puts a venue's part back is
+    // refused, and the steps that drop the copy come first.
+    let link = (project.show.venue != venue).then(|| show::ShowAction::SetShowVenue { venue: venue.to_string() }.into());
     if !holds_a_venue(project) {
+        out.actions.extend(link);
         return Ok(out);
     }
     out.differences = differences(project, &read);
@@ -484,6 +514,15 @@ pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairE
         out.actions.push(palette::PaletteAction::RemovePalette { kind: palette.kind(), name: palette.name.clone() }.into());
     }
     out.dropped.insert("palettes", dropped);
+    // The safety rules' venue part: its protected fixtures and its ceiling.
+    if !project.safety.protected.is_empty() {
+        out.dropped.insert("protected fixtures", project.safety.protected.len());
+        out.actions.push(light_safety::SafetyAction::SetProtected { protected: Vec::new() }.into());
+    }
+    if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON {
+        out.actions.push(light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::DEFAULT_MAX_HZ }.into());
+    }
+    out.actions.extend(link);
     Ok(out)
 }
 
@@ -524,6 +563,12 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
     if copy.bindings() != real.bindings() && !copy.bindings().is_empty() {
         out.push("the copy's role bindings differ from the venue's profile".to_string());
     }
+    if project.safety.protected != venue.safety.protected && !project.safety.protected.is_empty() {
+        out.push(format!("the session protected {} fixture selection(s), the venue's safety.json {}: the venue's kept (add them to its safety.json to keep them)", project.safety.protected.len(), venue.safety.protected.len()));
+    }
+    if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON && venue.safety.venue_ceiling_hz != Some(project.safety.venue_ceiling_hz) {
+        out.push(format!("the session's strobe ceiling {} Hz, the venue's {}: the venue's kept", project.safety.venue_ceiling_hz, venue.safety.venue_ceiling_hz.map_or_else(|| "none".to_string(), |hz| format!("{hz} Hz"))));
+    }
     for palette in project.show.palettes.palettes.iter().filter(|p| venue_owned(p)) {
         match venue.palettes.iter().find(|p| p.kind() == palette.kind() && p.name == palette.name) {
             None => out.push(format!("{} palette {} is the session's own and not the venue's", kind_word(palette.kind()), palette.name)),
@@ -532,4 +577,91 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
         }
     }
     out
+}
+
+/// Venue `venue`'s focus point `name` set at `at` (its `palettes.json`, the
+/// one of that name moved): the venue edited, never a session. Every session
+/// paired with it aims there the next time the venue is read.
+///
+/// # Errors
+/// The venue isn't there, or its palettes don't read or write.
+pub fn set_focus_point(venue: &str, name: &str, at: patch::Vec3) -> Result<(), PairError> {
+    edit_focus(venue, |focus| {
+        let point = serde_json::json!({ "name": name, "target": { "x": at.x, "y": at.y, "z": at.z } });
+        match focus.iter_mut().find(|p| p["name"] == name) {
+            Some(there) => {
+                there["target"] = point["target"].clone();
+            }
+            None => focus.push(point),
+        }
+        Ok(())
+    })
+}
+
+/// Venue `venue`'s focus point `name` taken out; `Ok(false)` when it had none.
+///
+/// # Errors
+/// The venue isn't there, or its palettes don't read or write.
+pub fn remove_focus_point(venue: &str, name: &str) -> Result<bool, PairError> {
+    let mut found = false;
+    edit_focus(venue, |focus| {
+        let before = focus.len();
+        focus.retain(|p| p["name"] != name);
+        found = focus.len() != before;
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// `venue`'s `palettes.json` focus points edited by `edit` and written back.
+fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Result<(), PairError>) -> Result<(), PairError> {
+    let dir = find(venue)?;
+    let path = dir.join("palettes.json");
+    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let mut palettes: serde_json::Value = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("palettes.json: {why}")))?,
+        Err(_) => serde_json::json!({}),
+    };
+    let object = palettes.as_object_mut().ok_or_else(|| fail("palettes.json isn't an object".into()))?;
+    let focus = object.entry("focus").or_insert_with(|| serde_json::json!([]));
+    let list = focus.as_array_mut().ok_or_else(|| fail("palettes.json's focus isn't a list".into()))?;
+    edit(list)?;
+    let text = serde_json::to_string_pretty(&palettes).map_err(|why| fail(why.to_string()))?;
+    std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+}
+
+/// Venue `venue`'s beam preset `name` set to `values` (its `beams.json`,
+/// the one of that name replaced): the venue edited, never a session.
+///
+/// # Errors
+/// The venue isn't there, or its beams don't read or write.
+pub fn set_beam(venue: &str, name: &str, values: &[(fixture::Attribute, f32)]) -> Result<(), PairError> {
+    let body = serde_json::to_value(palette::Beam { values: values.to_vec() }).map_err(|why| PairError::Unreadable { venue: venue.to_string(), why: why.to_string() })?;
+    edit_beams(venue, |beams| {
+        beams.insert(name.to_string(), body);
+    })
+}
+
+/// Venue `venue`'s beam preset `name` taken out; `Ok(false)` when it had none.
+///
+/// # Errors
+/// The venue isn't there, or its beams don't read or write.
+pub fn remove_beam(venue: &str, name: &str) -> Result<bool, PairError> {
+    let mut found = false;
+    edit_beams(venue, |beams| found = beams.remove(name).is_some())?;
+    Ok(found)
+}
+
+/// `venue`'s `beams.json` edited by `edit` and written back.
+fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) -> Result<(), PairError> {
+    let dir = find(venue)?;
+    let path = dir.join("beams.json");
+    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let mut beams: serde_json::Value = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("beams.json: {why}")))?,
+        Err(_) => serde_json::json!({}),
+    };
+    edit(beams.as_object_mut().ok_or_else(|| fail("beams.json isn't an object".into()))?);
+    let text = serde_json::to_string_pretty(&beams).map_err(|why| fail(why.to_string()))?;
+    std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
