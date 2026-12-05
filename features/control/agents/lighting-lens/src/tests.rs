@@ -1561,3 +1561,30 @@ fn the_band_playing_on_past_a_region_does_not_leave() {
     assert!(chorus["playing"].as_array().unwrap().contains(&json!("Bass")), "{chorus}");
     assert_eq!((chorus["enter"].clone(), chorus["leave"].clone()), (json!([]), json!([])), "against the Verse on its own lane, not the note: {chorus}");
 }
+
+/// Clips placed at a section's start as the reads give it (three places:
+/// 24.0005 s) start exactly on it, and a picture on that first beat shows
+/// the section's look and the hit starting there, as it's labelled.
+#[test]
+fn a_picture_on_a_boundary_shows_the_section_starting_there() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
+        { "lane": 1, "at": { "seconds": [24.0005, 40.0] }, "look": { "colour": "Red", "level": 1.0 } },
+        { "lane": 2, "at": { "seconds": [24.0004, 24.25] }, "look": { "colour": "Red", "level": 1.0 } },
+    ] })).unwrap();
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    let starts: Vec<f64> = shows["items"][0]["clips"].as_array().unwrap().iter().map(|c| c["start_beat"].as_f64().unwrap()).collect();
+    assert!(starts.iter().filter(|b| **b > 40.0).all(|b| *b == 48.0), "a start read to three places is the section's: {starts:?}");
+    let picture = lens.call("lighting.picture", json!({ "bar": 13, "width": 64, "height": 64 })).unwrap();
+    assert_eq!(picture["section"], "Chorus");
+    let rig = lens.call("lighting.rig", json!({})).unwrap();
+    let in_group = |group: &str| rig["fixtures"].as_array().unwrap().iter().filter(|f| f["groups"].as_array().unwrap().contains(&json!(group))).map(|f| f["chan"].clone()).collect::<Vec<_>>();
+    let lit = |group: &str| {
+        let chans = in_group(group);
+        picture["fixtures"].as_array().unwrap().iter().filter(|f| chans.contains(&f["chan"]) && f["level"].as_f64().unwrap_or(0.0) > 0.05).map(|f| f["colour"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert!(!lit("Pars").is_empty() && lit("Pars").iter().all(|c| c.starts_with("red")), "the chorus's red: {:?}", lit("Pars"));
+    assert!(!lit("Heads").is_empty(), "the hit starting there: {:#}", picture["fixtures"]);
+}

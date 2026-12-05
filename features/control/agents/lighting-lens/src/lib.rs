@@ -558,6 +558,7 @@ impl Lens {
             return Err(Fault::new(Class::NotFound, format!("item {} has no lane {}; its lanes are: {}", item.id.0, lane.0, lanes.join(", "))).with_see(["lighting.shows"]).with_retry(Retry::AfterReading));
         }
         let (from, to) = span(project, &args["at"])?;
+        let (from, to) = (on_an_edge(project, from), on_an_edge(project, to));
         let (from, to) = (from.max(item.position), to.min(item.position + item.length));
         if to <= from {
             return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item.id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
@@ -1782,6 +1783,19 @@ fn section_at(project: &ProjectState, at: f64) -> Option<String> {
     project.marks.regions().iter().filter(|r| r.start <= at && at < r.end + NEAR).max_by(|a, b| a.start.total_cmp(&b.start)).map(|region| region.name.clone())
 }
 
+/// `at` moved onto a section's edge or a marker when it's as near one as
+/// the seconds the reads give (three places): a clip placed at a section
+/// start read as 8.001 s starts on the section, not a beat's thousandth
+/// after it (where a frame on the boundary missed it).
+fn on_an_edge(project: &ProjectState, at: f64) -> f64 {
+    let edges = project.marks.regions().iter().flat_map(|r| [r.start, r.end]).chain(project.marks.markers().iter().map(|m| m.at));
+    edges.filter(|edge| (edge - at).abs() <= EDGE_SNAP).min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(at)
+}
+
+/// How near a section's edge or a marker a placement's edge snaps to it:
+/// half a millisecond of rounding, and a little more.
+const EDGE_SNAP: f64 = 0.0015;
+
 /// A millisecond: closer than this, two times are the same (the reads
 /// round seconds to three places).
 const NEAR: f64 = 0.001;
@@ -2478,10 +2492,16 @@ fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> 
     }
 }
 
+/// How far after the moment asked a frame or a picture is read: on a
+/// section's first beat it shows that section, its clips and a hit
+/// starting at that instant included, as it's labelled (read at the
+/// instant itself, a rounding put it in the section before).
+const JUST_AFTER: f64 = 0.001;
+
 fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let at = moment(project, args, "lighting.frame")?;
     let mut evaluated = Evaluated::of(project);
-    let frame = evaluated.settled(at);
+    let frame = evaluated.settled(at + JUST_AFTER);
     let universes: Vec<Value> = frame
         .numbers
         .iter()
@@ -2495,8 +2515,8 @@ fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
 fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let at = moment(project, args, "lighting.picture")?;
     let mut evaluated = Evaluated::of(project);
-    let _ = evaluated.settled(at);
-    let readings = evaluated.at(project, at);
+    let _ = evaluated.settled(at + JUST_AFTER);
+    let readings = evaluated.at(project, at + JUST_AFTER);
     let placed = stage_picture::StagePicture { fixtures: readings.iter().filter(|r| r.placed).map(|r| r.fixture.clone()).collect() };
     let size = (args["width"].as_u64().unwrap_or(640) as u32, args["height"].as_u64().unwrap_or(400) as u32);
     let png = stage_picture::png(&placed, size);

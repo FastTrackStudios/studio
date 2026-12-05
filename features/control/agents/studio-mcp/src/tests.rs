@@ -132,3 +132,23 @@ fn the_recipes_tool_list_is_small_enough_for_a_client() {
     }
 }
 
+
+/// A refused call is flagged `isError` whatever refuses it: an argument
+/// the tool doesn't take, the lens's own refusal, an action's refusal.
+#[test]
+fn every_refusal_sets_is_error() {
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(false), session::Author::LOCAL));
+    let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    let server = server(Arc::new(architect_surface::Joined::new(vec![actions, lens])), None);
+    let mut session = Session::with_sets(["core", "lighting"]);
+    let mut call = |name: &str, args: Value| server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })).remove(0);
+    for (name, args) in [
+        ("lighting_picture", json!({ "secs": 4.0 })),
+        ("lighting_picture", json!({})),
+        ("lighting_place", json!({ "item": 99, "lane": 1, "at": { "section": "Nope" }, "look": { "colour": "Red" } })),
+        ("run", json!({ "name": "lighting.picture", "args": { "secs": 4.0 } })),
+    ] {
+        let reply = call(name, args.clone());
+        assert_eq!(reply["result"]["isError"], true, "{name} {args}: {reply}");
+    }
+}
