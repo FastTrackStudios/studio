@@ -542,3 +542,26 @@ fn a_fade_on_one_lane_fades_only_its_own_column() {
         assert!(t0 < mid && mid < t1, "{from} to {to}: the towers {t0} {mid} {t1} fade up");
     }
 }
+
+/// A white hit on the towers' hit column flashes the whole tower white,
+/// its masters too (batch two: Open White Full turned the masters cyan,
+/// #55a5ff at 0.23, Cool White Full pale blue, while the lamps flashed
+/// white): a master's colour is solved against its own bar-wide red,
+/// green and blue, not its lamps' warm whites as well, whose small trim
+/// of RGB was all the master could show.
+#[test]
+fn a_white_hit_on_the_towers_leaves_the_masters_white() {
+    let room = room();
+    let (lamps, level, hits) = (column(&room, "Tower Lamps colour"), column(&room, "Towers level"), column(&room, "Towers hits"));
+    for hit in ["Open White Full", "Cool White Full"] {
+        let items = [pressing(&[(lamps, "Red", 1.0), (level, "Half", 1.0), (hits, hit, 1.0)])];
+        let read = shown(&room, &items);
+        for reading in of_group(&room, &read, "Towers").into_iter().chain(of_group(&room, &read, "Tower Lamps")) {
+            let f = &reading.fixture;
+            assert!(f.intensity > 0.95 && f.colour.iter().all(|c| *c >= 200), "{hit}: {} at {:.2}, {:?}: not white at full", f.name, f.intensity, f.colour);
+        }
+        // Tower 1's bar-wide red, green and blue (channels 9-11): up, not a trim.
+        let b = bytes(&room, &items);
+        assert!(b[8..11].iter().all(|v| *v >= 150), "{hit}: the bar's RGB {:?}", &b[8..11]);
+    }
+}
