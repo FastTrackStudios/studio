@@ -26,6 +26,8 @@ marker.workspace = true
 patch.workspace = true
 fixture.workspace = true
 desk-items.workspace = true
+# Where the drums hit, from the session's markers (lighting.hits).
+drum-hits.workspace = true
 show-cook.workspace = true
 stage-picture.workspace = true
 
