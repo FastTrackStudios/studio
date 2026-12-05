@@ -768,39 +768,56 @@ pub fn nearest_wheel_slot(intent: &Intent, slots: &[(u8, Intent)]) -> Option<u8>
     nearest_wheel_slot_of(intent, slots.iter().map(|(slot, colour)| (*slot, colour)))
 }
 
-/// [`nearest_wheel_slot`] over slots however they're held: nothing copied.
+/// [`nearest_wheel_slot`] over slots however they're held: nothing copied,
+/// nothing collected (the encoder calls it for every wheel fixture every
+/// frame, on the real-time thread): one pass keeps the whitest slot, the
+/// nearest whitish one, the colourful one nearest in hue and the first,
+/// and the rules choose among them.
 pub fn nearest_wheel_slot_of<'i>(intent: &Intent, slots: impl IntoIterator<Item = (u8, &'i Intent)>) -> Option<u8> {
     // By hue as an eye sees it (CIELAB's), as a person picks a wheel's
     // slot for a colour; a colour near white (little chroma) takes the
     // wheel's whitest slot (#1149: Blue picked pale blue, Gold white).
     let want = chroma_ab(intent.xyy()?);
-    let slots: Vec<(u8, (f32, f32))> = slots.into_iter().filter_map(|(slot, colour)| Some((slot, chroma_ab(colour.xyy()?)))).collect();
     let chroma = |c: (f32, f32)| c.0.hypot(c.1);
-    if chroma(want) < WHITE_CHROMA {
-        return slots.iter().min_by(|a, b| chroma(a.1).total_cmp(&chroma(b.1))).map(|(slot, _)| *slot);
-    }
-    // A colour temperature is a white: the nearest of the wheel's whites
-    // (a warm white slot where there is one), else its whitest.
-    if matches!(intent, Intent::Cct { .. }) {
-        let near = |c: (f32, f32)| (c.0 - want.0).hypot(c.1 - want.1);
-        return slots
-            .iter()
-            .filter(|(_, c)| chroma(*c) < WHITISH_CHROMA)
-            .min_by(|a, b| near(a.1).total_cmp(&near(b.1)))
-            .or_else(|| slots.iter().min_by(|a, b| chroma(a.1).total_cmp(&chroma(b.1))))
-            .map(|(slot, _)| *slot);
-    }
+    let near = |c: (f32, f32)| (c.0 - want.0).hypot(c.1 - want.1);
     let hue = |c: (f32, f32)| c.1.atan2(c.0);
     let apart = |c: (f32, f32)| {
         let d = (hue(c) - hue(want)).rem_euclid(core::f32::consts::TAU);
         d.min(core::f32::consts::TAU - d)
     };
-    slots
-        .iter()
-        .filter(|(_, c)| chroma(*c) >= WHITE_CHROMA)
-        .min_by(|a, b| apart(a.1).total_cmp(&apart(b.1)))
-        .or_else(|| slots.first())
-        .map(|(slot, _)| *slot)
+    // Each the slot and its measure; a later slot replaces one only when
+    // strictly better, so the first of equals stays (as `min_by` keeps it).
+    let mut first: Option<u8> = None;
+    let mut whitest: Option<(u8, f32)> = None;
+    let mut whitish: Option<(u8, f32)> = None;
+    let mut by_hue: Option<(u8, f32)> = None;
+    let keep = |best: &mut Option<(u8, f32)>, slot: u8, measure: f32| {
+        if best.is_none_or(|(_, at)| measure < at) {
+            *best = Some((slot, measure));
+        }
+    };
+    for (slot, colour) in slots {
+        let Some(xyy) = colour.xyy() else { continue };
+        let c = chroma_ab(xyy);
+        first.get_or_insert(slot);
+        keep(&mut whitest, slot, chroma(c));
+        if chroma(c) < WHITISH_CHROMA {
+            keep(&mut whitish, slot, near(c));
+        }
+        if chroma(c) >= WHITE_CHROMA {
+            keep(&mut by_hue, slot, apart(c));
+        }
+    }
+    let slot = |best: Option<(u8, f32)>| best.map(|(slot, _)| slot);
+    if chroma(want) < WHITE_CHROMA {
+        return slot(whitest);
+    }
+    // A colour temperature is a white: the nearest of the wheel's whites
+    // (a warm white slot where there is one), else its whitest.
+    if matches!(intent, Intent::Cct { .. }) {
+        return slot(whitish).or(slot(whitest));
+    }
+    slot(by_hue).or(first)
 }
 
 /// Below this CIELAB chroma (at a luminance of 1) a colour is a white to a
