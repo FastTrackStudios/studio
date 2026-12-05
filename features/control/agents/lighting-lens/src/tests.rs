@@ -203,3 +203,60 @@ fn writes_the_made_up_song() {
     let project = surface.call("read.get_project", json!({})).unwrap();
     std::fs::write(path, serde_json::to_string_pretty(&project).unwrap()).expect("the song writes");
 }
+
+/// A desk on [`song`]'s: column 1, the pars' colour (Red, Blue); column 2,
+/// their level (Full).
+fn with_desk() -> (Arc<dyn Surface>, Lens) {
+    let (surface, lens) = song();
+    let entry = |id: u32, name: &str| json!({ "id": id, "name": name, "mode": "latch", "content": { "content": "palette", "palette": { "kind": "colour", "name": name } } });
+    surface
+        .call("desk.add_column", json!({ "index": 0, "column": { "id": 1, "name": "Pars colour", "target": { "group": "Pars" }, "family": "colour", "tier": "look", "exclusive": "one", "entries": [entry(1, "Red"), entry(2, "Blue")] } }))
+        .expect("a column");
+    surface.call("palette.add_palette", json!({ "palette": { "name": "Full", "body": { "kind": "intensity", "level": 1.0 } } })).expect("a level");
+    let full = json!({ "id": 1, "name": "Full", "mode": "latch", "content": { "content": "palette", "palette": { "kind": "intensity", "name": "Full" } } });
+    surface
+        .call("desk.add_column", json!({ "index": 1, "column": { "id": 2, "name": "Pars level", "target": { "group": "Pars" }, "family": "intensity", "tier": "look", "exclusive": "one", "entries": [full] } }))
+        .expect("a column");
+    (surface, lens)
+}
+
+/// An agent programs a show as presses of the desk (#1149 step 4): the
+/// desk read compactly, a lane per column, a press per section, and the
+/// check sees what the presses light.
+#[test]
+fn a_show_is_programmed_as_presses_of_the_desk() {
+    let (_, lens) = with_desk();
+    let read = lens.call("lighting.palettes", json!({})).unwrap();
+    let column = &read["desk"][0];
+    assert_eq!((column["column"].clone(), column["entries"][1]["name"].clone(), column["entries"][1]["plays"].clone()), (json!(1), json!("Blue"), json!("colour Blue")), "{read}");
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] })).unwrap();
+    assert_eq!(show["lanes"][0]["column"], 1);
+    let item = show["item"].clone();
+    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "press": { "column": 1, "entry": "Blue" } })).unwrap();
+    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "press": { "column": 1, "entry": "Red" } })).unwrap();
+    lens.call("lighting.place", json!({ "item": item, "lane": 2, "at": { "bars": [5, 20] }, "press": { "column": 2, "entry": "Full" } })).unwrap();
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["clips"][0]["content"], json!({ "content": "press", "entry": "Blue" }));
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let section = |name: &str| check["sections"].as_array().unwrap().iter().find(|s| s["section"] == name).unwrap().clone();
+    assert!(section("Verse")["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("blue"), "{}", section("Verse"));
+    assert!(section("Chorus")["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("red"), "{}", section("Chorus"));
+}
+
+/// A press on a lane of no column makes the lane play its column; a lane
+/// of another column, an entry the column hasn't, or a target of its own
+/// is refused, with what there is.
+#[test]
+fn a_press_sets_its_lane_and_is_refused_what_the_desk_has_not() {
+    let (_, lens) = with_desk();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars" }] })).unwrap();
+    let item = show["item"].clone();
+    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [1, 2] }, "press": { "column": 1, "entry": "Red" } })).unwrap();
+    assert_eq!(lens.call("lighting.shows", json!({})).unwrap()["items"][0]["lanes"][0]["column"], 1);
+    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Green" } })).unwrap_err();
+    assert!(fault.message.contains("Red, Blue"), "{}", fault.message);
+    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 9, "entry": "Red" } })).unwrap_err();
+    assert!(fault.message.contains("1 Pars colour"), "{}", fault.message);
+    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Red" }, "priority": 3 })).unwrap_err();
+    assert_eq!(fault.class, Class::BadCall);
+}

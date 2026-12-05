@@ -14,7 +14,9 @@
 //!   and quarter-note beats, the tempo map, and the length.
 //! - `lighting.rig`: the fixtures (where, what, which groups), the groups,
 //!   the focus points.
-//! - `lighting.palettes`: every palette by kind, the schemes, the one in use.
+//! - `lighting.palettes`: every palette by kind, the schemes, the one in
+//!   use, and the desk: each column (target, family, tier) with its
+//!   entries and what's live on it.
 //! - `lighting.shows`: what the lighting items already hold: lanes and
 //!   clips, each clip in beats, seconds and the section it starts in.
 //!
@@ -22,9 +24,10 @@
 //! - `lighting.start_show`: a lighting track and an item over the whole
 //!   song, with a lane for each target asked for.
 //! - `lighting.place`: one clip on a lane over a section, bars or seconds,
-//!   its content a look made of palettes, an effect, or any `ClipContent`,
-//!   every other field defaulted and the times turned into the item's
-//!   beats.
+//!   its content a press of a desk entry (`press`: the column and the
+//!   entry by name; the lane then plays that column), a look made of
+//!   palettes, an effect, or any `ClipContent`, every other field defaulted
+//!   and the times turned into the item's beats.
 //!
 //! The check:
 //! - `lighting.check`: the song sampled (default 10 times a second), each
@@ -60,6 +63,8 @@ const DARK: f32 = 0.05;
 const FLASH_LIMIT_HZ: f64 = 3.0;
 /// A dark span shorter than this isn't reported (a blackout hit).
 const DARK_SPAN: f64 = 2.0;
+/// The desk's own item when the show is evaluated (the player's numbers).
+const DESK: (item::ItemId, track::TrackId) = (item::ItemId(u64::MAX), track::TrackId(u64::MAX));
 
 /// The lens over `inner`, the action surface.
 pub struct Lens {
@@ -101,23 +106,24 @@ impl Lens {
         let ops = vec![
             Op::new("lighting.song", Effect::Reads, "The song as a light show is laid on it: its sections (regions) and markers, each in seconds, bars (from 1) and quarter-note beats from the start; the tempo and meter, with every change; and its length. Read this first.", object(json!({}), &[])),
             Op::new("lighting.rig", Effect::Reads, "The rig: every fixture (channel number, name, type, mover or not, where it hangs, its groups and tags), the groups (name and how many), and the focus points movers can aim at.", object(json!({}), &[])),
-            Op::new("lighting.palettes", Effect::Reads, "Every palette by kind (colour, position, beam, intensity, fx) with what it holds, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use. A clip's look names these.", object(json!({}), &[])),
+            Op::new("lighting.palettes", Effect::Reads, "Every palette by kind (colour, position, beam, intensity, fx) with what it holds, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use; and the desk: each column (id, name, target, family, tier) with its entries (id, name, what each plays, latch or flash) and what's live on it now. A clip's look names the palettes; a press names a column and one of its entries.", object(json!({}), &[])),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
             Op::new(
                 "lighting.start_show",
                 Effect::Changes,
-                "Make a lighting track and an item over the whole song, with one lane for each target asked for (e.g. [{\"name\": \"Pars\", \"target\": {\"group\": \"Pars\"}}, {\"name\": \"Movers\", \"target\": {\"group\": \"Heads\"}}]). Answers the track, the item and the lanes' ids. One undo step.",
-                object(json!({ "name": { "type": "string" }, "lanes": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "target": target } } } }), &[]),
+                "Make a lighting track and an item over the whole song, with one lane for each target asked for (e.g. [{\"name\": \"Pars\", \"target\": {\"group\": \"Pars\"}}, {\"name\": \"Movers\", \"target\": {\"group\": \"Heads\"}}]), or for each desk column it presses ({\"name\": \"Front colour\", \"column\": 1}: its clips are presses of that column's entries). Answers the track, the item and the lanes' ids. One undo step.",
+                object(json!({ "name": { "type": "string" }, "lanes": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "target": target, "column": { "type": "integer" } } } } }), &[]),
             ),
             Op::new(
                 "lighting.place",
                 Effect::Changes,
-                "Put one clip on a lane of a lighting item over a section, bars or seconds (`at`): a `look` (palettes by name), an `effect` (a catalogue effect: {\"effect\": \"Pulse\", \"bars\": 1, \"params\": {}}), or `content` (any clip content, as lighting_item.edit_lighting's add_clip takes). Fades in/out in beats, intensity, priority (2 look, 3 pinned over looks, 4 a hit) and a target of its own are optional. Answers the clip's id, its beats and seconds. One undo step.",
+                "Put one clip on a lane of a lighting item over a section, bars or seconds (`at`): a `press` of a desk entry ({\"column\": 1, \"entry\": \"Red\"}: the entry selected for the span, as a hand would; the lane then plays that column, and a lane playing another column refuses it), a `look` (palettes by name), an `effect` (a catalogue effect: {\"effect\": \"Pulse\", \"bars\": 1, \"params\": {}}), or `content` (any clip content, as lighting_item.edit_lighting's add_clip takes). Fades in/out in beats and intensity (a press's level) are optional; priority (2 look, 3 pinned over looks, 4 a hit) and a target of its own too, except on a press (its column's tier and target). Answers the clip's id, its beats and seconds. One undo step.",
                 object(
                     json!({
                         "item": { "type": "integer" }, "lane": { "type": "integer" },
                         "at": span_schema(),
                         "look": look, "effect": { "type": "object" }, "content": { "type": "object" },
+                        "press": { "type": "object", "properties": { "column": { "type": "integer" }, "entry": { "type": "string" } }, "required": ["column", "entry"], "additionalProperties": false },
                         "name": { "type": "string" },
                         "fade_in": { "type": "number", "minimum": 0 }, "fade_out": { "type": "number", "minimum": 0 },
                         "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -160,7 +166,7 @@ impl Surface for Lens {
         match name.as_str() {
             "lighting.song" => Ok(song(&self.project()?)),
             "lighting.rig" => Ok(rig(&self.project()?)),
-            "lighting.palettes" => Ok(palettes(&self.project()?)),
+            "lighting.palettes" => Ok(palettes(&self.project()?, self.inner.call("playback_read.desk_state", json!({})).ok())),
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
@@ -197,7 +203,12 @@ impl Lens {
             if !lane["target"].is_null() {
                 made.target = Some(serde_json::from_value(lane["target"].clone()).map_err(|why| Fault::bad_arguments("lighting.start_show", format!("lane {}'s target: {why}", made.name)))?);
             }
-            lanes.push(json!({ "lane": id.0, "name": made.name }));
+            if let Some(column) = lane["column"].as_u64() {
+                let column = desk_column(&project, column, "lighting.start_show")?;
+                made.column = Some(column.id);
+                made.target.clone_from(&column.target);
+            }
+            lanes.push(json!({ "lane": id.0, "name": made.name, "column": made.column.map(|c| c.0) }));
             lighting.lanes.push(made);
         }
         let length = song_length(&project).max(1.0);
@@ -226,7 +237,10 @@ impl Lens {
         }
         let start = beats_in(&project.tempo, item, from);
         let end = beats_in(&project.tempo, item, to);
-        let content = content_of(args)?;
+        let content = match &args["press"] {
+            Value::Null => content_of(args)?,
+            press => self.pressing(&project, item_id, &lighting, lane, press, args)?,
+        };
         let id = lighting_item::ClipId(lighting.clips.keys().map(|id| id.0).max().unwrap_or(0) + 1);
         let mut clip = Clip::new(id, lane, start, end - start, content);
         clip.fade_in = args["fade_in"].as_f64().unwrap_or(0.0);
@@ -239,6 +253,43 @@ impl Lens {
         self.inner.call("lighting_item.edit_lighting", json!({ "id": item_id.0, "edit": { "edit": "add_clip", "clip": clip } }))?;
         Ok(json!({ "clip": id.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) }))
     }
+
+    /// A press's content (#1149 step 4): `press`'s entry of its column, the
+    /// lane set to play that column first when it plays none. Refused for
+    /// a column or entry the desk doesn't have, a lane that plays another
+    /// column, or a target or priority of its own (the column's).
+    fn pressing(&self, project: &ProjectState, item: item::ItemId, lighting: &LightingItem, lane: lighting_item::LaneId, press: &Value, args: &Value) -> Result<ClipContent, Fault> {
+        let wrong = |why: &str| Fault::bad_arguments("lighting.place", why);
+        if !(args["look"].is_null() && args["effect"].is_null() && args["content"].is_null()) {
+            return Err(wrong("give exactly one of `press`, `look`, `effect` or `content`"));
+        }
+        if !(args["target"].is_null() && args["priority"].is_null()) {
+            return Err(wrong("a press plays on its column's target at its tier: no `target` or `priority` of its own"));
+        }
+        let column = desk_column(project, press["column"].as_u64().ok_or_else(|| wrong("`press.column` is a desk column's id"))?, "lighting.place")?;
+        let entry = press["entry"].as_str().ok_or_else(|| wrong("`press.entry` is an entry's name"))?;
+        if !column.entries.iter().any(|e| e.name == entry) {
+            let names: Vec<&str> = column.entries.iter().map(|e| e.name.as_str()).collect();
+            return Err(Fault::new(Class::NotFound, format!("column {} ({}) has no entry {entry}; its entries are: {}", column.id.0, column.name, names.join(", "))).with_see(["lighting.palettes"]).with_retry(Retry::AfterReading));
+        }
+        match lighting.lane(lane).and_then(|l| l.column) {
+            Some(plays) if plays == column.id => {}
+            Some(plays) => return Err(Fault::new(Class::Refused, format!("lane {} plays column {}; press column {} on a lane of its own (lighting.start_show's lanes take a column)", lane.0, plays.0, column.id.0)).with_see(["lighting.shows"])),
+            None => {
+                self.inner.call("lighting_item.edit_lighting", json!({ "id": item.0, "edit": { "edit": "set_lane_column", "lane": lane.0, "column": column.id.0 } }))?;
+            }
+        }
+        Ok(ClipContent::Press { entry: entry.to_owned() })
+    }
+}
+
+/// Desk column `id`, or what there is.
+fn desk_column<'p>(project: &'p ProjectState, id: u64, op: &str) -> Result<&'p playback::Column, Fault> {
+    let desk = &project.show.desk;
+    u32::try_from(id).ok().and_then(|id| desk.column(playback::ColumnId(id))).ok_or_else(|| {
+        let names: Vec<String> = desk.columns.iter().map(|c| format!("{} {}", c.id.0, c.name)).collect();
+        Fault::new(Class::NotFound, format!("{op}: the desk has no column {id}; its columns are: {}", if names.is_empty() { "none".into() } else { names.join(", ") })).with_see(["lighting.palettes"]).with_retry(Retry::AfterReading)
+    })
 }
 
 fn round(value: f64) -> f64 {
@@ -364,7 +415,43 @@ fn rig(project: &ProjectState) -> Value {
     })
 }
 
-fn palettes(project: &ProjectState) -> Value {
+/// What a desk entry plays, in a word or two.
+fn plays(content: &playback::Content) -> String {
+    match content {
+        playback::Content::Palette { palette } => format!("{} {}", serde_json::to_value(palette.kind).ok().and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default(), palette.name),
+        playback::Content::Scene { scene } => format!("scene {scene}"),
+        playback::Content::Off => "off".into(),
+        playback::Content::Nothing => "nothing".into(),
+    }
+}
+
+/// The desk, compactly: each column with its entries and, from `live`
+/// (`playback_read.desk_state`), what's live on it and whose it is.
+fn desk(project: &ProjectState, live: Option<&Value>) -> Value {
+    project
+        .show
+        .desk
+        .columns
+        .iter()
+        .map(|column| {
+            let state = live.map(|live| &live["columns"][column.id.0.to_string()]).filter(|state| !state.is_null());
+            json!({
+                "column": column.id.0,
+                "name": column.name,
+                "target": column.target,
+                "family": column.family,
+                "tier": column.tier,
+                "exclusive": column.exclusive,
+                "entries": column.entries.iter().map(|e| json!({ "entry": e.id.0, "name": e.name, "plays": plays(&e.content), "mode": e.mode })).collect::<Vec<_>>(),
+                "live": state.map_or_else(|| json!([]), |s| s["live"].clone()),
+                "owner": state.map_or_else(|| json!("timeline"), |s| s["owner"]["owner"].clone()),
+                "locked": state.is_some_and(|s| s["locked"] == true),
+            })
+        })
+        .collect()
+}
+
+fn palettes(project: &ProjectState, live: Option<Value>) -> Value {
     let store = &project.show.palettes;
     let mut by_kind: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for palette in &store.palettes {
@@ -376,6 +463,7 @@ fn palettes(project: &ProjectState) -> Value {
         "schemes": store.schemes.iter().map(|scheme| json!({ "name": scheme.name, "slots": scheme.slots })).collect::<Vec<_>>(),
         "scheme": store.scheme,
         "focus_points": project.patch.focus_points().iter().map(|point| json!(point)).collect::<Vec<_>>(),
+        "desk": desk(project, live.as_ref()),
     })
 }
 
@@ -414,7 +502,7 @@ fn shows(project: &ProjectState) -> Value {
                 "item": item.id.0, "track": item.track.0,
                 "track_name": project.tracks.get(item.track).map(|track| track.name.clone()),
                 "from": round(item.position), "to": round(item.position + item.length),
-                "lanes": lighting.lanes.iter().map(|lane| json!({ "lane": lane.id.0, "name": lane.name, "target": lane.target, "muted": lane.muted })).collect::<Vec<_>>(),
+                "lanes": lighting.lanes.iter().map(|lane| json!({ "lane": lane.id.0, "name": lane.name, "target": lane.target, "column": lane.column.map(|c| c.0), "muted": lane.muted })).collect::<Vec<_>>(),
                 "clips": clips,
             })
         })
@@ -431,7 +519,10 @@ struct Evaluated {
 impl Evaluated {
     fn of(project: &ProjectState) -> Evaluated {
         let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
-        let items: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+        let timeline: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+        // Presses played through the desk, as the engine plays them, with
+        // no hand on it.
+        let items = desk_items::played(&timeline, &project.show.desk, &playback::Live::default(), &project.show.palettes, &project.tempo, DESK);
         let lists = show_cook::items::lists(&project.show.lists);
         let lights = ItemLights::build_growing(&PlayingItems { stage, lists: &lists, items: &items, tempo: &project.tempo, rate: SampleRate::constant(48_000), hz: HZ, hand: None }).with_safety(&project.safety);
         Evaluated { lights, frames: 0 }
