@@ -1210,3 +1210,28 @@ fn a_desk_refreshed_after_the_scheme_gains_its_slots() {
     let mover = rig["fixtures"].as_array().unwrap().iter().find(|f| f["mover"] == true).unwrap();
     assert_eq!(mover["wheel_guessed"], true, "{mover}");
 }
+
+/// A movement effect moves each head around where its pressed position
+/// aims it (114db6d9): Room 138's movers on Drums with a circle riding
+/// pass the aim rule (each head's mean within tolerance of Drums), and
+/// they do move.
+#[test]
+fn a_circle_around_the_pressed_position_passes_the_aim_rule() {
+    let (_, lens) = room138();
+    let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
+    let id = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].as_u64().unwrap();
+    let (level, position, fx) = (id("intensity"), id("position"), id("fx"));
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "l", "column": level }, { "name": "p", "column": position }, { "name": "fx", "column": fx }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "seconds": [0.0, 16.0] }, "press": { "column": level, "entry": "Full" } },
+        { "lane": 2, "at": { "seconds": [0.0, 16.0] }, "press": { "column": position, "entry": "Drums" } },
+        { "lane": 3, "at": { "section": "Chorus" }, "press": { "column": fx, "entry": "circle" } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
+    let aims = check["aims"].as_array().unwrap();
+    let chorus = aims.iter().find(|a| a["section"] == "Chorus").unwrap_or_else(|| panic!("{aims:#?}"));
+    assert_eq!(chorus["off"], 0, "{aims:#?} {:#}", check["findings"]);
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
+    let moving = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap()["groups"]["Movers"]["moves"].clone();
+    assert_eq!(moving, true, "the circle moves them");
+}
