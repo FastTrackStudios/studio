@@ -1306,3 +1306,13 @@ fn a_rule_that_does_not_apply_says_why() {
     assert!(silent.is_empty(), "{silent:#?}");
     assert!(rule(&review, "hits_follow_the_drums")["says"].as_str().unwrap().starts_with("doesn't apply: no drum onsets"), "{review:#}");
 }
+
+/// A hit at a bar and beat for half a beat: `{"bar": 7, "beat": 2.5,
+/// "beats": 0.5}` is 12.75 to 13.0 s at 120 (bar 7 starts at 12 s).
+#[test]
+fn a_hit_is_placed_at_a_bar_and_beat_for_part_of_a_beat() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": 7, "beat": 2.5, "beats": 0.5 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
+    assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(12.75), json!(13.0), json!(25.5), json!(26.0)), "{placed}");
+}

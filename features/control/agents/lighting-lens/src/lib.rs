@@ -88,13 +88,16 @@ fn object(properties: Value, required: &[&str]) -> Value {
 /// Where a write goes: a section by name (its nth, from 1), bars, or seconds.
 fn span_schema() -> Value {
     json!({
-        "description": "Where: {\"section\": \"Chorus\", \"nth\": 2} (the 2nd Chorus; nth defaults to 1), {\"bars\": [17, 24]} (first and last bar, whole bars), or {\"seconds\": [30.0, 45.5]}.",
+        "description": "Where: {\"section\": \"Chorus\", \"nth\": 2} (the 2nd Chorus; nth defaults to 1), {\"bars\": [17, 24]} (first and last bar, whole bars), {\"bar\": 33, \"beat\": 2.5, \"beats\": 0.5} (from a beat in a bar, from 1, for so many beats: a hit), or {\"seconds\": [30.0, 45.5]}.",
         "type": "object",
         "properties": {
             "section": { "type": "string" },
             "nth": { "type": "integer", "minimum": 1 },
             "bars": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
             "seconds": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+            "bar": { "type": "integer", "minimum": 1 },
+            "beat": { "type": "number", "minimum": 1 },
+            "beats": { "type": "number", "exclusiveMinimum": 0 },
         },
     })
 }
@@ -718,7 +721,16 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
     if let Some([from, to]) = at["seconds"].as_array().map(Vec::as_slice) {
         return Ok((from.as_f64().unwrap_or(0.0), to.as_f64().unwrap_or(0.0)));
     }
-    Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]} or {\"seconds\": [from, to]}"))
+    if let Some(bar) = at["bar"].as_i64() {
+        // From a beat in a bar (from 1; 4.5 the and of four), for `beats`
+        // quarter notes (one when not given): a hit's span.
+        let beat = at["beat"].as_f64().unwrap_or(1.0).max(1.0);
+        let from = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1) as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0;
+        let beats = at["beats"].as_f64().filter(|b| *b > 0.0).unwrap_or(1.0);
+        let to = project.tempo.seconds_at(Beats(project.tempo.beats_at(Seconds(from)).0 + beats)).0;
+        return Ok((from, to));
+    }
+    Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]}, {\"bar\": b, \"beat\": n, \"beats\": 0.5} or {\"seconds\": [from, to]}"))
 }
 
 /// A section's energy in a check's summary: each group's mean level times
