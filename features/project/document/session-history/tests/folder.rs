@@ -202,3 +202,38 @@ fn a_song_old_studio_saved_is_never_opened_over() {
         assert!(!folder.join(HISTORY).exists());
     }
 }
+
+/// An agent saving after every edit (the pilot saved after each
+/// placement): the history keeps each edit's update and one snapshot, not
+/// a whole document per save; what's on disk grows with the edits; and the
+/// session reopens from it as it was, its text the same.
+#[test]
+fn saving_after_every_edit_keeps_the_history_the_size_of_the_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    // A song of some size: 300 tracks.
+    let tracks: Vec<ProjectAction> = (100..400).map(|n| track::TrackAction::AddTrack { track: Track::new(TrackId(n), format!("Track {n}")) }.into()).collect();
+    session.execute_all(&tracks).unwrap();
+    session.save().unwrap();
+    let (updates_before, _) = session.history_bytes().unwrap();
+    let edits = 3 * SNAPSHOT_EVERY;
+    for n in 0..edits {
+        session.execute_all(&[volume(1, (n % 7) as f64 / 7.0)]).unwrap();
+        session.save().unwrap();
+    }
+    let (updates, snapshots) = session.history_bytes().unwrap();
+    let per_edit = (updates - updates_before) / edits as u64;
+    assert!(per_edit < 2_000, "an edit's update is the size of the edit: {per_edit} bytes");
+    assert!(snapshots > 0 && snapshots < 2 * updates, "one snapshot, the size of the document, not one a save: {snapshots} bytes of snapshots against {updates} of updates");
+    let on_disk: u64 = fs::read_dir(&folder).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name().to_string_lossy().starts_with(HISTORY)).map(|e| e.metadata().unwrap().len()).sum();
+    assert!(on_disk < 3 * (updates + snapshots) + 512 * 1024, "the file holds what's kept: {on_disk} bytes on disk for {} kept", updates + snapshots);
+    // Reopened, as it was: from the history (the text unchanged), and its
+    // text the same written again.
+    let text = fs::read_to_string(folder.join("Song.session")).unwrap();
+    let reopened = SessionHistory::new(1);
+    assert_eq!(reopened.open(&folder).unwrap(), Opened::History);
+    assert_eq!(reopened.state(), session.state());
+    reopened.save().unwrap();
+    assert_eq!(fs::read_to_string(folder.join("Song.session")).unwrap(), text);
+}
