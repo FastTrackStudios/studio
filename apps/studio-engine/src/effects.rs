@@ -51,7 +51,7 @@
 //! `fts:drive` is not the saturator: it's the signal block's bare preamp
 //! (one shaper, drive in dB, five parameters of its own).
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::{Arc, Mutex, PoisonError}};
 
 use effect_slot::Unavailable;
 use std::collections::BTreeMap;
@@ -231,8 +231,29 @@ fn timeline(block: &Block) -> bool {
 /// number on the block. `None` for a signal chain (numbered as the Signal
 /// plug-in exposes itself) or anything not built in.
 pub fn parameters_of(block: &Block) -> Option<Vec<parameters::Parameter>> {
+    listed(block).map(|listed| listed.as_ref().clone())
+}
+
+/// Each built-in's list, made once: they never change, and making one
+/// (its names and choices written out) was half of following a project
+/// (going to another song of a setlist took 120 ms of it).
+// layout:allow(static) a memo of the built-ins' constant parameter lists, made once each, never changed
+static LISTED: std::sync::LazyLock<Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>> = std::sync::LazyLock::new(Mutex::default);
+
+/// [`parameters_of`], shared.
+fn listed(block: &Block) -> Option<Arc<Vec<parameters::Parameter>>> {
     let id = Some(block.kind.processor()).filter(|id| id.format == Format::BuiltIn)?;
-    Some(match id.id.as_str() {
+    // A rig's list depends on the block (whether it holds patches).
+    let key = match id.id.as_str() {
+        "signal" | crate::rig::NAME => format!("{}:{}", id.id, crate::rig::holds_patches(block)),
+        other => other.to_owned(),
+    };
+    let mut memo = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    memo.entry(key).or_insert_with(|| made_list(block, &id.id).map(Arc::new)).clone()
+}
+
+fn made_list(block: &Block, id: &str) -> Option<Vec<parameters::Parameter>> {
+    Some(match id {
         "reverb" => reverb::parameters(),
         "delay" => delay::parameters(),
         "eq" => eq::parameters(),
@@ -292,7 +313,7 @@ pub fn make(block: &Block, hosting: Option<&Hosting>, making: Making) -> Result<
         return built_in(project_graph::effects::SIGNAL, &chain, making);
     }
     let made = by_processor(block, hosting, making)?;
-    let Some(contract) = parameters_of(block) else { return Ok(made) };
+    let Some(contract) = listed(block) else { return Ok(made) };
     let set = made.parameters;
     Ok(Made {
         parameters: Box::new(move |values: &Values| {
@@ -356,8 +377,9 @@ pub fn by_its_processor(block: &Block) -> bool {
         && block.phase.is_none()
         && block.module.is_none()
         && block.analysis.is_none();
-    let contract = parameters_of(block).unwrap_or_default();
-    plain && block.params.keys().all(|key| place(&contract, key, 0.0).is_some())
+    let contract = listed(block);
+    let contract: &[parameters::Parameter] = contract.as_deref().map_or(&[], Vec::as_slice);
+    plain && block.params.keys().all(|key| place(contract, key, 0.0).is_some())
 }
 
 /// A chain of `block` alone, as it's run when its processor can't take it

@@ -181,6 +181,7 @@ struct Desk {
     block: Block,
     at: i64,
     sent: Vec<(i64, DmxEvent)>,
+    source: LightingSource,
 }
 
 impl Desk {
@@ -197,7 +198,8 @@ impl Desk {
             },
         );
         Desk {
-            follower: Follower::new(controller, RATE, HZ, source),
+            follower: Follower::new(controller, RATE, HZ, source.clone()),
+            source,
             processor,
             rig,
             block: Block::new(0, frames, RATE),
@@ -299,5 +301,57 @@ fn an_edit_to_a_clip_shows_from_the_next_frame() {
     // …and every frame after is the edited item's.
     for k in k + 1..k + 4 {
         assert_eq!(&desk.state_at(start(k)), predicted(&stage, &edited, k).universe(1).unwrap(), "frame {k}");
+    }
+}
+
+/// What a song's lights are built from, besides its items.
+struct Lit {
+    show: Vec<show::CueList>,
+    tempo: TempoMap,
+    safety: light_safety::SafetyRules,
+    desk: playback::Desk,
+    palettes: palette::Palettes,
+}
+
+impl Lit {
+    fn new() -> Lit {
+        Lit { show: show(), tempo: tempo(), safety: light_safety::SafetyRules::default(), desk: playback::Desk::default(), palettes: palette::Palettes::default() }
+    }
+
+    fn cook(&self, item: &Item) -> lighting_item_player::Cook<'_> {
+        lighting_item_player::Cook { stage: stage(), show: &self.show, timeline: vec![item.clone()], tempo: &self.tempo, safety: &self.safety, desk: &self.desk, palettes: &self.palettes }
+    }
+}
+
+/// A song's lights built ahead ([`LightingSource::cook`], as a setlist's
+/// song is made ready) and offered as it comes in: the build takes it,
+/// and it plays the frames the pure function predicts. One built from
+/// other items is dropped, and the build is made as ever.
+#[test]
+fn lights_built_ahead_are_taken_when_made_from_the_same_items() {
+    let stage = stage();
+    let item = lights().item(ItemId(1), TrackId(1), 1.0, 8.0);
+    let mut desk = Desk::new(256);
+    let song = Lit::new();
+    desk.source.offer(desk.source.cook(song.cook(&item), RATE, HZ));
+    desk.follow(&item);
+    assert_eq!(desk.source.offers_taken(), 1, "taken: nothing built when it came in");
+    while desk.at < start(120) {
+        desk.block();
+    }
+    for k in 0..120 {
+        assert_eq!(&desk.state_at(start(k)), predicted(&stage, &item, k).universe(1).unwrap(), "frame {k}");
+    }
+
+    let mut desk = Desk::new(256);
+    let other = lights().item(ItemId(1), TrackId(1), 2.0, 8.0);
+    desk.source.offer(desk.source.cook(song.cook(&item), RATE, HZ));
+    desk.follow(&other);
+    assert_eq!(desk.source.offers_taken(), 0, "made from other items: dropped");
+    while desk.at < start(120) {
+        desk.block();
+    }
+    for k in 0..120 {
+        assert_eq!(&desk.state_at(start(k)), predicted(&stage, &other, k).universe(1).unwrap(), "frame {k}");
     }
 }

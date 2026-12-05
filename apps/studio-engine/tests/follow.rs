@@ -730,6 +730,17 @@ fn recital_the_setlist_made_ready() {
         performer.perform(PerformAction::GoToSong { entry: EntryId(entry) }).unwrap();
         eprintln!("a tab click to entry {entry}: {:?}", began.elapsed());
     }
+    // Tab clicks back and forth, for a profile: `SWITCHES=n`.
+    let n: usize = std::env::var("SWITCHES").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    if n > 0 {
+        eprintln!("switching {n} times");
+        let began = std::time::Instant::now();
+        for k in 0..n {
+            let other = std::env::var("SWITCH_TO").ok().and_then(|n| n.parse().ok()).unwrap_or(13);
+            performer.perform(PerformAction::GoToSong { entry: EntryId(if k % 2 == 0 { 2 } else { other }) }).unwrap();
+        }
+        eprintln!("{n} switches: {:?} each", began.elapsed() / n as u32);
+    }
     let mut table: Arrangement = serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
     for (n, song) in table.songs.iter_mut().enumerate() {
         song.note = Some(40 + n as u8);

@@ -167,6 +167,43 @@ pub struct LightingSource {
     offline: bool,
 }
 
+/// What a cooked build was made from, besides the stage and the show (the
+/// song's, which the assembly offers it for).
+#[derive(Clone, PartialEq)]
+struct MadeFrom {
+    /// Every lighting track's items, in track order, before the desk.
+    timeline: Vec<Item>,
+    tempo: TempoMap,
+    hand: Option<(show::CueListId, show::CueId)>,
+    safety: light_safety::SafetyRules,
+    desk: playback::Desk,
+    palettes: palette::Palettes,
+    live: playback::Live,
+    rate: SampleRate,
+    hz: u32,
+}
+
+/// What a song's lights are built from ([`LightingSource::cook`]).
+pub struct Cook<'s> {
+    pub stage: Stage,
+    pub show: &'s [show::CueList],
+    /// Every lighting track's items, in track order.
+    pub timeline: Vec<Item>,
+    pub tempo: &'s TempoMap,
+    pub safety: &'s light_safety::SafetyRules,
+    pub desk: &'s playback::Desk,
+    pub palettes: &'s palette::Palettes,
+}
+
+/// A song's lights built ahead, on any thread ([`LightingSource::cook`]):
+/// what the next build makes, when it would make it from the same. A copy
+/// is offered each time the song comes in.
+#[derive(Clone)]
+pub struct Cooked {
+    made_from: MadeFrom,
+    lights: ItemLights,
+}
+
 #[derive(Default)]
 struct Shared {
     /// Every track's lighting items, as each player last followed them.
@@ -190,6 +227,10 @@ struct Shared {
     desk: playback::Desk,
     palettes: palette::Palettes,
     live: playback::Live,
+    /// A build made ahead, for the next build only ([`LightingSource::offer`]).
+    offered: Option<Cooked>,
+    /// Builds made ahead that were taken.
+    taken: u64,
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -349,6 +390,39 @@ impl LightingSource {
         self.rebuild();
     }
 
+    /// The leader's lights for a song: its `stage`, `show`, `timeline`
+    /// (every lighting track's items, in track order, as the players would
+    /// follow them), tempo, safety rules, desk and palettes, at `rate` and
+    /// `hz`, built now on the caller's thread, for the cue in hand and
+    /// what's pressed on the desk now: to be [`offer`](Self::offer)ed when
+    /// that song comes in.
+    #[must_use]
+    pub fn cook(&self, song: Cook<'_>, rate: SampleRate, hz: u32) -> Cooked {
+        let Cook { stage, show, timeline, tempo, safety, desk, palettes } = song;
+        let (hand, live) = {
+            let shared = self.lock();
+            (shared.hand, shared.live.clone())
+        };
+        let (desk, palettes) = (desk.clone(), palettes.clone());
+        let made_from = MadeFrom { timeline, tempo: tempo.clone(), hand, safety: safety.clone(), desk, palettes, live, rate, hz };
+        let lists = lists(show);
+        let all = desk_items::played(&made_from.timeline, &made_from.desk, &made_from.live, &made_from.palettes, tempo, DESK);
+        let lights = ItemLights::rebuild(&PlayingItems { stage: Arc::new(stage), lists: &lists, items: &all, tempo, rate, hz, hand }, 0).with_safety(safety);
+        Cooked { made_from, lights }
+    }
+
+    /// The next build takes `cooked` (made for the song coming in) instead
+    /// of building, when it would build from the same; it's dropped either way.
+    pub fn offer(&self, cooked: Cooked) {
+        self.lock().offered = Some(cooked);
+    }
+
+    /// How many builds made ahead were taken, ever.
+    #[must_use]
+    pub fn offers_taken(&self) -> u64 {
+        self.lock().taken
+    }
+
     /// Every player built again from what each last followed: the leader
     /// every track's items (and the hand take over them), the rest silent.
     fn rebuild(&self) {
@@ -361,13 +435,36 @@ impl LightingSource {
         // The timeline's presses as the desk plays them, under the override
         // rule (#1149 steps 4 and 5), and the desk over them.
         let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        let mut offered = shared.offered.take();
         let all = desk_items::played(&timeline, &shared.desk, &shared.live, &shared.palettes, &tempo, DESK);
+        let now = |rate: SampleRate, hz: u32| MadeFrom {
+            timeline: timeline.clone(),
+            tempo: tempo.clone(),
+            hand,
+            safety: safety.clone(),
+            desk: shared.desk.clone(),
+            palettes: shared.palettes.clone(),
+            live: shared.live.clone(),
+            rate,
+            hz,
+        };
         let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
+        let leader_made_from = players
+            .iter()
+            .find(|player| leader.is_some() && *player.track.lock().unwrap_or_else(PoisonError::into_inner) == leader)
+            .map(|player| now(player.rate, player.hz));
         drop(shared);
+        // Made ahead from the same: taken as it is.
+        if offered.as_ref().is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref()) {
+            offered = None;
+        }
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
-            let lights = if track.is_some() && track == leader {
+            let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
+                self.lock().taken += 1;
+                cooked.lights
+            } else if track.is_some() && track == leader {
                 // Sized from a few frames and what the build before needed:
                 // a rebuild on every edit stays quick.
                 let at_least = player.memory.load(std::sync::atomic::Ordering::Relaxed);

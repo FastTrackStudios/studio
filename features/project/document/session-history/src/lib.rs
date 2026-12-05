@@ -332,6 +332,11 @@ impl SessionHistory {
         self.prepared().clear();
     }
 
+    /// A prepared song's project, as it was made ready (or left).
+    pub fn prepared_state(&self, folder: &Path) -> Option<ProjectState> {
+        self.prepared().get(&Self::key(folder)).map(|prepared| prepared.state.clone())
+    }
+
     /// The prepared songs' folders.
     pub fn prepared_folders(&self) -> Vec<PathBuf> {
         self.prepared().keys().cloned().collect()
