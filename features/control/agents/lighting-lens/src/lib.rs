@@ -156,6 +156,12 @@ impl Lens {
                 object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
             ),
             Op::new(
+                "lighting.review",
+                Effect::Reads,
+                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it), verses calmer than choruses, a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, no section looking the same as the one before (unless `declared.same` names it). Answers each rule, a score (rules passed of those that apply) and `ok`.",
+                object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
+            ),
+            Op::new(
                 "lighting.brief",
                 Effect::Reads,
                 "What to light the song by, beyond its form: the tempo and meter (and where they change), the key, the markers with their bars, and per section the tracks that play in it (named, and which enter or leave from the section before): the arrangement's density, the honest picture of where the energy is. Loudness isn't measured here (nothing stored holds it; measuring renders the song), and says so.",
@@ -219,6 +225,7 @@ impl Surface for Lens {
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
             "lighting.brief" => Ok(brief(&self.project()?)),
+            "lighting.review" => review(&self.project()?, &args),
             other => unreachable!("{other} is in the list"),
         }
     }
@@ -529,6 +536,134 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         return Ok((from.as_f64().unwrap_or(0.0), to.as_f64().unwrap_or(0.0)));
     }
     Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]} or {\"seconds\": [from, to]}"))
+}
+
+/// A section's energy in a check's summary: each group's mean level times
+/// how much of the section it's lit, weighted by how many fixtures it has.
+fn energy(section: &Value, sizes: &BTreeMap<String, usize>) -> f64 {
+    let groups = section["groups"].as_object();
+    let (mut sum, mut fixtures) = (0.0, 0usize);
+    for (name, group) in groups.into_iter().flatten() {
+        let size = sizes.get(name).copied().unwrap_or(1);
+        sum += group["level"].as_f64().unwrap_or(0.0) * group["lit"].as_f64().unwrap_or(0.0) * size as f64;
+        fixtures += size;
+    }
+    if fixtures == 0 { 0.0 } else { sum / fixtures as f64 }
+}
+
+/// How a section looks, coarsely: per group, its level to a tenth, its
+/// main colour's name, whether it moves.
+fn look_of(section: &Value) -> Vec<(String, i64, String, bool)> {
+    section["groups"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, group)| {
+            let colour = group["colours"][0].as_str().unwrap_or("").split(" #").next().unwrap_or("").to_owned();
+            (name.clone(), (group["level"].as_f64().unwrap_or(0.0) * 10.0).round() as i64, colour, group["moves"].as_bool().unwrap_or(false))
+        })
+        .collect()
+}
+
+/// `lighting.review`: the show judged by the recipe's rules.
+fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+    let per_second = args["per_second"].as_f64().unwrap_or(4.0);
+    let checked = check(project, &json!({ "per_second": per_second }))?;
+    let declared = |key: &str| -> Vec<String> { args["declared"][key].as_array().map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_lowercase)).collect()).unwrap_or_default() };
+    let (dark_ok, same_ok) = (declared("dark"), declared("same"));
+    let findings = checked["findings"].as_array().cloned().unwrap_or_default();
+    let sections = checked["sections"].as_array().cloned().unwrap_or_default();
+    let sizes: BTreeMap<String, usize> = project.patch.groups().iter().map(|group| (group.name.clone(), group.chans.len())).collect();
+    let mut rules: Vec<Value> = Vec::new();
+    let mut rule = |name: &str, applies: bool, found: Vec<Value>| {
+        rules.push(json!({ "rule": name, "applies": applies, "passed": applies && found.is_empty(), "findings": found }));
+    };
+
+    // 1. Every section lit, unless declared dark.
+    let unlit: Vec<Value> = findings
+        .iter()
+        .filter(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed")))
+        .filter(|f| !f["section"].as_str().is_some_and(|section| dark_ok.contains(&section.to_lowercase())))
+        .map(|f| json!({ "section": f["section"], "says": format!("{} (light it, or declare it dark: declared.dark)", f["says"].as_str().unwrap_or_default()) }))
+        .collect();
+    rule("every_section_lit", true, unlit);
+
+    // 2. Verses calmer than choruses.
+    let named = |word: &str| -> Vec<&Value> { sections.iter().filter(|s| s["section"].as_str().is_some_and(|name| name.to_lowercase().contains(word))).collect() };
+    let (verses, choruses) = (named("verse"), named("chorus"));
+    let calmest_chorus = choruses.iter().map(|s| energy(s, &sizes)).fold(f64::INFINITY, f64::min);
+    let loud_verses: Vec<Value> = verses
+        .iter()
+        .filter(|verse| energy(verse, &sizes) >= calmest_chorus * 0.9)
+        .map(|verse| json!({ "section": verse["section"], "from": verse["from"], "says": format!("the verse at {:.1} s is as full as the choruses (energy {:.2} against {:.2}): lower its level or light fewer groups", verse["from"].as_f64().unwrap_or(0.0), energy(verse, &sizes), calmest_chorus) }))
+        .collect();
+    rule("verses_calmer_than_choruses", !verses.is_empty() && !choruses.is_empty(), loud_verses);
+
+    // 3. A hit at every hit marker.
+    let shown = shows(project);
+    let clips: Vec<Value> = shown["items"].as_array().into_iter().flatten().flat_map(|item| item["clips"].as_array().cloned().unwrap_or_default()).collect();
+    let hit_markers: Vec<&marker::Marker> = project.marks.markers().iter().filter(|m| ["hit", "drop", "stab", "accent"].iter().any(|word| m.name.to_lowercase().contains(word))).collect();
+    let missed: Vec<Value> = hit_markers
+        .iter()
+        .filter(|marker| {
+            !clips.iter().any(|clip| {
+                let starts = (clip["from"].as_f64().unwrap_or(f64::MAX) - marker.at).abs() <= 0.25;
+                let short = clip["end_beat"].as_f64().unwrap_or(0.0) - clip["start_beat"].as_f64().unwrap_or(0.0) <= 4.0;
+                starts && (short || clip["priority"].as_u64().unwrap_or(2) >= 3)
+            })
+        })
+        .map(|marker| {
+            let at = place_of(&project.tempo, marker.at);
+            json!({ "marker": marker.name, "at": at, "says": format!("no hit at the marker {} (bar {}): place a short clip there, a bar or less, priority 4, on a lane of its own", marker.name, at["bar"]) })
+        })
+        .collect();
+    rule("hits_on_hit_markers", !hit_markers.is_empty(), missed);
+
+    // 4. Movers used and aimed.
+    let movers: Vec<fixture::ChanId> = project.patch.fixtures().filter(|p| project.fixtures.get(&p.fixture.fixture_type).is_some_and(|t| t.movement.is_some())).map(|p| p.fixture.chan).collect();
+    let mover_groups: Vec<&patch::Group> = project.patch.groups().iter().filter(|g| !g.chans.is_empty() && g.chans.iter().all(|c| movers.contains(c))).collect();
+    let mut mover_findings: Vec<Value> = findings.iter().filter(|f| f["kind"] == "never_aimed").map(|f| json!({ "says": f["says"] })).collect();
+    for group in &mover_groups {
+        let used = sections.iter().any(|s| s["groups"][&group.name]["lit"].as_f64().unwrap_or(0.0) > 0.0);
+        if !used {
+            mover_findings.push(json!({ "group": group.name, "says": format!("the movers ({}) are never used: give them a lane with a look and a position in the bigger sections", group.name) }));
+        }
+    }
+    rule("movers_used_and_aimed", !movers.is_empty(), mover_findings);
+
+    // 5. Colours through the scheme in use.
+    let scheme = project.show.palettes.scheme.as_ref().and_then(|name| project.show.palettes.schemes.iter().find(|s| &s.name == name));
+    let direct: BTreeMap<String, usize> = clips
+        .iter()
+        .filter_map(|clip| clip["content"]["palettes"]["colour"].as_str().map(str::to_owned))
+        .filter(|colour| scheme.is_some_and(|scheme| !scheme.slots.contains_key(colour)))
+        .fold(BTreeMap::new(), |mut counted, colour| {
+            *counted.entry(colour).or_default() += 1;
+            counted
+        });
+    let scheme_findings: Vec<Value> = direct
+        .iter()
+        .map(|(colour, n)| {
+            let slots: Vec<&String> = scheme.map(|s| s.slots.keys().collect()).unwrap_or_default();
+            json!({ "colour": colour, "clips": n, "says": format!("{n} clips name {colour} directly while the scheme {} is in use: name a slot ({}) so changing the scheme recolours the show", scheme.map_or("", |s| s.name.as_str()), slots.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")) })
+        })
+        .collect();
+    rule("colours_through_the_scheme", scheme.is_some(), scheme_findings);
+
+    // 6. No section looking the same as the one before.
+    let mut repeats = Vec::new();
+    for pair in sections.windows(2) {
+        let (before, now) = (&pair[0], &pair[1]);
+        let name = now["section"].as_str().unwrap_or_default();
+        if look_of(before) == look_of(now) && !same_ok.contains(&name.to_lowercase()) && !look_of(now).iter().all(|(_, level, _, _)| *level == 0) {
+            repeats.push(json!({ "section": name, "from": now["from"], "says": format!("{} at {:.1} s looks the same as {} before it: change a colour, level or movement, or declare it (declared.same)", name, now["from"].as_f64().unwrap_or(0.0), before["section"].as_str().unwrap_or_default()) }));
+        }
+    }
+    rule("each_section_its_own_look", sections.len() > 1, repeats);
+
+    let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
+    let passed = applying.iter().filter(|r| r["passed"] == true).count();
+    Ok(json!({ "rules": rules, "score": format!("{passed}/{}", applying.len()), "ok": passed == applying.len(), "check_ok": checked["ok"] }))
 }
 
 /// What an orchestrator needs to hand a song to an agent, from its project

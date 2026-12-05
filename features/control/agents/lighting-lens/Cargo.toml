@@ -23,6 +23,7 @@ lighting-item.workspace = true
 playback.workspace = true
 palette.workspace = true
 marker.workspace = true
+patch.workspace = true
 fixture.workspace = true
 desk-items.workspace = true
 show-cook.workspace = true

@@ -174,9 +174,8 @@ fn a_placement_is_one_undo_step() {
 /// last bar ("Drop"); the made-up rig (8 pars, 2 heads), five colour
 /// palettes, two schemes, two focus points. A project description: Studio
 /// opens it (`studio paper-lanterns.json`).
-#[test]
-fn writes_the_made_up_song() {
-    let Some(path) = std::env::var_os("WRITE_SONG") else { return };
+/// Paper Lanterns, built (see [`writes_the_made_up_song`]).
+fn paper_lanterns() -> (Arc<dyn Surface>, Lens) {
     let (surface, _) = song();
     for id in 1..=3 {
         surface.call("marker.remove_region", json!({ "id": id })).expect("the small song's regions go");
@@ -202,6 +201,14 @@ fn writes_the_made_up_song() {
     for (name, at) in [("Centre", [0.0, 2.0, 0.0]), ("Audience", [0.0, 8.0, 1.5])] {
         surface.call("patch.set_focus_point", json!({ "point": { "name": name, "at": { "x": at[0], "y": at[1], "z": at[2] } } })).unwrap();
     }
+    let lens = Lens::new(surface.clone());
+    (surface, lens)
+}
+
+#[test]
+fn writes_the_made_up_song() {
+    let Some(path) = std::env::var_os("WRITE_SONG") else { return };
+    let (surface, _) = paper_lanterns();
     let project = surface.call("read.get_project", json!({})).unwrap();
     std::fs::write(path, serde_json::to_string_pretty(&project).unwrap()).expect("the song writes");
 }
@@ -476,4 +483,72 @@ fn facts_and_the_brief_say_what_an_agent_starts_from() {
     assert_eq!((section("Chorus")["density"].clone(), section("Chorus")["enter"].clone()), (json!(2), json!(["Vocal"])));
     assert_eq!(brief["markers"][0]["section"], "Chorus");
     assert!(brief["loudness"].is_null() && brief["loudness_note"].as_str().unwrap().contains("not measured"));
+}
+
+fn rule<'a>(review: &'a Value, name: &str) -> &'a Value {
+    review["rules"].as_array().unwrap().iter().find(|r| r["rule"] == name).unwrap()
+}
+
+/// The proof agent's kind of show on Paper Lanterns passes every rule: each
+/// section its own look through the scheme's slots, verses calmer than
+/// choruses, the heads aimed in the choruses and the bridge, a hit at each
+/// Hit and the Drop.
+#[test]
+fn a_show_by_the_recipe_passes_the_review() {
+    let (_, lens) = paper_lanterns();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let look = |lane: u32, section: &str, nth: u32, colour: &str, level: f64, position: Option<&str>| {
+        let mut look = json!({ "colour": colour, "level": level });
+        if let Some(position) = position {
+            look["position"] = json!(position);
+        }
+        json!({ "lane": lane, "at": { "section": section, "nth": nth }, "look": look })
+    };
+    let mut placements = vec![look(1, "Intro", 1, "Accent", 0.3, None), look(1, "Verse", 1, "Accent", 0.6, None), look(1, "Verse", 2, "Accent", 0.6, None), look(1, "Bridge", 1, "Accent", 0.8, None), look(2, "Bridge", 1, "Accent", 0.8, Some("Centre")), look(1, "Outro", 1, "Primary", 0.3, None)];
+    for nth in 1..=3 {
+        placements.push(look(1, "Chorus", nth, "Primary", 1.0, None));
+        placements.push(look(2, "Chorus", nth, "Primary", 1.0, Some("Audience")));
+    }
+    for at in [24.0, 56.0, 78.0, 80.0] {
+        placements.push(json!({ "lane": 3, "at": { "seconds": [at, at + 1.0] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(review["ok"], true, "{review:#}");
+    assert_eq!(review["score"], "6/6");
+}
+
+/// One look for the whole song fails, with the findings that say what to do.
+#[test]
+fn a_flat_show_fails_the_review_with_the_right_findings() {
+    let (_, lens) = paper_lanterns();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 104.0] }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(review["ok"], false);
+    assert_eq!(rule(&review, "every_section_lit")["passed"], true, "{review:#}");
+    for failing in ["verses_calmer_than_choruses", "hits_on_hit_markers", "movers_used_and_aimed", "colours_through_the_scheme", "each_section_its_own_look"] {
+        assert_eq!(rule(&review, failing)["passed"], false, "{failing}: {review:#}");
+    }
+    assert_eq!(rule(&review, "hits_on_hit_markers")["findings"].as_array().unwrap().len(), 4, "three Hits and the Drop");
+    let scheme = &rule(&review, "colours_through_the_scheme")["findings"][0]["says"];
+    assert!(scheme.as_str().unwrap().contains("name Red directly") && scheme.as_str().unwrap().contains("Primary"), "{scheme}");
+    assert!(rule(&review, "movers_used_and_aimed")["findings"].as_array().unwrap().iter().any(|f| f["group"] == "Heads"));
+    assert_eq!(review["score"], "1/6");
+}
+
+/// What's declared isn't held against the show: a dark intro, a repeat.
+#[test]
+fn declared_dark_and_same_sections_pass() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    for section in ["Verse", "Chorus"] {
+        lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": section }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
+    }
+    let undeclared = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&undeclared, "every_section_lit")["passed"], false);
+    assert_eq!(rule(&undeclared, "each_section_its_own_look")["passed"], false);
+    let declared = lens.call("lighting.review", json!({ "declared": { "dark": ["Intro"], "same": ["Chorus"] } })).unwrap();
+    assert_eq!(rule(&declared, "every_section_lit")["passed"], true, "{declared:#}");
+    assert_eq!(rule(&declared, "each_section_its_own_look")["passed"], true, "{declared:#}");
 }
