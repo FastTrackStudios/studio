@@ -153,6 +153,12 @@ impl Lens {
                 ),
             ),
             Op::new(
+                "lighting.add_lane",
+                Effect::Changes,
+                "Add lanes to a lighting item, each as lighting.start_show's lanes take them: a `name` and a `target` ({\"group\": \"Pars\"}) or a desk `column` (its target and its presses). One lane (`name`, `target` or `column`) or several (`lanes`). Answers each new lane's id. One undo step.",
+                object(json!({ "item": { "type": "integer" }, "name": { "type": "string" }, "target": target, "column": { "type": "integer" }, "lanes": { "type": "array", "items": { "type": "object" } } }), &["item"]),
+            ),
+            Op::new(
                 "lighting.clear",
                 Effect::Destroys,
                 "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
@@ -277,6 +283,7 @@ impl Surface for Lens {
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
             "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
+            "lighting.add_lane" => self.grouped("Lighting: add a lane", |lens| lens.add_lane(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -448,6 +455,38 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn add_lane(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let item_id = item::ItemId(args["item"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.add_lane", "`item` is a lighting item's id"))?);
+        let item = project
+            .items
+            .get(item_id)
+            .filter(|item| item.kind == lighting_item::KIND)
+            .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
+        let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
+        let asked = match args["lanes"].as_array() {
+            Some(many) => many.clone(),
+            None => vec![args.clone()],
+        };
+        let mut made = Vec::new();
+        for lane in &asked {
+            let id = lighting_item::LaneId(lighting.lanes.iter().map(|l| l.id.0).max().unwrap_or(0) + 1);
+            let mut new = Lane::new(id, lane["name"].as_str().unwrap_or("Lane"));
+            if !lane["target"].is_null() {
+                new.target = Some(serde_json::from_value(lane["target"].clone()).map_err(|why| Fault::bad_arguments("lighting.add_lane", format!("lane {}'s target: {why}", new.name)))?);
+            }
+            if let Some(column) = lane["column"].as_u64() {
+                let column = desk_column(&project, column, "lighting.add_lane")?;
+                new.column = Some(column.id);
+                new.target.clone_from(&column.target);
+            }
+            made.push(json!({ "lane": id.0, "name": new.name, "column": new.column.map(|c| c.0) }));
+            lighting.lanes.push(new);
+        }
+        self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
+        Ok(json!({ "item": item_id.0, "lanes": made }))
     }
 
     fn clear(&self, args: &Value) -> Result<Value, Fault> {
@@ -921,7 +960,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
     let (drums, found) = hits_follow_the_drums(project, &shown);
-    said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one; lighting_hits reads them)".to_owned()));
+    said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one) and no Hits track; lighting_hits reads both".to_owned()));
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
     let passed = applying.iter().filter(|r| r["passed"] == true).count();
@@ -1050,7 +1089,23 @@ fn hit_clips(project: &ProjectState, shown: &Value) -> Vec<f64> {
 /// onsets), and its findings. Hits land on an onset or a marker; a
 /// section with cymbals gets one; no section has more than two a bar.
 fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Value>) {
-    let found = drum_hits::hits(&project.marks, &project.tempo);
+    let mut found = drum_hits::hits(&project.marks, &project.tempo);
+    // A session's Hits track counts as the drums do: each of its notes an
+    // onset (kind `track`), placed, covered and counted the same way.
+    for hit in track_hits(project) {
+        let onset = drum_hits::Onset {
+            kind: "track".into(),
+            strength: hit["strength"].as_f64().unwrap_or(1.0) as f32,
+            seconds: hit["seconds"].as_f64().unwrap_or(0.0),
+            bar: hit["bar"].as_i64().unwrap_or(1) as i32,
+            beat: hit["beat"].as_f64().unwrap_or(1.0),
+            beats: hit["beats"].as_f64().unwrap_or(0.0),
+        };
+        match found.sections.iter_mut().find(|s| s.from <= onset.seconds && onset.seconds < s.to) {
+            Some(section) => section.onsets.push(onset),
+            None => found.outside.push(onset),
+        }
+    }
     let onsets: Vec<&drum_hits::Onset> = found.sections.iter().flat_map(|s| &s.onsets).chain(&found.outside).collect();
     let drums = onsets.iter().filter(|o| !BANDS.contains(&o.kind.as_str())).count();
     if drums == 0 {
@@ -1075,8 +1130,11 @@ fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Va
             findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{inside} hits in the {} bars of {}: more than two a bar reads as flicker; keep the crashes and strongest snares (lighting.hits' picks)", bars, section.name) }));
         }
         let cymbals = section.onsets.iter().filter(|o| BIG.contains(&o.kind.as_str()) && !BANDS.contains(&o.kind.as_str())).count();
+        let tracked = section.onsets.iter().filter(|o| o.kind == "track").count();
         if cymbals > 0 && inside == 0 {
             findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{} has {cymbals} cymbal hits and no light hit: place one on its crashes", section.name) }));
+        } else if tracked > 0 && inside == 0 {
+            findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{} has {tracked} hits on the Hits track and no light hit: place them (lighting_hits' picks of kind track)", section.name) }));
         }
     }
     (true, findings)
@@ -1157,7 +1215,7 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
         Some(_) if playing_in < 2 => Some(format!("tells nothing: the band's tracks play in {playing_in} section of {} (the rest are guides or empty)", densities.len())),
         Some(_) => None,
     };
-    let chart = chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo));
+    let chart = chart.map_or_else(|| json!({ "says": "the song has no chart of its own" }), |chart| chart_cues(chart, tempo, project.marks.regions()));
     // The chart's dynamic in force at each section's start: where the
     // energy is, said by whoever wrote the chart.
     let dynamics: Vec<(f64, String)> = chart["events"].as_array().into_iter().flatten().filter(|e| e["kind"] == "dynamic").filter_map(|e| Some((e["at"]["seconds"].as_f64()?, e["what"].as_str()?.to_owned()))).collect();
@@ -1198,7 +1256,7 @@ fn guide(name: &str) -> bool {
 /// hairpins), a key change (`#C`, `bF` on the header), a tempo change
 /// (`->84bpm`), how many accented hits (`>`), stops (`!STOP`, `\stop`) and
 /// fermatas, and its cues (`@drums "Drums in"`, quoted text).
-fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
+fn chart_cues(chart: &Value, tempo: &TempoMap, regions: &[marker::Region]) -> Value {
     let text = chart["text"].as_str().unwrap_or_default();
     let parsed = keyflow_lang::text::chart::parse_chart(text).ok();
     // The bars before chart bar 1: the summary's, else the chart's own count.
@@ -1206,6 +1264,9 @@ fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
         parsed.as_ref().map(|c| c.sections.iter().filter(|s| s.section.section_type.is_compact()).map(|s| s.measures().len() as i32).sum())
     }).unwrap_or(0);
     let named = chart["sections"].as_array().cloned().unwrap_or_default();
+    // Where the chart's bar 1 sits in the session: as placed, its sections
+    // on the session's regions, not where its text's count-in would put it.
+    let offset = placed_offset(tempo, regions, &named, count_in);
     let header = |line: &str| -> Option<(String, Option<String>)> {
         let line = line.trim();
         let (label, rest) = if line.starts_with('[') {
@@ -1261,7 +1322,7 @@ fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
         for (section, summary) in sections.iter_mut().zip(&named) {
             section["name"] = summary["name"].clone();
             if let Some(first) = summary["first_bar"].as_i64() {
-                let at = chart_place(tempo, count_in, first as i32, 0, 0);
+                let at = chart_place(tempo, offset, first as i32, 0, 0);
                 section["bar"] = at["bar"].clone();
                 section["chart_bar"] = json!(first);
                 section["seconds"] = at["seconds"].clone();
@@ -1269,14 +1330,31 @@ fn chart_cues(chart: &Value, tempo: &TempoMap) -> Value {
             section["bars"] = summary["bars"].clone();
         }
     }
-    let events = parsed.as_ref().map(|chart| chart_events(chart, tempo, count_in)).unwrap_or_default();
+    let events = parsed.as_ref().map(|chart| chart_events(chart, tempo, offset)).unwrap_or_default();
     json!({
         "initial_key": initial_key,
         "count_in": count_in,
+        "bar_one": 1 + offset,
         "sections": sections,
         "events": events,
         "says": "From the chart's own text: dynamics (pp to ff, crescendo, diminuendo) say where the energy goes; accents and stops are the band's hits (light them: `events` gives each its seconds, bar and beat); a key change is a natural place to change colour. `bar` is the project's bar, as lighting_song and lighting_place's `at.bars` count; `chart_bar` is the chart's own number (1 after the count-in).",
     })
+}
+
+/// How many bars the session's bars are past the chart's (chart bar 1 is
+/// session bar `1 + offset`): the shift that puts the most of the chart's
+/// sections (`named`, the summary's, by first bar) on the starts of the
+/// session's regions, as the import places a chart (its bar 1 on the
+/// region its sections line up with: Drive To LA's on the verse, past a
+/// 4-bar intro its text doesn't have); the text's own count-in when no
+/// shift lines up more.
+fn placed_offset(tempo: &TempoMap, regions: &[marker::Region], named: &[Value], count_in: i32) -> i32 {
+    let starts: Vec<i32> = regions.iter().map(|r| tempo.bar_at(Seconds(r.start + NEAR)).bar).collect();
+    let firsts: Vec<i32> = named.iter().filter_map(|s| s["first_bar"].as_i64().map(|b| b as i32)).collect();
+    let lined_up = |offset: i32| firsts.iter().filter(|first| starts.contains(&(*first + offset))).count();
+    let by_count_in = lined_up(count_in);
+    let candidates = firsts.first().map(|first| starts.iter().map(|start| start - first).collect::<Vec<_>>()).unwrap_or_default();
+    candidates.into_iter().map(|offset| (offset, lined_up(offset))).filter(|(_, n)| *n > by_count_in).max_by_key(|(offset, n)| (*n, -offset.abs())).map_or(count_in, |(offset, _)| offset)
 }
 
 /// Where chart bar `chart_bar` (1 after the count-in), `beat` (from 0) and
@@ -1842,7 +1920,9 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
                 aims.push(AimTally { key, heads: BTreeMap::new() });
                 aims.len() - 1
             });
-            for reading in readings.iter().filter(|r| want.chans.contains(&r.fixture.chan)) {
+            // A dark head isn't judged: it may be moving to the next
+            // section's position while nobody sees it.
+            for reading in readings.iter().filter(|r| want.chans.contains(&r.fixture.chan) && r.fixture.intensity > DARK) {
                 if let (Some(pan), Some(tilt)) = (reading.fixture.pan, reading.fixture.tilt) {
                     let head = aims[n].heads.entry(reading.fixture.chan).or_insert((0.0, 0.0, 0));
                     *head = (head.0 + f64::from(pan), head.1 + f64::from(tilt), head.2 + 1);

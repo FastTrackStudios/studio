@@ -111,3 +111,24 @@ fn the_lighting_set_holds_what_the_recipe_uses() {
         assert!(listed.contains(&tool.to_owned()), "{tool} is in the lighting set");
     }
 }
+
+/// What `tools/list` answers for the recipe's sets (`core,lighting`), the
+/// lens joined as the apps join it: under 150,000 characters, an agent's
+/// client taking 200,000 (it was 273,744 with the rig and the cue list by
+/// hand in the set; 130,216 since they're `lighting_rig`).
+#[test]
+fn the_recipes_tool_list_is_small_enough_for_a_client() {
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(false), session::Author::LOCAL));
+    let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    let server = server(Arc::new(architect_surface::Joined::new(vec![actions, lens])), None);
+    let mut session = Session::with_sets(["core", "lighting"]);
+    let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+    let size = serde_json::to_string(&reply[0]["result"]).unwrap().len();
+    eprintln!("core,lighting tools/list: {size} characters, {} tools", reply[0]["result"]["tools"].as_array().unwrap().len());
+    assert!(size < 150_000, "{size} characters");
+    let names: Vec<String> = reply[0]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+    for needed in ["lighting_place", "lighting_check", "desk_add_desk_entry", "lighting_item_edit_lighting", "palette_add_scheme"] {
+        assert!(names.contains(&needed.to_owned()), "{needed}");
+    }
+}
+

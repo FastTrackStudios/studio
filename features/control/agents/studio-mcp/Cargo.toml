@@ -15,6 +15,9 @@ architect-surface.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The lighting lens joined as the apps join it, for the tool list's size (tests).
+lighting-lens.workspace = true
+architect-surface.workspace = true
 action-surface.workspace = true
 actions.workspace = true
 session.workspace = true

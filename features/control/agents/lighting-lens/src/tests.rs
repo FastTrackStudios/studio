@@ -1325,3 +1325,81 @@ fn a_hit_is_placed_at_a_bar_and_beat_for_part_of_a_beat() {
     let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": 7, "beat": 2.5, "beats": 0.5 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
     assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(12.75), json!(13.0), json!(25.5), json!(26.0)), "{placed}");
 }
+
+/// A session's Hits track is judged as the drums are: with its notes and
+/// no light hit, the drums rule applies and says so; hits placed on its
+/// notes pass.
+#[test]
+fn the_hits_track_is_judged_as_the_drums_are() {
+    let (surface, lens) = song();
+    surface.call("track.add_track", json!({ "track": { "id": 70, "name": "Hits" } })).unwrap();
+    let mut midi = midi_item::MidiItem::new();
+    for (n, start) in [0i64, 4 * 960, 8 * 960].into_iter().enumerate() {
+        midi.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 110));
+    }
+    surface.call("item.add_item", json!({ "item": midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0) })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let drums = rule(&review, "hits_follow_the_drums");
+    assert_eq!((drums["applies"].clone(), drums["passed"].clone()), (json!(true), json!(false)), "{drums:#}");
+    let picks: Vec<Value> = lens.call("lighting.hits", json!({})).unwrap()["track_hits"].as_array().unwrap().iter().map(|h| {
+        let at = h["seconds"].as_f64().unwrap();
+        json!({ "lane": 2, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 })
+    }).collect();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": picks })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    assert_eq!(rule(&review, "hits_follow_the_drums")["passed"], true, "{review:#}");
+}
+
+/// A chart whose bar 1 isn't where its count-in would put it: its text
+/// counts in 2 bars and starts at the verse, the session has a 4-bar
+/// intro before the verse (Drive To LA's shape). Its sections line up with
+/// the session's regions from bar 5, so its events are placed from there:
+/// the chorus's accent at bar 13, 24 s, not bar 11.
+#[test]
+fn chart_events_follow_where_the_chart_is_placed_not_its_count_in() {
+    let document = Arc::new(Document::default());
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document.clone(), session::Author::LOCAL));
+    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)].into_iter().enumerate() {
+        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    }
+    let text = "Made Up Drive - Nobody\n#D 120bpm 4/4\n\nCount 2\n\nVS 8\ndyn mp\nD % G %\nD % G %\n\nCH 8\ndyn f\n>Dm_4 r2. G\nD % G %\nD G\n";
+    *document.1.lock().unwrap() = json!({ "source": "chart", "title": "Made Up Drive", "count_in": 2, "text": text, "sections": [{ "name": "Verse", "first_bar": 1, "bars": 8 }, { "name": "Chorus", "first_bar": 9, "bars": 8 }] });
+    let lens = Lens::new(surface);
+    let chart = lens.call("lighting.brief", json!({})).unwrap()["chart"].clone();
+    assert_eq!(chart["bar_one"], 5, "{chart:#}");
+    let accent = chart["events"].as_array().unwrap().iter().find(|e| e["kind"] == "accent").unwrap()["at"].clone();
+    assert_eq!((accent["bar"].clone(), accent["chart_bar"].clone(), accent["seconds"].clone()), (json!(13), json!(9), json!(24.0)), "{chart:#}");
+    assert_eq!(chart["sections"][1]["bar"], 13);
+}
+
+/// A dark head isn't judged for its aim (it may be moving, unseen, to the
+/// next section's position): heads pressed Centre at level 0 while
+/// another lane points them at Audience raise nothing; lit, they would.
+#[test]
+fn a_dark_head_is_not_judged_for_its_aim() {
+    let (_, lens, item) = with_heads();
+    lens.call("lighting.place", json!({ "item": item, "placements": [
+        { "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Red", "level": 0.6 } },
+        { "lane": 2, "at": { "section": "Verse" }, "look": { "level": 0.0, "position": "Centre" } },
+    ] })).unwrap();
+    let over = lens.call("lighting.start_show", json!({ "name": "Over", "lanes": [{ "name": "Heads over", "target": { "group": "Heads" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": over["item"], "lane": 1, "at": { "section": "Verse" }, "look": { "level": 0.0, "position": "Audience" }, "priority": 3 })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "dark heads: {:#}", check["findings"]);
+}
+
+/// lighting.add_lane answers the new lanes' ids, in a batch as alone; a
+/// lane on a desk column takes the column.
+#[test]
+fn add_lane_answers_the_new_lanes_ids() {
+    let (_, lens) = with_desk();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }] })).unwrap();
+    let one = lens.call("lighting.add_lane", json!({ "item": show["item"], "name": "Hits", "target": { "group": "Pars" } })).unwrap();
+    assert_eq!(one["lanes"], json!([{ "lane": 2, "name": "Hits", "column": null }]));
+    let many = lens.call("lighting.add_lane", json!({ "item": show["item"], "lanes": [{ "name": "Pars level", "column": 2 }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    assert_eq!(many["lanes"].as_array().unwrap().iter().map(|l| (l["lane"].clone(), l["column"].clone())).collect::<Vec<_>>(), vec![(json!(3), json!(2)), (json!(4), Value::Null)]);
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 4);
+}

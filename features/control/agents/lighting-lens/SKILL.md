@@ -7,7 +7,7 @@ description: Program a light show for the open song, or every song of a set, thr
 
 You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, no rig, no eyes. Each write is one undo step; a refusal says what's wrong and what to read before trying again.
 
-**Tools.** Start the server with the lighting set: the client's config `{"command": "studio", "args": ["mcp", "--tools", "core,lighting"]}`. A set chosen with `tools {"sets": ["core", "lighting"]}` lasts only for that connection, so on a new connection choose it again (or use the config's `--tools`). Any action is reachable through `run {"name": …}` whatever the sets.
+**Tools.** The `lighting` set holds what programming a song needs; fixture types, safety rules, DMX outputs and the cue list by hand are `lighting_rig` (big schemas, ask for it only when you edit those). Start the server with the lighting set: the client's config `{"command": "studio", "args": ["mcp", "--tools", "core,lighting"]}`. A set chosen with `tools {"sets": ["core", "lighting"]}` lasts only for that connection, so on a new connection choose it again (or use the config's `--tools`). Any action is reachable through `run {"name": …}` whatever the sets.
 
 ## A fresh song, in order
 
@@ -66,7 +66,7 @@ Write down, per section, one line: which group, which colour, which level, movin
 - **Hits on markers** (`Hit`, `Drop`, a downbeat): a short clip, one bar or less, priority 4, on top of the section's look. A hit holds colour and level, never a position (movers stay where they are).
 - **Hits on the drums**, when `lighting_hits` finds onsets: hit the big ones, not every one. A hit per kick is hundreds of clips and reads as flicker. Use `picks`: the crashes and cymbals, the snares at 80% or more and the band's hit markers, at most one a beat and two a bar. A verse with soft snares has no picks: leave it unhit.
 - **Movers** (`mover: true`) take a position and may take a beam; give them their own lane. A position is a focus point by name (`lighting_rig`'s `focus_points`, e.g. `"Centre"`) or a position palette (a focus point, a direction or pan/tilt).
-- **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_item_edit_lighting {"id": item, "edit": {"edit": "add_lane", "lane": n, "name": "Hits", "index": n}}`). A clip overlapping another on its lane is refused, saying so.
+- **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_add_lane {"item": 12, "name": "Hits", "target": {"group": "Pars"}}` (or `"column": 7`), which answers the new lane's id). A clip overlapping another on its lane is refused, saying so.
 - **No strobing faster than 3 times a second.** The check reports it, and the venue's safety rules clamp it anyway.
 
 ## 3. Write
