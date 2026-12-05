@@ -14,10 +14,11 @@
 //!
 //! - **A part of the show** (`--show`: one REAPER project holding the
 //!   whole set): the stretch from the marker named for it to the next
-//!   `SONG END`; the show is one session, the entry names its part. A
-//!   light show of its own besides is laid into the show there (its
-//!   lighting tracks, sections and show library; the show's audio and
-//!   tempo map kept): never a session apart.
+//!   `SONG END`. The show is organised once, a light show of a song laid
+//!   into it where the song is, then each song cut from it into a session
+//!   of its own from its own zero (`setlist_import::show::cut`, old
+//!   Studio's split); the entry names that song. With `--one-session` the
+//!   show is kept as one session and the entry names its part.
 //! - **A light show** (`--lighting`: old Studio's show data, `songs/<set>/<song>.json[.zz]`
 //!   with its audio plan `<song>.audio.json`): a session of its own made by
 //!   `show-import` (its lighting tracks and scenes, its clock as the tempo
@@ -59,6 +60,9 @@ pub struct Options {
     pub venue: Option<String>,
     /// The set's name in the lighting data (`songs/<set>/`); default the setlist's id.
     pub lighting_set: Option<String>,
+    /// The show kept as one session, each song a stretch of it, instead of
+    /// a session a song (old Studio's split, the default).
+    pub one_session: bool,
 }
 
 impl Options {
@@ -68,7 +72,7 @@ impl Options {
     ///
     /// What's missing or not understood, with the usage.
     pub fn parse(args: &[String]) -> Result<Options, String> {
-        const USAGE: &str = "studio import-setlist <setlist note .md> <folder> [--id <setlist id>] [--charts] [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]]";
+        const USAGE: &str = "studio import-setlist <setlist note .md> <folder> [--id <setlist id>] [--charts] [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]] [--one-session]";
         let mut options = Options::default();
         let mut paths = Vec::new();
         let mut args = args.iter();
@@ -77,6 +81,7 @@ impl Options {
             match arg.as_str() {
                 "--id" => options.id = Some(value()?),
                 "--charts" => options.charts = true,
+                "--one-session" => options.one_session = true,
                 "--show" => options.show = Some(PathBuf::from(value()?)),
                 "--lighting" => options.lighting = Some(PathBuf::from(value()?)),
                 "--venue" => options.venue = Some(value()?),
@@ -307,8 +312,39 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
             plan::Shape::of(part, lit(line).is_some() || rpp_in(&vault.join(&line.folder), &line.title).is_some())
         })
         .collect();
-    let (planned, library, setlist) = plan::plan_shaped(&note, &id, show.as_ref().map(|(planned, _)| planned), &|line| {
-        note.songs().position(|other| std::ptr::eq(other, line)).map_or(plan::Shape::Nothing, |n| shapes[n])
+    // Each light show of a song of the show laid into it first, so every
+    // song is cut from the same show.
+    if let Some((_, show_project)) = show.as_mut() {
+        for (line, shape) in note.songs().zip(&shapes) {
+            let (plan::Shape::PartOf(part), Some((text, audio_plan))) = (shape, lit(line)) else { continue };
+            let from = vault.join(&line.folder);
+            let _ = writeln!(report, "\n{}: a light show besides ({}/{}): laid into the show at {:.3} s", line.title, lighting_set, song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default(), part.start);
+            let (own, lines) = lit_session(options.lighting.as_deref().unwrap_or(Path::new(".")), options.venue.as_deref().unwrap_or_default(), &lighting_set, &text, &audio_plan, recording_in(&from).as_deref())?;
+            for line in lines {
+                let _ = writeln!(report, "{line}");
+            }
+            let laid = show::lay_in(show_project, &own, part.start).map_err(|why| format!("{}: {why}", line.title))?;
+            let _ = writeln!(
+                report,
+                "  laid: tracks {} ({}), items {}, sections {} (in place of the show's {} there), markers {}, lighting {}; the two clocks at most {:.6} s apart",
+                laid.tracks.len(),
+                laid.tracks.join(", "),
+                laid.items,
+                laid.regions,
+                laid.replaced,
+                laid.markers,
+                if laid.lighting { "fixtures, patch and show library" } else { "none" },
+                laid.tempo_apart
+            );
+            let _ = writeln!(report, "  left: {} (its audio is the show's own there)", laid.left.join(", "));
+            *show_project = laid.project;
+        }
+    }
+    // A session a song (old Studio's split), unless the show is kept whole.
+    let split = show.is_some() && !options.one_session;
+    let shaped = |shape: plan::Shape| if split && matches!(shape, plan::Shape::PartOf(_)) { plan::Shape::Own } else { shape };
+    let (planned, library, setlist) = plan::plan_shaped(&note, &id, show.as_ref().filter(|_| !split).map(|(planned, _)| planned), &|line| {
+        note.songs().position(|other| std::ptr::eq(other, line)).map_or(plan::Shape::Nothing, |n| shaped(shapes[n]))
     });
     for ((line, planned), shape) in note.songs().zip(&planned).zip(&shapes) {
         let from = vault.join(&line.folder);
@@ -338,42 +374,31 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                 }
                 imported.project
             }
-            (plan::Shape::PartOf(part), lit_show) => {
-                let _ = writeln!(report, "\n{}: part of the show, {:.3} s to {:.3} s ({:.1} s)", line.title, part.start, part.end, part.end - part.start);
-                if let (Some((text, audio_plan)), Some((_, show_project))) = (lit_show, show.as_mut()) {
-                    let _ = writeln!(report, "  a light show besides ({}/{}): laid into the show at {:.3} s", lighting_set, song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default(), part.start);
-                    let (own, lines) = lit_session(options.lighting.as_deref().unwrap_or(Path::new(".")), options.venue.as_deref().unwrap_or_default(), &lighting_set, &text, &audio_plan, recording_in(&from).as_deref())?;
-                    for line in lines {
-                        let _ = writeln!(report, "{line}");
+            (plan::Shape::PartOf(part), _) => {
+                let Some((_, show_project)) = show.as_ref().filter(|_| split) else {
+                    let _ = writeln!(report, "\n{}: part of the show, {:.3} s to {:.3} s ({:.1} s)", line.title, part.start, part.end, part.end - part.start);
+                    if options.charts {
+                        let _ = writeln!(report, "  chart: not laid (a show holds one chart: chart_apply keeps one chart a session)");
                     }
-                    let laid = show::lay_in(show_project, &own, part.start).map_err(|why| format!("{}: {why}", line.title))?;
-                    let _ = writeln!(
-                        report,
-                        "  laid: tracks {} ({}), items {}, sections {} (in place of the show's {} there), markers {}, lighting {}; the two clocks at most {:.6} s apart",
-                        laid.tracks.len(),
-                        laid.tracks.join(", "),
-                        laid.items,
-                        laid.regions,
-                        laid.replaced,
-                        laid.markers,
-                        if laid.lighting { "fixtures, patch and show library" } else { "none" },
-                        laid.tempo_apart
-                    );
-                    let audio: Vec<String> = laid
-                        .project
-                        .items
-                        .all()
-                        .iter()
-                        .filter(|item| item.kind == "audio" && (part.start..part.end).contains(&item.position))
-                        .filter_map(|item| Some(format!("{} at {:.3} s", laid.project.tracks.get(item.track)?.name, item.position)))
-                        .collect();
-                    let _ = writeln!(report, "  left: {} (its audio is the show's own there: {})", laid.left.join(", "), audio.join("; "));
-                    *show_project = laid.project;
-                }
-                if options.charts {
-                    let _ = writeln!(report, "  chart: not laid (a show holds one chart: chart_apply keeps one chart a session)");
-                }
-                continue;
+                    continue;
+                };
+                let cut = show::cut(show_project, part, &line.title);
+                let at = |name: &str| cut.marks.markers().iter().find(|m| m.name == name).map_or_else(|| "none".to_owned(), |m| format!("{:.3} s", m.at));
+                let _ = writeln!(
+                    report,
+                    "\n{}: cut from the show, {:.3} s to {:.3} s ({:.3} s): items {}, sections {}, markers {} (COUNT-IN {}, SONGSTART {}), tempo points {}",
+                    line.title,
+                    part.start,
+                    part.end,
+                    part.end - part.start,
+                    cut.items.all().len(),
+                    cut.marks.regions().len(),
+                    cut.marks.markers().len(),
+                    at("COUNT-IN"),
+                    at("SONGSTART"),
+                    cut.tempo.points().len() + 1
+                );
+                cut
             }
             (plan::Shape::Nothing, _) => {
                 let _ = writeln!(report, "\n{}: no session (no light show, no part of the show, no .rpp in {}): in the setlist, shown as not here", line.title, from.display());
@@ -431,7 +456,7 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
         let _ = writeln!(report, "  written: {}", file.display());
     }
     // The show, written once every song of it is laid in.
-    if let Some((planned, project)) = &show {
+    if let Some((planned, project)) = show.as_ref().filter(|_| !split) {
         let (project, coloured) = sections::coloured(project);
         let _ = writeln!(report, "\nthe show's sections coloured by kind: {coloured}");
         let folder = songs_root.join(&planned.folder);
@@ -479,5 +504,7 @@ mod tests {
         assert!(Options::parse(&args("set.md out --lighting data")).is_err(), "a venue with the lighting");
         let lit = Options::parse(&args("set.md out --show show.rpp --lighting data --venue room --lighting-set jt")).unwrap();
         assert_eq!((lit.show, lit.lighting, lit.venue.as_deref(), lit.lighting_set.as_deref()), (Some("show.rpp".into()), Some("data".into()), Some("room"), Some("jt")));
+        assert!(!lit.one_session, "a show is split into a session a song unless asked");
+        assert!(Options::parse(&args("set.md out --show show.rpp --one-session")).unwrap().one_session);
     }
 }
