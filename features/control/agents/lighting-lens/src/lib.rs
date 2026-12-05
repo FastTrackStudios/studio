@@ -751,13 +751,19 @@ fn calm(name: &Value) -> bool {
     name.as_str().is_some_and(|name| name.to_lowercase().contains("verse"))
 }
 
-/// Whether a section named `name` is a big one: a chorus (not a
-/// pre-chorus), a refrain, a hook or a drop.
+/// What makes a section big, in words (the review says it).
+const BIG_SAYS: &str = "big: a chorus, refrain, hook or drop; not a pre-chorus (a build), a down chorus or a breakdown (pulled back)";
+
+/// Whether a section named `name` is a big one: a chorus, a refrain, a
+/// hook or a drop; not a pre-chorus, a down chorus (DownChorus, Down
+/// Chorus) or a breakdown, which are pulled back.
 fn big(name: &Value) -> bool {
     name.as_str().is_some_and(|name| {
         let name = name.to_lowercase();
-        let chorus = name.contains("chorus") && !name.contains("pre");
-        chorus || ["refrain", "hook", "drop"].iter().any(|word| name.contains(word))
+        if name.contains("pre") || name.contains("down") {
+            return false;
+        }
+        name.contains("chorus") || ["refrain", "hook", "drop"].iter().any(|word| name.contains(word))
     })
 }
 
@@ -837,9 +843,9 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         .collect();
     let names = |list: &[&Value]| list.iter().filter_map(|s| s["section"].as_str()).collect::<Vec<_>>().join(", ");
     let compared = if verses.is_empty() || choruses.is_empty() {
-        format!("nothing to compare: {} (calm: a verse; big: a chorus, refrain, hook or drop; a pre-chorus is neither)", if verses.is_empty() && choruses.is_empty() { "no verse and no chorus".to_owned() } else if verses.is_empty() { format!("no verse (big: {})", names(&choruses)) } else { format!("no chorus (calm: {})", names(&verses)) })
+        format!("nothing to compare: {} (calm: a verse; {BIG_SAYS})", if verses.is_empty() && choruses.is_empty() { "no verse and no chorus".to_owned() } else if verses.is_empty() { format!("no verse (big: {})", names(&choruses)) } else { format!("no chorus (calm: {})", names(&verses)) })
     } else {
-        format!("compared calm {} with big {}", names(&verses), names(&choruses))
+        format!("compared calm {} with big {} ({BIG_SAYS})", names(&verses), names(&choruses))
     };
     said("verses_calmer_than_choruses", !verses.is_empty() && !choruses.is_empty(), loud_verses, Some(compared));
 

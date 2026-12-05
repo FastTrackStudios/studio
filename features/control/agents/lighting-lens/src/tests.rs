@@ -799,7 +799,16 @@ fn verses_calmer_than_choruses_says_what_it_compared() {
     assert!(found["says"].as_str().unwrap().starts_with("nothing to compare: no chorus (calm: Verse)"), "{found}");
     let (_, lens) = song();
     let review = lens.call("lighting.review", json!({})).unwrap();
-    assert_eq!(rule(&review, "verses_calmer_than_choruses")["says"], "compared calm Verse with big Chorus");
+    assert!(rule(&review, "verses_calmer_than_choruses")["says"].as_str().unwrap().starts_with("compared calm Verse with big Chorus (big: a chorus"), "{review:#}");
+    // A down chorus and a breakdown are pulled back, not big.
+    let (surface, lens) = song();
+    surface.call("marker.remove_region", json!({ "id": 3 })).unwrap();
+    surface.call("marker.add_region", json!({ "region": { "id": 3, "start": 24.0, "end": 32.0, "name": "DownChorus" } })).unwrap();
+    surface.call("marker.add_region", json!({ "region": { "id": 4, "start": 32.0, "end": 40.0, "name": "Breakdown" } })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let found = rule(&review, "verses_calmer_than_choruses");
+    assert_eq!(found["applies"], false, "{found}");
+    assert!(found["says"].as_str().unwrap().contains("not a pre-chorus (a build), a down chorus or a breakdown"), "{found}");
 }
 
 /// A real desk is a hundred columns: the read is compact by default (each

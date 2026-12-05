@@ -132,7 +132,7 @@ Findings also include `never_aimed`: movers lit but still at their rest position
 
 Before reporting, judge the show: `lighting_review` scores it by this recipe's rules:
 - every section lit;
-- verses calmer than choruses;
+- verses calmer than choruses (big: a chorus, refrain, hook or drop; a pre-chorus, a down chorus and a breakdown aren't big);
 - a hit at every hit marker;
 - movers used and aimed, and pointing where the position pressed aims them (`not_aimed_as_pressed`: a movement effect or another lane's position has replaced the aim);
 - colours through the scheme;
