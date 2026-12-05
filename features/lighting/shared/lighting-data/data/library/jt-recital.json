@@ -21,7 +21,7 @@
         "Primary": "Magenta",
         "Secondary": "Amber",
         "Tertiary": "Hot",
-        "White": "Warm White",
+        "White": "Open White",
         "White 2": "Open White"
       },
       "tags": [
@@ -48,7 +48,7 @@
         "Primary": "Deep Red",
         "Secondary": "Amber",
         "Tertiary": "Red",
-        "White": "Warm White",
+        "White": "Open White",
         "White 2": "Open White"
       },
       "tags": [
@@ -61,7 +61,7 @@
       "slots": {
         "Primary": "Pink",
         "Secondary": "Lavender",
-        "White": "Warm White"
+        "White": "Open White"
       },
       "tags": [
         "song"
@@ -74,7 +74,7 @@
         "Primary": "Congo",
         "Secondary": "Red",
         "Tertiary": "Deep Red",
-        "White": "Warm White",
+        "White": "Open White",
         "White 2": "Open White"
       },
       "tags": [
@@ -115,7 +115,7 @@
         "Primary": "Deep Blue",
         "Secondary": "Turquoise",
         "Tertiary": "Cyan",
-        "White": "Warm White"
+        "White": "Open White"
       }
     },
     "No One Knows": {
@@ -138,7 +138,7 @@
         "Primary": "Straw",
         "Secondary": "Deep Amber",
         "Tertiary": "Gold",
-        "White": "Warm White",
+        "White": "Open White",
         "White 2": "Open White"
       },
       "tags": [
