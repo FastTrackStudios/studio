@@ -1251,3 +1251,24 @@ fn a_slot_and_a_palette_of_one_name_are_judged_as_the_slot() {
     assert!(chorus["expected"].as_str().unwrap().starts_with("red") && chorus["as_pressed"] == 1.0, "the scheme Fire's Primary (Red), not the green palette named Primary: {chorus}");
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
 }
+
+/// Two hits in one call, the first running into the second: refused,
+/// naming both placements and their times; with `trim`, the first ends
+/// where the second begins. The picture takes a bar and a beat.
+#[test]
+fn colliding_hits_are_named_or_trimmed_and_the_picture_takes_a_beat() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let hits = json!([
+        { "lane": 1, "at": { "seconds": [10.0, 10.5] }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 },
+        { "lane": 1, "at": { "seconds": [11.75, 12.125] }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 },
+        { "lane": 1, "at": { "seconds": [12.0, 12.25] }, "look": { "colour": "Blue", "level": 1.0 }, "priority": 4 },
+    ]);
+    let fault = lens.call("lighting.place", json!({ "item": show["item"], "placements": hits })).unwrap_err();
+    assert!(fault.message.starts_with("placement 2 (12.000-12.250 s) overlaps placement 1 (11.75-12.125 s) on lane 1") && fault.message.contains("trim"), "{}", fault.message);
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "placements": [hits[0], hits[2], hits[1]], "trim": true })).unwrap();
+    let trimmed = &placed["placed"][2];
+    assert_eq!((trimmed["to"].clone(), trimmed["trimmed_beats"].clone()), (json!(12.0), json!(0.25)), "{placed}");
+    let picture = lens.call("lighting.picture", json!({ "bar": 7, "beat": 1.5, "width": 64, "height": 64 })).unwrap();
+    assert_eq!(picture["at"]["seconds"], 12.25, "bar 7 beat 1.5 is 12.25 s at 120: {}", picture["at"]);
+}

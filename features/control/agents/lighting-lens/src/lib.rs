@@ -142,6 +142,7 @@ impl Lens {
                         "fade_in": { "type": "number", "minimum": 0 }, "fade_out": { "type": "number", "minimum": 0 },
                         "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
                         "priority": { "type": "integer", "minimum": 1, "maximum": 4 },
+                        "trim": { "type": "boolean", "description": "End the clip where the next clip on its lane begins, rather than be refused for overlapping it (a hit running into the next hit). For the whole call, or per placement." },
                         "target": target,
                         "placements": { "type": "array", "items": { "type": "object" }, "description": "Many placements, each as one call takes (lane, at, and its content), as one undo step." },
                     }),
@@ -164,13 +165,13 @@ impl Lens {
                 "lighting.frame",
                 Effect::Reads,
                 "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `stage-viz --venue <venue> --frame <file> --snapshot out.png`.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
             ),
             Op::new(
                 "lighting.picture",
                 Effect::Reads,
                 "The stage seen from above at a time (`at` seconds, or `bar`), every fixture drawn in its colour at its level, as a PNG; and each fixture's colour (#rrggbb at its level), level, pan and tilt.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
             ),
             Op::new(
                 "lighting.review",
@@ -413,10 +414,33 @@ impl Lens {
             Some(_) => return Err(Fault::bad_arguments("lighting.place", "`placements` is a list of placements (each as a single place takes, without `item`)")),
             None => vec![args.clone()],
         };
-        let mut placed = Vec::new();
+        let mut placed: Vec<Value> = Vec::new();
         for (step, one) in placements.iter().enumerate() {
-            let said = |fault: Fault| if placements.len() > 1 { Fault { message: format!("placement {step}: {}", fault.message), ..fault } } else { fault };
-            let answer = self.place_one(&project, item, &mut lighting, &known, one).map_err(said)?;
+            // `trim` given for the whole call holds for each placement.
+            let one = if args["trim"] == true && one["trim"].is_null() {
+                let mut one = one.clone();
+                one["trim"] = json!(true);
+                one
+            } else {
+                one.clone()
+            };
+            let said = |mut fault: Fault| {
+                // Overlapping one placed earlier in this call: say which, and when.
+                let with = fault.detail["with"].as_u64();
+                if let Some((earlier, other)) = with.and_then(|clip| placed.iter().enumerate().find(|(_, p)| p["clip"].as_u64() == Some(clip))) {
+                    let (from, to) = span(&project, &one["at"]).unwrap_or((0.0, 0.0));
+                    fault.message = format!(
+                        "placement {step} ({from:.3}-{to:.3} s) overlaps placement {earlier} ({}-{} s) on lane {}; end it sooner, or give `trim: true` to end it where the next clip on its lane begins",
+                        other["from"], other["to"], other["lane"]
+                    );
+                    return fault;
+                }
+                if placements.len() > 1 {
+                    fault.message = format!("placement {step}: {}", fault.message);
+                }
+                fault
+            };
+            let answer = self.place_one(&project, item, &mut lighting, &known, &one).map_err(said)?;
             placed.push(answer);
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
@@ -459,7 +483,16 @@ impl Lens {
         if to <= from {
             return Err(Fault::new(Class::Refused, format!("{from:.2}s to {to:.2}s is outside item {} ({:.2}s to {:.2}s)", item.id.0, item.position, item.position + item.length)).with_see(["lighting.shows"]));
         }
-        let (start, end) = snapped(lighting, lane, beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to));
+        let (start, mut end) = snapped(lighting, lane, beats_in(&project.tempo, item, from), beats_in(&project.tempo, item, to));
+        // `trim`: end where the next clip on the lane begins (a hit three
+        // quarters of a beat long running into the next hit).
+        let mut trimmed = None;
+        if args["trim"] == true
+            && let Some(next) = lighting.clips_on(lane).map(|c| c.start).filter(|at| *at > start + SNAP_BEATS && *at < end).min_by(f64::total_cmp)
+        {
+            trimmed = Some(round(end - next));
+            end = next;
+        }
         let content = match &args["press"] {
             Value::Null => {
                 let content = content_of(args)?;
@@ -484,7 +517,18 @@ impl Lens {
             }
             fault
         })?;
-        Ok(json!({ "clip": id.0, "lane": lane.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) }))
+        let to = match trimmed {
+            Some(_) => {
+                let origin = project.tempo.beats_at(Seconds(item.position - item.offset)).0;
+                project.tempo.seconds_at(Beats(origin + end / if item.rate > 0.0 { item.rate } else { 1.0 })).0
+            }
+            None => to,
+        };
+        let mut answer = json!({ "clip": id.0, "lane": lane.0, "start_beat": round(start), "end_beat": round(end), "from": round(from), "to": round(to) });
+        if let Some(by) = trimmed {
+            answer["trimmed_beats"] = json!(by);
+        }
+        Ok(answer)
     }
 
     /// A press's content (#1149 step 4): `press`'s entry of its column, the
@@ -2179,8 +2223,12 @@ impl Tally {
 fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> {
     match (args["at"].as_f64(), args["bar"].as_i64()) {
         (Some(at), _) => Ok(at),
-        (None, Some(bar)) => Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: 1, fraction: 0.0 }).0),
-        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds) or `bar`")),
+        (None, Some(bar)) => {
+            // The beat in the bar from 1, as placements count it (4.5 is the "and" of four).
+            let beat = args["beat"].as_f64().unwrap_or(1.0).max(1.0);
+            Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0)
+        }
+        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds), or `bar` (and `beat` in it, from 1)")),
     }
 }
 
