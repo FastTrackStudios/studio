@@ -148,6 +148,132 @@ pub fn track_look_notes(text: &str) -> Vec<String> {
     ]
 }
 
+/// Markers a song's layout makes, so the show's own (one set over the
+/// whole show) aren't carried into a song (old `lay_out_song`'s
+/// `structural`, with the count-in).
+fn structural(name: &str) -> bool {
+    let upper = name.trim().to_ascii_uppercase();
+    is_count_in(&upper) || matches!(upper.as_str(), "SONGSTART" | "SONGEND" | "=END" | "=START")
+}
+
+/// A card or region that is the count-in before a song (`Count In`,
+/// `COUNT-IN`): not a section (old `ableton::setlist::is_count_in`).
+#[must_use]
+pub fn is_count_in(name: &str) -> bool {
+    name.to_ascii_uppercase().replace(['-', ' ', '_'], "") == "COUNTIN"
+}
+
+/// A section named for the song itself (a set's first card, `NO ONE
+/// KNOWS`) is its `Intro` (old `section_name`).
+fn section_name(section: &str, title: &str) -> String {
+    let key = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+    if !key(section).is_empty() && key(section) == key(title) { "Intro".to_owned() } else { section.to_owned() }
+}
+
+/// `item` cut to `[start, end)` and moved earlier by `start`, as old Studio
+/// cropped one (`session-sync/src/crop.rs` `crop_item` at `6985ad98f`):
+/// none when it doesn't sound there; one crossing an edge trimmed at it,
+/// its content (and every take's) starting that much later
+/// (`head × rate`, so it plays what it played) and its fade at the cut
+/// edge gone.
+fn crop_item(item: &item::Item, start: f64, end: f64) -> Option<item::Item> {
+    let (from, to) = (item.position, item.position + item.length);
+    if to <= start || from >= end {
+        return None;
+    }
+    let mut out = item.clone();
+    let head = (start - from).max(0.0);
+    let tail = (to - end).max(0.0);
+    let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
+    if head > 0.0 {
+        out.fade_in.seconds = 0.0;
+        out.offset += head * rate;
+        for take in &mut out.takes {
+            take.offset += head * rate;
+        }
+    }
+    if tail > 0.0 {
+        out.fade_out.seconds = 0.0;
+    }
+    out.length = item.length - head - tail;
+    out.position = from.max(start) - start;
+    Some(out)
+}
+
+/// One song of the show, its own session from its own zero, as old Studio
+/// split a show (`engine-project/src/show.rs` `split` at `6985ad98f`: the
+/// whole show prepared once, then each song `crop`ped to its range and laid
+/// out by `lay_out_song`):
+///
+/// - every item that sounds inside `part`, cut at its edges ([`crop_item`]);
+/// - the markers inside it (`[start, end)`), but the show's own song marks
+///   (`SONGSTART`, `SONGEND`, `=START`, `=END`, a count-in);
+/// - the regions over it, cut at its edges: its sections; a count-in before
+///   the first section the `COUNT-IN` marker (`SONGSTART` where it ends), a
+///   later one (the next song's) left out; a section named for the song
+///   its `Intro`;
+/// - `SONGSTART` at the first section (else after the count-in, else 0),
+///   `SONGEND` and `=END` at its length;
+/// - the tempo in force at its start from 0, then the changes inside it;
+/// - every track, its mix, effects and lighting (fixtures, patch, show
+///   library) as the show has them; the show's chart not (a song lays its
+///   own).
+#[must_use]
+pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
+    const SAME: f64 = 1e-9;
+    let (start, end) = (part.start, part.end);
+    let length = (end - start).max(0.0);
+    let items: Vec<item::Item> = show.items.all().iter().filter_map(|item| crop_item(item, start, end)).collect();
+    let mut regions: Vec<marker::Region> = show
+        .marks
+        .regions()
+        .iter()
+        .filter(|r| r.end > start && r.start < end)
+        .map(|r| marker::Region { start: r.start.max(start) - start, end: r.end.min(end) - start, ..r.clone() })
+        .collect();
+    regions.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut markers: Vec<marker::Marker> = show
+        .marks
+        .markers()
+        .iter()
+        .filter(|m| m.at >= start && m.at < end && !structural(&m.name))
+        .map(|m| marker::Marker { at: m.at - start, ..m.clone() })
+        .collect();
+    let mut next = markers.iter().map(|m| m.id.0).chain(regions.iter().map(|r| r.id.0)).max().unwrap_or(0);
+    let mut mark = |markers: &mut Vec<marker::Marker>, name: &str, at: f64| {
+        next += 1;
+        markers.push(marker::Marker::new(MarkId(next), at, name));
+    };
+    let mut song_start = regions.iter().find(|r| !is_count_in(&r.name)).map(|r| r.start);
+    let mut sectioned = false;
+    let mut sections = Vec::with_capacity(regions.len());
+    for region in regions {
+        if is_count_in(&region.name) {
+            if !sectioned {
+                mark(&mut markers, "COUNT-IN", region.start.max(0.0));
+                song_start = Some(region.end);
+            }
+            continue;
+        }
+        sectioned = true;
+        sections.push(marker::Region { name: section_name(&region.name, title), ..region });
+    }
+    mark(&mut markers, "SONGSTART", song_start.unwrap_or(0.0).clamp(0.0, length));
+    mark(&mut markers, "SONGEND", length);
+    mark(&mut markers, "=END", length);
+    let tempo = {
+        let at = time::Seconds(start);
+        let points = show.tempo.points().iter().filter(|p| p.at > start + SAME && p.at < end).map(|p| tempo_map::TempoPoint { at: p.at - start, ..*p });
+        tempo_map::TempoMap::from_points(show.tempo.tempo_at(at), show.tempo.signature_at(at), points)
+    };
+    let mut parts = Parts::from(show.clone());
+    parts.items = items;
+    parts.marks = Marks::from_parts(markers, sections, show.marks.lanes().to_vec());
+    parts.tempo = tempo;
+    parts.chart = Default::default();
+    ProjectState::from(parts)
+}
+
 /// How far apart two tempo maps may put the same song beat before a song
 /// laid by one would land off the show's audio, seconds.
 pub const TEMPO_TOLERANCE: f64 = 0.010;

@@ -648,3 +648,148 @@ fn what_a_shows_tracks_carry_of_their_look_is_said() {
     assert!(notes[0].starts_with("track colours: 1 of 6 set by hand; 4 REAPER's default"), "{notes:?}");
     assert!(notes[2].starts_with("folders: 1 opened, 0 closed (folders never closed"), "{notes:?}");
 }
+
+/// A show of two songs as a Live set saved as a REAPER project: One from 0
+/// to its SONG END at 10, Two from 10.5 to its SONG END at 30, an AbleSet
+/// section marker (`>`) inside Two; the tempo 120, 90 from Two's start, 100
+/// at 20; a recording from 9 s to 12 s (over Two's start), a part from
+/// 20 s to 35 s (over Two's end), One's own from 0 to 5 s; and the section
+/// cards: Two's count-in, a card named for Two, a chorus, and the count-in
+/// of a song after Two (inside Two's stretch, the next song's).
+const TWO_SONGS: &str = r#"<REAPER_PROJECT 0.1 "7.0" 1700000000
+  TEMPO 120 4 4
+  <TEMPOENVEX
+    PT 0 120 1
+    PT 10.5 90 1
+    PT 20 100 1
+  >
+  MARKER 1 0 "One" 0 0 0 B "" 0
+  MARKER 2 10 "SONG END" 0 0 0 B "" 0
+  MARKER 3 10.5 "Two" 0 0 0 B "" 0
+  MARKER 4 15 ">" 0 0 0 B "" 0
+  MARKER 5 30 "SONG END" 0 0 0 B "" 0
+  <TRACK
+    NAME "SECTIONS +CC"
+    <ITEM
+      POSITION 10.5
+      LENGTH 2
+      NAME "Count In"
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+    <ITEM
+      POSITION 12.5
+      LENGTH 7.5
+      NAME "TWO"
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+    <ITEM
+      POSITION 20
+      LENGTH 9
+      NAME Chorus
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+    <ITEM
+      POSITION 29
+      LENGTH 1
+      NAME "COUNT-IN"
+      <SOURCE MIDI
+        HASDATA 0 960 QN
+      >
+    >
+  >
+  <TRACK
+    NAME "SONG REFERENCE"
+    <ITEM
+      POSITION 0
+      LENGTH 5
+      NAME "One mix"
+      <SOURCE WAVE
+        FILE "one.wav"
+      >
+    >
+    <ITEM
+      POSITION 9
+      LENGTH 3
+      NAME "Two mix"
+      <SOURCE WAVE
+        FILE "two.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "SYNTHS - PADS"
+    <ITEM
+      POSITION 20
+      LENGTH 15
+      NAME Pad
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 60
+        E 960 80 3c 00
+      >
+    >
+  >
+>
+"#;
+
+/// The show as the import makes it, Two's recording given fades.
+fn two_songs() -> project::ProjectState {
+    let show = session::from_rpp(TWO_SONGS, Path::new("/here")).unwrap().project;
+    let (show, _) = crate::show::with_cards(&show, &crate::show::cards(TWO_SONGS));
+    let mut parts = project::Parts::from(show);
+    for item in parts.items.iter_mut().filter(|i| (i.position - 9.0).abs() < 1e-9) {
+        item.fade_in.seconds = 0.5;
+        item.fade_out.seconds = 0.25;
+    }
+    project::ProjectState::from(parts)
+}
+
+#[test]
+fn a_song_is_cut_from_the_show_from_its_own_zero_as_old_studio_split_it() {
+    let show = two_songs();
+    let part = crate::show::part_of(&show, "Two").expect("the show marks Two");
+    assert_eq!((part.start, part.end), (10.5, 30.0));
+    let two = crate::show::cut(&show, part, "Two");
+    // Its items, cut at its edges: the recording over its start begins at
+    // its zero 1.5 s into its file, its fade-in gone (the cut edge), its
+    // fade-out kept; the part over its end stops at its end, its fade-out
+    // gone; One's own isn't in it.
+    let items: Vec<(f64, f64, f64)> = two.items.all().iter().filter(|i| i.kind != "midi" || i.length > 9.0).map(|i| (i.position, i.length, i.offset)).collect();
+    let audio = two.items.all().iter().find(|i| i.kind == "audio").expect("Two's recording");
+    assert_eq!((audio.position, audio.length, audio.offset), (0.0, 1.5, 1.5), "{items:?}");
+    assert_eq!((audio.fade_in.seconds, audio.fade_out.seconds), (0.0, 0.25));
+    assert_eq!(two.items.all().iter().filter(|i| i.kind == "audio").count(), 1, "One's recording isn't Two's");
+    let pad = two.items.all().iter().find(|i| i.position > 9.0 && i.kind == "midi" && i.length > 9.0).expect("the pad");
+    assert!((pad.position - 9.5).abs() < 1e-9 && (pad.length - 10.0).abs() < 1e-9 && pad.offset == 0.0, "{pad:?}");
+    // Its marks: its own marker and the section marker moved; the count-in
+    // before its first section the COUNT-IN, SONGSTART where it ends; its
+    // end SONGEND and =END; the show's SONG END not.
+    let markers: Vec<(String, f64)> = two.marks.markers().iter().map(|m| (m.name.clone(), m.at)).collect();
+    let at = |name: &str| markers.iter().find(|(n, _)| n == name).map(|(_, at)| *at);
+    assert_eq!((at("Two"), at(">"), at("COUNT-IN"), at("SONGSTART"), at("SONGEND"), at("=END")), (Some(0.0), Some(4.5), Some(0.0), Some(2.0), Some(19.5), Some(19.5)), "{markers:?}");
+    assert_eq!(at("SONG END"), None);
+    // Its sections: the card named for it its Intro; the next song's
+    // count-in not one of them.
+    let regions: Vec<(f64, f64, &str)> = two.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
+    assert_eq!(regions, [(2.0, 9.5, "Intro"), (9.5, 18.5, "Chorus")]);
+    // Its tempo: what was in force at its start from 0, then its own change.
+    assert_eq!(two.tempo.tempo_at(time::Seconds(0.0)), 90.0);
+    assert_eq!(two.tempo.tempo_at(time::Seconds(9.6)), 100.0);
+    assert_eq!(two.tempo.points().iter().map(|p| p.at).collect::<Vec<_>>(), [9.5]);
+    // Every track kept, as old Studio kept them.
+    assert_eq!(two.tracks.all().len(), show.tracks.all().len());
+}
+
+#[test]
+fn a_song_cut_from_the_show_is_as_long_as_its_stretch() {
+    let show = two_songs();
+    let one = crate::show::cut(&show, crate::show::part_of(&show, "One").unwrap(), "One");
+    assert_eq!(one.end(), 10.0, "=END at its length");
+    assert_eq!(one.items.all().iter().filter(|i| i.kind == "audio").count(), 2, "One's recording, and Two's from 9 s (it sounds before 10)");
+}

@@ -104,7 +104,7 @@ recital-import *args="":
         "${RECITAL:-/run/media/Development/fts-dev/recital}/vault/Setlists/JT's Senior Recital.md" \
         "${SETLIST_DATA:-/run/media/Development/studio-data/recital}" --id recital \
         --show "${RECITAL:-/run/media/Development/fts-dev/recital}/show-v2/Sr. Recital Showcase Project/Sr. Recital Showcase.RPP" \
-        --lighting features/lighting/shared/lighting-data/data --venue room138-cbu --lighting-set jt-recital {{args}} \
+        --lighting features/lighting/shared/lighting-data/data --venue room138-cbu --lighting-set jt-recital --charts {{args}} \
         | tee "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/import-report.txt"
 
 # The USB DMX adapter, first plug-in (#1157): lists the serial ports with their USB ids, uses the one that
