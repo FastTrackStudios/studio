@@ -66,7 +66,7 @@ pub const SETS: &[Set] = &[
     Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
-    Set { name: "lighting", about: "Fixtures, the patch, the show and its cues, lighting items, safety and DMX output", ops: &["fixture", "patch", "show", "lighting_item", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
+    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; fixtures, the patch, palettes and schemes, lighting items, the cue list by hand, safety, DMX output and what was sent", ops: &["lighting", "palette", "fixture", "patch", "show", "lighting_item", "light_safety", "hand", "dmx_output", "dmx_output_read", "lights_read"] },
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "perform", "set_playback", "read.get_setlists", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
     Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
@@ -77,7 +77,7 @@ pub const SETS: &[Set] = &[
 /// Modules an app adds beside the action table, which sets may name: the
 /// engine binary's `engine.open`, `engine.import`, `engine.status`; the
 /// running app's `studio.windows`, `studio.use_window`, `studio.look`.
-pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look"];
+pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look", "lighting"];
 
 /// The set made of every module no set in [`SETS`] names: a contract added
 /// by another feature is a tool set's at once, before anyone files it.

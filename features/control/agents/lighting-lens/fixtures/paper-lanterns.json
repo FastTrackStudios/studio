@@ -1,0 +1,1750 @@
+{
+  "automation_items": {
+    "items": [],
+    "pools": []
+  },
+  "chart": {
+    "text": null
+  },
+  "comp_holds": {},
+  "compings": [],
+  "editing": {
+    "groups": []
+  },
+  "effects": [],
+  "envelopes": [],
+  "fixtures": {
+    "types": {
+      "studiopar": {
+        "beam": {},
+        "colour": {},
+        "confidence": "guessed",
+        "manufacturer": "Studio",
+        "model": "Par",
+        "modes": {
+          "4ch": {
+            "channels": {
+              "channels": [
+                [
+                  0,
+                  "Dimmer"
+                ],
+                [
+                  1,
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  }
+                ],
+                [
+                  2,
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  }
+                ],
+                [
+                  3,
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  }
+                ]
+              ],
+              "footprint": 4
+            }
+          }
+        },
+        "name": "Studio Par"
+      },
+      "studiospot": {
+        "beam": {},
+        "colour": {},
+        "confidence": "guessed",
+        "manufacturer": "Studio",
+        "model": "Spot",
+        "modes": {
+          "6ch": {
+            "channels": {
+              "channels": [
+                [
+                  0,
+                  "Pan"
+                ],
+                [
+                  1,
+                  "Tilt"
+                ],
+                [
+                  2,
+                  "Dimmer"
+                ],
+                [
+                  3,
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  }
+                ],
+                [
+                  4,
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  }
+                ],
+                [
+                  5,
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  }
+                ]
+              ],
+              "footprint": 6
+            }
+          }
+        },
+        "movement": {
+          "pan_deg": 540.0,
+          "tilt_deg": 270.0
+        },
+        "name": "Studio Spot"
+      }
+    }
+  },
+  "groups": {
+    "ganging": true,
+    "groups": {}
+  },
+  "items": [],
+  "key": {
+    "changes": []
+  },
+  "levelers": {},
+  "live_tracks": [],
+  "marks": {
+    "lanes": [],
+    "markers": [
+      {
+        "at": 24.0,
+        "color": null,
+        "id": 202,
+        "lane": null,
+        "name": "Hit",
+        "number": null
+      },
+      {
+        "at": 56.0,
+        "color": null,
+        "id": 204,
+        "lane": null,
+        "name": "Hit",
+        "number": null
+      },
+      {
+        "at": 78.0,
+        "color": null,
+        "id": 300,
+        "lane": null,
+        "name": "Drop",
+        "number": null
+      },
+      {
+        "at": 80.0,
+        "color": null,
+        "id": 206,
+        "lane": null,
+        "name": "Hit",
+        "number": null
+      }
+    ],
+    "regions": [
+      {
+        "color": null,
+        "end": 8.0,
+        "id": 100,
+        "lane": null,
+        "name": "Intro",
+        "number": null,
+        "start": 0.0
+      },
+      {
+        "color": null,
+        "end": 24.0,
+        "id": 101,
+        "lane": null,
+        "name": "Verse",
+        "number": null,
+        "start": 8.0
+      },
+      {
+        "color": null,
+        "end": 40.0,
+        "id": 102,
+        "lane": null,
+        "name": "Chorus",
+        "number": null,
+        "start": 24.0
+      },
+      {
+        "color": null,
+        "end": 56.0,
+        "id": 103,
+        "lane": null,
+        "name": "Verse",
+        "number": null,
+        "start": 40.0
+      },
+      {
+        "color": null,
+        "end": 72.0,
+        "id": 104,
+        "lane": null,
+        "name": "Chorus",
+        "number": null,
+        "start": 56.0
+      },
+      {
+        "color": null,
+        "end": 80.0,
+        "id": 105,
+        "lane": null,
+        "name": "Bridge",
+        "number": null,
+        "start": 72.0
+      },
+      {
+        "color": null,
+        "end": 96.0,
+        "id": 106,
+        "lane": null,
+        "name": "Chorus",
+        "number": null,
+        "start": 80.0
+      },
+      {
+        "color": null,
+        "end": 104.0,
+        "id": 107,
+        "lane": null,
+        "name": "Outro",
+        "number": null,
+        "start": 96.0
+      }
+    ]
+  },
+  "master": {
+    "armed": false,
+    "dual": {
+      "left": -1.0,
+      "right": 1.0
+    },
+    "gain": 1.0,
+    "input": null,
+    "inverted": false,
+    "midi_output": null,
+    "monitoring": "off",
+    "muted": false,
+    "pan": 0.0,
+    "pan_law": null,
+    "pan_mode": null,
+    "parent_offset": 0,
+    "record": "input",
+    "solo_safe": false,
+    "soloed": false,
+    "trim": 0.0,
+    "width": 1.0
+  },
+  "mix_variants": {
+    "active": null,
+    "groups": {},
+    "order": []
+  },
+  "mixing": {
+    "exclusive_solo": false,
+    "master_outputs": [
+      {
+        "gain": 1.0,
+        "muted": false,
+        "outputs": {
+          "count": 2,
+          "start": 0
+        }
+      }
+    ],
+    "pan_law": 1.0,
+    "pan_mode": "balance",
+    "solo_mode": "in_place"
+  },
+  "parent_send_off": [],
+  "patch": {
+    "bindings": {
+      "roles": {
+        "Wash": {
+          "Group": "Pars"
+        }
+      }
+    },
+    "fixtures": {
+      "1": {
+        "addresses": [
+          {
+            "start_channel": 1,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 1,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 1"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": -3.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "10": {
+        "addresses": [
+          {
+            "start_channel": 39,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 10,
+          "fixture_type": "Studio Spot",
+          "mode": "6ch",
+          "name": "Spot 2"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": 2.0,
+            "y": 3.0,
+            "z": 5.0
+          }
+        }
+      },
+      "2": {
+        "addresses": [
+          {
+            "start_channel": 5,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 2,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 2"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": -2.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "3": {
+        "addresses": [
+          {
+            "start_channel": 9,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 3,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 3"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": -1.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "4": {
+        "addresses": [
+          {
+            "start_channel": 13,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 4,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 4"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": -0.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "5": {
+        "addresses": [
+          {
+            "start_channel": 17,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 5,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 5"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": 0.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "6": {
+        "addresses": [
+          {
+            "start_channel": 21,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 6,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 6"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": 1.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "7": {
+        "addresses": [
+          {
+            "start_channel": 25,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 7,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 7"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": 2.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "8": {
+        "addresses": [
+          {
+            "start_channel": 29,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 8,
+          "fixture_type": "Studio Par",
+          "mode": "4ch",
+          "name": "Par 8"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": 3.5,
+            "y": 0.0,
+            "z": 5.0
+          }
+        }
+      },
+      "9": {
+        "addresses": [
+          {
+            "start_channel": 33,
+            "universe": 1
+          }
+        ],
+        "fixture": {
+          "chan": 9,
+          "fixture_type": "Studio Spot",
+          "mode": "6ch",
+          "name": "Spot 1"
+        },
+        "placement": {
+          "orientation": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position": {
+            "x": -2.0,
+            "y": 3.0,
+            "z": 5.0
+          }
+        }
+      }
+    },
+    "focus_points": [
+      {
+        "at": {
+          "x": 0.0,
+          "y": 2.0,
+          "z": 0.0
+        },
+        "name": "Centre"
+      },
+      {
+        "at": {
+          "x": 0.0,
+          "y": 8.0,
+          "z": 1.5
+        },
+        "name": "Audience"
+      }
+    ],
+    "groups": [
+      {
+        "chans": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "name": "Pars"
+      },
+      {
+        "chans": [
+          9,
+          10
+        ],
+        "name": "Heads"
+      }
+    ]
+  },
+  "points_of_interest": [],
+  "recording": {
+    "lanes": "lowest_free",
+    "mode": {
+      "mode": "normal"
+    },
+    "offset_frames": 0,
+    "pre_roll": {
+      "count_in": false,
+      "measures": 0.0
+    }
+  },
+  "safety": {
+    "on_stop": "Hold",
+    "panic": false,
+    "strobe": {
+      "enabled": true,
+      "max_hz": 22.0
+    },
+    "venue_ceiling_hz": 22.0
+  },
+  "sends": [],
+  "show": {
+    "library": {
+      "colours": [
+        "{\"blue\":0.1,\"green\":0.55,\"name\":\"Amber\",\"red\":1.0}",
+        "{\"blue\":0.03,\"green\":0.05,\"name\":\"Red\",\"red\":1.0}",
+        "{\"blue\":0.45,\"green\":0.06,\"name\":\"Magenta\",\"red\":1.0}",
+        "{\"blue\":1.0,\"green\":0.72,\"name\":\"Sky\",\"red\":0.45}",
+        "{\"blue\":1.0,\"green\":0.32,\"name\":\"Blue\",\"red\":0.1}"
+      ],
+      "effects": {
+        "chase": "{\"steps\":[{\"apply\":[{\"Delta\":[[\"Dimmer\",0.0]]}],\"ease\":\"Linear\",\"transition\":0.0,\"width\":1.0},{\"apply\":[{\"Delta\":[[\"Dimmer\",-0.800000011920929]]}],\"ease\":\"Linear\",\"transition\":0.0,\"width\":1.0}],\"target\":{\"Role\":\"Wash\"},\"timing\":{\"direction\":\"Forward\",\"measure\":4.0,\"once\":false,\"phase_offset_deg\":0.0,\"phase_spread_deg\":360.0,\"speed\":{\"Master\":\"Song\"}}}"
+      },
+      "name": "Studio"
+    },
+    "lists": [
+      {
+        "cues": [
+          {
+            "appearance": {
+              "color": "#2f6fff"
+            },
+            "block": false,
+            "fade_secs": 0.0,
+            "id": 1,
+            "name": "Blue wash",
+            "number": 1.0,
+            "parts": [],
+            "values": [
+              {
+                "attr": "Dimmer",
+                "chan": 1,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 1,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 1,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 1,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 2,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 2,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 2,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 2,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 3,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 3,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 3,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 3,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 4,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 4,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 4,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 4,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 5,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 5,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 5,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 5,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 6,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 6,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 6,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 6,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 7,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 7,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 7,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 7,
+                "value": 1.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 8,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 8,
+                "value": 0.10000000149011612
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 8,
+                "value": 0.30000001192092896
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 8,
+                "value": 1.0
+              }
+            ]
+          },
+          {
+            "appearance": {
+              "color": "#ff3030"
+            },
+            "block": false,
+            "fade_secs": 0.0,
+            "id": 2,
+            "name": "Red",
+            "number": 2.0,
+            "parts": [],
+            "values": [
+              {
+                "attr": "Dimmer",
+                "chan": 1,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 1,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 1,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 1,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 2,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 2,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 2,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 2,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 3,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 3,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 3,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 3,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 4,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 4,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 4,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 4,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 5,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 5,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 5,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 5,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 6,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 6,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 6,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 6,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 7,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 7,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 7,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 7,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 8,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 8,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 8,
+                "value": 0.05000000074505806
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 8,
+                "value": 0.05000000074505806
+              }
+            ]
+          },
+          {
+            "appearance": {
+              "color": "#ffb030"
+            },
+            "block": false,
+            "fade_secs": 0.0,
+            "id": 3,
+            "name": "Amber",
+            "number": 3.0,
+            "parts": [
+              {
+                "effect": "chase",
+                "part": "effect"
+              }
+            ],
+            "values": [
+              {
+                "attr": "Dimmer",
+                "chan": 1,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 1,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 1,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 1,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 2,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 2,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 2,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 2,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 3,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 3,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 3,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 3,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 4,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 4,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 4,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 4,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 5,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 5,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 5,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 5,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 6,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 6,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 6,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 6,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 7,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 7,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 7,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 7,
+                "value": 0.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 8,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 8,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 8,
+                "value": 0.550000011920929
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 8,
+                "value": 0.0
+              }
+            ]
+          },
+          {
+            "appearance": {
+              "color": "#e0e0ff"
+            },
+            "block": false,
+            "fade_secs": 0.0,
+            "id": 4,
+            "name": "Sweep left",
+            "number": 4.0,
+            "parts": [],
+            "values": [
+              {
+                "attr": "Dimmer",
+                "chan": 9,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 9,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 9,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 9,
+                "value": 0.8999999761581421
+              },
+              {
+                "attr": "Pan",
+                "chan": 9,
+                "value": -90.0
+              },
+              {
+                "attr": "Tilt",
+                "chan": 9,
+                "value": 40.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 10,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 10,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 10,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 10,
+                "value": 0.8999999761581421
+              },
+              {
+                "attr": "Pan",
+                "chan": 10,
+                "value": -90.0
+              },
+              {
+                "attr": "Tilt",
+                "chan": 10,
+                "value": 40.0
+              }
+            ]
+          },
+          {
+            "appearance": {
+              "color": "#c0d0ff"
+            },
+            "block": false,
+            "fade_secs": 0.0,
+            "id": 5,
+            "name": "Sweep right",
+            "number": 5.0,
+            "parts": [],
+            "values": [
+              {
+                "attr": "Dimmer",
+                "chan": 9,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 9,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 9,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 9,
+                "value": 0.8999999761581421
+              },
+              {
+                "attr": "Pan",
+                "chan": 9,
+                "value": 90.0
+              },
+              {
+                "attr": "Tilt",
+                "chan": 9,
+                "value": 70.0
+              },
+              {
+                "attr": "Dimmer",
+                "chan": 10,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Red"
+                  }
+                },
+                "chan": 10,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Green"
+                  }
+                },
+                "chan": 10,
+                "value": 1.0
+              },
+              {
+                "attr": {
+                  "ColorAdd": {
+                    "channel": "Blue"
+                  }
+                },
+                "chan": 10,
+                "value": 0.8999999761581421
+              },
+              {
+                "attr": "Pan",
+                "chan": 10,
+                "value": 90.0
+              },
+              {
+                "attr": "Tilt",
+                "chan": 10,
+                "value": 70.0
+              }
+            ]
+          }
+        ],
+        "id": 1,
+        "name": "Song"
+      }
+    ],
+    "name": "",
+    "palettes": {
+      "palettes": [
+        {
+          "body": {
+            "blue": 0.0,
+            "green": 0.0,
+            "kind": "colour",
+            "red": 1.0
+          },
+          "meta": {},
+          "name": "Red"
+        },
+        {
+          "body": {
+            "blue": 1.0,
+            "green": 0.0,
+            "kind": "colour",
+            "red": 0.0
+          },
+          "meta": {},
+          "name": "Blue"
+        },
+        {
+          "body": {
+            "blue": 0.0,
+            "green": 0.6000000238418579,
+            "kind": "colour",
+            "red": 1.0
+          },
+          "meta": {},
+          "name": "Amber"
+        },
+        {
+          "body": {
+            "blue": 0.6000000238418579,
+            "green": 0.6000000238418579,
+            "kind": "colour",
+            "red": 0.0
+          },
+          "meta": {},
+          "name": "Teal"
+        },
+        {
+          "body": {
+            "blue": 1.0,
+            "green": 1.0,
+            "kind": "colour",
+            "red": 1.0
+          },
+          "meta": {},
+          "name": "White"
+        }
+      ],
+      "scheme": "Fire",
+      "schemes": [
+        {
+          "meta": {},
+          "name": "Fire",
+          "slots": {
+            "Accent": "Blue",
+            "Primary": "Red"
+          }
+        },
+        {
+          "meta": {},
+          "name": "Ice",
+          "slots": {
+            "Accent": "Teal",
+            "Primary": "Blue"
+          }
+        }
+      ]
+    }
+  },
+  "snapshots": {
+    "comparing": null,
+    "head": null,
+    "order": [],
+    "snapshots": {}
+  },
+  "tempo": {
+    "bpm": 120.0,
+    "points": [],
+    "signature": {
+      "denominator": 4,
+      "numerator": 4
+    }
+  },
+  "timebase": "time",
+  "track_marks": {},
+  "tracks": []
+}

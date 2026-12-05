@@ -164,7 +164,8 @@ fn architect_mcp_images() -> &'static str {
 pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(client.clone(), session::Author::LOCAL));
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
-    Arc::new(Joined::new(vec![actions, windows]))
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    Arc::new(Joined::new(vec![actions, windows, lighting]))
 }
 
 /// `studio mcp …`.
@@ -209,7 +210,9 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     if let Some(folder) = session {
         engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
-    Ok(Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL)))
+    let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    Ok(Arc::new(Joined::new(vec![actions, lighting])))
 }
 
 /// `--start`: a headless Studio of its own started (on `session`, if
