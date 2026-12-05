@@ -19,6 +19,12 @@
 //!   entries and what's live on it.
 //! - `lighting.shows`: what the lighting items already hold: lanes and
 //!   clips, each clip in beats, seconds and the section it starts in.
+//! - `lighting.hits`: where the drums hit (`drum_hits`, from the session's
+//!   markers) per section, and the onsets a light hit suits (`picks`).
+//!
+//! The rig and the desk, each the table's own action, answered with what
+//! it made: `lighting.import_venue` (a venue folder by its path),
+//! `lighting.desk_from_rig`, `lighting.convert_show`.
 //!
 //! Writes, each one undo step (or part of the caller's batch):
 //! - `lighting.start_show`: a lighting track and an item over the whole
@@ -158,13 +164,37 @@ impl Lens {
             Op::new(
                 "lighting.review",
                 Effect::Reads,
-                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it), verses calmer than choruses, a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, no section looking the same as the one before (unless `declared.same` names it). Answers each rule, a score (rules passed of those that apply) and `ok`.",
+                "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it), verses calmer than choruses, a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed, colours through the scheme in use, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
                 object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
                 "lighting.brief",
                 Effect::Reads,
                 "What to light the song by, beyond its form: the tempo and meter (and where they change), the key, the markers with their bars, and per section the tracks that play in it (named, and which enter or leave from the section before): the arrangement's density, the honest picture of where the energy is. Loudness isn't measured here (nothing stored holds it; measuring renders the song), and says so.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.hits",
+                Effect::Reads,
+                "Where the drums hit, from the session's markers (a marker named for a drum, `kick`, `snare 60%`, `crash`…, is an onset; any other is a note of the band's): per section each onset's kind, strength (0 to 1), seconds, bar, beat in the bar and quarter-note beats; how many of each kind; the onsets outside every section and the notes, apart. `picks`: per section the onsets a light hit suits (crashes and cymbals, snares at 80% or more, the band's hit and accent markers), at most one per beat and two per bar: place hits on these, not on every kick.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.import_venue",
+                Effect::Changes,
+                "A venue's rig as the session's, in place of the one it has: its fixtures (with their types), addresses, places, groups, focus points, role bindings and colours. `venue`: the venue folder's path (or a venue of Studio's lighting data by name, where a checkout has it); `profile`: an .ig-profile's path (Studio's own by default). Answers what came in (fixtures, groups with their sizes, focus points, palettes) and what didn't (fixture types Studio doesn't know). One undo step. Then lighting.desk_from_rig.",
+                object(json!({ "venue": { "type": "string" }, "profile": { "type": "string" } }), &["venue"]),
+            ),
+            Op::new(
+                "lighting.desk_from_rig",
+                Effect::Changes,
+                "A starting desk made from the rig: for each group its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and effects (made when there are none). Answers the desk (each column's id, name, target, family, tier, entries), as lighting.palettes would. One undo step; refused while the show has a desk.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.convert_show",
+                Effect::Changes,
+                "A show programmed with looks and effects made presses of a desk made for it (a look column per lane's target, an FX column per effect's), playing as it did. Answers how many presses it made, how many clips no press plays (left as they were) and the desk. One undo step; refused while the show has a desk.",
                 object(json!({}), &[]),
             ),
         ];
@@ -226,6 +256,31 @@ impl Surface for Lens {
             "lighting.frame" => frame(&self.project()?, &args),
             "lighting.brief" => Ok(brief(&self.project()?)),
             "lighting.review" => review(&self.project()?, &args),
+            "lighting.hits" => {
+                let (project, from) = self.project_and_source()?;
+                let mut answer = hits(&project);
+                answer["sections_from"] = json!(from);
+                Ok(answer)
+            }
+            "lighting.import_venue" => {
+                let venue = args["venue"].as_str().ok_or_else(|| Fault::bad_arguments("lighting.import_venue", "`venue` is a venue folder's path"))?;
+                let mut asked = json!({ "venue": venue });
+                if let Some(profile) = args["profile"].as_str() {
+                    asked["profile"] = json!(profile);
+                }
+                let mut answer = self.inner.call("patch_import.import_venue", asked)?;
+                answer["next"] = json!("lighting.desk_from_rig makes a starting desk from this rig; lighting.rig reads it");
+                Ok(answer)
+            }
+            "lighting.desk_from_rig" => {
+                let made = self.inner.call("desk_convert.desk_from_rig", json!({}))?;
+                Ok(json!({ "palettes_made": made["palettes_made"], "desk": desk(&self.project()?, None) }))
+            }
+            "lighting.convert_show" => {
+                let mut answer = self.inner.call("desk_convert.convert_show", json!({}))?;
+                answer["desk"] = desk(&self.project()?, None);
+                Ok(answer)
+            }
             other => unreachable!("{other} is in the list"),
         }
     }
@@ -646,9 +701,128 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     }
     rule("each_section_its_own_look", sections.len() > 1, repeats);
 
+    // 7. Hits follow the drums: when the song has drum onsets, hits land
+    // on them, the big ones get one, and they're not so dense they flicker.
+    let (drums, found) = hits_follow_the_drums(project, &shown);
+    rule("hits_follow_the_drums", drums, found);
+
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
     let passed = applying.iter().filter(|r| r["passed"] == true).count();
     Ok(json!({ "rules": rules, "score": format!("{passed}/{}", applying.len()), "ok": passed == applying.len(), "check_ok": checked["ok"] }))
+}
+
+/// The kinds a light hit suits whatever their strength: cymbals, and the
+/// band's own hit markers.
+const BIG: &[&str] = &["crash", "cymbal", "china", "splash", "hit", "stab", "accent"];
+
+/// The band's hit markers, which `drum_hits` reads as onsets too: not the
+/// drums.
+const BANDS: &[&str] = &["hit", "stab", "accent"];
+
+/// Whether a light hit suits `onset`: a cymbal or a band's hit, or a snare
+/// at 80% or more.
+fn suits(onset: &drum_hits::Onset) -> bool {
+    BIG.contains(&onset.kind.as_str()) || (onset.kind == "snare" && onset.strength >= 0.8)
+}
+
+/// Of `onsets`, those a hit suits, at most one per beat and two per bar (a
+/// cymbal before a snare, then the stronger, then the earlier), in time
+/// order: what the review's density rule passes.
+fn picks(onsets: &[drum_hits::Onset]) -> Vec<&drum_hits::Onset> {
+    let rank = |o: &drum_hits::Onset| (BIG.contains(&o.kind.as_str()), o.strength);
+    let mut per_beat: BTreeMap<i64, &drum_hits::Onset> = BTreeMap::new();
+    for onset in onsets.iter().filter(|o| suits(o)) {
+        let beat = onset.beats.floor() as i64;
+        if per_beat.get(&beat).is_none_or(|kept| rank(onset) > rank(kept)) {
+            per_beat.insert(beat, onset);
+        }
+    }
+    let mut per_bar: BTreeMap<i32, Vec<&drum_hits::Onset>> = BTreeMap::new();
+    for onset in per_beat.into_values() {
+        per_bar.entry(onset.bar).or_default().push(onset);
+    }
+    let mut kept: Vec<&drum_hits::Onset> = per_bar
+        .into_values()
+        .flat_map(|mut bar| {
+            bar.sort_by(|a, b| rank(b).partial_cmp(&rank(a)).unwrap_or(std::cmp::Ordering::Equal).then(a.seconds.total_cmp(&b.seconds)));
+            bar.truncate(PER_BAR);
+            bar
+        })
+        .collect();
+    kept.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    kept
+}
+
+/// The most hits a bar takes before they read as flicker.
+const PER_BAR: usize = 2;
+
+/// `lighting.hits`: where the drums hit ([`drum_hits::hits`]), and per
+/// section the onsets a hit suits.
+fn hits(project: &ProjectState) -> Value {
+    let found = drum_hits::hits(&project.marks, &project.tempo);
+    let picked: Vec<Value> = found
+        .sections
+        .iter()
+        .map(|section| json!({ "section": section.name, "from": round(section.from), "to": round(section.to), "onsets": picks(&section.onsets) }))
+        .collect();
+    let mut answer = serde_json::to_value(&found).unwrap_or_default();
+    answer["picks"] = json!(picked);
+    answer["note"] = json!("Place hits on `picks` (one lighting.place with `placements`), a beat or less each, on a hit column or at priority 4: a hit on every kick is hundreds of clips and reads as flicker.");
+    answer
+}
+
+/// The hit clips of `shown` (`lighting.shows`' answer): on a lane playing a
+/// hit-tier column, or at priority 4; a bar or less. Each one's start and
+/// section, in seconds.
+fn hit_clips(project: &ProjectState, shown: &Value) -> Vec<f64> {
+    let hit_columns: Vec<u64> = project.show.desk.columns.iter().filter(|c| c.tier == playback::Tier::Hit).map(|c| u64::from(c.id.0)).collect();
+    let mut starts = Vec::new();
+    for item in shown["items"].as_array().into_iter().flatten() {
+        let on_hit_column = |lane: &Value| item["lanes"].as_array().into_iter().flatten().any(|l| l["lane"] == *lane && l["column"].as_u64().is_some_and(|c| hit_columns.contains(&c)));
+        for clip in item["clips"].as_array().into_iter().flatten() {
+            let short = clip["end_beat"].as_f64().unwrap_or(0.0) - clip["start_beat"].as_f64().unwrap_or(0.0) <= 4.0;
+            if short && (clip["priority"].as_u64().unwrap_or(2) >= 4 || on_hit_column(&clip["lane"])) {
+                starts.push(clip["from"].as_f64().unwrap_or(0.0));
+            }
+        }
+    }
+    starts
+}
+
+/// The review's seventh rule: whether it applies (the song has drum
+/// onsets), and its findings. Hits land on an onset or a marker; a
+/// section with cymbals gets one; no section has more than two a bar.
+fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Value>) {
+    let found = drum_hits::hits(&project.marks, &project.tempo);
+    let onsets: Vec<&drum_hits::Onset> = found.sections.iter().flat_map(|s| &s.onsets).chain(&found.outside).collect();
+    let drums = onsets.iter().filter(|o| !BANDS.contains(&o.kind.as_str())).count();
+    if drums == 0 {
+        return (false, Vec::new());
+    }
+    let starts = hit_clips(project, shown);
+    let mut findings = Vec::new();
+    if starts.is_empty() {
+        let picked: usize = found.sections.iter().map(|s| picks(&s.onsets).len()).sum();
+        findings.push(json!({ "says": format!("the drums hit {drums} times and no hit is placed: place hits on lighting.hits' {picked} picks (crashes, strong snares), all in one lighting.place with placements") }));
+        return (true, findings);
+    }
+    let near = |at: f64| onsets.iter().any(|o| (o.seconds - at).abs() <= 0.08) || project.marks.markers().iter().any(|m| (m.at - at).abs() <= 0.08);
+    let stray: Vec<f64> = starts.iter().copied().filter(|at| !near(*at)).collect();
+    if let Some(first) = stray.first() {
+        findings.push(json!({ "at": round(*first), "says": format!("{} hits land on no drum onset or marker (the first at {first:.2} s): move them onto lighting.hits' onsets", stray.len()) }));
+    }
+    for section in &found.sections {
+        let inside = starts.iter().filter(|at| section.from <= **at && **at < section.to).count();
+        let bars = (project.tempo.bar_at(Seconds(section.to)).bar - project.tempo.bar_at(Seconds(section.from)).bar).max(1) as usize;
+        if inside > PER_BAR * bars {
+            findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{inside} hits in the {} bars of {}: more than two a bar reads as flicker; keep the crashes and strongest snares (lighting.hits' picks)", bars, section.name) }));
+        }
+        let cymbals = section.onsets.iter().filter(|o| BIG.contains(&o.kind.as_str()) && !BANDS.contains(&o.kind.as_str())).count();
+        if cymbals > 0 && inside == 0 {
+            findings.push(json!({ "section": section.name, "from": round(section.from), "says": format!("{} has {cymbals} cymbal hits and no light hit: place one on its crashes", section.name) }));
+        }
+    }
+    (true, findings)
 }
 
 /// What an orchestrator needs to hand a song to an agent, from its project

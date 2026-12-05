@@ -1,6 +1,6 @@
 ---
 name: light-a-song
-description: Program a light show for the open song through Studio's MCP and check it with no rig in sight. Use when asked to light a song, add looks to sections, add hits on markers, or check a show.
+description: Program a light show for the open song, or every song of a set, through Studio's MCP and check it with no rig in sight. Use when asked to light a song or a set, give a song a venue's rig and desk, add looks to sections, add hits on drum onsets or markers, or check a show.
 ---
 
 # Light a song
@@ -9,7 +9,20 @@ You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, n
 
 **Tools.** Start the server with the lighting set: the client's config `{"command": "studio", "args": ["mcp", "--tools", "core,lighting"]}`. A set chosen with `tools {"sets": ["core", "lighting"]}` lasts only for that connection, so on a new connection choose it again (or use the config's `--tools`). Any action is reachable through `run {"name": …}` whatever the sets.
 
-## 1. Read (four calls)
+## A fresh song, in order
+
+A song with no rig yet (`lighting_rig` lists no fixtures) is lit in this order; each step is below.
+
+1. **The venue**: `lighting_import_venue {"venue": "<the venue folder's path>"}`. The folder (`fixtures.json`, `groups.json`, `palettes.json`…) becomes the song's rig: fixtures, groups, focus points, and the venue's colours as palettes. It answers what came in and what didn't (a fixture type Studio doesn't know). One undo step.
+2. **The desk**: `lighting_desk_from_rig {}`. A starting desk: for each group a level, colour, position (movers only), beam, FX and hit column, filled from the palettes. It answers the desk, each column's id, target, family and tier with its entries. A show programmed with looks before there was a desk: `lighting_convert_show {}` makes it presses instead.
+3. **Read** (step 1 below): `lighting_song`, `lighting_rig`, `lighting_palettes`, `lighting_brief`, `lighting_hits`.
+4. **Start the show** with a lane per column you'll press (`{"name": "Pars colour", "column": 3}`): see "Programming with the desk".
+5. **Place the presses**: per section, a level and a colour for each group you light, a position for the movers. All of them in **one** `lighting_place` with `placements`.
+6. **Place the hits** on `lighting_hits`' `picks`, on the hit columns' lanes, in one more `placements` call (see "Hits on the drums").
+7. **Check** (`lighting_check`), fix, then **review** (`lighting_review`) until it's `ok`.
+8. **Report**, then **save** (always last).
+
+## 1. Read (five calls)
 
 | call | what you learn |
 |---|---|
@@ -17,6 +30,7 @@ You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, n
 | `lighting_rig` | the fixtures (chan, name, type, `mover`, where they hang, their groups), the groups and how many fixtures each has, the focus points |
 | `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits); the desk |
 | `lighting_shows` | what's already programmed: lighting items, lanes, clips (with the section each starts in) |
+| `lighting_hits` | where the drums hit: per section each onset (`kick`, `snare`, `crash`…) with its strength, seconds, bar and beat; the counts; the band's other markers apart (`notes`); and **`picks`**, the onsets a light hit suits (see "Hits on the drums") |
 | `lighting_brief` | the song beyond its form: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
 
 Don't read `read_get_project` unless something here is missing: it is the whole project.
@@ -29,6 +43,7 @@ Write down, per section, one line: which group, which colour, which level, movin
 - **Colour by scheme slot, not by name**, when a scheme is in use: `Primary` for the song's main colour, `Accent` for the lift. Changing the scheme later recolours the whole show.
 - **Nothing dark by accident.** Every section has something lit unless the song asks for a blackout (an intro on a single spot, a dead stop): say so in your plan.
 - **Hits on markers** (`Hit`, `Drop`, a downbeat): a short clip, one bar or less, priority 4, on top of the section's look. A hit holds colour and level, never a position (movers stay where they are).
+- **Hits on the drums**, when `lighting_hits` finds onsets: hit the big ones, not every one. A hit per kick is hundreds of clips and reads as flicker. Use `picks`: the crashes and cymbals, the snares at 80% or more and the band's hit markers, at most one a beat and two a bar. A verse with soft snares has no picks: leave it unhit.
 - **Movers** (`mover: true`) take a position and may take a beam; give them their own lane. A position is a focus point by name (`lighting_rig`'s `focus_points`, e.g. `"Centre"`) or a position palette (a focus point, a direction or pan/tilt).
 - **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_item_edit_lighting {"id": item, "edit": {"edit": "add_lane", "lane": n, "name": "Hits", "index": n}}`). A clip overlapping another on its lane is refused, saying so.
 - **No strobing faster than 3 times a second.** The check reports it, and the venue's safety rules clamp it anyway.
@@ -48,8 +63,13 @@ Write down, per section, one line: which group, which colour, which level, movin
    - The content is a `look` (palettes by name: `colour`, `position`, `beam`, `level`, and `effects` riding on it), an `effect` (`{"effect": "chase", "bars": 1}`), or any `content` that `lighting_item_edit_lighting` takes. Every name must be in `lighting_palettes`' `names`; anything else is refused, listing what there is.
    - Optional: `fade_in`/`fade_out` in beats, `intensity`, `priority` (2 a look, 3 pinned over looks, 4 a hit), and a `target` of its own.
    - Hits: `{"at": {"bars": [13, 13]}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
-3. A whole show as **one undo step**: give `lighting_place` a list, `{"item": 12, "placements": [{"lane": 1, "at": {"section": "Intro"}, "look": {…}}, {"lane": 2, …}, …]}`. If one is refused, none is kept, and the answer names the placement (`placement 3: …`). `batch` is one undo step too, in a window as headless; `placements` is fewer calls.
-4. Missing a colour? `palette_add_palette {"palette": {"name": "Teal", "body": {"kind": "colour", "red": 0.0, "green": 0.6, "blue": 0.6}}}`. A scheme: `palette_add_scheme` then `palette_set_scheme`.
+3. Hits on the drums, cheaply: take `lighting_hits`' `picks` and place them all in **one** call, each a beat or less (`{"seconds": [s, s + 0.25]}` at 120 bpm), on a hit lane:
+   ```json
+   {"item": 12, "placements": [{"lane": 5, "at": {"seconds": [24.0, 24.25]}, "press": {"column": 7, "entry": "Full"}}, {"lane": 5, "at": {"seconds": [24.5, 24.75]}, "press": {"column": 7, "entry": "Full"}}]}
+   ```
+   Without a desk, the same with `"look": {"colour": "White", "level": 1.0}, "priority": 4` in place of `press`. One call for the whole song's hits; never one call per hit.
+4. A whole show as **one undo step**: give `lighting_place` a list, `{"item": 12, "placements": [{"lane": 1, "at": {"section": "Intro"}, "look": {…}}, {"lane": 2, …}, …]}`. If one is refused, none is kept, and the answer names the placement (`placement 3: …`). `batch` is one undo step too, in a window as headless; `placements` is fewer calls.
+5. Missing a colour? `palette_add_palette {"palette": {"name": "Teal", "body": {"kind": "colour", "red": 0.0, "green": 0.6, "blue": 0.6}}}`. A scheme: `palette_add_scheme` then `palette_set_scheme`.
 
 ## 4. Check (no rig needed)
 
@@ -93,7 +113,8 @@ Before reporting, judge the show: `lighting_review` scores it by this recipe's r
 - a hit at every hit marker;
 - movers used and aimed;
 - colours through the scheme;
-- no section the same as the one before.
+- no section the same as the one before;
+- when the song has drum onsets, hits that follow the drums: each lands on an onset or a marker, a section with cymbals gets one, and no section takes more than two a bar.
 
 Each rule passes or comes with findings in words. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}`. Fix until `ok`, or say in the report why a rule is left.
 
@@ -125,10 +146,20 @@ When the show has a desk (`lighting_palettes` lists `desk` columns), program it 
    - A lane that plays no column takes the press's column. A lane playing another column refuses the press.
    - An entry the column doesn't have is refused, and the refusal names the entries it does have.
 5. Check as before. `lighting_item_read_unreachable {"item": 12}` lists the clips no press could play (looks, effects, cues): in a show programmed on the desk, it's empty.
-6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour, intensity or fx only, never a position, so movers stay put. Press one for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bars": [13, 13]}, "press": {"column": 7, "entry": "White hit"}}`. Use `latch` entries for the timeline (a `flash` entry is live only while a hand holds it).
+6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour, intensity or fx only, never a position, so movers stay put. Press one for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bars": [13, 13]}, "press": {"column": 7, "entry": "White hit"}}`. A press on the timeline plays its entry for the clip's span whatever the entry's mode: `lighting_desk_from_rig`'s hit columns (`<group> hits`, flash entries for a hand: Full, each colour, each one-shot effect) take timeline presses as they are.
 
 While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
 
 ## Lighting a whole set
 
-*To be filled in when the set-level rig lands (one rig, one set of palettes and one desk shared by every song of a set; passed to the Ignition worker).* Until then, light each song on its own: open it (`project_file_open_session`), follow steps 1 to 7, and save before opening the next. Palettes and the desk live in each song's show, so a palette or desk column the set shares must be added to each song.
+A set shares one rig, one set of palettes and one desk; each song keeps its own show. Each song stays its own session: it opens, plays, checks and saves alone, with its own undo. The rig is **copied** from one song to the rest of its set, not referred to, so an edit to the rig, a palette or the desk in one song reaches the others only when the copy runs again.
+
+Tools: `--tools core,lighting,setlist` (the setlist set opens songs: `perform_*`, `read_get_setlists`).
+
+1. Open the set at its first song: `read_get_setlists {}`, then `perform_open_setlist {"setlist": "<id>"}`.
+2. Give that song the rig and the desk: `lighting_import_venue`, `lighting_desk_from_rig`, and any palette or desk entry you'll want in every song (a latch entry on the hit columns, a colour). Save it (`project_file_save_session {}`).
+3. Copy it to the set: `setlist_lighting_copy_to_set {"setlist": "<id>"}`. Every other song of the set whose session is here gets the rig, the safety rules, the palettes and the desk, written into its session; its own lighting items, cue lists and library are kept. It answers, per song, `changed`, `same`, or why not (a song never saved has no session to write into: open it, save it, and copy again).
+4. Light each song in turn: `perform_go_to_song {"entry": <entry id>}` (or `perform_next_song`), then steps 1 to 7 of this recipe, skipping the venue and the desk (they're there). Save before moving to the next song.
+5. Changed a palette or the desk while lighting a song? Save, and run `setlist_lighting_copy_to_set` again from that song, so the rest of the set has it. A song already the same answers `same`.
+
+Report per song, as in step 6, and say which songs the copy couldn't reach.

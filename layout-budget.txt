@@ -84,7 +84,7 @@
    3 dmx-outlet
    1 dock
    2 dock-model
-   4 drum-hits
+   5 drum-hits
   18 drum-trigger
    7 drum-trigger-dsp
    3 drum-trigger-engine
@@ -166,7 +166,7 @@
    3 lighting-item-document
    3 lighting-item-player
   10 lighting-item-view
-   2 lighting-lens
+   3 lighting-lens
    3 lighting-pictures
    8 lights
   14 limiter

@@ -584,3 +584,125 @@ fn spans_touching_end_to_end_in_seconds_or_bars_are_all_placed() {
         lens.call("lighting.place", one).unwrap();
     }
 }
+
+/// Paper Lanterns with its drums as markers, as a drum track's onsets come
+/// in (`kick`, `snare 60%`, `crash`): the intro a kick a bar; verses and
+/// the outro kicks on 1 and 3, soft snares on 2 and 4; choruses four on
+/// the floor, hard snares and a crash on their first beat; the bridge a
+/// crash, then kicks on 1 and 3.
+fn paper_lanterns_drums() -> (Arc<dyn Surface>, Lens) {
+    let (surface, lens) = paper_lanterns();
+    let form = [("Intro", 4), ("Verse", 8), ("Chorus", 8), ("Verse", 8), ("Chorus", 8), ("Bridge", 4), ("Chorus", 8), ("Outro", 4)];
+    let mut id = 1000;
+    let mut mark = |at: f64, name: &str| {
+        surface.call("marker.add_marker", json!({ "marker": { "id": id, "at": at, "name": name } })).unwrap();
+        id += 1;
+    };
+    let mut bar = 0;
+    for (name, bars) in form {
+        for n in 0..bars {
+            let at = |beat: u32| f64::from(bar + n) * 2.0 + f64::from(beat - 1) * 0.5;
+            let (kicks, snare): (&[u32], Option<&str>) = match name {
+                "Intro" => (&[1], None),
+                "Chorus" => (&[1, 2, 3, 4], Some("snare 90%")),
+                "Bridge" => (&[1, 3], None),
+                _ => (&[1, 3], Some("snare 60%")),
+            };
+            for beat in kicks {
+                mark(at(*beat), "kick");
+            }
+            if let Some(snare) = snare {
+                mark(at(2), snare);
+                mark(at(4), snare);
+            }
+            if n == 0 && matches!(name, "Chorus" | "Bridge") {
+                mark(at(1), "crash");
+            }
+        }
+        bar += bars;
+    }
+    (surface, lens)
+}
+
+#[test]
+fn writes_the_made_up_song_with_its_drums() {
+    let Some(path) = std::env::var_os("WRITE_DRUMS") else { return };
+    let (surface, _) = paper_lanterns_drums();
+    let project = surface.call("read.get_project", json!({})).unwrap();
+    std::fs::write(path, serde_json::to_string_pretty(&project).unwrap()).expect("the song writes");
+}
+
+/// `lighting.hits`: the drums per section with bar and beat, the counts,
+/// the band's notes apart, and the picks: cymbals and hard snares, never
+/// a kick, never more than two a bar.
+#[test]
+fn the_drums_read_per_section_and_the_picks_are_the_big_ones() {
+    let (_, lens) = paper_lanterns_drums();
+    let hits = lens.call("lighting.hits", json!({})).unwrap();
+    assert_eq!(hits["counts"]["crash"], 4, "{}", hits["counts"]);
+    assert_eq!(hits["counts"]["kick"], 4 + 2 * 8 * 2 + 4 * 8 * 3 + 2 * 4 + 2 * 4);
+    assert_eq!(hits["notes"].as_array().unwrap().iter().map(|n| n["name"].clone()).collect::<Vec<_>>(), vec![json!("Drop")], "a note of the band's, apart");
+    let chorus = &hits["sections"][2];
+    assert_eq!((chorus["name"].clone(), chorus["counts"]["snare"].clone()), (json!("Chorus"), json!(16)));
+    let first = &chorus["onsets"][0];
+    assert_eq!((first["bar"].clone(), first["beat"].clone(), first["seconds"].clone()), (json!(13), json!(1.0), json!(24.0)));
+    let picks = |n: usize| hits["picks"][n]["onsets"].as_array().unwrap().clone();
+    assert!(picks(1).is_empty(), "a verse's soft snares are no hits: {:?}", picks(1));
+    let chorus = picks(2);
+    assert!(chorus.iter().all(|o| o["kind"] != "kick"), "{chorus:?}");
+    assert!(chorus[0]["seconds"] == 24.0 && ["crash", "hit"].contains(&chorus[0]["kind"].as_str().unwrap()), "one of the crash and the Hit marker on its beat: {chorus:?}");
+    assert_eq!(chorus.len(), 2 * 8, "two a bar");
+    assert_eq!(picks(5).len(), 1, "the bridge's crash");
+}
+
+/// The recipe's looks on Paper Lanterns with its drums, `hits` placed.
+fn drums_review(lens: &Lens, hits: &[f64]) -> Value {
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let look = |lane: u32, section: &str, nth: u32, colour: &str, level: f64, position: Option<&str>| {
+        let mut look = json!({ "colour": colour, "level": level });
+        if let Some(position) = position {
+            look["position"] = json!(position);
+        }
+        json!({ "lane": lane, "at": { "section": section, "nth": nth }, "look": look })
+    };
+    let mut placements = vec![look(1, "Intro", 1, "Accent", 0.3, None), look(1, "Verse", 1, "Accent", 0.6, None), look(1, "Verse", 2, "Accent", 0.6, None), look(1, "Bridge", 1, "Accent", 0.8, None), look(2, "Bridge", 1, "Accent", 0.8, Some("Centre")), look(1, "Outro", 1, "Primary", 0.3, None)];
+    for nth in 1..=3 {
+        placements.push(look(1, "Chorus", nth, "Primary", 1.0, None));
+        placements.push(look(2, "Chorus", nth, "Primary", 1.0, Some("Audience")));
+    }
+    for at in hits {
+        placements.push(json!({ "lane": 3, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    lens.call("lighting.review", json!({})).unwrap()
+}
+
+/// Hits on the picks and the Drop pass every rule, the drums' too, in one
+/// placement call.
+#[test]
+fn hits_on_the_picks_pass_the_review() {
+    let (_, lens) = paper_lanterns_drums();
+    let hits = lens.call("lighting.hits", json!({})).unwrap();
+    let mut at: Vec<f64> = hits["picks"].as_array().unwrap().iter().flat_map(|s| s["onsets"].as_array().unwrap().iter().map(|o| o["seconds"].as_f64().unwrap())).collect();
+    at.push(78.0);
+    let review = drums_review(&lens, &at);
+    assert_eq!(review["ok"], true, "{review:#}");
+    assert_eq!(review["score"], "7/7");
+}
+
+/// A hit on every kick is too dense, and says where; no hit at all says so.
+#[test]
+fn a_hit_per_kick_is_too_dense_and_none_is_said() {
+    let (_, lens) = paper_lanterns_drums();
+    let review = drums_review(&lens, &[]);
+    let says = rule(&review, "hits_follow_the_drums")["findings"][0]["says"].as_str().unwrap().to_owned();
+    assert!(says.contains("no hit is placed"), "{says}");
+    let (_, lens) = paper_lanterns_drums();
+    let hits = lens.call("lighting.hits", json!({})).unwrap();
+    let kicks: Vec<f64> = hits["sections"].as_array().unwrap().iter().flat_map(|s| s["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "kick").map(|o| o["seconds"].as_f64().unwrap())).collect();
+    let review = drums_review(&lens, &kicks);
+    let drums = rule(&review, "hits_follow_the_drums");
+    assert_eq!(drums["passed"], false);
+    let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker")).collect();
+    assert_eq!(dense.iter().map(|f| f["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"), json!("Chorus"), json!("Chorus")], "{drums:#}");
+}
