@@ -167,26 +167,26 @@ impl Lens {
             Op::new(
                 "lighting.check",
                 Effect::Reads,
-                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change.",
-                object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
+                "Check the show without a rig: the song (or `from`..`to` seconds) evaluated offline as the engine plays it, safety applied, sampled `per_second` times a second (default 10). Answers each section summed up per group (level mean and peak, the colours it shows most, whether movers move, strobe), with the time outside the sections as spans of its own (`(before the first section)`, `(after the last section)`); `colours`: each group's pressed colour per section against what renders there; and findings: dark spans, flashing faster than 3 a second, sections with nothing programmed, groups never lit, colours not rendering as pressed (`not_as_pressed`); `aims`: each group's pressed position per section against where its heads point (each head's mean pan and tilt against where that position alone aims it), and heads pointing elsewhere (`not_aimed_as_pressed`). Run it after every change. `declared` as lighting.review takes it: a dark section you meant (`declared.dark`, with `before` and `after` for the time outside the sections) is listed under `declared`, not as a finding.",
+                object(json!({ "from": { "type": "number" }, "to": { "type": "number" }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 }, "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } }, "busy_bars": { "type": "array", "items": { "type": "integer" } } }, "additionalProperties": false } }), &[]),
             ),
             Op::new(
                 "lighting.frame",
                 Effect::Reads,
                 "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `stage-viz --venue <venue> --frame <file> --snapshot out.png`.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "seconds": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
             ),
             Op::new(
                 "lighting.picture",
                 Effect::Reads,
                 "The stage seen from above at a time (`at` seconds, or `bar`), every fixture drawn in its colour at its level, as a PNG; and each fixture's colour (#rrggbb at its level), level, pan and tilt.",
-                object(json!({ "at": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
+                object(json!({ "at": { "type": "number" }, "seconds": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 }, "width": { "type": "integer", "minimum": 64, "maximum": 2048 }, "height": { "type": "integer", "minimum": 64, "maximum": 2048 } }), &[]),
             ),
             Op::new(
                 "lighting.review",
                 Effect::Reads,
                 "Judge a finished show by the recipe's own rules, each passed or not with findings you can act on: every section lit (unless `declared.dark` names it; `before` and `after` name the time outside the sections), verses calmer than choruses (saying what it compared: a verse against a chorus, refrain, hook or drop; a pre-chorus is neither), a hit at every hit marker (a marker named hit, drop, stab or accent), movers used and aimed (pointing where their position aims them), colours through the scheme in use, each group's colour rendering as pressed, no section looking the same as the one before (unless `declared.same` names it), and, when the song has drum onsets (lighting.hits), hits that land on them, one in each section with cymbals, never more than two a bar. Answers each rule, a score (rules passed of those that apply) and `ok`.",
-                object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
+                object(json!({ "declared": { "type": "object", "properties": { "dark": { "type": "array", "items": { "type": "string" } }, "same": { "type": "array", "items": { "type": "string" } }, "busy_bars": { "type": "array", "items": { "type": "integer" } } }, "additionalProperties": false }, "per_second": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 } }), &[]),
             ),
             Op::new(
                 "lighting.brief",
@@ -839,12 +839,19 @@ fn same_look(a: &Value, b: &Value) -> bool {
         })
 }
 
+/// Whether `args`' `declared.dark` names `section` (case aside; `before`
+/// and `after` the time outside the sections).
+fn declared_dark(args: &Value, section: &str) -> bool {
+    let section = section.to_lowercase();
+    args["declared"]["dark"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).any(|dark| dark == section || (section == BEFORE && dark == "before") || (section == AFTER && dark == "after"))
+}
+
 /// `lighting.review`: the show judged by the recipe's rules.
 fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     let per_second = args["per_second"].as_f64().unwrap_or(4.0);
     let checked = check(project, &json!({ "per_second": per_second }))?;
     let declared = |key: &str| -> Vec<String> { args["declared"][key].as_array().map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_lowercase)).collect()).unwrap_or_default() };
-    let (dark_ok, same_ok) = (declared("dark"), declared("same"));
+    let same_ok = declared("same");
     let findings = checked["findings"].as_array().cloned().unwrap_or_default();
     let sections = checked["sections"].as_array().cloned().unwrap_or_default();
     let sizes: BTreeMap<String, usize> = project.patch.groups().iter().map(|group| (group.name.clone(), group.chans.len())).collect();
@@ -856,10 +863,7 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         }
         rules.push(answer);
     };
-    let declared_dark = |section: &str| {
-        let section = section.to_lowercase();
-        dark_ok.contains(&section) || (section == BEFORE && dark_ok.iter().any(|d| d == "before")) || (section == AFTER && dark_ok.iter().any(|d| d == "after"))
-    };
+    let declared_dark = |section: &str| declared_dark(args, section);
 
     // 1. Every section lit, unless declared dark.
     let unlit: Vec<Value> = findings
@@ -959,7 +963,8 @@ fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
 
     // 7. Hits follow the drums: when the song has drum onsets, hits land
     // on them, the big ones get one, and they're not so dense they flicker.
-    let (drums, found) = hits_follow_the_drums(project, &shown);
+    let busy_ok: Vec<i64> = args["declared"]["busy_bars"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+    let (drums, found) = hits_follow_the_drums(project, &shown, &busy_ok);
     said("hits_follow_the_drums", drums, found, (!drums).then(|| "doesn't apply: no drum onsets among the markers (a marker named kick, snare, crash… is one) and no Hits track; lighting_hits reads both".to_owned()));
 
     let applying: Vec<&Value> = rules.iter().filter(|r| r["applies"] == true).collect();
@@ -1088,7 +1093,7 @@ fn hit_clips(project: &ProjectState, shown: &Value) -> Vec<f64> {
 /// The review's seventh rule: whether it applies (the song has drum
 /// onsets), and its findings. Hits land on an onset or a marker; a
 /// section with cymbals gets one; no section has more than two a bar.
-fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Value>) {
+fn hits_follow_the_drums(project: &ProjectState, shown: &Value, busy_ok: &[i64]) -> (bool, Vec<Value>) {
     let mut found = drum_hits::hits(&project.marks, &project.tempo);
     // A session's Hits track counts as the drums do: each of its notes an
     // onset (kind `track`), placed, covered and counted the same way.
@@ -1108,11 +1113,15 @@ fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Va
     }
     let onsets: Vec<&drum_hits::Onset> = found.sections.iter().flat_map(|s| &s.onsets).chain(&found.outside).collect();
     let drums = onsets.iter().filter(|o| !BANDS.contains(&o.kind.as_str())).count();
-    if drums == 0 {
+    let starts = hit_clips(project, shown);
+    if drums == 0 && starts.is_empty() {
         return (false, Vec::new());
     }
-    let starts = hit_clips(project, shown);
-    let mut findings = Vec::new();
+    let mut findings = busy_bars(project, &starts, busy_ok);
+    if drums == 0 {
+        // Hits with no drums to follow: only how many a bar is judged.
+        return (true, findings);
+    }
     if starts.is_empty() {
         let picked: usize = found.sections.iter().map(|s| picks(&s.onsets).len()).sum();
         findings.push(json!({ "says": format!("the drums hit {drums} times and no hit is placed: place hits on lighting.hits' {picked} picks (crashes, strong snares), all in one lighting.place with placements") }));
@@ -1138,6 +1147,23 @@ fn hits_follow_the_drums(project: &ProjectState, shown: &Value) -> (bool, Vec<Va
         }
     }
     (true, findings)
+}
+
+/// Each bar holding more than [`PER_BAR`] hits (`starts`, seconds), unless
+/// declared (`busy_ok`, bars: a figure the band plays, stab for stab).
+fn busy_bars(project: &ProjectState, starts: &[f64], busy_ok: &[i64]) -> Vec<Value> {
+    let mut per_bar: BTreeMap<i32, usize> = BTreeMap::new();
+    for at in starts {
+        *per_bar.entry(project.tempo.bar_at(Seconds(at + NEAR)).bar).or_default() += 1;
+    }
+    per_bar
+        .into_iter()
+        .filter(|(bar, n)| *n > PER_BAR && !busy_ok.contains(&i64::from(*bar)))
+        .map(|(bar, n)| {
+            let at = project.tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+            json!({ "bar": bar, "hits": n, "section": section_at(project, at), "says": format!("{n} hits in bar {bar}: more than two a bar reads as flicker; keep the strongest two, or, if it's a figure the band plays stab for stab, declare it (declared.busy_bars: [{bar}])") })
+        })
+        .collect()
 }
 
 /// What an orchestrator needs to hand a song to an agent, from its project
@@ -1450,9 +1476,27 @@ fn song_length(project: &ProjectState) -> f64 {
     regions.chain(markers).chain(items).fold(0.0, f64::max)
 }
 
+/// Where `at` seconds is: its seconds, bar, beat in the bar (from 1, with
+/// its fraction: 2.5 is the and of two) and quarter-note beats.
 fn place_of(tempo: &TempoMap, at: f64) -> Value {
-    let bar = tempo.bar_at(Seconds(at));
-    json!({ "seconds": round(at), "bar": bar.bar, "beat": bar.beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
+    let bar = tempo.bar_at(Seconds(at + 1e-9));
+    let beat = f64::from(bar.beat) + bar.fraction;
+    // A beat a rounding short of the next is that beat.
+    let beat = if (beat - beat.round()).abs() < 1e-6 { beat.round() } else { round(beat) };
+    json!({ "seconds": round(at), "bar": bar.bar, "beat": beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
+}
+
+/// How many bars a span from `start` to `end` seconds covers: its first
+/// bar to its last, a span's edges a millisecond either side of a barline
+/// on it (a 2-bar intro whose end rounds a hair past bar 3's start is 2
+/// bars); a bar it ends in partway counts.
+fn bars_between(tempo: &TempoMap, start: f64, end: f64) -> i32 {
+    if end <= start {
+        return 0;
+    }
+    let first = tempo.bar_at(Seconds(start + NEAR)).bar;
+    let last = tempo.bar_at(Seconds((end - NEAR).max(start))).bar;
+    last - first + 1
 }
 
 fn song(project: &ProjectState) -> Value {
@@ -1462,8 +1506,7 @@ fn song(project: &ProjectState) -> Value {
         .regions()
         .iter()
         .map(|region| {
-            let (start, end) = (tempo.bar_at(Seconds(region.start)), tempo.bar_at(Seconds(region.end)));
-            let bars = (end.bar - start.bar) + i32::from(end.beat > 1 || end.fraction > 0.0);
+            let bars = bars_between(tempo, region.start, region.end);
             json!({
                 "name": region.name,
                 "start": place_of(tempo, region.start),
@@ -2060,7 +2103,11 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         .zip(&summaries)
         .map(|((name, a, b), groups)| json!({ "section": name, "name": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
         .collect();
-    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "ok": findings.is_empty() }))
+    // What's declared dark is said apart, not held against the show.
+    let (declared, findings): (Vec<Value>, Vec<Value>) = findings
+        .into_iter()
+        .partition(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark")) && f["section"].as_str().is_some_and(|section| declared_dark(args, section)));
+    Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "declared": declared, "ok": findings.is_empty() }))
 }
 
 /// The spans the check sums up: each section (region) from `from` to `to`,
@@ -2339,14 +2386,14 @@ impl Tally {
 
 /// The moment `args` names: `at` seconds or the start of `bar`.
 fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> {
-    match (args["at"].as_f64(), args["bar"].as_i64()) {
+    match (args["at"].as_f64().or_else(|| args["seconds"].as_f64()), args["bar"].as_i64()) {
         (Some(at), _) => Ok(at),
         (None, Some(bar)) => {
             // The beat in the bar from 1, as placements count it (4.5 is the "and" of four).
             let beat = args["beat"].as_f64().unwrap_or(1.0).max(1.0);
             Ok(project.tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar as i32, beat: beat.floor() as i32, fraction: beat.fract() }).0)
         }
-        (None, None) => Err(Fault::bad_arguments(op, "give `at` (seconds), or `bar` (and `beat` in it, from 1)")),
+        (None, None) => Err(Fault::bad_arguments(op, "give `at` or `seconds`, or `bar` (and `beat` in it, from 1)")),
     }
 }
 

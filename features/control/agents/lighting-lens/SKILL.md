@@ -140,7 +140,7 @@ Before reporting, judge the show: `lighting_review` scores it by this recipe's r
 - each group's colour rendering as pressed (`colours_as_pressed`: a press of Blue that renders green is a finding, naming the group and section);
 - when the song has drum onsets, hits that follow the drums: each lands on an onset or a marker, a section with cymbals gets one, and no section takes more than two a bar.
 
-Each rule passes or comes with findings in words; a rule that doesn't apply (no verse and no chorus to compare: a pre-chorus is neither) says why in `says`. A score that passes with rules not applying isn't a show checked: look at the picture. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}`. Fix until `ok`, or say in the report why a rule is left.
+Each rule passes or comes with findings in words; a rule that doesn't apply (no verse and no chorus to compare: a pre-chorus is neither) says why in `says`. A score that passes with rules not applying isn't a show checked: look at the picture. A dark section or a repeat you meant goes in `{"declared": {"dark": ["Intro"], "same": ["Chorus"]}}` (`lighting_check` takes `declared` too). No bar takes more than two hits; a band figure you light stab for stab goes in `{"declared": {"busy_bars": [85]}}`. Fix until `ok`, or say in the report why a rule is left.
 
 ## 6. Report
 

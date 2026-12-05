@@ -547,7 +547,7 @@ fn a_show_by_the_recipe_passes_the_review() {
     lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(review["ok"], true, "{review:#}");
-    assert_eq!(review["score"], "7/7");
+    assert_eq!(review["score"], "8/8", "the drums rule applies to its hits now: none busier than two a bar");
 }
 
 /// One look for the whole song fails, with the findings that say what to do.
@@ -733,7 +733,8 @@ fn a_hit_per_kick_is_too_dense_and_none_is_said() {
     let review = drums_review(&lens, &kicks);
     let drums = rule(&review, "hits_follow_the_drums");
     assert_eq!(drums["passed"], false);
-    let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker")).collect();
+    let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker") && f["bar"].is_null()).collect();
+    assert!(drums["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 13 && f["hits"] == 4), "and bar by bar: {drums:#}");
     assert_eq!(dense.iter().map(|f| f["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"), json!("Chorus"), json!("Chorus")], "{drums:#}");
 }
 
@@ -1402,4 +1403,71 @@ fn add_lane_answers_the_new_lanes_ids() {
     assert_eq!(many["lanes"].as_array().unwrap().iter().map(|l| (l["lane"].clone(), l["column"].clone())).collect::<Vec<_>>(), vec![(json!(3), json!(2)), (json!(4), Value::Null)]);
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 4);
+}
+
+/// The check takes `declared` as the review does: a dark count-in meant
+/// dark is listed under `declared`, and the check reads ok.
+#[test]
+fn the_check_takes_what_is_declared_dark() {
+    let (surface, lens) = song();
+    surface.call("marker.remove_region", json!({ "id": 1 })).unwrap();
+    surface.call("patch.set_focus_point", json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let placements = vec![
+        json!({ "lane": 1, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } }),
+        json!({ "lane": 2, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } }),
+    ];
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let plain = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    assert_eq!(plain["ok"], false, "the count-in before the verse is dark: {:#}", plain["findings"]);
+    let declared = lens.call("lighting.check", json!({ "per_second": 2, "declared": { "dark": ["before"] } })).unwrap();
+    assert_eq!(declared["ok"], true, "{:#}", declared["findings"]);
+    assert!(!declared["declared"].as_array().unwrap().is_empty());
+}
+
+/// The picture at the and of a beat says so (bar 7 beat 2.5, not 2), and
+/// takes `seconds` as well as `at`.
+#[test]
+fn the_picture_reports_a_fractional_beat_and_takes_seconds() {
+    let (_, lens) = song();
+    let at = lens.call("lighting.picture", json!({ "bar": 7, "beat": 2.5, "width": 64, "height": 64 })).unwrap()["at"].clone();
+    assert_eq!((at["bar"].clone(), at["beat"].clone(), at["seconds"].clone()), (json!(7), json!(2.5), json!(12.75)), "{at}");
+    let by_seconds = lens.call("lighting.picture", json!({ "seconds": 12.75, "width": 64, "height": 64 })).unwrap()["at"].clone();
+    assert_eq!(by_seconds, at);
+}
+
+/// A section's bars come from its start and end on the tempo map, a hair
+/// of rounding either way: a 2-bar intro ending a millisecond past bar 3's
+/// start is 2 bars, one starting a hair before its barline too.
+#[test]
+fn a_sections_bars_allow_for_rounding_at_its_edges() {
+    let (surface, lens) = song();
+    for id in 1..=3 {
+        surface.call("marker.remove_region", json!({ "id": id })).unwrap();
+    }
+    for (n, (name, start, end)) in [("Intro", 0.0, 4.0004), ("Verse", 4.0004, 19.9996), ("Build", 19.9996, 30.0)].into_iter().enumerate() {
+        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    }
+    let song = lens.call("lighting.song", json!({})).unwrap();
+    let bars: Vec<Value> = song["sections"].as_array().unwrap().iter().map(|s| s["bars"].clone()).collect();
+    assert_eq!(bars, vec![json!(2), json!(8), json!(5)], "{:#}", song["sections"]);
+}
+
+/// Five hits in one bar fail the review though the section's average is
+/// low; declared a band figure (`declared.busy_bars`), they pass.
+#[test]
+fn a_bar_with_five_hits_is_caught_unless_declared() {
+    let (_, lens) = song();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let mut placements = vec![json!({ "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } })];
+    for beat in [1.0, 1.5, 2.0, 3.0, 4.5] {
+        placements.push(json!({ "lane": 2, "at": { "bar": 9, "beat": beat, "beats": 0.25 }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
+    }
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    let review = lens.call("lighting.review", json!({})).unwrap();
+    let drums = rule(&review, "hits_follow_the_drums");
+    assert_eq!(drums["applies"], true, "hits with no drums: how many a bar is judged");
+    assert!(drums["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9 && f["hits"] == 5), "{drums:#}");
+    let declared = lens.call("lighting.review", json!({ "declared": { "busy_bars": [9] } })).unwrap();
+    assert!(!rule(&declared, "hits_follow_the_drums")["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9), "{declared:#}");
 }
