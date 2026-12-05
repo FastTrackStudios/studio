@@ -203,6 +203,12 @@ impl Lens {
                 object(json!({ "without_scheme": { "type": "boolean" } }), &[]),
             ),
             Op::new(
+                "lighting.desk_refresh",
+                Effect::Changes,
+                "Bring the desk up to the rig, palettes and scheme as they are now: each column gains the entries a desk made now would have and it lacks (a scheme's slots, their `<slot> Full` hits), a new group's columns are added; nothing on the desk is changed or removed, an entry made by hand stays. Run it after making or changing the scheme. Answers like lighting.desk_from_rig, with how many entries each group gained. One undo step.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
                 "lighting.convert_show",
                 Effect::Changes,
                 "A show programmed with looks and effects made presses of a desk made for it (a look column per lane's target, an FX column per effect's), playing as it did. Answers how many presses it made, how many clips no press plays (left as they were) and the desk. One undo step; refused while the show has a desk.",
@@ -309,6 +315,18 @@ impl Surface for Lens {
                 self.desk_made()?;
                 let project = self.project()?;
                 let mut answer = desk_summary(&project);
+                answer["palettes_made"] = made["palettes_made"].clone();
+                Ok(answer)
+            }
+            "lighting.desk_refresh" => {
+                let before: BTreeMap<u32, usize> = self.project()?.show.desk.columns.iter().map(|c| (c.id.0, c.entries.len())).collect();
+                let made = self.inner.call("desk_convert.refresh_desk", json!({}))?;
+                self.desk_made()?;
+                let project = self.project()?;
+                let mut answer = desk_summary(&project);
+                let added: usize = project.show.desk.columns.iter().map(|c| c.entries.len().saturating_sub(before.get(&c.id.0).copied().unwrap_or(0))).sum();
+                answer["added"] = json!(added);
+                answer["new_columns"] = json!(project.show.desk.columns.iter().filter(|c| !before.contains_key(&c.id.0)).count());
                 answer["palettes_made"] = made["palettes_made"].clone();
                 Ok(answer)
             }
@@ -1345,6 +1363,7 @@ fn rig(project: &ProjectState) -> Value {
                 "groups": groups.iter().filter(|group| group.chans.contains(&chan)).map(|group| group.name.clone()).collect::<Vec<_>>(),
                 "tags": patched.tags,
                 "cell": patched.cell,
+                "wheel_guessed": project.fixtures.get(&patched.fixture.fixture_type).is_some_and(|t| !t.colour.wheel.is_empty() && t.colour.wheel_guessed),
                 "master": project.patch.masters_of(&[chan]).first(),
             })
         })
