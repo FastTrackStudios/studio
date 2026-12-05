@@ -15,7 +15,7 @@ You have Studio's MCP: `studio mcp`. Everything here is a tool call: no files, n
 |---|---|
 | `lighting_song` | the sections with start/end in seconds, **bar** (from 1) and **beats** (quarter notes from the song's start), the markers, tempo and meter, the length |
 | `lighting_rig` | the fixtures (chan, name, type, `mover`, where they hang, their groups), the groups and how many fixtures each has, the focus points |
-| `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits, and positions that can't aim yet); the desk |
+| `lighting_palettes` | the colour, position, beam, intensity and fx palettes by name; the schemes (`Primary`, `Accent`… slots); the scheme in use; **`names`: every name a look or an effect may use** (`colours`, `positions`, `beams`, `effects` with which are one-shot hits); the desk |
 | `lighting_shows` | what's already programmed: lighting items, lanes, clips (with the section each starts in) |
 | `lighting_brief` | the song beyond its form: tempo and meter changes, the key, the markers with bars, and per section which tracks play and which enter or leave (the arrangement's density: where the energy is). Loudness isn't measured; it says so |
 
@@ -29,7 +29,7 @@ Write down, per section, one line: which group, which colour, which level, movin
 - **Colour by scheme slot, not by name**, when a scheme is in use: `Primary` for the song's main colour, `Accent` for the lift. Changing the scheme later recolours the whole show.
 - **Nothing dark by accident.** Every section has something lit unless the song asks for a blackout (an intro on a single spot, a dead stop): say so in your plan.
 - **Hits on markers** (`Hit`, `Drop`, a downbeat): a short clip, one bar or less, priority 4, on top of the section's look. A hit holds colour and level, never a position (movers stay where they are).
-- **Movers** (`mover: true`) take a position and may take a beam; give them their own lane. A position is a focus point by name (`lighting_rig`'s `focus_points`, e.g. `"Centre"`) or a position palette; Studio makes a focus point named this way a position palette the first time. A `pan_tilt` position palette is refused: the evaluator doesn't aim by it yet.
+- **Movers** (`mover: true`) take a position and may take a beam; give them their own lane. A position is a focus point by name (`lighting_rig`'s `focus_points`, e.g. `"Centre"`) or a position palette (a focus point, a direction or pan/tilt).
 - **One lane holds one clip at a time.** An effect over a look, or a hit over a section, goes on a lane of its own (give `lighting_start_show` more lanes, or `lighting_item_edit_lighting {"id": item, "edit": {"edit": "add_lane", "lane": n, "name": "Hits", "index": n}}`). A clip overlapping another on its lane is refused, saying so.
 - **No strobing faster than 3 times a second.** The check reports it, and the venue's safety rules clamp it anyway.
 

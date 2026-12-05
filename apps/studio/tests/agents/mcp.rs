@@ -159,7 +159,7 @@ fn an_mcp_client_acts_on_a_running_studio_its_window_and_sees_it() {
         let show = answer(&call("lighting_start_show", json!({ "lanes": [{ "name": "All" }] })).await).expect("a show");
         let item = show["item"].clone();
         let calls: Vec<Value> = (0..20)
-            .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.5, f64::from(n) * 0.5 + 0.5] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
+            .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.5, f64::from(n) * 0.5 + 0.4] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
             .collect();
         answer(&call("batch", json!({ "calls": calls, "label": "Twenty" })).await).expect("the batch");
         let clips = |shows: Value| shows["items"].as_array().and_then(|items| items.iter().find(|i| i["item"] == item)).map_or(0, |i| i["clips"].as_array().map_or(0, Vec::len));

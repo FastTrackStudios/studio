@@ -317,8 +317,10 @@ fn movers_aim_at_a_focus_point_by_name_and_the_check_finds_movers_never_aimed() 
     for (now, before) in aimed.iter().zip(&rest) {
         assert!((now.0 - before.0).abs() > 1.0 || (now.1 - before.1).abs() > 1.0, "aimed at Centre: {aimed:?} from rest {rest:?}");
     }
+    // The evaluator's own stage aims at the patch's focus points: nothing is
+    // added to the palettes for it.
     let palettes = lens.call("lighting.palettes", json!({})).unwrap();
-    assert!(palettes["palettes"]["position"].as_array().unwrap().iter().any(|p| p["name"] == "Centre"), "Centre became a position palette");
+    assert!(palettes["palettes"]["position"].is_null(), "{}", palettes["palettes"]);
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "never_aimed"), "{}", check["findings"]);
 }
@@ -355,7 +357,7 @@ fn many_placements_are_one_undo_step_and_one_refused_keeps_none() {
     let clips = |lens: &Lens| lens.call("lighting.shows", json!({})).unwrap()["items"][0]["clips"].as_array().unwrap().len();
     assert_eq!(clips(&lens), 4, "the refused batch kept nothing");
     surface.call("history.undo", json!({})).unwrap();
-    assert_eq!(clips(&lens), 0, "one undo takes all four back (the Audience palette was its own step)");
+    assert_eq!(clips(&lens), 0, "one undo takes all four back");
 }
 
 #[test]
