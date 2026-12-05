@@ -219,3 +219,37 @@ fn the_stage_reads_what_the_rig_shows() {
     assert!(lamp.colour[2] > 200 && lamp.colour[2] > lamp.colour[0], "a lamp's own blue: {:?}", lamp.colour);
     assert!(lamp.intensity > 0.9);
 }
+
+/// A press placed, an entry or a palette added, is a history update the
+/// size of the edit (the pilot's finding 5: 147 placements grew the
+/// history to 84 MB): on Room 138's song with its 109-column desk, each of
+/// 147 press clips added through the action the lens sends, a desk entry,
+/// a palette, kept to a few hundred bytes. (Times: the player's rebuild,
+/// what each edit costs most, is `ItemLights::rebuild`'s; not asserted.)
+#[test]
+fn a_placement_is_a_history_update_the_size_of_the_edit() {
+    let room = room();
+    let mut doc = loro_project::LoroProject::new(1);
+    doc.execute_all(&room.building_actions()).unwrap();
+    let columns: Vec<playback::ColumnId> = room.show.desk.columns.iter().filter(|c| c.name.ends_with(" level") || c.name.ends_with(" colour")).take(21).map(|c| c.id).collect();
+    let mut lit = LightingItem::default();
+    for (n, column) in columns.iter().enumerate() {
+        lit.lanes.push(Lane { column: Some(*column), ..Lane::new(LaneId(u32::try_from(n).unwrap() + 1), format!("lane {n}")) });
+    }
+    let item = lit.item(item::ItemId(1), track::TrackId(1), 0.0, 300.0);
+    doc.execute_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Lights") }), project::ProjectAction::Item(item::ItemAction::AddItem { item })]).unwrap();
+    for n in 0..147_u32 {
+        let column = columns[(n % 21) as usize];
+        let entry = room.show.desk.column(column).unwrap().entries[0].name.clone();
+        let clip = Clip::new(ClipId(n + 1), LaneId(n % 21 + 1), f64::from(n / 21) * 8.0, 8.0, ClipContent::Press { entry });
+        let action = lighting_item::LightingItemAction::EditLighting { id: item::ItemId(1), edit: lighting_item::Edit::AddClip { clip } };
+        let edits: Vec<project::ProjectAction> = action.to_item_actions(&doc.state().items).unwrap().into_iter().map(project::ProjectAction::from).collect();
+        let update = doc.execute_all(&edits).unwrap();
+        assert!(update.len() < 2_000, "clip {n}: {} bytes", update.len());
+    }
+    let entry = playback::Entry { id: playback::EntryId(99), name: "Extra".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+    let desk = doc.execute_all(&[project::ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: columns[0], entry, index: 99 })]).unwrap();
+    assert!(desk.len() < 2_000, "a desk entry: {} bytes (the desk was 747 KB a time)", desk.len());
+    let palette = doc.execute_all(&[project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Cold", palette::Body::Colour(palette::Colour::rgb(0.2, 0.4, 1.0))) })]).unwrap();
+    assert!(palette.len() < 1_000, "a palette: {} bytes", palette.len());
+}
