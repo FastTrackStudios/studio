@@ -257,8 +257,11 @@ pub(crate) struct Cooking {
     pub(crate) rate: time::SampleRate,
     /// Each song's lights, and a copy ready to offer (taken whole, so a
     /// switch copies nothing; another copy made after, off the switch).
-    pub(crate) cooked: Arc<Mutex<std::collections::HashMap<std::path::PathBuf, (lighting_item_player::Cooked, Option<lighting_item_player::Cooked>)>>>,
+    pub(crate) cooked: Arc<Mutex<Kept>>,
 }
+
+/// Each song's lights by folder, and its copy ready to offer.
+type Kept = std::collections::HashMap<std::path::PathBuf, (lighting_item_player::Cooked, Option<lighting_item_player::Cooked>)>;
 
 impl Cooking {
     fn key(folder: &Path) -> std::path::PathBuf {
