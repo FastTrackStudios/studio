@@ -190,10 +190,10 @@
       "red": 1.0
     },
     {
-      "blue": 0.02,
+      "blue": 0.032,
       "green": 0.0,
       "name": "Deep Red",
-      "red": 0.62
+      "red": 1.0
     },
     {
       "blue": 0.45,
@@ -232,10 +232,10 @@
       "red": 0.1
     },
     {
-      "blue": 0.75,
-      "green": 0.12,
+      "blue": 1.0,
+      "green": 0.16,
       "name": "Deep Blue",
-      "red": 0.05
+      "red": 0.067
     },
     {
       "blue": 0.72,
@@ -274,10 +274,10 @@
       "red": 0.1
     },
     {
-      "blue": 0.12,
-      "green": 0.45,
+      "blue": 0.267,
+      "green": 1.0,
       "name": "Deep Green",
-      "red": 0.02
+      "red": 0.044
     },
     {
       "blue": 1.0,
@@ -304,10 +304,10 @@
       "red": 0.72
     },
     {
-      "blue": 0.62,
-      "green": 0.14,
+      "blue": 1.0,
+      "green": 0.226,
       "name": "Deep",
-      "red": 0.08
+      "red": 0.129
     },
     {
       "blue": 0.28,

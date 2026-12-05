@@ -565,3 +565,22 @@ fn a_white_hit_on_the_towers_leaves_the_masters_white() {
         assert!(b[8..11].iter().all(|v| *v >= 150), "{hit}: the bar's RGB {:?}", &b[8..11]);
     }
 }
+
+/// A Deep colour reaches full output (the owner, on the recital pilots:
+/// Deep Red at Full rendered at 62%, Deep Blue at Low at 0.226; agents
+/// raised levels to make up for it). The profile's Deep colours are
+/// written at full, their hue as it was: a level press sets the output.
+#[test]
+fn a_deep_colour_reaches_full_output() {
+    let room = room();
+    let (colour, level) = (column(&room, "Trees colour"), column(&room, "Trees level"));
+    for deep in ["Deep Red", "Deep Blue", "Deep Green", "Deep Amber", "Deep"] {
+        for (press, want) in [("Full", 1.0_f32), ("Low", 0.3)] {
+            let read = shown(&room, &[pressing(&[(colour, deep, 1.0), (level, press, 1.0)])]);
+            for par in of_group(&room, &read, "Trees") {
+                let f = &par.fixture;
+                assert!((f.intensity - want).abs() < 0.02, "{deep} at {press}: {} gives out {:.3}, not {want}", f.name, f.intensity);
+            }
+        }
+    }
+}
