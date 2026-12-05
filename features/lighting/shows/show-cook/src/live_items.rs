@@ -51,6 +51,9 @@ struct Prepared {
     /// When it starts, on the show clock: its one-shot effects count from
     /// there. `None` inside a nested item.
     taken: Option<f32>,
+    /// An effect that only moves relatively ([`crate::items::moves_relatively`]):
+    /// its pan and tilt are offsets from the rest, added over the frame's.
+    relative: bool,
 }
 
 /// The show-clock time of `seconds`.
@@ -463,10 +466,15 @@ impl ItemLights {
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
         let (none, floor) = (alloc.set(), alloc.map());
         let position = bars_at(tempo, at);
+        // Relative movers' pan and tilt offsets, added over the frame's once
+        // every contribution is in (whatever its lane, it moves the aim).
+        let mut moved: Map<'_, (ChanId, Attribute), f32> = alloc.map();
         for found in &found {
+            let mut relative = false;
             let (player, on) = match found.clip {
                 Source::Clip(clip) => {
                     let prepared = &mut clips[clip];
+                    relative = prepared.relative;
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = (found.at * seconds_per_beat) as f32;
                     prepared.player.set_elapsed(elapsed);
@@ -484,6 +492,11 @@ impl ItemLights {
             let level = found.level as f32;
             for (key, value) in values {
                 if !plays(&key.0) {
+                    continue;
+                }
+                if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
+                    let rest = defaults.get().get(&key).copied().unwrap_or(0.0);
+                    *moved.entry(key).or_insert(0.0) += value - rest;
                     continue;
                 }
                 let value = if key.1 == Attribute::Dimmer { value * level } else { value };
@@ -508,6 +521,10 @@ impl ItemLights {
             if found.blend == Blend::Ltp {
                 intents.extend(own.into_iter().filter(|(chan, _)| plays(chan)));
             }
+        }
+        for (key, offset) in moved.iter() {
+            let base = out.get(key).copied().unwrap_or_else(|| defaults.get().get(key).copied().unwrap_or(0.0));
+            out.insert(key.clone(), base + offset);
         }
         // The hand take, over everything: the latest for what it sets, the
         // higher of the two for a dimmer.
@@ -754,10 +771,12 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     player,
                     on: c.target.map(|_| chans),
                     taken: Some(taken_at(clip)),
+                    relative: false,
                 });
                 return;
             }
             let taken_time = own.map(taken_at);
+            let relative = matches!(c.content, ClipContent::Effect { effect, .. } if crate::items::moves_relatively(effect, &show));
             if let Some((player, on)) = taken(&c, lists, &show, stage, taken_time.unwrap_or(0.0)) {
                 clips.push(Prepared {
                     item: index,
@@ -765,6 +784,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     player,
                     on,
                     taken: taken_time,
+                    relative,
                 });
             }
         });

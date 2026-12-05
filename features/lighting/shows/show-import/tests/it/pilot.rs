@@ -253,3 +253,31 @@ fn a_placement_is_a_history_update_the_size_of_the_edit() {
     let palette = doc.execute_all(&[project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Cold", palette::Body::Colour(palette::Colour::rgb(0.2, 0.4, 1.0))) })]).unwrap();
     assert!(palette.len() < 1_000, "a palette: {} bytes", palette.len());
 }
+
+/// A movement effect moves each head about where the look aims it (the
+/// second pilot's finding 1: with "circle" on the movers aimed at
+/// Audience Front, every head had the circle's own pan and tilt). Under
+/// circle, sway and nod the four heads keep their aim's spread, all
+/// moved by one offset.
+#[test]
+fn a_movement_effect_moves_each_head_about_its_aim() {
+    let room = room();
+    let heads = |fx: Option<&str>| -> Vec<(f32, f32)> {
+        let mut presses = vec![(column(&room, "Movers position"), "Audience Front", 1.0), (column(&room, "Movers level"), "Full", 1.0)];
+        if let Some(fx) = fx {
+            presses.push((column(&room, "Movers FX"), fx, 1.0));
+        }
+        let read = shown(&room, &[pressing(&presses)]);
+        of_group(&room, &read, "Movers").iter().map(|r| (r.fixture.pan.unwrap(), r.fixture.tilt.unwrap())).collect()
+    };
+    let aimed = heads(None);
+    assert!(aimed.windows(2).any(|w| (w[0].0 - w[1].0).abs() > 5.0), "the heads aim apart: {aimed:?}");
+    for fx in ["circle", "sway", "nod"] {
+        let moved = heads(Some(fx));
+        let offset = (moved[0].0 - aimed[0].0, moved[0].1 - aimed[0].1);
+        for (head, (now, was)) in moved.iter().zip(&aimed).enumerate() {
+            assert!((now.0 - was.0 - offset.0).abs() < 2.5 && (now.1 - was.1 - offset.1).abs() < 2.5, "{fx}, head {head}: {now:?} from {was:?}, the others moved by {offset:?}");
+        }
+        assert!(moved != aimed, "{fx} moves them");
+    }
+}
