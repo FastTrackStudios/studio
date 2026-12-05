@@ -3,7 +3,11 @@
 //! edits the item and the player follows it as fast as it can (each edit
 //! built and handed over) and four more threads spin on the CPU. The
 //! playhead loops round every two seconds and stops now and then. The loop
-//! runs until enough edits were made, counted, never timed.
+//! runs until enough edits were made, counted, never timed. Once with a
+//! cue on one par; once on Room 138 with effects pressed over a look, as
+//! a desk's FX columns play (a chase over the wall bars' level, a colour
+//! cycle and a strobe chase on the tower lamps: an effect played over the
+//! layers below, the colour it moves, the towers' one strobe byte).
 
 use std::{
     sync::{
@@ -97,11 +101,65 @@ fn item(fade: f64) -> item::Item {
     read.item(ItemId(1), TrackId(1), 0.0, 2.0)
 }
 
+/// Room 138 with Studio's profile: its effects, palettes and rig.
+fn room138() -> Stage {
+    let data = lighting_data::root().join("data");
+    let mut library = light_fixture::Library::load_dir(data.join("fixtures"));
+    library.load_aliases(data.join("gdtf/aliases.json"));
+    Stage::from_venue(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &library).expect("Room 138 reads")
+}
+
+/// A look on the wall bars and the tower lamps (a level and a colour) with
+/// effects over it, the chase's length `n % 4` beats longer each edit.
+fn effects(n: u32) -> item::Item {
+    use lighting_item::{Palettes, PresetKind, TimingOverride};
+    use palette::Target;
+    let look = |colour: &str| ClipContent::Preset {
+        kind: PresetKind::Set,
+        name: format!("{colour} look"),
+        palettes: Palettes { colour: Some(colour.into()), level: Some(0.6), ..Palettes::default() },
+    };
+    let effect = |name: &str| ClipContent::Effect {
+        effect: name.into(),
+        bars: None,
+        params: std::collections::BTreeMap::new(),
+        tricks: None,
+        trick_preset: None,
+        timing: TimingOverride::default(),
+    };
+    let lanes = [
+        ("Wall Bars", look("Blue")),
+        ("Wall Bars", effect("chase")),
+        ("Tower Lamps", look("Red")),
+        ("Tower Lamps", effect("colour cycle")),
+        ("Tower Lamps", effect("strobe chase")),
+    ];
+    let mut read = LightingItem::default();
+    for (n_lane, (group, content)) in lanes.into_iter().enumerate() {
+        let lane = LaneId(u32::try_from(n_lane + 1).unwrap());
+        read.lanes.push(Lane { target: Some(Target::Group(group.into())), ..Lane::new(lane, group) });
+        let length = if n_lane == 1 { 4.0 + f64::from(n % 4) } else { 8.0 };
+        read = read.apply(&Edit::AddClip { clip: Clip::new(ClipId(lane.0), lane, 0.0, length, content) }).unwrap();
+    }
+    read.item(ItemId(1), TrackId(1), 0.0, 2.0)
+}
+
 #[test]
 fn processing_allocates_nothing_while_the_item_is_edited() {
+    allocates_nothing(stage(), &show(), |n| item(f64::from(n % 4)));
+}
+
+#[test]
+fn effects_over_a_look_allocate_nothing_while_the_item_is_edited() {
+    allocates_nothing(room138(), &[], effects);
+}
+
+/// `process` on `stage` with `lists`, an editor making `made(n)` as fast as
+/// it can: nothing allocated on the counted thread.
+fn allocates_nothing(stage: Stage, lists: &[show::CueList], made: fn(u32) -> item::Item) {
     let (controller, mut processor) = LightingItemPlayer::offline();
     let source = LightingSource::default();
-    source.set(stage(), &show());
+    source.set(stage, lists);
     let follower = Follower::new(controller, RATE, 40, source);
     let mut rig = Rig::new(
         &processor,
@@ -113,9 +171,9 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
     );
     // Something to play before the editor starts.
     let (tempo, timebases) = (TempoMap::constant(120.0, TimeSignature::COMMON), Timebases::default());
-    follower.follow(&[&item(1.0)], &Song::new(&tempo, &timebases));
+    follower.follow(&[&made(0)], &Song::new(&tempo, &timebases));
     let done = Arc::new(AtomicBool::new(false));
-    let made = Arc::new(AtomicU32::new(0));
+    let edits_made = Arc::new(AtomicU32::new(0));
     let spinners: Vec<_> = (0..4_u64)
         .map(|i| {
             let done = done.clone();
@@ -131,15 +189,15 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
         })
         .collect();
     let editor = {
-        let (done, made) = (done.clone(), made.clone());
+        let (done, counted) = (done.clone(), edits_made.clone());
         thread::spawn(move || {
             let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
             let timebases = Timebases::default();
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
-                let edited = item(f64::from(n % 4));
+                let edited = made(n);
                 follower.follow(&[&edited], &Song::new(&tempo, &timebases));
-                made.fetch_add(1, Ordering::Relaxed);
+                counted.fetch_add(1, Ordering::Relaxed);
                 n += 1;
             }
             n
@@ -149,7 +207,7 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
         let mut block = Block::new(0, 256, RATE);
         let mut sent = 0_usize;
         let mut n = 0_i64;
-        while n < 20_000 || made.load(Ordering::Relaxed) < 200 {
+        while n < 20_000 || edits_made.load(Ordering::Relaxed) < 200 {
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 input.push(TimelineEvent {
