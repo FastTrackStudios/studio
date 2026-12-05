@@ -120,3 +120,33 @@ fn the_stage_is_drawn_from_above_in_the_fixtures_colours() {
     let file = stage_picture::png(&stage, (w, h));
     assert_eq!(&file[..8], b"\x89PNG\r\n\x1a\n");
 }
+
+/// A fixture's lamps are drawn beside it, not under it (#1149: the top
+/// view hid a tower's lamps under its own record's disc and its mover's):
+/// a fixture and its six lamps all at one place, each lamp its own colour,
+/// every lamp's colour is somewhere in the picture.
+#[test]
+fn a_fixtures_lamps_are_drawn_beside_it() {
+    let fixture = |cell: Option<u8>, colour: [u8; 3]| stage_picture::StageFixture {
+        chan: 1,
+        name: "tower".into(),
+        x: 0.0,
+        y: 0.0,
+        kind: Kind::Wash,
+        intensity: 1.0,
+        colour,
+        pan: None,
+        tilt: None,
+        patched: true,
+        cell,
+    };
+    let colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255]];
+    let mut fixtures = vec![fixture(Some(0), [255, 255, 255])];
+    fixtures.extend(colours.iter().enumerate().map(|(n, c)| fixture(Some(u8::try_from(n + 1).unwrap()), *c)));
+    let (w, h) = (300_u32, 300_u32);
+    let rgba = stage_picture::draw(&stage_picture::StagePicture { fixtures }, (w, h));
+    for colour in colours {
+        assert!(rgba.chunks(4).any(|px| px[..3] == colour), "lamp {colour:?} drawn");
+    }
+    assert!(rgba.chunks(4).any(|px| px[..3] == [255, 255, 255]), "the fixture's own disc too");
+}
