@@ -2482,9 +2482,10 @@ pub fn apply_ambient(settings: Res<VizSettings>, mut ambient: ResMut<GlobalAmbie
 /// A dial of one is a dim room's worklight; the shipped 0.15 is a
 /// couple of lux, just enough to find the truss by. Calibrated against
 /// `app::STAGE_EV100` the same as the fixtures are: this was 200 under
-/// Bevy's Blender exposure, and the stage camera is 3.6 stops more
-/// open than that.
-pub const AMBIENT_LUX_PER_UNIT: f32 = 200.0 / 12.0;
+/// Bevy's Blender exposure, and the stage camera is 4.6 stops more
+/// open than that (a stop more since the lights were raised for the
+/// haze: the worklight halved to look as it did).
+pub const AMBIENT_LUX_PER_UNIT: f32 = 200.0 / 24.0;
 
 
 

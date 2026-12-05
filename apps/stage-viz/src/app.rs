@@ -666,9 +666,12 @@ impl RenderQuality {
 /// deck and leaves a 150 W beam fixture saturating through its core.
 /// Between Bevy's `EV100_INDOOR` (7) and a dim room; the old
 /// `--exposure 12` multiplier on Bevy's Blender default (9.7) is
-/// `9.7 - log2(12)`, which is where this number comes from.
+/// `9.7 - log2(12)`, which was 6.1. A stop more open since (#1149, the
+/// owner's answer to the recital pilots: a song's colours, Gold above
+/// all, read dark and olive through the haze; a stop up they read as
+/// themselves, the beams' cores still short of clipping).
 // r[impl viz.exposure] - one EV100 for the stage
-pub const STAGE_EV100: f32 = 6.1;
+pub const STAGE_EV100: f32 = 5.1;
 
 /// The camera's exposure: `STAGE_EV100` less `ev_offset` stops, so a
 /// positive offset opens the camera up.
