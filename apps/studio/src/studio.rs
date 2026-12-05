@@ -569,10 +569,12 @@ impl Studio {
         }
     }
 
-    /// Shut the folders the golden template shows shut on open (the
-    /// utility and reference tracks, the bus tree), and a chart's folder
-    /// (its row the whole chart, its tracks its parts: #1139), each the
-    /// first time this window sees it.
+    /// Shut every top-level folder (old Studio's window: a session opens as
+    /// its families, one row each, `daw-view/src/folds.rs` `tops: true` at
+    /// 6985ad98f), the folders the golden template shows shut on open at
+    /// any depth (each drum's mics, the bass, the keys…), and a chart's
+    /// folder (its row the whole chart, its tracks its parts: #1139), each
+    /// the first time this window sees it: opened by hand, it stays open.
     fn shut_on_open(&mut self, project: &ProjectState) {
         let version = self.shared.version();
         if self.shut_looked.as_ref() == Some(&version) {
@@ -688,16 +690,16 @@ pub fn named(action: ProjectAction) -> Option<Action> {
 /// The top-level folders the golden template shows shut on open, by name.
 static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| golden_template::golden().mix.order.shut);
 
-/// The folders of `project` named in `names` (any case), or holding the
-/// whole of a chart (an item of their own with its text), that `seen`
-/// hasn't had yet, now in it.
+/// The folders of `project` at the top level, named in `names` (any case,
+/// at any depth), or holding the whole of a chart (an item of their own
+/// with its text), that `seen` hasn't had yet, now in it.
 fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
     let tracks = project.tracks.all();
     let holds_chart = |track: track::TrackId| project.items.on(track).any(|item| item.data.contains_key(midi_conventions::chart::SOURCE));
     tracks
         .iter()
         .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
-        .filter(|track| names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id))
+        .filter(|track| track.parent.is_none() || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id))
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
         .collect()
@@ -721,7 +723,7 @@ mod shut_tests {
         ]);
         let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned(), "Kick".to_owned()];
         let mut seen = std::collections::HashSet::new();
-        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix, kick], "named folders, at any depth; an empty track of the name isn't a folder");
+        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix, drums, kick], "every top-level folder (old Studio's families), and named ones at any depth; an empty track of the name isn't a folder");
         assert!(shut_on_open(&project, &names, &mut seen).is_empty(), "once: opened again, it stays open");
         for name in ["MIX BUS", "Kick", "Lead Harm", "Keys"] {
             assert!(SHUT_ON_OPEN.iter().any(|shut| shut == name), "the template's list has {name}: {:?}", *SHUT_ON_OPEN);

@@ -1128,46 +1128,46 @@ groups (
         prefix GDE
         patterns (click metronome count guide cue shakeprint "shake print" "shaker print" clickprint "click print")
         exclude (buss bus headphone headphones)
-        color "#f1f5f9"
+        color "#94a3b8"
         icon metronome
         bus "CLICK + GUIDE BUS"
         groups (
             @group{
                 name PRINTS
                 patterns (clickprint "click print" shakeprint "shake print" "shaker print")
-                color "#f1f5f9"
+                color "#94a3b8"
                 icon metronome
             }
             @group{
                 name Click
                 patterns (click "click track" "shaker guide" "guide shaker" "shaker click" metronome met tempo "tempo track")
                 exclude (print clickprint "click print" shakeprint "shake print" "shaker print")
-                color "#f1f5f9"
+                color "#94a3b8"
                 icon metronome
             }
             @group{
                 name Count
                 patterns (count "count in" count-in countin "count off" 1234 "one two three four" "intro count")
-                color "#f1f5f9"
+                color "#94a3b8"
                 icon metronome
             }
             @group{
                 name Cues
                 patterns (guide "guide track" "guide vox" "guide vocal" sections "sections guide" "section guide" "tracks guide" cue "cue track" callout callouts "call out" "call outs" iem "in ear" in-ear "monitor cue" "ear cue")
                 exclude (buss bus headphone headphones clickprint "click print" shakeprint "shake print" "shaker print")
-                color "#f1f5f9"
+                color "#94a3b8"
                 icon metronome
             }
             @group{
                 name Sections
                 patterns ("pre chorus" pre-chorus prechorus "post chorus" post-chorus postchorus breakdown interlude instrumental ending tag vamp turnaround refrain acapella "a capella" exhortation "section 1" "section 2" "section 3" "section 4" "section 5" "section 6" "section 7")
-                color "#f1f5f9"
+                color "#94a3b8"
                 icon sections
             }
             @group{
                 name "Dynamic Cues"
                 patterns (build "slowly build" "all in" all-in allin softly soft hold break hits hit "drums in" "bass in" "keys in" "guitars in" "band in" "big ending" "big end" "last time" final "key change up" "key change down" modulation "mod up" "mod down" "ad lib" ad-lib adlib "worship freely" "free worship" spontaneous crescendo decrescendo fade "fade out" "fade in" stop tacet rest wait)
-                color "#f1f5f9"
+                color "#94a3b8"
                 icon metronome
             }
         )
@@ -1218,7 +1218,7 @@ buses (
     {name "VOX BUS", parent "MIX BUS"}
     {name "LEAD VOX BUS", parent "VOX BUS", sources ("Vocals/Lead" Vocals), color "#ec4899"}
     {name "BGV BUS", parent "VOX BUS", sources ("Vocals/BGVs" Choir), color "#f9a8d4"}
-    {name "CLICK + GUIDE BUS", sources (Guide), aliases ("GUIDE BUS" "CLICK BUS" "CLICK/GUIDE BUS" "CLICK + GUIDE"), color "#f1f5f9"}
+    {name "CLICK + GUIDE BUS", sources (Guide), aliases ("GUIDE BUS" "CLICK BUS" "CLICK/GUIDE BUS" "CLICK + GUIDE"), color "#94a3b8"}
     {name "HEADPHONE MIXES", sources (Headphones), aliases ("HEADPHONE BUS" "CUE BUS" "HP BUS" HEADPHONES), color "#475569"}
     {name "TALKBACK BUS", sources (Talkback), aliases ("TB BUS" "COMMS BUS"), color "#a8a29e"}
     {name "UTILITY BUS", sources (Reference "Reference/Stem Split"), color "#64748b"}

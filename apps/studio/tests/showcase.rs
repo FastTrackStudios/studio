@@ -27,6 +27,10 @@ clients (
     {name Sam, theme studio, screenset Collaborate}
 )
 steps (
+    // A session opens with its top-level folders shut (old Studio's
+    // families, one row each): the drums opened to reach Kick and Snare.
+    {at 0.1, who Cody, does action, name timeline.fold_track, args "{\"track\": 1, \"folded\": false}"}
+    {at 0.1, who Ana, does action, name timeline.fold_track, args "{\"track\": 1, \"folded\": false}"}
     {at 0.2, who Sam, does drag, on "the fader of track Bass", by "0 -40"}
     {at 0.5, who Cody, does click, on "the mute button of track Kick"}
     {at 0.5, who Ana, does click, on "the solo button of track Snare"}
@@ -47,6 +51,11 @@ fn three_people_run_a_script_and_see_the_same_project() {
     let strip = |name: &str, seconds: f64| Still { name: name.into(), client: 2, seconds, element: Some("the fader of track Bass".into()) };
     let (run, room) = filmed(vec![strip("before", 0.0), strip("after", 1.9)]);
     for report in &run.reports {
+        if report.step.via_action() {
+            // The folders opened: each window's own view, by its action.
+            assert!(matches!(report.outcome, Outcome::ViaAction), "step {} ({}): {:?}", report.step.index, report.step.says, report.outcome);
+            continue;
+        }
         assert!(matches!(report.outcome, Outcome::Done(ref changed) if changed.contains(&"document")), "step {} ({}): {:?}", report.step.index, report.step.says, report.outcome);
     }
     assert_eq!(run.frames.len(), 20, "2 s at 10 frames a second");
@@ -88,6 +97,9 @@ fn the_shipped_scripts_run_to_their_end() {
         }
         let opens = view_fixtures::named(script.opens.as_deref().unwrap_or("empty")).expect("its fixture").project;
         let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("its windows");
+        // Written with every folder open: a session now opens as its
+        // families, each shut (old Studio's window), so open them first.
+        open_every_folder(&mut room, &opens);
         let run = runner::run(&script, &mut room, &Filming { frames: false, ..Filming::default() }).expect("it runs");
         assert_eq!(run.reports.len(), script.steps.len(), "{name}: every step was tried");
         let projects = room.projects();
@@ -111,6 +123,24 @@ fn the_shipped_scripts_run_to_their_end() {
             assert!(tree(2, &mut room).contains("data-presence=time data-person=Cody"), "{name}: Cody's time selection in Sam's window");
         }
     }
+}
+
+/// Every folder of `project` opened in every window of `room`, once each
+/// window has seen the session (and shut its top-level folders, as a
+/// session opens).
+fn open_every_folder(room: &mut ShowRoom, project: &project::ProjectState) {
+    use showcase_kit::runner::Room as _;
+    for frame in 0..5 {
+        room.advance(f64::from(frame) * 16.0);
+    }
+    let tracks = project.tracks.all();
+    let folders: Vec<u64> = tracks.iter().filter(|t| tracks.iter().any(|c| c.parent == Some(t.id))).map(|t| t.id.0).collect();
+    for window in room.windows() {
+        for folder in &folders {
+            window.action("timeline.fold_track", &format!("{{\"track\": {folder}, \"folded\": false}}"), 80.0).expect("a folder opens");
+        }
+    }
+    room.advance(96.0);
 }
 
 /// A track renamed in one window takes its name's colour (the engine's
