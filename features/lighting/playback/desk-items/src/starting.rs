@@ -41,12 +41,23 @@ pub struct Starting {
     pub scenes: Vec<(String, lighting_item::Palettes)>,
 }
 
+/// What an effect needs of a group's fixtures to show at all: a movement
+/// effect a head that moves, a beam effect a zoom, iris, focus or gobo, a
+/// strobe effect a strobe channel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Needs {
+    pub moves: bool,
+    pub beam: bool,
+    pub strobe: bool,
+}
+
 /// What a group's fixtures can do, any of them.
 #[derive(Debug, Clone, Copy, Default)]
 struct Can {
     colour: bool,
     moves: bool,
     beam: bool,
+    strobe: bool,
 }
 
 fn can(patch: &Patch, fixtures: &FixtureLibrary, chans: &[u32]) -> Can {
@@ -59,6 +70,7 @@ fn can(patch: &Patch, fixtures: &FixtureLibrary, chans: &[u32]) -> Can {
         can.colour |= attributes.iter().any(|a| matches!(a, Attribute::ColorAdd { .. } | Attribute::ColorWheel { .. }));
         can.moves |= attributes.iter().any(|a| matches!(a, Attribute::Pan | Attribute::Tilt));
         can.beam |= attributes.iter().any(|a| matches!(a, Attribute::Zoom | Attribute::Iris | Attribute::Focus | Attribute::GoboWheel { .. }));
+        can.strobe |= attributes.iter().any(|a| matches!(a, Attribute::Strobe));
     }
     can
 }
@@ -110,6 +122,17 @@ fn entries(palettes: &[PaletteRef], off: bool, mode: Mode) -> Vec<Entry> {
 /// Never: the columns and entries are named uniquely here.
 #[must_use]
 pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palettes, effects: &[(String, bool)], scenes: &[String]) -> Starting {
+    starting_desk_needing(patch, fixtures, palettes, effects, &|_| Needs::default(), scenes)
+}
+
+/// [`starting_desk`], each group's FX column holding only the effects its
+/// fixtures can show (`needs`: what each effect, by name, needs): no
+/// movement effect on a group that doesn't move, no beam effect on one
+/// with no beam, no strobe effect on one with no strobe (#1149, the
+/// recital pilots: wall sweep on the wall bars did nothing, as nothing
+/// there moves; their 24-channel mode has no strobe).
+#[must_use]
+pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palettes, effects: &[(String, bool)], needs: &dyn Fn(&str) -> Needs, scenes: &[String]) -> Starting {
     let mut book = Book { show: palettes, made: Vec::new() };
     let named: Vec<PaletteRef> = [("Low", 0.3), ("Half", 0.5), ("Soft", 0.6), ("High", 0.8), ("Full", 1.0)].iter().map(|(name, level)| book.named(PaletteKind::Intensity, name, Body::Intensity(Intensity { level: *level }))).collect();
     let full = named.last().cloned().expect("Full is named");
@@ -172,7 +195,15 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
         if can.beam && !beams.is_empty() {
             add(format!("{group} beam"), target, Family::Beam, Tier::Look, entries(&beams, false, Mode::Latch));
         }
-        add(format!("{group} FX"), target, Family::Fx, Tier::Look, entries(&loops, true, Mode::Latch));
+        let shows = |fx: &&PaletteRef| {
+            let needs = book.show.palettes.iter().chain(&book.made).find(|p| p.name == fx.name).and_then(|p| match &p.body {
+                Body::Fx(body) => Some(needs(&body.effect)),
+                _ => None,
+            });
+            needs.is_none_or(|needs| (!needs.moves || can.moves) && (!needs.beam || can.beam) && (!needs.strobe || can.strobe))
+        };
+        let group_loops: Vec<PaletteRef> = loops.iter().filter(shows).cloned().collect();
+        add(format!("{group} FX"), target, Family::Fx, Tier::Look, entries(&group_loops, true, Mode::Latch));
         let mut hits = entries(&[full.clone()], false, Mode::Flash);
         if can.colour {
             hits.extend(colour_hits.iter().cloned());
