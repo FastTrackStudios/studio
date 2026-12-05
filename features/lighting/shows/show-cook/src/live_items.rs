@@ -95,17 +95,19 @@ pub struct Played(Option<Arc<PlayedStack>>);
 struct PlayedStack {
     rate: SampleRate,
     hz: u32,
+    start: f64,
     landed: Vec<CuePlayer>,
     fading: Vec<Option<CuePlayer>>,
     landed_at: Vec<Option<u64>>,
 }
 
 impl Played {
-    fn of(stacks: &[Stack], rate: SampleRate, hz: u32) -> Played {
+    fn of(stacks: &[Stack], (rate, hz, start): (SampleRate, u32, f64)) -> Played {
         Played(stacks.first().map(|stack| {
             Arc::new(PlayedStack {
                 rate,
                 hz,
+                start,
                 landed: stack.landed.clone(),
                 fading: stack.fading.clone(),
                 landed_at: stack.landed_at.clone(),
@@ -136,6 +138,10 @@ struct State {
     /// The hit clips, each a trigger at its clip's start: old Studio's
     /// trigger bus, advanced frame by frame with the playhead.
     triggers: TriggerBus,
+    /// Where the show's own time starts on the timeline
+    /// (`items::show_start`): every clip, take and hit plays on the
+    /// seconds since.
+    start: f64,
     /// The frame evaluated last, to tell a jump from play.
     last_k: Option<u64>,
     silent: bool,
@@ -258,7 +264,7 @@ impl ItemLights {
     #[must_use]
     pub fn rebuild_around(playing: &PlayingItems<'_>, at_least: usize, spans: &[(f64, f64)], before: &Played) -> (ItemLights, Played) {
         let lights = ItemLights::make(playing, Some((at_least, spans)), before.0.as_deref());
-        let played = Played::of(&lights.state.stacks, playing.rate, playing.hz);
+        let played = Played::of(&lights.state.stacks, (playing.rate, playing.hz, lights.state.start));
         (lights, played)
     }
 
@@ -267,7 +273,7 @@ impl ItemLights {
     /// it's built, before any frame is read through it.
     #[must_use]
     pub fn played(&self) -> Played {
-        Played::of(&self.state.stacks, self.state.rate, self.state.hz)
+        Played::of(&self.state.stacks, (self.state.rate, self.state.hz, self.state.start))
     }
 
     /// The working memory this build sized (what [`ItemLights::rebuild`]
@@ -299,8 +305,9 @@ impl ItemLights {
             .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item.clone(), stage.looks_named(read))))
             .collect();
         let song = crate::list::song_tempo(tempo);
-        let clips = prepare(stage, lists, &items, tempo);
-        let stacks = stacks(stage, &items, tempo, &song, (*rate, *hz), before);
+        let start = crate::items::show_start(items.iter().map(|(item, _)| item));
+        let clips = prepare(stage, lists, &items, tempo, start);
+        let stacks = stacks(stage, &items, tempo, &song, (*rate, *hz, start), before);
         let triggers = hits(stage, &items, tempo, &song);
         let hand = hand.and_then(|(list, cue)| {
             let taken = lists.get(&list)?.iter().find(|(id, _)| *id == cue)?.1.clone();
@@ -328,6 +335,7 @@ impl ItemLights {
             stacks,
             hand,
             triggers,
+            start,
             last_k: None,
             silent: false,
         };
@@ -392,6 +400,7 @@ impl ItemLights {
             stacks: Vec::new(),
             hand: None,
             triggers: TriggerBus::new(Vec::new()),
+            start: 0.0,
             last_k: None,
             silent: true,
         };
@@ -494,6 +503,7 @@ impl ItemLights {
             stacks,
             hand,
             triggers,
+            start,
             ..
         } = &mut self.state;
         let bpm = tempo.tempo_at(at);
@@ -507,8 +517,9 @@ impl ItemLights {
             alloc,
             ..stage.show(speeds)
         };
+        // The show's own time (#1160); the hand take, played over it, on it too.
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        let clock = at.0 as f32;
+        let clock = (at.0 - *start) as f32;
         // The hits: what rings, added over everything below.
         if !again {
             triggers.advance(bars_at(tempo, at), clock);
@@ -709,7 +720,7 @@ impl State {
         for j in from..k {
             let at = seconds_of(j, self.rate, self.hz);
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            let (clock, bpm) = (at.0 as f32, self.tempo.tempo_at(at) as f32);
+            let (clock, bpm) = ((at.0 - self.start) as f32, self.tempo.tempo_at(at) as f32);
             if let Some(song) = self.speeds.get_mut("Song") {
                 *song = bpm;
             }
@@ -810,7 +821,8 @@ fn chain<'c>(read: &'c LightingItem, clip: &'c lighting_item::Clip, on: &patch::
 
 /// Every clip of `items` that can play, its content taken and prepared,
 /// sorted by item and path.
-fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: &TempoMap) -> Vec<Prepared> {
+/// On the show's own time, from `start` (`items::show_start`).
+fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: &TempoMap, start: f64) -> Vec<Prepared> {
     let nested = |id: ItemId, f: &mut dyn FnMut(&LightingItem)| {
         if let Some((_, read)) = items.iter().find(|(item, _)| item.id == id) {
             f(read);
@@ -825,7 +837,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
         speeds.insert("Song".to_string(), bpm);
         let show = stage.show(&speeds);
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
-        let taken_at = |clip: &lighting_item::Clip| take_time(tempo.seconds_at(time::Beats(origin + clip.start / item.rate.max(f64::MIN_POSITIVE))).0);
+        let taken_at = |clip: &lighting_item::Clip| take_time(tempo.seconds_at(time::Beats(origin + clip.start / item.rate.max(f64::MIN_POSITIVE))).0 - start);
         read.leaves(&nested, &mut |c: ContributionRef<'_>| {
             let own = match c.path {
                 [id] => read.clip(*id),
@@ -977,15 +989,16 @@ impl Stack {
 /// that crossfades, the one before it taken on at its start. Every one
 /// prepared.
 ///
-/// From `before` (the build before's, at this rate), the takes it left
-/// that this list's cues don't change kept as they were, and the
+/// On the show's own time, from `start` (`items::show_start`). From
+/// `before` (the build before's, at this rate and start), the takes it
+/// left that this list's cues don't change kept as they were, and the
 /// play-through resumed from the last of them.
 fn stacks(
     stage: &Stage,
     items: &[(Item, LightingItem)],
     tempo: &TempoMap,
     song: &song_map::TempoMap,
-    (rate, hz): (SampleRate, u32),
+    (rate, hz, start): (SampleRate, u32, f64),
     before: Option<&PlayedStack>,
 ) -> Vec<Stack> {
     let mut out = Vec::new();
@@ -998,7 +1011,7 @@ fn stacks(
         let mut clips: Vec<(usize, ClipId)> = clips.iter().filter_map(|id| fold.from.get((id.0 as usize).checked_sub(1)?).copied()).collect();
         clips.sort_unstable();
         let takes = cues.len();
-        let before = before.filter(|before| before.rate == rate && before.hz == hz);
+        let before = before.filter(|before| before.rate == rate && before.hz == hz && before.start.total_cmp(&start).is_eq());
         let kept = before.map_or(0, |before| kept_takes(before.landed.first().map_or(&[], CuePlayer::cues), &cues));
         let mut player = CuePlayer::new(cues);
         let empty = player.clone();
@@ -1036,7 +1049,7 @@ fn stacks(
                 tempo: Some(song),
                 ..stage.show(&speeds)
             };
-            player.set_clock(take_time(at.0));
+            player.set_clock(take_time(at.0 - start));
             player.seek(position, &show);
             if let Some(i) = now
                 && landed.get(i).is_some_and(Option::is_none)
@@ -1064,7 +1077,7 @@ fn stacks(
                 ..stage.show(&speeds)
             };
             let mut before = i.checked_sub(1).and_then(|b| landed.get(b)).cloned().unwrap_or_else(|| empty.clone());
-            before.set_clock(take_time(starts[i]));
+            before.set_clock(take_time(starts[i] - start));
             before.go(&show);
             before.prepare(&show);
             fading.push(Some(before));

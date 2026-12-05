@@ -367,8 +367,10 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         ..show
     };
     let seconds_per_beat = 60.0 / bpm.max(1.0);
+    // On the show's own time.
+    let start = show_start(items.iter().map(|(item, _)| *item));
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let clock = at.0 as f32;
+    let clock = (at.0 - start) as f32;
     let mut out = Layers::default();
     let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (*item, read)).collect();
     let fold = folded(&all, tempo);
@@ -382,7 +384,7 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
             }
             let Some(fold) = &fold else { continue };
             let Some(stack) = stack_cues(stage, &fold.item, &fold.read, tempo, &song) else { continue };
-            stack_output(cook, &fold.item, &stack, k, at)
+            stack_output(cook, &fold.item, &stack, start, k, at)
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let elapsed = (contribution.at * seconds_per_beat) as f32;
@@ -422,6 +424,17 @@ pub struct StackCues {
     pub starts: Vec<f64>,
     pub fades: Vec<f32>,
     pub clips: Vec<lighting_item::ClipId>,
+}
+
+/// Where a show's own time starts on the timeline, in seconds: its first
+/// item's content start (of `items`, the show's lighting items; the
+/// timeline's start when there are none). Its clips' effects, its cue
+/// stack and its hits count from there, so a show plays the same
+/// wherever it sits (#1160), and scenes cut from one item play on one
+/// clock as that item did.
+#[must_use]
+pub fn show_start<'a>(items: impl IntoIterator<Item = &'a Item>) -> f64 {
+    items.into_iter().map(|item| item.position - item.offset).reduce(f64::min).unwrap_or(0.0)
 }
 
 /// The speed masters at timeline second `at`: the song's tempo there.
@@ -621,8 +634,9 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
 /// worked out from nothing: the stack played forward over the frame grid
 /// from the item's start, each take landing at the first frame it shows,
 /// as a cue list is played; a take still crossfading taken on from the
-/// one before at its start. `None` before its first take.
-fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, k: u64, at: Seconds) -> Option<Output> {
+/// one before at its start. On the show's own time, from `start`
+/// ([`show_start`]). `None` before its first take.
+fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64, k: u64, at: Seconds) -> Option<Output> {
     let ItemsCook { stage, tempo, rate, hz, .. } = cook;
     let song = crate::list::song_tempo(tempo);
     let mut player = CuePlayer::new(stack.cues.clone());
@@ -649,7 +663,7 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, k: u64, at:
             ..stage.show(&speeds)
         };
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        player.set_clock(here.0 as f32);
+        player.set_clock((here.0 - start) as f32);
         player.seek(position, &show);
         if let Some(i) = now {
             first[i].get_or_insert(());
@@ -667,17 +681,17 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, k: u64, at:
             player = CuePlayer::new(stack.cues.clone());
         }
         let start_speeds = speeds_at(tempo, Seconds(stack.starts[take]));
-        let start = Show {
+        let taken = Show {
             tempo: Some(&song),
             ..stage.show(&start_speeds)
         };
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        player.set_clock(stack.starts[take] as f32);
-        player.go(&start);
+        player.set_clock((stack.starts[take] - start) as f32);
+        player.go(&taken);
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         player.set_elapsed(since.max(0.0) as f32);
     }
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    player.set_clock(at.0 as f32);
+    player.set_clock((at.0 - start) as f32);
     Some((player.output(&show), player.output_intents(&show)))
 }

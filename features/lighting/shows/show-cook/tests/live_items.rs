@@ -502,3 +502,46 @@ fn a_stack_rebuilt_from_the_build_before_is_one_built_from_nothing() {
     }
     assert!(changing > 100, "the sets move ({changing})");
 }
+
+/// A show plays the same wherever its items sit (#1160): every frame of
+/// the items at the timeline's start is the frame of the same items
+/// 3,846.609 s later (where the recital's Out Of The Black sat in one
+/// session), at the same time since they start. At 123 bpm, a beat
+/// never on the frame grid.
+#[test]
+fn the_same_items_later_on_the_timeline_give_the_same_frames_from_their_start() {
+    const LATER: f64 = 3_846.609;
+    let stage = Arc::new(norco());
+    let list = show_list();
+    let lists = lists(std::slice::from_ref(&list));
+    let tempo = TempoMap::constant(123.0, TimeSignature::COMMON);
+    let numbers = stage.table.universes();
+    let here = items(&stage, &list);
+    let there: Vec<Item> = here.iter().map(|item| Item { position: item.position + LATER, ..item.clone() }).collect();
+    let build = |items: &[Item]| {
+        ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items,
+            tempo: &tempo,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        })
+    };
+    let (mut at_start, mut later) = (build(&here), build(&there));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a frame number")]
+    let first_later = (LATER * f64::from(HZ)) as u64;
+    let mut changing = 0;
+    let mut before = None;
+    for j in 0..FRAMES {
+        #[expect(clippy::cast_precision_loss, reason = "a frame number")]
+        let since = j as f64 / f64::from(HZ);
+        let want: Vec<[u8; 512]> = numbers.iter().map(|n| *at_start.evaluate_at(j, time::Seconds(since), 0.0).universe(*n).unwrap()).collect();
+        let got: Vec<[u8; 512]> = numbers.iter().map(|n| *later.evaluate_at(first_later + j, time::Seconds(LATER + since), 0.0).universe(*n).unwrap()).collect();
+        assert!(got == want, "{since:.3} s from the start");
+        changing += usize::from(before.as_ref() != Some(&want));
+        before = Some(want);
+    }
+    assert!(changing > 1_000, "the items move ({changing} of {FRAMES})");
+}
