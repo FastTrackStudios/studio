@@ -342,6 +342,7 @@ impl Action {
             | Action::PlaybackRead(_)
             | Action::LightingItemRead(_)
             | Action::PatchImport(_)
+            | Action::DeskConvert(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::MixRead(_)
@@ -1873,6 +1874,9 @@ actions! {
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
+    }
+    DeskConvert("desk_convert", playback::DeskConvert, playback::DeskConvert) {
+        ConvertShow "convert_show" Changes,
     }
     PatchImport("patch_import", patch::PatchImport, patch::PatchImport) {
         ImportVenue "import_venue" Changes,

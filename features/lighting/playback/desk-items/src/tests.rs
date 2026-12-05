@@ -138,7 +138,9 @@ fn a_press_is_the_clip_a_hand_selecting_its_entry_makes_over_the_press_time() {
     let press = resolved.clip(ClipId(1)).expect("the press");
     let by_hand = lights_on(&pressed(&[select(COLOUR, 1)]), 1).expect("the hand's");
     assert_eq!(press.content, by_hand.content, "the same content");
-    assert_eq!((press.priority, press.blend, &press.target), (by_hand.priority, by_hand.blend, &Some(Target::Group("Front".into()))), "the column's target and tier");
+    assert_eq!((press.blend, &press.target), (by_hand.blend, &Some(Target::Group("Front".into()))), "on the column's target");
+    assert_eq!(press.priority, lighting_item::NORMAL_PRIORITY, "the timeline's priority: it stacks as the timeline's looks do");
+    assert!(press.stacks() && !by_hand.stacks(), "in its item's cue stack; the hand's over the timeline");
     assert_eq!((press.start, press.length, press.fade_in), (4.0, 8.0, 1.0), "over its own time");
     assert_eq!(resolved.clip(ClipId(2)), timeline().clip(ClipId(2)), "the rest as it is");
 }

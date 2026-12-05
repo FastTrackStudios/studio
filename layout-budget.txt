@@ -68,7 +68,7 @@
   28 delay-dsp
    3 delay-engine
   10 delay-view
-   5 desk-items
+   6 desk-items
    3 device-input
    6 device-settings
    2 device-settings-conformance

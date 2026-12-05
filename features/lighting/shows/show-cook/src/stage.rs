@@ -246,6 +246,24 @@ impl Stage {
         }
     }
 
+    /// `lighting` with each set that holds no palettes and names no
+    /// library scene but a profile look played as that look (a look clip):
+    /// a desk's scene entry may name either (#1149: a show's looks pressed
+    /// from a desk play as its look clips did).
+    #[must_use]
+    pub fn looks_named(&self, mut lighting: lighting_item::LightingItem) -> lighting_item::LightingItem {
+        for clip in lighting.clips.values_mut() {
+            if let lighting_item::ClipContent::Preset { kind: lighting_item::PresetKind::Set, name, palettes } = &clip.content
+                && palettes.is_empty()
+                && !self.scenes.contains_key(name)
+                && self.profile.looks.contains_key(name)
+            {
+                clip.content = lighting_item::ClipContent::Look { look: name.clone() };
+            }
+        }
+        lighting
+    }
+
     /// The stage as the cue engine reads it, at the speeds given.
     #[must_use]
     pub fn show<'a>(&'a self, speeds: &'a SpeedMasters) -> Show<'a> {

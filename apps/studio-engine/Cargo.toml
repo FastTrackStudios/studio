@@ -123,6 +123,8 @@ show-cook.workspace = true
 lighting-data.workspace = true
 light-fixture.workspace = true
 patch.workspace = true
+# The FX palettes a converted show's entries name.
+palette.workspace = true
 show-player.workspace = true
 light-show.workspace = true
 # The lighting outlet and where its DMX goes: the output contract, and sACN

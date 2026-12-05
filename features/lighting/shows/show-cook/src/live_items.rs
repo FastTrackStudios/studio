@@ -195,7 +195,7 @@ impl ItemLights {
         let items: Vec<(Item, LightingItem)> = items
             .iter()
             .filter(|item| item.kind == lighting_item::KIND)
-            .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item.clone(), read)))
+            .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item.clone(), stage.looks_named(read))))
             .collect();
         let song = crate::list::song_tempo(tempo);
         let clips = prepare(stage, lists, &items, tempo);

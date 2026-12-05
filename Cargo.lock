@@ -18210,6 +18210,7 @@ dependencies = [
 name = "show-import"
 version = "0.1.0"
 dependencies = [
+ "desk-items",
  "flate2",
  "item",
  "light-fixture",

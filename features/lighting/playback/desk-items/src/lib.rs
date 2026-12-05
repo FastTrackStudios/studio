@@ -25,9 +25,14 @@
 //! **The timeline's presses** (#1149 step 4): a lighting item's lane that
 //! plays a column ([`Lane::column`]) holds presses of its entries
 //! ([`ClipContent::Press`]). [`resolve`] makes each the clip a hand
-//! selecting that entry makes (the same content, the column's target, its
-//! tier's priority), over the press's own time, fades, level, rate and
-//! phase: what the timeline presses and what a hand presses light alike.
+//! selecting that entry makes (the same content, on the column's target),
+//! over the press's own time, fades, level, rate and phase: what the
+//! timeline presses and what a hand presses light alike. It stays the
+//! timeline's: at its own priority as written (at least its tier's on the
+//! timeline's scale, [`timeline_priority`]), so a look's presses stack in
+//! their item's cue stack, tracking and crossfading as the timeline's
+//! looks do; the desk's own clips (a hand's, the automation's) are above
+//! every timeline clip ([`priority`]).
 //! [`unreachable`] lists what an item plays that no press could.
 //!
 //! **The override rule** (#1149 step 5, stated in `playback`): a hand's
@@ -64,6 +69,18 @@ pub fn priority(tier: Tier) -> u8 {
         Tier::Look => LOOK_PRIORITY,
         Tier::Pin => PIN_PRIORITY,
         Tier::Hit => HIT_PRIORITY,
+    }
+}
+
+/// The least a timeline press of a column of `tier` plays at, on the
+/// timeline's own scale (a look 2, pinned over looks 3, a hit 4: Daslight's
+/// and the lighting lens's).
+#[must_use]
+pub fn timeline_priority(tier: Tier) -> u8 {
+    match tier {
+        Tier::Look => lighting_item::NORMAL_PRIORITY,
+        Tier::Pin => lighting_item::NORMAL_PRIORITY + 1,
+        Tier::Hit => lighting_item::NORMAL_PRIORITY + 2,
     }
 }
 
@@ -330,8 +347,7 @@ pub fn resolve(lighting: &LightingItem, desk: &Desk, palettes: &palette::Palette
         for mut piece in pieces {
             piece.content = content.clone();
             piece.target.clone_from(&column.target);
-            piece.priority = priority(column.tier);
-            piece.blend = Blend::Ltp;
+            piece.priority = piece.priority.max(timeline_priority(column.tier));
             resolved.clips.insert(piece.id, piece);
         }
     }
@@ -385,6 +401,9 @@ pub fn unreachable(lighting: &LightingItem, desk: &Desk) -> Vec<ClipId> {
         .map(|clip| clip.id)
         .collect()
 }
+
+mod convert;
+pub use convert::{Converted, convert};
 
 #[cfg(test)]
 mod tests;

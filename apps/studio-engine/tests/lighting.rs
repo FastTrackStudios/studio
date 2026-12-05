@@ -875,3 +875,21 @@ fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("no such venue");
     assert!(refused.to_string().contains("room138-cbu"), "{refused}");
 }
+
+/// `desk_convert.convert_show` (#1149): refused while the show has a desk;
+/// a show of cue clips has nothing a press plays, left as it was and said
+/// (Out of the Black's conversion, every frame the same, is show-import's
+/// test).
+#[test]
+fn a_show_is_converted_to_presses_only_once_and_says_what_it_left() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let with_desk = desk_engine();
+    let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.convert_show" })).unwrap();
+    let refused = with_desk.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("a desk is there");
+    assert!(refused.to_string().contains("desk already"), "{refused}");
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    let answer = press(&engine, serde_json::json!({ "action": "desk_convert.convert_show" }));
+    assert_eq!((answer["presses"].clone(), answer["left_as_they_were"].clone(), answer["columns"].clone()), (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)), "{answer}");
+}

@@ -71,6 +71,8 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 Ok(answer(serde_json::to_value(self.live_now(&lighting))))
             }
+            // The show made presses of a desk (#1149): one undo step.
+            Action::DeskConvert(playback::DeskConvert::ConvertShow) => Ok(answer(Ok(self.convert_show()?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
@@ -87,6 +89,40 @@ impl Engine {
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// Every lighting item made presses of a desk made for them, the FX
+    /// palettes its entries name added, as one undo step: what was made,
+    /// and how many clips stay as they were (no press plays them).
+    fn convert_show(&self) -> Result<serde_json::Value, actions::Refusal> {
+        use project::ProjectAction;
+        let project = self.project.state();
+        if !project.show.desk.columns.is_empty() {
+            return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
+        }
+        let lighting: Vec<&item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).collect();
+        let read: Vec<lighting_item::LightingItem> = lighting.iter().filter_map(|item| lighting_item::LightingItem::from_data(&item.data)).collect();
+        if read.len() != lighting.len() {
+            return Err(actions::Refusal::LightingItem(lighting_item::LightingItemError::NotLighting { id: lighting.iter().find(|i| lighting_item::LightingItem::from_data(&i.data).is_none()).map_or(item::ItemId(0), |i| i.id) }));
+        }
+        let converted = desk_items::convert(&read, &project.show.palettes);
+        let mut actions: Vec<ProjectAction> = converted.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
+        actions.extend(project.show.desk.actions_to(&converted.desk).into_iter().map(ProjectAction::Desk));
+        let mut presses = 0;
+        let mut left = 0;
+        for (item, lit) in lighting.iter().zip(&converted.items) {
+            presses += lit.clips.values().filter(|c| matches!(c.content, lighting_item::ClipContent::Press { .. })).count();
+            left += desk_items::unreachable(lit, &converted.desk).len();
+            actions.push(ProjectAction::Item(item::ItemAction::SetItemData { id: item.id, data: lit.to_data() }));
+        }
+        self.project.execute_all(actions).map_err(actions::Refusal::from)?;
+        Ok(serde_json::json!({
+            "columns": converted.desk.columns.len(),
+            "entries": converted.desk.columns.iter().map(|c| c.entries.len()).sum::<usize>(),
+            "fx_palettes": converted.palettes.len(),
+            "presses": presses,
+            "left_as_they_were": left,
+        }))
     }
 
     /// `venue` (a venue of the lighting data by name, or a folder) as the
