@@ -59,7 +59,22 @@ pub struct SessionHistory {
 struct Shared {
     inner: Mutex<Inner>,
     followers: Mutex<Vec<Follower>>,
+    /// While a group (a named history step) is open: since when, and
+    /// whether a change is waiting to be told.
+    held: Mutex<Held>,
 }
+
+/// Change notices held while a group is open, told once when it closes:
+/// a batch of twenty edits is one rebuild for whoever follows, not twenty.
+#[derive(Default)]
+struct Held {
+    since: Option<std::time::Instant>,
+    waiting: bool,
+}
+
+/// A group open longer than this tells its changes anyway: one never
+/// closed doesn't leave the followers behind for good.
+const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
 
 struct Inner {
     doc: LoroProject,
@@ -186,6 +201,7 @@ impl SessionHistory {
                     }
                 }),
                 followers: Mutex::new(Vec::new()),
+                held: Mutex::new(Held::default()),
             }),
         }
     }
@@ -204,7 +220,37 @@ impl SessionHistory {
             .push(Box::new(follower));
     }
 
+    /// A group opened: its changes are told when it closes.
+    pub(crate) fn hold(&self) {
+        let mut held = self.shared.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.since.get_or_insert_with(std::time::Instant::now);
+    }
+
+    /// A group closed: what changed in it is told now, once.
+    pub(crate) fn release(&self) {
+        let waiting = {
+            let mut held = self.shared.held.lock().unwrap_or_else(PoisonError::into_inner);
+            held.since = None;
+            std::mem::take(&mut held.waiting)
+        };
+        if waiting {
+            self.tell();
+        }
+    }
+
     fn changed(&self) {
+        {
+            let mut held = self.shared.held.lock().unwrap_or_else(PoisonError::into_inner);
+            if held.since.is_some_and(|since| since.elapsed() < HOLD_AT_MOST) {
+                held.waiting = true;
+                return;
+            }
+            held.waiting = false;
+        }
+        self.tell();
+    }
+
+    fn tell(&self) {
         let followers = self.shared.followers.lock().unwrap_or_else(PoisonError::into_inner);
         if followers.is_empty() {
             return;
@@ -500,10 +546,12 @@ impl project::Project for SessionHistory {
 
     fn begin_group(&self) {
         self.inner().doc.begin_group();
+        self.hold();
     }
 
     fn end_group(&self) {
         self.inner().doc.end_group();
+        self.release();
     }
 }
 

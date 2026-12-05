@@ -160,7 +160,10 @@ impl HistoryStore for SessionHistory {
             let next = inner.kept.history.apply(&action, by, when)?;
             let mut restored = false;
             match &action {
-                HistoryAction::BeginHistoryStep { .. } => inner.doc.begin_group(),
+                HistoryAction::BeginHistoryStep { .. } => {
+                    inner.doc.begin_group();
+                    self.hold();
+                }
                 HistoryAction::EndHistoryStep { .. } => inner.doc.end_group(),
                 HistoryAction::MarkHistory { name } => {
                     if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name))
@@ -197,6 +200,9 @@ impl HistoryStore for SessionHistory {
         };
         if restored {
             self.changed();
+        }
+        if matches!(action, HistoryAction::EndHistoryStep { .. }) {
+            self.release();
         }
         Ok(self.inner().kept.history.revision())
     }

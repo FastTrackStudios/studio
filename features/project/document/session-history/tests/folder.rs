@@ -237,3 +237,36 @@ fn saving_after_every_edit_keeps_the_history_the_size_of_the_edits() {
     reopened.save().unwrap();
     assert_eq!(fs::read_to_string(folder.join("Song.session")).unwrap(), text);
 }
+
+/// While a group (a named step, a batch) is open, whoever follows the
+/// project is told once, when it closes, not once a change: twenty edits
+/// in a batch are one rebuild for the engine. Outside a group each change
+/// is told as before.
+#[test]
+fn a_group_tells_its_followers_once_when_it_closes() {
+    use project::Project as _;
+    let dir = tempfile::tempdir().unwrap();
+    let session = made(&dir.path().join("Song"));
+    let told = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let last = std::sync::Arc::new(std::sync::Mutex::new(None::<ProjectState>));
+    let (counting, keeping) = (told.clone(), last.clone());
+    session.on_change(move |project| {
+        counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        *keeping.lock().unwrap() = Some(project.clone());
+    });
+    let count = || told.load(std::sync::atomic::Ordering::SeqCst);
+    session.execute_all(&[volume(1, 0.5)]).unwrap();
+    assert_eq!(count(), 1);
+    session.begin_group();
+    for n in 0..20 {
+        session.execute_all(&[volume(1, f64::from(n) / 20.0)]).unwrap();
+    }
+    assert_eq!(count(), 1, "held while the group is open");
+    session.end_group();
+    assert_eq!(count(), 2, "told once when it closes");
+    assert_eq!(last.lock().unwrap().as_ref(), Some(&session.state()), "what's told is the project after the last edit");
+    // An empty group tells nothing.
+    session.begin_group();
+    session.end_group();
+    assert_eq!(count(), 2);
+}
