@@ -32,7 +32,7 @@ use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
-use show_cook::live_items::{ItemLights, PlayingItems};
+use show_cook::live_items::{ItemLights, Played, PlayingItems};
 use show_cook::tick::{self, Control, Running, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
@@ -202,6 +202,8 @@ pub struct Cook<'s> {
 pub struct Cooked {
     made_from: MadeFrom,
     lights: ItemLights,
+    /// What its cue stack played, for the first edit after it comes in.
+    played: Played,
 }
 
 #[derive(Default)]
@@ -240,6 +242,9 @@ struct Shared {
     /// stage, the tempo, the hand, the desk, the safety rules): the next
     /// build sizes over the whole show.
     whole: bool,
+    /// What the last build's cue stack played (`ItemLights::played`): an
+    /// edit to items alone plays on from the last take it can't change.
+    played: Played,
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -424,7 +429,8 @@ impl LightingSource {
         let lists = lists(show);
         let all = desk_items::played(&made_from.timeline, &made_from.desk, &made_from.live, &made_from.palettes, tempo, DESK);
         let lights = ItemLights::rebuild(&PlayingItems { stage: Arc::new(stage), lists: &lists, items: &all, tempo, rate, hz, hand }, 0).with_safety(safety);
-        Cooked { made_from, lights }
+        let played = lights.played();
+        Cooked { made_from, lights, played }
     }
 
     /// The next build takes `cooked` (made for the song coming in) instead
@@ -466,6 +472,7 @@ impl LightingSource {
             _ => None,
         };
         shared.last_timeline = Some(timeline.clone());
+        let before = shared.played.clone();
         let (desk, live, palettes) = (shared.desk.clone(), shared.live.clone(), shared.palettes.clone());
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
@@ -494,7 +501,9 @@ impl LightingSource {
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
             let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
-                self.lock().taken += 1;
+                let mut shared = self.lock();
+                shared.taken += 1;
+                shared.played = cooked.played;
                 cooked.lights
             } else if track.is_some() && track == leader {
                 self.lock().built += 1;
@@ -510,11 +519,17 @@ impl LightingSource {
                     hz: player.hz,
                     hand,
                 };
-                let built = match (&spans, at_least) {
-                    // Sized before, and only items changed: around them.
-                    (Some(spans), at_least) if at_least > 0 => ItemLights::rebuild_around(&playing, at_least, spans),
-                    _ => ItemLights::rebuild(&playing, at_least),
+                let (built, played) = match (&spans, at_least) {
+                    // Sized before, and only items changed: around them,
+                    // the cue stack played on from what the edit can't change.
+                    (Some(spans), at_least) if at_least > 0 => ItemLights::rebuild_around(&playing, at_least, spans, &before),
+                    _ => {
+                        let built = ItemLights::rebuild(&playing, at_least);
+                        let played = built.played();
+                        (built, played)
+                    }
                 };
+                self.lock().played = played;
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
                 built
                 // The safety stage, last before the wire: the project's own

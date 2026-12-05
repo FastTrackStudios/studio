@@ -37,6 +37,7 @@ use fixture::{Attribute, ChanId};
 use patch::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 
 /// One step of a show.
@@ -862,8 +863,10 @@ fn fan_units(cue: &Cue, show: &Show<'_>) -> Vec<Vec<ChanId>> {
     crate::tricks::apply_all_grid(&cue.fan_tricks, &grid).units.0
 }
 
-/// How far ahead the pre-positioning look-ahead reads.
-const MAX_LOOKAHEAD: usize = 32;
+/// How far ahead the pre-positioning look-ahead reads: what a take
+/// leaves depends on the cues up to it and this many after it, and on
+/// no others in the list ([`CuePlayer::resume_with`]).
+pub const LOOK_AHEAD: usize = 32;
 
 /// What one coming cue asks of its fixtures, for pre-positioning: who
 /// it lights, and the absolute non-intensity values it wants.
@@ -938,7 +941,9 @@ const MAX_FADES: usize = 8;
 /// are always given time as data rather than reading a clock.
 #[derive(Debug, Clone)]
 pub struct CuePlayer {
-    cues: Vec<Cue>,
+    /// Shared by its copies: a copy of a player that has played a long
+    /// list doesn't copy the list.
+    cues: Arc<Vec<Cue>>,
     /// Index of the cue currently playing/played-into, or `None` before the
     /// first `go()` (nothing has been fired yet — output is empty/blackout).
     current: Option<usize>,
@@ -994,7 +999,12 @@ pub struct CuePlayer {
 
 impl CuePlayer {
     #[must_use]
-    pub const fn new(cues: Vec<Cue>) -> Self {
+    pub fn new(cues: Vec<Cue>) -> Self {
+        Self::sharing(Arc::new(cues))
+    }
+
+    /// Before its first cue on `cues`, as [`CuePlayer::new`].
+    const fn sharing(cues: Arc<Vec<Cue>>) -> Self {
         Self {
             cues,
             current: None,
@@ -1040,7 +1050,7 @@ impl CuePlayer {
     pub fn replace_list(&mut self, list: &CueList, show: &Show<'_>) {
         let current = self.current;
         let armed = self.armed;
-        self.cues.clone_from(&list.cues);
+        self.cues = Arc::new(list.cues.clone());
         self.wrap = list.wrap;
         self.restart = list.restart;
         self.reset();
@@ -1058,7 +1068,7 @@ impl CuePlayer {
     // r[impl studio.program.cue-editing]
     pub fn reload_cue(&mut self, index: usize, cue: Cue, show: &Show<'_>) {
         let mut list = CueList {
-            cues: self.cues.clone(),
+            cues: self.cues.to_vec(),
             wrap: self.wrap,
             restart: self.restart,
             ..Default::default()
@@ -1069,6 +1079,18 @@ impl CuePlayer {
             list.cues.push(cue);
         }
         self.replace_list(&list, show);
+    }
+
+    /// The list swapped for the one `other` plays (shared, not copied)
+    /// and everything else kept, nothing replayed: for a player whose list
+    /// is that one up to the cue it is on and [`LOOK_AHEAD`] past it, which
+    /// replaying that list would leave just as it is. Played on, it plays
+    /// that list as one played from the top would. That the lists agree
+    /// that far is the caller's to know.
+    pub fn resume_with(&mut self, other: &CuePlayer) {
+        self.cues = Arc::clone(&other.cues);
+        self.armed = self.armed.filter(|a| *a < self.cues.len());
+        self.resume_from = self.resume_from.filter(|r| *r < self.cues.len());
     }
 
     /// Replays the list from the top through `target`, every cue as a
@@ -1196,7 +1218,7 @@ impl CuePlayer {
         if index >= self.cues.len() {
             return;
         }
-        let mut scratch = Self::new(self.cues.clone());
+        let mut scratch = Self::sharing(Arc::clone(&self.cues));
         scratch.clock = self.clock;
         scratch.wall = self.wall;
         if index > 0 {
@@ -1645,7 +1667,7 @@ impl CuePlayer {
                 .get(next.saturating_add(1)..)
                 .unwrap_or(&[])
                 .iter()
-                .take(MAX_LOOKAHEAD)
+                .take(LOOK_AHEAD)
                 .map(|c| CueLook::of(c, show, self.clock))
                 .collect();
             let mut moved: HashSet<ChanId> = HashSet::new();
@@ -2936,6 +2958,41 @@ mod tests {
     // r[verify cues.seek]
 
     // r[verify cues.tracking]
+
+    /// Chan 1 dark on every even cue and lit on every odd one, its pan
+    /// another on each (half a turn more on cue `changed`): each dark take
+    /// moves it, in black, to where the cue after wants it.
+    fn dark_and_lit(changed: usize) -> Vec<Cue> {
+        (0..LOOK_AHEAD + 12)
+            .map(|i| {
+                let pan = float_of(i) / 100.0 + if i == changed { 0.5 } else { 0.0 };
+                cue(&format!("Cue {i}"), 0.0, vec![(1, Attribute::Dimmer, float_of(i % 2)), (1, Attribute::Pan, pan)])
+            })
+            .collect()
+    }
+
+    /// A take depends on the cues before it and [`LOOK_AHEAD`] after it:
+    /// a player resumed onto a list that differs only past that plays on
+    /// as one that played that list from the top, take by take.
+    #[test]
+    fn a_player_resumed_with_a_list_alike_through_its_look_ahead_plays_on_as_from_the_top() {
+        let show = bare();
+        let was = dark_and_lit(usize::MAX);
+        let changed = 3 + LOOK_AHEAD + 1;
+        let now = dark_and_lit(changed);
+        let mut fresh = CuePlayer::new(now.clone());
+        fresh.jump_to_end_of(2, &show);
+        assert_eq!(fresh.output(&show).get(&(1, Attribute::Pan)), Some(&0.03), "a dark take moves the pan in black");
+        let mut resumed = CuePlayer::new(was);
+        resumed.jump_to_end_of(3, &show);
+        resumed.resume_with(&CuePlayer::new(now.clone()));
+        for take in 3..now.len() {
+            fresh.jump_to_end_of(take, &show);
+            resumed.jump_to_end_of(take, &show);
+            assert_eq!(resumed.output(&show), fresh.output(&show), "take {take}");
+        }
+        assert_eq!(resumed.cues(), now.as_slice());
+    }
 
     #[test]
     fn jump_to_end_of_resolves_every_cue_up_to_and_including_the_target() {

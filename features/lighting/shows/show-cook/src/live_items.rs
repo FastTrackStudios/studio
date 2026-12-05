@@ -79,6 +79,39 @@ struct Stack {
     /// The player just after each take that crossfades, before it has
     /// landed (put at the time since the take each frame), by take.
     fading: Vec<Option<CuePlayer>>,
+    /// The frame each take first showed on in the play-through, by take
+    /// (`None`: a take passed over in the frame it came in).
+    landed_at: Vec<Option<u64>>,
+}
+
+/// What a build's cue stack was played through to, for the next build
+/// after an edit to resume from ([`ItemLights::played`]): a take's
+/// landing depends on the cues up to it and [`light_show::cue::LOOK_AHEAD`]
+/// after it, so the takes before what an edit changed are as they were.
+#[derive(Clone, Default)]
+pub struct Played(Option<Arc<PlayedStack>>);
+
+/// A stack as built: its players before any frame was read through them.
+struct PlayedStack {
+    rate: SampleRate,
+    hz: u32,
+    landed: Vec<CuePlayer>,
+    fading: Vec<Option<CuePlayer>>,
+    landed_at: Vec<Option<u64>>,
+}
+
+impl Played {
+    fn of(stacks: &[Stack], rate: SampleRate, hz: u32) -> Played {
+        Played(stacks.first().map(|stack| {
+            Arc::new(PlayedStack {
+                rate,
+                hz,
+                landed: stack.landed.clone(),
+                fading: stack.fading.clone(),
+                landed_at: stack.landed_at.clone(),
+            })
+        }))
+    }
 }
 
 /// What a frame reads and changes, besides its working memory.
@@ -196,7 +229,7 @@ impl ItemLights {
     /// (found by evaluating a spread of them here, on a copy).
     #[must_use]
     pub fn build(playing: &PlayingItems<'_>) -> ItemLights {
-        ItemLights::make(playing, Some((0, &[])))
+        ItemLights::make(playing, Some((0, &[])), None)
     }
 
     /// [`ItemLights::build`] with the working memory the build before
@@ -207,7 +240,7 @@ impl ItemLights {
     /// seconds on Room 138).
     #[must_use]
     pub fn rebuild(playing: &PlayingItems<'_>, at_least: usize) -> ItemLights {
-        ItemLights::make(playing, Some((at_least, &[])))
+        ItemLights::make(playing, Some((at_least, &[])), None)
     }
 
     /// [`ItemLights::rebuild`] after an edit to items alone: its working
@@ -217,9 +250,24 @@ impl ItemLights {
     /// close as 256 through a whole show), never below `at_least`.
     /// The sizing over the whole show was most of an edit (0.6 of 0.8 s on
     /// a 275-item light show).
+    ///
+    /// Its cue stack resumed from `before` (what the build before played,
+    /// [`ItemLights::played`]) at the last take the edit can't have
+    /// changed, and played on from there: the takes after it are all that
+    /// is worked out again. With what it played, for the next.
     #[must_use]
-    pub fn rebuild_around(playing: &PlayingItems<'_>, at_least: usize, spans: &[(f64, f64)]) -> ItemLights {
-        ItemLights::make(playing, Some((at_least, spans)))
+    pub fn rebuild_around(playing: &PlayingItems<'_>, at_least: usize, spans: &[(f64, f64)], before: &Played) -> (ItemLights, Played) {
+        let lights = ItemLights::make(playing, Some((at_least, spans)), before.0.as_deref());
+        let played = Played::of(&lights.state.stacks, playing.rate, playing.hz);
+        (lights, played)
+    }
+
+    /// What this build's cue stack played through to, for
+    /// [`ItemLights::rebuild_around`] to resume from: taken straight after
+    /// it's built, before any frame is read through it.
+    #[must_use]
+    pub fn played(&self) -> Played {
+        Played::of(&self.state.stacks, self.state.rate, self.state.hz)
     }
 
     /// The working memory this build sized (what [`ItemLights::rebuild`]
@@ -236,13 +284,14 @@ impl ItemLights {
     /// whole show: about 2,000 frames).
     #[must_use]
     pub fn build_growing(playing: &PlayingItems<'_>) -> ItemLights {
-        ItemLights::make(playing, None)
+        ItemLights::make(playing, None, None)
     }
 
     /// `sized`: the working memory sized for the real-time thread, at least
     /// this, from frames in these spans (none: spread through the show);
     /// `None`: grown as frames need.
-    fn make(playing: &PlayingItems<'_>, sized: Option<(usize, &[(f64, f64)])>) -> ItemLights {
+    /// `before`: what the build before played, to resume its cue stack from.
+    fn make(playing: &PlayingItems<'_>, sized: Option<(usize, &[(f64, f64)])>, before: Option<&PlayedStack>) -> ItemLights {
         let PlayingItems { stage, lists, items, tempo, rate, hz, hand } = playing;
         let items: Vec<(Item, LightingItem)> = items
             .iter()
@@ -251,7 +300,7 @@ impl ItemLights {
             .collect();
         let song = crate::list::song_tempo(tempo);
         let clips = prepare(stage, lists, &items, tempo);
-        let stacks = stacks(stage, &items, tempo, &song, *rate, *hz);
+        let stacks = stacks(stage, &items, tempo, &song, (*rate, *hz), before);
         let triggers = hits(stage, &items, tempo, &song);
         let hand = hand.and_then(|(list, cue)| {
             let taken = lists.get(&list)?.iter().find(|(id, _)| *id == cue)?.1.clone();
@@ -927,7 +976,18 @@ impl Stack {
 /// frame a take first shows), a copy kept as each lands; and, for a take
 /// that crossfades, the one before it taken on at its start. Every one
 /// prepared.
-fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &song_map::TempoMap, rate: SampleRate, hz: u32) -> Vec<Stack> {
+///
+/// From `before` (the build before's, at this rate), the takes it left
+/// that this list's cues don't change kept as they were, and the
+/// play-through resumed from the last of them.
+fn stacks(
+    stage: &Stage,
+    items: &[(Item, LightingItem)],
+    tempo: &TempoMap,
+    song: &song_map::TempoMap,
+    (rate, hz): (SampleRate, u32),
+    before: Option<&PlayedStack>,
+) -> Vec<Stack> {
     let mut out = Vec::new();
     let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (item, read)).collect();
     // One stack for every item: the show's (`items::folded`).
@@ -938,12 +998,32 @@ fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song:
         let mut clips: Vec<(usize, ClipId)> = clips.iter().filter_map(|id| fold.from.get((id.0 as usize).checked_sub(1)?).copied()).collect();
         clips.sort_unstable();
         let takes = cues.len();
+        let before = before.filter(|before| before.rate == rate && before.hz == hz);
+        let kept = before.map_or(0, |before| kept_takes(before.landed.first().map_or(&[], CuePlayer::cues), &cues));
         let mut player = CuePlayer::new(cues);
         let empty = player.clone();
         let mut landed: Vec<Option<CuePlayer>> = vec![None; takes];
+        let mut landed_at: Vec<Option<u64>> = vec![None; takes];
         let last = starts.last().copied().unwrap_or(0.0).min(item.end());
         let mut current: Option<usize> = None;
-        for k in crate::items::stack_frames(item, last, rate, hz) {
+        let mut frames = crate::items::stack_frames(item, last, rate, hz);
+        if let Some(before) = before {
+            for take in 0..kept {
+                landed_at[take] = before.landed_at[take];
+                if landed_at[take].is_some() {
+                    let mut kept = before.landed[take].clone();
+                    kept.resume_with(&empty);
+                    landed[take] = Some(kept);
+                }
+            }
+            // On from the last take kept that landed, as it landed.
+            if let Some((take, at)) = (0..kept).rev().find_map(|take| Some((take, landed_at[take]?))) {
+                player.clone_from(landed[take].as_ref().unwrap_or(&empty));
+                current = Some(take);
+                frames = at + 1..=*frames.end();
+            }
+        }
+        for k in frames {
             let at = seconds_of(k, rate, hz);
             let position = bars_at(tempo, at);
             let now = player.index_at(position);
@@ -962,6 +1042,7 @@ fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song:
                 && landed.get(i).is_some_and(Option::is_none)
             {
                 landed[i] = Some(player.clone());
+                landed_at[i] = Some(k);
             }
         }
         let mut landed: Vec<CuePlayer> = landed.into_iter().map(|slot| slot.unwrap_or_else(|| empty.clone())).collect();
@@ -969,6 +1050,12 @@ fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song:
         for (i, fade) in fades.iter().enumerate() {
             if *fade <= 0.0 {
                 fading.push(None);
+                continue;
+            }
+            if let Some(Some(was)) = before.filter(|_| i < kept).and_then(|before| before.fading.get(i)) {
+                let mut was = was.clone();
+                was.resume_with(&empty);
+                fading.push(Some(was));
                 continue;
             }
             let speeds = crate::items::speeds_at(tempo, Seconds(starts[i]));
@@ -987,7 +1074,7 @@ fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song:
             tempo: Some(song),
             ..stage.show(&speeds)
         };
-        for player in &mut landed {
+        for player in landed.iter_mut().skip(kept) {
             player.prepare(&show);
         }
         out.push(Stack {
@@ -996,7 +1083,45 @@ fn stacks(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song:
             fades,
             landed,
             fading,
+            landed_at,
         });
     }
     out
+}
+
+/// How many takes of a stack whose cues were `was` land as they did
+/// with `now`'s: those whose cues up to them and
+/// [`light_show::cue::LOOK_AHEAD`] past them are alike (all of them
+/// when the lists are).
+fn kept_takes(was: &[Cue], now: &[Cue]) -> usize {
+    let alike = was.iter().zip(now).take_while(|(was, now)| was == now).count();
+    if alike == was.len() && alike == now.len() {
+        alike
+    } else {
+        alike.saturating_sub(light_show::cue::LOOK_AHEAD)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use light_show::cue::LOOK_AHEAD;
+
+    use super::*;
+
+    fn cues(names: &[&str]) -> Vec<Cue> {
+        names.iter().map(|name| Cue { name: (*name).to_string(), ..Cue::default() }).collect()
+    }
+
+    #[test]
+    fn the_takes_kept_are_those_before_a_change_less_the_look_ahead() {
+        let was: Vec<String> = (0..LOOK_AHEAD + 20).map(|n| format!("{n}")).collect();
+        let was: Vec<&str> = was.iter().map(String::as_str).collect();
+        assert_eq!(kept_takes(&cues(&was), &cues(&was)), was.len(), "nothing changed: every take");
+        let mut now = was.clone();
+        now[LOOK_AHEAD + 10] = "changed";
+        assert_eq!(kept_takes(&cues(&was), &cues(&now)), 10);
+        now.truncate(LOOK_AHEAD + 5);
+        assert_eq!(kept_takes(&cues(&was), &cues(&now)), 5, "a shorter list: the ones before its end less the look-ahead");
+        assert_eq!(kept_takes(&cues(&was[..3]), &cues(&now)), 0);
+    }
 }
