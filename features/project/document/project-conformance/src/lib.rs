@@ -1023,6 +1023,32 @@ pub fn a_grouped_gesture_and_a_recall_are_one_step<P: Project>(new: impl Fn() ->
     assert_eq!(project.state(), changed, "the whole recall taken back in one undo");
 }
 
+/// Steps made between `begin_group` and `end_group` (an agent's batch, a
+/// script's run) are one undo, and redo brings them all back; a group
+/// begun inside an open one joins it.
+pub fn a_group_of_steps_is_one_undo<P: Project>(new: impl Fn() -> P) {
+    let project = new();
+    project.execute_all(song().building_actions()).expect("a valid project builds");
+    let built = project.state();
+    project.begin_group();
+    for (n, gain) in [0.5, 0.6, 0.7, 0.8].into_iter().enumerate() {
+        if n == 2 {
+            project.begin_group();
+        }
+        project.execute(MixerAction::SetVolume { id: TrackId(1).into(), gain }.into()).expect("allowed");
+    }
+    project.end_group();
+    let grouped = project.state();
+    assert_eq!(grouped.mixer.strip(TrackId(1)).gain, 0.8);
+    project.execute(ProjectAction::History(HistoryAction::Undo)).expect("one step");
+    assert_eq!(project.state(), built, "all four taken back in one undo");
+    project.execute(ProjectAction::History(HistoryAction::Redo)).expect("brought back");
+    assert_eq!(project.state(), grouped, "and all four brought back in one redo");
+    project.execute(MixerAction::SetPan { id: TrackId(2).into(), pan: 0.5 }.into()).expect("allowed");
+    project.execute(ProjectAction::History(HistoryAction::Undo)).expect("one step");
+    assert_eq!(project.state(), grouped, "after the group, steps are their own again");
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it `Fn() -> impl Project`, empty.
 #[macro_export]
@@ -1051,6 +1077,11 @@ macro_rules! suite {
             #[test]
             fn a_grouped_gesture_and_a_recall_are_one_step() {
                 $crate::a_grouped_gesture_and_a_recall_are_one_step($new);
+            }
+
+            #[test]
+            fn a_group_of_steps_is_one_undo() {
+                $crate::a_group_of_steps_is_one_undo($new);
             }
 
             #[test]

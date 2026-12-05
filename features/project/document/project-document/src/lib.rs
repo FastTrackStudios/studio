@@ -377,6 +377,14 @@ impl project::Project for ProjectDocument {
     fn latest(&self) -> Latest {
         ProjectDocument::latest(self)
     }
+
+    fn begin_group(&self) {
+        self.read_copy().begin_group();
+    }
+
+    fn end_group(&self) {
+        self.read_copy().end_group();
+    }
 }
 
 impl track::TrackList for ProjectDocument {

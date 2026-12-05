@@ -10,7 +10,7 @@ use crate::Lens;
 /// The project as a document holds it, changed by each action's own rule
 /// (`ProjectState::apply`), read back whole.
 #[derive(Default)]
-struct Document(Mutex<(ProjectState, Vec<ProjectState>)>);
+struct Document(Mutex<(ProjectState, Vec<ProjectState>)>, Mutex<Value>);
 
 impl action_surface::Runner for Document {
     fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
@@ -18,6 +18,8 @@ impl action_surface::Runner for Document {
         let name = request.action.name().to_string();
         match name.as_str() {
             "read.get_project" => return Ok(Some(serde_json::to_value(&held.0).unwrap())),
+            // What the engine answers: the chart's summary, set by the test.
+            "read.get_chart" => return Ok(Some(self.1.lock().unwrap().clone())),
             "history.undo" => {
                 if let Some(before) = held.1.pop() {
                     held.0 = before;
@@ -376,4 +378,81 @@ fn placements_are_in_the_tool_s_own_schema() {
     let place = architect_surface::Surface::op(&lens, "lighting.place").unwrap();
     assert!(place.input["properties"]["placements"].is_object());
     assert_eq!(place.input["required"], json!(["item"]));
+}
+
+#[test]
+fn a_session_with_no_regions_takes_its_sections_from_the_chart() {
+    let document = Arc::new(Document::default());
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document.clone(), session::Author::LOCAL));
+    let setup = view_fixtures::lighting::lit(&ProjectState::default(), 40.0);
+    for action in &setup[..setup.len() - 2] {
+        let mut held = document.0.lock().unwrap();
+        held.0 = held.0.apply(action).unwrap();
+    }
+    // One bar of count-in: chart bar 1 is the tempo map's bar 2 (2 s).
+    *document.1.lock().unwrap() = json!({ "source": "chart", "title": "", "count_in": 1, "text": "", "sections": [{ "name": "Verse", "first_bar": 1, "bars": 8 }, { "name": "Chorus", "first_bar": 9, "bars": 8 }] });
+    let lens = Lens::new(surface.clone());
+    let song = lens.call("lighting.song", json!({})).unwrap();
+    assert_eq!(song["sections_from"], "chart");
+    let chorus = &song["sections"][1];
+    assert_eq!((chorus["name"].clone(), chorus["start"]["seconds"].clone(), chorus["end"]["seconds"].clone()), (json!("Chorus"), json!(18.0), json!(34.0)));
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    assert_eq!((placed["from"].clone(), placed["to"].clone()), (json!(18.0), json!(34.0)));
+    let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
+    let names: Vec<&str> = check["sections"].as_array().unwrap().iter().map(|s| s["section"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Verse", "Chorus"]);
+    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Verse"));
+    assert!(document.0.lock().unwrap().0.marks.regions().is_empty(), "the chart's sections were never written as regions");
+}
+
+/// The made-up song, its chorus at 90 bpm in 3/4 (from 24 s): bars, beats,
+/// placing by bars and the check across the change.
+#[test]
+fn a_tempo_and_meter_change_is_read_in_bars_and_beats_and_placed_across() {
+    let (surface, lens) = song();
+    surface.call("tempo.add_tempo_point", json!({ "point": { "at": 24.0, "bpm": 90.0, "signature": { "numerator": 3, "denominator": 4 } } })).expect("the change");
+    let song = lens.call("lighting.song", json!({})).unwrap();
+    assert_eq!(song["tempo"]["changes"][0]["bpm"], 90.0);
+    let chorus = &song["sections"][2];
+    // 24 s at 120 in 4/4 is 12 bars; 16 s at 90 in 3/4 is 24 beats, 8 bars.
+    assert_eq!((chorus["start"]["bar"].clone(), chorus["start"]["beats"].clone(), chorus["bars"].clone(), chorus["end"]["beats"].clone()), (json!(13), json!(48.0), json!(8), json!(72.0)), "{chorus}");
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    // Bars 13 to 16 of 3/4 at 90: 12 beats, 8 s from 24 s.
+    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bars": [13, 16] }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(24.0), json!(32.0), json!(48.0), json!(60.0)));
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let chorus = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap().clone();
+    let lit = chorus["groups"]["Pars"]["lit"].as_f64().unwrap();
+    assert!((0.4..0.6).contains(&lit), "lit for 8 of the chorus's 16 s: {chorus}");
+}
+
+/// A song already lit as an import leaves it (the made-up show: a cue list
+/// played by cue clips, a chase effect, colour clips on the heads, over its
+/// first 16 s): read back clip by clip with its section, and checked, the
+/// stretch it doesn't reach found unprogrammed.
+#[test]
+fn a_song_already_lit_reads_back_and_checks() {
+    let document = Arc::new(Document::default());
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document.clone(), session::Author::LOCAL));
+    for action in view_fixtures::lighting::lit(&ProjectState::default(), 40.0) {
+        let mut held = document.0.lock().unwrap();
+        held.0 = held.0.apply(&action).expect("the lit fixture applies");
+    }
+    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)].into_iter().enumerate() {
+        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    }
+    let lens = Lens::new(surface);
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    let item = &shows["items"][0];
+    assert_eq!(item["track_name"], "Lights");
+    let clips = item["clips"].as_array().unwrap();
+    assert_eq!(clips.len(), 7, "{clips:?}");
+    assert!(clips.iter().any(|c| c["content"]["content"] == "cue"), "cue clips read back: {clips:?}");
+    assert!(clips.iter().all(|c| c["section"] == "Intro" || c["section"] == "Verse"), "each with its section: {clips:?}");
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    let section = |name: &str| check["sections"].as_array().unwrap().iter().find(|s| s["section"] == name).unwrap().clone();
+    assert!(section("Intro")["groups"]["Pars"]["level"].as_f64().unwrap() > 0.1, "{}", section("Intro"));
+    let findings = check["findings"].as_array().unwrap();
+    assert!(findings.iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Chorus"), "{findings:?}");
 }

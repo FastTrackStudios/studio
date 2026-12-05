@@ -154,6 +154,19 @@ fn an_mcp_client_acts_on_a_running_studio_its_window_and_sees_it() {
         assert!(answer(&call("studio_look", json!({ "window": "main", "picture": false })).await).is_ok());
         assert!(answer(&call("studio_look", json!({ "anchor": "[data-anchor=nothing-like-it]" })).await).is_err());
 
+        // A batch of twenty placements is one undo step in a window, as
+        // headless: the window groups them on its own copy.
+        let show = answer(&call("lighting_start_show", json!({ "lanes": [{ "name": "All" }] })).await).expect("a show");
+        let item = show["item"].clone();
+        let calls: Vec<Value> = (0..20)
+            .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.5, f64::from(n) * 0.5 + 0.5] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
+            .collect();
+        answer(&call("batch", json!({ "calls": calls, "label": "Twenty" })).await).expect("the batch");
+        let clips = |shows: Value| shows["items"].as_array().and_then(|items| items.iter().find(|i| i["item"] == item)).map_or(0, |i| i["clips"].as_array().map_or(0, Vec::len));
+        assert_eq!(clips(answer(&call("lighting_shows", json!({})).await).expect("shows")), 20);
+        answer(&call("history_undo", json!({})).await).expect("undone");
+        assert_eq!(clips(answer(&call("lighting_shows", json!({})).await).expect("shows")), 0, "one undo took the whole batch back");
+
         client.cancel().await.expect("the client closes");
         Ok::<(), String>(())
     });

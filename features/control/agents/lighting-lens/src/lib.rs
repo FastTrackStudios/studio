@@ -159,9 +159,33 @@ impl Lens {
         Lens { inner, ops }
     }
 
+    /// The project as the lens reads it: a session with no regions has its
+    /// chart's sections laid as regions on this copy (never written), so
+    /// every read, placement and check finds them by name.
     fn project(&self) -> Result<ProjectState, Fault> {
+        Ok(self.project_and_source()?.0)
+    }
+
+    /// [`Lens::project`], and where its sections came from: `regions`,
+    /// `chart`, or `none`.
+    fn project_and_source(&self) -> Result<(ProjectState, &'static str), Fault> {
         let value = self.inner.call("read.get_project", json!({}))?;
-        serde_json::from_value(value).map_err(|why| Fault::new(Class::Failed, format!("the project doesn't read: {why}")))
+        let project: ProjectState = serde_json::from_value(value).map_err(|why| Fault::new(Class::Failed, format!("the project doesn't read: {why}")))?;
+        if !project.marks.regions().is_empty() {
+            return Ok((project, "regions"));
+        }
+        // The chart's sections, where it has any (a written chart; one
+        // generated from no regions has none).
+        let chart = self.inner.call("read.get_chart", json!({})).unwrap_or(Value::Null);
+        let regions = chart_regions(&project.tempo, &chart);
+        if regions.is_empty() {
+            return Ok((project, "none"));
+        }
+        let mut laid = project;
+        for region in regions {
+            laid = laid.apply(&project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region })).map_err(|why| Fault::new(Class::Failed, format!("the chart's sections don't lay as regions: {why}")))?;
+        }
+        Ok((laid, "chart"))
     }
 }
 
@@ -174,7 +198,12 @@ impl Surface for Lens {
         let name = self.op(op)?.name.clone();
         let args = if args.is_null() { json!({}) } else { args };
         match name.as_str() {
-            "lighting.song" => Ok(song(&self.project()?)),
+            "lighting.song" => {
+                let (project, from) = self.project_and_source()?;
+                let mut answer = song(&project);
+                answer["sections_from"] = json!(from);
+                Ok(answer)
+            }
             "lighting.rig" => Ok(rig(&self.project()?)),
             "lighting.palettes" => Ok(palettes(&self.project()?, self.inner.call("playback_read.desk_state", json!({})).ok())),
             "lighting.shows" => Ok(shows(&self.project()?)),
@@ -493,6 +522,32 @@ fn span(project: &ProjectState, at: &Value) -> Result<(f64, f64), Fault> {
         return Ok((from.as_f64().unwrap_or(0.0), to.as_f64().unwrap_or(0.0)));
     }
     Err(Fault::bad_arguments("lighting.place", "`at` is {\"section\": …}, {\"bars\": [first, last]} or {\"seconds\": [from, to]}"))
+}
+
+/// The chart's sections (`read.get_chart`'s answer) as regions on the
+/// timeline: chart bar `n` is the tempo map's bar `n + count_in`.
+fn chart_regions(tempo: &TempoMap, chart: &Value) -> Vec<marker::Region> {
+    let count_in = chart["count_in"].as_i64().unwrap_or(0) as i32;
+    let at_bar = |bar: i32| tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.max(1), beat: 1, fraction: 0.0 }).0;
+    chart["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(n, section)| {
+            let first = section["first_bar"].as_i64()? as i32 + count_in;
+            let bars = section["bars"].as_i64()? as i32;
+            (bars > 0).then(|| marker::Region {
+                id: marker::MarkId(1_000_000 + n as u64),
+                start: at_bar(first),
+                end: at_bar(first + bars),
+                name: section["name"].as_str().unwrap_or("Section").to_owned(),
+                color: None,
+                lane: None,
+                number: None,
+            })
+        })
+        .collect()
 }
 
 /// The song's length: its last region, marker or item's end.

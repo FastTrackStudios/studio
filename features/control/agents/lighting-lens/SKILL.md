@@ -47,7 +47,7 @@ Write down, per section, one line: which group, which colour, which level, movin
    - The content is a `look` (palettes by name: `colour`, `position`, `beam`, `level`, and `effects` riding on it), an `effect` (`{"effect": "chase", "bars": 1}`), or any `content` that `lighting_item_edit_lighting` takes. Every name must be in `lighting_palettes`' `names`; anything else is refused, listing what there is.
    - Optional: `fade_in`/`fade_out` in beats, `intensity`, `priority` (2 a look, 3 pinned over looks, 4 a hit), and a `target` of its own.
    - Hits: `{"at": {"bars": [13, 13]}, "look": {"colour": "<a bright colour palette from lighting_palettes>", "level": 1.0}, "priority": 4}`.
-3. A whole show as **one undo step**: give `lighting_place` a list, `{"item": 12, "placements": [{"lane": 1, "at": {"section": "Intro"}, "look": {…}}, {"lane": 2, …}, …]}`. If one is refused, none is kept, and the answer names the placement (`placement 3: …`). Prefer this to `batch`: in a window, a `batch` of placements is still one step per placement (a gap being closed; see the report).
+3. A whole show as **one undo step**: give `lighting_place` a list, `{"item": 12, "placements": [{"lane": 1, "at": {"section": "Intro"}, "look": {…}}, {"lane": 2, …}, …]}`. If one is refused, none is kept, and the answer names the placement (`placement 3: …`). `batch` is one undo step too, in a window as headless; `placements` is fewer calls.
 4. Missing a colour? `palette_add_palette {"palette": {"name": "Teal", "body": {"kind": "colour", "red": 0.0, "green": 0.6, "blue": 0.6}}}`. A scheme: `palette_add_scheme` then `palette_set_scheme`.
 
 ## 4. Check (no rig needed)
@@ -86,13 +86,18 @@ Findings also include `never_aimed`: movers lit but still at their rest position
 - Wrong look: undo it (`history_undo`), or place again over it (the later clip on the same lane wins where they overlap only if it has a higher priority; better to delete and place).
 - Check again until every section matches your plan.
 
-## 6. Save
-
-A show is in the session's history as soon as it's placed. To write the session's text to disk: `project_file_save_session {}`. A song opened from a file with no session folder (a description, a REAPER project) has no folder yet: `project_file_save_session {"to": "<folder>/Song"}`.
-
-## 7. Report
+## 6. Report
 
 Say, per section: what's lit, in what colour, at what level, moving or not; which hits are where; every finding left and why. Attach one `lighting_picture` of the chorus.
+
+## 7. Save (always last)
+
+The show is in the session's history as soon as it's placed; saving writes the session's text to disk, so it's there after Studio closes. Do it last, after the check is clean and you've reported:
+
+- `project_file_save_session {}` — the session's folder.
+- A song opened from a file with no session folder (a project description, a REAPER project): `project_file_save_session {"to": "<folder>/<Song name>"}`; it answers the file it wrote.
+
+A save refused says why (`untitled`: give `to`). Don't skip this step: an unsaved show is lost when Studio closes.
 
 ## Programming with the desk (#1149 steps 4 and 5)
 
@@ -112,3 +117,7 @@ When the show has a desk (`lighting_palettes` lists `desk` columns), program it 
 6. Hits on the desk: a column of their own, `{"family": "hit", "tier": "hit", "exclusive": "any"}` (hits stack, and a hit overrides the looks), on the group it flashes; its entries hold colour, intensity or fx only, never a position, so movers stay put. Press one for a bar or less at the marker, on its own lane: `{"lane": 5, "at": {"bars": [13, 13]}, "press": {"column": 7, "entry": "White hit"}}`. Use `latch` entries for the timeline (a `flash` entry is live only while a hand holds it).
 
 While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
+
+## Lighting a whole set
+
+*To be filled in when the set-level rig lands (one rig, one set of palettes and one desk shared by every song of a set; passed to the Ignition worker).* Until then, light each song on its own: open it (`project_file_open_session`), follow steps 1 to 7, and save before opening the next. Palettes and the desk live in each song's show, so a palette or desk column the set shares must be added to each song.

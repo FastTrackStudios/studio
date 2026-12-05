@@ -467,6 +467,18 @@ impl Studio {
             Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
             Action::Recorder(step) => self.record(step, by),
             // The window's own: not the project's, not sent to anyone.
+            // A history step is this person's undo, so it's kept on this
+            // window's own copy: what it groups (an agent's batch, a
+            // script's run) its undo takes back as one. Its name, marks and
+            // restores are the session's (the engine's).
+            Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. }) => {
+                self.project.begin_group();
+                Ok(None)
+            }
+            Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. }) => {
+                self.project.end_group();
+                Ok(None)
+            }
             Action::Workspace(action) => {
                 self.workspace = self.workspace.apply(&action)?;
                 Ok(None)
