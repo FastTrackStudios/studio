@@ -601,7 +601,7 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
     let press = |lane: u32, section: &str, nth: u32, column: u64, entry: &str| json!({ "lane": lane, "at": { "section": section, "nth": nth }, "press": { "column": column, "entry": entry } });
     let (a, b, c) = (colours[0].as_str(), colours[1].as_str(), colours[2].as_str());
     let mut presses = Vec::new();
-    for (section, nth, level, colour, heads) in [("Intro", 1, "Half", c, false), ("Verse", 1, "Half", a, false), ("Chorus", 1, "Full", b, true), ("Verse", 2, "Half", a, false), ("Chorus", 2, "Full", b, true), ("Bridge", 1, "Full", c, true), ("Chorus", 3, "Full", b, true), ("Outro", 1, "Half", c, false)] {
+    for (section, nth, level, colour, heads) in [("Intro", 1, "Half", c, true), ("Verse", 1, "Half", a, false), ("Chorus", 1, "Full", b, true), ("Verse", 2, "Half", a, false), ("Chorus", 2, "Full", b, true), ("Bridge", 1, "Full", c, true), ("Chorus", 3, "Full", b, true), ("Outro", 1, "Half", c, false)] {
         presses.push(press(1, section, nth, pars_level, level));
         presses.push(press(2, section, nth, pars_colour, colour));
         if heads {
