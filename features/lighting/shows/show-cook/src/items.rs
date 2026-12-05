@@ -171,7 +171,9 @@ pub fn moves_relatively(name: &str, show: &Show<'_>) -> bool {
 type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 
 /// What one contribution sets, before its level and blend.
-fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &Stage, elapsed: f32, clock: f32) -> Option<Output> {
+/// `below`: what the layers under it show, for an effect played over them
+/// ([`modulates`]).
+fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &Stage, elapsed: f32, clock: f32, below: Option<&HashMap<(ChanId, Attribute), f32>>) -> Option<Output> {
     let beams = &stage.beams;
     let target = contribution.target.as_ref().map(palette::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
@@ -229,7 +231,10 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &
     player.go(show);
     player.tick(elapsed);
     player.set_clock(clock);
-    let mut values = player.output(show);
+    let mut values = match below {
+        Some(below) => player.output_with_defaults(show, below),
+        None => player.output(show),
+    };
     let mut intents = player.output_intents(show);
     if let Some(selection) = &target {
         let on: HashSet<ChanId> = light_patch::selection::resolve_with(selection, show.groups, show.rig, show.roles).into_iter().collect();
@@ -251,10 +256,20 @@ pub fn values_of(
     defaults: &HashMap<(ChanId, Attribute), f32>,
 ) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
     let mut out = Layers::default();
-    for contribution in contributions {
+    // Within a priority, an effect after what it plays over.
+    let mut ordered: Vec<&Contribution> = contributions.iter().collect();
+    ordered.sort_by_key(|c| (c.priority, modulates(&c.content, show)));
+    for contribution in ordered {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let elapsed = (contribution.at * seconds_per_beat) as f32;
-        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock) else { continue };
+        if modulates(&contribution.content, show) {
+            let mut below = defaults.clone();
+            below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
+            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, Some(&below)) else { continue };
+            out.modulate(values, own, contribution, &below);
+            continue;
+        }
+        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, None) else { continue };
         out.add(values, own, contribution, relative(contribution, show), defaults);
     }
     out.over(defaults)
@@ -272,6 +287,57 @@ pub(crate) fn faded_over(below: f32, value: f32, fade: f32) -> f32 {
     }
     let scaled = if fade > f32::EPSILON { value / fade } else { 0.0 };
     below + (scaled - below) * fade
+}
+
+/// What `recipe` needs of a fixture to show: (moves, beam, strobe). A
+/// movement effect (its pan and tilt, its focus deltas or points) needs a
+/// head; a beam effect (zoom, iris, focus, gobo) a beam; a strobe effect a
+/// strobe channel.
+#[must_use]
+pub fn effect_needs(recipe: &light_show::Recipe) -> (bool, bool, bool) {
+    let (mut moves, mut beam, mut strobe) = (false, false, false);
+    let mut attr = |attr: &Attribute| {
+        moves |= matches!(attr, Attribute::Pan | Attribute::Tilt);
+        beam |= matches!(attr, Attribute::Zoom | Attribute::Iris | Attribute::Focus | Attribute::GoboWheel { .. });
+        strobe |= matches!(attr, Attribute::Strobe);
+    };
+    let mut aims = false;
+    for apply in recipe.steps.iter().flat_map(|step| step.apply.iter()) {
+        match apply {
+            RecipeApply::Raw(values) | RecipeApply::Delta(values) => values.iter().for_each(|(a, _)| attr(a)),
+            RecipeApply::Fan { attr: a, .. } | RecipeApply::FanKeyframes { attr: a, .. } => attr(a),
+            RecipeApply::Random(random) => attr(&random.attr),
+            RecipeApply::Canvas { channel, .. } => attr(&channel.attr),
+            RecipeApply::FocusPoint(_)
+            | RecipeApply::FocusDirection(_)
+            | RecipeApply::FocusFan { .. }
+            | RecipeApply::FocusKeyframes(_)
+            | RecipeApply::FocusDelta(_)
+            | RecipeApply::FocusSplay { .. }
+            | RecipeApply::FocusPerFixture { .. }
+            | RecipeApply::FocusAxes { .. }
+            | RecipeApply::FocusRelative { .. } => aims = true,
+            _ => {}
+        }
+    }
+    (moves || aims, beam, strobe)
+}
+
+/// Whether `content` is an effect played over what the layers below show:
+/// its steps (a chase's `Delta Dimmer -0.8`, a colour's swing) move the
+/// level and colour under it rather than standing alone. Every effect but
+/// one that rings once (a hit, on the trigger bus) and one that only moves
+/// relatively (its pan and tilt offsets added at the end).
+#[must_use]
+pub fn modulates(content: &ClipContent, show: &Show<'_>) -> bool {
+    matches!(content, ClipContent::Effect { effect, .. } if !fires_once(effect, show) && !moves_relatively(effect, show))
+}
+
+/// An effect's `value` (played over `under`, what the layers below show)
+/// at `level` (its intensity and fades): `under` moved that far toward it.
+#[must_use]
+pub(crate) fn modulated(under: f32, value: f32, level: f32) -> f32 {
+    (value - under).mul_add(level.clamp(0.0, 1.0), under)
 }
 
 /// Contributions' values stacked in order.
@@ -317,7 +383,7 @@ impl Layers {
                     *slot = slot.max(value);
                 }
                 Blend::Ltp if key.1 == Attribute::Dimmer => {
-                    dimmed.insert(key.0.clone(), contribution.priority);
+                    dimmed.insert(key.0, contribution.priority);
                     let below = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
                     out.insert(key, faded_over(below, value, fade));
                 }
@@ -333,6 +399,30 @@ impl Layers {
         }
         if contribution.blend == Blend::Ltp {
             intents.extend(own);
+        }
+    }
+
+    /// An effect's `values` (played over `below`) and `own` intents, at its
+    /// level: each moved from what's below toward the effect's.
+    fn modulate(&mut self, values: HashMap<(ChanId, Attribute), f32>, own: HashMap<ChanId, Intent>, contribution: &Contribution, below: &HashMap<(ChanId, Attribute), f32>) {
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let level = contribution.level as f32;
+        let mut recoloured = HashSet::new();
+        for (key, value) in values {
+            let under = below.get(&key).copied().unwrap_or(0.0);
+            let moved = modulated(under, value, level);
+            // A colour it moves is the triple it made, not the look's
+            // intent beneath.
+            if matches!(key.1, Attribute::ColorAdd { .. }) && (moved - under).abs() > f32::EPSILON {
+                recoloured.insert(key.0);
+            }
+            self.out.insert(key, moved);
+        }
+        if contribution.blend == Blend::Ltp {
+            self.intents.extend(own);
+        }
+        for chan in recoloured {
+            self.intents.remove(&chan);
         }
     }
 
@@ -387,6 +477,8 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     let seconds_per_beat = 60.0 / bpm.max(1.0);
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let clock = at.0 as f32;
+    // Within a priority, an effect after what it plays over.
+    contributions.sort_by_key(|(_, c)| (c.priority, modulates(&c.content, &show)));
     let mut out = Layers::default();
     let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (*item, read)).collect();
     let fold = folded(&all, tempo);
@@ -404,7 +496,15 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let elapsed = (contribution.at * seconds_per_beat) as f32;
-            content(contribution, lists, &show, stage, elapsed, clock)
+            if modulates(&contribution.content, &show) {
+                let mut below = stage.defaults.clone();
+                below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
+                if let Some((values, own)) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
+                    out.modulate(values, own, contribution, &below);
+                }
+                continue;
+            }
+            content(contribution, lists, &show, stage, elapsed, clock, None)
         };
         if let Some((values, own)) = layer {
             let relative = !in_stack && relative(contribution, &show);

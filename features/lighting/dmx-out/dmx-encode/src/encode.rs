@@ -213,6 +213,18 @@ pub fn encode_in<'a>(
             *master = master.max(own(*chan));
         }
     }
+    // Its one strobe byte the same way: the fastest any record asks for
+    // (a strobe on a tower's lamps strobes the tower).
+    let mut strobes: Map<'_, (u16, u16), f32> = alloc.map();
+    for ((chan, attr), value) in frame.values {
+        if *attr == Attribute::Strobe
+            && let Some(fixture) = patch.by_chan(*chan)
+            && fixture.cell.is_some()
+        {
+            let strobe = strobes.entry((fixture.address.universe, fixture.address.start_channel)).or_insert(0.0);
+            *strobe = strobe.max(value.clamp(0.0, 1.0));
+        }
+    }
     let master_of = |fixture: &Patched| -> f32 {
         masters
             .get(&(fixture.address.universe, fixture.address.start_channel))
@@ -241,6 +253,9 @@ pub fn encode_in<'a>(
         let master = master_of(fixture);
         if *attr == Attribute::Dimmer {
             return Some(master);
+        }
+        if *attr == Attribute::Strobe && fixture.map.offset_of(&Attribute::Strobe).is_some() {
+            return Some(strobes.get(&(fixture.address.universe, fixture.address.start_channel)).copied().unwrap_or(0.0));
         }
         let writes = if *cell == 0 { !mine.contains(attr) } else { mine.contains(attr) };
         if !writes {

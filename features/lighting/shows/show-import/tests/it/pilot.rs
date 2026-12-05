@@ -20,8 +20,14 @@ pub fn room() -> project::ProjectState {
     let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
     let fresh = project::ProjectState::default();
     let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
-    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
-    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+    let library = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects;
+    let effects: Vec<(String, bool)> = library.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
+    // As the engine's desk_from_rig makes it: each FX column what its group can show.
+    let needs = |name: &str| {
+        let (moves, beam, strobe) = library.get(name).map(show_cook::items::effect_needs).unwrap_or_default();
+        desk_items::Needs { moves, beam, strobe }
+    };
+    let made = desk_items::starting_desk_needing(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &needs, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
     lit.show.palettes.palettes.extend(made.palettes);
     for (name, palettes) in &made.scenes {
         lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
@@ -418,4 +424,57 @@ fn a_mover_lit_at_a_section_start_is_at_its_position_from_the_first_frame() {
         }
         assert!(at_start.iter().zip(&aims[100]).any(|(a, b)| (a.0 - b.0).abs() + (a.1 - b.1).abs() > 1.0) || !lit_before, "the two positions differ: {:?} {:?}", at_start, aims[100]);
     }
+}
+
+/// Every desk FX column animates its group (the recital pilots: on Wall
+/// Bars breathe, build, chase, wall snake, wall sweep and pulse, on Tower
+/// Lamps chase, held each lamp at one level, or dark with no level). An
+/// effect plays over what the layers below show, so its steps' deltas
+/// move the level and colour the look set; a column holds only what its
+/// group can show (wall sweep moves beams: not on the wall bars). Every
+/// entry of the wall bars' and tower lamps' FX columns, over a blue look
+/// at half (a bump has room to lift it), moves its lamps' level, colour or
+/// strobe within 8 s; a chase puts them at different levels at once.
+#[test]
+fn a_desk_fx_column_animates_its_group_over_its_level() {
+    let room = room();
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let mut still = Vec::new();
+    for group in ["Wall Bars", "Tower Lamps"] {
+        let (fx, colour, level) = (column(&room, &format!("{group} FX")), column(&room, &format!("{group} colour")), column(&room, &format!("{group} level")));
+        let entries: Vec<String> = room.show.desk.columns.iter().find(|c| c.id == fx).unwrap().entries.iter().filter(|e| e.content != playback::Content::Off).map(|e| e.name.clone()).collect();
+        assert!(!entries.iter().any(|e| e == "wall sweep" || e == "pan sweep" || e == "zoom pulse"), "{group} FX holds what it can't show: {entries:?}");
+        let chans: Vec<u32> = room.patch.groups().iter().find(|g| g.name == group).unwrap().chans.clone();
+        for effect in &entries {
+            let mut item = LightingItem::default();
+            for (n, (column, entry)) in [(colour, "Blue"), (level, "Half"), (fx, effect.as_str())].into_iter().enumerate() {
+                let lane = LaneId(u32::try_from(n + 1).unwrap());
+                item.lanes.push(Lane { column: Some(column), ..Lane::new(lane, format!("lane {n}")) });
+                let clip = Clip::new(ClipId(lane.0), lane, 0.0, 16.0, ClipContent::Press { entry: entry.into() });
+                item.clips.insert(clip.id, clip);
+            }
+            let items = [item.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
+            let played = desk_items::played(&items, &room.show.desk, &playback::Live::default(), &room.show.palettes, &tempo, DESK);
+            let stage = Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show));
+            let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+            // Every lamp's level, colour and strobe, every 0.2 s over 8 s.
+            let samples: Vec<Vec<(f32, [u8; 3], f32)>> = (0..320_u64)
+                .step_by(8)
+                .map(|k| {
+                    let frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0);
+                    stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u)).iter().filter(|r| chans.contains(&r.fixture.chan)).map(|r| (r.fixture.intensity, r.fixture.colour, r.strobe.unwrap_or(0.0))).collect()
+                })
+                .collect();
+            let first = &samples[0];
+            let moved = samples.iter().any(|s| s.iter().zip(first).any(|(a, b)| (a.0 - b.0).abs() > 0.03 || a.1.iter().zip(b.1).any(|(x, y)| x.abs_diff(y) > 20) || (a.2 - b.2).abs() > 0.03));
+            if !moved {
+                still.push(format!("{group} {effect}"));
+            }
+            if effect == "chase" {
+                let spread = |s: &Vec<(f32, [u8; 3], f32)>| s.iter().map(|l| l.0).fold(f32::MIN, f32::max) - s.iter().map(|l| l.0).fold(f32::MAX, f32::min);
+                assert!(samples.iter().any(|s| spread(s) > 0.3), "{group} chase: the lamps at different levels at once");
+            }
+        }
+    }
+    assert!(still.is_empty(), "these FX entries left their lamps as they were: {still:?}");
 }
