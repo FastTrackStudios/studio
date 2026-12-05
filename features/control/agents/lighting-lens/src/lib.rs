@@ -165,6 +165,24 @@ impl Lens {
                 object(json!({ "name": { "type": "string" }, "slots": { "type": "object", "additionalProperties": { "type": "string" } }, "use": { "type": "boolean" } }), &["name", "slots"]),
             ),
             Op::new(
+                "lighting.declare",
+                Effect::Changes,
+                "Keep findings of the check that are meant (a dark count-in, a tail, a section dark on purpose) with the show, so every later check, on a reopened song too, lists them under `declared`, not as findings. Takes the check's current findings of `kind` (dark, nothing_programmed, dips_dark; any of them when not given) in `section` (as the check names it: `(before the first section)`, `Intro`), with `reason` in words. Each is kept with its span and what's programmed there: if the span grows or something programmed over it changes, it's reported again. Answers what was declared. One undo step.",
+                object(json!({ "kind": { "type": "string" }, "section": { "type": "string" }, "reason": { "type": "string" } }), &["section", "reason"]),
+            ),
+            Op::new(
+                "lighting.declarations",
+                Effect::Reads,
+                "The findings declared meant and kept with the show: each with its id, kind, section, span and reason, and whether it holds (`holds`), covers nothing now (`nothing`), or is stale (`stale`: the span grew or what's programmed there changed; the finding is reported again).",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.undeclare",
+                Effect::Destroys,
+                "Let go of declared findings: `id`, or `all: true`. Their findings are reported again. One undo step.",
+                object(json!({ "id": { "type": "integer" }, "all": { "type": "boolean" } }), &[]),
+            ),
+            Op::new(
                 "lighting.clear",
                 Effect::Destroys,
                 "Remove clips from a lighting item in one call, one undo step: every clip, or those on `lane`, and/or those starting in `at` (a section, bars or seconds, as lighting.place takes) or `section` (a section's name, `nth` for its 2nd time). Answers how many were removed and how many are left.",
@@ -291,6 +309,9 @@ impl Surface for Lens {
             "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
             "lighting.add_lane" => self.grouped("Lighting: add a lane", |lens| lens.add_lane(&args)),
             "lighting.set_scheme" => self.grouped("Lighting: set the scheme", |lens| lens.set_scheme(&args)),
+            "lighting.declare" => self.grouped("Lighting: declare findings", |lens| lens.declare(&args)),
+            "lighting.declarations" => Ok(declarations(&self.project()?)),
+            "lighting.undeclare" => self.grouped("Lighting: undeclare findings", |lens| lens.undeclare(&args)),
             "lighting.check" => check(&self.project()?, &args),
             "lighting.picture" => picture(&self.project()?, &args),
             "lighting.frame" => frame(&self.project()?, &args),
@@ -462,6 +483,51 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    fn declare(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let section = args["section"].as_str().ok_or_else(|| Fault::bad_arguments("lighting.declare", "`section` is the section the finding is in, as the check names it"))?;
+        let reason = args["reason"].as_str().filter(|r| !r.trim().is_empty()).ok_or_else(|| Fault::bad_arguments("lighting.declare", "`reason`: why it's meant, in words"))?;
+        let checked = check(&project, &json!({ "per_second": 4 }))?;
+        let declarable = |f: &&Value| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark"));
+        let all: Vec<&Value> = checked["findings"].as_array().into_iter().flatten().filter(declarable).collect();
+        let wanted: Vec<&Value> = all
+            .iter()
+            .copied()
+            .filter(|f| f["section"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(section)))
+            .filter(|f| args["kind"].as_str().is_none_or(|kind| f["kind"] == kind))
+            .collect();
+        if wanted.is_empty() {
+            let there: Vec<String> = all.iter().map(|f| format!("{} in {}", f["kind"].as_str().unwrap_or_default(), f["section"].as_str().unwrap_or_default())).collect();
+            return Err(Fault::new(Class::NotFound, format!("no finding to declare in {section}; the check finds: {}", if there.is_empty() { "none that can be declared".to_owned() } else { there.join(", ") })).with_see(["lighting.check"]));
+        }
+        let mut id = project.declared.next_id();
+        let mut made = Vec::new();
+        for finding in wanted {
+            let (from, to) = (finding["from"].as_f64().unwrap_or(0.0), finding["to"].as_f64().unwrap_or(0.0));
+            // Over the section it's in, so a finding inside it found again a
+            // little differently is still the one declared.
+            let (from, to) = spans_of(&project, 0.0, song_length(&project).max(to)).into_iter().find(|(name, a, b)| name == finding["section"].as_str().unwrap_or_default() && *a <= from + NEAR && to <= *b + NEAR).map_or((from, to), |(_, a, b)| (a, b));
+            let declared = show::Declared { id, kind: finding["kind"].as_str().unwrap_or_default().to_owned(), section: finding["section"].as_str().unwrap_or_default().to_owned(), from, to, reason: reason.to_owned(), programmed: programmed(&project, from, to) };
+            self.inner.call("lighting_declared.declare", json!({ "declared": declared }))?;
+            made.push(json!(declared));
+            id += 1;
+        }
+        Ok(json!({ "declared": made }))
+    }
+
+    fn undeclare(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let ids: Vec<u32> = if args["all"] == true {
+            project.declared.declared.iter().map(|d| d.id).collect()
+        } else {
+            vec![args["id"].as_u64().ok_or_else(|| Fault::bad_arguments("lighting.undeclare", "`id` (a declaration's, from lighting_declarations) or `all: true`"))? as u32]
+        };
+        for id in &ids {
+            self.inner.call("lighting_declared.undeclare", json!({ "id": id }))?;
+        }
+        Ok(json!({ "undeclared": ids }))
     }
 
     fn set_scheme(&self, args: &Value) -> Result<Value, Fault> {
@@ -875,6 +941,77 @@ fn same_look(a: &Value, b: &Value) -> bool {
             };
             ga == gb && la == lb && ma == mb && colour
         })
+}
+
+/// How a kept declaration stands to a finding: it holds (the finding is in
+/// its span and what's programmed there is as it was), or it's stale (the
+/// same kind and section, but the span grew or what's programmed there
+/// changed), with why.
+enum Covered {
+    Holds(show::Declared),
+    Stale(show::Declared, String),
+}
+
+/// The kept declaration covering `finding`, if one does, and whether it
+/// still holds.
+fn covering(project: &ProjectState, finding: &Value) -> Option<Covered> {
+    let (kind, section) = (finding["kind"].as_str()?, finding["section"].as_str().unwrap_or_default());
+    let (from, to) = (finding["from"].as_f64()?, finding["to"].as_f64()?);
+    let same: Vec<&show::Declared> = project.declared.declared.iter().filter(|d| d.kind == kind && d.section == section).collect();
+    let within = |d: &show::Declared| from >= d.from - SPAN_SLACK && to <= d.to + SPAN_SLACK;
+    if let Some(by) = same.iter().find(|d| within(d)) {
+        return Some(if programmed(project, by.from, by.to) == by.programmed {
+            Covered::Holds((*by).clone())
+        } else {
+            Covered::Stale((*by).clone(), "something programmed over it has changed since".to_owned())
+        });
+    }
+    same.first().map(|by| Covered::Stale((*by).clone(), format!("it covered {:.2}-{:.2} s and the finding runs {from:.2}-{to:.2} s", by.from, by.to)))
+}
+
+/// How far a finding's span may run past a declaration's and still be the
+/// one declared: the check samples a few times a second.
+const SPAN_SLACK: f64 = 0.3;
+
+/// What's programmed over `from`..`to` seconds, as a fingerprint: each
+/// lighting clip overlapping it (its item, lane, start, end, content),
+/// hashed. A declaration keeps it; different later, and the span changed.
+fn programmed(project: &ProjectState, from: f64, to: f64) -> String {
+    let shown = shows(project);
+    let mut over: Vec<String> = Vec::new();
+    for item in shown["items"].as_array().into_iter().flatten() {
+        for clip in item["clips"].as_array().into_iter().flatten() {
+            let (a, b) = (clip["from"].as_f64().unwrap_or(0.0), clip["to"].as_f64().unwrap_or(0.0));
+            if a < to && b > from {
+                over.push(format!("{}/{}/{}/{}/{}/{}", item["item"], clip["lane"], clip["start_beat"], clip["end_beat"], clip["content"], clip["intensity"]));
+            }
+        }
+    }
+    over.sort();
+    // FNV-1a, 64 bits: the same clips, the same text, on every machine.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in over.join("\n").bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}:{}", over.len())
+}
+
+/// `lighting.declarations`: each kept declaration and whether it holds.
+fn declarations(project: &ProjectState) -> Value {
+    let checked = check(project, &json!({ "per_second": 4 })).unwrap_or_default();
+    let listed: Vec<Value> = project
+        .declared
+        .declared
+        .iter()
+        .map(|d| {
+            let held = checked["declared"].as_array().into_iter().flatten().any(|f| f["declared"]["id"] == d.id);
+            let stale = checked["findings"].as_array().into_iter().flatten().any(|f| f["stale_declaration"] == d.id);
+            let state = if held { "holds" } else if stale { "stale" } else { "nothing" };
+            json!({ "id": d.id, "kind": d.kind, "section": d.section, "from": round(d.from), "to": round(d.to), "reason": d.reason, "state": state })
+        })
+        .collect();
+    json!({ "declared": listed, "note": "holds: its finding is declared; stale: the span grew or what's programmed there changed, and the finding is reported again; nothing: no finding there now (lighting_undeclare it)" })
 }
 
 /// Whether `args`' `declared.dark` names `section` (case aside; `before`
@@ -2198,10 +2335,31 @@ fn check(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         .zip(&summaries)
         .map(|((name, a, b), groups)| json!({ "section": name, "name": name, "from": round(*a), "to": round(*b), "groups": groups.iter().map(|(name, summary)| (name.clone(), summary.answer())).collect::<serde_json::Map<String, Value>>() }))
         .collect();
-    // What's declared dark is said apart, not held against the show.
-    let (declared, findings): (Vec<Value>, Vec<Value>) = findings
-        .into_iter()
-        .partition(|f| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark")) && f["section"].as_str().is_some_and(|section| declared_dark(args, section)));
+    // What's declared is said apart, not held against the show: declared
+    // for this check (`declared.dark`), or kept with the show
+    // (lighting.declare) while its span and what's programmed there hold.
+    let mut declared = Vec::new();
+    let mut kept = Vec::new();
+    for mut finding in findings {
+        let declarable = matches!(finding["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark"));
+        if declarable && finding["section"].as_str().is_some_and(|section| declared_dark(args, section)) {
+            declared.push(finding);
+            continue;
+        }
+        match declarable.then(|| covering(project, &finding)).flatten() {
+            Some(Covered::Holds(by)) => {
+                finding["declared"] = json!({ "id": by.id, "reason": by.reason });
+                declared.push(finding);
+            }
+            Some(Covered::Stale(by, why)) => {
+                finding["stale_declaration"] = json!(by.id);
+                finding["says"] = json!(format!("{} (declared #{} \"{}\", but {why}: declare it again, or lighting_undeclare {{\"id\": {}}})", finding["says"].as_str().unwrap_or_default(), by.id, by.reason, by.id));
+                kept.push(finding);
+            }
+            None => kept.push(finding),
+        }
+    }
+    let findings = kept;
     Ok(json!({ "from": round(from), "to": round(to), "per_second": per_second, "sections": sections, "colours": colours, "aims": aimed, "findings": findings, "declared": declared, "ok": findings.is_empty() }))
 }
 

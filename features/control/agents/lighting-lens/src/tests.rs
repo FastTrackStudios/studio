@@ -1588,3 +1588,59 @@ fn a_picture_on_a_boundary_shows_the_section_starting_there() {
     assert!(!lit("Pars").is_empty() && lit("Pars").iter().all(|c| c.starts_with("red")), "the chorus's red: {:?}", lit("Pars"));
     assert!(!lit("Heads").is_empty(), "the hit starting there: {:#}", picture["fixtures"]);
 }
+
+/// A dark count-in declared meant is kept with the show: saved as the
+/// session's text and reopened from it, the check reads ok with it under
+/// `declared` (its reason given); something programmed over it since, or
+/// the dark span grown past it, and it's reported again, said stale.
+#[test]
+fn a_declared_finding_is_kept_with_the_show_until_its_span_changes() {
+    let (surface, lens) = song();
+    surface.call("marker.remove_region", json!({ "id": 1 })).unwrap();
+    surface.call("patch.set_focus_point", json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } })).unwrap();
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }, { "name": "Spare", "target": { "group": "Pars" } }] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } },
+        { "lane": 2, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } },
+    ] })).unwrap();
+    assert_eq!(lens.call("lighting.check", json!({ "per_second": 4 })).unwrap()["ok"], false, "the count-in is dark");
+    let made = lens.call("lighting.declare", json!({ "section": "(before the first section)", "reason": "count-in, dark on purpose" })).unwrap();
+    assert!(!made["declared"].as_array().unwrap().is_empty(), "{made}");
+
+    // Saved as text, reopened from it: a fresh session, the same show.
+    let saved = session_text::to_text(&serde_json::from_value(surface.call("read.get_project", json!({})).unwrap()).unwrap());
+    assert!(saved.contains("lighting-declared"), "kept in the text");
+    let reopened = Arc::new(Document::default());
+    reopened.0.lock().unwrap().0 = session_text::from_text(&saved).expect("the text reads");
+    let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(reopened, session::Author::LOCAL));
+    let lens = Lens::new(surface.clone());
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    assert_eq!(check["ok"], true, "{:#}", check["findings"]);
+    assert!(check["declared"].as_array().unwrap().iter().any(|f| f["declared"]["reason"] == "count-in, dark on purpose"), "{:#}", check["declared"]);
+    let listed = lens.call("lighting.declarations", json!({})).unwrap();
+    assert_eq!(listed["declared"][0]["state"], "holds", "{listed}");
+
+    // Something programmed over the span (dark still): stale, reported.
+    lens.call("lighting.place", json!({ "item": show["item"], "lane": 3, "at": { "seconds": [2.0, 6.0] }, "look": { "colour": "Blue", "level": 0.0 } })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    assert_eq!(check["ok"], false);
+    let stale = check["findings"].as_array().unwrap().iter().find(|f| f["stale_declaration"].is_u64()).unwrap_or_else(|| panic!("{:#}", check["findings"]));
+    assert!(stale["says"].as_str().unwrap().contains("programmed over it has changed"), "{stale}");
+    assert_eq!(lens.call("lighting.declarations", json!({})).unwrap()["declared"][0]["state"], "stale");
+
+    // Let go of, and declared again over what's there now: it holds.
+    lens.call("lighting.undeclare", json!({ "all": true })).unwrap();
+    lens.call("lighting.declare", json!({ "section": "(before the first section)", "reason": "count-in" })).unwrap();
+    assert_eq!(lens.call("lighting.check", json!({ "per_second": 4 })).unwrap()["ok"], true);
+
+    // The dark grows past the span: the verse's start taken away.
+    lens.call("lighting.clear", json!({ "item": show["item"] })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+        { "lane": 1, "at": { "seconds": [12.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } },
+        { "lane": 2, "at": { "seconds": [12.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } },
+        { "lane": 3, "at": { "seconds": [2.0, 6.0] }, "look": { "colour": "Blue", "level": 0.0 } },
+    ] })).unwrap();
+    let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
+    assert_eq!(check["ok"], false, "{:#}", check["findings"]);
+    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["stale_declaration"].is_u64() && f["says"].as_str().unwrap().contains("it covered 0.00-8.00 s")), "the span grew: {:#}", check["findings"]);
+}

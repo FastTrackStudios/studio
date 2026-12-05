@@ -297,6 +297,7 @@ impl Action {
             Action::SongKey(action) => P::SongKey(action.clone()),
             Action::SongChart(action) => P::SongChart(action.clone()),
             Action::LightSafety(action) => P::Safety(action.clone()),
+            Action::LightingDeclared(action) => P::Declared(action.clone()),
             Action::Palette(action) => P::Palette(action.clone()),
             Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
@@ -595,6 +596,8 @@ pub enum Refusal {
     #[error(transparent)]
     LightSafety(light_safety::SafetyError),
     #[error(transparent)]
+    LightingDeclared(show::DeclaredError),
+    #[error(transparent)]
     VocalLeveling(vocal_leveling::LevelerError),
     #[error(transparent)]
     AutomationItems(automation::AutomationItemError),
@@ -694,6 +697,7 @@ impl From<project::ProjectError> for Refusal {
             E::SongKey(why) => Refusal::SongKey(why),
             E::SongChart(why) => Refusal::SongChart(why),
             E::Safety(why) => Refusal::LightSafety(why),
+            E::Declared(why) => Refusal::LightingDeclared(why),
             E::Palette(why) => Refusal::Palette(why),
             E::Desk(why) => Refusal::Playback(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
@@ -883,6 +887,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "song_key",
         "song_chart",
         "light_safety",
+        "lighting_declared",
         "palette",
         "desk",
         "vocal_leveling",
@@ -1597,6 +1602,10 @@ actions! {
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
+    }
+    LightingDeclared("lighting_declared", show::DeclaredAction, show::DeclaredAction) {
+        Declare "declare" Changes,
+        Undeclare "undeclare" Destroys,
     }
     Palette("palette", palette::PaletteAction, palette::PaletteAction) {
         AddPalette "add_palette" Changes,

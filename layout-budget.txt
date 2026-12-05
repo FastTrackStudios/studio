@@ -311,7 +311,7 @@
    3 session-host
    5 session-link
    2 session-people
-  12 session-text
+  13 session-text
    3 set-performance
   11 set-playback
    2 set-playback-conformance

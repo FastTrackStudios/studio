@@ -78,7 +78,7 @@ use recording::{RecordingAction, RecordingError, RecordingSettings};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use show::{CueList, ShowAction, ShowDocument, ShowError};
+use show::{CueList, Declarations, DeclaredAction, DeclaredError, ShowAction, ShowDocument, ShowError};
 use tempo_map::{TempoAction, TempoError, TempoMap};
 use timebase::Placed;
 use timebase::{Timebase, TimebaseAction, TimebaseError, Timebases};
@@ -138,6 +138,9 @@ pub struct ProjectState {
     pub automation_items: AutomationItems,
     /// Tracks rendered live rather than ahead.
     pub live_tracks: LiveTracks,
+    /// Findings of the lighting check declared meant (a dark count-in),
+    /// kept with the show (#1149).
+    pub declared: Declarations,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -175,7 +178,7 @@ impl ProjectState {
     /// never wrongly keeps it.
     #[must_use]
     pub fn same_as(&self, other: &ProjectState) -> bool {
-        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety } = self;
+        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety, declared } = self;
         items.shares(&other.items)
             && *tracks == other.tracks
             && *tempo == other.tempo
@@ -203,6 +206,7 @@ impl ProjectState {
             && *automation_items == other.automation_items
             && *live_tracks == other.live_tracks
             && *safety == other.safety
+            && *declared == other.declared
     }
 }
 
@@ -376,6 +380,8 @@ pub enum ProjectAction {
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
+    /// The lighting check's declared findings (`lighting_declared.*`).
+    Declared(DeclaredAction),
     History(HistoryAction),
 }
 
@@ -452,7 +458,8 @@ from_actions!(
     Desk(DeskAction),
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
-    LiveTracks(LiveTrackAction)
+    LiveTracks(LiveTrackAction),
+    Declared(DeclaredAction)
 );
 
 /// What a group comped as one holds, changed: the action's own fields
@@ -552,6 +559,8 @@ pub enum ProjectError {
     SongChart(#[from] SongChartError),
     #[error(transparent)]
     Safety(#[from] SafetyError),
+    #[error(transparent)]
+    Declared(#[from] DeclaredError),
     #[error(transparent)]
     Palette(#[from] PaletteError),
     #[error(transparent)]

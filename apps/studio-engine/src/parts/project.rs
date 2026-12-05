@@ -47,6 +47,7 @@ impl Engine {
             | Action::SongKey(_)
             | Action::SongChart(_)
             | Action::LightSafety(_)
+            | Action::LightingDeclared(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)
