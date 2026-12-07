@@ -421,11 +421,12 @@ impl Engine {
 }
 
 /// Following OSC, the playhead is moved when it's off by more than this:
-/// 3 ms. Where Live is, is known to a quarter of a millisecond (its own
+/// 30 ms for now (a stopgap until playrate drift correction lands: every
+/// seek is a click). Was 3 ms. Where Live is, is known to a quarter of a millisecond (its own
 /// stamps, mapped by the least delay), so this is never jitter: it's what
 /// 50 ppm between two audio clocks builds up in a minute, or a place taken
 /// while the clock mapping was still young (after a dropout), put right.
-pub(crate) const OSC_TOLERANCE_SECONDS: f64 = 0.003;
+pub(crate) const OSC_TOLERANCE_SECONDS: f64 = 0.030;
 
 /// Leading over MIDI from the graph.
 #[derive(Default)]
