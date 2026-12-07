@@ -48,6 +48,7 @@ pub mod props;
 pub mod spawn;
 pub mod venue;
 pub mod venue_layer;
+pub mod venue_watch;
 pub mod view;
 
 pub use app::{Grade, Headless, Input, RenderQuality, VizConfig, run};

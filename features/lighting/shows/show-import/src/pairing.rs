@@ -669,13 +669,16 @@ fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_
 /// The venue files a rig edit writes ([`write_patch`]): what undo puts back.
 pub const RIG_FILES: [&str; 3] = ["fixtures.json", "groups.json", "palettes.json"];
 
+/// A venue's rig files' texts by name (`None`: it has none).
+pub type RigFiles = Vec<(&'static str, Option<String>)>;
+
 /// Venue `venue`'s rig files as they are now (each [`RIG_FILES`]' text, or
 /// `None` where it has none): taken before an edit, so undo can put them
 /// back with [`restore`].
 ///
 /// # Errors
 /// The venue isn't there.
-pub fn snapshot(venue: &str) -> Result<(PathBuf, Vec<(&'static str, Option<String>)>), PairError> {
+pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
     let dir = find(venue)?;
     let files = RIG_FILES.iter().map(|name| (*name, std::fs::read_to_string(dir.join(name)).ok())).collect();
     Ok((dir, files))

@@ -266,3 +266,36 @@ fn a_still_frames_every_fixture_of_the_rig() {
     let widest = rig.iter().map(|p| p.x).fold(f32::MIN, f32::max);
     assert!(eye.x > widest, "the eye {eye:?} in front of the rig, in its beams");
 }
+
+/// The venue's `fixtures.json` rewritten (Studio's `patch.set_placement`
+/// on a paired session): the fixture hangs where it says from the next
+/// frame, no restart.
+#[test]
+fn a_fixture_moved_in_the_venue_files_moves_in_the_view() {
+    let dir = std::env::temp_dir().join(format!("stage-viz-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = lighting_data::root().join("data/venues/room138-cbu");
+    for entry in std::fs::read_dir(&from).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let venue = Venue::load(&dir).unwrap();
+    let index = venue.fixtures.iter().position(|f| f.patched && f.cell != Some(0)).unwrap();
+    let mut app = scene(venue, &DmxUniverses::default());
+    app.insert_resource(stage_viz::controls::VenueDir(Some(dir.clone())))
+        .insert_resource(stage_viz::venue_watch::WatchEvery(std::time::Duration::ZERO))
+        .add_systems(Update, stage_viz::venue_watch::venue_watch);
+    app.update();
+    let path = dir.join("fixtures.json");
+    let mut records: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    records[index]["position"] = serde_json::json!({ "x": 0.0, "y": -9.0, "z": 0.5 });
+    std::fs::write(&path, serde_json::to_string(&records).unwrap()).unwrap();
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    assert!((world.resource::<VenueRes>().0.fixtures[index].position.y + 9.0).abs() < 1e-4, "the venue read again");
+    let mut moved = world.query::<(&Fixture, &GlobalTransform)>();
+    let (_, at) = moved.iter(world).find(|(f, _)| f.index == index).expect("its entity");
+    assert!((at.translation().y + 9.0).abs() < 0.6, "hung where the file says: {:?}", at.translation());
+    let _ = std::fs::remove_dir_all(&dir);
+}
