@@ -30,14 +30,14 @@ fn readings() -> Readings {
     r.set("lighting.colour", Reading::Colour("#ff8800".into()));
     r.set(
         "lighting.columns",
-        Reading::List(vec![
+        Reading::list(vec![
             record(&[("column", Reading::Number(1.0)), ("name", Reading::Text("Wash colour".into())), ("family", Reading::Text("colour".into()))]),
             record(&[("column", Reading::Number(2.0)), ("name", Reading::Text("Movers FX".into())), ("family", Reading::Text("fx".into()))]),
         ]),
     );
     r.set(
         "lighting.entries",
-        Reading::List(vec![
+        Reading::list(vec![
             record(&[("column", Reading::Number(1.0)), ("entry", Reading::Number(1.0)), ("name", Reading::Text("Red".into())), ("live", Reading::Bool(true))]),
             record(&[("column", Reading::Number(1.0)), ("entry", Reading::Number(2.0)), ("name", Reading::Text("Blue".into()))]),
             record(&[("column", Reading::Number(2.0)), ("entry", Reading::Number(1.0)), ("name", Reading::Text("Strobe".into())), ("flash", Reading::Bool(true))]),
@@ -45,9 +45,9 @@ fn readings() -> Readings {
     );
     r.set(
         "lighting.groups",
-        Reading::List(vec![record(&[("name", Reading::Text("Wash".into())), ("colour", Reading::Colour("#cc2200".into())), ("level", Reading::Number(0.8))])]),
+        Reading::list(vec![record(&[("name", Reading::Text("Wash".into())), ("colour", Reading::Colour("#cc2200".into())), ("level", Reading::Number(0.8))])]),
     );
-    r.set("setlist.songs", Reading::List(vec![record(&[("title", Reading::Text("Silent Night".into())), ("entry", Reading::Number(4.0)), ("current", Reading::Bool(true))])]));
+    r.set("setlist.songs", Reading::list(vec![record(&[("title", Reading::Text("Silent Night".into())), ("entry", Reading::Number(4.0)), ("current", Reading::Bool(true))])]));
     r
 }
 
@@ -83,15 +83,15 @@ fn a_master_fader_moves_every_column_with_its_value() {
 #[test]
 fn a_desk_entry_latches_on_the_press_and_a_flash_is_held_to_the_letting_go() {
     let readings = readings();
-    let desk = columns(&readings, &[]);
+    let desk = columns(readings.list("lighting.columns"), readings.list("lighting.entries"), &[]);
     assert_eq!(desk.len(), 2);
-    let red = desk[0].1[0];
+    let red = &desk[0].entries[0];
     assert_eq!(entry_press(red, true), Some(Call::new("playback.select_entry").with("column", Value::Uint(1)).with("entry", Value::Uint(1))));
     assert_eq!(entry_press(red, false), None);
-    let strobe = desk[1].1[0];
+    let strobe = &desk[1].entries[0];
     let flash = |down| Call::new("playback.flash_entry").with("column", Value::Uint(2)).with("entry", Value::Uint(1)).with("down", Value::Bool(down));
     assert_eq!((entry_press(strobe, true), entry_press(strobe, false)), (Some(flash(true)), Some(flash(false))));
-    assert_eq!(columns(&readings, &["fx".to_owned()]).len(), 1, "a family filter keeps its columns");
+    assert_eq!(columns(readings.list("lighting.columns"), readings.list("lighting.entries"), &["fx".to_owned()]).len(), 1, "a family filter keeps its columns");
 }
 
 #[test]

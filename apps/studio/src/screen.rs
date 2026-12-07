@@ -1802,7 +1802,20 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 15] = [
+pub const LAYOUTS: [(&str, Holds); 16] = [
+    // 1: Performance, old Studio's lighting screen: the lighting surface
+    // (`surface_pane`, a screen surface: the desk by hand, its masters, the
+    // rig live) under the progress bar.
+    (
+        "Performance",
+        Holds {
+            transport: true,
+            centre: "surface",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1995,7 +2008,7 @@ pub const CHART_OVER_THE_LYRICS: f32 = 0.67;
 
 /// The shipped screensets this window can't show yet, and what old Studio
 /// showed in each (`apps/studio/src/session.rs:102`).
-pub const NOT_HERE_YET: [(&str, &str); 2] = [("Performance", "the lighting"), ("Overview", "the set at a glance")];
+pub const NOT_HERE_YET: [(&str, &str); 1] = [("Overview", "the set at a glance")];
 
 /// The cue editor's share of the width beside the stage in Ignition.
 pub const CUE_EDITOR_WIDTH: f32 = 0.32;

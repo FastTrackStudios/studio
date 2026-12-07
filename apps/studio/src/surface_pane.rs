@@ -12,7 +12,7 @@ use playback::Live;
 use screen_surface::{
     builtin,
     document::Surface,
-    readings::{Reading, Readings, Record},
+    readings::{Reading, Readings, Record, Shared},
 };
 use setlist::EntryId;
 use setlist_bar::model::{Outline, Set};
@@ -30,12 +30,13 @@ pub struct Now<'a> {
     pub transport: (bool, bool, bool),
     pub playhead: f64,
     pub levels: &'a [(StripId, Levels)],
-    pub live: &'a Live,
+    /// The desk, as lists ([`desk_lists`]).
+    pub desk: &'a DeskLists,
     pub stage: Option<&'a StagePicture>,
     /// The cue taken by hand, by list and cue.
     pub hand: Option<(show::CueListId, show::CueId)>,
-    /// The rig's groups (the paired venue's, else the session's).
-    pub groups: &'a [patch::Group],
+    /// The rig's groups as lit ([`group_list`]).
+    pub groups: Shared,
     /// The time of day, as `21:40`.
     pub clock: String,
 }
@@ -86,7 +87,10 @@ fn song(r: &mut Readings, now: &Now<'_>) {
     let part = current.and_then(|song| song.part.map(|part| (part, song.title.as_str())));
     let bar = setlist_bar::model::on_the_bar(now.project, part);
     let outline = setlist_bar::model::outline(&bar);
-    let title = current.map(|song| song.title.clone()).unwrap_or_default();
+    // No set open: the session's own song region names it.
+    let title = current.map(|song| song.title.clone()).unwrap_or_else(|| {
+        bar.marks.regions().iter().find(|r| r.lane == Some(setlist_bar::model::SONG_LANE) && !r.name.is_empty()).map(|r| r.name.clone()).unwrap_or_default()
+    });
     r.set("song.title", text(title));
     r.set("song.next_title", text(at.and_then(|at| set.songs.get(at + 1)).map(|song| song.title.clone()).unwrap_or_default()));
     r.set("song.number", Reading::Number(at.map_or(0.0, |at| (at + 1) as f64)));
@@ -124,7 +128,7 @@ fn song(r: &mut Readings, now: &Now<'_>) {
             ])
         })
         .collect();
-    r.set("setlist.songs", Reading::List(songs));
+    r.set("setlist.songs", Reading::list(songs));
 }
 
 /// A colour of `[r, g, b]` floats, 0 to 255, as CSS.
@@ -151,21 +155,18 @@ fn lit<'f>(fixtures: impl Iterator<Item = &'f stage_picture::StageFixture>) -> (
     (css(sum.map(|total| total / count)), level / count)
 }
 
-fn lighting(r: &mut Readings, now: &Now<'_>) {
-    let fixtures: &[stage_picture::StageFixture] = now.stage.map_or(&[], |stage| &stage.fixtures);
-    let (colour, level) = lit(fixtures.iter());
-    r.set("lighting.colour", Reading::Colour(colour));
-    r.set("lighting.level", Reading::Number(level));
-    let groups = now
-        .groups
-        .iter()
-        .map(|group| {
-            let (colour, level) = lit(fixtures.iter().filter(|fixture| group.chans.contains(&fixture.chan)));
-            Record::from([("name".to_owned(), text(group.name.clone())), ("colour".to_owned(), Reading::Colour(colour)), ("level".to_owned(), Reading::Number(level))])
-        })
-        .collect();
-    r.set("lighting.groups", Reading::List(groups));
-    let board = desk_view::model::board(&now.project.show.desk, now.live);
+/// The desk as a surface reads it: its columns and entries, and what's
+/// held by hand. Made again only when the desk or what's live changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeskLists {
+    pub columns: Shared,
+    pub entries: Shared,
+    pub by_hand: Vec<String>,
+}
+
+/// The desk `desk`, with `live`, as lists.
+pub fn desk_lists(desk: &playback::Desk, live: &Live) -> DeskLists {
+    let board = desk_view::model::board(desk, live);
     let mut columns = Vec::new();
     let mut entries = Vec::new();
     for column in &board.columns {
@@ -189,13 +190,36 @@ fn lighting(r: &mut Readings, now: &Now<'_>) {
             ]));
         }
     }
-    let by_hand: Vec<&str> = board.columns.iter().filter(|c| c.active && c.whose != "timeline").flat_map(|c| c.entries.iter().filter(|e| e.live || e.held).map(|e| e.name.as_str())).collect();
+    let by_hand = board.columns.iter().filter(|c| c.active && c.whose != "timeline").flat_map(|c| c.entries.iter().filter(|e| e.live || e.held).map(|e| e.name.clone())).collect();
+    DeskLists { columns: columns.into(), entries: entries.into(), by_hand }
+}
+
+/// The rig's groups as lit on `stage`.
+pub fn group_list(groups: &[patch::Group], stage: Option<&StagePicture>) -> Shared {
+    let fixtures: &[stage_picture::StageFixture] = stage.map_or(&[], |stage| &stage.fixtures);
+    groups
+        .iter()
+        .map(|group| {
+            let (colour, level) = lit(fixtures.iter().filter(|fixture| group.chans.contains(&fixture.chan)));
+            Record::from([("name".to_owned(), text(group.name.clone())), ("colour".to_owned(), Reading::Colour(colour)), ("level".to_owned(), Reading::Number(level))])
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn lighting(r: &mut Readings, now: &Now<'_>) {
+    let fixtures: &[stage_picture::StageFixture] = now.stage.map_or(&[], |stage| &stage.fixtures);
+    let (colour, level) = lit(fixtures.iter());
+    r.set("lighting.colour", Reading::Colour(colour));
+    r.set("lighting.level", Reading::Number(level));
+    r.set("lighting.groups", Reading::List(now.groups.clone()));
+    let desk = now.desk;
     let hand_cue = now.hand.and_then(|(list, cue)| now.project.show.lists.iter().find(|l| l.id == list)?.cues.iter().find(|c| c.id == cue).map(|c| c.name.clone()));
-    let cue = hand_cue.clone().unwrap_or_else(|| if by_hand.is_empty() { "Timeline".to_owned() } else { by_hand.join(" + ") });
+    let cue = hand_cue.clone().unwrap_or_else(|| if desk.by_hand.is_empty() { "Timeline".to_owned() } else { desk.by_hand.join(" + ") });
     r.set("lighting.cue", text(cue));
-    r.set("lighting.hand", Reading::Bool(hand_cue.is_some() || !by_hand.is_empty()));
-    r.set("lighting.columns", Reading::List(columns));
-    r.set("lighting.entries", Reading::List(entries));
+    r.set("lighting.hand", Reading::Bool(hand_cue.is_some() || !desk.by_hand.is_empty()));
+    r.set("lighting.columns", Reading::List(desk.columns.clone()));
+    r.set("lighting.entries", Reading::List(desk.entries.clone()));
 }
 
 /// The time of day here, as `21:40`.
@@ -219,6 +243,13 @@ fn surface_shown() -> (Surface, Option<String>) {
     }
 }
 
+/// What the panel keeps between frames.
+#[derive(Default)]
+struct Cache {
+    desk: Option<((playback::Desk, Live), DeskLists)>,
+    groups: Option<(Option<StagePicture>, Shared)>,
+}
+
 /// The panel.
 #[component]
 pub fn SurfacePanel() -> Element {
@@ -234,9 +265,21 @@ pub fn SurfacePanel() -> Element {
     let stage = screen.stage.read();
     let transport = screen.transport.read();
     let live = screen.desk_live();
+    // The desk's and the rig's lists kept from frame to frame, made again
+    // only when what they're made of changes (a moving playhead doesn't).
+    let cache = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Cache::default())));
+    let mut cache = cache.borrow_mut();
+    let desk_now = (project.show.desk.clone(), live);
+    if cache.desk.as_ref().is_none_or(|(made_of, _)| *made_of != desk_now) {
+        let lists = desk_lists(&desk_now.0, &desk_now.1);
+        cache.desk = Some((desk_now, lists));
+    }
+    if cache.groups.as_ref().is_none_or(|(made_of, _)| made_of.as_ref() != stage.as_ref()) {
+        let venue = show_import::pairing::venue(&project);
+        let groups = venue.as_ref().map_or(project.patch.groups(), |venue| venue.patch.groups());
+        cache.groups = Some((stage.clone(), group_list(groups, stage.as_ref())));
+    }
     let hand = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().hand());
-    let venue = show_import::pairing::venue(&project);
-    let groups = venue.as_ref().map_or(project.patch.groups(), |venue| venue.patch.groups());
     let now = Now {
         project: &project,
         set: &set,
@@ -244,10 +287,10 @@ pub fn SurfacePanel() -> Element {
         transport: (transport.playing, transport.looping, transport.recording),
         playhead,
         levels: &levels,
-        live: &live,
+        desk: &cache.desk.as_ref().expect("made above").1,
         stage: stage.as_ref(),
         hand,
-        groups,
+        groups: cache.groups.as_ref().expect("made above").1.clone(),
         clock: clock(),
     };
     let readings = readings(&now);
@@ -300,8 +343,9 @@ mod tests {
     #[test]
     fn the_readings_name_every_path_a_surface_may_read() {
         let project = project::ProjectState::default();
-        let (set, outlines, live) = (Set::default(), BTreeMap::new(), Live::default());
-        let now = Now { project: &project, set: &set, outlines: &outlines, transport: (true, false, false), playhead: 0.0, levels: &[], live: &live, stage: None, hand: None, groups: &[], clock: "21:40".into() };
+        let (set, outlines) = (Set::default(), BTreeMap::new());
+        let desk = desk_lists(&project.show.desk, &Live::default());
+        let now = Now { project: &project, set: &set, outlines: &outlines, transport: (true, false, false), playhead: 0.0, levels: &[], desk: &desk, stage: None, hand: None, groups: group_list(&[], None), clock: "21:40".into() };
         let r = readings(&now);
         let missing: Vec<&str> = screen_surface::readings::PATHS
             .iter()

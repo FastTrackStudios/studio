@@ -20,13 +20,44 @@ pub enum Reading {
     /// CSS (`#ff8800`).
     Colour(String),
     /// Records: the set's songs, the rig's groups, the desk's columns.
-    List(Vec<Record>),
+    /// Shared, so readings are cheap to copy each frame.
+    List(Shared),
 }
 
 /// One record of a list: its fields by name.
 pub type Record = BTreeMap<String, Reading>;
 
+/// A list's records, shared: copied by a count, and equal at a glance
+/// when it's the same list (a host that keeps a list unchanged between
+/// frames hands the same one).
+#[derive(Debug, Clone)]
+pub struct Shared(pub std::sync::Arc<[Record]>);
+
+impl PartialEq for Shared {
+    fn eq(&self, other: &Shared) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl std::ops::Deref for Shared {
+    type Target = [Record];
+    fn deref(&self) -> &[Record] {
+        &self.0
+    }
+}
+
+impl From<Vec<Record>> for Shared {
+    fn from(records: Vec<Record>) -> Shared {
+        Shared(records.into())
+    }
+}
+
 impl Reading {
+    /// A list of `records`.
+    pub fn list(records: Vec<Record>) -> Reading {
+        Reading::List(Shared::from(records))
+    }
+
     /// As text.
     pub fn text(&self) -> String {
         match self {
@@ -79,6 +110,14 @@ impl Readings {
         match self.get(path) {
             Some(Reading::List(records)) => records,
             _ => &[],
+        }
+    }
+
+    /// The list at `path`, shared (empty when there's none).
+    pub fn shared_list(&self, path: &str) -> Shared {
+        match self.get(path) {
+            Some(Reading::List(records)) => records.clone(),
+            _ => Shared::from(Vec::new()),
         }
     }
 

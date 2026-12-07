@@ -19,7 +19,7 @@ use model::Cells;
 use screen_surface::{
     document::{Element as Placed, Kind, Surface},
     press::Press,
-    readings::{Reading, Readings, Record},
+    readings::{Reading, Readings, Record, Shared},
     template::{Colour, holds, render},
 };
 
@@ -257,6 +257,7 @@ fn draw(
     let faint = palette.token("text.faint");
     let rule = palette.token("border");
     let on_accent = palette.token("surface.deep");
+    let colours = || Colours { card: card.clone(), accent: accent.clone(), on_accent: on_accent.clone(), ink: ink.clone(), faint: faint.clone(), rule: rule.clone() };
     let run_call = move |call: Option<Call>| {
         let mut refused = refused;
         if let Some(call) = call {
@@ -276,14 +277,14 @@ fn draw(
         Kind::Button { label, press, release, lit } => {
             let lit = lit.as_deref().is_some_and(|lit| holds(lit, all));
             let fill = if lit { format!("background:{accent}; color:{on_accent};") } else { format!("background:{card}; color:{ink};") };
-            let (press, release) = (press.clone(), release.clone());
-            let (down_readings, up_readings) = (all.clone(), all.clone());
+            // Read now: the press as it would run this frame.
+            let (down, up) = (press.as_deref().map(|line| Press::read(line, all)), release.as_deref().map(|line| Press::read(line, all)));
             rsx! {
                 div {
                     "data-lit": "{lit}",
                     style: "width:100%; height:100%; display:flex; align-items:center; justify-content:center; border:1px solid {rule}; border-radius:6px; cursor:pointer; font-size:{size}px; font-weight:600; box-sizing:border-box; {fill}",
-                    onpointerdown: move |_| if let Some(line) = &press { fire(Press::read(line, &down_readings)) },
-                    onpointerup: move |_| if let Some(line) = &release { fire(Press::read(line, &up_readings)) },
+                    onpointerdown: move |_| if let Some(press) = down.clone() { fire(press) },
+                    onpointerup: move |_| if let Some(press) = up.clone() { fire(press) },
                     "{render(label, all)}"
                 }
             }
@@ -365,8 +366,8 @@ fn draw(
             });
             rsx! { div { style: "width:100%; height:100%; display:flex; flex-direction:row; align-items:center; gap:4px; overflow:hidden;", {songs} } }
         }
-        Kind::Looks { families } => looks(model::columns(all, families), &card, &accent, &on_accent, &ink, &faint, &rule, run_call),
-        Kind::Groups => groups(all.list("lighting.groups"), &card, &ink, &faint),
+        Kind::Looks { families } => rsx! { Looks { columns: all.shared_list("lighting.columns"), entries: all.shared_list("lighting.entries"), families: families.clone(), colours: colours(), run, refused } },
+        Kind::Groups => rsx! { Groups { groups: all.shared_list("lighting.groups"), colours: colours() } },
     }
 }
 
@@ -374,22 +375,47 @@ fn format_value(value: f64) -> String {
     if value.abs() >= 10.0 { format!("{value:.0}") } else { format!("{value:.2}") }
 }
 
-/// The desk's columns, a button per entry, lit while live; a press fires it.
-#[allow(clippy::too_many_arguments)]
-fn looks(columns: Vec<(&Record, Vec<&Record>)>, card: &str, accent: &str, on_accent: &str, ink: &str, faint: &str, rule: &str, run_call: impl Fn(Option<Call>) + Copy + 'static) -> Element {
+/// The colours a list element draws in.
+#[derive(Debug, Clone, PartialEq)]
+struct Colours {
+    card: String,
+    accent: String,
+    on_accent: String,
+    ink: String,
+    faint: String,
+    rule: String,
+}
+
+/// A press handed to the window, its refusal shown.
+fn hand_over(call: Option<Call>, run: Callback<Call, Result<(), String>>, mut refused: Signal<Option<String>>) {
+    if let Some(call) = call {
+        let now = run.call(call).err();
+        if *refused.peek() != now {
+            refused.set(now);
+        }
+    }
+}
+
+/// The desk's columns, a button per entry, lit while live; a press fires
+/// it. A component of its own, so a frame that changes nothing of the desk
+/// (the playhead moved) doesn't draw it again.
+#[component]
+fn Looks(columns: Shared, entries: Shared, families: Vec<String>, colours: Colours, run: Callback<Call, Result<(), String>>, refused: Signal<Option<String>>) -> Element {
+    let Colours { card, accent, on_accent, ink, faint, rule } = &colours;
+    let columns = model::columns(&columns, &entries, &families);
     if columns.is_empty() {
         return rsx! { div { style: "padding:10px; color:{faint}; font-size:12px;", "The show has no desk yet: Lighting ▸ Desk from rig makes one." } };
     }
     let text = |record: &Record, field: &str| record.get(field).map(Reading::text).unwrap_or_default();
-    let cards = columns.into_iter().enumerate().map(|(n, (column, entries))| {
+    let cards = columns.iter().enumerate().map(|(n, desk)| {
+        let column = &desk.column;
         let name = text(column, "name");
         let whose = text(column, "whose");
         let live = column.get("live").is_some_and(Reading::truthy);
-        let edge = if live && whose != "timeline" { accent.to_owned() } else { rule.to_owned() };
-        let buttons = entries.into_iter().enumerate().map(|(m, entry)| {
+        let edge = if live && whose != "timeline" { accent.clone() } else { rule.clone() };
+        let buttons = desk.entries.iter().enumerate().map(|(m, entry)| {
             let on = entry.get("live").is_some_and(Reading::truthy) || entry.get("held").is_some_and(Reading::truthy);
             let fill = if on { format!("background:{accent}; color:{on_accent};") } else { format!("background:{card}; color:{ink};") };
-            let swatch = entry.get("swatch").map(Reading::text).filter(|s| !s.is_empty());
             let (down, up) = (model::entry_press(entry, true), model::entry_press(entry, false));
             let label = text(entry, "name");
             let plays = text(entry, "plays");
@@ -398,16 +424,11 @@ fn looks(columns: Vec<(&Record, Vec<&Record>)>, card: &str, accent: &str, on_acc
                     key: "{m}",
                     "data-entry": "{label}",
                     "data-live": "{on}",
-                    style: "display:flex; flex-direction:row; align-items:center; gap:6px; padding:6px 8px; border:1px solid {rule}; border-radius:5px; cursor:pointer; min-width:0; {fill}",
-                    onpointerdown: move |_| run_call(down.clone()),
-                    onpointerup: move |_| run_call(up.clone()),
-                    if let Some(swatch) = swatch {
-                        div { style: "flex:0 0 12px; height:12px; border-radius:6px; background:{swatch};" }
-                    }
-                    div { style: "display:flex; flex-direction:column; min-width:0;",
-                        span { style: "white-space:nowrap; overflow:hidden; font-weight:600;", "{label}" }
-                        span { style: "white-space:nowrap; overflow:hidden; font-size:10px; opacity:0.7;", "{plays}" }
-                    }
+                    style: "display:flex; flex-direction:column; padding:6px 8px; border:1px solid {rule}; border-radius:5px; cursor:pointer; min-width:0; {fill}",
+                    onpointerdown: move |_| hand_over(down.clone(), run, refused),
+                    onpointerup: move |_| hand_over(up.clone(), run, refused),
+                    span { style: "white-space:nowrap; overflow:hidden; font-weight:600;", "{label}" }
+                    span { style: "white-space:nowrap; overflow:hidden; font-size:10px; opacity:0.7;", "{plays}" }
                 }
             }
         });
@@ -429,7 +450,9 @@ fn looks(columns: Vec<(&Record, Vec<&Record>)>, card: &str, accent: &str, on_acc
 }
 
 /// The rig's groups as lit now: a swatch of each one's colour at its level.
-fn groups(groups: &[Record], card: &str, ink: &str, faint: &str) -> Element {
+#[component]
+fn Groups(groups: Shared, colours: Colours) -> Element {
+    let Colours { card, ink, faint, .. } = &colours;
     if groups.is_empty() {
         return rsx! { div { style: "padding:10px; color:{faint}; font-size:12px;", "No rig: pair the session with a venue." } };
     }
@@ -443,7 +466,7 @@ fn groups(groups: &[Record], card: &str, ink: &str, faint: &str) -> Element {
                 key: "{n}",
                 "data-group": "{name}",
                 style: "display:flex; flex-direction:column; gap:4px; padding:6px; background:{card}; border-radius:6px; min-width:0; min-height:0;",
-                div { style: "flex:1 1 0; min-height:12px; border-radius:4px; background:{colour}; box-shadow:0 0 12px {colour};" }
+                div { style: "flex:1 1 0; min-height:12px; border-radius:4px; background:{colour};" }
                 div { style: "display:flex; flex-direction:row; justify-content:space-between; gap:4px; font-size:10px; color:{ink}; white-space:nowrap; overflow:hidden;",
                     span { style: "overflow:hidden;", "{name}" }
                     span { style: "color:{faint};", "{percent}%" }

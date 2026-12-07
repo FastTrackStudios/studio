@@ -128,19 +128,25 @@ pub fn seek_press(readings: &Readings, fraction: f64) -> Option<Call> {
     Some(Call::new("transport.seek").with("seconds", Value::Float(start + length * fraction.clamp(0.0, 1.0))))
 }
 
+/// One column of the desk and its entries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeskColumn {
+    pub column: Record,
+    pub entries: Vec<Record>,
+}
+
 /// The desk's columns the `families` filter keeps (all, when empty), each
 /// with its entries, in the desk's order.
-pub fn columns<'r>(readings: &'r Readings, families: &[String]) -> Vec<(&'r Record, Vec<&'r Record>)> {
+pub fn columns(columns: &[Record], entries: &[Record], families: &[String]) -> Vec<DeskColumn> {
     let kept = |record: &Record| families.is_empty() || record.get("family").is_some_and(|family| families.iter().any(|f| *f == family.text()));
-    let entries = readings.list("lighting.entries");
-    readings
-        .list("lighting.columns")
+    let mut by_column: std::collections::BTreeMap<Option<u64>, Vec<Record>> = std::collections::BTreeMap::new();
+    for entry in entries {
+        by_column.entry(whole(entry, "column")).or_default().push(entry.clone());
+    }
+    columns
         .iter()
         .filter(|column| kept(column))
-        .map(|column| {
-            let id = whole(column, "column");
-            (column, entries.iter().filter(|entry| whole(entry, "column") == id).collect())
-        })
+        .map(|column| DeskColumn { column: column.clone(), entries: by_column.remove(&whole(column, "column")).unwrap_or_default() })
         .collect()
 }
 
