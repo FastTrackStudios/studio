@@ -94,3 +94,79 @@ fn an_edit_re_renders_the_panels_that_show_the_project_and_not_the_root() {
     assert_eq!((of("transport"), of("pointer")), (0, 0), "the transport and the pointer don't");
     assert!(window.html().contains("Keys"));
 }
+
+/// The project's reads (`project.latest`) that start on this thread, once
+/// it [`watch`](reads::watch)es: a subscriber of its own, the process's
+/// default, counting only the threads that ask.
+mod reads {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    thread_local! {
+        static READS: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    struct Counting(AtomicU64);
+
+    impl Subscriber for Counting {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, span: &Attributes<'_>) -> Id {
+            if span.metadata().name() == "project.latest" {
+                READS.with(|reads| reads.set(reads.get().map(|n| n + 1)));
+            }
+            Id::from_u64(self.0.fetch_add(1, Ordering::Relaxed))
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, _: &Event<'_>) {}
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    /// Count this thread's reads from now, from none.
+    pub fn watch() {
+        let _ = tracing::subscriber::set_global_default(Counting(AtomicU64::new(1)));
+        READS.with(|reads| reads.set(Some(0)));
+    }
+
+    /// This thread's reads since the last take.
+    pub fn take() -> u32 {
+        READS.with(|reads| reads.replace(Some(0)).unwrap_or(0))
+    }
+}
+
+/// A window with nothing changing never reads the project: it took it
+/// once, and takes it again only when its version moves. The song view's
+/// span read it every frame, a clone of the whole project a frame (60%
+/// of a stage desk's idle thread).
+#[test]
+fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
+    reads::watch();
+    let engine = engine();
+    let song = ProjectState::from_parts(
+        (1..=8).map(|n| Track::new(TrackId(n), format!("Track {n}"))),
+        (1..=8).map(|n| Item::new(ItemId(10 + n), TrackId(n), "audio", n as f64, 4.0)),
+    );
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open(cody, Some(room.hub.clone()));
+    for _ in 0..4 {
+        window.tick();
+    }
+    reads::take();
+    for _ in 0..60 {
+        window.tick();
+    }
+    assert_eq!(reads::take(), 0, "a second of idle frames reads nothing");
+    window.does(|screen| screen.run_action(track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Keys") }.into()));
+    window.tick();
+    assert!(reads::take() >= 1, "an edit is read");
+    assert!(window.html().contains("Keys"));
+}
