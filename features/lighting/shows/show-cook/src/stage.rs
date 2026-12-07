@@ -380,6 +380,11 @@ pub fn venue_project_text(dir: &Path, profile_text: &str, documents: &light_fixt
         gel: String,
         #[serde(default)]
         name: String,
+        /// The mode it's patched in, where one was chosen
+        /// (`patch.set_type` on a paired session); else from its model
+        /// and the room it has on the wire.
+        #[serde(default)]
+        mode: String,
     }
     let records: Vec<VenueFixture> = read(&dir.join("fixtures.json"))?;
     let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
@@ -398,7 +403,8 @@ pub fn venue_project_text(dir: &Path, profile_text: &str, documents: &light_fixt
         } else {
             ("", record.wired_as.as_str())
         };
-        let Some(mode) = documents.find(manufacturer, model).and_then(|document| Some((document, document.mode_for(model, gap)?))) else {
+        let chosen = |document: &light_fixture::FixtureType| document.modes.contains_key(&extra.mode).then_some(extra.mode.as_str());
+        let Some(mode) = documents.find(manufacturer, model).and_then(|document| Some((document, chosen(document).or_else(|| document.mode_for(model, gap))?))) else {
             unknown.push((chan, manufacturer.to_string(), model.to_string()));
             continue;
         };

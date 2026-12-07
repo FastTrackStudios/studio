@@ -1091,6 +1091,7 @@ impl Plugin for VizPlugin {
                     .chain(),
             )
             .add_systems(Startup, spawn_venue)
+            .add_systems(Update, crate::venue_watch::venue_watch)
             .add_systems(Startup, crate::environment::spawn_environment)
             .add_systems(
                 Update,

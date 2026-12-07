@@ -271,6 +271,36 @@ impl Patch {
         self.fixtures.values().filter(|p| p.cell == Some(0) && p.addresses.first().is_some_and(|a| lamps.contains(&a))).map(|p| p.fixture.chan).collect()
     }
 
+    /// The rig, compact ([`RigRead`]), its channel layouts from `library`.
+    #[must_use]
+    pub fn rig_read(&self, library: &FixtureLibrary) -> RigRead {
+        let fixtures = self
+            .fixtures
+            .values()
+            .map(|p| {
+                let mode = library.check_fixture(&p.fixture).ok();
+                RigFixture {
+                    chan: p.fixture.chan,
+                    name: p.fixture.name.clone(),
+                    fixture_type: p.fixture.fixture_type.clone(),
+                    mode: p.fixture.mode.clone(),
+                    addresses: p.addresses.clone(),
+                    channels: mode.map(|m| m.channels.channels.clone()).unwrap_or_default(),
+                    footprint: mode.map(|m| m.channels.footprint),
+                    placement: p.placement.clone(),
+                    groups: self.groups.iter().filter(|g| g.chans.contains(&p.fixture.chan)).map(|g| g.name.clone()).collect(),
+                    cell: p.cell,
+                }
+            })
+            .collect();
+        RigRead {
+            venue: self.venue.clone(),
+            fixtures,
+            groups: self.groups.clone(),
+            focus_points: self.focus_points.clone(),
+        }
+    }
+
     /// How each group (with a fixture) stands to the others, in the patch's
     /// order: what an agent choosing groups that don't light the same
     /// fixtures twice needs, without intersecting channel lists.
@@ -839,6 +869,51 @@ pub enum PatchImport {
     SetVenueBeam { name: String, values: Vec<(fixture::Attribute, f32)> },
     /// Take a beam preset out of the paired venue.
     RemoveVenueBeam { name: String },
+    /// The rig as it plays (the paired venue's, else the session's own),
+    /// compact ([`RigRead`]): each fixture's name, type and mode, DMX
+    /// addresses, channel layout, place and orientation, and groups; the
+    /// groups and focus points.
+    Rig,
+}
+
+/// The rig, compact: what an agent changing it reads first
+/// (`patch_import.rig`, [`Patch::rig_read`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RigRead {
+    /// The venue's name, as the patch has it.
+    pub venue: String,
+    pub fixtures: Vec<RigFixture>,
+    pub groups: Vec<Group>,
+    pub focus_points: Vec<FocusPoint>,
+}
+
+/// One fixture of [`RigRead`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RigFixture {
+    pub chan: ChanId,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub fixture_type: String,
+    pub mode: String,
+    /// Where it is on the wire; empty is unpatched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<DmxAddress>,
+    /// Its mode's channels: 0-based offset from its address, and what each
+    /// drives. Empty when its type or mode isn't in the library.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<(u16, fixture::Attribute)>,
+    /// How many channels it takes; `None` when its type isn't known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footprint: Option<u16>,
+    /// Where it hangs (metres) and how it is rigged (its hang, not where
+    /// it points: a mover aims by pan and tilt). `None` for one not placed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Placement>,
+    /// The groups it's in, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<u8>,
 }
 
 /// How one group stands to the others ([`Patch::relations`]).

@@ -79,6 +79,11 @@ impl Engine {
             Action::DeskConvert(playback::DeskConvert::RefreshDesk) => Ok(answer(Ok(self.desk_from_rig(request.by, true)?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::Pairing) => Ok(answer(Ok(self.pairing_read()))),
+            Action::PatchImport(patch::PatchImport::Rig) => {
+                let project = self.project.state();
+                let rig = show_import::pairing::rig(&project);
+                Ok(answer(serde_json::to_value(rig.patch.rig_read(&rig.fixtures))))
+            }
             // The open song's show-import steps, run live: each one step.
             Action::ShowImport(show::ShowImportStep::PairVenue) => Ok(answer(Ok(self.pair_venue()))),
             Action::ShowImport(show::ShowImportStep::DrumHitsFromMarkers) => Ok(answer(Ok(self.drum_hits_from_markers()))),
@@ -537,3 +542,111 @@ impl Engine {
         offered
     }
 }
+
+/// One step taken through [`Engine::run`]: the document's, or a paired
+/// session's rig edit (the venue's files as they were before it, and the
+/// venue's folder).
+#[derive(Debug)]
+enum Step {
+    Project,
+    Venue { dir: std::path::PathBuf, files: Vec<(&'static str, Option<String>)> },
+}
+
+/// The steps undo and redo take, in order: a venue's rig edit is undone
+/// when it's the last step taken, else undo is the document's.
+#[derive(Debug, Default)]
+pub(crate) struct VenueSteps {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
+/// How many steps back undo reaches a venue's rig edit.
+const VENUE_STEPS: usize = 256;
+
+impl VenueSteps {
+    /// A document step taken (`action`, run): an undo or redo of the
+    /// document's moves its step across, anything else is new.
+    pub(crate) fn project(&mut self, action: &actions::Action) {
+        use project::HistoryAction;
+        match action {
+            actions::Action::History(HistoryAction::Undo) => {
+                if matches!(self.undo.last(), Some(Step::Project)) {
+                    self.undo.pop();
+                }
+                self.redo.push(Step::Project);
+            }
+            actions::Action::History(HistoryAction::Redo) => {
+                if matches!(self.redo.last(), Some(Step::Project)) {
+                    self.redo.pop();
+                }
+                self.push(Step::Project);
+            }
+            _ => {
+                self.redo.clear();
+                self.push(Step::Project);
+            }
+        }
+    }
+
+    fn push(&mut self, step: Step) {
+        if self.undo.len() == VENUE_STEPS {
+            self.undo.remove(0);
+        }
+        self.undo.push(step);
+    }
+}
+
+impl Engine {
+    /// A paired session's rig edit (`patch.*` but the venue's name and the
+    /// bindings) applied to its venue's files, the light output and the
+    /// stage following at once, one undo step; or an undo or redo of one.
+    /// `None`: not one of these, for the document.
+    pub(crate) fn run_venue_rig(&self, action: &actions::Action) -> Option<Result<Option<serde_json::Value>, actions::Refusal>> {
+        use actions::{Action, Refusal};
+        use project::HistoryAction;
+        use show_import::pairing;
+        let unreadable = |why: pairing::PairError| Refusal::PatchImport(patch::PatchImportError::Unreadable { why: why.to_string() });
+        let mut guard = self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner);
+        let steps = &mut *guard;
+        let state = self.project.state();
+        match action {
+            Action::History(HistoryAction::Undo | HistoryAction::Redo) => {
+                let undo = matches!(action, Action::History(HistoryAction::Undo));
+                let (from, to) = if undo { (&mut steps.undo, &mut steps.redo) } else { (&mut steps.redo, &mut steps.undo) };
+                let Some(Step::Venue { dir, files }) = from.last() else { return None };
+                let back = (dir.clone(), files.clone());
+                let now = RIG_FILE_NAMES.iter().map(|name| (*name, std::fs::read_to_string(back.0.join(name)).ok())).collect();
+                if let Err(why) = pairing::restore(&back.0, &back.1) {
+                    return Some(Err(unreadable(why)));
+                }
+                from.pop();
+                to.push(Step::Venue { dir: back.0, files: now });
+                drop(guard);
+                self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                Some(Ok(None))
+            }
+            Action::Patch(edit) if !matches!(edit, patch::PatchAction::SetVenue { .. } | patch::PatchAction::SetBindings { .. }) => {
+                let link = pairing::link(&state)?.to_string();
+                let ran = (|| {
+                    let venue = pairing::read(&link, &state.show.profile).map_err(unreadable)?;
+                    let after = venue.patch.apply(&venue.fixtures, edit).map_err(Refusal::Patch)?;
+                    let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
+                    pairing::write_patch(&link, &venue.patch, &after).map_err(unreadable)?;
+                    steps.redo.clear();
+                    steps.push(Step::Venue { dir, files });
+                    Ok(Some(serde_json::json!({ "venue": link })))
+                })();
+                drop(guard);
+                if ran.is_ok() {
+                    // The venue read again (its files' stamps changed): the
+                    // output and the stage too.
+                    self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                }
+                Some(ran)
+            }
+            _ => None,
+        }
+    }
+}
+
+use show_import::pairing::RIG_FILES as RIG_FILE_NAMES;
