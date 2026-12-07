@@ -197,14 +197,28 @@ fn a_screenset_is_switched_by_the_workspace_action_and_its_number() {
     assert_eq!(refused(&mut window), None);
 }
 
+/// Performance (slot 1) is the lighting surface under the progress bar.
+#[test]
+fn performance_is_the_lighting_surface() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody.clone(), None, "Session");
+    window.does(|screen| screen.run_action(recall(ScreensetRef::Slot(1))));
+    window.settle();
+    assert_eq!(shown(&mut window).as_deref(), Some("Performance"));
+    let html = window.html();
+    assert!(html.contains("data-surface=\"Lighting\""), "the lighting surface is drawn");
+    assert!(html.contains("data-element=\"go\""), "with its GO");
+    assert!(html.contains("data-transport-panel"), "under the progress bar");
+}
+
 #[test]
 fn a_shipped_screenset_this_window_has_no_panels_for_is_refused_and_nothing_changes() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody.clone(), None, "Session");
-    window.does(|screen| screen.run_action(recall(ScreensetRef::Slot(1))));
+    window.does(|screen| screen.run_action(recall(ScreensetRef::Slot(2))));
     assert_eq!(
         refused(&mut window).as_deref(),
-        Some("the Performance screenset isn't in this window yet (the lighting)")
+        Some("the Overview screenset isn't in this window yet (the set at a glance)")
     );
     assert_eq!(shown(&mut window).as_deref(), Some("Session"));
     assert_eq!(cody.borrow().workspace().active().map(|set| set.name.as_str()), Some("Session"));

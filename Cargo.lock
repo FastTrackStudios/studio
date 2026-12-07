@@ -17555,6 +17555,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "screen-surface"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "facet",
+ "facet-styx",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "screen-surface-view"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "dioxus",
+ "dioxus-ssr",
+ "futures-channel",
+ "futures-util",
+ "screen-surface",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19467,6 +19489,7 @@ dependencies = [
  "mixer-view-model",
  "notation-view",
  "palette 0.1.0",
+ "patch",
  "peniko 0.6.1",
  "playback",
  "png 0.17.16",
@@ -19478,6 +19501,8 @@ dependencies = [
  "render",
  "rmcp",
  "rpp",
+ "screen-surface",
+ "screen-surface-view",
  "serde",
  "serde_json",
  "session",
