@@ -5,7 +5,14 @@
 //! stage-viz --venue <dir> --snapshot out.png [--view house] [--wait <s>]
 //! stage-viz ... --sacn-port 15568 --artnet-port 16454      # beside another viewer
 //! stage-viz --venue <dir> --frame frame.json --snapshot out.png   # one frame, offline
+//! stage-viz --venue <dir> --embed <socket> [--width W --height H]  # Studio's panel
 //! ```
+//!
+//! `--embed` is how Studio starts it, for a panel in its own window: no
+//! window here, the frames into shared memory and said on the socket
+//! Studio listens on, the lights as sACN on a loopback port this process
+//! binds and tells Studio (`stage_viz::embed`). It ends when the socket
+//! closes.
 //!
 //! `--frame` takes one frame as Studio answers it (`lights_read.frame`
 //! with bytes, or the lighting lens's `lighting.frame`): the stage lit by
@@ -60,6 +67,8 @@ struct Args {
     wait: std::time::Duration,
     // One frame from a file instead of the wire.
     frame: Option<PathBuf>,
+    // Studio's panel: the socket Studio listens on.
+    embed: Option<PathBuf>,
     // Every flag given, so the venue's own look fills only the rest.
     given: Vec<String>,
 }
@@ -96,6 +105,7 @@ impl Args {
             env_lights: Vec::new(),
             wait: std::time::Duration::from_secs(10),
             frame: None,
+            embed: None,
             given: Vec::new(),
         }
     }
@@ -157,6 +167,7 @@ impl Args {
                 }
                 "--snapshot" => cfg.snapshot = Some(PathBuf::from(next("a path")?)),
                 "--frame" => cfg.frame = Some(PathBuf::from(next("a frame's JSON file")?)),
+                "--embed" => cfg.embed = Some(PathBuf::from(next("the socket Studio listens on")?)),
                 "--wait" => cfg.wait = std::time::Duration::from_secs_f64(next("seconds")?.parse()?),
                 other => anyhow::bail!("unknown argument {other}"),
             }
@@ -246,6 +257,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     );
     let input = input(&args, &venue)?;
     let gdtf = load_gdtf(args.gdtf_dir.as_deref())?;
+    let embed = args.embed.clone();
     // A still keeps the quality every old snapshot was made at; a window
     // gets the live dials. `IGNITION_QUALITY` overrides both.
     let quality = if args.snapshot.is_some() && std::env::var("IGNITION_QUALITY").is_err() {
@@ -279,8 +291,13 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         assets_dir: args.assets_dir.clone(),
         body_glow: args.body_glow,
     };
-    run(config, &input, gdtf);
-    Ok(())
+    match embed {
+        Some(socket) => stage_viz::embed::serve(config, &socket, args.venue_dir.clone(), gdtf, args.max_universe),
+        None => {
+            run(config, &input, gdtf);
+            Ok(())
+        }
+    }
 }
 
 /// The listeners: sACN on universes `1..=max_universe`, Art-Net by the

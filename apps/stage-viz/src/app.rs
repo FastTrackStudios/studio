@@ -1316,7 +1316,8 @@ impl Headless {
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::RENDER_WORLD,
         );
-        target.texture_descriptor.usage |= TextureUsages::RENDER_ATTACHMENT;
+        // COPY_SRC: Studio's panel reads every frame back (`embed`).
+        target.texture_descriptor.usage |= TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC;
         let target: RenderTarget = app
             .world_mut()
             .resource_mut::<Assets<Image>>()

@@ -5,4 +5,6 @@
 
 mod colour;
 mod frame;
+mod orbit;
+mod profiles;
 mod scene;

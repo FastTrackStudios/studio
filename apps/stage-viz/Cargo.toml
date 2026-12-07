@@ -46,6 +46,9 @@ light-beams.workspace = true
 gdtf.workspace = true
 # Where the fixture types and venues live in this tree.
 lighting-data.workspace = true
+# Studio's panel: the messages on its socket and the frames' shared memory
+# (`--embed`).
+stage-link.workspace = true
 
 # The renderer: old Studio's Bevy revision and features (the visualizer's
 # set plus what its beam pass needed).
