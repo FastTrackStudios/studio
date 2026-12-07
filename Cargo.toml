@@ -180,6 +180,7 @@ level-scale = { path = "features/ui/kit/level-scale" }
 light-arena = { path = "features/lighting/shared/light-arena" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
+light-effect-library = { path = "features/lighting/effects/light-effect-library" }
 light-effects = { path = "features/lighting/effects/light-effects" }
 light-fixture = { path = "features/lighting/fixtures/light-fixture" }
 light-frames = { path = "features/lighting/shared/light-frames" }
