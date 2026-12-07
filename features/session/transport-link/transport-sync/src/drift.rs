@@ -96,20 +96,22 @@ impl Default for DriftConfig {
 
 impl DriftConfig {
     /// Following an outside player (Ableton Live over OSC, its place read
-    /// every few ms with a couple of ms of jitter; two audio clocks tens
-    /// of ppm apart). ±0.1 % held (under 2 cents), gliding at most 0.5 %
-    /// a second, the proportional part closing a gap in 0.5 s. A gap past
-    /// 1.5 ms (the clock map refining after a dropout, a start a block
-    /// out) is pulled in at up to ±3 % for the few tens of ms it takes
-    /// (its convergence 0.1 s), so it's inside the 3 ms tolerance within
-    /// a couple of hundred ms; a gap past 50 ms is a seek. The integral
-    /// (2 s) learns the clocks' mismatch, so none is left standing. Old
-    /// Studio's daw-sync allowed ±15 % at a gain of 1.5: heard as pitch
-    /// on the monitoring.
+    /// every few ms, its clock mapped onto ours; two audio clocks tens of
+    /// ppm apart), as close to the sample as it can: ±0.1 % held (under 2
+    /// cents; in practice ±150 ppm, 95 % of the time), gliding at most
+    /// 0.5 % a second, the proportional part closing a gap in 0.5 s. A gap
+    /// past 0.15 ms (about 7 samples: the clock map refining after a
+    /// dropout, a start a block out) is pulled in at up to ±3 % for the
+    /// few ms it takes (its convergence 50 ms); a gap past 50 ms is a
+    /// seek. Inside 20 µs (a sample) nothing is chased. The integral
+    /// learns the clocks' mismatch, so none is left standing. On the
+    /// recorded Ableton stream: |error| median 0.04 ms, p95 0.10, p99 0.14.
+    /// Old Studio's daw-sync allowed ±15 % at a gain of 1.5: heard as
+    /// pitch on the monitoring.
     #[must_use]
     pub const fn following() -> Self {
         Self {
-            deadband_seconds: 0.000_1,
+            deadband_seconds: 0.000_02,
             convergence_seconds: 0.5,
             max_rate_deviation: 0.001,
             integral_seconds: 4.0,
@@ -117,9 +119,9 @@ impl DriftConfig {
             locate_lead_micros: 0.0,
             max_position_age_micros: 2_000_000.0,
             pull_rate_deviation: 0.03,
-            pull_from_seconds: 0.001_5,
+            pull_from_seconds: 0.000_15,
             rate_slew_per_second: 0.005,
-            pull_convergence_seconds: 0.1,
+            pull_convergence_seconds: 0.05,
             pull_slew_per_second: 0.5,
             smoothing: 8,
         }

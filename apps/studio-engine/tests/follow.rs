@@ -1069,14 +1069,29 @@ fn recorded() -> Vec<Recorded> {
 /// Where Live was at `at_us` (the recorder's clock), in beats, while it
 /// played: its clock mapped onto the recorder's by the least delay of the
 /// second each side (the whole recording, so independent of what Studio
-/// works out as it goes), then carried on from the message before.
+/// works out as it goes), then the line at the message's tempo through the
+/// messages a quarter of a second each side that are on it (the beats are
+/// 32-bit floats, 0.48 ms a step this far into the set: their mean
+/// distance from the line is where Live was, to a few µs).
 fn live_at(stream: &[Recorded], stamps_us: &[f64], at_us: u64) -> Option<f64> {
     let near = stream.iter().zip(stamps_us).filter(|(r, _)| r.at_us.abs_diff(at_us) <= 1_000_000);
     let offset = near.map(|(r, stamp)| r.at_us as f64 - stamp).reduce(f64::min)?;
     let logical = at_us as f64 - offset;
     let n = stamps_us.partition_point(|stamp| *stamp <= logical).checked_sub(1)?;
     let sent = stream[n].sent;
-    sent.playing.then(|| sent.beats + (logical - stamps_us[n]) / 1e6 * sent.bpm / 60.0)
+    if !sent.playing {
+        return None;
+    }
+    let along = |k: usize| sent.beats + (stamps_us[k] - stamps_us[n]) / 1e6 * sent.bpm / 60.0;
+    let on = |k: &usize| {
+        let r = stream[*k].sent;
+        r.playing && r.bpm == sent.bpm && (stamps_us[*k] - logical).abs() <= 250_000.0 && ((r.beats - along(*k)) * 60.0 / sent.bpm).abs() <= 0.002
+    };
+    let before = (0..n).rev().take_while(|k| on(k));
+    let after = (n..stream.len()).take_while(|k| on(k));
+    let offs: Vec<f64> = before.chain(after).map(|k| stream[k].sent.beats - along(k)).collect();
+    let mean = offs.iter().sum::<f64>() / offs.len() as f64;
+    Some(sent.beats + mean + (logical - stamps_us[n]) / 1e6 * sent.bpm / 60.0)
 }
 
 /// Studio following Ableton Live over OSC, measured on a recorded stream:
@@ -1207,6 +1222,11 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     assert!(sorted.len() > 2_000, "most of the recording was measured: {}", sorted.len());
     assert!(at(1.0) <= 23.0, "the follow error stays within 23 ms: {:.2} ms", at(1.0));
     assert!(at(1.0) <= 3.0, "within the playhead's tolerance once settled: {:.2} ms", at(1.0));
+    // Heard together, nearly to the sample: a quarter of a ms (12 samples
+    // at 48 kHz) 99 times in 100, and a ms at worst (the clock map still
+    // finding the least delay just after a dropout).
+    assert!(at(0.5) <= 0.1 && at(0.99) <= 0.25, "within 0.25 ms settled: median {:.3}, p95 {:.3}, p99 {:.3} ms", at(0.5), at(0.95), at(0.99));
+    assert!(at(1.0) <= 1.0, "within a ms at worst: {:.2} ms", at(1.0));
     // Starts, the song change, the jump back and the dropout, a few
     // corrections: not a seek a burst.
     assert!(relocations < 40, "{relocations} relocations");
@@ -1372,7 +1392,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     rig.run(500);
     assert!(rig.engine.transport.sent().playing);
     let error_ms = (heading(&rig.engine) - (rig.live.beats - 4_100.0) / 2.0) * 1_000.0;
-    assert!(error_ms.abs() < 3.0, "playing with Live: {error_ms:.2} ms");
+    assert!(error_ms.abs() < 0.25, "playing with Live: {error_ms:.3} ms");
     assert!(rig.live.nothing_sent(), "following Live sent nothing back");
 
     // Live moves on its own: followed, nothing sent back.
@@ -1485,6 +1505,6 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     rig.run(1_000);
     assert!(rig.engine.transport.sent().playing);
     let error_ms = (heading(&rig.engine) - rig.live.beats / 2.0) * 1_000.0;
-    assert!((error_ms + 6.0).abs() < 3.0, "6 ms behind the place sent: {error_ms:.2} ms");
+    assert!((error_ms + 6.0).abs() < 0.25, "6 ms behind the place sent: {error_ms:.3} ms");
     assert_eq!(rig.engine.following().seeks, 1, "only the start was a seek");
 }

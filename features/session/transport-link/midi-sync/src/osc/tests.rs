@@ -142,3 +142,28 @@ fn commands_read_back_as_sent_and_nothing_else_is_one() {
     wrong[18] = 0;
     assert_eq!(parse_command(&wrong), None, "a seek without its beats");
 }
+
+/// The beats come as 32-bit floats (0.48 ms a step past beat 8,192 at 122
+/// bpm): the place is the line at the tempo through the last half second
+/// of them, to a few µs, and a jump starts the line again at once.
+#[test]
+fn the_place_is_the_line_through_the_rounded_beats() {
+    let mut follower = OscFollower::new();
+    let bpm = 122.0;
+    let exact = |ms: f64| 8_800.0 + ms / 60_000.0 * bpm;
+    let sent = |ms: f64, beats: f64| Transport { stamp_ms: ms, beats: f64::from(beats as f32), playing: true, bpm, signature: (4, 4) };
+    let mut worst: f64 = 0.0;
+    for n in 0..200u64 {
+        let ms = 1_000.0 + n as f64 * 5.0;
+        follower.message((ms * 1_000.0) as u64 + 300, sent(ms, exact(ms)));
+        if n >= 100 {
+            let heard = follower.heard((ms * 1_000.0) as u64 + 300).position.unwrap();
+            worst = worst.max((heard - exact(ms)).abs() * 60.0 / bpm);
+        }
+    }
+    assert!(worst < 0.000_05, "within 50 µs of where it was: {:.1} µs", worst * 1e6);
+    // Sought 16 beats on: there at the next message.
+    follower.message(2_000_300, sent(2_000.0, exact(2_000.0) + 16.0));
+    let heard = follower.heard(2_000_300).position.unwrap();
+    assert!((heard - exact(2_000.0) - 16.0).abs() * 60.0 / bpm < 0.000_5, "{heard}");
+}
