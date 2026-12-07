@@ -78,7 +78,7 @@
   17 dmx
    3 dmx-artnet
   18 dmx-encode
-  12 dmx-out
+  13 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    3 dmx-outlet
@@ -356,6 +356,7 @@
    1 sound-space
   14 sound-tags
  109 spelling
+   1 stage-link
   11 stage-picture
    2 stage-view
    0 stage-viz

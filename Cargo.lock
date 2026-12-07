@@ -1150,6 +1150,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "architect-process-view"
+version = "0.1.0"
+source = "git+https://github.com/FastTrackStudios/architect?rev=e492e667384cbb901a15ed4ece6ca786816c3e64#e492e667384cbb901a15ed4ece6ca786816c3e64"
+dependencies = [
+ "ash",
+ "mach2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "wgpu 30.0.2",
+]
+
+[[package]]
 name = "architect-surface"
 version = "0.1.1"
 source = "git+https://github.com/FastTrackStudios/architect?rev=8067eba49a3e4dc19a385dcee6a5871ebe470126#8067eba49a3e4dc19a385dcee6a5871ebe470126"
@@ -13727,6 +13743,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -13765,6 +13782,7 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
 ]
 
 [[package]]
@@ -19096,12 +19114,6 @@ name = "stage-link"
 version = "0.1.0"
 dependencies = [
  "dmx-out",
- "dmx-out-fake",
- "libc",
- "memmap2",
- "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -19129,6 +19141,7 @@ name = "stage-viz"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "architect-process-view",
  "artnet_protocol",
  "bevy",
  "fixture",
@@ -19146,7 +19159,6 @@ dependencies = [
  "sacn",
  "serde",
  "serde_json",
- "stage-link",
  "telemetry",
  "thiserror 2.0.21",
  "tracing",
@@ -19376,6 +19388,7 @@ dependencies = [
  "anyrender_vello",
  "app-shell",
  "app-shell-native",
+ "architect-process-view",
  "architect-surface",
  "arrangement-canvas",
  "arrangement-table",
@@ -19383,6 +19396,7 @@ dependencies = [
  "audio-files",
  "audio-item",
  "base64 0.22.1",
+ "blitz-dom",
  "blitz-shell",
  "blitz-traits",
  "carrier",
@@ -19394,6 +19408,7 @@ dependencies = [
  "desk-view",
  "dioxus",
  "dioxus-native",
+ "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
  "dmx-out",
@@ -19416,6 +19431,7 @@ dependencies = [
  "key-profiles",
  "key-sequence",
  "keyboard-focus",
+ "kurbo 0.13.1",
  "libc",
  "light-fixture",
  "lighting-item",
@@ -19435,6 +19451,7 @@ dependencies = [
  "mixer-view-model",
  "notation-view",
  "palette 0.1.0",
+ "peniko 0.6.1",
  "playback",
  "png 0.17.16",
  "progress-view",
@@ -19463,6 +19480,7 @@ dependencies = [
  "signal-view",
  "signal-view-model",
  "song",
+ "stage-link",
  "stage-picture",
  "stage-view",
  "studio-assembly",
@@ -19490,6 +19508,8 @@ dependencies = [
  "transport-link",
  "video-view",
  "view-fixtures",
+ "wgpu 30.0.2",
+ "wgpu_context",
  "which-key",
  "workspace",
 ]

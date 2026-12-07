@@ -495,8 +495,8 @@ fn listen_sacn_on(universes: &DmxUniverses, max_universe: u16, port: u16) {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// Spawn the sACN receiver thread on a socket bound already: Studio's
-/// embedded viewer binds `127.0.0.1:0` and says the port it got, so its
-/// port is free by construction (`crate::embed`).
+/// pane binds `127.0.0.1:<the port Studio picked free>`
+/// (`crate::process_view`).
 pub fn spawn_sacn_on_socket(universes: DmxUniverses, max_universe: u16, socket: UdpSocket) {
     std::thread::spawn(move || listen_sacn_socket(&universes, max_universe, &socket));
 }
