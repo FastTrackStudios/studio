@@ -58,6 +58,15 @@ pub struct Arrangement {
     /// Breakpoints in order, the first at beat 0.
     pub tempo: Vec<TempoPoint>,
     pub songs: Vec<OutsideSong>,
+    /// The outside player's output latency, ms
+    /// ([`Link::follow_offset_ms`](crate::Link::follow_offset_ms)), kept
+    /// with the table as the setlist's follow settings.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub follow_offset_ms: f64,
+}
+
+fn is_zero(ms: &f64) -> bool {
+    *ms == 0.0
 }
 
 /// Where a position of the outside arrangement is.
@@ -257,6 +266,7 @@ mod tests {
         Arrangement {
             tempo: tempo(),
             songs: vec![song(1, 8.0, 200.0, note(60)), song(2, 300.0, 600.0, note(61)), song(3, 4_200.0, 4_500.0, note(62))],
+            ..Arrangement::default()
         }
     }
 

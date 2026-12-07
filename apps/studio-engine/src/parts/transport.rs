@@ -58,6 +58,24 @@ impl Engine {
         state.rate.seconds(state.position_at(self.transport.now())).0
     }
 
+    /// The setlist's follow table was read from `file` (`studio`'s
+    /// `follow_table::load`): a follow offset set is saved there.
+    pub fn keep_follow_table(&self, file: std::path::PathBuf) {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).table_file = Some(file);
+    }
+
+    /// How much later Studio's sound is than the outside player's, both
+    /// from the place each plays, seconds: Studio's output latency (the
+    /// device's, and the graph's compensated plug-in latency) less the
+    /// player's own (the link's follow offset). Following, Studio's
+    /// playhead runs this far ahead of the place heard, so the two are
+    /// heard together.
+    fn heard_later(&self, link: &transport_link::Link, hz: f64) -> f64 {
+        let device = self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status().latency.output_frames;
+        let graph = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.latency();
+        f64::from(device.saturating_add(graph)) / hz - link.follow_offset_ms / 1_000.0
+    }
+
     /// The link changed by the contract's rule, then followed or led.
     pub(crate) fn transport_link(&self, change: &transport_link::LinkAction) -> Result<transport_link::Link, actions::Refusal> {
         let (before, link) = {
@@ -66,6 +84,14 @@ impl Engine {
             host.link = host.link.apply(change).map_err(actions::Refusal::TransportLink)?;
             if host.link.commands().is_none() {
                 host.asked = None;
+            }
+            // A follow offset is saved with the setlist's follow table.
+            if matches!(change, transport_link::LinkAction::SetFollowOffset { .. })
+                && let (Some(file), Some(table)) = (&host.table_file, &host.link.arrangement)
+                && let Err(why) =
+                    serde_json::to_string_pretty(table).map_err(std::io::Error::other).and_then(|json| std::fs::write(file, json))
+            {
+                tracing::warn!(file = %file.display(), %why, "the follow offset wasn't saved with the follow table");
             }
             (before, host.link.clone())
         };
@@ -245,6 +271,10 @@ impl Engine {
         let since = self.link.lock().unwrap_or_else(PoisonError::into_inner).block_clock.since_block(now_us, self.transport.now(), f64::from(sent.rate.hz()));
         let moved = if sent.playing { since * sent.play_rate } else { 0.0 };
         let ours = midi_sync::Ours { playing: sent.playing, seconds: self.heading() + moved };
+        // Playing, the place followed is where Studio's playhead must be
+        // for both to be heard together (output latencies lined up);
+        // stopped, the place itself.
+        let target = if heard.playing { target.map(|to| to + self.heard_later(&link, f64::from(sent.rate.hz()))) } else { target };
         // OSC (its place exact, its clock mapped onto ours): kept with by
         // rate, a seek only on a jump (old Studio's daw-sync). Timecode
         // and clock, a frame or a tick at 120 bpm off is a locate.
@@ -539,6 +569,9 @@ pub(crate) struct LinkHost {
     pub(crate) asked: Option<Pending>,
     /// The last command was never heard done.
     pub(crate) unheard: bool,
+    /// Where the setlist's follow table is kept: a follow offset set is
+    /// written back there.
+    pub(crate) table_file: Option<std::path::PathBuf>,
     /// Following OSC by rate: the drift controller and its seeks.
     pub(crate) by_rate: midi_sync::ByRate,
     /// How far the playhead is past the engine's last block when a tick

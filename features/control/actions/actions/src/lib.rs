@@ -1471,6 +1471,7 @@ actions! {
         LeadClock "lead_clock" Changes,
         FreeClock "free_clock" Changes,
         SetClockOffset "set_clock_offset" Changes,
+        SetFollowOffset "set_follow_offset" Changes,
         SetFrameRate "set_frame_rate" Changes,
         SetArrangement "set_arrangement" Changes,
         ControlRemote "control_remote" Changes,

@@ -29,6 +29,19 @@ follow table (`studio follow-table <set.als> <setlist id>`):
 {"action": "transport_link.follow_clock", "source": {"kind": "osc", "port": 9000}}
 ```
 
+### Heard together
+
+The stamps are the buffer Live's audio thread works on, so Live's output
+latency isn't in them. Studio lines up what's heard from both: its own
+output latency (the device's, and the plug-in latency its graph
+compensates) it knows; Live's is given once, in ms (Live's Preferences →
+Audio → Overall Latency, output side), and saved in the setlist's follow
+table:
+
+```json
+{"action": "transport_link.set_follow_offset", "ms": 11.6}
+```
+
 ## Studio as its remote
 
 Studio can control Live as well as follow it (the mode selector's Remote

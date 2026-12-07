@@ -191,5 +191,7 @@ pub fn load(engine: &Engine, config: &Config, id: &str) -> Result<bool, String> 
             }),
         })
         .map_err(|why| format!("{}: {why}", file.display()))?;
+    // A follow offset set from now on is saved in it.
+    engine.keep_follow_table(file);
     Ok(true)
 }

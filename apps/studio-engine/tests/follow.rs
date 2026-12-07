@@ -136,6 +136,7 @@ fn arrangement(notes: bool) -> Arrangement {
             OutsideSong { entry: 1, title: "One".into(), start_beats: 0.0, end_beats: 40.0, session_start: 0.0, note: notes.then_some(60) },
             OutsideSong { entry: 2, title: "Two".into(), start_beats: 4_100.0, end_beats: 4_140.0, session_start: 0.0, note: notes.then_some(61) },
         ],
+        ..Arrangement::default()
     }
 }
 
@@ -400,7 +401,7 @@ fn mtc_locks_locates_rides_and_stops() {
 fn recital_like(notes: bool) -> Arrangement {
     let at_4276 = 4_276.0 * 60.0 / 116.0;
     let tempo = vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 116.0 }, TempoPoint { beats: 4_276.0, seconds: at_4276, bpm: 95.0 }];
-    let table = Arrangement { tempo, songs: vec![] };
+    let table = Arrangement { tempo, ..Arrangement::default() };
     let song = |entry, start_beats: f64, end_beats, note| OutsideSong {
         entry,
         title: format!("{entry}"),
@@ -527,6 +528,7 @@ fn two_sessions() -> (tempfile::TempDir, Engine, Arrangement) {
     let table = Arrangement {
         tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }],
         songs: vec![song(1, 0.0, 40.0, 60), song(2, 4_100.0, 4_140.0, 61)],
+        ..Arrangement::default()
     };
     (root, engine, table)
 }
@@ -1452,4 +1454,37 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
 /// Following OSC, the playhead is put right past this (the engine's 30 ms).
 fn transport_link_tolerance() -> f64 {
     0.030
+}
+
+/// What's heard from Studio lines up with what's heard from Live: with
+/// Live's output latency set (`set_follow_offset`, 6 ms) and Studio's
+/// offline output none, Studio's playhead runs 6 ms behind the place Live
+/// sends, settled within the playhead's tolerance and pulled in by rate
+/// (no seek after the start). The offset is saved in the setlist's
+/// follow table when one was read.
+#[test]
+fn the_follow_lines_up_what_is_heard_from_both() {
+    let (root, engine, mut table) = two_sessions();
+    for song in &mut table.songs {
+        song.note = None;
+    }
+    let file = root.path().join("dec7.arrangement.json");
+    std::fs::write(&file, serde_json::to_string(&table).unwrap()).unwrap();
+    engine.keep_follow_table(file.clone());
+    let clock = Clock::manual(0);
+    engine.open_midi(Arc::new(MidiPorts::new("studio follow offset", clock.clone()).unwrap()));
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let live = Live::new(port);
+    run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    run(&engine, "transport_link.set_follow_offset", json!({"ms": 6.0})).unwrap();
+    let saved: Arrangement = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved.follow_offset_ms, 6.0, "saved with the follow table");
+    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    (rig.live.beats, rig.live.playing) = (4.0, true);
+    rig.run(1_000);
+    assert!(rig.engine.transport.sent().playing);
+    let error_ms = (heading(&rig.engine) - rig.live.beats / 2.0) * 1_000.0;
+    assert!((error_ms + 6.0).abs() < 3.0, "6 ms behind the place sent: {error_ms:.2} ms");
+    assert_eq!(rig.engine.following().seeks, 1, "only the start was a seek");
 }
