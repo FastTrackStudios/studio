@@ -274,7 +274,7 @@ fn touched(recipe: &Recipe, venue: &Venue, secs: f32) -> Vec<u32> {
 /// r[verify files.graceful-degradation]
 #[test]
 fn the_whole_library_lights_both_rigs() {
-    let library = light_effects::effects::library();
+    let library = light_effect_library::shipped::recipes();
     assert!(library.len() >= 15, "the library shrank unexpectedly");
 
     for (name, recipe) in &library {

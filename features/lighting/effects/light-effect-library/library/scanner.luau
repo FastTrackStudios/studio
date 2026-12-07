@@ -1,0 +1,66 @@
+-- a comet running to the end of the bars and back, never jumping — verses and breakdowns
+return {
+	family = "strip",
+	about = "a comet running to the end of the bars and back, never jumping — verses and breakdowns",
+	recipe = {
+		steps = {
+			{
+				apply = { { Delta = { { "Dimmer", 0 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -0.3 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -0.55 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -0.75 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -0.9 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -1 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -1 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			},
+			{
+				apply = { { Delta = { { "Dimmer", -1 } } } },
+				ease = "Linear",
+				transition = 0,
+				width = 1
+			}
+		},
+		target = { Role = "Bars" },
+		timing = {
+			direction = "Bounce",
+			measure = 4,
+			once = false,
+			phase_offset_deg = 0,
+			phase_spread_deg = 360,
+			speed = { Master = "Song" }
+		}
+	},
+}

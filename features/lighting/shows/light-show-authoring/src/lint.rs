@@ -450,8 +450,8 @@ fn read_cue(index: usize, cue: &Cue, song: &SongMap) -> Info {
     // library, bundles and looks — so the lint judges what will play:
     // a look's recipes count as the cue's, a `bars` param is the loop
     // the rules measure.
-    let library = light_effects::effects::library();
-    let bundles = light_effects::effects::bundles();
+    let library = light_effect_library::shipped::recipes();
+    let bundles = light_effect_library::shipped::bundles();
     let looks = light_playback::macros::looks();
     let show = light_show::Show {
         library: &library,

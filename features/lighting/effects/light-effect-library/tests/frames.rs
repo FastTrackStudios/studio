@@ -1,5 +1,10 @@
-//! Frame tests: every effect moved out of Rust plays, frame for frame, what
-//! the Rust version played, through the show's own evaluator.
+//! Frame tests: every shipped effect plays, frame for frame, what the Rust
+//! version it was moved from played, through the show's own evaluator.
+//!
+//! `frames.golden` is a hash of every frame each Rust effect produced, in
+//! two rooms (every role bound, unplaced; and Norco, placed), over 6 s at
+//! 120 BPM, recorded before the Rust effects were deleted. An effect
+//! whose golden changes on purpose is a new effect: give it a new line.
 
 #![allow(
     clippy::unwrap_used,
@@ -18,7 +23,7 @@ use light_effect_library::Library;
 use light_patch::selection::Roles;
 use light_patch::{Group, Selection};
 use light_show::Recipe;
-use light_show::recipe::{Show, expand_recipe};
+use light_show::recipe::{Show, expand_recipe_full};
 use light_show::step::SpeedMasters;
 
 /// A room that binds every role to a group of eight fixtures.
@@ -80,7 +85,9 @@ fn palettes() -> light_colour::Palettes {
 /// Every emit of `recipe` at `secs`, sorted, as text rounded to 1e-4 so an
 /// f64 Luau table and an f32 Rust one compare.
 fn frame(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Vec<String> {
-    let mut out: Vec<String> = expand_recipe(recipe, show, secs)
+    let expansion = expand_recipe_full(recipe, show, secs);
+    let mut out: Vec<String> = expansion
+        .emits
         .into_iter()
         .map(|e| {
             format!(
@@ -88,53 +95,78 @@ fn frame(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Vec<String> {
                 e.value.chan, e.value.attr, e.value.value, e.relative, e.intent
             )
         })
+        .chain(
+            expansion
+                .focus_deltas
+                .iter()
+                .map(|d| format!("{} delta {:.4} {:.4} {:.4}", d.chan, d.delta.x, d.delta.y, d.delta.z)),
+        )
+        .chain(
+            expansion
+                .focus_points
+                .iter()
+                .map(|(chan, p)| format!("{chan} point {:.4} {:.4} {:.4}", p.x, p.y, p.z)),
+        )
         .collect();
     out.sort();
     out
 }
 
-/// The effects whose Rust version still exists to compare with.
-fn compared() -> Vec<(String, Recipe, Recipe)> {
-    let library = Library::shipped();
-    let rust = light_effects::effects::library();
-    library
-        .recipes()
-        .into_iter()
-        .filter_map(|(name, luau)| rust.get(&name).map(|r| (name, r.clone(), luau)))
-        .collect()
+/// The song and the tap at 120 BPM.
+fn speeds() -> SpeedMasters {
+    [("Song".to_string(), 2.0), ("Tap".to_string(), 2.0)].into_iter().collect()
+}
+
+/// Norco, placed, with the shipped profile: what the pixel and room
+/// effects need to light.
+fn norco() -> show_cook::Stage {
+    let data = lighting_data::root().join("data");
+    let mut fixtures = light_fixture::Library::load_dir(data.join("fixtures"));
+    fixtures.load_aliases(data.join("gdtf/aliases.json"));
+    show_cook::Stage::from_venue(&data.join("venues/norco"), &data.join("profiles/ignition.ig-profile"), &fixtures).expect("Norco reads")
+}
+
+/// Every frame of `recipe` in both rooms, as one FNV-1a hash.
+fn digest(recipe: &Recipe, shows: &[&Show<'_>]) -> (u64, bool) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut lit = false;
+    for show in shows {
+        for tick in 0..96 {
+            for line in frame(recipe, show, tick as f32 * 0.0625) {
+                lit = true;
+                for byte in line.bytes().chain(*b"\n") {
+                    hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+    }
+    (hash, lit)
 }
 
 #[test]
-fn every_moved_effect_plays_what_the_rust_one_did() {
+fn every_shipped_effect_plays_its_golden_frames() {
     let room = room();
     let palettes = palettes();
-    let speeds: SpeedMasters = [("Song".to_string(), 2.0), ("Tap".to_string(), 2.0)].into_iter().collect();
+    let speeds = speeds();
     let empty = light_patch::selection::EMPTY_RIG.clone();
-    let show = Show {
+    let plain = Show {
         palettes: &palettes,
         speeds: &speeds,
         roles: &room,
         ..Show::new(&room.groups, &empty)
     };
-    let compared = compared();
-    assert!(compared.iter().any(|(name, _, _)| name == "chase"), "chase is compared");
-    for (name, rust, luau) in &compared {
-        for tick in 0..96 {
-            let secs = tick as f32 * 0.0625;
-            assert_eq!(frame(rust, &show, secs), frame(luau, &show, secs), "`{name}` at {secs} s");
-        }
-        assert!(!frame(rust, &show, 0.3).is_empty(), "`{name}` lights something");
+    let stage = norco();
+    let placed = stage.show(&speeds);
+    let golden = include_str!("frames.golden");
+    let recipes = Library::shipped().recipes();
+    let mut checked = 0;
+    for line in golden.lines() {
+        let (hash, name) = line.split_once(' ').unwrap();
+        let recipe = recipes.get(name).unwrap_or_else(|| panic!("`{name}` is gone from the library"));
+        let (ours, lit) = digest(recipe, &[&plain, &placed]);
+        assert_eq!(format!("{ours:016x}"), hash, "`{name}` plays other frames than the Rust one did");
+        assert!(lit, "`{name}` lights nothing in either room, so this proves nothing of it");
+        checked += 1;
     }
-}
-
-#[test]
-fn every_moved_effect_keeps_its_family_and_note() {
-    let library = Library::shipped();
-    let notes = library.notes();
-    let rust = light_effects::effects::notes();
-    for (name, note) in &notes {
-        if let Some(old) = rust.get(name) {
-            assert_eq!(note, old, "`{name}`'s note");
-        }
-    }
+    assert!(checked >= 139, "the golden covers the whole library");
 }

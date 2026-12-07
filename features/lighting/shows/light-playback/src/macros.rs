@@ -176,9 +176,9 @@ pub fn shipped_profile() -> Profile {
     let busking = shipped();
     Profile {
         name: "ignition".into(),
-        effects: crate::effects::library(),
-        effect_notes: crate::effects::notes(),
-        bundles: crate::effects::bundles(),
+        effects: light_effect_library::shipped::recipes(),
+        effect_notes: light_effect_library::shipped::notes(),
+        bundles: light_effect_library::shipped::bundles(),
         looks: busking.looks,
         macros: busking.macros,
         pages: busking.pages,
@@ -883,8 +883,8 @@ mod tests {
         for family in ["intensity", "colour"] {
             assert_eq!(b.speed_routing[family], Speed::Master("Song".into()));
         }
-        for family in crate::effects::FAMILIES {
-            assert!(b.speed_routing.contains_key(family), "{family} is routed");
+        for family in light_effect_library::shipped::families() {
+            assert!(b.speed_routing.contains_key(&family), "{family} is routed");
         }
     }
 

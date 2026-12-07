@@ -62,7 +62,7 @@ impl Watch {
         let (modules, effects): (Vec<_>, Vec<_>) = changed.into_iter().partition(|path| is_module(&file_name(path)));
         for path in &modules {
             if let Ok(text) = std::fs::read_to_string(path) {
-                let name = stem(&file_name(path)).to_string();
+                let name = stem(&file_name(path));
                 library.set_module(&name, &text);
                 changes.extend(library.reload_all().into_iter().map(Change::Kept));
                 changes.push(Change::Module(name));
@@ -70,7 +70,7 @@ impl Watch {
         }
         for path in &effects {
             if let Ok(text) = std::fs::read_to_string(path) {
-                let name = stem(&file_name(path)).to_string();
+                let name = stem(&file_name(path));
                 changes.push(match library.load(&name, &text) {
                     Loaded::Ok => Change::Loaded(name),
                     Loaded::Kept(error) => Change::Kept(error),
@@ -85,7 +85,7 @@ impl Watch {
 /// A file left the folder: its shipped version comes back, if any.
 fn forget(library: &mut Library, path: &Path) -> Change {
     let file = file_name(path);
-    let name = stem(&file).to_string();
+    let name = stem(&file);
     match shipped::FILES.iter().find(|(shipped, _)| *shipped == file) {
         Some((_, text)) if is_module(&file) => {
             library.set_module(&name, text);

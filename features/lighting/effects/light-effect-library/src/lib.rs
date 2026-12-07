@@ -42,14 +42,18 @@
 pub mod folder;
 mod frame;
 mod lua;
+pub mod matricks;
+pub mod phaser;
 pub mod shipped;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub use frame::{Audio, Fixture, Frame, FrameValue};
+pub use frame::{Audio, Fixture, Frame, FrameValue, attribute, attribute_name};
 use light_show::Recipe;
-use light_show::profile::EffectNote;
+use light_show::profile::{Bundle, EffectNote};
+pub use matricks::{Cell, Matricks};
+pub use phaser::Phaser;
 use serde::{Deserialize, Serialize};
 
 /// What one effect file may use.
@@ -106,8 +110,21 @@ pub struct Effect {
     pub params: BTreeMap<String, Param>,
     /// The phaser data, built with the params' defaults.
     pub recipe: Option<Recipe>,
-    /// Whether it has a per-frame `frame` function.
+    /// Whether it plays per frame: a `frame` function or a `phaser`.
     pub per_frame: bool,
+    /// The phaser, for a phaser effect.
+    pub phaser: Option<Phaser>,
+    /// The MAtricks it plays with unless it is given others.
+    pub matricks: Option<MatricksRef>,
+    /// It is a MAtricks preset (only `matricks`), not an effect.
+    pub preset: bool,
+}
+
+/// A MAtricks preset by name, or written out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum MatricksRef {
+    Named(String),
+    Inline(Matricks),
 }
 
 /// Why a file didn't load or a frame didn't run.
@@ -186,11 +203,11 @@ impl Library {
     pub fn load_all<'a>(&mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<EffectError> {
         let (modules, effects): (Vec<_>, Vec<_>) = files.into_iter().partition(|(file, _)| is_module(file));
         for (file, text) in modules {
-            self.set_module(stem(file), text);
+            self.set_module(&stem(file), text);
         }
         effects
             .into_iter()
-            .filter_map(|(file, text)| match self.load(stem(file), text) {
+            .filter_map(|(file, text)| match self.load(&stem(file), text) {
                 Loaded::Ok => None,
                 Loaded::Kept(error) => Some(error),
             })
@@ -251,15 +268,63 @@ impl Library {
         self.slots.remove(name).is_some()
     }
 
-    /// Every effect that plays, by name.
+    /// Every effect that plays, by name (not the MAtricks presets).
     pub fn effects(&self) -> impl Iterator<Item = &Effect> {
+        self.entries().filter(|e| !e.preset)
+    }
+
+    /// Every file that loaded: effects and MAtricks presets.
+    pub fn entries(&self) -> impl Iterator<Item = &Effect> {
         self.slots.values().filter_map(|slot| slot.good.as_ref().map(lua::Loaded::effect))
     }
 
-    /// One effect, if a good version of it loaded.
+    /// One effect or preset, if a good version of it loaded.
     #[must_use]
     pub fn effect(&self, name: &str) -> Option<&Effect> {
         self.slots.get(name)?.good.as_ref().map(lua::Loaded::effect)
+    }
+
+    /// Every MAtricks preset, by name.
+    pub fn presets(&self) -> impl Iterator<Item = (&str, &Matricks)> {
+        self.entries().filter(|e| e.preset).filter_map(|e| match &e.matricks {
+            Some(MatricksRef::Inline(m)) => Some((e.name.as_str(), m)),
+            _ => None,
+        })
+    }
+
+    /// The MAtricks preset `name`.
+    #[must_use]
+    pub fn matricks(&self, name: &str) -> Option<&Matricks> {
+        self.presets().find(|(n, _)| *n == name).map(|(_, m)| m)
+    }
+
+    /// The presets as the show's trick presets, for recipe effects
+    /// (`Recipe::tricks_ref` names one).
+    #[must_use]
+    pub fn trick_presets(&self) -> BTreeMap<String, light_show::library::TrickPreset> {
+        self.presets().map(|(n, m)| (n.to_string(), matricks::to_trick_preset(m))).collect()
+    }
+
+    /// Each fixture's cell for `name` played with `given` MAtricks, or
+    /// its own, or none (its phaser's own phase spread).
+    ///
+    /// # Errors
+    /// The effect isn't loaded, or names a preset the library hasn't.
+    pub fn cells(&self, name: &str, given: Option<&Matricks>, fixtures: &[Fixture<'_>]) -> Result<Vec<Cell>, EffectError> {
+        let effect = self.playing(name)?.effect();
+        let own = match &effect.matricks {
+            Some(MatricksRef::Inline(m)) => Some(m),
+            Some(MatricksRef::Named(preset)) => Some(self.matricks(preset).ok_or_else(|| EffectError {
+                effect: name.to_string(),
+                line: None,
+                message: format!("no MAtricks preset `{preset}` in the library"),
+                over_budget: false,
+            })?),
+            None => None,
+        };
+        let none = Matricks::default();
+        let matricks = given.or(own).unwrap_or(&none);
+        Ok(matricks.distribute(fixtures, effect.phaser.as_ref().and_then(|p| p.phase)))
     }
 
     /// The source of the version playing.
@@ -309,6 +374,44 @@ impl Library {
             .collect()
     }
 
+    /// The bundles, from the `bundles` module (`_bundles.luau`): several
+    /// library effects under one name, filed under a song moment.
+    ///
+    /// # Errors
+    /// The module is missing or doesn't read as bundles.
+    pub fn bundles(&self) -> Result<BTreeMap<String, Bundle>, EffectError> {
+        #[derive(Deserialize)]
+        struct Entry {
+            family: String,
+            #[serde(default)]
+            about: String,
+            recipes: Vec<String>,
+        }
+        if !self.modules.contains_key("bundles") {
+            return Ok(BTreeMap::new());
+        }
+        let entries: BTreeMap<String, Entry> = lua::module_value("bundles", &self.modules, self.limits)?;
+        Ok(entries
+            .into_iter()
+            .map(|(name, e)| {
+                let bundle = Bundle {
+                    name: name.clone(),
+                    family: e.family,
+                    about: e.about,
+                    recipes: e.recipes,
+                };
+                (name, bundle)
+            })
+            .collect())
+    }
+
+    /// The families the effects are filed under, each once: what a
+    /// picker groups by.
+    #[must_use]
+    pub fn families(&self) -> std::collections::BTreeSet<String> {
+        self.effects().map(|e| e.family.clone()).collect()
+    }
+
     /// The recipe of `name` built with `params` over its defaults.
     ///
     /// # Errors
@@ -318,22 +421,26 @@ impl Library {
         loaded.recipe_with(params, self.limits)
     }
 
-    /// Evaluates one frame of a per-frame effect over `fixtures`, writing
+    /// Evaluates one frame of a per-frame effect (a `frame` function or a
+    /// `phaser`) over `fixtures`, with `matricks` (or its own), writing
     /// each fixture's attribute values to `out`. On failure or over
     /// budget, `out` holds the effect's last good frame and the error is
     /// returned (and kept for [`Library::errors`]).
     ///
     /// # Errors
-    /// The effect isn't loaded, has no `frame`, failed or ran over budget.
+    /// The effect isn't loaded, doesn't play per frame, failed or ran
+    /// over budget.
     pub fn frame(
         &mut self,
         name: &str,
         frame: &Frame<'_>,
         fixtures: &[Fixture<'_>],
+        matricks: Option<&Matricks>,
         params: &BTreeMap<String, f32>,
         out: &mut Vec<FrameValue>,
     ) -> Result<(), EffectError> {
         out.clear();
+        let cells = self.cells(name, matricks, fixtures)?;
         let limits = self.limits;
         let Some(slot) = self.slots.get_mut(name) else {
             return Err(missing(name));
@@ -341,7 +448,7 @@ impl Library {
         let Some(loaded) = slot.good.as_mut() else {
             return Err(slot.error.clone().unwrap_or_else(|| missing(name)));
         };
-        match loaded.frame(frame, fixtures, params, limits, out) {
+        match loaded.frame(frame, fixtures, &cells, params, limits, out) {
             Ok(()) => {
                 slot.last_frame.clone_from(out);
                 Ok(())
@@ -377,13 +484,19 @@ pub fn is_module(file: &str) -> bool {
     file.starts_with('_')
 }
 
-/// The name a file stands for: `chase.luau` is `chase`, `_prelude.luau`
-/// is `prelude`.
+/// The name a file stands for: `dark-chase.luau` is `dark chase` (the
+/// name a programmer types), `_prelude.luau` is `prelude`.
 #[must_use]
-pub fn stem(file: &str) -> &str {
+pub fn stem(file: &str) -> String {
     let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let file = file.strip_suffix(".luau").unwrap_or(file);
-    file.strip_prefix('_').unwrap_or(file)
+    file.strip_prefix('_').unwrap_or(file).replace('-', " ")
+}
+
+/// The file an effect's name is kept in: [`stem`] backwards.
+#[must_use]
+pub fn file_of(name: &str) -> String {
+    format!("{}.luau", name.replace(' ', "-"))
 }
 
 #[cfg(test)]

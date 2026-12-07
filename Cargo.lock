@@ -11058,28 +11058,14 @@ version = "0.1.0"
 dependencies = [
  "fixture",
  "light-colour",
- "light-effects",
+ "light-fixture",
  "light-patch",
  "light-show",
  "lighting-data",
  "mlua",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "light-effects"
-version = "0.1.0"
-dependencies = [
- "fixture",
- "light-colour",
- "light-patch",
- "light-show",
- "lighting-data",
- "patch",
- "serde",
- "serde_json",
- "song-map",
+ "show-cook",
 ]
 
 [[package]]
@@ -11130,7 +11116,7 @@ dependencies = [
  "fixture",
  "light-arena",
  "light-colour",
- "light-effects",
+ "light-effect-library",
  "light-patch",
  "light-show",
  "lighting-data",
@@ -11194,7 +11180,7 @@ dependencies = [
  "chord-chart",
  "fixture",
  "light-colour",
- "light-effects",
+ "light-effect-library",
  "light-patch",
  "light-playback",
  "light-show",

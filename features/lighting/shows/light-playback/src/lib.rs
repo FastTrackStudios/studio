@@ -21,8 +21,6 @@ pub mod playbacks;
 pub use macros::{HostRequest, MacroRunner};
 pub use playbacks::{Class, Playback, Playbacks};
 
-#[allow(unused_imports)]
-use light_effects::*;
 // The layers below, imported under the names this crate has always used
 // (`crate::Cue`, `crate::selection::…`, `crate::music::…`). Today's Studio
 // reached them through each layer's re-exports; the layout forbids those

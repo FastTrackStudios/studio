@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use light_show::Recipe;
-use mlua::{Function, Lua, LuaSerdeExt, Table, Value, VmState};
+use mlua::{FromLua, Function, Lua, LuaSerdeExt, Table, Value, VmState};
 
 use crate::frame::{Fixture, Frame, FrameValue, attribute, attribute_name};
-use crate::{Effect, EffectError, Limits, Param};
+use crate::matricks::{Cell, Matricks};
+use crate::phaser::Phaser;
+use crate::{Effect, EffectError, Limits, MatricksRef, Param};
 
 /// The time one call may run to, read by the interrupt at every call and
 /// loop turn.
@@ -95,15 +97,20 @@ impl Loaded {
         &mut self,
         frame: &Frame<'_>,
         fixtures: &[Fixture<'_>],
+        cells: &[Cell],
         params: &BTreeMap<String, f32>,
         limits: Limits,
         out: &mut Vec<FrameValue>,
     ) -> Result<(), EffectError> {
+        if let Some(phaser) = &self.effect.phaser {
+            phaser.frame(frame, fixtures, cells, out);
+            return Ok(());
+        }
         let Some(run) = &self.frame else {
             return Err(refusal(&self.effect.name, "it has no frame function"));
         };
         self.budget.arm(limits.frame);
-        let ran = self.run_frame(run, frame, fixtures, params, out);
+        let ran = self.run_frame(run, frame, fixtures, cells, params, out);
         self.budget.disarm();
         ran.map_err(|e| fault(&self.effect.name, &e, &self.budget))
     }
@@ -113,6 +120,7 @@ impl Loaded {
         run: &Function,
         frame: &Frame<'_>,
         fixtures: &[Fixture<'_>],
+        cells: &[Cell],
         params: &BTreeMap<String, f32>,
         out: &mut Vec<FrameValue>,
     ) -> mlua::Result<()> {
@@ -126,7 +134,7 @@ impl Loaded {
             ctx.raw_set("hits", hits)?;
         }
         let params = self.params(params)?;
-        for fixture in fixtures {
+        for (fixture, cell) in fixtures.iter().zip(cells) {
             let table = lua.create_table()?;
             table.raw_set("chan", fixture.chan)?;
             table.raw_set("index", fixture.index)?;
@@ -134,7 +142,13 @@ impl Loaded {
             table.raw_set("x", fixture.place[0])?;
             table.raw_set("y", fixture.place[1])?;
             table.raw_set("z", fixture.place[2])?;
-            table.raw_set("grid", lua.create_sequence_from(fixture.grid)?)?;
+            table.raw_set("unit", cell.unit)?;
+            table.raw_set("units", cell.units)?;
+            table.raw_set("grid", lua.create_sequence_from(cell.grid)?)?;
+            table.raw_set("phase", cell.phase)?;
+            table.raw_set("fade", cell.fade)?;
+            table.raw_set("delay", cell.delay)?;
+            table.raw_set("speed", cell.speed)?;
             let groups = lua.create_table()?;
             for group in fixture.groups {
                 groups.raw_set(*group, true)?;
@@ -147,12 +161,18 @@ impl Loaded {
             table.raw_set("can", can)?;
             let values: Option<Table> = run.call((ctx.clone(), table, params.clone()))?;
             let Some(values) = values else { continue };
-            for pair in values.pairs::<String, f32>() {
+            for pair in values.pairs::<String, Value>() {
                 let (attr, value) = pair?;
+                // A number sets; `{ rel = v }` adds to what is set.
+                let (value, relative) = match value {
+                    Value::Table(t) => (t.raw_get::<f32>("rel")?, true),
+                    other => (f32::from_lua(other, lua)?, false),
+                };
                 out.push(FrameValue {
                     chan: fixture.chan,
                     attr: attribute(&attr),
                     value,
+                    relative,
                 });
             }
         }
@@ -218,6 +238,32 @@ fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Lim
     Ok(lua)
 }
 
+/// The value a module returns, read as `T`: data kept as a module (the
+/// bundles) rather than an effect.
+pub(crate) fn module_value<T: serde::de::DeserializeOwned>(
+    name: &str,
+    modules: &BTreeMap<String, String>,
+    limits: Limits,
+) -> Result<T, EffectError> {
+    let budget = Arc::new(Budget {
+        epoch: Instant::now(),
+        deadline: AtomicU64::new(u64::MAX),
+        tripped: AtomicBool::new(false),
+    });
+    let file = format!("_{name}");
+    let read = sandbox(modules, &budget, limits).and_then(|lua| {
+        budget.arm(limits.load);
+        let value = lua
+            .load("return use(...)")
+            .set_name("=library")
+            .call::<Value>(name)
+            .and_then(|v| lua.from_value::<T>(v));
+        budget.disarm();
+        value
+    });
+    read.map_err(|e| fault(&file, &e, &budget))
+}
+
 type Declared = (Effect, Option<Function>, Option<Function>);
 
 /// Runs the file and reads the table it returns.
@@ -235,8 +281,20 @@ fn declare(lua: &Lua, name: &str, text: &str) -> mlua::Result<Declared> {
         value => (None, Some(lua.from_value::<Recipe>(value)?)),
     };
     let frame = table.raw_get::<Option<Function>>("frame")?;
-    if recipe.is_none() && built.is_none() && frame.is_none() {
-        return Err(mlua::Error::runtime("an effect needs a `recipe` or a `frame`"));
+    let phaser: Option<Phaser> = match table.raw_get::<Value>("phaser")? {
+        Value::Nil => None,
+        value => Some(lua.from_value(value)?),
+    };
+    let matricks = match table.raw_get::<Value>("matricks")? {
+        Value::Nil => None,
+        Value::String(name) => Some(MatricksRef::Named(name.to_str()?.to_string())),
+        value => Some(MatricksRef::Inline(lua.from_value::<Matricks>(value)?)),
+    };
+    let plays = recipe.is_some() || built.is_some() || frame.is_some() || phaser.is_some();
+    if !plays && !matches!(matricks, Some(MatricksRef::Inline(_))) {
+        return Err(mlua::Error::runtime(
+            "an effect needs a `recipe`, a `phaser` or a `frame`; a MAtricks preset a `matricks` table",
+        ));
     }
     let effect = Effect {
         name: name.to_string(),
@@ -244,7 +302,10 @@ fn declare(lua: &Lua, name: &str, text: &str) -> mlua::Result<Declared> {
         about: table.raw_get::<Option<String>>("about")?.unwrap_or_default(),
         params,
         recipe: built,
-        per_frame: frame.is_some(),
+        per_frame: frame.is_some() || phaser.is_some(),
+        phaser,
+        matricks,
+        preset: !plays,
     };
     Ok((effect, recipe, frame))
 }
