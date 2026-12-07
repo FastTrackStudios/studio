@@ -211,9 +211,6 @@ impl Engine {
                     None => host.asked = Some(asked),
                 }
             }
-            // Studio's playhead against where the source is, while both
-            // play in a song and Studio follows.
-            let error_ms = (follows && heard.playing && self.transport.sent().playing).then_some(target).flatten().map(|to| (self.heading() - to) * 1_000.0);
             host.following = Following {
                 lock: Some(heard.lock),
                 playing: heard.playing,
@@ -227,7 +224,7 @@ impl Engine {
                 remote_known: link.remote.is_some(),
                 quiet_ms: heard.quiet_us.map(|us| us as f64 / 1_000.0),
                 late_ms: heard.late_us.map(|us| us / 1_000.0),
-                error_ms,
+                error_ms: None,
             };
         }
         if !follows {
@@ -254,6 +251,12 @@ impl Engine {
                 }
                 _ => self.move_transport(action).map_err(|_| ()),
             };
+        }
+        // Studio's playhead against where the source is, once this tick's
+        // move is made (a locate under way counts as landed), while both
+        // play in a song: what's left after following, not the jump.
+        if let (Some(to), true, true) = (target, heard.playing, self.transport.sent().playing) {
+            self.link.lock().unwrap_or_else(PoisonError::into_inner).following.error_ms = Some((self.heading() - to) * 1_000.0);
         }
     }
 
