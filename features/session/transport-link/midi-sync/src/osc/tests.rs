@@ -1,0 +1,127 @@
+use transport_link::Lock;
+
+use super::*;
+
+fn at(stamp_ms: f64, beats: f64, playing: bool) -> Transport {
+    Transport {
+        stamp_ms,
+        beats,
+        playing,
+        bpm: 120.0,
+        signature: (4, 4),
+    }
+}
+
+#[test]
+fn a_message_reads_back_as_sent() {
+    let sent = Transport {
+        stamp_ms: 1_234.5,
+        beats: 8_777.25,
+        playing: true,
+        bpm: 96.5,
+        signature: (6, 8),
+    };
+    assert_eq!(parse(&encode(&sent)), [sent]);
+}
+
+#[test]
+fn other_addresses_and_short_messages_are_ignored_and_bundles_opened() {
+    let one = encode(&at(10.0, 1.0, true));
+    let two = encode(&at(20.0, 2.0, false));
+    let mut other = encode(&at(30.0, 3.0, true));
+    other[1] = b'x';
+    let mut bundle = b"#bundle\0\0\0\0\0\0\0\0\x01".to_vec();
+    for element in [&one, &other, &two] {
+        bundle.extend_from_slice(&(element.len() as u32).to_be_bytes());
+        bundle.extend_from_slice(element);
+    }
+    assert_eq!(parse(&bundle), [at(10.0, 1.0, true), at(20.0, 2.0, false)]);
+    assert_eq!(parse(&one[..one.len() - 4]), [], "an argument cut off");
+    assert_eq!(parse(b"/studio/follow\0\0,ff\0\0\0\0\0\0\0\0\0"), [], "too few arguments");
+}
+
+#[test]
+fn doubles_ints_and_no_signature_are_read() {
+    let mut bytes = b"/studio/follow\0\0,dhif\0\0\0".to_vec();
+    bytes.extend_from_slice(&5.5f64.to_be_bytes());
+    bytes.extend_from_slice(&10_000i64.to_be_bytes());
+    bytes.extend_from_slice(&1i32.to_be_bytes());
+    bytes.extend_from_slice(&140f32.to_be_bytes());
+    let read = parse(&bytes);
+    assert_eq!(
+        read,
+        [Transport {
+            stamp_ms: 5.5,
+            beats: 10_000.0,
+            playing: true,
+            bpm: 140.0,
+            signature: (4, 4)
+        }]
+    );
+}
+
+/// 100 Hz at 120 bpm, the sender's clock 7 s behind ours, each packet
+/// delayed 0.3 ms plus up to 20 ms more: where it says is within 0.1 ms of
+/// where it is, whatever the packet's own delay, but for the 0.3 ms every
+/// packet takes (a one-way delay no clock mapping can see).
+#[test]
+fn network_jitter_drops_out_by_the_least_delay() {
+    let mut follower = OscFollower::new();
+    let mut worst: f64 = 0.0;
+    for n in 0..400u64 {
+        let stamp_ms = n as f64 * 10.0;
+        let jitter = ((n * 7_919) % 23) as f64 * 870.0;
+        let arrives = 7_000_000 + n * 10_000 + 300 + jitter as u64;
+        follower.message(arrives, at(stamp_ms, stamp_ms / 500.0, true));
+        let now = arrives + 2_000;
+        let truth = (now as f64 - 7_000_000.0) / 1e6 * 2.0;
+        if n > 100 {
+            worst = worst.max((follower.heard(now).position.unwrap() - truth).abs() * 500.0);
+        }
+    }
+    assert!((worst - 0.3).abs() < 0.1, "off by {worst} ms");
+    assert!(follower.heard(7_004_000_000).lock == Lock::Lost);
+}
+
+#[test]
+fn the_stamp_wraps_and_a_sender_started_again_is_heard_afresh() {
+    let mut follower = OscFollower::new();
+    let wrap = STAMP_WRAP_MS;
+    follower.message(1_000_000, at(wrap - 10.0, 100.0, true));
+    follower.message(1_010_000, at(0.0, 100.02, true));
+    assert_eq!(
+        follower.offset_us(),
+        Some(1_000_000.0 - (wrap - 10.0) * 1_000.0),
+        "one wrap, the same offset"
+    );
+    let position = follower.heard(1_020_000).position.unwrap();
+    assert!((position - 100.04).abs() < 1e-6, "{position}");
+    // Started again: its clock from 0 at a time nothing like the last.
+    follower.message(1_030_000, at(30_000.0, 4.0, true));
+    assert_eq!(follower.offset_us(), Some(1_030_000.0 - 30_000_000.0));
+    assert_eq!(follower.heard(1_030_000).position, Some(4.0));
+}
+
+#[test]
+fn it_seeks_then_locks_rides_a_dropout_and_holds_when_stopped_or_lost() {
+    let mut follower = OscFollower::new();
+    assert_eq!(follower.heard(0).lock, Lock::Seeking);
+    follower.message(0, at(0.0, 4_100.0, true));
+    let heard = follower.heard(0);
+    assert_eq!(
+        (heard.lock, heard.playing, heard.position, heard.wrapped),
+        (Lock::Locked, true, Some(4_100.0), false)
+    );
+    let riding = follower.heard(100_000);
+    assert_eq!((riding.lock, riding.playing), (Lock::Riding, true));
+    assert!((riding.position.unwrap() - 4_100.2).abs() < 1e-9, "carried on at the tempo");
+    let lost = follower.heard(300_000);
+    assert_eq!((lost.lock, lost.playing, lost.position), (Lock::Lost, false, Some(4_100.0)));
+    follower.message(310_000, at(310.0, 4_100.5, false));
+    let stopped = follower.heard(320_000);
+    assert_eq!(
+        (stopped.lock, stopped.playing, stopped.position),
+        (Lock::Locked, false, Some(4_100.5)),
+        "stopped holds"
+    );
+}

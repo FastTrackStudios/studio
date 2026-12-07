@@ -94,6 +94,10 @@ impl Engine {
                 }
             }
         }
+        self.listen_osc(match &link.mode {
+            Mode::Follow { source: Source::Osc { port } } => Some(*port),
+            _ => None,
+        });
         let mut leading = midi_ports::lead::Leading {
             frame_rate: link.frame_rate,
             offset: link.offset,
@@ -129,23 +133,27 @@ impl Engine {
         use transport_link::{Following, Mode, Place, Source};
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-            let mtc = matches!(host.link.mode, Mode::Follow { source: Source::Mtc { .. } });
-            if !matches!(host.link.mode, Mode::Follow { source: Source::MidiClock { .. } | Source::Mtc { .. } }) {
+            let Mode::Follow { source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }) } = host.link.mode.clone() else {
                 host.following = Following::default();
                 return;
-            }
+            };
             let messages: Vec<(u64, Vec<u8>)> = host.heard.as_ref().map(|from| from.try_iter().collect()).unwrap_or_default();
             for (at, bytes) in &messages {
-                if mtc {
-                    host.mtc.message(*at, bytes);
-                } else {
-                    host.clock.message(*at, bytes);
+                match source {
+                    Source::Mtc { .. } => host.mtc.message(*at, bytes),
+                    Source::Osc { .. } => host.osc.packet(*at, bytes),
+                    _ => host.clock.message(*at, bytes),
                 }
             }
-            let heard = if mtc { host.mtc.heard(now_us) } else { host.clock.heard(now_us) };
+            let heard = match source {
+                Source::Mtc { .. } => host.mtc.heard(now_us),
+                Source::Osc { .. } => host.osc.heard(now_us),
+                _ => host.clock.heard(now_us),
+            };
             (heard, host.link.clone())
         };
         let mtc = matches!(link.mode, Mode::Follow { source: Source::Mtc { .. } });
+        let osc = matches!(link.mode, Mode::Follow { source: Source::Osc { .. } });
         // Where the heard position is: a place of the outside arrangement,
         // or with none, the song's own time (timecode less the offset, or
         // beats through the song's tempo map).
@@ -175,8 +183,14 @@ impl Engine {
             };
         }
         let ours = midi_sync::Ours { playing: self.transport.sent().playing, seconds: self.heading() };
-        // A frame of timecode; for clock, a tick at 120 bpm.
-        let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
+        // A frame of timecode; for clock, a tick at 120 bpm; for OSC (its
+        // place exact, its clock mapped onto ours), what drift between the
+        // two machines' audio clocks builds up in a few minutes.
+        let tolerance = match (mtc, osc) {
+            (true, _) => 1.0 / link.frame_rate.fps(),
+            (_, true) => OSC_TOLERANCE_SECONDS,
+            _ => 60.0 / 120.0 / f64::from(midi_sync::PPQN),
+        };
         for action in midi_sync::follow(&heard, target, ours, tolerance) {
             // A move refused (the queue full) is asked again next tick.
             let _ = match action {
@@ -189,6 +203,61 @@ impl Engine {
                 }
                 _ => self.move_transport(action).map_err(|_| ()),
             };
+        }
+    }
+
+    /// Hear OSC on UDP `port` (all addresses of this machine), or nothing:
+    /// a thread of its own stamps each packet by the clock `link_tick` is
+    /// handed and passes it on as the MIDI ports pass theirs. A port
+    /// already heard is left; another stops the one before.
+    fn listen_osc(&self, port: Option<u16>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        if host.osc_listening.as_ref().map(|(heard, _)| *heard) == port {
+            return;
+        }
+        if let Some((_, stop)) = host.osc_listening.take() {
+            stop.store(true, Ordering::Release);
+            // A MIDI port's, when one is listened to now, stays.
+            if host.listening.is_none() {
+                host.heard = None;
+            }
+        }
+        host.osc = midi_sync::osc::OscFollower::new();
+        let Some(port) = port else { return };
+        let clock = self.midi_ports().map_or_else(|| self.midi_clock.clone(), |ports| ports.clock().clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (to, heard) = std::sync::mpsc::channel();
+        let stopping = stop.clone();
+        let spawned = std::thread::Builder::new().name("transport link osc".into()).spawn(move || {
+            // The port may still be the last listener's for a moment.
+            let socket = (0..50).find_map(|_| {
+                let bound = std::net::UdpSocket::bind(("0.0.0.0", port));
+                if bound.is_err() {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                bound.ok()
+            });
+            let Some(socket) = socket else {
+                tracing::warn!(port, "the OSC port won't open: nothing is followed");
+                return;
+            };
+            let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(100)));
+            let mut buffer = [0u8; 1_536];
+            while !stopping.load(Ordering::Acquire) {
+                if let Ok(size) = socket.recv(&mut buffer)
+                    && to.send((clock.now_us(), buffer[..size].to_vec())).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => {
+                host.heard = Some(heard);
+                host.osc_listening = Some((port, stop));
+            }
+            Err(why) => tracing::warn!(%why, "no thread to hear OSC on: nothing is followed"),
         }
     }
 
@@ -264,6 +333,10 @@ impl Engine {
     }
 }
 
+/// Following OSC, the playhead is moved when it's off by more than this:
+/// 10 ms, what 50 ppm between two audio clocks builds up in 3 minutes.
+pub(crate) const OSC_TOLERANCE_SECONDS: f64 = 0.010;
+
 /// Leading over MIDI from the graph.
 #[derive(Default)]
 pub(crate) struct Lead {
@@ -286,8 +359,11 @@ pub(crate) struct LinkHost {
     pub(crate) link: transport_link::Link,
     pub(crate) clock: midi_sync::ClockFollower,
     pub(crate) mtc: midi_sync::MtcFollower,
+    pub(crate) osc: midi_sync::osc::OscFollower,
     pub(crate) heard: Option<std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
     pub(crate) listening: Option<midi_device::PortId>,
+    /// The UDP port OSC is heard on, and its thread's stop.
+    pub(crate) osc_listening: Option<(u16, Arc<std::sync::atomic::AtomicBool>)>,
     /// What following read at the last tick.
     pub(crate) following: transport_link::Following,
 }
