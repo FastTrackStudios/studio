@@ -418,7 +418,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 shared: copy.shared,
                 carrier: carrier(author.peer())?,
                 invite: invite.clone(),
-                transport: engine.transport.clone(),
+                transport: engine.played.clone(),
             };
             let who = Who {
                 author,

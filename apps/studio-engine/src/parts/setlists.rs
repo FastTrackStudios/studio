@@ -39,6 +39,8 @@ impl Engine {
             }
             // Set playback: the performer's, which loads and plays the set's songs.
             Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
+            // Studio a remote: the outside player moves, the setlist as it's heard to.
+            Action::Perform(act) if let Some(sent) = self.remote_perform(act) => sent.map(|()| None),
             Action::Perform(act) => self.performer().ok_or_else(not_served).and_then(|performer| performer.perform(act.clone()).map(|()| None).map_err(Refusal::Perform)),
             Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
             Action::Read(ReadAction::GetSetlist { setlist }) => self

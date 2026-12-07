@@ -26,6 +26,11 @@ impl Engine {
                 .run_recorder(recording::RecorderAction::StopRecording, request.by)
                 .map_err(Refusal::Recording),
             Action::Transport(action) => {
+                // Studio a remote: the outside player moves, and the engine
+                // as it's heard to.
+                if let Some(sent) = route(&self.link, &self.project, &self.transport, action) {
+                    return sent.map(|()| None).map_err(Refusal::from);
+                }
                 self.move_transport(action.clone()).map_err(Refusal::from)?;
                 // The writer hears what the transport did.
                 let moved = match action {
@@ -55,11 +60,29 @@ impl Engine {
 
     /// The link changed by the contract's rule, then followed or led.
     pub(crate) fn transport_link(&self, change: &transport_link::LinkAction) -> Result<transport_link::Link, actions::Refusal> {
-        let link = {
+        let (before, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = host.link.clone();
             host.link = host.link.apply(change).map_err(actions::Refusal::TransportLink)?;
-            host.link.clone()
+            if host.link.commands().is_none() {
+                host.asked = None;
+            }
+            (before, host.link.clone())
         };
+        if (before.role(), before.detached) != (link.role(), link.detached) {
+            // One wide event a mode change: who moves the transport, from what.
+            tracing::info!(
+                link.role = ?link.role(),
+                link.role_was = ?before.role(),
+                link.detached = link.detached,
+                link.detached_was = before.detached,
+                link.source = ?link.mode,
+                link.remote = link.remote.as_ref().map(|remote| format!("{}:{}", remote.host, remote.port)),
+                link.table_songs = link.arrangement.as_ref().map(|table| table.songs.len()),
+                link.asked_by = ?change,
+                "transport link mode"
+            );
+        }
         self.relink();
         Ok(link)
     }
@@ -163,9 +186,11 @@ impl Engine {
             (None, true) => Place::Song { entry: 0, seconds: link.song_seconds(position) },
             (None, false) => Place::Song { entry: 0, seconds: self.project.state().tempo.seconds_at(time::Beats(position)).0 },
         });
+        // Detached: heard (so attaching again is at once), never followed.
+        let follows = link.follows();
         let target = match place {
             Some(Place::Song { entry, seconds }) => {
-                if link.arrangement.is_some() {
+                if link.arrangement.is_some() && follows {
                     self.follow_entry(entry, seconds);
                 }
                 Some(seconds)
@@ -174,13 +199,28 @@ impl Engine {
         };
         {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(Place::Song { entry, .. }) = place {
+                host.entry = Some(entry);
+            }
+            if let Some(asked) = host.asked.take() {
+                match asked.heard_done(&heard) {
+                    Some(done) => tracing::info!(command.verb = asked.command.verb(), command.ms = asked.sent.elapsed().as_secs_f64() * 1e3, command.outcome = done, "remote command heard"),
+                    None => host.asked = Some(asked),
+                }
+            }
             host.following = Following {
                 lock: Some(heard.lock),
                 playing: heard.playing,
                 position: heard.position,
                 note: heard.note,
                 place: link.arrangement.as_ref().and(place),
+                role: link.role(),
+                detached: link.detached,
+                asked: host.asked.is_some(),
             };
+        }
+        if !follows {
+            return;
         }
         let ours = midi_sync::Ours { playing: self.transport.sent().playing, seconds: self.heading() };
         // A frame of timecode; for clock, a tick at 120 bpm; for OSC (its
@@ -277,6 +317,32 @@ impl Engine {
         }
     }
 
+    /// A setlist move of a person's, Studio a remote: the outside player
+    /// sent to the song's start (next, previous, go to) or played or
+    /// stopped; the setlist goes there as the player is heard to. `None`
+    /// when not a remote or with no follow table: the setlist moves itself.
+    pub fn remote_perform(&self, action: &setlist::PerformAction) -> Option<Result<(), actions::Refusal>> {
+        use midi_sync::osc::Command;
+        use setlist::PerformAction;
+        let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.link.commands()?;
+        let table = host.link.arrangement.as_ref()?;
+        let no_song = || Err(actions::Refusal::TransportLink(transport_link::LinkError::NoSongThere));
+        let start = |song: Option<&transport_link::OutsideSong>| song.map(|song| Command::Seek { beats: song.start_beats });
+        let command = match action {
+            PerformAction::NextSong | PerformAction::PreviousSong => {
+                let here = host.following.position.unwrap_or(0.0);
+                start(table.song_beside(here, matches!(action, PerformAction::NextSong)))
+            }
+            PerformAction::GoToSong { entry } => start(table.songs.iter().find(|song| song.entry == entry.0)),
+            PerformAction::PlaySetlist => Some(Command::Play),
+            PerformAction::StopSetlist => Some(Command::Stop),
+            _ => return None,
+        };
+        let Some(command) = command else { return Some(no_song()) };
+        Some(send(&mut host, command).map_err(actions::Refusal::from))
+    }
+
     /// What following an outside clock reads now (locked, riding, lost;
     /// where it says; the song note; the place): for a screen or an agent.
     pub fn following(&self) -> transport_link::Following {
@@ -369,6 +435,136 @@ pub(crate) struct LinkHost {
     pub(crate) osc_listening: Option<(u16, Arc<std::sync::atomic::AtomicBool>)>,
     /// What following read at the last tick.
     pub(crate) following: transport_link::Following,
+    /// The song of the set last heard: where a place of Studio's is sent
+    /// as the set's beats.
+    pub(crate) entry: Option<u64>,
+    /// The socket commands go out on (made on the first).
+    pub(crate) commands: Option<std::net::UdpSocket>,
+    /// The command sent and not yet heard done.
+    pub(crate) asked: Option<Pending>,
+}
+
+/// A command sent to the outside player, and when: done once it's heard
+/// there (a confirmation, never a move of its own).
+#[derive(Debug)]
+pub(crate) struct Pending {
+    pub(crate) command: midi_sync::osc::Command,
+    pub(crate) sent: std::time::Instant,
+}
+
+/// Unheard after this long, a command is let go of (and told so).
+const ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl Pending {
+    /// "heard" when the player is heard where and how it was asked to be,
+    /// "unheard" past [`ASKED_FOR`]; `None` while waiting.
+    fn heard_done(&self, heard: &midi_sync::Heard) -> Option<&'static str> {
+        use midi_sync::osc::Command;
+        let waited = self.sent.elapsed();
+        // Playing on since: how far it may have gone, in beats.
+        let gone = waited.as_secs_f64() * heard.rate.unwrap_or(120.0) / 60.0 + 0.05;
+        let near = |beats: f64| heard.position.is_some_and(|at| at >= beats - 0.01 && at <= beats + gone);
+        let done = match self.command {
+            Command::Play => heard.playing,
+            Command::Stop => !heard.playing,
+            Command::Seek { beats } => near(beats),
+            Command::PlayAt { beats } => heard.playing && near(beats),
+        };
+        match (done, waited > ASKED_FOR) {
+            (true, _) => Some("heard"),
+            (false, true) => Some("unheard"),
+            (false, false) => None,
+        }
+    }
+}
+
+/// Where `seconds` of Studio's song is in the outside player's set, beats:
+/// through the follow table (the song last heard), else the song's own
+/// tempo map (a set that is the song).
+fn set_beats(host: &LinkHost, project: &ProjectRef, seconds: f64) -> Option<f64> {
+    match &host.link.arrangement {
+        Some(table) => table.beats_in(host.entry?, seconds),
+        None => Some(project.state().tempo.beats_at(time::Seconds(seconds)).0),
+    }
+}
+
+/// Send `command` to the remote; refused (busy) when it can't go.
+fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), transport::TransportError> {
+    let remote = host.link.commands().cloned().ok_or(transport::TransportError::Busy)?;
+    let span = tracing::info_span!(
+        "transport_link.command",
+        command.verb = command.verb(),
+        command.beats = ?command,
+        command.to = format!("{}:{}", remote.host, remote.port),
+        outcome = tracing::field::Empty,
+    );
+    let _entered = span.enter();
+    if host.commands.is_none() {
+        host.commands = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok();
+    }
+    let sent = host
+        .commands
+        .as_ref()
+        .ok_or(transport::TransportError::Busy)?
+        .send_to(&midi_sync::osc::encode_command(command), (remote.host.as_str(), remote.port));
+    span.record("outcome", if sent.is_ok() { "sent" } else { "unsent" });
+    sent.map_err(|_| transport::TransportError::Busy)?;
+    host.asked = Some(Pending { command, sent: std::time::Instant::now() });
+    Ok(())
+}
+
+/// A play, stop or seek of a person's, Studio a remote: sent to the outside
+/// player (play from Studio's place, so it starts where Studio shows) and
+/// not done here; `None` when not a remote (or another action).
+pub(crate) fn route(link: &Mutex<LinkHost>, project: &ProjectRef, local: &TransportRef, action: &TransportAction) -> Option<Result<(), transport::TransportError>> {
+    use midi_sync::osc::Command;
+    use transport::Transport as _;
+    let mut host = link.lock().unwrap_or_else(PoisonError::into_inner);
+    host.link.commands()?;
+    let command = match action {
+        TransportAction::Play => {
+            let state = local.sent();
+            let seconds = state.rate.seconds(state.position_at(local.now())).0;
+            set_beats(&host, project, seconds).map_or(Command::Play, |beats| Command::PlayAt { beats })
+        }
+        TransportAction::Stop => Command::Stop,
+        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => match set_beats(&host, project, *seconds) {
+            Some(beats) => Command::Seek { beats },
+            None => return Some(Err(transport::TransportError::NotOnTheTimeline { seconds: *seconds })),
+        },
+        _ => return None,
+    };
+    Some(send(&mut host, command))
+}
+
+/// The transport a person plays ([`Engine::played`]): the engine's, or the
+/// outside player's when Studio is its remote ([`route`]).
+pub(crate) struct Played {
+    pub(crate) inner: TransportRef,
+    pub(crate) link: Arc<Mutex<LinkHost>>,
+    pub(crate) project: ProjectRef,
+}
+
+impl transport::Transport for Played {
+    fn execute(&self, action: TransportAction) -> Result<(), transport::TransportError> {
+        route(&self.link, &self.project, &self.inner, &action).unwrap_or_else(|| self.inner.execute(action))
+    }
+
+    fn state(&self) -> transport::TransportState {
+        self.inner.state()
+    }
+
+    fn sent(&self) -> transport::TransportState {
+        self.inner.sent()
+    }
+
+    fn now(&self) -> u64 {
+        self.inner.now()
+    }
+
+    fn states(&self) -> architect::Subscription<transport::TransportState> {
+        self.inner.states()
+    }
 }
 
 /// The engine's transport as it hands it out: every play, stop and seek,

@@ -197,6 +197,40 @@ pub struct Link {
     /// its positions into songs of the set.
     #[serde(default)]
     pub arrangement: Option<Arrangement>,
+    /// Where the outside player takes commands, when Studio is its remote
+    /// as well as its follower: Studio's play, stop and seek go there, and
+    /// its own engine moves only as the player is heard to.
+    #[serde(default)]
+    pub remote: Option<Remote>,
+    /// Studio controls the remote now (else it only follows, the remote
+    /// kept for when it controls again).
+    #[serde(default)]
+    pub controlling: bool,
+    /// Let go of the outside player for now: Studio's transport is its own
+    /// again (nothing sent, nothing heard moves it), the source, table and
+    /// remote kept, so attaching again is at once.
+    #[serde(default)]
+    pub detached: bool,
+}
+
+/// Where an outside player takes commands: a host and a UDP port (Ableton
+/// Live's Studio Follow device, `/studio/command`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Remote {
+    pub host: String,
+    pub port: u16,
+}
+
+/// Who moves the transport, as a person picks it (the mode selector):
+/// Studio's own engine, Studio following an outside player, or following
+/// and controlling it. Leading others is Studio's own engine too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    #[default]
+    Local,
+    Follow,
+    Remote,
 }
 
 /// What following an outside clock reads now: whether it's heard, where it
@@ -215,6 +249,15 @@ pub struct Following {
     pub note: Option<u8>,
     /// What that position is; `None` with no arrangement.
     pub place: Option<Place>,
+    /// Who moves the transport ([`Link::role`]).
+    #[serde(default)]
+    pub role: Role,
+    /// Let go of for now ([`Link::detached`]): heard, not followed.
+    #[serde(default)]
+    pub detached: bool,
+    /// A command sent to the outside player and not yet heard done.
+    #[serde(default)]
+    pub asked: bool,
 }
 
 impl Link {
@@ -240,6 +283,26 @@ impl Link {
         next
     }
 
+    /// Who moves the transport, detached or not.
+    pub fn role(&self) -> Role {
+        match (&self.mode, &self.remote) {
+            (Mode::Follow { source: Source::Osc { .. } }, Some(_)) if self.controlling => Role::Remote,
+            (Mode::Follow { .. }, _) => Role::Follow,
+            (Mode::Free | Mode::Lead { .. }, _) => Role::Local,
+        }
+    }
+
+    /// Where Studio's play, stop and seek go now: the remote, unless
+    /// detached.
+    pub fn commands(&self) -> Option<&Remote> {
+        (self.role() == Role::Remote && !self.detached).then_some(self.remote.as_ref()).flatten()
+    }
+
+    /// Whether what's heard moves the transport now: following, attached.
+    pub fn follows(&self) -> bool {
+        self.role() != Role::Local && !self.detached
+    }
+
     /// Where the song is when the outside clock says `outside` seconds.
     pub fn song_seconds(&self, outside: f64) -> f64 {
         outside + self.offset
@@ -259,8 +322,14 @@ impl Link {
                     return Err(LinkError::NoPort);
                 }
                 next.mode = Mode::Follow { source: source.clone() };
-                // A new source is seeking until it's heard.
+                // A new source is seeking until it's heard, and attached;
+                // only an OSC source takes commands.
                 next.heard_ms = None;
+                next.detached = false;
+                if !matches!(source, Source::Osc { .. }) {
+                    next.remote = None;
+                    next.controlling = false;
+                }
             }
             LinkAction::LeadClock { outputs } => {
                 if outputs.is_empty() {
@@ -276,11 +345,57 @@ impl Link {
                 }
                 next.mode = Mode::Lead { outputs: outputs.clone() };
                 next.heard_ms = None;
+                next.remote = None;
+                next.controlling = false;
+                next.detached = false;
             }
             LinkAction::FreeClock => {
                 next.mode = Mode::Free;
                 next.heard_ms = None;
+                next.remote = None;
+                next.controlling = false;
+                next.detached = false;
             }
+            LinkAction::ControlRemote { remote } => {
+                if let Some(remote) = remote {
+                    if !matches!(self.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                        return Err(LinkError::RemoteNeedsOsc);
+                    }
+                    if remote.host.trim().is_empty() || remote.port == 0 {
+                        return Err(LinkError::NoRemote);
+                    }
+                }
+                next.controlling = remote.is_some();
+                next.remote = remote.clone();
+            }
+            LinkAction::SetRole { role } => match role {
+                // Studio's own engine: what's followed is let go of, kept.
+                Role::Local => next.detached = matches!(self.mode, Mode::Follow { .. }),
+                Role::Follow => {
+                    if !matches!(self.mode, Mode::Follow { .. }) {
+                        return Err(LinkError::NothingFollowed);
+                    }
+                    next.detached = false;
+                    next.controlling = false;
+                }
+                Role::Remote => {
+                    if !matches!(self.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                        return Err(LinkError::RemoteNeedsOsc);
+                    }
+                    if self.remote.is_none() {
+                        return Err(LinkError::NoRemote);
+                    }
+                    next.detached = false;
+                    next.controlling = true;
+                }
+            },
+            LinkAction::Detach => {
+                if !matches!(self.mode, Mode::Follow { .. }) {
+                    return Err(LinkError::NothingToDetach);
+                }
+                next.detached = true;
+            }
+            LinkAction::Attach => next.detached = false,
             LinkAction::SetClockOffset { seconds } => {
                 if !seconds.is_finite() {
                     return Err(LinkError::NotATime { seconds: *seconds });
@@ -319,6 +434,21 @@ pub enum LinkAction {
         #[serde(default)]
         arrangement: Option<Arrangement>,
     },
+    /// Control the outside player followed over OSC as well (Studio its
+    /// remote: play, stop and seek go there), or no longer (`None`).
+    ControlRemote {
+        #[serde(default)]
+        remote: Option<Remote>,
+    },
+    /// Who moves the transport (the mode selector): Studio's own engine
+    /// (what's followed let go of, kept), following, or following and
+    /// controlling the remote kept.
+    SetRole { role: Role },
+    /// Let go of the outside player for now: Studio's own transport again,
+    /// the link kept.
+    Detach,
+    /// Follow (and control) it again: Studio goes where it is.
+    Attach,
 }
 
 /// Why a link action was refused.
@@ -335,6 +465,16 @@ pub enum LinkError {
     NotATime { seconds: f64 },
     #[error("the arrangement can't be followed: {why}")]
     Arrangement { why: ArrangementError },
+    #[error("only an outside player followed over OSC takes commands")]
+    RemoteNeedsOsc,
+    #[error("a remote needs a host and a port")]
+    NoRemote,
+    #[error("there's nothing followed to let go of")]
+    NothingToDetach,
+    #[error("nothing is followed: follow an outside clock first")]
+    NothingFollowed,
+    #[error("the set has no song there")]
+    NoSongThere,
 }
 
 /// The JSON Schema of [`LinkAction`], for the command line's and MCP's lists.
@@ -430,6 +570,63 @@ mod tests {
         }
         assert!((FrameRate::DropFrame2997.fps() - 29.97).abs() < 0.001);
         assert_eq!(FrameRate::DropFrame2997.frames_per_second(), 30);
+    }
+
+    fn ableton() -> Remote {
+        Remote { host: "192.168.1.9".to_string(), port: 9001 }
+    }
+
+    #[test]
+    fn a_remote_is_an_osc_source_controlled_too() {
+        let osc = after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } });
+        assert_eq!((osc.role(), osc.commands()), (Role::Follow, None));
+        let remote = after(&osc, LinkAction::ControlRemote { remote: Some(ableton()) });
+        assert_eq!((remote.role(), remote.commands(), remote.follows()), (Role::Remote, Some(&ableton()), true));
+        assert_eq!(after(&remote, LinkAction::ControlRemote { remote: None }).role(), Role::Follow);
+        let following = after(&remote, LinkAction::SetRole { role: Role::Follow });
+        assert_eq!((following.role(), &following.remote), (Role::Follow, &Some(ableton())), "following only keeps the remote");
+        assert_eq!(after(&following, LinkAction::SetRole { role: Role::Remote }), remote);
+        assert_eq!(osc.apply(&LinkAction::SetRole { role: Role::Remote }), Err(LinkError::NoRemote));
+        assert_eq!(Link::default().apply(&LinkAction::SetRole { role: Role::Follow }), Err(LinkError::NothingFollowed));
+        let local = after(&remote, LinkAction::SetRole { role: Role::Local });
+        assert!(local.detached && local.commands().is_none() && !local.follows(), "local is detached, the link kept");
+        assert_eq!(after(&local, LinkAction::SetRole { role: Role::Remote }), remote);
+        assert_eq!(after(&Link::default(), LinkAction::SetRole { role: Role::Local }), Link::default());
+        let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
+        assert_eq!(midi.apply(&LinkAction::ControlRemote { remote: Some(ableton()) }), Err(LinkError::RemoteNeedsOsc));
+        assert_eq!(Link::default().apply(&LinkAction::ControlRemote { remote: Some(ableton()) }), Err(LinkError::RemoteNeedsOsc));
+        for bad in [Remote { host: " ".to_string(), port: 9001 }, Remote { host: "voyager".to_string(), port: 0 }] {
+            assert_eq!(osc.apply(&LinkAction::ControlRemote { remote: Some(bad) }), Err(LinkError::NoRemote));
+        }
+        assert_eq!(Link::default().role(), Role::Local);
+    }
+
+    #[test]
+    fn another_source_or_none_drops_the_remote() {
+        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()) });
+        assert_eq!(after(&remote, LinkAction::FollowClock { source: mtc() }).remote, None);
+        assert_eq!(after(&remote, LinkAction::FollowClock { source: Source::Osc { port: 9002 } }).remote, Some(ableton()), "another OSC port keeps it");
+        assert_eq!(after(&remote, LinkAction::FreeClock).remote, None);
+        assert_eq!(after(&remote, LinkAction::LeadClock { outputs: vec![Output::ArtNet] }).remote, None);
+    }
+
+    #[test]
+    fn detached_keeps_the_link_and_lets_go_of_the_transport() {
+        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()) });
+        let detached = after(&remote, LinkAction::Detach);
+        assert!(detached.detached);
+        assert_eq!((detached.role(), detached.commands(), detached.follows()), (Role::Remote, None, false), "the role kept, nothing sent or followed");
+        assert_eq!((&detached.mode, &detached.remote), (&remote.mode, &remote.remote));
+        assert_eq!(after(&detached, LinkAction::Detach), detached, "twice is once");
+        assert_eq!(after(&detached, LinkAction::Attach), remote);
+        assert!(!after(&detached, LinkAction::FollowClock { source: Source::Osc { port: 9000 } }).detached, "following again is attached");
+        assert!(!after(&detached, LinkAction::FreeClock).detached);
+        assert_eq!(Link::default().apply(&LinkAction::Detach), Err(LinkError::NothingToDetach));
+        let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
+        assert_eq!(after(&midi, LinkAction::Detach).follows(), false, "a MIDI clock is let go of too");
+        let json: LinkAction = serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}}"#).unwrap();
+        assert_eq!(json, LinkAction::ControlRemote { remote: Some(ableton()) });
+        assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);
     }
 
     #[test]

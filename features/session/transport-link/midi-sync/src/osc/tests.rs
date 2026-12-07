@@ -125,3 +125,16 @@ fn it_seeks_then_locks_rides_a_dropout_and_holds_when_stopped_or_lost() {
         "stopped holds"
     );
 }
+
+#[test]
+fn commands_read_back_as_sent_and_nothing_else_is_one() {
+    for command in [Command::Play, Command::Stop, Command::Seek { beats: 8_777.0 }, Command::PlayAt { beats: 4_108.25 }] {
+        assert_eq!(parse_command(&encode_command(command)), Some(command), "{command:?}");
+    }
+    assert_eq!(&encode_command(Command::Stop)[..], b"/studio/command\0,s\0\0stop\0\0\0\0");
+    assert_eq!(parse_command(&encode(&at(1.0, 2.0, true))), None, "a transport message isn't a command");
+    let mut wrong = encode_command(Command::Seek { beats: 1.0 });
+    wrong[17] = b's';
+    wrong[18] = 0;
+    assert_eq!(parse_command(&wrong), None, "a seek without its beats");
+}

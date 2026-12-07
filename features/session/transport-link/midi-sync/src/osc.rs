@@ -137,6 +137,80 @@ pub fn encode(transport: &Transport) -> Vec<u8> {
     out
 }
 
+/// The address commands are sent to, the other way: Studio as the
+/// outside player's remote.
+pub const COMMAND_ADDRESS: &str = "/studio/command";
+
+/// What Studio asks the outside player to do (`/studio/command <verb>
+/// [beats]`): play from where it is, stop, go to a place, or go there and
+/// play from it (one step, so it starts exactly there).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Command {
+    Play,
+    Stop,
+    Seek { beats: f64 },
+    PlayAt { beats: f64 },
+}
+
+impl Command {
+    /// Its verb, as sent.
+    pub fn verb(self) -> &'static str {
+        match self {
+            Command::Play => "play",
+            Command::Stop => "stop",
+            Command::Seek { .. } => "seek",
+            Command::PlayAt { .. } => "play_at",
+        }
+    }
+}
+
+fn padded(out: &mut Vec<u8>, text: &str) {
+    out.extend_from_slice(text.as_bytes());
+    out.extend(std::iter::repeat_n(0, 4 - text.len() % 4));
+}
+
+/// A command as OSC bytes: the verb a string, the beats a 32-bit float
+/// (exact for any beat a person picks: a bar, a beat, a sixteenth).
+pub fn encode_command(command: Command) -> Vec<u8> {
+    let mut out = Vec::new();
+    padded(&mut out, COMMAND_ADDRESS);
+    let beats = match command {
+        Command::Seek { beats } | Command::PlayAt { beats } => Some(beats),
+        Command::Play | Command::Stop => None,
+    };
+    padded(&mut out, if beats.is_some() { ",sf" } else { ",s" });
+    padded(&mut out, command.verb());
+    if let Some(beats) = beats {
+        out.extend_from_slice(&(beats as f32).to_be_bytes());
+    }
+    out
+}
+
+/// A command packet read back (what the device, or a test playing it,
+/// hears). `None` for anything else.
+pub fn parse_command(packet: &[u8]) -> Option<Command> {
+    let (address, mut at) = string(packet)?;
+    if address != COMMAND_ADDRESS {
+        return None;
+    }
+    let (tags, skip) = string(packet.get(at..)?)?;
+    at += skip;
+    let (verb, skip) = string(packet.get(at..)?)?;
+    at += skip;
+    let beats = match tags {
+        ",s" => None,
+        ",sf" | ",sd" | ",si" => Some(number(tags.as_bytes()[2], packet.get(at..)?)?.0),
+        _ => return None,
+    };
+    match (verb, beats) {
+        ("play", None) => Some(Command::Play),
+        ("stop", None) => Some(Command::Stop),
+        ("seek", Some(beats)) => Some(Command::Seek { beats }),
+        ("play_at", Some(beats)) => Some(Command::PlayAt { beats }),
+        _ => None,
+    }
+}
+
 /// An OSC transport followed.
 #[derive(Debug, Clone, Default)]
 pub struct OscFollower {
