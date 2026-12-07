@@ -114,6 +114,11 @@ pub fn details(following: &Following, song: Option<&str>) -> Vec<(&'static str, 
         ("Link latency", ms(following.late_ms, false)),
         ("Follow error", ms(following.error_ms, true)),
     ]);
+    // Following by rate (OSC): how hard Studio is pulled onto Ableton, and
+    // how often it had to jump.
+    if let Some(ppm) = following.rate_ppm {
+        rows.push(("Correction", format!("{ppm:+.0} ppm, {} seek{}", following.seeks, if following.seeks == 1 { "" } else { "s" })));
+    }
     if following.role == Role::Remote {
         let commands = match (following.asked, following.unheard) {
             (true, _) => "sent, waiting",
@@ -313,6 +318,8 @@ mod tests {
             quiet_ms: Some(4.0),
             late_ms: Some(1.2),
             error_ms: Some(0.3),
+            rate_ppm: Some(-82.4),
+            seeks: 1,
             ..Following::default()
         }
     }
@@ -349,6 +356,8 @@ mod tests {
         assert_eq!(row("Last message").as_deref(), Some("4 ms ago"));
         assert_eq!(row("Link latency").as_deref(), Some("1.2 ms"));
         assert_eq!(row("Follow error").as_deref(), Some("+0.3 ms"));
+        assert_eq!(row("Correction").as_deref(), Some("-82 ppm, 1 seek"), "the rate Studio plays at to keep with Ableton");
+        assert!(details(&Following { rate_ppm: None, ..remote() }, None).iter().all(|(label, _)| *label != "Correction"), "not following by rate: no row");
         assert_eq!(row("Commands").as_deref(), Some("taken"));
         assert_eq!(details(&Following { unheard: true, ..remote() }, None).last().unwrap().1, "not taken by Ableton");
         assert_eq!(details(&Following::default(), None), vec![("Link", "off".to_owned())], "no link: nothing more");
