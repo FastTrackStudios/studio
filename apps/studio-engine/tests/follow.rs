@@ -1111,6 +1111,9 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
     run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    // The listener binds its port on a thread of its own: the first burst
+    // sent before that would be lost.
+    until("the OSC port bound", || std::net::UdpSocket::bind(("0.0.0.0", port)).is_err());
     let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
 
     // What the engine's follower must read once it has heard a burst.
