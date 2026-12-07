@@ -291,3 +291,77 @@ pub(crate) struct LinkHost {
     /// What following read at the last tick.
     pub(crate) following: transport_link::Following,
 }
+
+/// The engine's transport as it hands it out: every play, stop and seek,
+/// whoever asked (a window, an agent, the setlist, an outside player), is a
+/// wide event (`transport.moved`): the song open and its session's
+/// document, the players sounding and the songs' players parked ready, and
+/// whether it was applied. Two songs heard at once shows as players of more
+/// tracks than the song has, or another document than the song's.
+pub(crate) struct Heard<T> {
+    pub(crate) inner: T,
+    pub(crate) session: SessionHistory,
+    pub(crate) mix: Arc<Mutex<Mix>>,
+}
+
+/// What the event tells of the mix: players sounding (lighting's aside),
+/// the tracks they're on, and the songs parked ready.
+fn sounding(mix: &Mix) -> (usize, usize, usize) {
+    let players: Vec<TrackId> = mix.players.keys().filter(|(_, kind)| *kind != lighting_item::KIND).map(|(track, _)| *track).collect();
+    let tracks = players.iter().collect::<std::collections::BTreeSet<_>>().len();
+    (players.len(), tracks, mix.ready.len())
+}
+
+impl<T: transport::Transport> transport::Transport for Heard<T> {
+    fn execute(&self, action: TransportAction) -> Result<(), transport::TransportError> {
+        let (moved, seconds) = match action {
+            TransportAction::Play => ("play", None),
+            TransportAction::Stop => ("stop", None),
+            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => ("seek", Some(seconds)),
+            _ => return self.inner.execute(action),
+        };
+        let span = tracing::info_span!(
+            "transport.moved",
+            transport.action = moved,
+            transport.seconds = seconds,
+            transport.was_playing = self.inner.sent().playing,
+            song.folder = tracing::field::Empty,
+            song.document = tracing::field::Empty,
+            mix.players = tracing::field::Empty,
+            mix.player_tracks = tracing::field::Empty,
+            mix.songs_ready = tracing::field::Empty,
+            outcome = tracing::field::Empty,
+        );
+        let _entered = span.enter();
+        // Never waiting on either: a move made while one is busy is still told.
+        if let Some((document, folder)) = self.session.document_now() {
+            span.record("song.folder", folder.as_str());
+            span.record("song.document", document);
+        }
+        if let Ok(mix) = self.mix.try_lock() {
+            let (players, tracks, ready) = sounding(&mix);
+            span.record("mix.players", players);
+            span.record("mix.player_tracks", tracks);
+            span.record("mix.songs_ready", ready);
+        }
+        let result = self.inner.execute(action);
+        span.record("outcome", if result.is_ok() { "applied" } else { "refused" });
+        result
+    }
+
+    fn state(&self) -> transport::TransportState {
+        self.inner.state()
+    }
+
+    fn sent(&self) -> transport::TransportState {
+        self.inner.sent()
+    }
+
+    fn now(&self) -> u64 {
+        self.inner.now()
+    }
+
+    fn states(&self) -> architect::Subscription<transport::TransportState> {
+        self.inner.states()
+    }
+}

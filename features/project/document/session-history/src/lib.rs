@@ -453,6 +453,14 @@ impl SessionHistory {
         inner.folder.as_ref().map(|_| inner.id)
     }
 
+    /// [`SessionHistory::document_of_folder`] and the folder's name, unless
+    /// the session is being changed right now (then `None`, never waiting:
+    /// for telemetry read from anywhere, a transport move made mid-change).
+    pub fn document_now(&self) -> Option<(u64, String)> {
+        let inner = self.shared.inner.try_lock().ok()?;
+        inner.folder.as_ref().map(|folder| (inner.id, folder.name.clone()))
+    }
+
     /// The text file the open folder saves to.
     pub fn text_file(&self) -> Option<PathBuf> {
         self.inner().folder.as_ref().map(Folder::text_file)
