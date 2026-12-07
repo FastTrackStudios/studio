@@ -17567,6 +17567,14 @@ dependencies = [
 [[package]]
 name = "screen-surface-view"
 version = "0.1.0"
+dependencies = [
+ "action-call",
+ "dioxus",
+ "dioxus-ssr",
+ "futures-channel",
+ "futures-util",
+ "screen-surface",
+]
 
 [[package]]
 name = "sctk-adwaita"

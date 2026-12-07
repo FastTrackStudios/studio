@@ -120,6 +120,7 @@ pub const PATHS: &[(&str, Type, &str)] = &[
     ("song.progress", Type::Number, "how far through the song, 0 to 1"),
     ("song.remaining", Type::Number, "seconds left in the song"),
     ("song.length", Type::Number, "the song's length, seconds"),
+    ("song.start", Type::Number, "where the song starts on the timeline, seconds"),
     ("song.number", Type::Number, "the song's place in the set, from 1"),
     ("section.name", Type::Text, "the section playing"),
     ("section.next_name", Type::Text, "the section after it"),
