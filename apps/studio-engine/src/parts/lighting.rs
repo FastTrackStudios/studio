@@ -644,6 +644,27 @@ impl Engine {
                 }
                 Some(ran)
             }
+            Action::Fixture(edit @ (fixture::FixtureAction::AddType { fixture_type } | fixture::FixtureAction::ReplaceType { fixture_type, .. })) => {
+                let link = pairing::link(&state)?.to_string();
+                let replacing = match edit {
+                    fixture::FixtureAction::ReplaceType { name, .. } => name.as_str(),
+                    _ => fixture_type.name.as_str(),
+                };
+                let ran = (|| {
+                    let venue = pairing::read(&link, &state.show.profile).map_err(unreadable)?;
+                    venue.fixtures.apply(edit).map_err(Refusal::Fixture)?;
+                    let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
+                    pairing::write_type(&link, replacing, fixture_type).map_err(unreadable)?;
+                    steps.redo.clear();
+                    steps.push(Step::Venue { dir, files });
+                    Ok(Some(serde_json::json!({ "venue": link })))
+                })();
+                drop(guard);
+                if ran.is_ok() {
+                    self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                }
+                Some(ran)
+            }
             _ => None,
         }
     }
