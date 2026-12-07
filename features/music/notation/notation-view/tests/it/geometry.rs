@@ -163,3 +163,21 @@ fn every_measure_number_names_the_bar_it_numbers() {
         }
     }
 }
+
+/// A music stand's zoom: a whole page and the first line of the next in
+/// the view's height, above 100% on a tall pane, never wider than it.
+#[test]
+fn a_stands_page_and_the_next_pages_first_line_fill_the_height() {
+    use notation_view::engraving::{PAGE_GAP, standing_zoom};
+    let (_, text) = fixtures().into_iter().map(|(_, text)| (engrave(&text, 1, Room::FULL).map(|e| e.pages.len()).unwrap_or(0), text)).find(|(pages, _)| *pages >= 2).expect("a fixture of two pages");
+    let full = engrave(&text, 1, Room::FULL).expect("engraved");
+    let (width, height, margin) = (1440.0, 1690.0, 16.0);
+    let zoom = standing_zoom(&full, width, height, margin);
+    assert!(zoom > 1.0, "a tall pane: above 100% ({zoom})");
+    let page = &full.pages[0];
+    assert!(page.height * zoom < height - 2.0 * margin, "the whole first page shows");
+    assert!(page.height * zoom + PAGE_GAP > height * 0.8, "and fills most of it, the rest for the next page's first line");
+    assert!(page.width * zoom <= width - 2.0 * margin, "never wider than the pane");
+    let narrow = standing_zoom(&full, 600.0, height, margin);
+    assert!((full.pages[0].width * narrow - (600.0 - 2.0 * margin)).abs() < 1.0, "a narrow pane: fitted to its width");
+}

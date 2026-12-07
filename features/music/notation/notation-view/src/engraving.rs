@@ -76,6 +76,36 @@ impl Room {
         }
     }
 }
+
+/// How far the words under a line of music reach below its bars' row,
+/// pixels at 100%: they're drawn, but published as no anchor.
+const WORDS_UNDER: f64 = 24.0;
+
+/// A music stand's zoom: a whole page and the first line of the next page
+/// in `height` pixels (`margin` above and below, the gap between the
+/// pages), above 100% too, and never wider than `width`. Read from `full`,
+/// the chart engraved at 100% (a page's layout is the same at any zoom). A
+/// chart of one page: the page.
+pub fn standing_zoom(full: &Engraved, width: f64, height: f64, margin: f64) -> f64 {
+    let Some(first) = full.pages.first() else { return 1.0 };
+    let line = full.pages.get(1).map_or(0.0, |next| first_line(&full.geometry, next));
+    let gap = if line > 0.0 { PAGE_GAP } else { 0.0 };
+    let by_height = (height - 2.0 * margin - gap) / (first.height + line);
+    let by_width = (width - 2.0 * margin) / first.width;
+    by_height.min(by_width).max(0.2)
+}
+
+/// How far down `page` its first line of music reaches, pixels: its first
+/// bar's row, what's drawn over it (the chords, the section's badge) and
+/// the words under it.
+fn first_line(geometry: &Geometry, page: &Page) -> f64 {
+    let on_page: Vec<&Anchor> = geometry.anchors.iter().filter(|a| a.rect.y >= page.top && a.rect.y < page.top + page.height).collect();
+    let Some(first) = on_page.iter().filter(|a| a.kind == "bar").min_by(|a, b| a.rect.y.total_cmp(&b.rect.y)) else { return 0.0 };
+    let row = first.rect.y + first.rect.h;
+    let of_the_line = |a: &&&Anchor| matches!(a.kind.as_str(), "bar" | "chord" | "section" | "measure-number") && a.rect.y < row;
+    let bottom = on_page.iter().filter(of_the_line).map(|a| a.rect.y + a.rect.h).fold(row, f64::max);
+    bottom - page.top + WORDS_UNDER
+}
 /// The gap between pages, in pixels.
 pub const PAGE_GAP: f64 = 24.0;
 /// The engraver's ticks of a quarter note.

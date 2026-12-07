@@ -49,4 +49,5 @@ pub mod sync_check;
 pub mod showcase;
 pub mod signal_live;
 pub mod song_views;
+pub mod stage;
 pub mod studio;

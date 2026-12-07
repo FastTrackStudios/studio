@@ -275,9 +275,6 @@ pub struct Screen {
     /// The setlist is drawn in the window's own title bar (the shell's,
     /// `native.rs`), not as a row of the window's.
     pub in_title_bar: Rc<Cell<bool>>,
-    /// The stage desk's right-hand window: it shows Ignition while the
-    /// song has lighting, the mixer ("Stage right") while it hasn't.
-    stage_right: bool,
 }
 
 /// How often the window looks at its theme's files, by its clock: four
@@ -380,7 +377,6 @@ impl Screen {
             sets_seen: Rc::new(Cell::new(None)),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
-            stage_right: platform.screenset.eq_ignore_ascii_case(crate::studio::STAGE_RIGHT),
             platform,
         }
     }
@@ -1222,24 +1218,6 @@ impl Screen {
         if followed {
             self.redraw();
         }
-        self.follow_the_lights();
-    }
-
-    /// The stage desk's right-hand window: Ignition while the song loaded
-    /// has lighting (lighting items), else the mixer.
-    /// Looked at when the song may have changed, and twice a second; a
-    /// screenset someone chose by hand that is neither is left alone.
-    fn follow_the_lights(&self) {
-        if !self.stage_right {
-            return;
-        }
-        let lit = lit(&self.project.peek());
-        let Some(shown) = self.screenset() else { return };
-        let wanted = if lit { crate::studio::IGNITION } else { crate::studio::STAGE_RIGHT };
-        let ours = shown.eq_ignore_ascii_case(crate::studio::IGNITION) || shown.eq_ignore_ascii_case(crate::studio::STAGE_RIGHT);
-        if ours && !shown.eq_ignore_ascii_case(wanted) {
-            self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(wanted.into()) }.into());
-        }
     }
 
     /// The window's screen for `platform`: the one made already (the
@@ -1329,9 +1307,6 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
-            // The song may have arrived since it was switched to (a new copy
-            // fills over a few frames): the stage desk's right window looks again.
-            self.follow_the_lights();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -1647,11 +1622,6 @@ pub fn App() -> Element {
     }
 }
 
-/// Whether a song has lighting: an item that plays lights.
-pub fn lit(project: &ProjectState) -> bool {
-    project.items.all().iter().any(|item| item.kind == lighting_item::KIND)
-}
-
 /// The window's screen, handed to what the shell draws outside the
 /// window's body (its title bar): always equal, it's one window's.
 #[derive(Clone)]
@@ -1760,6 +1730,7 @@ fn catalog() -> Catalog {
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
         kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
         kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
+        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
@@ -1829,7 +1800,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 14] = [
+pub const LAYOUTS: [(&str, Holds); 15] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1952,10 +1923,10 @@ pub const LAYOUTS: [(&str, Holds); 14] = [
             beside: None,
         },
     ),
-    // By name: the stage desk's right-hand window: the mixer, Ignition
-    // while the song has lighting (`Screen::follow_the_lights`).
+    // By name: the mixer alone, a studio project's right-hand window on
+    // the stage desk (`crate::stage`).
     (
-        crate::studio::STAGE_RIGHT,
+        crate::studio::MIXER_ALONE,
         Holds {
             transport: false,
             centre: "mixer",
@@ -1999,7 +1970,24 @@ pub const LAYOUTS: [(&str, Holds); 14] = [
             beside: None,
         },
     ),
+    // By name: the chart over the lyrics, both following the song: the
+    // stage desk's portrait screen (old Studio's chart window,
+    // `apps/studio/src/stage.rs:200`).
+    (
+        crate::studio::CHART_AND_LYRICS,
+        Holds {
+            transport: false,
+            centre: dock::builtin::kind::CHART,
+            under: Some((dock::builtin::kind::LYRICS, CHART_OVER_THE_LYRICS)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
 ];
+
+/// The chart's share of the height over the lyrics: old Studio's chart
+/// window's (`apps/studio/src/stage.rs:200`).
+pub const CHART_OVER_THE_LYRICS: f32 = 0.67;
 
 /// The shipped screensets this window can't show yet, and what old Studio
 /// showed in each (`apps/studio/src/session.rs:102`).
@@ -2620,11 +2608,15 @@ fn PerfLine() -> Element {
 #[component]
 fn ChartPanel() -> Element {
     let screen: Screen = use_context();
-    let WindowSize(w, h) = try_use_context().unwrap_or_default();
+    let (w, h) = use_body();
     let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "chart");
     let share = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
     let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 } + screen.setlist_bar_height();
-    let (width, height) = ((w as f32 - screen.navigator_width()).max(120.0), ((h as f32 - top) * share).max(120.0));
+    let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - top) * share).max(120.0));
+    // On the stage desk's chart screen the page fills the pane's width (old
+    // Studio's), and the pane's height is its place in the dock's split.
+    let stage = screen.screenset().is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
+    let height = if stage { "100%".to_owned() } else { format!("{height}px") };
     let reading = screen.clone();
     // Read again only when the song changes, not each frame it plays.
     let read = use_memo(move || {
@@ -2637,8 +2629,9 @@ fn ChartPanel() -> Element {
     let seeking = screen.clone();
     let (page, text) = read();
     rsx! {
-        div { style: "width:{width}px; height:{height}px; display:flex;",
+        div { style: "width:{width}px; height:{height}; display:flex;",
             notation_view::EngravedPage {
+                stand: stage,
                 text,
                 page,
                 execute,
@@ -2648,6 +2641,87 @@ fn ChartPanel() -> Element {
             }
         }
     }
+}
+
+/// The window's body as it is now, logical px: a native window's as it's
+/// resized or made fullscreen (less the shell's title bar, app-shell's
+/// `TOP_BAR_H`), else the size the host gave (headless), else the default.
+fn use_body() -> (f32, f32) {
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    match (viewport, given) {
+        (Some(Viewport(size)), _) => {
+            let (w, h) = size();
+            (w as f32, (h as f32 - SHELL_TOP_BAR).max(0.0))
+        }
+        (None, given) => {
+            let WindowSize(w, h) = given.unwrap_or_default();
+            (w as f32, h as f32)
+        }
+    }
+}
+
+/// The shell's title bar over a native window's body, px (app-shell's
+/// `TOP_BAR_H`).
+const SHELL_TOP_BAR: f32 = 44.0;
+
+/// The song's lyrics, as its chart has them (each bar's words, at each time
+/// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.
+/// A press on a line of the Performer's prompter plays from there.
+#[component]
+fn LyricsPanel() -> Element {
+    let screen: Screen = use_context();
+    let (w, h) = use_body();
+    let under = screen.screenset().and_then(|name| holds(&name)).and_then(|holds| holds.under).filter(|(kind, _)| *kind == dock::builtin::kind::LYRICS);
+    let share = under.map_or(1.0, |(_, share)| 1.0 - share);
+    let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - screen.setlist_bar_height()) * share).max(80.0));
+    let reading = screen.clone();
+    // Read again only when the song changes, not each frame it plays.
+    let words = use_memo(move || lyrics_of(&chart_editing::page(&reading.project.read(), chart_editing::UNTITLED)));
+    let at = f64::from((screen.playhead)());
+    let seeking = screen.clone();
+    rsx! {
+        div { "data-lyrics-panel": "", style: "position:relative; width:100%; height:100%;",
+            lyrics_view::view::LyricsView {
+                words: words(),
+                at,
+                start_size: Some((f64::from(width), f64::from(height))),
+                empty: "No lyrics in this song's chart.".to_owned(),
+                on_seek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+            }
+        }
+    }
+}
+
+/// The lyrics a chart's page holds: each bar's words a line, at each time
+/// the bar plays (a word broken over a bar line, `Si-` then `lent`, kept
+/// one line), against the page's sections as they play.
+pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
+    let mut stamps: Vec<(f64, String)> = page
+        .sections
+        .iter()
+        .flat_map(|section| section.bars.iter())
+        .filter_map(|bar| bar.lyric.as_ref().map(|words| (bar, words)))
+        .flat_map(|(bar, words)| bar.plays.iter().map(move |(start, _)| (*start, words.clone())))
+        .collect();
+    stamps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let lines = stamps.into_iter().fold(Vec::<(f64, String)>::new(), |mut lines, (at, words)| {
+        match lines.last_mut() {
+            Some((_, broken)) if broken.ends_with('-') => broken.push_str(&words),
+            _ => lines.push((at, words)),
+        }
+        lines
+    });
+    let sections = page
+        .sections
+        .iter()
+        .filter_map(|section| {
+            let plays = section.bars.iter().flat_map(|bar| bar.plays.iter());
+            let (start, end) = plays.fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), (s, e)| (start.min(*s), end.max(*e)));
+            (start < end).then(|| (section.name.clone(), start, end, None))
+        })
+        .collect();
+    lyrics_view::view::Words::from_page(lines, sections, page.title.clone(), None)
 }
 
 /// The stage: every fixture lit as the engine is sending it now. Sized by
@@ -2719,6 +2793,35 @@ fn DeskPanel() -> Element {
     let running = screen.clone();
     let press = use_callback(move |action: playback::PlaybackAction| running.run_playback(action));
     rsx! { desk_view::DeskView { board, look, press } }
+}
+
+#[cfg(test)]
+mod lyrics_tests {
+    use chart::{ChartPage, PageBar, PageSection};
+
+    fn bar(number: u32, lyric: Option<&str>, at: f64) -> PageBar {
+        PageBar { number, meter: (4, 4), lyric: lyric.map(str::to_owned), plays: vec![(at, at + 2.0)], ..PageBar::default() }
+    }
+
+    /// Each bar's words a line, at the time it plays; a word broken over
+    /// the bar line one line; the sections as they play.
+    #[test]
+    fn the_lyrics_are_the_charts_words_at_the_times_their_bars_play() {
+        let page = ChartPage {
+            title: "Silent Night".into(),
+            sections: vec![
+                PageSection { name: "Verse 1".into(), bars: vec![bar(1, Some("Si-"), 0.0), bar(2, Some("lent night"), 2.0), bar(3, None, 4.0)] },
+                PageSection { name: "Verse 2".into(), bars: vec![bar(4, Some("Ho-ly night"), 6.0)] },
+            ],
+            ..ChartPage::default()
+        };
+        let words = super::lyrics_of(&page);
+        assert!(!words.is_empty());
+        assert_eq!(words.line_lit(3.0), Some(0), "Si-lent night: one line from bar 1");
+        assert_eq!(words.line_lit(6.5), Some(1), "Ho-ly night, the next");
+        assert_eq!((words.section_at(1.0), words.section_at(7.0)), (Some(0), Some(1)));
+        assert!(super::lyrics_of(&ChartPage::default()).is_empty(), "no chart, no words");
+    }
 }
 
 #[cfg(test)]

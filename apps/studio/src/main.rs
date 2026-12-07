@@ -121,7 +121,7 @@ struct Options {
     /// others open in the setlist bar's switcher.
     setlists: Vec<String>,
     /// The stage desk (`--stage-desk`): three windows of one person on the
-    /// one engine (`studio::studio::STAGE_DESK`), placed by the desktop.
+    /// one engine (`studio::stage`), each full-screen on its monitor.
     stage_desk: bool,
 }
 
@@ -384,19 +384,18 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.borrow_mut().receive_apart(now_ms);
     }
     let me = accounts.state();
-    // The stage desk: three windows, all me; else a window a person.
-    let windows = if options.stage_desk { studio::studio::STAGE_DESK.len() } else { options.people };
+    // The stage desk: three windows, all me, for the setlist shown; else a window a person.
+    let stage = options.stage_desk.then(|| {
+        let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| (folder.as_deref().and_then(Path::file_name).map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()), setlist::Kind::Show));
+        studio::stage::desk(&set, kind)
+    });
+    let windows = stage.as_ref().map_or(options.people, |desk| desk.len());
     // Requests from outside (an agent's tools) wait here for the windows.
     let control = (env("STUDIO_AGENTS").as_deref() != Some("0")).then(studio::control::Inbox::default);
     let platforms = (0..windows)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
-            let (person, name) = if options.stage_desk {
-                let (me_person, _) = studio::library::window(&me, 0, seed, PEOPLE[0]);
-                (me_person, studio::studio::STAGE_DESK[n].0.to_owned())
-            } else {
-                studio::library::window(&me, n, seed, PEOPLE[n])
-            };
+            let (person, name) = studio::library::window(&me, if stage.is_some() { 0 } else { n }, seed, PEOPLE[if stage.is_some() { 0 } else { n }]);
             let author = Author {
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
@@ -435,7 +434,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 presents: false,
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
-                screenset: if options.stage_desk { Some(studio::studio::STAGE_DESK[n].1.to_owned()) } else { options.screenset.clone() }.unwrap_or_else(|| {
+                screenset: stage.as_ref().map(|desk| desk[n].screenset.to_owned()).or_else(|| options.screenset.clone()).unwrap_or_else(|| {
                     (if signal.is_some() {
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
@@ -506,8 +505,21 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 })
                 .map_err(|why| format!("watching the host: {why}"))?;
         }
+        // Each window's title: the stage desk's own (what the desktop places
+        // by), else whose window it is.
+        let titles: Vec<String> =
+            platforms.iter().enumerate().map(|(n, platform)| stage.as_ref().map_or_else(|| format!("Studio — {}", platform.studio.borrow().who().name), |desk| desk[n].title.clone())).collect();
+        // On KDE the stage desk places itself, for as long as it runs.
+        let _placed = stage.as_ref().filter(|_| studio::stage::on_kde(env("XDG_CURRENT_DESKTOP").as_deref())).and_then(|desk| {
+            let dir = env("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+            studio::stage::Placement::load(&studio::stage::kwin_script(desk, std::process::id()), &dir)
+                .inspect_err(|why| eprintln!("studio: the stage desk isn't placed: {why}"))
+                .ok()
+        });
         #[cfg(feature = "window")]
-        native::run(platforms);
+        native::run(platforms, titles);
+        #[cfg(not(feature = "window"))]
+        let _ = titles;
         Ok(())
     };
     // The host closing closes the session: sharing stops (the relay closes
@@ -616,6 +628,14 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
 /// The setlist `id` opened through the hub: shown in the setlist bar,
 /// its first song that's here loaded as the session (or, open already,
 /// switched to).
+/// The name and kind of setlist `id`, as the engine's setlists have it.
+fn shown_setlist(engine: &Engine, id: Option<&String>) -> Option<(String, setlist::Kind)> {
+    use setlist::SetlistStore as _;
+    let store = engine.setlist_store()?;
+    let id = id?;
+    store.setlists().setlists().find(|setlist| &setlist.id.0 == id).map(|setlist| (setlist.name.clone(), setlist.details.kind))
+}
+
 fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
     use setlist::SetPerformer as _;
     let started = Instant::now();

@@ -139,22 +139,12 @@ rehearse-follow *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio rehearse \
         "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/Setlists/recital.arrangement.json" {{args}}
 
-# The stage desk: Studio on a setlist in three windows of the one engine (the arrangement with the setlist in its
-# title bar, the chart and its lyrics, the mixer or Ignition when the song is lit), then placed on this desk's
-# three monitors by `just stage-desk-place`. `just stage-desk recital --dmx-to 127.0.0.1`
+# The stage desk: old Studio's Stage, Studio on a setlist in three windows of the one engine (apps/studio/src/stage.rs):
+# "Studio — <set>" (the progress bar, the arrangement and the mixer) in the middle, "Chart — <set>" (the chart over
+# the lyrics) on the left, "Lighting — <set>" (Ignition; a studio project's: the mixer) on the right. On KDE Studio
+# puts each full-screen on its monitor itself, by a KWin script it loads and unloads. `just stage-desk recital`
 stage-desk id="merry-and-bright" *args="":
     just setlist {{id}} --stage-desk {{args}}
-
-# KDE: put the stage desk's windows on their monitors, fullscreen, now and whenever they open again
-# (apps/studio/docs/stage-desk.kwin.js, loaded over D-Bus; nothing in the desktop's settings changes).
-# `just stage-desk-unplace` takes the script away.
-stage-desk-place:
-    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript studio-stage-desk >/dev/null 2>&1 || true
-    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$(pwd)/apps/studio/docs/stage-desk.kwin.js" studio-stage-desk
-    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.start
-
-stage-desk-unplace:
-    qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript studio-stage-desk
 
 # The same, optimised (release-fast: what `just golden-bench` measures): what to
 # judge speed on. `just studio-fast <folder>`

@@ -18,6 +18,8 @@ use studio::screen::Platform;
 thread_local! {
     // layout:allow(static) the windows' platforms, handed from `main` to the roots app-shell builds (fn pointers take no arguments)
     static PLATFORMS: RefCell<Vec<Platform>> = const { RefCell::new(Vec::new()) };
+    // layout:allow(static) each window's title, handed from `main` with the platforms
+    static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A pop-out's id for the `n`th person (from 0).
@@ -25,11 +27,15 @@ fn window_of(n: usize) -> WindowId {
     WindowId::new(format!("person-{n}"))
 }
 
-/// Open a window for each platform, and run until they're closed.
-pub fn run(platforms: Vec<Platform>) {
+/// Open a window for each platform, titled as `titles` says (the OS
+/// window's title: what the desktop places it by), and run until they're
+/// closed.
+pub fn run(platforms: Vec<Platform>, titles: Vec<String>) {
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
+    let first = titles.first().cloned().unwrap_or_else(|| "Studio".into());
+    TITLES.with(|all| *all.borrow_mut() = titles);
     let config = app_shell_native::Config {
-        title: "Studio".into(),
+        title: first,
         size: (1440.0, 900.0),
         app_id: Some("studio".into()),
         // The main window paints itself to a file when asked (`shot
@@ -75,22 +81,22 @@ fn main_window() -> Element {
             screen.presented((frame > 0.0).then(|| studio::meter::Cost { frame, resolve: (frame - encode - present).max(0.0), encode, present }));
         }
     });
-    let title = format!("Studio — {}", platform.studio.borrow().who().name);
+    let title = title_of(0);
     let windows: Option<Windows> = try_use_context();
     use_hook(move || {
         let others = PLATFORMS.with(|all| all.borrow().len());
         if let Some(windows) = &windows {
             for n in 1..others {
-                let name = platform_name(n);
-                windows.0.open(&window_of(n), &format!("Studio — {name}"), None);
+                windows.0.open(&window_of(n), &title_of(n), None);
             }
         }
     });
     rsx! { Hosted { platform, title } }
 }
 
-fn platform_name(n: usize) -> String {
-    platform(n).map_or_else(String::new, |platform| platform.studio.borrow().who().name.clone())
+/// The `n`th window's title.
+fn title_of(n: usize) -> String {
+    TITLES.with(|all| all.borrow().get(n).cloned()).unwrap_or_else(|| "Studio".into())
 }
 
 fn popout(id: WindowId) -> Element {
@@ -98,6 +104,6 @@ fn popout(id: WindowId) -> Element {
     let Some(platform) = n.and_then(platform) else {
         return rsx! { "This window has no one in it." };
     };
-    let title = format!("Studio — {}", platform.studio.borrow().who().name);
+    let title = n.map_or_else(|| "Studio".into(), title_of);
     rsx! { Hosted { platform, title, window: id } }
 }

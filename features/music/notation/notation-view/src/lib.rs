@@ -39,6 +39,7 @@ use std::rc::Rc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use chart::{ChartAction, ChartPage};
+use keyflow_lang::edit::Mode;
 use dioxus::prelude::*;
 use tool::{Anchor, Geometry, Point, Profile, Rect};
 use tool_host::host::{Host, Raw};
@@ -120,6 +121,12 @@ pub fn EngravedPage(
     /// that width (`engraving::Room`). None draws the page at 100%.
     #[props(default)]
     width: Option<f32>,
+    /// A music stand's page (a stage's chart screen): the page fitted so
+    /// a whole page and the first line of the next fill the view's height
+    /// (above 100% too), centred; while editing (an input mode, or
+    /// something selected) the input sidebar takes the width it leaves.
+    #[props(default)]
+    stand: bool,
     /// Where the song is, seconds (negative: nowhere): the bar playing is
     /// lit and the page follows it, as a Music Stand does.
     #[props(default = -1.0)]
@@ -147,7 +154,19 @@ pub fn EngravedPage(
     // The last engraving that worked: a text that doesn't read yet keeps it
     // on screen (the page never vanishes mid-thought).
     let last = use_hook(|| Rc::new(RefCell::new(None::<Rc<Engraved>>)));
-    let room = width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN));
+    // The view's own size, as laid out (a stand fits its page to it).
+    let mut pane = use_signal(|| None::<(f64, f64)>);
+    let full = use_memo(use_reactive((&text, &revision, &stand), move |(text, revision, stand)| {
+        stand.then(|| engrave(&text, revision, engraving::Room::FULL).ok().map(Rc::new)).flatten()
+    }));
+    let room = match (stand, full.read().as_ref(), pane()) {
+        (true, Some(full), Some((w, h))) => {
+            // Rounded: a pixel's resize doesn't engrave the chart again.
+            let zoom = (engraving::standing_zoom(full, w, h, MARGIN) * 1000.0).round() / 1000.0;
+            engraving::Room::Page { zoom }
+        }
+        _ => width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)),
+    };
     let engraved = use_memo(use_reactive((&text, &revision, &room), move |(text, revision, room)| engrave(&text, revision, room).map(Rc::new)));
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
     // What the tool works over, kept current.
@@ -175,7 +194,18 @@ pub fn EngravedPage(
         (None, Some(why)) => format!("Doesn't read: {why}"),
         (None, None) => ChartTool::status(&tools.context.borrow()),
     };
-    let mode = tools.context.borrow().input.mode().name();
+    let (input, selected) = {
+        let context = tools.context.borrow();
+        (context.input.mode(), context.editing.selected)
+    };
+    let mode = input.name();
+    // The input sidebar, in the width the page leaves (a stand's, editing).
+    let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let sidebar = match pane() {
+        Some((w, _)) if stand && editing => Some(w - shown.geometry.size.0 - 2.0 * MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
+        _ => None,
+    };
+    let switching = (tools.clone(), geometry.clone());
     let marks = tools.host.borrow().marks(&geometry);
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
@@ -231,7 +261,54 @@ pub fn EngravedPage(
             },
             {status_line(&look, &status)}
             div {
-                style: "flex:1 1 0; min-height:0; overflow:auto; position:relative;",
+                style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
+                onresize: move |event: ResizeEvent| {
+                    if let Ok(size) = event.get_content_box_size()
+                        && size.width > 0.0
+                        && size.height > 0.0
+                        && pane.peek().is_none_or(|(w, h)| (w - size.width).abs() >= 1.0 || (h - size.height).abs() >= 1.0)
+                    {
+                        pane.set(Some((size.width, size.height)));
+                    }
+                },
+                // Measured as it's laid out, and again as the window is made
+                // full-screen or resized: asked twice a second (a resize
+                // isn't always told, headless or as a window manager places it).
+                onmounted: move |event: MountedEvent| {
+                    if !stand {
+                        return;
+                    }
+                    spawn(async move {
+                        loop {
+                            if let Ok(rect) = event.get_client_rect().await
+                                && rect.size.width > 0.0
+                                && rect.size.height > 0.0
+                                && pane.peek().is_none_or(|(w, h)| (w - rect.size.width).abs() >= 1.0 || (h - rect.size.height).abs() >= 1.0)
+                            {
+                                pane.set(Some((rect.size.width, rect.size.height)));
+                            }
+                            let wait = if pane.peek().is_none() { 50 } else { 500 };
+                            futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                        }
+                    });
+                },
+            if let Some(width) = sidebar {
+                InputSidebar {
+                    width,
+                    mode: input,
+                    status: status.clone(),
+                    press: move |wanted: Mode| {
+                        let now = switching.0.context.borrow().input.mode();
+                        if let Some((name, held)) = mode_key(now, wanted) {
+                            let commit = switching.0.host.borrow_mut().input(&switching.1, &Raw::Key { name: name.into(), held }).commit;
+                            apply(commit);
+                        }
+                        focus();
+                    },
+                }
+            }
+            div {
+                style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; position:relative;",
                 onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
                 div {
                     style: "position:relative; margin:{MARGIN}px auto; width:{shown.geometry.size.0}px; height:{shown.geometry.size.1}px;",
@@ -301,6 +378,64 @@ pub fn EngravedPage(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+/// The narrowest the input sidebar is drawn, pixels: narrower, the page's
+/// margin is left as it is.
+const SIDEBAR_LEAST: f64 = 140.0;
+
+/// The input modes, in the sidebar's order: what scripts find each button
+/// by, and what it says.
+const MODES: [(Mode, &str, &str); 4] =
+    [(Mode::Normal, "normal", "Normal · Esc"), (Mode::NoteName, "note-name", "Note name · N"), (Mode::Duration, "duration", "Duration · Shift+N"), (Mode::Syntax, "syntax", "Syntax · Ctrl+T")];
+
+/// The key that takes the chart from mode `now` to `wanted`: each input
+/// mode's own key, which toggles it (so back to Normal is the key of the
+/// mode it's in). None: there already.
+fn mode_key(now: Mode, wanted: Mode) -> Option<(&'static str, tool::Held)> {
+    let toggled = if wanted == Mode::Normal { now } else { wanted };
+    if now == wanted {
+        return None;
+    }
+    let held = tool::Held::default();
+    match toggled {
+        Mode::Normal => None,
+        Mode::NoteName => Some(("n", held)),
+        Mode::Duration => Some(("N", tool::Held { shift: true, ..held })),
+        Mode::Syntax => Some(("t", tool::Held { ctrl: true, ..held })),
+    }
+}
+
+/// The input sidebar (a music stand's, while editing): the input modes,
+/// the one on lit, each a press away (the same keys the chart takes), and
+/// where the selection is or what's being typed.
+#[component]
+fn InputSidebar(width: f64, mode: Mode, status: String, press: EventHandler<Mode>) -> Element {
+    let look = ::theme::current::use_look();
+    let (ground, rule, ink, faint, accent) = (look.chrome.surface_sunken.css(), look.chrome.border.css(), look.chrome.text_bright.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
+    rsx! {
+        div {
+            "data-input-sidebar": "{mode.name()}",
+            style: "flex:0 0 {width}px; width:{width}px; box-sizing:border-box; padding:12px; display:flex; flex-direction:column; gap:6px; \
+                    background:{ground}; border-right:1px solid {rule}; color:{ink}; font-size:13px; overflow:hidden;",
+            div { style: "font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:{faint}; margin-bottom:4px;", "Input" }
+            for (each, slug, label, lit) in MODES.map(|(each, slug, label)| (each, slug, label, if each == mode { accent.clone() } else { "transparent".to_owned() })) {
+                div {
+                    key: "{slug}",
+                    "data-input-mode": "{slug}",
+                    "data-lit": "{each == mode}",
+                    style: "padding:8px 10px; border-radius:6px; cursor:pointer; border:1px solid {rule}; background:{lit};",
+                    onmousedown: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        press.call(each);
+                    },
+                    "{label}"
+                }
+            }
+            div { style: "margin-top:8px; color:{faint}; font-size:12px; line-height:1.4;", "{status}" }
         }
     }
 }

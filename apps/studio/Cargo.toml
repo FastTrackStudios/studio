@@ -150,6 +150,9 @@ midi-item.workspace = true
 chart.workspace = true
 notation-view.workspace = true
 chart-editing.workspace = true
+# The lyrics panel, under the chart in Chart and Lyrics: the chart's words, lit
+# as they're sung.
+lyrics-view.workspace = true
 # The stage (the engine's lights read through the patch) and the cue editor.
 stage-picture.workspace = true
 stage-view.workspace = true

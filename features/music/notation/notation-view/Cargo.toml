@@ -26,6 +26,8 @@ tool-host.workspace = true
 # The look's pages: the paper, the selection, the caret, the status line.
 theme.workspace = true
 dioxus.workspace = true
+# A stand measures its pane a moment after it mounts (before, it isn't laid out).
+futures-timer.workspace = true
 
 [dev-dependencies]
 # Every tool runs the tool contract's promises.
