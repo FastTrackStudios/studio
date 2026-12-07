@@ -31,6 +31,7 @@ pub mod engraving;
 pub mod gesture;
 pub mod keys;
 pub mod modes;
+pub mod pictures;
 pub mod tools;
 
 use std::cell::RefCell;
@@ -45,8 +46,9 @@ use dioxus::prelude::*;
 use tool::{Anchor, Geometry, Point, Profile, Rect};
 use tool_host::host::{Host, Raw};
 
-use crate::engraving::{Engraved, engrave};
+use crate::engraving::Engraved;
 use crate::modes::Model;
+use crate::pictures::{Ask, Drawer, Fit, Picture};
 use crate::tools::{ChartTool, Context, PRESSABLE, Shared};
 
 /// The names scripts and the showcase find things by (the same names the
@@ -152,24 +154,35 @@ pub fn EngravedPage(
             });
         }
     };
-    // The last engraving that worked: a text that doesn't read yet keeps it
-    // on screen (the page never vanishes mid-thought).
-    let last = use_hook(|| Rc::new(RefCell::new(None::<Rc<Engraved>>)));
-    let drawings = use_hook(|| Rc::new(RefCell::new(None::<Drawn>)));
+    // The pages are engraved and painted on a thread of their own
+    // (`pictures`): asked for what's wanted, they come back finished, and
+    // the window only places them.
+    let drawer = use_hook(|| Rc::new(Drawer::new()));
+    let mut ready = use_signal(|| None::<Rc<pictures::Drawn>>);
+    use_hook(|| {
+        let drawer = drawer.clone();
+        spawn(async move {
+            loop {
+                let drawn = drawer.drawn().await;
+                ready.set(Some(Rc::new(drawn)));
+            }
+        })
+    });
+    let asking = use_hook(|| Rc::new(RefCell::new(Asking::default())));
+    // The last engraving that worked, placed: a text that doesn't read yet
+    // keeps it on screen (the page never vanishes mid-thought).
+    let last = use_hook(|| Rc::new(RefCell::new(None::<Shown>)));
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
-    let full = use_memo(use_reactive((&text, &revision, &stand), move |(text, revision, stand)| {
-        stand.then(|| engrave(&text, revision, engraving::Room::FULL).ok().map(Rc::new)).flatten()
-    }));
-    let room = match (stand, full.read().as_ref(), pane()) {
-        (true, Some(full), Some((w, h))) => {
-            // Rounded: a pixel's resize doesn't engrave the chart again.
-            let zoom = (engraving::standing_zoom(full, w, h, MARGIN) * 1000.0).round() / 1000.0;
-            engraving::Room::Page { zoom }
-        }
-        _ => width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)),
+    let fit = match (stand, pane()) {
+        (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
+        // A stand waits to be measured (a page engraved for no room is thrown away).
+        (true, None) => None,
+        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)))),
     };
-    let engraved = use_memo(use_reactive((&text, &revision, &room), move |(text, revision, room)| engrave(&text, revision, room).map(Rc::new)));
+    if let Some(fit) = fit {
+        asking.borrow_mut().ask(&drawer, &text, revision, fit, &look);
+    }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
     // What the tool works over, kept current.
     {
@@ -177,33 +190,20 @@ pub fn EngravedPage(
         context.page = page.clone();
         context.model = model.read().clone();
     }
-    let (shown, problem) = match &*engraved.read() {
-        Ok(fresh) => {
-            *last.borrow_mut() = Some(fresh.clone());
-            (Some(fresh.clone()), None)
-        }
-        Err(why) => (last.borrow().clone(), Some(why.clone())),
-    };
-    let Some(shown) = shown else {
-        return rsx! {
-            div { "data-engraved-page": "none", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
-        };
-    };
-    // Each page's picture, the geometry and the anchors scripts find, made
-    // once an engraving and look: a render for the playhead (every frame
-    // while playing) draws none of it again.
-    let drawn = {
-        let mut cache = drawings.borrow_mut();
-        match &*cache {
-            Some(drawn) if Rc::ptr_eq(&drawn.engraved, &shown) && (Arc::ptr_eq(&drawn.look, &look) || *drawn.look == *look) => drawn.clone(),
-            _ => {
-                let fresh = Drawn::of(&shown, &look, &page);
-                *cache = Some(fresh.clone());
-                fresh
+    let problem = match ready.read().as_deref() {
+        Some(pictures::Drawn { engraved: Ok(engraved), pictures, .. }) => {
+            let mut last = last.borrow_mut();
+            if last.as_ref().is_none_or(|shown| !Arc::ptr_eq(&shown.engraved, engraved)) {
+                *last = Some(Shown::of(engraved, pictures, &page));
             }
+            None
         }
+        Some(pictures::Drawn { engraved: Err(why), .. }) => Some(why.clone()),
+        None => None,
     };
-    let geometry = drawn.geometry.clone();
+    let shown = last.borrow().clone();
+    let geometry = shown.as_ref().map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
+    let size = geometry.size;
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
@@ -218,7 +218,7 @@ pub fn EngravedPage(
     // The input sidebar, in the width the page leaves (a stand's, editing).
     let editing = input.is_input() || selected != gesture::Selected::Nothing;
     let sidebar = match pane() {
-        Some((w, _)) if stand && editing => Some(w - shown.geometry.size.0 - 2.0 * MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
+        Some((w, _)) if stand && editing && shown.is_some() => Some(w - size.0 - 2.0 * MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
         _ => None,
     };
     let switching = (tools.clone(), geometry.clone());
@@ -275,7 +275,7 @@ pub fn EngravedPage(
                 }
                 apply(commit);
             },
-            {status_line(&look, &status)}
+            StatusLine { text: status.clone() }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
                 onresize: move |event: ResizeEvent| {
@@ -326,17 +326,24 @@ pub fn EngravedPage(
             div {
                 style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; position:relative;",
                 onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
+                if shown.is_none() {
+                    div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
+                }
                 div {
-                    style: "position:relative; margin:{MARGIN}px auto; width:{shown.geometry.size.0}px; height:{shown.geometry.size.1}px;",
-                    for (n, (sheet, picture)) in shown.pages.iter().zip(drawn.pictures.iter()).enumerate() {
-                        Sheet { key: "{n}", top: sheet.top, width: sheet.width, height: sheet.height, picture: picture.clone() }
+                    style: "position:relative; margin:{MARGIN}px auto; width:{size.0}px; height:{size.1}px;",
+                    if let Some(shown) = &shown {
+                        for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
+                            Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()) }
+                        }
                     }
                     if let Some(rect) = playing {
-                        {overlay(&look, "notation.playing", rect, &Values::new(), "playing")}
+                        Lit { rect }
                     }
                     tool_host::Marks { marks }
                     // What scripts find a thing by; the pointer passes through.
-                    Anchors { anchors: drawn.anchors.clone() }
+                    if let Some(shown) = &shown {
+                        Anchors { anchors: shown.anchors.clone() }
+                    }
                     // One layer over the page takes every press and release
                     // and hands them to the tool host, which asks the
                     // published geometry what is under them.
@@ -447,47 +454,73 @@ fn pressable(geometry: &Geometry) -> Vec<Anchor> {
 }
 
 thread_local! {
-    // layout:allow(static) a count of page pictures drawn on this thread, what a test reads to see a render drew none again
-    static PICTURES_DRAWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    // layout:allow(static) a count of page pictures placed on this thread, what a test reads to see a render placed none again
+    static PAGES_PLACED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// How many page pictures the chart view has drawn on this thread (the
-/// window's): a render for the playhead draws none.
-pub fn pictures_drawn() -> u64 {
-    PICTURES_DRAWN.with(std::cell::Cell::get)
+/// How many page pictures the chart view has placed on this thread (the
+/// window's): a render for the playhead places none, and none is painted
+/// here at all (`pictures` paints them on its own thread).
+pub fn pages_placed() -> u64 {
+    PAGES_PLACED.with(std::cell::Cell::get)
 }
 
-/// What an engraving draws, made once an engraving and look: each page's
-/// picture, its geometry, and the anchors scripts find.
-#[derive(Clone)]
-struct Drawn {
-    engraved: Rc<Engraved>,
-    look: Arc<Look>,
-    pictures: Rc<[Rc<str>]>,
-    geometry: Rc<Geometry>,
-    anchors: Same<[Found]>,
+/// What the view asked the drawer last, and how many asks it has made.
+#[derive(Default)]
+struct Asking {
+    asked: u64,
+    last: Option<(Arc<str>, u64, Fit, Arc<Look>)>,
 }
 
-/// A shared value compared by identity: the same one, nothing to do.
-struct Same<T: ?Sized>(Rc<T>);
-
-impl<T: ?Sized> Clone for Same<T> {
-    fn clone(&self) -> Self {
-        Same(self.0.clone())
+impl Asking {
+    /// `text` at `revision`, fitted, in `look`, asked of `drawer` unless it's
+    /// what was asked last (a render for the playhead asks nothing).
+    fn ask(&mut self, drawer: &Drawer, text: &str, revision: u64, fit: Fit, look: &Arc<Look>) {
+        if let Some((was, at, fitted, drawn_in)) = &self.last
+            && *at == revision
+            && *fitted == fit
+            && **was == *text
+            && (Arc::ptr_eq(drawn_in, look) || **drawn_in == **look)
+        {
+            return;
+        }
+        let text: Arc<str> = Arc::from(text);
+        self.asked += 1;
+        self.last = Some((text.clone(), revision, fit, look.clone()));
+        drawer.ask(self.asked, Ask { text, revision, fit, look: look.clone() });
     }
 }
 
-impl<T: ?Sized> PartialEq for Same<T> {
+/// A finished drawing as the view places it: the engraving, each page's
+/// picture, the geometry and the anchors scripts find.
+#[derive(Clone)]
+struct Shown {
+    engraved: Arc<Engraved>,
+    pictures: Arc<[Picture]>,
+    geometry: Rc<Geometry>,
+    anchors: Same<Rc<[Found]>>,
+}
+
+impl Shown {
+    fn of(engraved: &Arc<Engraved>, pictures: &Arc<[Picture]>, page: &ChartPage) -> Shown {
+        let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
+        Shown { engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
+    }
+}
+
+/// A shared value compared by identity: the same one, nothing to do.
+#[derive(Clone)]
+struct Same<T>(T);
+
+impl<T: ?Sized> PartialEq for Same<Rc<T>> {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
-impl Drawn {
-    fn of(engraved: &Rc<Engraved>, look: &Arc<Look>, page: &ChartPage) -> Drawn {
-        let pictures = engraved.pages.iter().map(|sheet| Rc::from(paper(look, sheet, engraved.painted.as_deref()))).collect();
-        let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
-        Drawn { engraved: engraved.clone(), look: look.clone(), pictures, geometry: Rc::new(engraved.geometry.clone()), anchors }
+impl<T: ?Sized> PartialEq for Same<Arc<T>> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -514,21 +547,55 @@ impl Found {
     }
 }
 
-/// One page's picture, placed: drawn again only when the picture is
-/// another (a render for the playhead leaves it).
+/// One page's picture, placed: a widget the renderer asks for the page
+/// each frame, handed the finished recording (encoded once, on the thread
+/// that painted it). A new picture is a new page (the view keys it so).
 #[component]
-fn Sheet(top: f64, width: f64, height: f64, picture: Rc<str>) -> Element {
+fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>) -> Element {
+    let widget = use_hook(|| {
+        PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
+        dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
+    });
     rsx! {
-        div {
-            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none;",
-            dangerous_inner_html: "{picture}",
+        object {
+            "data": widget.clone(),
+            "data-page": "",
+            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none;",
         }
     }
 }
 
+/// A page as Blitz draws it: its recording, by reference.
+struct Page(Picture);
+
+impl blitz_dom::Widget for Page {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, _scale: f64) -> anyrender::Scene {
+        use anyrender::PaintScene as _;
+        // Drawn in CSS pixels against the page's box; the renderer scales.
+        let mut scene = anyrender::Scene::new();
+        scene.append_shared(&self.0, kurbo::Affine::IDENTITY);
+        scene
+    }
+}
+
+/// The bar playing, lit (`notation.playing`): drawn again only when the
+/// bar does.
+#[component]
+fn Lit(rect: Rect) -> Element {
+    let look = ::theme::current::use_look();
+    overlay(&look, "notation.playing", rect, &Values::new(), "playing")
+}
+
+/// The status line, drawn again only when what it says changes.
+#[component]
+fn StatusLine(text: String) -> Element {
+    let look = ::theme::current::use_look();
+    status_line(&look, &text)
+}
+
 /// The anchors scripts find things by, placed: the same list, nothing done.
 #[component]
-fn Anchors(anchors: Same<[Found]>) -> Element {
+fn Anchors(anchors: Same<Rc<[Found]>>) -> Element {
     rsx! {
         for found in anchors.0.iter() {
             div {
@@ -569,29 +636,6 @@ fn named_number(anchor: &Anchor, name: &str) -> String {
         n if n <= 0.0 => String::new(),
         n if n.fract().abs() < 1e-6 => format!("{}", n as i64),
         n => format!("{n:.2}").trim_end_matches('0').to_owned(),
-    }
-}
-
-/// The paper (`notation.paper`) with the engraving painted in its slot
-/// `engraving` through Frame's canvas (`engraving_canvas`), as every page's
-/// slot is painted; a white sheet with the page's SVG when no pack draws
-/// the paper.
-fn paper(look: &Look, sheet: &engraving::Page, painted: Option<&engraving_canvas::Painted>) -> String {
-    PICTURES_DRAWN.with(|drawn| drawn.set(drawn.get() + 1));
-    let (x, y, w, h) = sheet.area;
-    let area = kurbo::Rect::new(x, y, x + w, y + h);
-    let mut filled = false;
-    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |canvas, slot| {
-        if slot.name == "engraving"
-            && let Some(painted) = painted
-        {
-            painted.paint_in(area, canvas, slot.rect, slot.at);
-            filled = true;
-        }
-    });
-    match drawn {
-        Some(drawn) if filled => drawn.svg,
-        _ => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
     }
 }
 

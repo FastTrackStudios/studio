@@ -28,6 +28,21 @@ theme.workspace = true
 dioxus.workspace = true
 # A stand measures its pane a moment after it mounts (before, it isn't laid out).
 futures-timer.workspace = true
+# Each page painted off the window's thread into a recording (Frame's
+# AnyRender canvas), placed as a Blitz widget that hands it to the renderer.
+anyrender.workspace = true
+frame.workspace = true
+peniko.workspace = true
+blitz-dom = { workspace = true, features = ["custom-widget"] }
+dioxus-native-dom.workspace = true
+
+# A page's recording encoded for the GPU on the thread that painted it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anyrender_vello.workspace = true
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
 
 [dev-dependencies]
 # Every tool runs the tool contract's promises.

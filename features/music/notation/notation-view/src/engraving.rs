@@ -133,8 +133,9 @@ pub struct Engraved {
     pub geometry: Geometry,
     /// The chart as the engraver's paint tier draws it, for a Frame page's
     /// slot (`engraving_canvas`): the same engraver a MIDI item's notation
-    /// uses (#1139).
-    pub painted: Option<std::rc::Rc<engraving_canvas::Painted>>,
+    /// uses (#1139). Shared: the pages are painted from it off the window's
+    /// thread ([`crate::pictures`]).
+    pub painted: Option<std::sync::Arc<anyrender::Scene>>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
 }
@@ -222,7 +223,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     };
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
-    let painted = engraving_canvas::Painted::record(&layout.scene, None).ok().map(std::rc::Rc::new);
+    let painted = engraving_canvas::record(&layout.scene, None).ok().map(std::sync::Arc::new);
     Ok(Engraved { pages, geometry, painted, millis: started.elapsed().as_secs_f64() * 1_000.0 })
 }
 
