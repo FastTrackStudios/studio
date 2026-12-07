@@ -71,10 +71,7 @@ struct Pane {
     target: Handle<Image>,
     picture: Arc<Mutex<Option<Vec<u8>>>>,
     size: (u32, u32),
-    /// The button held and where the pointer was, for a drag.
-    drag: Option<(Button, f32, f32)>,
-    /// The last press and where, for a double-click.
-    last_press: Option<(Instant, f32, f32)>,
+    pointer: PanePointer,
     packed: Vec<u8>,
 }
 
@@ -91,7 +88,7 @@ impl Pane {
         headless.world_mut().spawn(Readback::texture(target.clone())).observe(move |read: On<ReadbackComplete>| {
             *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(read.data.clone());
         });
-        Pane { headless, target, picture, size, drag: None, last_press: None, packed: Vec::new() }
+        Pane { headless, target, picture, size, pointer: PanePointer::default(), packed: Vec::new() }
     }
 
     fn run(&mut self, ring: &mut Ring) -> anyhow::Result<()> {
@@ -146,64 +143,76 @@ impl Pane {
         *self.picture.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    fn push(&mut self, input: CameraInput) {
-        self.headless.world_mut().resource_mut::<CameraInputs>().0.push(input);
-    }
-
     /// The pane's input as the window's would be (`controls`).
-    #[expect(clippy::arithmetic_side_effects, reason = "pointer deltas are f32")]
     fn input(&mut self, input: &ViewInput) {
+        let inputs = self.pointer.input(input, Instant::now());
+        self.headless.world_mut().resource_mut::<CameraInputs>().0.extend(inputs);
+    }
+}
+
+/// The pane's pointer between events: the button held and where, and the
+/// last press, for a double-click.
+#[derive(Debug, Default)]
+pub struct PanePointer {
+    drag: Option<(Button, f32, f32)>,
+    last_press: Option<(Instant, f32, f32)>,
+}
+
+impl PanePointer {
+    /// What one of the pane's input events does to the camera: the
+    /// window's [`CameraInput`]s, at `now`.
+    #[expect(clippy::arithmetic_side_effects, reason = "pointer deltas are f32")]
+    pub fn input(&mut self, input: &ViewInput, now: Instant) -> Vec<CameraInput> {
         match input {
             ViewInput::PointerDown { x, y, button, .. } => {
+                let mut out = Vec::new();
                 if *button == Button::Primary {
-                    let now = Instant::now();
                     if let Some((then, px, py)) = self.last_press
                         && now.duration_since(then).as_secs_f32() <= DOUBLE_CLICK_SECS
                         && (px - x).hypot(py - y) < 6.0
                     {
-                        self.push(CameraInput::FocusAt { x: *x, y: *y });
+                        out.push(CameraInput::FocusAt { x: *x, y: *y });
                         self.last_press = None;
                     } else {
                         self.last_press = Some((now, *x, *y));
                     }
                 }
                 self.drag = Some((*button, *x, *y));
+                out
             }
             ViewInput::PointerMove { x, y, mods } => {
-                if let Some((button, px, py)) = self.drag {
-                    let (dx, dy) = (x - px, y - py);
-                    let pan = button != Button::Primary || mods.contains(&"Shift");
-                    self.push(if pan { CameraInput::Pan { dx, dy } } else { CameraInput::Orbit { dx, dy } });
-                    self.drag = Some((button, *x, *y));
-                }
+                let Some((button, px, py)) = self.drag else { return Vec::new() };
+                let (dx, dy) = (x - px, y - py);
+                self.drag = Some((button, *x, *y));
+                let pan = button != Button::Primary || mods.contains(&"Shift");
+                vec![if pan { CameraInput::Pan { dx, dy } } else { CameraInput::Orbit { dx, dy } }]
             }
-            ViewInput::PointerUp { .. } => self.drag = None,
+            ViewInput::PointerUp { .. } => {
+                self.drag = None;
+                Vec::new()
+            }
             ViewInput::Wheel { dx, dy, mods, .. } => {
                 // A pinch reaches a pane as a Ctrl-scroll; a mouse wheel
                 // as whole notches straight up or down; a trackpad's two
                 // fingers as anything else, which pans.
                 let notch = *dx == 0.0 && dy.abs() >= 30.0 && dy.fract() == 0.0;
-                if mods.contains(&"Ctrl") || notch {
-                    self.push(CameraInput::Dolly { dy: *dy });
-                } else {
-                    self.push(CameraInput::Pan { dx: -dx, dy: -dy });
-                }
+                vec![if mods.contains(&"Ctrl") || notch { CameraInput::Dolly { dy: *dy } } else { CameraInput::Pan { dx: -dx, dy: -dy } }]
             }
             ViewInput::Key { key, down: true, modifiers } => {
                 let command = modifiers.iter().any(|m| matches!(*m, "Mod" | "Ctrl" | "Alt"));
                 let digit = key.len() == 1 && key.chars().all(|c| c.is_ascii_digit());
                 match key.as_str() {
-                    "Escape" => self.push(CameraInput::Back),
-                    "s" | "S" if command => self.push(CameraInput::Save { slot: None }),
-                    "f" | "F" if !command => self.push(CameraInput::FollowCuts(None)),
+                    "Escape" => vec![CameraInput::Back],
+                    "s" | "S" if command => vec![CameraInput::Save { slot: None }],
+                    "f" | "F" if !command => vec![CameraInput::FollowCuts(None)],
                     _ if digit => {
                         let slot = key.parse::<u8>().unwrap_or(0);
-                        self.push(if command { CameraInput::Save { slot: Some(slot) } } else { CameraInput::Preset { slot } });
+                        vec![if command { CameraInput::Save { slot: Some(slot) } } else { CameraInput::Preset { slot } }]
                     }
-                    _ => {}
+                    _ => Vec::new(),
                 }
             }
-            _ => {}
+            _ => Vec::new(),
         }
     }
 }

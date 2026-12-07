@@ -19,7 +19,9 @@
 //! stage under a line saying why, with Restart.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use architect_process_view::host::{self, Importer, Program, Session, Status};
 use architect_process_view::{Button, ViewInput};
@@ -71,10 +73,35 @@ pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program
         .stamp(venue.display().to_string())
 }
 
-/// The pane's session key: one program per pane.
-#[must_use]
-pub fn key(instance: &str) -> String {
-    format!("stage 3d#{instance}")
+/// The viewer's session: one per Studio, whichever panes show it. A pane
+/// remounted (the window resized or made fullscreen, the layout rebuilt,
+/// the pane moved) finds the same program running; another venue, or
+/// Restart, starts that one again (the old process is killed first).
+pub const KEY: &str = "stage 3d";
+
+/// How long the viewer outlives the last pane showing it: a pane moving
+/// (unmounted, then mounted again) keeps it; a pane closed stops it.
+pub const LINGER: Duration = Duration::from_secs(3);
+
+/// Panes showing the stage now, in this process.
+// layout:allow(static) how many of this process's panes show its one viewer
+static SHOWN: AtomicUsize = AtomicUsize::new(0);
+
+/// Once per process: the thread that stops the viewer once no pane has
+/// shown it for [`LINGER`].
+fn reaper() {
+    // layout:allow(static) the one reaper thread a Studio process starts
+    static STARTED: OnceLock<()> = OnceLock::new();
+    STARTED.get_or_init(|| {
+        let _ = std::thread::Builder::new().name("stage viewer reaper".into()).spawn(|| {
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                for key in host::reap(LINGER, |_| true) {
+                    tracing::info!(viewer.key = %key, "the 3D stage: no pane shows it, stopped");
+                }
+            }
+        });
+    });
 }
 
 /// The 3D stage pane, `instance` the dock's id for it.
@@ -91,18 +118,42 @@ pub fn StagePane(instance: String) -> Element {
         };
     };
     let port = sacn_port();
-    let key = key(&instance);
-    let session = host::session(&key, &program(&venue, &universes, port));
+    let session = host::session(KEY, &program(&venue, &universes, port));
     if let Some(hub) = &screen.platform.hub {
-        hub.borrow_mut().route_stage(&key, Some((port, universes.clone())));
+        hub.borrow_mut().route_stage(&instance, Some((port, universes.clone())));
     }
-    let dropped = (screen.platform.hub.clone(), key.clone());
+    use_hook(|| {
+        reaper();
+        SHOWN.fetch_add(1, Ordering::SeqCst);
+        host::unpark(KEY);
+    });
+    let dropped = (screen.platform.hub.clone(), instance.clone());
     use_drop(move || {
         if let Some(hub) = &dropped.0 {
             hub.borrow_mut().route_stage(&dropped.1, None);
         }
-        host::end(&dropped.1);
+        if SHOWN.fetch_sub(1, Ordering::SeqCst) == 1 {
+            host::park(KEY);
+        }
     });
+    // What the pane says follows the viewer: read again four times a
+    // second, a render only when it changed.
+    let mut seen = use_signal(|| (0_u64, String::new()));
+    let watched = session.clone();
+    use_future(move || {
+        let watched = watched.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(Duration::from_millis(250)).await;
+                let snapshot = watched.snapshot();
+                let now = (u64::from(snapshot.frames > 0), format!("{:?}", snapshot.status));
+                if *seen.peek() != now {
+                    seen.set(now);
+                }
+            }
+        }
+    });
+    let _ = seen();
     let widget = use_hook({
         let session = session.clone();
         move || CustomWidgetAttr::new(PaneWidget::new(session))
@@ -236,6 +287,11 @@ impl blitz_dom::Widget for PaneWidget {
     fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();
+        // A widget attached once the window's renderer is up may never be
+        // told it can make surfaces: its device from the paint's context.
+        if self.gpu.is_none() {
+            self.can_create_surfaces(ctx);
+        }
         let Some((device, queue, adapter)) = &self.gpu else { return scene };
         #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
         let Some(frame) = self.importer.paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
