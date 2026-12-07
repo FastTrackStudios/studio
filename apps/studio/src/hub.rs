@@ -131,6 +131,8 @@ impl Hub {
     /// `studio` follows the engine to every song it opens, its copy made
     /// by `copy` (reading apart or in place, as the window's first was).
     pub fn add_window(&mut self, studio: Rc<RefCell<crate::studio::Studio>>, copy: fn(u64) -> studio_assembly::ProjectCopy) {
+        // Of the engine's song (unknown when the engine joined by invite: learned).
+        studio.borrow().set_document(self.host.document());
         self.following.windows.push((studio, copy));
     }
 
@@ -235,17 +237,22 @@ impl Hub {
             let peer = studio.who().author.peer();
             let fresh = copy(peer);
             tracing::debug!(carrier = fresh_carrier(peer), "a window rejoins the session");
+            let document = self.host.document();
             match rejoin(fresh_carrier(peer)) {
-                Ok((carrier, invite)) => studio.follow_session(
-                    crate::studio::Parts {
-                        project: fresh.project,
-                        shared: fresh.shared,
-                        carrier,
-                        invite,
-                        transport: self.engine.transport.clone(),
-                    },
-                    now_ms,
-                ),
+                Ok((carrier, invite)) => {
+                    studio.follow_session(
+                        crate::studio::Parts {
+                            project: fresh.project,
+                            shared: fresh.shared,
+                            carrier,
+                            invite,
+                            transport: self.engine.transport.clone(),
+                        },
+                        now_ms,
+                    );
+                    // The new song's: a copy still on the last one is never taken in.
+                    studio.set_document(document);
+                }
                 Err(why) => {
                     tracing::warn!(error = %why, "a window couldn't rejoin the session");
                     followed = false;

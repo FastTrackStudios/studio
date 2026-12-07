@@ -11,6 +11,12 @@
 //! own bytes after it, a session frame its author and actions as JSON. A
 //! frame that doesn't read is dropped, never trusted.
 //!
+//! An update or a version is sent tagged with the document it's of
+//! ([`encode_for`]): a session's document is replaced when another song is
+//! opened, and a copy still holding the song before must never be sent the
+//! new one's updates as "what it lacks", nor send the old one's (Loro
+//! would merge the two songs into one, and the engine play both).
+//!
 //! A frame bigger than the carrier takes in one message (8 MiB at least:
 //! a 25,000-item session's first update is 10.7 MB) goes as [`Part`]s:
 //! numbered pieces with the whole frame's length and their count, put
@@ -26,6 +32,8 @@ const UPDATE: u8 = 0;
 const VERSION: u8 = 1;
 const SESSION: u8 = 2;
 const PART: u8 = 3;
+/// Before a frame: the document it's of (8 bytes, little-endian), then the frame.
+const DOCUMENT: u8 = 4;
 
 /// One message between the copies of a session.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +73,27 @@ impl Frame {
             SESSION => serde_json::from_slice(body).ok().map(Frame::Session),
             _ => None,
         }
+    }
+}
+
+/// `frame`'s bytes, an update or a version tagged with `document` (the
+/// document it's of) when it's known; a session frame is never tagged.
+pub fn encode_for(frame: &Frame, document: Option<u64>) -> Vec<u8> {
+    match (frame, document) {
+        (Frame::Update(_) | Frame::Version(_), Some(document)) => [&[DOCUMENT][..], &document.to_le_bytes(), &frame.encode()].concat(),
+        _ => frame.encode(),
+    }
+}
+
+/// A frame's bytes read: the document it says it's of (`None`: untagged)
+/// and the frame; `None` for bytes that aren't a frame.
+pub fn decode_tagged(bytes: &[u8]) -> Option<(Option<u64>, Frame)> {
+    match bytes.split_first() {
+        Some((&DOCUMENT, rest)) => {
+            let (document, frame) = rest.split_first_chunk::<8>()?;
+            Some((Some(u64::from_le_bytes(*document)), Frame::decode(frame)?))
+        }
+        _ => Frame::decode(bytes).map(|frame| (None, frame)),
     }
 }
 
