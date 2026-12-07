@@ -204,10 +204,16 @@ impl Engine {
             }
             if let Some(asked) = host.asked.take() {
                 match asked.heard_done(&heard) {
-                    Some(done) => tracing::info!(command.verb = asked.command.verb(), command.ms = asked.sent.elapsed().as_secs_f64() * 1e3, command.outcome = done, "remote command heard"),
+                    Some(done) => {
+                        host.unheard = done == "unheard";
+                        tracing::info!(command.verb = asked.command.verb(), command.ms = asked.sent.elapsed().as_secs_f64() * 1e3, command.outcome = done, "remote command heard");
+                    }
                     None => host.asked = Some(asked),
                 }
             }
+            // Studio's playhead against where the source is, while both
+            // play in a song and Studio follows.
+            let error_ms = (follows && heard.playing && self.transport.sent().playing).then_some(target).flatten().map(|to| (self.heading() - to) * 1_000.0);
             host.following = Following {
                 lock: Some(heard.lock),
                 playing: heard.playing,
@@ -217,6 +223,11 @@ impl Engine {
                 role: link.role(),
                 detached: link.detached,
                 asked: host.asked.is_some(),
+                unheard: host.unheard,
+                remote_known: link.remote.is_some(),
+                quiet_ms: heard.quiet_us.map(|us| us as f64 / 1_000.0),
+                late_ms: heard.late_us.map(|us| us / 1_000.0),
+                error_ms,
             };
         }
         if !follows {
@@ -442,6 +453,8 @@ pub(crate) struct LinkHost {
     pub(crate) commands: Option<std::net::UdpSocket>,
     /// The command sent and not yet heard done.
     pub(crate) asked: Option<Pending>,
+    /// The last command was never heard done.
+    pub(crate) unheard: bool,
 }
 
 /// A command sent to the outside player, and when: done once it's heard

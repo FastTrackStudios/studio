@@ -290,6 +290,8 @@ impl OscFollower {
             rate: self.last.map(|(transport, _)| transport.bpm),
             wrapped: false,
             note: None,
+            quiet_us: self.heard_us.map(|heard| now_us.saturating_sub(heard)),
+            late_us: self.delays.back().zip(self.offset_us()).map(|((_, delay), offset)| delay - offset),
         }
     }
 }

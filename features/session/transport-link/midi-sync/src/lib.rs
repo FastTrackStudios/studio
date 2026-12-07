@@ -74,6 +74,11 @@ pub struct Heard {
     pub wrapped: bool,
     /// The song note held.
     pub note: Option<u8>,
+    /// How long since it was last heard, µs; `None` before it has been.
+    pub quiet_us: Option<u64>,
+    /// How much later than the quickest of late the last message came, µs:
+    /// the link's lateness now (OSC, whose messages are stamped).
+    pub late_us: Option<f64>,
 }
 
 /// The song note held: one long note per song, on any channel. A note-on
@@ -252,6 +257,8 @@ impl ClockFollower {
             rate: tick.map(|tick| 60_000_000.0 / (tick * f64::from(PPQN))),
             wrapped: self.wrapped,
             note: self.notes.held(),
+            quiet_us: self.heard_us.map(|heard| now_us.saturating_sub(heard)),
+            late_us: None,
         }
     }
 }
@@ -323,6 +330,8 @@ impl MtcFollower {
             rate: self.speed,
             wrapped: false,
             note: self.notes.held(),
+            quiet_us: self.heard_us.map(|heard| now_us.saturating_sub(heard)),
+            late_us: None,
         }
     }
 }

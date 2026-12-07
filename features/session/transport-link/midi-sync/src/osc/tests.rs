@@ -73,6 +73,8 @@ fn network_jitter_drops_out_by_the_least_delay() {
         let jitter = ((n * 7_919) % 23) as f64 * 870.0;
         let arrives = 7_000_000 + n * 10_000 + 300 + jitter as u64;
         follower.message(arrives, at(stamp_ms, stamp_ms / 500.0, true));
+        let late = follower.heard(arrives).late_us.unwrap();
+        assert!((0.0..=20_100.0).contains(&late), "late by its own jitter: {late}");
         let now = arrives + 2_000;
         let truth = (now as f64 - 7_000_000.0) / 1e6 * 2.0;
         if n > 100 {
@@ -112,7 +114,9 @@ fn it_seeks_then_locks_rides_a_dropout_and_holds_when_stopped_or_lost() {
         (heard.lock, heard.playing, heard.position, heard.wrapped),
         (Lock::Locked, true, Some(4_100.0), false)
     );
+    assert_eq!((heard.quiet_us, heard.late_us), (Some(0), Some(0.0)));
     let riding = follower.heard(100_000);
+    assert_eq!(riding.quiet_us, Some(100_000), "since the last message");
     assert_eq!((riding.lock, riding.playing), (Lock::Riding, true));
     assert!((riding.position.unwrap() - 4_100.2).abs() < 1e-9, "carried on at the tempo");
     let lost = follower.heard(300_000);

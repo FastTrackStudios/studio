@@ -258,6 +258,62 @@ pub struct Following {
     /// A command sent to the outside player and not yet heard done.
     #[serde(default)]
     pub asked: bool,
+    /// The last command sent was never heard done (the player isn't
+    /// taking commands: its device not listening, or not reached).
+    #[serde(default)]
+    pub unheard: bool,
+    /// A remote is known, so Studio can control it.
+    #[serde(default)]
+    pub remote_known: bool,
+    /// Since the source was last heard, ms.
+    #[serde(default)]
+    pub quiet_ms: Option<f64>,
+    /// How much later than the link's quickest the last message came, ms
+    /// (OSC, whose messages are stamped).
+    #[serde(default)]
+    pub late_ms: Option<f64>,
+    /// Studio's playhead minus where the source is, ms, while following
+    /// a place in a song.
+    #[serde(default)]
+    pub error_ms: Option<f64>,
+}
+
+/// How following is going, at a glance (the mode indicator's dot).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Health {
+    /// Nothing followed: Studio's own engine, or detached (grey).
+    Off,
+    /// Heard, in time, within [`ERROR_MS`] (green).
+    Good,
+    /// Heard, but late, riding a gap, off by more than [`ERROR_MS`], or a
+    /// command not taken (amber).
+    Late,
+    /// Nothing heard yet, or lost (red).
+    Lost,
+}
+
+/// A message older than this is late, ms (a few of Live's audio buffers).
+pub const QUIET_MS: f64 = 50.0;
+/// A link's own lateness past this is late, ms.
+pub const LATE_MS: f64 = 20.0;
+/// Following off by more than this is off, ms: the goal, a DMX frame.
+pub const ERROR_MS: f64 = 23.0;
+
+impl Following {
+    /// How it's going, from what it reads.
+    pub fn health(&self) -> Health {
+        let Some(lock) = self.lock.filter(|_| !self.detached && self.role != Role::Local) else {
+            return Health::Off;
+        };
+        let over = |value: Option<f64>, limit: f64| value.is_some_and(|value| value.abs() > limit);
+        match lock {
+            Lock::Seeking | Lock::Lost => Health::Lost,
+            Lock::Riding => Health::Late,
+            Lock::Locked if over(self.quiet_ms, QUIET_MS) || over(self.late_ms, LATE_MS) || over(self.error_ms, ERROR_MS) || self.unheard => Health::Late,
+            Lock::Locked => Health::Good,
+        }
+    }
 }
 
 impl Link {
@@ -627,6 +683,27 @@ mod tests {
         let json: LinkAction = serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}}"#).unwrap();
         assert_eq!(json, LinkAction::ControlRemote { remote: Some(ableton()) });
         assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);
+    }
+
+    #[test]
+    fn health_at_a_glance() {
+        let good = Following { lock: Some(Lock::Locked), role: Role::Remote, quiet_ms: Some(4.0), late_ms: Some(1.0), error_ms: Some(0.3), ..Following::default() };
+        assert_eq!(good.health(), Health::Good);
+        assert_eq!(Following::default().health(), Health::Off, "Studio's own engine");
+        assert_eq!(Following { detached: true, ..good }.health(), Health::Off, "detached");
+        for late in [
+            Following { quiet_ms: Some(80.0), ..good },
+            Following { late_ms: Some(30.0), ..good },
+            Following { error_ms: Some(-40.0), ..good },
+            Following { unheard: true, ..good },
+            Following { lock: Some(Lock::Riding), ..good },
+        ] {
+            assert_eq!(late.health(), Health::Late, "{late:?}");
+        }
+        for lost in [Lock::Seeking, Lock::Lost] {
+            assert_eq!(Following { lock: Some(lost), ..good }.health(), Health::Lost);
+        }
+        assert_eq!(Following { role: Role::Follow, ..good }.health(), Health::Good, "following only");
     }
 
     #[test]
