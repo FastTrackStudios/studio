@@ -2,8 +2,8 @@
 //! passes as the next bars along) or generated from its sections and tempo
 //! map, which Keyflow reads back as the same sections and bars.
 
-use chart_reader::{Heard, Song, generated, shown, written};
-use marker::{MarkId, Region};
+use chart_reader::{Heard, Song, cue, generated, shown, shown_marked, written};
+use marker::{MarkId, Marker, Region};
 use song_chart::{ChartSource, SongChart};
 use tempo_map::{TempoMap, TempoPoint, TimeSignature};
 
@@ -205,4 +205,46 @@ fn on_the_song_s_tempo_map_the_chords_follow_its_changes() {
     let chart = "Song - Artist\n120bpm 4/4\n\nVS 2\nC | F // G //\n";
     let song = TempoMap::from_points(120.0, TimeSignature { numerator: 4, denominator: 4 }, [tempo_map::TempoPoint::new(2.0, 60.0)]);
     assert_eq!(timed(chart, Some(&song)), [("C".to_owned(), 0.0, 2.0), ("F".into(), 2.0, 4.0), ("G".into(), 4.0, 6.0)]);
+}
+
+/// A song with no chords written still has its chart: its sections (a name
+/// of several words as it is named), bar numbers, tempo and meter, and the
+/// band's cues where the song's markers put them (a hit, a stop on beat 3);
+/// the drum hits found in the audio and the song's bookmarks aren't cues.
+#[test]
+fn a_song_with_no_chords_has_a_structure_chart_with_its_cues() {
+    // 120 in 4/4: 2 s bars.
+    let regions = [region(1, 0.0, 8.0, "Intro"), region(2, 8.0, 16.0, "Bridge Instrumental")];
+    let markers: Vec<Marker> = [(0.0, "SONGSTART"), (2.0, ">"), (2.0, "kick"), (4.0, "snare 53%"), (5.0, "stop"), (9.0, "Cut"), (16.0, "=END")]
+        .iter()
+        .enumerate()
+        .map(|(n, (at, name))| Marker::new(MarkId(100 + n as u64), *at, *name))
+        .collect();
+    let tempo = TempoMap::default();
+    let read = shown_marked(&SongChart::default(), &song(&regions, &tempo), &markers);
+    let text = &read.summary.text;
+    assert_eq!(read.summary.source, ChartSource::Generated);
+    assert!(text.contains("120bpm 4/4"), "its tempo and meter: {text}");
+    assert!(text.contains("INTRO 4") && text.contains("[Bridge Instrumental] 4"), "its sections, each named as it is: {text}");
+    // A bar is a line of slashes (a space a beat), any cue before them.
+    let bars: Vec<&str> = text.lines().filter(|line| line.ends_with("s4")).collect();
+    assert_eq!(bars.len(), 8, "a line a bar: {text}");
+    assert!(bars[1].starts_with("\"Hit\""), "the hit on bar 2: {:?}", bars[1]);
+    assert!(bars[2].starts_with("\"Stop 3\""), "the stop on beat 3 of bar 3: {:?}", bars[2]);
+    assert!(bars[4].starts_with("\"Cut 3\""), "a cue named as it is: {:?}", bars[4]);
+    for not in ["kick", "snare", "SONGSTART", "END"] {
+        assert!(!text.contains(not), "{not} is no cue: {text}");
+    }
+    let back = written("Song", text).expect("it reads as a chart");
+    assert_eq!(back.summary.sections.iter().map(|s| (s.name.as_str(), s.bars)).collect::<Vec<_>>(), [("Intro", 4), ("Bridge Instrumental", 4)]);
+}
+
+#[test]
+fn a_cue_is_what_the_band_plays_not_what_was_found() {
+    assert_eq!(cue(">"), Some("Hit".into()));
+    assert_eq!(cue("stop"), Some("Stop".into()));
+    assert_eq!(cue("Band back"), Some("Band back".into()));
+    for found in ["kick", "snare 53%", "crash 80%", "tom", "SONGSTART", "SONGEND", "=END", "COUNT-IN", "  "] {
+        assert_eq!(cue(found), None, "{found}");
+    }
 }

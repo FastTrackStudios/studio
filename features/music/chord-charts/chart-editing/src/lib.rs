@@ -42,8 +42,15 @@ pub fn chart_text(project: &ProjectState, title: &str) -> Option<String> {
     }
     let regions = project.marks.regions();
     let song = chart_reader::Song { title, regions, tempo: &project.tempo, key: project.key.key(), notes: &[] };
-    let shown = chart_reader::shown(&project.chart, &song);
-    canonical(&shown.summary.text)
+    let shown = chart_reader::shown_marked(&project.chart, &song, project.marks.markers());
+    match shown.summary.source {
+        // A song with no chords written: its structure chart as generated
+        // (one bar a line already; its silent bars and cues don't come back
+        // through the chart's MIDI the same), never no chart at all.
+        song_chart::ChartSource::Generated if shown.summary.sections.is_empty() => None,
+        song_chart::ChartSource::Generated => canonical(&shown.summary.text).or(Some(shown.summary.text)),
+        _ => canonical(&shown.summary.text),
+    }
 }
 
 /// The chart as its author wrote it, for the text mode: the `.kf` the

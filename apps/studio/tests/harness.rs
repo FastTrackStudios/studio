@@ -280,6 +280,63 @@ fn the_stage_desks_chart_draws_its_pages_once_while_the_song_plays() {
     assert_eq!(again, 0, "no page placed again while it plays");
 }
 
+/// The stage desk's chart follows the setlist's song: a charted song's
+/// pages, then, after a switch, the next song's own chart, never the last
+/// one's pages. The next song has no chords written (only its regions and a
+/// stop): its structure chart, its bars and nothing more, under its title,
+/// which the status line names too.
+#[test]
+fn the_stage_desks_chart_follows_the_song_and_charts_one_without_chords() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/stage-chart-songs");
+    let _ = std::fs::remove_dir_all(&base);
+    let (songs, setlists) = (base.join("Songs"), base.join("Setlists"));
+    // Lantern: 12 bars, charted. Bare: 4 + 4 bars, regions and a stop only.
+    const LANTERN: &str = "Lantern\n120bpm 4/4 #G\n\nIN 4\nG | D/F# | Em7 | Cmaj7\n\nVS 4\nG | Em7 | C | G\n\nCH 4\nC | G | D | G\n";
+    let mut next = 1000;
+    let laid = chart_apply::apply(LANTERN, "Lantern", &project::ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .expect("Lantern lays out");
+    let lantern = project::ProjectState::default().apply_all(&laid.actions).expect("Lantern");
+    let bare = project::ProjectState::default()
+        .apply_all(&[
+            project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Intro") }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(2), 8.0, 16.0, "Verse 1") }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(3), 9.0, "stop") }),
+        ])
+        .expect("Bare");
+    for (title, project) in [("Lantern", &lantern), ("Bare", &bare)] {
+        let folder = songs.join(title);
+        std::fs::create_dir_all(&folder).expect("a song's folder");
+        std::fs::write(folder.join(format!("{title}.session")), session_text::to_text(project)).expect("its session");
+    }
+    std::fs::create_dir_all(&setlists).expect("the setlists' folder");
+    std::fs::write(setlists.join("set.setlist"), "version 1\nid set\nname \"Set\"\nentries (\n    {id 1, song lantern, title \"Lantern\"}\n    {id 2, song bare, title \"Bare\"}\n)\n").expect("the setlist");
+    let options = studio::harness::Options { size: (1440, 2560), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
+    let mut harness = studio::harness::Harness::open(&songs.join("Lantern"), options).expect("the session opens");
+    harness.join("Cody").expect("a window");
+    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    let status = |harness: &studio::harness::Harness| harness.people[0].window.tree().elements.iter().find_map(|e| e.attr("data-notation-status").map(str::to_owned)).unwrap_or_default();
+    let bar = |harness: &studio::harness::Harness, n: u32| harness.people[0].window.find(&format!("[data-kind=bar][data-bar={n}]")).is_some();
+    let until = |harness: &mut studio::harness::Harness, what: &str, done: &dyn Fn(&studio::harness::Harness) -> bool| {
+        for _ in 0..20_000 {
+            harness.frames(1);
+            if done(harness) {
+                return;
+            }
+        }
+        panic!("{what}: never came (status {:?})", status(harness));
+    };
+    until(&mut harness, "Lantern's chart", &|h| status(h).starts_with("Lantern") && bar(h, 12) && h.people[0].window.find("[data-page]").is_some());
+    studio::harness::script(&mut harness, r#"Cody: do {"action": "perform.next_song"}"#, &base).expect("the next song");
+    harness.settle_on_the_engines().expect("the windows follow");
+    until(&mut harness, "Bare's chart", &|h| status(h).starts_with("Bare") && bar(h, 8) && h.people[0].window.find("[data-page]").is_some());
+    assert!(!bar(&harness, 9) && !bar(&harness, 12), "Bare's eight bars, none of Lantern's left");
+    assert!(harness.people[0].window.find("[data-engraved-page-none]").is_none(), "a chart, not \"no chart\"");
+    harness.shot("Cody", &base.join("bare.png")).expect("pictured");
+}
+
 /// Frames until the chart's pages are placed (they're engraved and painted
 /// on a thread of their own) and its bars are found, and two more.
 fn until_the_chart_is_drawn(harness: &mut studio::harness::Harness) {

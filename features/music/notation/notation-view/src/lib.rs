@@ -130,6 +130,11 @@ pub fn EngravedPage(
     /// something selected) the input sidebar takes the width it leaves.
     #[props(default)]
     stand: bool,
+    /// The song it is, by its title: named in the status line. Another
+    /// song is another chart: the last one's pages never stay up while
+    /// the new one is drawn, nor when it doesn't read.
+    #[props(default)]
+    song: String,
     /// Where the song is, seconds (negative: nowhere): the bar playing is
     /// lit and the page follows it, as a Music Stand does.
     #[props(default = -1.0)]
@@ -180,8 +185,8 @@ pub fn EngravedPage(
         (true, None) => None,
         (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)))),
     };
-    if let Some(fit) = fit {
-        asking.borrow_mut().ask(&drawer, &text, revision, fit, &look);
+    if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
+        asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
     }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
     // What the tool works over, kept current.
@@ -190,17 +195,25 @@ pub fn EngravedPage(
         context.page = page.clone();
         context.model = model.read().clone();
     }
-    let problem = match ready.read().as_deref() {
+    // Another song's pages never stay up, nor what was drawn for it.
+    if last.borrow().as_ref().is_some_and(|shown| shown.song != song) {
+        *last.borrow_mut() = None;
+    }
+    let problem = match ready.read().as_deref().filter(|drawn| *drawn.song == *song) {
+        _ if text.trim().is_empty() => Some("No chart for this song.".to_owned()),
         Some(pictures::Drawn { engraved: Ok(engraved), pictures, .. }) => {
             let mut last = last.borrow_mut();
             if last.as_ref().is_none_or(|shown| !Arc::ptr_eq(&shown.engraved, engraved)) {
-                *last = Some(Shown::of(engraved, pictures, &page));
+                *last = Some(Shown::of(&song, engraved, pictures, &page));
             }
             None
         }
         Some(pictures::Drawn { engraved: Err(why), .. }) => Some(why.clone()),
         None => None,
     };
+    if text.trim().is_empty() {
+        *last.borrow_mut() = None;
+    }
     let shown = last.borrow().clone();
     let geometry = shown.as_ref().map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
     let size = geometry.size;
@@ -275,7 +288,7 @@ pub fn EngravedPage(
                 }
                 apply(commit);
             },
-            StatusLine { text: status.clone() }
+            StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
                 onresize: move |event: ResizeEvent| {
@@ -469,25 +482,26 @@ pub fn pages_placed() -> u64 {
 #[derive(Default)]
 struct Asking {
     asked: u64,
-    last: Option<(Arc<str>, u64, Fit, Arc<Look>)>,
+    last: Option<Ask>,
 }
 
 impl Asking {
     /// `text` at `revision`, fitted, in `look`, asked of `drawer` unless it's
     /// what was asked last (a render for the playhead asks nothing).
-    fn ask(&mut self, drawer: &Drawer, text: &str, revision: u64, fit: Fit, look: &Arc<Look>) {
-        if let Some((was, at, fitted, drawn_in)) = &self.last
-            && *at == revision
-            && *fitted == fit
-            && **was == *text
-            && (Arc::ptr_eq(drawn_in, look) || **drawn_in == **look)
+    fn ask(&mut self, drawer: &Drawer, song: &str, text: &str, revision: u64, fit: Fit, look: &Arc<Look>) {
+        if let Some(last) = &self.last
+            && *last.song == *song
+            && last.revision == revision
+            && last.fit == fit
+            && *last.text == *text
+            && (Arc::ptr_eq(&last.look, look) || *last.look == **look)
         {
             return;
         }
-        let text: Arc<str> = Arc::from(text);
+        let ask = Ask { song: Arc::from(song), text: Arc::from(text), revision, fit, look: look.clone() };
         self.asked += 1;
-        self.last = Some((text.clone(), revision, fit, look.clone()));
-        drawer.ask(self.asked, Ask { text, revision, fit, look: look.clone() });
+        self.last = Some(ask.clone());
+        drawer.ask(self.asked, ask);
     }
 }
 
@@ -495,6 +509,8 @@ impl Asking {
 /// picture, the geometry and the anchors scripts find.
 #[derive(Clone)]
 struct Shown {
+    /// The song it's the chart of.
+    song: String,
     engraved: Arc<Engraved>,
     pictures: Arc<[Picture]>,
     geometry: Rc<Geometry>,
@@ -502,9 +518,9 @@ struct Shown {
 }
 
 impl Shown {
-    fn of(engraved: &Arc<Engraved>, pictures: &Arc<[Picture]>, page: &ChartPage) -> Shown {
+    fn of(song: &str, engraved: &Arc<Engraved>, pictures: &Arc<[Picture]>, page: &ChartPage) -> Shown {
         let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
-        Shown { engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
+        Shown { song: song.to_owned(), engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
     }
 }
 
