@@ -3,16 +3,29 @@
 Two ways to send Live's transport to Studio (and take Studio's commands),
 on the same wire, so Studio can't tell them apart:
 
-- **Studio Link** (`Studio Link/`), a Control Surface: installed once on
+- **Studio Link** (`Studio_Link/`, shown in Live as "Studio Link"), a Control Surface: installed once on
   the Ableton computer, picked once in a Control Surface slot, it works in
   every set without being added to one. The always-on base.
 - **Studio Follow** (`Studio Follow.amxd`), a Max for Live device on a set's
   Main track: reads the transport on the audio thread, so its place is the
   most exact. The precision add-on.
 
-Only one is Studio's source at a time: whoever holds the command port
-(9001). With the device in the set, Studio Link stays quiet; without it,
-Studio Link sends.
+Only one is Studio's source at a time: with Studio Follow on the Main
+track, Studio Link sends nothing; without it, Studio Link sends (it looks
+every second). Commands are done by whichever holds the command port
+(9001); both do them alike.
+
+Measured on voyager (Live 12.4.16, 48 kHz, one recording of both, Studio's
+follower run on each against the device):
+
+| | messages while playing | Studio following it, minus the device |
+|---|---|---|
+| Studio Follow (device) | 200 a second, in audio-buffer bursts | 0.04 ms median, 0.5 ms worst (`tests/follow.rs`) |
+| Studio Link (script) | about 30 a second (gaps median 12 ms, worst 45 ms) | −10.6 ms mean, −14.1 … −2.2 (p5 … p95), 21.5 ms worst |
+
+The script's place is about one audio buffer (512 frames) behind the
+device's: `current_song_time` is read on Live's main thread. Within the
+23 ms goal, without being in a set; the device is the precision add-on.
 
 ## Install Studio Link (once)
 

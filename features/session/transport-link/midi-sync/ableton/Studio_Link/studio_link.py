@@ -8,9 +8,12 @@ Control Surface, so it works in every set without being added to one.
 - Studio's `/studio/command` on UDP `COMMANDS`, done as Studio Follow does
   them: a seek sets the start marker then the song time; `play_at` seeks
   so, then starts; `play` continues; `stop` stops.
-- One sender at a time: whoever holds the command port is Studio's source.
-  With the Studio Follow device in the set (it holds the port), this stays
-  quiet, and takes over within a second once the device is gone.
+- One sender at a time: with the Studio Follow device on the Main track
+  (it reads the transport on the audio thread, a buffer sooner), this sends
+  nothing; without it, this is Studio's source, within a second. Commands
+  are done by whichever holds the command port (both do them alike): a
+  device loaded after this took the port is deaf to them, and this does
+  them instead.
 """
 
 import socket
@@ -24,8 +27,10 @@ from .config import COMMANDS, HOST, MEASURE, PORT
 
 #: How often the transport is read and sent, ms.
 EVERY_MS = 10
-#: How often a quiet script tries for the command port again, s.
+#: How often the set is looked at again (the device, the command port), s.
 RETRY_S = 1.0
+#: The device that, on the Main track, is Studio's source instead.
+DEVICE = "Studio Follow"
 
 
 class StudioLink(ControlSurface):
@@ -35,6 +40,7 @@ class StudioLink(ControlSurface):
         self._out.setblocking(False)
         self._commands = None
         self._tried = 0.0
+        self._device = False
         self._origin = time.perf_counter()
         self._sent = 0
         self._song = self.song()
@@ -48,14 +54,25 @@ class StudioLink(ControlSurface):
         except Exception as why:  # an older Live: the display tick only
             self._timer = None
             self.log_message("Studio Link: no timer (%s), sending every display tick" % why)
-        self._claim()
+        self._look()
         self.log_message("Studio Link: to %s:%d, commands on %d%s" % (HOST, PORT, COMMANDS, ", measuring" if MEASURE else ""))
 
     # ── the command port, and with it being Studio's source ─────────────
 
-    def _claim(self):
-        """Take the command port if it's free (the device not in the set)."""
+    def _look(self):
+        """Is the device on Main? Take the command port when it's free."""
         self._tried = time.perf_counter()
+        try:
+            device = any(DEVICE in d.name for d in self._song.master_track.devices)
+        except Exception:
+            device = False
+        if device != self._device:
+            self._device = device
+            self.log_message("Studio Link: %s" % ("quiet: Studio Follow is on Main" if device else "Studio's source"))
+        self._claim()
+
+    def _claim(self):
+        """Take the command port if it's free."""
         if self._commands is not None:
             return
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -66,10 +83,10 @@ class StudioLink(ControlSurface):
             return
         probe.setblocking(False)
         self._commands = probe
-        self.log_message("Studio Link: Studio's source (command port %d is ours)" % COMMANDS)
+        self.log_message("Studio Link: Studio's commands are ours (port %d)" % COMMANDS)
 
     def _active(self):
-        return self._commands is not None
+        return not self._device
 
     # ── out ─────────────────────────────────────────────────────────────
 
@@ -133,8 +150,8 @@ class StudioLink(ControlSurface):
     def _tick(self):
         self._hear()
         self._send()
-        if self._commands is None and time.perf_counter() - self._tried > RETRY_S:
-            self._claim()
+        if time.perf_counter() - self._tried > RETRY_S:
+            self._look()
 
     def update_display(self):
         super(StudioLink, self).update_display()
