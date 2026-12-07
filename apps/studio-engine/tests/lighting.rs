@@ -1087,6 +1087,17 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     assert_eq!((back.fixture.name.as_str(), back.addresses.first().map(|a| a.universe)), ("Mine", Some(1)), "three steps back, one at a time");
     press(&engine, serde_json::json!({ "action": "history.redo" }));
     assert_eq!(fixtures(&engine).unwrap().placement.unwrap().position.z, 3.0, "redone");
+    // A type of the venue's own, and a fixture of it: into the venue's
+    // fixture-types.json and fixtures.json, played at once.
+    let mine = serde_json::json!({ "name": "Mine Par", "modes": { "2ch": { "channels": { "footprint": 2, "channels": [[0, "Dimmer"], [1, "Strobe"]] } } } });
+    press(&engine, serde_json::json!({ "action": "fixture.add_type", "fixture_type": mine }));
+    press(&engine, serde_json::json!({ "action": "patch.add_fixture", "fixture": { "chan": 900, "fixture_type": "Mine Par", "mode": "2ch" }, "address": { "universe": 3, "start_channel": 1 } }));
+    let rig = press(&engine, serde_json::json!({ "action": "patch_import.rig" }));
+    let added = rig["fixtures"].as_array().unwrap().iter().find(|f| f["chan"] == 900).unwrap_or_else(|| panic!("the venue's new fixture: {rig}"));
+    assert_eq!((added["footprint"].clone(), added["addresses"][0]["universe"].clone()), (serde_json::json!(2), serde_json::json!(3)), "{added}");
+    assert!(engine.project.state().fixtures.get("Mine Par").is_none(), "not in the session");
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
+    assert!(fixtures(&engine).is_some() && show_import::pairing::rig(&engine.project.state()).patch.get(900).is_none(), "the fixture undone");
     press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }));
     assert!(!std::fs::read_to_string(dir.join("palettes.json")).unwrap().contains("Back Row"));
     // A beam preset: into the venue's beams.json, played from the venue.

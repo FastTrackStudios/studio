@@ -74,9 +74,17 @@ and it plays there, every name looked up again.
   text's diff, an agent): adding or changing a fixture type, a fixture,
   a group, a binding, a focus point, a position palette that's a point in
   the room, a beam palette, a protected fixture or the strobe ceiling. Taking one away is
-  allowed (that's how a copy is dropped). The patch and fixture types are
-  edited in the venue's files (the venue folder is the owner's, with its
-  model: Studio doesn't rewrite them); a focus point through
+  allowed (that's how a copy is dropped). Through the engine (`studio
+  do`, an agent, a window) `patch.*` (but `set_venue` and `set_bindings`)
+  and `fixture.add_type` / `replace_type` on a paired session edit the
+  venue instead (`pairing::write_patch`, `write_type`): its
+  `fixtures.json` record by record (every key the patch doesn't hold
+  kept), `groups.json`, the focus points, its own types in
+  `fixture-types.json`. The output follows at once, the 3D view from its
+  next frame (stage-viz's `venue_watch`), and each is one undo step (the
+  engine keeps the venue's files as they were; undo puts them back when
+  it's the last step taken). `patch_import.rig` reads the rig compactly.
+  A focus point also through
   `patch_import.set_venue_focus_point` / `remove_venue_focus_point` (the
   lens's `lighting.set_focus_point`), which write the venue's
   `palettes.json`; a beam preset through `patch_import.set_venue_beam` /

@@ -145,7 +145,11 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
     };
     let documents = light_fixture::Library::from_texts(lighting_data::FIXTURES, lighting_data::ALIASES);
     let made = show_cook::stage::venue_project_text(dir, &text, &documents).map_err(|why| fail(why.to_string()))?;
-    let (patch, notes) = made.patch.buildable();
+    let (mut fixtures, mut unknown) = (made.fixtures, made.unknown);
+    let mut patch = made.patch;
+    let typed_here = local_types(dir, &mut fixtures, &mut patch, &mut unknown).map_err(fail)?;
+    let (patch, mut notes) = patch.buildable();
+    notes.extend(typed_here);
     let (library, typed) = light_show::contract::split_library(&made.library).map_err(|why| fail(why.to_string()))?;
     let (mut palettes, colours): (Vec<Palette>, Vec<Palette>) = typed.palettes.into_iter().partition(venue_owned);
     // Its beam presets (`beams.json`: name to `{"values": [[attribute,
@@ -161,7 +165,7 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
         Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
         Err(_) => VenueSafety::default(),
     };
-    Ok(Venue { dir: dir.to_path_buf(), name, fixtures: made.fixtures, patch, palettes, colours, library, notes, unknown: made.unknown, safety })
+    Ok(Venue { dir: dir.to_path_buf(), name, fixtures, patch, palettes, colours, library, notes, unknown, safety })
 }
 
 /// Whether `palette` is in a venue's terms, never a session's: a focus
@@ -667,7 +671,12 @@ fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_
 }
 
 /// The venue files a rig edit writes ([`write_patch`]): what undo puts back.
-pub const RIG_FILES: [&str; 3] = ["fixtures.json", "groups.json", "palettes.json"];
+pub const RIG_FILES: [&str; 4] = ["fixtures.json", "groups.json", "palettes.json", TYPES];
+
+/// A venue's own fixture types (`fixture.add_type` and `replace_type` on a
+/// paired session): a list of resolved types, each over the documents'
+/// type of its name, or a new one its fixtures can be patched as.
+pub const TYPES: &str = "fixture-types.json";
 
 /// A venue's rig files' texts by name (`None`: it has none).
 pub type RigFiles = Vec<(&'static str, Option<String>)>;
@@ -853,4 +862,103 @@ fn fill_record(record: &mut serde_json::Map<String, serde_json::Value>, patched:
             None => record.remove("cell"),
         };
     }
+}
+
+/// The venue's own types ([`TYPES`]) laid over `fixtures`, and each record
+/// left out for want of a type that one of them is now patched into
+/// `patch` (its address, place, names, tags, groups). Says what it did.
+fn local_types(dir: &Path, fixtures: &mut FixtureLibrary, patch: &mut Patch, unknown: &mut Vec<(ChanId, String, String)>) -> Result<Vec<String>, String> {
+    use fixture::FixtureAction;
+    let Ok(text) = std::fs::read_to_string(dir.join(TYPES)) else { return Ok(Vec::new()) };
+    let types: Vec<fixture::FixtureType> = serde_json::from_str(&text).map_err(|why| format!("{TYPES}: {why}"))?;
+    let mut notes = Vec::new();
+    for fixture_type in types {
+        let name = fixture_type.name.clone();
+        let action = if fixtures.get(&name).is_some() { FixtureAction::ReplaceType { name: name.clone(), fixture_type } } else { FixtureAction::AddType { fixture_type } };
+        match fixtures.apply(&action) {
+            Ok(next) => *fixtures = next,
+            Err(why) => notes.push(format!("{TYPES}: {name} left out: {why}")),
+        }
+    }
+    if unknown.iter().all(|(_, _, model)| fixtures.get(model).is_none()) {
+        return Ok(notes);
+    }
+    let records: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
+    let groups: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("groups.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let typed: Vec<ChanId> = unknown.iter().filter(|(_, _, model)| fixtures.get(model).is_some()).map(|(chan, _, _)| *chan).collect();
+    for chan in typed {
+        let Some(record) = records.iter().find(|r| r["chan"].as_u64() == Some(u64::from(chan))) else { continue };
+        let Some(made) = patched_of(record, fixtures) else { continue };
+        let mut next = patch.apply(fixtures, &patch::PatchAction::AddFixture { fixture: made.fixture.clone(), address: None, force: true });
+        for edit in [
+            patch::PatchAction::SetAddresses { chan, addresses: made.addresses.clone(), force: true },
+            patch::PatchAction::SetPlacement { chan, placement: made.placement.clone() },
+            patch::PatchAction::SetLabel { chan, label: made.label.clone() },
+            patch::PatchAction::SetGel { chan, gel: made.gel.clone() },
+            patch::PatchAction::SetTags { chan, tags: made.tags.clone() },
+            patch::PatchAction::SetCell { chan, cell: made.cell },
+        ] {
+            next = next.and_then(|p| p.apply(fixtures, &edit));
+        }
+        for group in &groups {
+            let Some(name) = group["label"].as_str() else { continue };
+            let held = group["channels"].as_array().is_some_and(|list| list.iter().any(|c| c.as_u64().or_else(|| c.as_str().and_then(|t| t.trim().parse().ok())) == Some(u64::from(chan))));
+            if held && let Some(there) = next.as_ref().ok().and_then(|p| p.groups().iter().find(|g| g.name == name)) {
+                let mut chans = there.chans.clone();
+                chans.push(chan);
+                next = next.and_then(|p| p.apply(fixtures, &patch::PatchAction::SetFixtureGroup { name: name.to_string(), chans }));
+            }
+        }
+        match next {
+            Ok(next) => {
+                *patch = next;
+                unknown.retain(|(c, _, _)| *c != chan);
+                notes.push(format!("fixture {chan} patched as the venue's own type {}", made.fixture.fixture_type));
+            }
+            Err(why) => notes.push(format!("fixture {chan} as {}: {why}", made.fixture.fixture_type)),
+        }
+    }
+    Ok(notes)
+}
+
+/// A `fixtures.json` record as a patched fixture of a type `fixtures` has
+/// (its `wired_as`, else its `model`; its `mode`, else the type's first).
+fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<patch::Patched> {
+    let text = |key: &str| record[key].as_str().unwrap_or_default().to_string();
+    let named = if text("wired_as").is_empty() { text("model") } else { text("wired_as") };
+    let kind = fixtures.get(&named)?;
+    let mode = if kind.modes.contains_key(&text("mode")) { text("mode") } else { kind.modes.keys().next()?.clone() };
+    let chan = ChanId::try_from(record["chan"].as_u64()?).ok()?;
+    let first = record["universe"].as_u64().zip(record["address"].as_u64()).and_then(|(u, a)| Some(patch::DmxAddress { universe: u16::try_from(u).ok()?, start_channel: u16::try_from(a).ok()? }));
+    let mirrors: Vec<patch::DmxAddress> = serde_json::from_value(record["mirrors"].clone()).unwrap_or_default();
+    let placement = serde_json::from_value::<patch::Vec3>(record["position"].clone()).ok().zip(serde_json::from_value::<patch::Quat>(record["quat"].clone()).ok()).map(|(position, orientation)| patch::Placement { position, orientation });
+    Some(patch::Patched {
+        addresses: first.into_iter().chain(mirrors).collect(),
+        placement,
+        label: text("label"),
+        gel: text("gel"),
+        tags: serde_json::from_value(record["tags"].clone()).unwrap_or_default(),
+        cell: record["cell"].as_u64().and_then(|c| u8::try_from(c).ok()),
+        ..patch::Patched::new(fixture::Fixture { chan, fixture_type: kind.name.clone(), mode, name: text("name") })
+    })
+}
+
+/// Venue `venue`'s own types ([`TYPES`]) with `fixture_type` set (the one
+/// named `replacing`, or of its own name, replaced; else added): the venue
+/// edited, never a session.
+///
+/// # Errors
+/// The venue isn't there, or its types don't read or write.
+pub fn write_type(venue: &str, replacing: &str, fixture_type: &fixture::FixtureType) -> Result<(), PairError> {
+    let dir = find(venue)?;
+    let path = dir.join(TYPES);
+    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let mut types: Vec<fixture::FixtureType> = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{TYPES}: {why}")))?,
+        Err(_) => Vec::new(),
+    };
+    types.retain(|t| fixture::normalize(&t.name) != fixture::normalize(replacing) && fixture::normalize(&t.name) != fixture::normalize(&fixture_type.name));
+    types.push(fixture_type.clone());
+    let text = serde_json::to_string_pretty(&types).map_err(|why| fail(why.to_string()))?;
+    std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
