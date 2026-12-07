@@ -357,6 +357,13 @@ impl Engine {
         Some(send(&mut host, command).map_err(actions::Refusal::from))
     }
 
+    /// The title of song `entry` of the outside player's set, as the
+    /// follow table names it (the mode selector's).
+    pub fn link_song(&self, entry: u64) -> Option<String> {
+        let host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.link.arrangement.as_ref()?.songs.iter().find(|song| song.entry == entry).map(|song| song.title.clone())
+    }
+
     /// What following an outside clock reads now (locked, riding, lost;
     /// where it says; the song note; the place): for a screen or an agent.
     pub fn following(&self) -> transport_link::Following {
