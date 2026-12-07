@@ -1062,6 +1062,12 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     assert!(show_import::pairing::rig(&engine.project.state()).patch.focus_points().iter().any(|p| p.name == "Back Row" && (p.at.y + 7.5).abs() < 1e-9));
     // A patch edit on the paired session: refused, typed.
     let fixture = show_import::pairing::rig(&state).patch.fixtures().next().unwrap().fixture.clone();
+    // The rig read compactly: the venue's, with each fixture's layout.
+    let rig = press(&engine, serde_json::json!({ "action": "patch_import.rig" }));
+    assert_eq!(rig["venue"], "room138", "{rig}");
+    let first = rig["fixtures"].as_array().unwrap().iter().find(|f| f["chan"] == fixture.chan).expect("the venue's fixture");
+    assert!(first["channels"].as_array().is_some_and(|c| !c.is_empty()) && !first["addresses"].as_array().unwrap().is_empty(), "{first}");
+    assert!(!rig["groups"].as_array().unwrap().is_empty());
     let refused = call(serde_json::json!({ "action": "patch.set_name", "chan": fixture.chan, "name": "Mine" })).expect_err("the venue's");
     assert!(refused.to_string().contains("paired with the venue"), "{refused}");
     press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }));

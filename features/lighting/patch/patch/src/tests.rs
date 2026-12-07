@@ -491,3 +491,17 @@ fn lamps_of_one_fixture_share_its_address_and_are_no_conflict() {
     assert_eq!(whole.get(6).map(|p| p.cell), Some(None));
     assert_eq!(apply(SetCell { chan: 9, cell: Some(1) }), Err(PatchError::NoSuchFixture { chan: 9 }));
 }
+
+/// `rig_read`: each fixture's type, address, channel layout and groups; the
+/// groups list; an unknown type has no layout.
+#[test]
+fn the_rig_reads_compactly() {
+    let patch = add(&Patch::default(), 1, Some(at(1, 1))).unwrap();
+    let patch = patch.apply(&library(), &AddFixtureGroup { group: Group { name: "Pars".into(), chans: vec![1] } }).unwrap();
+    let rig = patch.rig_read(&library());
+    assert_eq!(rig.groups, vec![Group { name: "Pars".into(), chans: vec![1] }]);
+    let one = &rig.fixtures[0];
+    assert_eq!((one.chan, one.fixture_type.as_str(), one.addresses.clone(), one.footprint, one.groups.clone()), (1, "Par", vec![at(1, 1)], Some(7), vec!["Pars".to_string()]));
+    assert_eq!(one.channels, vec![(0, Attribute::Dimmer)]);
+    assert!(Patch::default().rig_read(&FixtureLibrary::default()).fixtures.is_empty());
+}

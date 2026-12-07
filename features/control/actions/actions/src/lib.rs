@@ -1906,6 +1906,7 @@ actions! {
         RemoveVenueFocusPoint "remove_venue_focus_point" Changes,
         SetVenueBeam "set_venue_beam" Changes,
         RemoveVenueBeam "remove_venue_beam" Changes,
+        Rig "rig" Reads,
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,

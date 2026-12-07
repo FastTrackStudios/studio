@@ -79,6 +79,11 @@ impl Engine {
             Action::DeskConvert(playback::DeskConvert::RefreshDesk) => Ok(answer(Ok(self.desk_from_rig(request.by, true)?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::Pairing) => Ok(answer(Ok(self.pairing_read()))),
+            Action::PatchImport(patch::PatchImport::Rig) => {
+                let project = self.project.state();
+                let rig = show_import::pairing::rig(&project);
+                Ok(answer(serde_json::to_value(rig.patch.rig_read(&rig.fixtures))))
+            }
             // The open song's show-import steps, run live: each one step.
             Action::ShowImport(show::ShowImportStep::PairVenue) => Ok(answer(Ok(self.pair_venue()))),
             Action::ShowImport(show::ShowImportStep::DrumHitsFromMarkers) => Ok(answer(Ok(self.drum_hits_from_markers()))),
