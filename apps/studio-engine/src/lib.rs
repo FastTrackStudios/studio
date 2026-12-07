@@ -336,6 +336,9 @@ pub struct Engine {
     /// items (`show_import::drum_markers`; read with
     /// `lighting_item_read.drum_hits`'s `opened`).
     drums_moved: Mutex<Option<show_import::drum_markers::Migration>>,
+    /// The session's opens the on-open steps have run for
+    /// ([`Engine::song_opened_if_new`]).
+    songs_seen: Mutex<u64>,
     /// Each person's timeline presence (edit cursor, time selection, loop
     /// range, selection, razor areas) asked of the engine by a front end
     /// with no window of its own (an agent, the command line), by author:
@@ -691,6 +694,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         let builder = peak_builder.clone();
         session.on_change(move |project| builder.want(project));
     }
+    // The session it starts in (empty) needs no on-open steps: an action
+    // run on it later doesn't take them for a new song.
+    let opens_at_start = session.opens();
     Ok(Engine {
         clock,
         // Every play, stop and seek told (`transport.moved`).
@@ -755,6 +761,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         recorder,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
+        songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
     })
 }
@@ -841,7 +848,7 @@ impl Engine {
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),
-            Action::Hand(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
+            Action::Hand(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::ShowImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
             Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_chart(&action, asked),
             Action::Setlist(_)
             | Action::Library(_)
@@ -877,6 +884,9 @@ impl Engine {
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);
         }
+        // A song switched to by whatever ran (a setlist's perform, a file
+        // opened): its on-open steps, once.
+        self.song_opened_if_new();
         ran
     }
 

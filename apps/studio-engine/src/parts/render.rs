@@ -99,10 +99,14 @@ impl Engine {
         // A setlist's hand-over is made on its frame: rendered up to it,
         // the next song loaded, rendered on from it.
         let now = self.device_status().frames;
-        set.performer.render(now, frames, |part| self.render_part(part, samples)).map_err(|why| match why {
+        let rendered = set.performer.render(now, frames, |part| self.render_part(part, samples)).map_err(|why| match why {
             set_performance::RenderError::Render(why) => why,
             set_performance::RenderError::Perform(why) => RenderError::Set(why),
-        })
+        });
+        // A song handed over to (roll-on, a queued song): its on-open
+        // steps. Nothing (an atomic and a warmed lock) when none was.
+        self.song_opened_if_new();
+        rendered
     }
 
     /// Offline only: from now on the inputs hear `channels` (one list of

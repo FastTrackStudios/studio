@@ -319,3 +319,82 @@ fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
     engine.render_into(1024, &mut samples).unwrap();
     assert_eq!(left(&samples, 512), level(3), "song 3 sounds from what was made ready");
 }
+
+/// The drums' markers an older import left (#1149) put in the open song:
+/// `stop` the band's, the rest a kit's hits.
+fn drum_markers(engine: &Engine, from: u64, marks: &[(f64, &str)]) {
+    use project::Project as _;
+    let actions = marks.iter().zip(from..).map(|((at, name), id)| project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(id), *at, *name) })).collect();
+    engine.project.execute_all(actions).unwrap();
+}
+
+/// The open song's marker names, and its hit tracks (`Ignition/Drum
+/// hits/<drum>`).
+fn markers_and_hit_tracks(engine: &Engine) -> (Vec<String>, Vec<String>) {
+    use project::Project as _;
+    let state = engine.project.state();
+    let markers = state.marks.markers().iter().map(|m| m.name.clone()).collect();
+    let hits = state.tracks.all().iter().filter(|t| t.parent.and_then(|p| state.tracks.get(p)).is_some_and(|p| p.name == "Drum hits")).map(|t| t.name.clone()).collect();
+    (markers, hits)
+}
+
+/// The owner's "run these things off of the live running instance": a
+/// setlist's switch to a song whose drums are markers moves them to hit
+/// items, however the switch is made (the window's perform, an agent's
+/// `perform.go_to_song`, a performer handle the engine runs after); and
+/// `show_import.drum_hits_from_markers` on the live song does the same,
+/// says what moved by drum, and is undone as one step.
+#[test]
+fn a_setlist_switch_moves_a_songs_drum_markers_and_the_live_action_does_the_same() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = engine();
+    // Songs 2 to 4 saved as the older import left them: drum markers.
+    for n in 1..=4 {
+        make_song(&engine, &folders.songs, n);
+        if n > 1 {
+            drum_markers(&engine, 11, &[(0.1, "kick"), (0.2, "snare 53%"), (0.3, "kick 80%"), (0.4, "stop")]);
+            engine.save().unwrap();
+            assert_eq!(markers_and_hit_tracks(&engine).0.len(), 4, "song {n} saved with its drum markers");
+        }
+    }
+    engine.open_setlists(folders);
+    by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"})).expect("made");
+    for n in 1..=4 {
+        by_name(&engine, serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}})).expect("added");
+    }
+    by_name(&engine, serde_json::json!({"action": "open_setlist", "setlist": "gig"})).expect("opened");
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"));
+
+    // The window's way (`Hub::perform_typed`): `Engine::perform`.
+    engine.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 2"));
+    assert_eq!(markers_and_hit_tracks(&engine), (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string()]), "the window's switch moved them");
+
+    // An agent's way: `perform.go_to_song` by name.
+    by_name(&engine, serde_json::json!({"action": "go_to_song", "entry": 3})).expect("switched");
+    assert!(engine.session_folder().unwrap().ends_with("Song 3"));
+    assert_eq!(markers_and_hit_tracks(&engine), (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string()]), "the agent's switch moved them");
+
+    // A performer handle used directly: the engine's next step catches it.
+    engine.performer().unwrap().perform(PerformAction::GoToSong { entry: EntryId(4) }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 4"));
+    by_name(&engine, serde_json::json!({"action": "lighting_item_read.drum_hits"})).expect("read");
+    assert_eq!(markers_and_hit_tracks(&engine).1, ["Kick", "Snare"], "caught on the engine's next step");
+
+    // The live action, on markers put in the open song now.
+    drum_markers(&engine, 21, &[(0.05, "crash"), (0.15, "kick 90%"), (0.25, "kick")]);
+    let said = by_name(&engine, serde_json::json!({"action": "show_import.drum_hits_from_markers"})).expect("ran").expect("an answer");
+    assert_eq!((said["total"].clone(), said["moved"]["kick"].clone(), said["moved"]["crash"].clone(), said["kept"].clone()), (serde_json::json!(3), serde_json::json!(2), serde_json::json!(1), serde_json::json!(1)), "{said}");
+    assert_eq!(markers_and_hit_tracks(&engine), (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string(), "Crash".to_string()]), "{said}");
+    // One step: undone, the three markers are back.
+    by_name(&engine, serde_json::json!({"action": "history.undo"})).expect("undone");
+    assert_eq!(markers_and_hit_tracks(&engine).0.len(), 4, "undone");
+    // Nothing to move: it says so.
+    by_name(&engine, serde_json::json!({"action": "history.redo"})).expect("redone");
+    let again = by_name(&engine, serde_json::json!({"action": "show_import.drum_hits_from_markers"})).expect("ran").expect("an answer");
+    assert_eq!(again["total"], 0, "{again}");
+    // The venue: a song holding no copy of one says there's nothing to pair.
+    let paired = by_name(&engine, serde_json::json!({"action": "show_import.pair_venue"})).expect("ran").expect("an answer");
+    assert!(paired["venue"].is_null(), "{paired}");
+}

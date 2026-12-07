@@ -72,6 +72,9 @@ struct Shared {
     /// While a group (a named history step) is open: since when, and
     /// whether a change is waiting to be told.
     held: Mutex<Held>,
+    /// How many times a folder has been opened: what changes when the song
+    /// does ([`SessionHistory::opens`]).
+    opens: std::sync::atomic::AtomicU64,
 }
 
 /// Change notices held while a group is open, told once when it closes:
@@ -248,6 +251,7 @@ impl SessionHistory {
                 reading: Mutex::new(()),
                 followers: Mutex::new(Vec::new()),
                 held: Mutex::new(Held::default()),
+                opens: std::sync::atomic::AtomicU64::new(0),
             }),
         }
     }
@@ -491,6 +495,13 @@ impl SessionHistory {
         self.open(folder)
     }
 
+    /// How many times a folder has been opened in this session's life: an
+    /// engine compares it to run a song's on-open steps once per song
+    /// however it was opened (a setlist's switch opens the folder here).
+    pub fn opens(&self) -> u64 {
+        self.shared.opens.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Open the session in `folder` by the rules above, in place of
     /// whatever was open. Its media is the folder's. One made ready
     /// ([`prepare`](Self::prepare)) is swapped in, and the one it replaces
@@ -520,6 +531,7 @@ impl SessionHistory {
                 let text = outgoing.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
                 self.prepared().insert(path, Prepared { inner: outgoing, state, text });
             }
+            self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.tell_state(&state);
             return Ok(Opened::History);
         }
@@ -533,6 +545,7 @@ impl SessionHistory {
         let (inner, opened) = Self::read(folder, &before)?;
         *self.inner() = inner;
         drop(reading);
+        self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
         Ok(opened)
     }

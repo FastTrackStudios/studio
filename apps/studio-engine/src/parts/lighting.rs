@@ -79,6 +79,9 @@ impl Engine {
             Action::DeskConvert(playback::DeskConvert::RefreshDesk) => Ok(answer(Ok(self.desk_from_rig(request.by, true)?))),
             // A whole rig into the session (#927): one undo step.
             Action::PatchImport(patch::PatchImport::Pairing) => Ok(answer(Ok(self.pairing_read()))),
+            // The open song's show-import steps, run live: each one step.
+            Action::ShowImport(show::ShowImportStep::PairVenue) => Ok(answer(Ok(self.pair_venue()))),
+            Action::ShowImport(show::ShowImportStep::DrumHitsFromMarkers) => Ok(answer(Ok(self.drum_hits_from_markers()))),
             Action::PatchImport(patch::PatchImport::SetVenueFocusPoint { name, x, y, z }) => {
                 Ok(answer(Ok(self.venue_focus(name, Some(patch::Vec3 { x: *x, y: *y, z: *z })).map_err(Refusal::PatchImport)?)))
             }
@@ -256,6 +259,62 @@ impl Engine {
     /// venue in (its link, else the copy's own venue name) has the copy
     /// dropped, as one step, each difference kept for
     /// [`pairing_read`](Self::pairing_read); one paired already, nothing.
+    /// Every step a song takes when its session opens, however it opened
+    /// (`Engine::open`, `project_file.open_session`, a setlist's switch, an
+    /// outside player followed): its media folder (the store, video, peaks),
+    /// its venue paired, its drums' markers made hit items. Run by the
+    /// engine on each new open ([`song_opened_if_new`](Self::song_opened_if_new)).
+    pub fn song_opened(&self) {
+        if let Some(folder) = self.session.folder() {
+            self.media_in(&folder);
+        }
+        self.pair_opened();
+        self.drums_opened();
+    }
+
+    /// [`song_opened`](Self::song_opened), when the session opened a song
+    /// since it last ran: called after every action the engine runs
+    /// ([`run`](Self::run)), every setlist perform
+    /// ([`perform`](Self::perform), the window's, a followed player's), each
+    /// offline render (a hand-over) and [`open`](Self::open), so a switch
+    /// however made is caught.
+    pub fn song_opened_if_new(&self) {
+        let opens = self.session.opens();
+        {
+            let mut seen = self.songs_seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if *seen == opens {
+                return;
+            }
+            *seen = opens;
+        }
+        self.song_opened();
+    }
+
+    /// `show_import.pair_venue`: [`pair_opened`](Self::pair_opened) on the
+    /// open song, live; what it did.
+    fn pair_venue(&self) -> serde_json::Value {
+        self.pair_opened();
+        match self.paired.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+            Some(Ok(migration)) => serde_json::json!({ "venue": migration.venue, "dropped": migration.dropped, "differences": migration.differences, "kept": migration.kept }),
+            Some(Err(why)) => serde_json::json!({ "error": why.to_string() }),
+            None => serde_json::json!({ "venue": null, "says": "the session holds no copy of a venue: nothing to pair" }),
+        }
+    }
+
+    /// `show_import.drum_hits_from_markers`: [`drums_opened`](Self::drums_opened)
+    /// on the open song, live; what moved.
+    fn drum_hits_from_markers(&self) -> serde_json::Value {
+        self.drums_opened();
+        match self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+            Some(migration) => {
+                let mut said = serde_json::to_value(&migration).expect("our own values serialize");
+                said["total"] = serde_json::json!(migration.total());
+                said
+            }
+            None => serde_json::json!({ "total": 0, "says": "no drum markers: nothing to move" }),
+        }
+    }
+
     pub(crate) fn pair_opened(&self) {
         use show_import::pairing;
         let span = tracing::info_span!(
@@ -288,14 +347,6 @@ impl Engine {
             }
         }
         *self.paired.lock().unwrap_or_else(PoisonError::into_inner) = Some(migrated);
-    }
-
-    /// A song the setlist opened (a switch loads its session without
-    /// [`open`](Self::open)): what opening one does to it, its venue paired
-    /// and its drums' markers moved to hit items, as `open` does.
-    pub fn song_opened(&self) {
-        self.pair_opened();
-        self.drums_opened();
     }
 
     /// A session just opened whose drums' onsets are markers (an older

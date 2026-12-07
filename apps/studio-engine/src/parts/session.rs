@@ -100,10 +100,9 @@ impl Engine {
             let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
             self.media_in(folder);
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
-            // Its venue: a copy it holds dropped for the paired venue.
-            self.pair_opened();
-            // Its drums' markers: hit items in the Ignition folder.
-            self.drums_opened();
+            // Its on-open steps: the venue paired, the drums' markers made
+            // hit items (as every other way a song opens).
+            self.song_opened_if_new();
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
@@ -131,7 +130,9 @@ impl Engine {
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
         refuse_old(folder)?;
         let (how, _) = SessionOpened::of(self.session.create(folder)?);
-        self.media_in(folder);
+        // Opened as every song is (nothing to move in an empty one): what
+        // is put in it later isn't taken for a song just opened.
+        self.song_opened_if_new();
         Ok(how)
     }
 

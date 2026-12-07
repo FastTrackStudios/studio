@@ -227,13 +227,13 @@ impl Hub {
         self.sets.leave(self.position());
         let seek = match self.sets.before(action.clone()) {
             crate::sets::Before::Perform(action) => {
-                performer.perform(action.clone()).map_err(actions::Refusal::Perform)?;
+                self.engine.perform(action.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
-                performer.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
+                self.engine.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
-                performer.perform(open.clone()).map_err(actions::Refusal::Perform)?;
+                self.engine.perform(open.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
             }
         };
@@ -243,9 +243,6 @@ impl Hub {
                 tracing::warn!(error = %why, "the song wasn't put back where it was left");
             }
         }
-        // The song it opened, as an open makes it: its venue paired, its
-        // drums' markers moved to hit items.
-        self.engine.song_opened();
         self.following.revision += 1;
         self.follow(now_ms);
         tracing::info!(action = ?action, ms = started.elapsed().as_secs_f64() * 1e3, "setlist: performed and followed");

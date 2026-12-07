@@ -39,7 +39,10 @@ impl Engine {
             }
             // Set playback: the performer's, which loads and plays the set's songs.
             Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
-            Action::Perform(act) => self.performer().ok_or_else(not_served).and_then(|performer| performer.perform(act.clone()).map(|()| None).map_err(Refusal::Perform)),
+            Action::Perform(act) => match self.performer() {
+                Some(_) => self.perform(act.clone()).map(|()| None).map_err(Refusal::Perform),
+                None => Err(not_served()),
+            },
             Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
             Action::Read(ReadAction::GetSetlist { setlist }) => self
                 .setlist_store()
@@ -156,6 +159,19 @@ impl Engine {
     /// ([`setlist_ready`](Self::setlist_ready)).
     pub fn performer(&self) -> Option<SetPerformerRef> {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
+    /// Play the setlist: `action` performed, and the song it switched to
+    /// (if it did) opened as every open makes it
+    /// ([`song_opened_if_new`](Self::song_opened_if_new)). The way a window
+    /// performs: [`performer`](Self::performer)'s own `perform` switches
+    /// songs without their on-open steps, until the engine next runs.
+    pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        use setlist::SetPerformer as _;
+        let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
+        let done = performer.perform(action);
+        self.song_opened_if_new();
+        done
     }
 
     /// The song in `folder` as it is in the engine: the one open (as it

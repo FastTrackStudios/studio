@@ -294,7 +294,7 @@ impl Engine {
             *self.switch_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(seconds);
             // Refused (not a song here): the place still follows within
             // what's loaded; the state shows the entry asked for.
-            let _ = performer.perform(PerformAction::GoToSong { entry: EntryId(entry) });
+            let _ = self.perform(PerformAction::GoToSong { entry: EntryId(entry) });
             self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
         }
     }

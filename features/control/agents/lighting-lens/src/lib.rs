@@ -253,6 +253,18 @@ impl Lens {
                 object(json!({ "without_scheme": { "type": "boolean" } }), &[]),
             ),
             Op::new(
+                "lighting.drum_hits_from_markers",
+                Effect::Changes,
+                "Move the open song's drum markers (`kick`, `snare 53%`: an older import's) to hit items on each drum's track in the Ignition folder, as opening the song does (show_import.drum_hits_from_markers): answers how many moved by drum, the tracks, the markers kept. One undo step; nothing when it has none.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.pair_venue",
+                Effect::Changes,
+                "Pair the open song with its venue, as opening it does (show_import.pair_venue): a copy of a venue it holds (an older import's) dropped for the venue it came from; answers what was dropped and how the copy differed. One undo step; nothing when it holds no copy.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
                 "lighting.desk_refresh",
                 Effect::Changes,
                 "Bring the desk up to the rig, palettes and scheme as they are now: each column gains the entries a desk made now would have and it lacks (a scheme's slots, their `<slot> Full` hits), a new group's columns are added; nothing on the desk is changed or removed, an entry made by hand stays. Run it after making or changing the scheme. Answers like lighting.desk_from_rig, with how many entries each group gained. One undo step.",
@@ -387,6 +399,8 @@ impl Surface for Lens {
                 answer["palettes_made"] = made["palettes_made"].clone();
                 Ok(answer)
             }
+            "lighting.drum_hits_from_markers" => self.inner.call("show_import.drum_hits_from_markers", json!({})),
+            "lighting.pair_venue" => self.inner.call("show_import.pair_venue", json!({})),
             "lighting.desk_refresh" => {
                 let before: BTreeMap<u32, usize> = self.project()?.show.desk.columns.iter().map(|c| (c.id.0, c.entries.len())).collect();
                 let made = self.inner.call("desk_convert.refresh_desk", json!({}))?;
