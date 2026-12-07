@@ -657,7 +657,12 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
     // Alone until it shares or connects (or the app attaches a carrier);
     // the network to do either is the app's (`set_session_network`).
-    let session_host = session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0);
+    // Its frames are tagged with the song open now: a window still on the
+    // last one never merges it into this one (and the other way round).
+    let session_host = {
+        let session = session.clone();
+        session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0).with_document(move || session.document_of_folder())
+    };
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
         mix: Arc::clone(&mix),

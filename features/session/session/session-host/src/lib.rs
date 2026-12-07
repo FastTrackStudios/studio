@@ -10,6 +10,11 @@
 //!   what it has and who it is ([`Host::heartbeat`]), and whoever has more
 //!   answers: lost messages, a latecomer and a copy that was away are one
 //!   case.
+//! - **One document.** Every update and version goes out tagged with the
+//!   document this copy is (the song: [`Host::with_document`],
+//!   [`Host::set_document`]), and one of another document is dropped: a
+//!   copy still on the last song never merges it into the next one. A
+//!   copy that joined by invite learns its document from the first update.
 //! - **Who is here** is never saved: session actions travel as frames and
 //!   every host applies them by the session's rule; a device not heard
 //!   from in [`session::PRESENCE_TIMEOUT_MS`] has gone.
@@ -39,6 +44,16 @@ pub struct Me {
     pub device: DeviceKind,
 }
 
+/// Which document a host's copy is.
+#[derive(Clone)]
+enum Document {
+    /// Known, or learned from the first update taken in (`None` until then).
+    Known(Option<u64>),
+    /// Read each time: the engine's, whose session a song switch replaces
+    /// (`None` while it has no song: its frames go untagged).
+    Of(Arc<dyn Fn() -> Option<u64> + Send + Sync>),
+}
+
 /// One device's part in a session: a handle, cloned to share it (the
 /// engine's dispatch and the frame loop drive the same host).
 #[derive(Clone)]
@@ -66,6 +81,8 @@ struct Inner {
     sharing: Option<Box<dyn std::any::Any + Send + Sync>>,
     /// The session's clock as last told.
     now_ms: f64,
+    /// Which document our copy is: what our frames are tagged with.
+    document: Document,
 }
 
 impl Host {
@@ -88,6 +105,7 @@ impl Host {
             network: None,
             sharing: None,
             now_ms,
+            document: Document::Known(None),
         };
         inner.join_me(now_ms);
         Host { inner: Arc::new(Mutex::new(inner)) }
@@ -103,6 +121,30 @@ impl Host {
     /// The same, on a host already made (the app hands the engine's over).
     pub fn set_network(&self, network: Arc<dyn Network>) {
         self.inner().network = Some(network);
+    }
+
+    /// Our copy's document read from `document` whenever it's tagged (the
+    /// engine's: the song it has open now; `None`, a blank session).
+    #[must_use]
+    pub fn with_document(self, document: impl Fn() -> Option<u64> + Send + Sync + 'static) -> Host {
+        self.inner().document = Document::Of(Arc::new(document));
+        self
+    }
+
+    /// Our copy is of `document` (a window following the engine to a
+    /// song: the song's); `None` learns it from the first update.
+    pub fn set_document(&self, document: Option<u64>) {
+        self.inner().set_document(Document::Known(document));
+    }
+
+    /// Which document our copy is, if known.
+    pub fn document(&self) -> Option<u64> {
+        self.inner().document_now()
+    }
+
+    /// Updates and versions of another document dropped, on this link.
+    pub fn foreign(&self) -> u64 {
+        self.inner().link.as_ref().map_or(0, |link| link.foreign)
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -199,7 +241,30 @@ impl Inner {
 
     fn set_link(&mut self, carrier: CarrierRef) {
         self.drop_link();
-        self.link = Some(Link::new(self.shared.clone(), carrier));
+        let mut link = Link::new(self.shared.clone(), carrier);
+        link.document = self.document_now();
+        self.link = Some(link);
+    }
+
+    fn document_now(&self) -> Option<u64> {
+        match &self.document {
+            Document::Known(document) => *document,
+            Document::Of(document) => document(),
+        }
+    }
+
+    fn set_document(&mut self, document: Document) {
+        self.document = document;
+        self.tag();
+    }
+
+    /// The link tags with our document as it is now (the engine's changes
+    /// with the song it opens).
+    fn tag(&mut self) {
+        let document = self.document_now();
+        if let Some(link) = &mut self.link {
+            link.document = document;
+        }
     }
 
     fn drop_link(&mut self) {
@@ -209,12 +274,14 @@ impl Inner {
     }
 
     fn send(&mut self, to: To, frame: &Frame) {
+        self.tag();
         if let Some(link) = &mut self.link {
             link.send(to, frame);
         }
     }
 
     fn say_version(&mut self) {
+        self.tag();
         if let Some(link) = &mut self.link {
             link.say_version();
         }
@@ -263,6 +330,7 @@ impl Inner {
         self.now_ms = now_ms;
         let mut arrived = Arrived::default();
         let Some(carrier) = self.link.as_ref().map(|link| link.carrier.clone()) else { return arrived };
+        self.tag();
         let events = carrier::Carrier::receive(&*carrier);
         let mut updates: Vec<Update> = Vec::new();
         let mut answers: Vec<(PeerId, Frame)> = Vec::new();
@@ -283,7 +351,8 @@ impl Inner {
             };
             // A frame too big for one message comes in parts.
             let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else { continue };
-            let Some(frame) = Frame::decode(&bytes) else { continue };
+            // Another document's (a copy still on another song): dropped.
+            let Some(frame) = self.link.as_mut().and_then(|link| link.accept(&bytes)) else { continue };
             arrived.frames += 1;
             match frame {
                 Frame::Update(update) => {
@@ -299,6 +368,12 @@ impl Inner {
                 Frame::Version(_) => {}
                 Frame::Session(said) => arrived.said.push(said),
             }
+        }
+        // A document learned from the first update: ours from now on.
+        if let (Document::Known(None), Some(link)) = (&self.document, &self.link)
+            && let Some(learned) = link.document
+        {
+            self.document = Document::Known(Some(learned));
         }
         for (to, frame) in answers {
             self.send(To::Peer(to), &frame);
@@ -438,6 +513,9 @@ impl Inner {
             ConnectionAction::Connect { invite } => {
                 let network = self.network.clone().ok_or_else(no_network)?;
                 let carrier = network.connect(invite, self.peer)?;
+                // Joined by invite: the document is the session's, learned
+                // from the first update it sends.
+                self.document = Document::Known(None);
                 self.set_link(carrier);
                 self.status = ConnectionStatus {
                     connection,
