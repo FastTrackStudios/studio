@@ -536,18 +536,19 @@ facet-json = { version = "0.50.0-rc.7" }
 facet-styx = { version = "5.0.0-rc.7" }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 # The app's window: app-shell (FastTrackStudios/app-shell, the owner's
-# call), at the rev old Studio's `apps/studio` pins. Only the shell and its
+# call), at fix/look-presented-frame (shots are the presented frame, of any
+# window, and say where their pixels came from). Only the shell and its
 # native side: `app-shell-extensions` at this rev needs old architect
 # (rev eaa969f's architect-extensions, -settings, -views, -scene), which
 # isn't beside lean-0.1.1. app-shell names crates.io's dioxus
 # 0.8.0-alpha.3; the [patch.crates-io] line at the end hands it the git
 # rev the views are built on, as old Studio did.
-app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
+app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "b6b6b07f72d4db0a58af63df512db37fe1b8d92e" }
 # The auth repository's client kit (session store, the account server's
 # requests and answers; it sends nothing itself), at the rev old Studio
 # pins. Only account-auth uses it.
 auth-client = { git = "https://github.com/FastTrackStudios/auth", rev = "39f4bf2d8eb438fe4773a753314d643603885374" }
-app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
+app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "b6b6b07f72d4db0a58af63df512db37fe1b8d92e" }
 # ── Blitz, dioxus-native and the plug-in editors: old Studio's pins ──
 # Copied from old Studio's root manifest (FastTrackStudios/studio main at
 # 6985ad98f), with the [patch] tables at the end of this file, so the
@@ -664,8 +665,9 @@ blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c
 blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
 blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
 anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-# Vendor branch fts/shared-encodings: each shared recording encoded once.
-anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "a1c8c15a5e8776ee14cf054a52b3d4731cea9199" }
+# Vendor branch fix/frame-grab (on fts/shared-encodings: each shared
+# recording encoded once): a frame grab, so a shot is the presented frame.
+anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "349367d99160c8b1daf10d7e47a55bf1886b51f6" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
