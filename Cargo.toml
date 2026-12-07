@@ -470,6 +470,7 @@ workspace = { path = "features/ui/workspace/workspace" }
 architect = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" } # lean-0.1.1 + the state-read fix + surface, MCP and Luau (branch lean-mcp-and-scripting, on lean-transport-fix); back to a tag once the owner cuts one
 # What an app can be asked to do as data, and the MCP server and Luau binding
 # made from it (studio#1147): used by the agents' libraries, never a contract.
+architect-process-view = { git = "https://github.com/FastTrackStudios/architect", rev = "e492e667384cbb901a15ed4ece6ca786816c3e64" } # lean (8067eba) + architect main's process views without a UI (branch rw/viz-in-studio); a lean tag once the owner cuts one
 architect-surface = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
 architect-mcp = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
 architect-luau = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }

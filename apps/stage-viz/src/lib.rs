@@ -9,9 +9,9 @@
 //! fixture's personality. `spawn` is the one place that turns any of that
 //! into entities, and `app` the one place that owns a `bevy::App`.
 //!
-//! `embed` is the viewer as a panel in Studio's window, a process of its
-//! own: frames into shared memory, the panel's input on the camera
-//! (`stage_link`).
+//! `process_view` is the viewer as a pane in Studio's window, a process of
+//! its own (an architect process view); `controls` are the free camera's,
+//! the window's and the pane's alike.
 //!
 //! Left behind (not a viewer's job): show playback and cue evaluation, the
 //! programmer and picking, patch and overlay editing, DMX output, video
@@ -30,7 +30,6 @@ pub mod canvas;
 pub mod channel_map;
 pub mod controls;
 pub mod dmx;
-pub mod embed;
 pub mod environment;
 pub mod fixture_library;
 pub mod fixture_profile;
@@ -43,6 +42,7 @@ pub mod haze_texture;
 pub(crate) mod num;
 pub mod obj_mesh;
 pub mod orbit;
+pub mod process_view;
 pub mod paths;
 pub mod props;
 pub mod spawn;

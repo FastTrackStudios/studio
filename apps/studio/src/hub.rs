@@ -56,6 +56,10 @@ pub struct Hub {
     sets: crate::sets::Sets,
     /// Each song's outline, by its session folder, as its text was read.
     outlines: BTreeMap<String, Option<setlist_bar::model::Outline>>,
+    /// The 3D stage's panes (`stage_pane`), each its viewer's loopback
+    /// port and the universes it shows; and what's routed to them now.
+    stages: BTreeMap<String, (u16, Vec<u16>)>,
+    routed: Vec<(u16, u16)>,
 }
 
 /// How a window gets back into the session: a carrier of its own as
@@ -117,7 +121,57 @@ impl Hub {
             following: Following::default(),
             sets: crate::sets::Sets::default(),
             outlines: BTreeMap::new(),
+            stages: BTreeMap::new(),
+            routed: Vec::new(),
         }
+    }
+
+    /// The 3D stage pane `pane` shows `universes` heard on `port` (or no
+    /// more, `None`): each of every pane's universes routed from the
+    /// engine's DMX output to its viewer's port, and nothing else of the
+    /// viewers' left there (`stage_link::route`).
+    pub fn route_stage(&mut self, pane: &str, shows: Option<(u16, Vec<u16>)>) {
+        match shows {
+            Some(shows) => {
+                if self.stages.get(pane) == Some(&shows) {
+                    return;
+                }
+                self.stages.insert(pane.to_owned(), shows);
+            }
+            None => {
+                if self.stages.remove(pane).is_none() {
+                    return;
+                }
+            }
+        }
+        let Some(out) = self.engine.dmx_out() else { return };
+        use dmx_out::DmxOut as _;
+        let mut wanted: Vec<(u16, u16)> = self.stages.values().flat_map(|(port, universes)| universes.iter().map(move |universe| (*port, *universe))).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        for (port, universe) in self.routed.iter().filter(|routed| !wanted.contains(routed)) {
+            if let Some(action) = stage_link::route::unroute(&out.outputs(), *universe, stage_link::route::loopback(*port))
+                && let Err(why) = out.execute(action)
+            {
+                tracing::warn!(universe, %why, "the 3D stage: a universe stayed routed");
+            }
+        }
+        self.routed.clear();
+        for (port, universe) in wanted {
+            match stage_link::route::route(&out.outputs(), universe, stage_link::route::loopback(port)) {
+                Some(action) => match out.execute(action) {
+                    Ok(()) => self.routed.push((port, universe)),
+                    Err(why) => tracing::warn!(universe, %why, "the 3D stage: a universe isn't routed"),
+                },
+                None => self.routed.push((port, universe)),
+            }
+        }
+    }
+
+    /// The universes routed to the 3D stage's viewers, by port.
+    #[must_use]
+    pub fn stage_routes(&self) -> &[(u16, u16)] {
+        &self.routed
     }
 
     // ── the setlists, and the windows following the engine's song ───────
