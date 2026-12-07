@@ -45,6 +45,17 @@ fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// Where the playhead is going: a locate while playing lands on the next
+/// block (declicked), and nothing renders between ticks here.
+fn heading(engine: &Engine) -> f64 {
+    let state = engine.transport.sent();
+    let now = engine.transport.now();
+    match state.locating.filter(|locate| now < locate.at) {
+        Some(locate) => state.rate.seconds(time::Samples(locate.to.0 - (locate.at - now) as i64)).0,
+        None => state.rate.seconds(state.position_at(now)).0,
+    }
+}
+
 fn offline() -> Engine {
     studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
 }
@@ -97,15 +108,8 @@ impl Rig {
         self.engine.transport.sent().playing
     }
 
-    /// Where the playhead is going: a locate while playing lands on the
-    /// next block (declicked), and nothing renders between ticks here.
     fn at(&self) -> f64 {
-        let state = self.engine.transport.sent();
-        let now = self.engine.transport.now();
-        match state.locating.filter(|locate| now < locate.at) {
-            Some(locate) => state.rate.seconds(time::Samples(locate.to.0 - (locate.at - now) as i64)).0,
-            None => state.rate.seconds(state.position_at(now)).0,
-        }
+        heading(&self.engine)
     }
 
     /// Render `frames`, the audio rendered back.
@@ -1029,4 +1033,182 @@ fn recital_what_an_edit_costs_on_a_lit_song() {
         });
     }
     time("a strip's volume", &|k| project::ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.5 + k as f64 * 0.01 }));
+}
+
+// ── OSC: Ableton Live's own transport (Studio Follow) ────────────────────
+
+/// One recorded message: when it arrived (µs, the recorder's clock) and what
+/// it said.
+struct Recorded {
+    at_us: u64,
+    sent: midi_sync::osc::Transport,
+}
+
+/// The stream Studio Follow sent from Ableton Live 12.4.16 playing a copy
+/// of the recital's Dec 7 set (`fixtures/ableton/stream.txt`, its head says
+/// what was played).
+fn recorded() -> Vec<Recorded> {
+    include_str!("fixtures/ableton/stream.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let number = |n: usize| f64::from(words[n].parse::<f32>().expect("a number"));
+            Recorded {
+                at_us: words[0].parse().expect("µs"),
+                sent: midi_sync::osc::Transport {
+                    stamp_ms: number(1),
+                    beats: number(2),
+                    playing: words[3] == "1",
+                    bpm: number(4),
+                    signature: (words[5].parse().unwrap(), words[6].parse().unwrap()),
+                },
+            }
+        })
+        .collect()
+}
+
+/// Where Live was at `at_us` (the recorder's clock), in beats, while it
+/// played: its clock mapped onto the recorder's by the least delay of the
+/// second each side (the whole recording, so independent of what Studio
+/// works out as it goes), then carried on from the message before.
+fn live_at(stream: &[Recorded], stamps_us: &[f64], at_us: u64) -> Option<f64> {
+    let near = stream.iter().zip(stamps_us).filter(|(r, _)| r.at_us.abs_diff(at_us) <= 1_000_000);
+    let offset = near.map(|(r, stamp)| r.at_us as f64 - stamp).reduce(f64::min)?;
+    let logical = at_us as f64 - offset;
+    let n = stamps_us.partition_point(|stamp| *stamp <= logical).checked_sub(1)?;
+    let sent = stream[n].sent;
+    sent.playing.then(|| sent.beats + (logical - stamps_us[n]) / 1e6 * sent.bpm / 60.0)
+}
+
+/// Studio following Ableton Live over OSC, measured on a recorded stream:
+/// the real packets of Studio Follow, from inside Out Of The Black (beat
+/// 8,760, far past where MIDI's song position reaches), through the gap
+/// and Sleeptalker's tempo changes, a stop, and a jump back. Each burst is
+/// sent over UDP into the engine as it arrived (the MIDI ports' clock a
+/// manual one), the engine rendered up to then and its link ticked; where
+/// its playhead is is compared with where Live was, through the recital's
+/// own follow table. The follow error after settling (200 ms after a
+/// start, a jump or a song change) is printed, held to 23 ms (the goal: a
+/// DMX frame) and to the playhead's 3 ms tolerance (measured: 0.5 ms at
+/// worst, 0.04 ms median).
+#[test]
+fn ableton_over_osc_is_followed_within_23_ms() {
+    let table: Arrangement = serde_json::from_str(include_str!("fixtures/ableton/dec7.arrangement.json")).expect("the table");
+    let stream = recorded();
+    let mut wraps = 0.0;
+    let stamps_us: Vec<f64> = stream
+        .iter()
+        .enumerate()
+        .map(|(n, r)| {
+            if n > 0 && r.sent.stamp_ms < stream[n - 1].sent.stamp_ms - midi_sync::osc::STAMP_WRAP_MS / 2.0 {
+                wraps += 1.0;
+            }
+            (r.sent.stamp_ms + wraps * midi_sync::osc::STAMP_WRAP_MS) * 1_000.0
+        })
+        .collect();
+
+    let engine = offline();
+    engine.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
+    let clock = Clock::manual(0);
+    engine.open_midi(Arc::new(MidiPorts::new("studio follow osc", clock.clone()).unwrap()));
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+
+    // What the engine's follower must read once it has heard a burst.
+    let mut expected = midi_sync::osc::OscFollower::new();
+    let (mut rendered, mut errors_ms, mut settled_from) = (0u64, Vec::new(), 0u64);
+    let mut last: Option<(Option<u64>, f64, u64)> = None;
+    let mut measured = std::collections::BTreeSet::new();
+    let (mut playhead, mut relocations): (Option<(f64, u64)>, u32) = (None, 0);
+    let mut n = 0;
+    while n < stream.len() {
+        // A burst: the messages of one audio buffer, a few µs apart.
+        let mut end = n + 1;
+        while end < stream.len() && stream[end].at_us - stream[end - 1].at_us < 1_000 {
+            end += 1;
+        }
+        let at = stream[end - 1].at_us;
+        clock.set(at);
+        for r in &stream[n..end] {
+            sender.send_to(&midi_sync::osc::encode(&r.sent), ("127.0.0.1", port)).unwrap();
+            expected.message(at, r.sent);
+        }
+        let want = expected.heard(at);
+        until("the burst heard", || {
+            engine.link_tick(at);
+            let following = engine.following();
+            following.position == want.position && following.playing == want.playing
+        });
+        // Rendered up to the burst, counted in frames from the start (so
+        // no rounding builds up).
+        let frames = at * 48 / 1_000 - rendered;
+        if frames > 0 {
+            let mut samples = Vec::new();
+            engine.render_into(frames, &mut samples).unwrap();
+            rendered += frames;
+        }
+        engine.link_tick(at);
+        // A relocation: the playhead moved other than with the time.
+        let now = (heading(&engine), engine.transport.now());
+        if let Some((was, then)) = playhead
+            && engine.transport.sent().playing
+            && (now.0 - was - (now.1 - then) as f64 / 48_000.0).abs() > 0.000_5
+        {
+            relocations += 1;
+        }
+        playhead = Some(now);
+
+        let live = live_at(&stream, &stamps_us, at).map(|beats| table.place_beats(beats, None, false));
+        let (entry, seconds) = match live {
+            Some(Place::Song { entry, seconds }) => (Some(entry), seconds),
+            _ => (None, f64::NAN),
+        };
+        // A start, stop, jump, song change or dropout starts settling again.
+        let jumped = last.is_none_or(|(was, then, at_then)| {
+            was != entry || entry.is_some() && (seconds - then - (at - at_then) as f64 / 1e6).abs() > 0.05 || at - at_then > 250_000
+        });
+        if jumped {
+            settled_from = at + 200_000;
+        }
+        last = Some((entry, seconds, at));
+        n = end;
+        if entry.is_none() || at < settled_from {
+            continue;
+        }
+        assert!(engine.transport.sent().playing, "playing with Live at {seconds} s of song {entry:?}");
+        // Both at the engine's own time (it renders a block at a time, so
+        // it may be up to a block on from the last burst): its playhead,
+        // and where Live was then.
+        let engine_us = engine.transport.now() * 1_000 / 48;
+        if let Some(Place::Song { entry: there, seconds: live }) = live_at(&stream, &stamps_us, engine_us).map(|beats| table.place_beats(beats, None, false))
+            && Some(there) == entry
+        {
+            errors_ms.push((heading(&engine) - live) * 1_000.0);
+            measured.insert(there);
+        }
+    }
+
+    let mut sorted: Vec<f64> = errors_ms.iter().map(|e| e.abs()).collect();
+    sorted.sort_by(f64::total_cmp);
+    let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q) as usize];
+    let mean = errors_ms.iter().sum::<f64>() / errors_ms.len() as f64;
+    eprintln!(
+        "Studio minus Live over {} settled bursts: mean {mean:+.2} ms; |error| median {:.2}, p95 {:.2}, p99 {:.2}, max {:.2} ms; {relocations} relocations",
+        sorted.len(),
+        at(0.5),
+        at(0.95),
+        at(0.99),
+        at(1.0)
+    );
+    assert!(sorted.len() > 2_000, "most of the recording was measured: {}", sorted.len());
+    assert!(at(1.0) <= 23.0, "the follow error stays within 23 ms: {:.2} ms", at(1.0));
+    assert!(at(1.0) <= 3.0, "within the playhead's tolerance once settled: {:.2} ms", at(1.0));
+    // Starts, the song change, the jump back and the dropout, a few
+    // corrections: not a seek a burst.
+    assert!(relocations < 40, "{relocations} relocations");
+    let sleeptalker = table.songs.iter().find(|s| s.title == "Sleeptalker").expect("Sleeptalker in the table");
+    assert!(measured.contains(&sleeptalker.entry) && sleeptalker.start_beats > transport_link::POINTER_BEATS, "measured past MIDI's reach: {measured:?}");
 }

@@ -122,6 +122,12 @@ pub enum Source {
     Link { start_stop: bool },
     /// Another Studio leading on the network.
     Studio,
+    /// An outside player's own transport as Open Sound Control on a UDP
+    /// port of this machine: its song time in beats (never wrapped), play
+    /// and stop, tempo and time signature, each message stamped by the
+    /// sender's clock (`midi-sync`'s `osc`; Ableton Live's "Studio
+    /// Follow" device sends it).
+    Osc { port: u16 },
 }
 
 /// Somewhere Studio's own clock goes when it leads.
@@ -249,6 +255,9 @@ impl Link {
                 {
                     return Err(LinkError::NoPort);
                 }
+                if let Source::Osc { port: 0 } = source {
+                    return Err(LinkError::NoPort);
+                }
                 next.mode = Mode::Follow { source: source.clone() };
                 // A new source is seeking until it's heard.
                 next.heard_ms = None;
@@ -316,7 +325,7 @@ pub enum LinkAction {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum LinkError {
-    #[error("a MIDI source or output needs a port")]
+    #[error("a MIDI or OSC source, or a MIDI output, needs a port")]
     NoPort,
     #[error("leading needs somewhere to send the clock")]
     NothingToLead,
@@ -361,10 +370,14 @@ mod tests {
     }
 
     #[test]
-    fn following_midi_needs_a_port() {
-        for source in [Source::Mtc { port: " ".to_string() }, Source::MidiClock { port: String::new() }] {
+    fn following_midi_or_osc_needs_a_port() {
+        for source in [Source::Mtc { port: " ".to_string() }, Source::MidiClock { port: String::new() }, Source::Osc { port: 0 }] {
             assert_eq!(Link::default().apply(&LinkAction::FollowClock { source }), Err(LinkError::NoPort));
         }
+        let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "osc", "port": 9000}}"#).unwrap();
+        let link = after(&Link::default(), action);
+        assert_eq!(link.mode, Mode::Follow { source: Source::Osc { port: 9000 } });
+        assert_eq!(link.lock_at(0.0), Some(Lock::Seeking));
     }
 
     #[test]

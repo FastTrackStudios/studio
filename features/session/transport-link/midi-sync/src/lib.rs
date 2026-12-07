@@ -24,6 +24,8 @@
 //!   of its own): the song's identity, whatever the position says.
 //! - [`follow`]: what the transport does to follow (play, stop, a locate
 //!   past a tolerance); it never sets the tempo, which is the song's.
+//! - [`osc`]: an outside player's own transport as Open Sound Control
+//!   (song time in beats, never wrapped; each message stamped).
 //! - [`rehearsal`]: what an outside player sends, generated from the
 //!   follow table (for a rehearsal without it, and tests).
 //! - [`ClockLeader`], [`MtcLeader`]: what goes out for one block of the
@@ -508,6 +510,7 @@ impl MtcLeader {
     }
 }
 
+pub mod osc;
 pub mod rehearsal;
 
 #[cfg(test)]
