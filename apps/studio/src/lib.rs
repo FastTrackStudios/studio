@@ -52,3 +52,4 @@ pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
 pub mod studio;
+pub mod venue_read;

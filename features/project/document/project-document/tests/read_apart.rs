@@ -102,3 +102,32 @@ fn caught_up_to(copy: &ProjectDocument, done: impl Fn(&ProjectState) -> bool) ->
         std::thread::yield_now();
     }
 }
+
+/// A song whose history was compacted opens shallow, and is sent to a
+/// window as its shallow snapshot. The window's copy took it as nothing (it
+/// had exported itself, empty, to start its reader), and its reader, sent
+/// changes that carry none of a shallow song, never reached it. The window
+/// takes it, its reader catches up, and it stays current: changes after
+/// are read apart too.
+#[test]
+fn a_window_sent_a_shallow_song_catches_up_and_stays_current() {
+    let mut full = loro_project::LoroProject::new(1);
+    full.execute_all(&song().building_actions()).expect("written");
+    let engine = ProjectDocument::new(3);
+    engine.import_all(&[full.shallow_snapshot()]);
+    let window = ProjectDocument::new(2);
+    window.read_apart(2);
+    let everything = engine.updates_since(Version::NOTHING).expect("a version").expect("the song");
+    window.receive(vec![everything]).expect("taken in");
+    let latest = caught_up(&window);
+    assert!(latest.current, "the reader reached the shallow song");
+    assert_eq!(latest.project, engine.state());
+    assert!(window.latest().current, "and stays current, nothing changing");
+
+    engine.execute_all(&[MixerAction::SetVolume { id: VERB.into(), gain: 0.5 }.into()]).expect("a volume");
+    let update = engine.updates_since(SharedDocument::version(&window)).expect("a version").expect("the volume");
+    window.receive(vec![update]).expect("taken in");
+    let latest = caught_up(&window);
+    assert!(latest.current);
+    assert_eq!(latest.project.mixer.strip(VERB).gain, 0.5);
+}

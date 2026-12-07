@@ -273,6 +273,10 @@ pub struct Screen {
     /// the window in them ([`THEME_EVERY_MS`]).
     theme_files: Rc<RefCell<Option<(String, theme::Watch)>>>,
     theme_looked: Rc<Cell<f64>>,
+    /// The paired venue the stage is drawn from, kept between frames.
+    venue: Rc<RefCell<crate::venue_read::VenueRead>>,
+    /// What [`Screen::stage`] was last drawn from.
+    stage_from: Rc<RefCell<Option<StageFrom>>>,
     /// The library's setlists (which open here, which shown): the setlist
     /// bar's switcher. Empty: no setlist open, and the bar takes no room.
     pub setlists: Signal<Vec<setlist_bar::model::Listed>>,
@@ -289,6 +293,20 @@ pub struct Screen {
     /// The setlist is drawn in the window's own title bar (the shell's,
     /// `native.rs`), not as a row of the window's.
     pub in_title_bar: Rc<Cell<bool>>,
+}
+
+/// What the stage picture was drawn from: the engine's lights, the venue
+/// (as read: one read, one pointer) and the project's version, as one
+/// value of whatever type they make ([`drawn_from_again`]).
+type StageFrom = Box<dyn std::any::Any>;
+
+/// Whether `now` is what `last` was: keep `now` in its place when it isn't.
+fn drawn_from_again<T: PartialEq + 'static>(last: &RefCell<Option<StageFrom>>, now: T) -> bool {
+    let same = last.borrow().as_ref().and_then(|last| last.downcast_ref::<T>()).is_some_and(|last| *last == now);
+    if !same {
+        *last.borrow_mut() = Some(Box::new(now));
+    }
+    same
 }
 
 /// How often the window looks at its theme's files, by its clock: four
@@ -385,6 +403,8 @@ impl Screen {
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             theme_files: Rc::default(),
             theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
+            venue: Rc::default(),
+            stage_from: Rc::default(),
             setlists: Signal::new(Vec::new()),
             set: Signal::new(setlist_bar::model::Set::default()),
             outlines: Signal::new(std::collections::BTreeMap::new()),
@@ -866,7 +886,9 @@ impl Screen {
             let timeline = studio.timeline();
             let now = crate::keys::zoom::Framed::of(&timeline.view);
             let lanes = geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
-            let span = crate::song_views::span_of(part, &studio.project());
+            // The project as this window last took it (`redraw`): asking
+            // the copy again was a clone of the whole project every frame.
+            let span = crate::song_views::span_of(part, &self.project.peek());
             self.song_views.borrow_mut().follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
         };
         if let Some(actions) = to.filter(|actions| !actions.is_empty()) {
@@ -1342,17 +1364,21 @@ impl Screen {
                 let _span = tracing::info_span!("engine.lights").entered();
                 engine.lights()
             };
-            let stage = {
-                let project = self.project.peek();
-                // The paired venue's rig (features/lighting/WIRING.md), else
-                // the session's own.
-                let venue = show_import::pairing::venue(&project);
+            let project = self.project.peek();
+            // The paired venue's rig (features/lighting/WIRING.md), else
+            // the session's own.
+            let venue = self.venue.borrow_mut().of(show_import::pairing::link(&project), &project.show.profile, now, || show_import::pairing::venue(&project));
+            // Drawn again only when the lights, the venue or the project
+            // moved: reading every fixture a frame was 40% of an idle
+            // stage desk's thread.
+            let drawn_from = (lights, venue.as_ref().map(|venue| std::sync::Arc::as_ptr(venue) as usize), self.project_version.borrow().clone());
+            if !drawn_from_again(&self.stage_from, drawn_from) {
                 let (patch, fixtures) = venue.as_ref().map_or((&project.patch, &project.fixtures), |venue| (&venue.patch, &venue.fixtures));
-                stage_picture::picture(patch, fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)))
-            };
-            let mut shown = self.stage;
-            if shown.peek().as_ref() != Some(&stage) {
-                shown.set(Some(stage));
+                let stage = stage_picture::picture(patch, fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)));
+                let mut shown = self.stage;
+                if shown.peek().as_ref() != Some(&stage) {
+                    shown.set(Some(stage));
+                }
             }
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
@@ -2800,13 +2826,17 @@ pub(crate) fn StagePanel() -> Element {
 #[component]
 fn CueEditorPanel() -> Element {
     let screen: Screen = use_context();
-    let project = screen.project.read().clone();
-    let timeline = screen.timeline.read().clone();
     let playhead = f64::from((screen.playhead)());
-    let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
-    let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+    // Read in place: drawn again as the playhead moves, a copy of the
+    // whole project and timeline a frame was a third of a playing thread.
+    let editor = {
+        let (project, timeline) = (screen.project.read(), screen.timeline.read());
+        let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
+        let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+        item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead))
+    };
     let hand = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().hand());
-    let editor = item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead)).map(|editor| lighting_item_view::model::Editor { hand, ..editor });
+    let editor = editor.map(|editor| lighting_item_view::model::Editor { hand, ..editor });
     let look = ::theme::current::use_look();
     let look = lighting_item_view::EditorLook {
         ground: look.chrome.surface_sunken.css(),
@@ -2893,5 +2923,18 @@ mod playhead_tests {
         assert!((drawn - (28.2352 + 1.0 - 0.68)).abs() < 1e-3, "{drawn}");
         assert_eq!(heard(now, 0), now, "no latency: the frame handed is the one heard");
         assert_eq!(heard(10, 480), 0, "never before the clock's start");
+    }
+
+    /// The stage is drawn again only when what it's drawn from moved: the
+    /// same lights, venue and project a frame later draw nothing.
+    #[test]
+    fn the_stage_is_drawn_again_only_when_what_it_is_drawn_from_moves() {
+        let last = std::cell::RefCell::new(None);
+        let lit = |level: u8| (Some([level; 4]), Some(7_usize), Some(vec![1_u8]));
+        assert!(!super::drawn_from_again(&last, lit(0)), "the first frame draws");
+        assert!(super::drawn_from_again(&last, lit(0)), "the same again draws nothing");
+        assert!(!super::drawn_from_again(&last, lit(255)), "the lights moved");
+        assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![1_u8]))), "unpaired");
+        assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![2_u8]))), "the project moved");
     }
 }

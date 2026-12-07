@@ -440,10 +440,24 @@ impl LoroProject {
         // the import takes it without error). It gets the copy as it is,
         // folded the same way, as old Studio sent a newcomer its shallow
         // snapshot.
-        if self.doc.is_shallow() && !self.doc.shallow_since_frontiers().iter().all(|id| theirs.includes_id(id)) {
+        if self.folded_past(&theirs) {
             return Ok(Some(self.shallow_snapshot()));
         }
         Ok(Some(changes_since(&self.doc, &theirs)))
+    }
+
+    /// Whether this copy is shallow and folded at a point a copy at
+    /// `theirs` hasn't reached: what it lacks can't be sent as changes
+    /// (they'd carry none of the song), only as the copy itself.
+    fn folded_past(&self, theirs: &VersionVector) -> bool {
+        self.doc.is_shallow() && !self.doc.shallow_since_frontiers().iter().all(|id| theirs.includes_id(id))
+    }
+
+    /// [`folded_past`](Self::folded_past) for a copy at `their_version` (a
+    /// [`version`](Self::version)): it's sent [`shallow_snapshot`](Self::shallow_snapshot),
+    /// taken in by a copy with nothing, not [`missing_from`](Self::missing_from).
+    pub fn is_folded_past(&self, their_version: &[u8]) -> bool {
+        self.folded_past(&VersionVector::decode(their_version).unwrap_or_default())
     }
 
     /// Take in changes from other copies one by one: every one that is a
