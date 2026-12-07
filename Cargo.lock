@@ -11296,6 +11296,7 @@ dependencies = [
  "light-patch",
  "lighting-data",
  "lighting-item",
+ "patch",
  "peniko 0.6.1",
  "project",
  "realtime-thread",
