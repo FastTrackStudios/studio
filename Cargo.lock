@@ -13208,15 +13208,22 @@ dependencies = [
 name = "notation-view"
 version = "0.1.0"
 dependencies = [
+ "anyrender",
+ "anyrender_vello",
+ "blitz-dom",
  "chart",
  "chart-editing",
  "chord-chart",
  "dioxus",
+ "dioxus-native-dom",
  "engraver",
  "engraving-canvas",
+ "fontique 0.12.0",
+ "frame",
  "futures-timer",
  "keyflow-lang",
  "kurbo 0.13.1",
+ "peniko 0.6.1",
  "tempo-map",
  "theme",
  "tool",

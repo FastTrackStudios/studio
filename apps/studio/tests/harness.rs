@@ -97,7 +97,7 @@ fn the_stage_desks_chart_window_is_the_chart_over_the_lyrics() {
     let options = studio::harness::Options { size: (width, height), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
     let mut harness = studio::harness::Harness::open(&folder, options).expect("the session opens");
     harness.join("Cody").expect("a window");
-    harness.frames(10);
+    until_the_chart_is_drawn(&mut harness);
     harness.shot("Cody", &base.join("chart-and-lyrics.png")).expect("pictured");
     let window = &harness.people[0].window;
     let chart = window.find("[data-engraved-page]").expect("the chart is drawn");
@@ -256,9 +256,10 @@ fn the_stage_desks_chart_draws_its_pages_once_while_the_song_plays() {
     let options = studio::harness::Options { size: (1440, 2560), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
     let mut harness = studio::harness::Harness::open(&folder, options).expect("the session opens");
     harness.join("Cody").expect("a window");
-    harness.frames(20);
-    let drawn = notation_view::pictures_drawn();
-    assert!(drawn > 0, "the pages are drawn");
+    until_the_chart_is_drawn(&mut harness);
+    let placed = notation_view::pages_placed();
+    let painted = notation_view::pictures::painted();
+    assert!(placed > 0, "the pages are placed");
     let from = f64::from((harness.people[0].screen.playhead)());
     harness.transport(transport::TransportAction::Play).expect("it plays");
     let mut frames: Vec<f64> = (0..120)
@@ -271,10 +272,26 @@ fn the_stage_desks_chart_draws_its_pages_once_while_the_song_plays() {
     let to = f64::from((harness.people[0].screen.playhead)());
     frames.sort_by(f64::total_cmp);
     let (median, worst) = (frames[frames.len() / 2], frames[frames.len() - 1]);
-    let again = notation_view::pictures_drawn() - drawn;
-    eprintln!("stage chart playing: a frame {median:.2} ms median, {worst:.2} ms at worst (tick, network, layout and scene, headless); pages drawn again: {again}");
+    let again = notation_view::pages_placed() - placed;
+    // Every drawer's, any test's: what this one painted is none of it.
+    let painted = notation_view::pictures::painted() - painted;
+    eprintln!("stage chart playing: a frame {median:.2} ms median, {worst:.2} ms at worst (tick, network, layout and scene, headless); pages placed again: {again}, painted anywhere meanwhile: {painted}");
     assert!(to > from + 0.5, "the song played: {from} s to {to} s");
-    assert_eq!(again, 0, "no page drawn again while it plays");
+    assert_eq!(again, 0, "no page placed again while it plays");
+}
+
+/// Frames until the chart's pages are placed (they're engraved and painted
+/// on a thread of their own) and its bars are found, and two more.
+fn until_the_chart_is_drawn(harness: &mut studio::harness::Harness) {
+    for _ in 0..20_000 {
+        harness.frames(1);
+        let window = &harness.people[0].window;
+        if window.find("[data-page]").is_some() && window.find("[data-kind=bar]").is_some() {
+            harness.frames(2);
+            return;
+        }
+    }
+    panic!("the chart's pages never came");
 }
 
 /// A song laid by a chart with a lyric lane, under `base`: its folder.
