@@ -190,6 +190,13 @@ pub struct Screen {
     pub fakes: Option<Rc<RefCell<crate::fakes::Fakes>>>,
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
+    /// The transport link as the engine reads it, what the setlist hears,
+    /// the song Ableton is in, and whether the mode menu is open: the top
+    /// bar's mode selector (`link_mode`).
+    pub link: Signal<transport_link::Following>,
+    pub hearing: Signal<setlist::Hearing>,
+    pub link_song: Signal<Option<String>>,
+    pub link_menu: Signal<bool>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -361,6 +368,10 @@ impl Screen {
             bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
             fakes: crate::fakes::Fakes::from_env().map(|fakes| Rc::new(RefCell::new(fakes))),
             playhead: Signal::new(0.0),
+            link: Signal::new(transport_link::Following::default()),
+            hearing: Signal::new(setlist::Hearing::default()),
+            link_song: Signal::new(None),
+            link_menu: Signal::new(false),
             transport: Signal::new(Shown {
                 playing: false,
                 looping: false,
@@ -1436,6 +1447,7 @@ impl Screen {
         {
             let _span = tracing::info_span!("ui.follow_transport").entered();
             self.follow_transport();
+            self.follow_link();
         }
         {
             let _span = tracing::info_span!("ui.follow_levels").entered();
@@ -1532,6 +1544,56 @@ impl Screen {
     }
 
     /// The playhead and the transport bar, from the engine's transport.
+    /// The transport link as the engine reads it, what the setlist hears
+    /// and the song Ableton is in: the mode selector's, told when changed.
+    fn follow_link(&self) {
+        use setlist::SetPerformer as _;
+        let Some(hub) = &self.platform.hub else { return };
+        let (following, hearing, song) = {
+            let hub = hub.borrow();
+            let engine = hub.engine();
+            let following = engine.following();
+            let hearing = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.hearing).unwrap_or_default();
+            let song = match following.place {
+                Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
+                _ => None,
+            };
+            (following, hearing, song)
+        };
+        let (mut link, mut heard, mut link_song) = (self.link, self.hearing, self.link_song);
+        if *link.peek() != following {
+            link.set(following);
+        }
+        if *heard.peek() != hearing {
+            heard.set(hearing);
+        }
+        if *link_song.peek() != song {
+            link_song.set(song);
+        }
+    }
+
+    /// A pick of the mode selector's: the link's actions on the engine,
+    /// then what the setlist hears (when one is open).
+    pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
+        use setlist::SetPerformer as _;
+        let Some(hub) = &self.platform.hub else { return };
+        let (changes, hearing) = crate::link_mode::actions(choice);
+        let by = self.platform.studio.borrow().who().author;
+        let mut refused = self.refused;
+        for change in changes {
+            let done = hub.borrow().engine().run(Request { by, action: Action::TransportLink(change) });
+            if let Err(why) = done {
+                refused.set(Some(why.to_string()));
+                return;
+            }
+        }
+        let open = hub.borrow().engine().performer().and_then(|performer| performer.performance()).is_some();
+        if let (Some(by), true) = (hearing, open) {
+            self.perform(setlist::PerformAction::Hear { by });
+        }
+        self.follow_link();
+    }
+
     fn follow_transport(&self) {
         let (state, now) = {
             let studio = self.platform.studio.borrow();
@@ -1697,6 +1759,18 @@ pub fn App() -> Element {
             RefusedLine {}
             KeyLine {}
             PerfLine {}
+            // The mode selector's menu, over everything at the top right
+            // (the bar's slot would clip it).
+            crate::link_mode::Menu {
+                following: screen.link,
+                hearing: screen.hearing,
+                song: screen.link_song,
+                open: screen.link_menu,
+                on_choose: {
+                    let screen = screen.clone();
+                    move |choice| screen.choose_link_mode(choice)
+                },
+            }
         }
     }
 }
@@ -1729,16 +1803,25 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     rsx! {
-        setlist_bar::SetlistTitle {
-            setlists: screen.setlists,
-            set: screen.set,
-            outlines: screen.outlines,
-            project: screen.project,
-            playhead: screen.playhead,
-            left_at: screen.left_at,
-            navigator: screen.navigator,
-            width,
-            on_perform,
+        div {
+            style: "width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
+            div {
+                style: "flex:1 1 0; min-width:0; height:100%; position:relative;",
+                setlist_bar::SetlistTitle {
+                    setlists: screen.setlists,
+                    set: screen.set,
+                    outlines: screen.outlines,
+                    project: screen.project,
+                    playhead: screen.playhead,
+                    left_at: screen.left_at,
+                    navigator: screen.navigator,
+                    width: width - crate::link_mode::FACE_WIDTH,
+                    on_perform,
+                }
+            }
+            // The mode selector, at the bar's right end (old Studio's
+            // Stems | Reference switch's place).
+            crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
         }
     }
 }

@@ -163,6 +163,26 @@ impl Arrangement {
         self.songs.iter().any(|song| song.note.is_some())
     }
 
+    /// The set's beats at `seconds` of song `entry`'s session: where to send
+    /// the outside player to be there (the other way from [`Self::place_beats`]).
+    /// `None` for no such song.
+    pub fn beats_in(&self, entry: u64, seconds: f64) -> Option<f64> {
+        let song = self.songs.iter().find(|song| song.entry == entry)?;
+        Some(self.beats_at(self.seconds_at(song.start_beats) + seconds - song.session_start))
+    }
+
+    /// The song after (`forward`) or before the one `beats` is in, in the
+    /// set's order; between songs, the one after or before the place.
+    pub fn song_beside(&self, beats: f64, forward: bool) -> Option<&OutsideSong> {
+        let here = self.song_at(beats).map_or(beats, |song| song.start_beats);
+        let songs = self.songs.iter();
+        if forward {
+            songs.filter(|song| song.start_beats > here).min_by(|a, b| a.start_beats.total_cmp(&b.start_beats))
+        } else {
+            songs.filter(|song| song.start_beats < here).max_by(|a, b| a.start_beats.total_cmp(&b.start_beats))
+        }
+    }
+
     fn song_at(&self, beats: f64) -> Option<&OutsideSong> {
         self.songs.iter().find(|song| beats >= song.start_beats && beats < song.end_beats)
     }
@@ -247,6 +267,32 @@ mod tests {
         assert_eq!(set.seconds_at(160.0), 110.0, "60 bpm after beat 100");
         assert_eq!(set.beats_at(110.0), 160.0);
         assert_eq!(set.beats_at(25.0), 50.0);
+    }
+
+    #[test]
+    fn a_song_s_seconds_are_the_set_s_beats_and_back() {
+        let set = set(false);
+        // Song 2 starts at beat 300 (60 bpm there): 10 s in is beat 310.
+        assert_eq!(set.beats_in(2, 10.0), Some(310.0));
+        assert_eq!(set.place_beats(310.0, None, false), Place::Song { entry: 2, seconds: 10.0 });
+        // Song 1 from beat 8 (4 s): 56 s in is 60 s, past the change at beat
+        // 100 (50 s), 10 beats at 60 bpm.
+        assert_eq!(set.beats_in(1, 56.0), Some(110.0));
+        let parted = Arrangement { songs: vec![OutsideSong { session_start: 1_000.0, ..song(1, 8.0, 200.0, None) }], ..set.clone() };
+        assert_eq!(parted.beats_in(1, 1_016.0), Some(40.0), "a part of a longer session");
+        assert_eq!(set.beats_in(9, 0.0), None);
+    }
+
+    #[test]
+    fn the_song_beside_a_place() {
+        let set = set(false);
+        let entry = |song: Option<&OutsideSong>| song.map(|song| song.entry);
+        assert_eq!(entry(set.song_beside(310.0, true)), Some(3), "from inside song 2");
+        assert_eq!(entry(set.song_beside(310.0, false)), Some(1));
+        assert_eq!(entry(set.song_beside(250.0, true)), Some(2), "between songs");
+        assert_eq!(entry(set.song_beside(250.0, false)), Some(1));
+        assert_eq!(entry(set.song_beside(4_300.0, true)), None, "after the last");
+        assert_eq!(entry(set.song_beside(20.0, false)), None, "before the first");
     }
 
     #[test]

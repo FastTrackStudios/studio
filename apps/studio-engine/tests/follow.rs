@@ -1212,3 +1212,185 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     let sleeptalker = table.songs.iter().find(|s| s.title == "Sleeptalker").expect("Sleeptalker in the table");
     assert!(measured.contains(&sleeptalker.entry) && sleeptalker.start_beats > transport_link::POINTER_BEATS, "measured past MIDI's reach: {measured:?}");
 }
+
+// ── Remote: Studio controls Ableton, and follows it ──────────────────────
+
+/// Ableton Live as Studio Follow makes it look: its transport sent every
+/// 10 ms, commands taken on a socket of its own. Its clock is the test's.
+struct Live {
+    commands: std::net::UdpSocket,
+    to: std::net::UdpSocket,
+    port: u16,
+    beats: f64,
+    playing: bool,
+}
+
+impl Live {
+    fn new(port: u16) -> Live {
+        let commands = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        commands.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        Live { commands, to: std::net::UdpSocket::bind("127.0.0.1:0").unwrap(), port, beats: 0.0, playing: false }
+    }
+
+    fn command_port(&self) -> u16 {
+        self.commands.local_addr().unwrap().port()
+    }
+
+    /// The command Studio sent (waiting for it), done.
+    fn take(&mut self) -> midi_sync::osc::Command {
+        use midi_sync::osc::Command;
+        let mut buffer = [0u8; 256];
+        let size = self.commands.recv(&mut buffer).expect("a command");
+        let command = midi_sync::osc::parse_command(&buffer[..size]).expect("a command");
+        match command {
+            Command::Play => self.playing = true,
+            Command::Stop => self.playing = false,
+            Command::Seek { beats } => self.beats = beats,
+            Command::PlayAt { beats } => (self.beats, self.playing) = (beats, true),
+        }
+        command
+    }
+
+    /// Nothing was sent.
+    fn nothing_sent(&self) -> bool {
+        self.commands.set_nonblocking(true).unwrap();
+        let none = self.commands.recv(&mut [0u8; 256]).is_err();
+        self.commands.set_nonblocking(false).unwrap();
+        none
+    }
+
+    /// What it sends at `at_us`, as the wire carries it (32-bit floats).
+    fn message(&self, at_us: u64) -> midi_sync::osc::Transport {
+        let wire = |x: f64| f64::from(x as f32);
+        midi_sync::osc::Transport { stamp_ms: wire((at_us as f64 / 1_000.0) % midi_sync::osc::STAMP_WRAP_MS), beats: wire(self.beats), playing: self.playing, bpm: 120.0, signature: (4, 4) }
+    }
+}
+
+/// The engine following Live over OSC and controlling it, on a manual
+/// clock; what its follower must read.
+struct Remote {
+    engine: Engine,
+    clock: Clock,
+    live: Live,
+    expected: midi_sync::osc::OscFollower,
+    at: u64,
+}
+
+impl Remote {
+    /// `ms` of Live, 10 ms at a time: each message sent and heard, the
+    /// engine rendered and its link ticked. The first tick the engine's
+    /// playhead is within 3 ms of where Live is in song 2 (from beat
+    /// 4,100 at 120 bpm).
+    fn run(&mut self, ms: u64) -> Option<u64> {
+        let mut reached = None;
+        for _ in 0..ms / 10 {
+            let before = self.at;
+            self.at += 10_000;
+            if self.live.playing {
+                self.live.beats += 0.01 * 2.0;
+            }
+            self.clock.set(self.at);
+            let sent = self.live.message(self.at);
+            self.live.to.send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port)).unwrap();
+            self.expected.message(self.at, sent);
+            let want = self.expected.heard(self.at);
+            let at = self.at;
+            until("Live heard", || {
+                self.engine.link_tick(at);
+                let following = self.engine.following();
+                following.position == want.position && following.playing == want.playing
+            });
+            let frames = self.at * 48 / 1_000 - before * 48 / 1_000;
+            self.engine.render_into(frames, &mut Vec::new()).unwrap();
+            self.engine.link_tick(self.at);
+            if reached.is_none() && (heading(&self.engine) - (self.live.beats - 4_100.0) / 2.0).abs() < 0.003 {
+                reached = Some(self.at);
+            }
+        }
+        reached
+    }
+}
+
+/// Studio as Live's remote, with a Live that answers: a bar of song 2
+/// clicked (the song gone to, then the place) is sent as the set's exact
+/// beat, and Studio's own playhead moves only once Live is heard there;
+/// play goes as `play_at` Studio's place; Live moving on its own is
+/// followed and nothing is sent back; detached, Studio is its own and
+/// sends nothing; attached again, it goes where Live is. How long from a
+/// command to the playhead there is printed (Live answering on its next
+/// message, as Studio Follow does).
+#[test]
+fn studio_controls_ableton_and_follows_it_with_no_echo() {
+    use midi_sync::osc::Command;
+    use setlist::{EntryId, PerformAction};
+    let (_root, engine, mut table) = two_sessions();
+    for song in &mut table.songs {
+        song.note = None;
+    }
+    let clock = Clock::manual(0);
+    engine.open_midi(Arc::new(MidiPorts::new("studio remote", clock.clone()).unwrap()));
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let live = Live::new(port);
+    run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}})).unwrap();
+    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    rig.live.beats = 10.0;
+    rig.run(200);
+    assert_eq!(rig.engine.following().place, Some(Place::Song { entry: 1, seconds: 5.0 }));
+    assert_eq!(rig.engine.following().role, transport_link::Role::Remote);
+
+    // Song 2, then bar 3 of it (beat 8 at 120 bpm: 4 s), as a window does.
+    rig.engine.run(Request { by: session::Author::LOCAL, action: Action::Perform(PerformAction::GoToSong { entry: EntryId(2) }) }).unwrap();
+    assert_eq!(current(&rig.engine), 1, "Studio stays until Live is heard there");
+    assert_eq!(rig.live.take(), Command::Seek { beats: 4_100.0 });
+    rig.run(50);
+    assert_eq!(current(&rig.engine), 2, "Live heard at song 2: Studio follows it there");
+    rig.engine.played.execute(transport::TransportAction::Seek { seconds: 4.0 }).unwrap();
+    assert!((heading(&rig.engine) - 0.0).abs() < 1e-6, "not moved before Live is heard: {}", heading(&rig.engine));
+    let asked_at = rig.at;
+    assert_eq!(rig.live.take(), Command::Seek { beats: 4_108.0 }, "bar 3 of song 2 is the set's beat 4,108");
+    let seeked = rig.run(50).expect("followed to bar 3");
+    assert!(!rig.engine.following().asked, "Live heard there: confirmed");
+    assert!(!rig.engine.transport.sent().playing);
+
+    rig.engine.played.execute(transport::TransportAction::Play).unwrap();
+    assert!(!rig.engine.transport.sent().playing, "not played here until Live plays");
+    assert_eq!(rig.live.take(), Command::PlayAt { beats: 4_108.0 });
+    rig.run(500);
+    assert!(rig.engine.transport.sent().playing);
+    let error_ms = (heading(&rig.engine) - (rig.live.beats - 4_100.0) / 2.0) * 1_000.0;
+    assert!(error_ms.abs() < 3.0, "playing with Live: {error_ms:.2} ms");
+    assert!(rig.live.nothing_sent(), "following Live sent nothing back");
+
+    // Live moves on its own: followed, nothing sent back.
+    rig.live.beats = 4_120.0;
+    let jumped = rig.at;
+    let followed = rig.run(100).expect("followed Live's own jump");
+    assert!(rig.live.nothing_sent(), "no echo of Live's own move");
+    eprintln!(
+        "command to Studio there: seek {:.0} ms, Live's own jump {:.0} ms (Live answering on its next message, 10 ms)",
+        (seeked - asked_at) as f64 / 1e3,
+        (followed - jumped) as f64 / 1e3
+    );
+
+    // Detached: Studio's own; nothing sent, Live not followed.
+    run(&rig.engine, "transport_link.detach", json!({})).unwrap();
+    assert!(rig.engine.following().detached || { rig.run(10); rig.engine.following().detached });
+    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played.execute(transport::TransportAction::Seek { seconds: 1.0 }).unwrap();
+    rig.run(200);
+    assert!(rig.live.nothing_sent(), "detached, nothing goes to Live");
+    assert!(rig.live.playing, "Live plays on");
+    assert!(!rig.engine.transport.sent().playing && (heading(&rig.engine) - 1.0).abs() < 1e-6, "Studio where it was put: {}", heading(&rig.engine));
+    assert_eq!(rig.engine.following().health(), transport_link::Health::Off);
+
+    // Attached again: where Live is, nothing pushed.
+    run(&rig.engine, "transport_link.attach", json!({})).unwrap();
+    let live_seconds = |live: &Live| (live.beats - 4_100.0) / 2.0;
+    rig.run(50);
+    assert!(rig.live.nothing_sent(), "attaching pushes nothing");
+    assert!(rig.engine.transport.sent().playing);
+    assert!((heading(&rig.engine) - live_seconds(&rig.live)).abs() < 0.003, "with Live again: {} for {}", heading(&rig.engine), live_seconds(&rig.live));
+    assert_eq!(rig.engine.following().health(), transport_link::Health::Good);
+}

@@ -29,6 +29,30 @@ follow table (`studio follow-table <set.als> <setlist id>`):
 {"action": "transport_link.follow_clock", "source": {"kind": "osc", "port": 9000}}
 ```
 
+## Studio as its remote
+
+Studio can control Live as well as follow it (the mode selector's Remote
+Ableton, or `transport_link.control_remote`):
+
+```json
+{"action": "transport_link.control_remote", "remote": {"host": "192.168.1.9", "port": 9001}}
+```
+
+The device takes `/studio/command play | stop | seek <beats> | play_at
+<beats>` on UDP 9001 and moves Live through the Live API as AbleSet does:
+a seek sets `start_time` (the start marker) then `current_song_time`;
+`play_at` seeks so, then `start_playing`. A seek while playing jumps at
+once (not quantized). Studio's own playhead moves only when Live is heard
+there, so nothing echoes.
+
+Max's `udpreceive` can't see who sent a command: the port listens on every
+interface of the Mac. On the show's cable network that's battleship; on
+the house Wi-Fi anyone could. If that matters, the Mac's firewall (System
+Settings → Network → Firewall, on, then Live allowed) and the router keep
+it; with the firewall off (as on voyager now) nothing asks to be clicked,
+and with it on, macOS asks once to let **Live** accept incoming
+connections: click **Allow**.
+
 ## What it sends
 
 `/studio/follow <stamp> <beats> <playing> <bpm> <num> <den>`: the stamp is

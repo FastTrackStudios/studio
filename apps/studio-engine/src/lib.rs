@@ -257,6 +257,12 @@ pub fn action_schema() -> schemars::Schema {
 pub struct Engine {
     pub clock: ClockRef,
     pub transport: TransportRef,
+    /// The transport a person plays (a window, an agent): the engine's own,
+    /// or, Studio an outside player's remote, that player's (play, stop and
+    /// seek sent to it; the engine's moves as it's heard to). What follows
+    /// an outside player moves `transport`, never this, so nothing it does
+    /// is sent back.
+    pub played: TransportRef,
     pub project: ProjectRef,
     /// The same document as `project`, for what only a session does: its
     /// folder made, opened and saved, text imported.
@@ -361,7 +367,7 @@ pub struct Engine {
     surfaces: Mutex<Hosted>,
     /// How the transport keeps time with the outside, and the clock it
     /// follows.
-    link: Mutex<LinkHost>,
+    link: Arc<Mutex<LinkHost>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -697,11 +703,16 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     // The session it starts in (empty) needs no on-open steps: an action
     // run on it later doesn't take them for a new song.
     let opens_at_start = session.opens();
+    // Every play, stop and seek told (`transport.moved`).
+    let heard: TransportRef = Arc::new(Traced(parts::transport::Heard { inner: transport, session: session.clone(), mix: Arc::clone(&mix) }));
+    let project: ProjectRef = Arc::new(Traced(session.clone()));
+    let link = Arc::new(Mutex::new(LinkHost::default()));
     Ok(Engine {
         clock,
-        // Every play, stop and seek told (`transport.moved`).
-        transport: Arc::new(Traced(parts::transport::Heard { inner: transport, session: session.clone(), mix: Arc::clone(&mix) })),
-        project: Arc::new(Traced(session.clone())),
+        transport: heard.clone(),
+        // What a person plays: in remote mode, the outside player's.
+        played: Arc::new(parts::transport::Played { inner: heard, link: link.clone(), project: project.clone() }),
+        project,
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
         listening: Arc::new(Traced(
@@ -750,7 +761,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             host: surface_host::SurfaceHost::new(actions::is_action),
             heard: BTreeMap::new(),
         }),
-        link: Mutex::new(LinkHost::default()),
+        link,
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,

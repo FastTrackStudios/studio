@@ -2,14 +2,24 @@
 """Write `Studio Follow.amxd`: the Max for Live audio effect that sends
 Ableton Live's transport to Studio as OSC (`midi-sync`'s `osc` module).
 
-    python3 make-device.py [host] [port] [out]   (default 192.168.1.128 9000)
+    python3 make-device.py [host] [port] [out] [command port]
+                                   (default 192.168.1.128 9000, commands on 9001)
 
 Every 5 ms of the scheduler's logical time (`clocker`) it polls `plugsync~` (the
 host's transport, read on the audio thread) and sends
 
     /studio/follow <stamp ms mod 65536> <beats> <playing> <bpm> <num> <den>
 
-to `udpsend`. Audio passes straight through (`plugin~` to `plugout~`).
+to `udpsend`. It takes Studio's commands on UDP `command port` (9001),
+
+    /studio/command play | stop | seek <beats> | play_at <beats>
+
+through the Live API (`live.object` on `live_set`), as AbleSet jumps: a
+seek sets `start_time` (the start marker play starts from) then
+`current_song_time`; `play_at` seeks so, then `start_playing`; `play` is
+`continue_playing`, `stop` is `stop_playing`. (Setting only
+`current_song_time` while stopped leaves the start marker, and play starts
+there.) Audio passes straight through (`plugin~` to `plugout~`).
 The .amxd is a 32-byte header, then the patcher as JSON.
 """
 
@@ -19,6 +29,7 @@ import sys
 
 HOST = sys.argv[1] if len(sys.argv) > 1 else "192.168.1.128"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 9000
+COMMANDS = int(sys.argv[4]) if len(sys.argv) > 4 else 9001
 
 boxes = []
 lines = []
@@ -86,8 +97,40 @@ wire("message", 0, "address", 0)
 box("send", f"udpsend {HOST} {PORT}", 200, 440, 1, 0)
 wire("address", 0, "send", 0)
 
+# Studio's commands: the song, found on load, moved through the Live API.
+box("song_path", "path live_set", 600, 20, 2, 1, [""], maxclass="message")
+box("load_song", "t b", 600, 0, 1, 1, ["bang"])
+wire("load", 0, "load_song", 0)
+wire("load_song", 0, "song_path", 0)
+box("live_path", "live.path", 600, 50, 1, 3, ["", "", ""])
+wire("song_path", 0, "live_path", 0)
+box("song", "live.object", 600, 300, 2, 1, [""])
+wire("live_path", 0, "song", 1)
+box("hear", f"udpreceive {COMMANDS}", 760, 20, 1, 1, [""])
+box("commands", "route /studio/command", 760, 60, 1, 2, ["", ""])
+wire("hear", 0, "commands", 0)
+box("verbs", "route play stop seek play_at", 760, 100, 1, 5, ["", "", "", "", ""])
+wire("commands", 0, "verbs", 0)
+box("do_play", "call continue_playing", 760, 160, 2, 1, [""], maxclass="message")
+box("do_stop", "call stop_playing", 900, 160, 2, 1, [""], maxclass="message")
+box("do_seek", "t f f", 980, 200, 1, 2, ["float", "float"])
+box("set_start", "prepend set start_time", 1060, 240, 1, 1, [""])
+box("set_time", "prepend set current_song_time", 940, 240, 1, 1, [""])
+wire("do_seek", 1, "set_start", 0)
+wire("do_seek", 0, "set_time", 0)
+box("do_start", "call start_playing", 1100, 160, 2, 1, [""], maxclass="message")
+box("play_at", "t b f", 1060, 140, 1, 2, ["bang", "float"])
+wire("verbs", 0, "do_play", 0)
+wire("verbs", 1, "do_stop", 0)
+wire("verbs", 2, "do_seek", 0)
+wire("verbs", 3, "play_at", 0)
+wire("play_at", 1, "do_seek", 0)
+wire("play_at", 0, "do_start", 0)
+for verb in ("do_play", "do_stop", "set_start", "set_time", "do_start"):
+    wire(verb, 0, "song", 0)
+
 # On the device: where it sends, the place it says, and two other hosts.
-box("title", f"Studio Follow → {HOST}:{PORT}", 20, 480, 1, 0, maxclass="comment", presentation=[4.0, 2.0, 170.0, 18.0])
+box("title", f"Studio Follow → {HOST}:{PORT} ← :{COMMANDS}", 20, 480, 1, 0, maxclass="comment", presentation=[4.0, 2.0, 200.0, 18.0])
 box("beats", "", 360, 300, 1, 2, ["", "bang"], maxclass="flonum", presentation=[4.0, 24.0, 90.0, 20.0], format=6, parameter_enable=0)
 wire("sync", 6, "beats", 0)
 box("playing", "", 470, 300, 1, 1, ["int"], maxclass="toggle", presentation=[100.0, 24.0, 20.0, 20.0], parameter_enable=0)
@@ -118,7 +161,7 @@ patcher = {
         "boxanimatetime": 500,
         "enablehscroll": 1,
         "enablevscroll": 1,
-        "devicewidth": 180.0,
+        "devicewidth": 210.0,
         "description": "Sends Live's transport to Studio as OSC",
         "digest": "",
         "tags": "",
@@ -157,4 +200,4 @@ header = b"ampf" + struct.pack("<I", 4) + b"aaaa" + b"meta" + struct.pack("<I", 
 out = sys.argv[3] if len(sys.argv) > 3 else "Studio Follow.amxd"
 with open(out, "wb") as f:
     f.write(header + b"ptch" + struct.pack("<I", len(text)) + text)
-print(f"wrote {out}: {HOST}:{PORT}")
+print(f"wrote {out}: {HOST}:{PORT}, commands on {COMMANDS}")

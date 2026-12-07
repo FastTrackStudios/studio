@@ -222,6 +222,10 @@ impl Hub {
     pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
         use setlist::SetPerformer as _;
         let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        // Studio a remote: the outside player moves, the setlist as it's heard to.
+        if let Some(sent) = self.engine.remote_perform(&action) {
+            return sent;
+        }
         let performer = self.engine.performer().ok_or_else(not_here)?;
         let started = std::time::Instant::now();
         self.sets.leave(self.position());
@@ -298,7 +302,7 @@ impl Hub {
                             shared: fresh.shared,
                             carrier,
                             invite,
-                            transport: self.engine.transport.clone(),
+                            transport: self.engine.played.clone(),
                         },
                         now_ms,
                     );

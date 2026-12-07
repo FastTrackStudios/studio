@@ -1473,6 +1473,10 @@ actions! {
         SetClockOffset "set_clock_offset" Changes,
         SetFrameRate "set_frame_rate" Changes,
         SetArrangement "set_arrangement" Changes,
+        ControlRemote "control_remote" Changes,
+        SetRole "set_role" Changes,
+        Detach "detach" Changes,
+        Attach "attach" Changes,
     }
     KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
         AddProfile "add_profile" Changes,
