@@ -158,6 +158,12 @@ impl Engine {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let Mode::Follow { source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }) } = host.link.mode.clone() else {
                 host.following = Following::default();
+                // Following over: the rate it pulled to goes with it.
+                if host.by_rate.seeks() > 0 || host.by_rate.rate() != 1.0 {
+                    host.by_rate = midi_sync::ByRate::default();
+                    drop(host);
+                    let _ = self.move_transport(transport::TransportAction::SetPlayRate { rate: 1.0 });
+                }
                 return;
             };
             let messages: Vec<(u64, Vec<u8>)> = host.heard.as_ref().map(|from| from.try_iter().collect()).unwrap_or_default();
@@ -225,21 +231,29 @@ impl Engine {
                 quiet_ms: heard.quiet_us.map(|us| us as f64 / 1_000.0),
                 late_ms: heard.late_us.map(|us| us / 1_000.0),
                 error_ms: None,
+                rate_ppm: None,
+                seeks: 0,
             };
         }
         if !follows {
             return;
         }
-        let ours = midi_sync::Ours { playing: self.transport.sent().playing, seconds: self.heading() };
-        // A frame of timecode; for clock, a tick at 120 bpm; for OSC (its
-        // place exact, its clock mapped onto ours), what drift between the
-        // two machines' audio clocks builds up in a few minutes.
-        let tolerance = match (mtc, osc) {
-            (true, _) => 1.0 / link.frame_rate.fps(),
-            (_, true) => OSC_TOLERANCE_SECONDS,
-            _ => 60.0 / 120.0 / f64::from(midi_sync::PPQN),
+        // Where our playhead is at `now_us`: the engine's clock moved on to
+        // its last block's end, and the playhead since.
+        let sent = self.transport.sent();
+        let since = self.link.lock().unwrap_or_else(PoisonError::into_inner).block_clock.since_block(now_us, self.transport.now(), f64::from(sent.rate.hz()));
+        let moved = if sent.playing { since * sent.play_rate } else { 0.0 };
+        let ours = midi_sync::Ours { playing: sent.playing, seconds: self.heading() + moved };
+        // OSC (its place exact, its clock mapped onto ours): kept with by
+        // rate, a seek only on a jump (old Studio's daw-sync). Timecode
+        // and clock, a frame or a tick at 120 bpm off is a locate.
+        let actions = if osc {
+            self.link.lock().unwrap_or_else(PoisonError::into_inner).by_rate.follow(&heard, target, ours, now_us as f64)
+        } else {
+            let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
+            midi_sync::follow(&heard, target, ours, tolerance)
         };
-        for action in midi_sync::follow(&heard, target, ours, tolerance) {
+        for action in actions {
             // A move refused (the queue full) is asked again next tick.
             let _ = match action {
                 // The outside player stopped: in place, where it says. The
@@ -255,8 +269,36 @@ impl Engine {
         // Studio's playhead against where the source is, once this tick's
         // move is made (a locate under way counts as landed), while both
         // play in a song: what's left after following, not the jump.
-        if let (Some(to), true, true) = (target, heard.playing, self.transport.sent().playing) {
-            self.link.lock().unwrap_or_else(PoisonError::into_inner).following.error_ms = Some((self.heading() - to) * 1_000.0);
+        let error_ms = match (target, heard.playing, self.transport.sent().playing) {
+            (Some(to), true, true) => Some((self.heading() + moved - to) * 1_000.0),
+            _ => None,
+        };
+        let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.following.error_ms = error_ms;
+        if osc {
+            host.following.rate_ppm = Some((host.by_rate.rate() - 1.0) * 1e6);
+            host.following.seeks = host.by_rate.seeks();
+            host.worst_ms = host.worst_ms.max(error_ms.map_or(0.0, f64::abs));
+            // Once a second while following: one wide event of how it
+            // keeps (a seek after the first is a jump, or a clock gone
+            // wrong).
+            if host.told.is_none_or(|told| now_us.saturating_sub(told) >= 1_000_000) {
+                tracing::info!(
+                    link.source = "osc",
+                    link.lock = ?heard.lock,
+                    link.playing = heard.playing,
+                    follow.error_ms = error_ms,
+                    follow.gap_ms = host.by_rate.gap().map(|gap| gap * 1_000.0),
+                    follow.worst_ms = host.worst_ms,
+                    follow.rate_ppm = (host.by_rate.rate() - 1.0) * 1e6,
+                    follow.learned_ppm = host.by_rate.learned() * 1e6,
+                    follow.seeks = host.by_rate.seeks(),
+                    follow.late_ms = heard.late_us.map(|us| us / 1_000.0),
+                    "transport link following"
+                );
+                host.told = Some(now_us);
+                host.worst_ms = 0.0;
+            }
         }
     }
 
@@ -394,13 +436,6 @@ impl Engine {
         // after play is a stop while playing.
         let before = self.transport.sent();
         let here = self.playhead();
-        // The transport takes a play rate; the item players read a sample
-        // a frame and don't follow one yet: refused rather than heard wrong.
-        if let transport::TransportAction::SetPlayRate { rate } = action
-            && rate != 1.0
-        {
-            return Err(transport::TransportError::PlayRateNotPlayed { rate });
-        }
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
         let next = transport::play_started(*started, &action, here, before.playing);
@@ -419,13 +454,6 @@ impl Engine {
         Ok(())
     }
 }
-
-/// Following OSC, the playhead is moved when it's off by more than this:
-/// 3 ms. Where Live is, is known to a quarter of a millisecond (its own
-/// stamps, mapped by the least delay), so this is never jitter: it's what
-/// 50 ppm between two audio clocks builds up in a minute, or a place taken
-/// while the clock mapping was still young (after a dropout), put right.
-pub(crate) const OSC_TOLERANCE_SECONDS: f64 = 0.003;
 
 /// Leading over MIDI from the graph.
 #[derive(Default)]
@@ -465,6 +493,15 @@ pub(crate) struct LinkHost {
     pub(crate) asked: Option<Pending>,
     /// The last command was never heard done.
     pub(crate) unheard: bool,
+    /// Following OSC by rate: the drift controller and its seeks.
+    pub(crate) by_rate: midi_sync::ByRate,
+    /// How far the playhead is past the engine's last block when a tick
+    /// reads it.
+    pub(crate) block_clock: midi_sync::BlockClock,
+    /// The last `transport link following` wide event: when (the ports'
+    /// clock, µs), and the worst gap since, ms.
+    pub(crate) told: Option<u64>,
+    pub(crate) worst_ms: f64,
 }
 
 /// A command sent to the outside player, and when: done once it's heard

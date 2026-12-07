@@ -120,6 +120,8 @@ fn play(one: &mut Track, two: &mut Track, universe: &mut Universe) -> ((u8, u8, 
                 playing: true,
                 bpm: 120.0,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             });
             track.rig.run(&mut track.processor, &block);
             let out = track.rig.output::<Dmx>(0).unwrap();

@@ -301,6 +301,8 @@ mod automation {
                 playing: true,
                 bpm: 120.0,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             });
             rig.run(&mut slot, &block);
             block = block.next();

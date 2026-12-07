@@ -36,6 +36,8 @@ fn timeline(at: i64) -> TimelineEvent {
         playing: true,
         bpm: 120.0,
         metronome: false,
+        rate: 1.0,
+        fraction: 0.0,
     }
 }
 

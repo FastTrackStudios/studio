@@ -300,6 +300,8 @@ fn feed(rig: &mut Rig, start: u64) {
                 playing: true,
                 bpm,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             };
             timeline.push(event(0, bpm(block)));
             if block % 40 == 39 {
@@ -564,7 +566,7 @@ fn sweep_fader() -> Option<String> {
             // Playing along, sought every 300 blocks, and a loop going round
             // every 4 frames in every 37th block (as many runs as fit).
             let position = (n / 300) * 1_200_017 % 900_000 + (n % 300) * i64::from(FRAMES);
-            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: false };
+            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
             let _ = timeline.push(event(0, position));
             if n % 37 == 36 {
                 for k in 1..FRAMES / 4 {
@@ -630,7 +632,7 @@ fn sweep_metronome() -> Option<String> {
             // Sought somewhere in the song every 500 blocks (before the start
             // too); a loop going round mid-block every 61st.
             let position = (n / 500) * 2_400_017 % 17_000_000 - 96_000 + (n % 500) * i64::from(FRAMES);
-            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: true };
+            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: true, rate: 1.0, fraction: 0.0 };
             // Room for 256 events: two always fit.
             let _ = timeline.push(event(0, position));
             if n % 61 == 60 {

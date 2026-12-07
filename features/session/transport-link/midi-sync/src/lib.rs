@@ -33,6 +33,7 @@
 
 use timecode::timecode::{MtcDecoder, Timecode};
 use transport::TransportAction;
+use transport_sync::{DriftController, Pull};
 use transport_link::{FrameRate, LOST_AFTER_MS, Lock};
 
 /// MIDI clock ticks a beat.
@@ -379,6 +380,143 @@ pub fn follow(outside: &Heard, target: Option<f64>, ours: Ours, tolerance: f64) 
         }
     }
     actions
+}
+
+/// Played no further from where a stopped source is than this, seconds,
+/// following by rate: a stopped playhead moves without a sound, so it
+/// waits on the source's exact place.
+pub const STOPPED_TOLERANCE_SECONDS: f64 = 0.000_5;
+
+/// [`follow`], keeping with a source whose place is known exactly (OSC)
+/// by rate, as old Studio's daw-sync did (`drift.rs`, `apply.rs`): both
+/// playing, the gap (`ours` minus `target`, at `now_us`) is smoothed and
+/// pulled in by a play rate within ±0.1 % ([`DriftConfig::following`],
+/// a seek only past 50 ms or when the source jumps); starting, it's met
+/// at its place; stopped, lost or between songs, as [`follow`].
+///
+/// [`DriftConfig::following`]: transport_sync::DriftConfig::following
+pub fn follow_by_rate(outside: &Heard, target: Option<f64>, ours: Ours, drift: &mut DriftController, now_us: f64) -> Vec<TransportAction> {
+    match (outside.lock, outside.playing, target) {
+        (Lock::Seeking, ..) => Vec::new(),
+        (_, true, Some(to)) if ours.playing => match drift.pull(ours.seconds - to, now_us, 1.0) {
+            Pull::Seek => vec![TransportAction::Seek { seconds: to }],
+            Pull::Rate(rate) => vec![TransportAction::SetPlayRate { rate }],
+            Pull::Hold => Vec::new(),
+        },
+        _ => {
+            drift.landed();
+            follow(outside, target, ours, STOPPED_TOLERANCE_SECONDS)
+        }
+    }
+}
+
+/// Following by rate from tick to tick ([`follow_by_rate`]): the drift
+/// controller, tuned for an outside player ([`DriftConfig::following`]),
+/// and the seeks it has made.
+///
+/// [`DriftConfig::following`]: transport_sync::DriftConfig::following
+#[derive(Debug, Clone)]
+pub struct ByRate {
+    drift: DriftController,
+    seeks: u32,
+    /// The rate last sent, and when (µs).
+    sent: (f64, f64),
+}
+
+/// A new rate goes to the transport at most this often, µs: the
+/// controller runs every tick, the transport hears a glide in steps of a
+/// few ppm (each an action, and a span).
+pub const RATE_EVERY_US: f64 = 50_000.0;
+
+impl Default for ByRate {
+    fn default() -> ByRate {
+        ByRate {
+            drift: DriftController::new(transport_sync::DriftConfig::following()),
+            seeks: 0,
+            sent: (1.0, f64::NEG_INFINITY),
+        }
+    }
+}
+
+impl ByRate {
+    /// [`follow_by_rate`], its seeks counted and its rate sent no more
+    /// often than [`RATE_EVERY_US`].
+    pub fn follow(&mut self, outside: &Heard, target: Option<f64>, ours: Ours, now_us: f64) -> Vec<TransportAction> {
+        let mut actions = follow_by_rate(outside, target, ours, &mut self.drift, now_us);
+        self.seeks += actions.iter().filter(|action| matches!(action, TransportAction::Seek { .. })).count() as u32;
+        let (sent, at) = self.sent;
+        actions.retain(|action| match action {
+            TransportAction::SetPlayRate { .. } => now_us - at >= RATE_EVERY_US,
+            _ => true,
+        });
+        // What the controller holds now, when due, even if it asked for it
+        // a few ticks ago.
+        let rate = self.drift.rate();
+        if now_us - at >= RATE_EVERY_US && rate != sent && !actions.iter().any(|action| matches!(action, TransportAction::SetPlayRate { .. })) {
+            actions.push(TransportAction::SetPlayRate { rate });
+        }
+        if let Some(TransportAction::SetPlayRate { rate }) = actions.iter().find(|action| matches!(action, TransportAction::SetPlayRate { .. })) {
+            self.sent = (*rate, now_us);
+        }
+        actions
+    }
+
+    /// The rate it last asked for (1 until it has).
+    pub fn rate(&self) -> f64 {
+        self.drift.rate()
+    }
+
+    /// The gap it last judged by (smoothed), seconds, while both play.
+    pub fn gap(&self) -> Option<f64> {
+        self.drift.last_drift()
+    }
+
+    /// The seeks made since following started.
+    pub fn seeks(&self) -> u32 {
+        self.seeks
+    }
+
+    /// What it has learned of the two clocks: our rate against the
+    /// source's (+ ours slow, so played faster), a fraction.
+    pub fn learned(&self) -> f64 {
+        self.drift.learned_mismatch()
+    }
+}
+
+/// How far our playhead has moved since the engine's clock last moved:
+/// the clock moves a block at a time, the control loop reads it at any
+/// moment, so a reading is up to a block behind, and following would
+/// chase that sawtooth (half a block on average). The least lag of the
+/// last [`BLOCK_CLOCK_WINDOW_US`] (a reading just after a block ended) is
+/// taken as on time, as the OSC follower takes the least delay.
+#[derive(Debug, Clone, Default)]
+pub struct BlockClock {
+    /// (when, our clock minus the engine's in seconds).
+    lags: std::collections::VecDeque<(u64, f64)>,
+}
+
+/// The least lag is the least of this long, µs.
+pub const BLOCK_CLOCK_WINDOW_US: u64 = 2_000_000;
+/// A lag this far past the least is the engine's clock started again (a
+/// device restarted, offline renders paused): worked out afresh, seconds.
+const BLOCK_CLOCK_RESTARTED: f64 = 0.25;
+
+impl BlockClock {
+    /// Seconds of the engine's clock gone since its last block, read at
+    /// `now_us` with the clock at `frames` of `hz`.
+    pub fn since_block(&mut self, now_us: u64, frames: u64, hz: f64) -> f64 {
+        let lag = now_us as f64 / 1e6 - frames as f64 / hz;
+        let least = self.lags.iter().map(|(_, lag)| *lag).reduce(f64::min);
+        if least.is_some_and(|least| (lag - least).abs() > BLOCK_CLOCK_RESTARTED) {
+            self.lags.clear();
+        }
+        self.lags.push_back((now_us, lag));
+        while self.lags.front().is_some_and(|(at, _)| now_us.saturating_sub(*at) > BLOCK_CLOCK_WINDOW_US) {
+            self.lags.pop_front();
+        }
+        let least = self.lags.iter().map(|(_, lag)| *lag).fold(lag, f64::min);
+        lag - least
+    }
 }
 
 /// One block of our transport, as leading reads it.

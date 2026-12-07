@@ -767,6 +767,8 @@ mod tests {
                 playing: true,
                 bpm: 120.0,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             }));
             let mut out = Events::with_capacity(1_024);
             self.stamp.block(&self.block, &timeline, &mut out, None);

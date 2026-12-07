@@ -20,11 +20,27 @@ pub struct Timeline;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimelineEvent {
     pub offset: u32,
-    /// The playhead on this frame. While playing it moves a sample a frame.
+    /// The playhead on this frame: the sample it's on, or just past
+    /// ([`fraction`](Self::fraction)). While playing it moves
+    /// [`rate`](Self::rate) samples a frame.
     pub position: Samples,
     pub playing: bool,
     pub bpm: f64,
     pub metronome: bool,
+    /// Samples of the timeline a frame while playing: 1, or a varispeed
+    /// (following an outside player pulls it a little either way).
+    pub rate: f64,
+    /// How far past [`position`](Self::position) the playhead is, in part
+    /// of a sample: 0 at rate 1. What a player that resamples reads from.
+    pub fraction: f64,
+}
+
+impl TimelineEvent {
+    /// Where the playhead is, exactly: [`position`](Self::position) and
+    /// [`fraction`](Self::fraction).
+    pub fn exact(&self) -> f64 {
+        self.position.0 as f64 + self.fraction
+    }
 }
 
 impl Event for TimelineEvent {
@@ -72,6 +88,10 @@ pub struct Run {
     pub playing: bool,
     pub bpm: f64,
     pub metronome: bool,
+    /// Samples of the timeline a frame while playing ([`TimelineEvent::rate`]).
+    pub rate: f64,
+    /// How far past [`position`](Self::position) the run's first frame is.
+    pub fraction: f64,
 }
 
 impl Run {
@@ -83,8 +103,47 @@ impl Run {
             playing: event.playing,
             bpm: event.bpm,
             metronome: event.metronome,
+            rate: event.rate,
+            fraction: event.fraction,
         }
     }
+
+    /// Whether frame `n` of the run is sample `position + n` (rate 1, on a
+    /// sample): what a player reading a sample a frame can play as it is.
+    pub fn on_samples(&self) -> bool {
+        !self.playing || (self.rate == 1.0 && self.fraction == 0.0)
+    }
+
+    /// Where frame `n` of the run is on the timeline, exactly.
+    pub fn exact(&self, n: u32) -> f64 {
+        let moved = if self.playing { f64::from(n) * self.rate } else { 0.0 };
+        self.position.0 as f64 + self.fraction + moved
+    }
+
+    /// The first timeline sample at or past frame `n` of the run: frame
+    /// `n` passes samples `reach(n)..reach(n + 1)` (none, or two, at a
+    /// rate other than 1). A run ends where the next begins, so a player
+    /// that reads samples by these never skips one or meets one twice.
+    pub fn reach(&self, n: u32) -> i64 {
+        if self.on_samples() {
+            return self.position.0 + if self.playing { i64::from(n) } else { 0 };
+        }
+        ceil(self.exact(n))
+    }
+
+    /// The frame of the run that reaches `sample` (the first at or past
+    /// it), kept inside the run.
+    pub fn frame_reaching(&self, sample: i64) -> u32 {
+        let last = i64::from(self.frames.saturating_sub(1));
+        let k = if self.on_samples() { sample - self.position.0 } else { ceil((sample as f64 - self.exact(0)) / self.rate) };
+        k.clamp(0, last) as u32
+    }
+}
+
+/// The least whole number at or past `x` (`no_std` has no `f64::ceil`).
+fn ceil(x: f64) -> i64 {
+    let whole = x as i64;
+    whole + i64::from((whole as f64) < x)
 }
 
 /// What a processor that follows the transport keeps between blocks: the
@@ -115,11 +174,22 @@ impl Follow {
                 ..run
             };
             each(run);
-            let moved = if run.playing { i64::from(run.frames) } else { 0 };
+            if run.on_samples() {
+                let moved = if run.playing { i64::from(run.frames) } else { 0 };
+                return Run {
+                    offset: 0,
+                    frames: 0,
+                    position: Samples(run.position.0.saturating_add(moved)),
+                    ..run
+                };
+            }
+            let next = run.exact(run.frames);
+            let whole = next as i64 - i64::from((next as i64) as f64 > next);
             Run {
                 offset: 0,
                 frames: 0,
-                position: Samples(run.position.0.saturating_add(moved)),
+                position: Samples(whole),
+                fraction: next - whole as f64,
                 ..run
             }
         });
@@ -140,6 +210,8 @@ mod tests {
             playing,
             bpm: 120.0,
             metronome: true,
+            rate: 1.0,
+            fraction: 0.0,
         }
     }
 
@@ -197,6 +269,46 @@ mod tests {
     fn events_on_one_frame_leave_the_last_one_standing() {
         let mut follow = Follow::default();
         assert_eq!(runs(&mut follow, &[at(0, 0, false), at(0, 7, true)], 8), [(0, 8, 7, true)]);
+    }
+
+    #[test]
+    fn at_a_varispeed_rate_blocks_meet_exactly_and_every_sample_is_reached_once() {
+        let fast = TimelineEvent { rate: 1.001, fraction: 0.25, ..at(0, 1_000, true) };
+        let mut follow = Follow::default();
+        let mut seen: Vec<Run> = vec![];
+        follow.block(&events(&[fast]), 512, |run| seen.push(run));
+        // Four more blocks carried on from it, as a delayed timeline is.
+        for _ in 0..4 {
+            follow.block(&events(&[]), 512, |run| seen.push(run));
+        }
+        for pair in seen.windows(2) {
+            assert!((pair[0].exact(512) - pair[1].exact(0)).abs() < 1e-9, "the next block starts where this one ended");
+            assert_eq!(pair[0].reach(512), pair[1].reach(0));
+        }
+        let mut reached: Vec<i64> = vec![];
+        for run in &seen {
+            for n in 0..run.frames {
+                reached.extend(run.reach(n)..run.reach(n + 1));
+            }
+        }
+        let first = seen[0].reach(0);
+        assert_eq!(first, 1_001, "1,000.25 reaches 1,001 first");
+        assert_eq!(reached, (first..first + reached.len() as i64).collect::<Vec<_>>(), "each sample once, none skipped");
+        assert_eq!(reached.len() as i64, seen[4].reach(512) - first);
+        // The frame that reaches a sample passes it.
+        let run = seen[2];
+        let sample = run.reach(300);
+        let frame = run.frame_reaching(sample);
+        assert!(run.exact(frame) >= sample as f64 && (frame == 0 || run.exact(frame - 1) < sample as f64));
+    }
+
+    #[test]
+    fn at_rate_one_reach_is_the_position_and_frame() {
+        let run = Run { frames: 64, ..Run::from(&at(0, 1_000, true)) };
+        assert_eq!((run.reach(0), run.reach(10), run.frame_reaching(1_010)), (1_000, 1_010, 10));
+        assert_eq!(run.frame_reaching(5_000), 63, "kept inside the run");
+        let stopped = Run { frames: 64, ..Run::from(&at(0, 1_000, false)) };
+        assert_eq!((stopped.reach(0), stopped.reach(64)), (1_000, 1_000), "a stopped run reaches nothing");
     }
 
     #[test]

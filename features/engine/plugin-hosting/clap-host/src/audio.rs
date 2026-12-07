@@ -536,6 +536,8 @@ mod transport_tests {
             playing,
             bpm,
             metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
         };
         let mut timeline = processor::Events::with_capacity(1);
         timeline.push(event);

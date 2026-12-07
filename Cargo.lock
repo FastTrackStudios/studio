@@ -12409,6 +12409,7 @@ dependencies = [
  "timecode",
  "transport",
  "transport-link",
+ "transport-sync",
 ]
 
 [[package]]

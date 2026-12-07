@@ -48,6 +48,8 @@ fn playing(offset: u32, position: i64, bpm: f64) -> TimelineEvent {
         playing: true,
         bpm,
         metronome: true,
+        rate: 1.0,
+        fraction: 0.0,
     }
 }
 

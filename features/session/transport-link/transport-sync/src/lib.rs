@@ -54,7 +54,7 @@ pub mod snapshot;
 
 pub use backend::{Follower, TransportBackend};
 pub use buffer_clock::BufferClock;
-pub use drift::{Correction, DriftConfig, DriftController};
+pub use drift::{Correction, DriftConfig, DriftController, Pull};
 pub use estimate::{ClockEstimator, RollingWindow};
 pub use gate::PublishGate;
 pub use position::Position;

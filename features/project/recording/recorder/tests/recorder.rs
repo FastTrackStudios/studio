@@ -92,6 +92,8 @@ impl Bench {
             playing,
             bpm: 120.0,
             metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
         };
         let timeline = self.rig.input::<Timeline>(0).unwrap();
         timeline.push(event(0, position));
@@ -601,6 +603,8 @@ fn a_block_allocates_nothing_while_recording_with_every_core_busy() {
             playing: true,
             bpm: 120.0,
             metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
         });
         let block = Block::new(bench.clock, BLOCK, SampleRate::constant(RATE));
         architect::rt::assert_no_alloc(|| bench.rig.run(&mut bench.capture, &block));

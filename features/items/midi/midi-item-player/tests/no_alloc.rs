@@ -79,6 +79,8 @@ fn processing_allocates_nothing_while_the_document_changes() {
                     playing: n % 1_000 < 900,
                     bpm: 120.0,
                     metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
                 });
             }
             rig.run(&mut processor, &block);
@@ -127,6 +129,8 @@ fn a_message_costs_well_under_a_microsecond() {
                 playing: true,
                 bpm: 120.0,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             });
         }
         rig.run(&mut processor, &block);

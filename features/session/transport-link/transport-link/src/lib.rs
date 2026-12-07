@@ -276,6 +276,14 @@ pub struct Following {
     /// a place in a song.
     #[serde(default)]
     pub error_ms: Option<f64>,
+    /// How far Studio's play rate is pulled off 1 to keep with the
+    /// source, ppm (+ faster), while following by rate (OSC).
+    #[serde(default)]
+    pub rate_ppm: Option<f64>,
+    /// The seeks following has made since it started: one to start, then
+    /// only when the source jumps or the gap grows past 50 ms.
+    #[serde(default)]
+    pub seeks: u32,
 }
 
 /// How following is going, at a glance (the mode indicator's dot).

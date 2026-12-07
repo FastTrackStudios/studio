@@ -216,6 +216,8 @@ fn allocates_nothing(stage: Stage, lists: &[show::CueList], made: fn(u32) -> ite
                     playing: n % 1_000 < 900,
                     bpm: 120.0,
                     metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
                 });
             }
             rig.run(&mut processor, &block);

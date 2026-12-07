@@ -38,6 +38,8 @@ fn heard(hearing: Hearing, playing: bool) -> [Vec<f32>; 2] {
         playing,
         bpm: 120.0,
         metronome: false,
+        rate: 1.0,
+        fraction: 0.0,
     });
     architect::rt::assert_no_alloc(|| {
         writer.write(FRAMES, &device);

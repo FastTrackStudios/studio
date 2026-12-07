@@ -72,8 +72,9 @@ pub const MIN_LOOP_SECONDS: f64 = 0.01;
 /// How long a locate while playing takes, frames: the old place plays on
 /// this long before the jump, and is faded out over it, then the new place
 /// is faded in over as long (old Studio's `declick.rs` `DECLICK_FRAMES`,
-/// Ardour's `FADE_LEN`).
-pub const DECLICK_FRAMES: u64 = 128;
+/// Ardour's `FADE_LEN`). Play fades in over as long. 5.3 ms at 48 kHz
+/// (old Studio's was 128: following an outside player asked for 5 to 10).
+pub const DECLICK_FRAMES: u64 = 256;
 
 /// A locate while playing, under way: on clock frame `at` the playhead
 /// jumps to `to` (the target, as far past it as the old place played on,
@@ -145,6 +146,12 @@ pub struct TransportState {
     /// song as recorded.
     #[serde(default = "one")]
     pub play_rate: f64,
+    /// How far past [`anchor`](Self::anchor) the playhead was, in part of
+    /// a sample (0 to 1): a play rate other than 1 leaves it between two,
+    /// and a rate changed while playing carries on from exactly there.
+    /// Nothing else moves it off a sample.
+    #[serde(default)]
+    pub anchor_fraction: f64,
 }
 
 const fn one() -> f64 {
@@ -169,6 +176,7 @@ impl TransportState {
             rate,
             locating: None,
             play_rate: 1.0,
+            anchor_fraction: 0.0,
         }
     }
 
@@ -205,6 +213,7 @@ impl TransportState {
                 if locate.at <= start {
                     Self {
                         anchor: locate.to,
+                        anchor_fraction: 0.0,
                         anchor_clock: start,
                         locating: None,
                         ..self
@@ -222,13 +231,15 @@ impl TransportState {
         let locate = self.locating.filter(|locate| clock >= locate.at)?;
         Some(Self {
             anchor: locate.to,
+            anchor_fraction: 0.0,
             anchor_clock: locate.at,
             locating: None,
             ..*self
         })
     }
 
-    /// Where the playhead is on frame `clock` of the engine's clock.
+    /// Where the playhead is on frame `clock` of the engine's clock: the
+    /// sample it's on or just past ([`exact_at`](Self::exact_at)'s floor).
     pub fn position_at(&self, clock: u64) -> Samples {
         if let Some(landed) = self.landed(clock) {
             return landed.position_at(clock);
@@ -236,10 +247,44 @@ impl TransportState {
         if !self.playing {
             return self.anchor;
         }
+        if !self.on_samples() {
+            return Samples(floor(self.exact_at(clock)));
+        }
         let ran = self.anchor.0.saturating_add(self.ran(clock.saturating_sub(self.anchor_clock)));
         match self.active_loop() {
             Some(range) if ran >= range.end.0 => Samples(range.start.0 + (ran - range.end.0) % range.length()),
             _ => Samples(ran),
+        }
+    }
+
+    /// Whether the playhead moves whole samples (at rate 1, from a sample):
+    /// [`position_at`](Self::position_at) is then exact in whole numbers.
+    fn on_samples(&self) -> bool {
+        self.play_rate == 1.0 && self.anchor_fraction == 0.0
+    }
+
+    /// Where the playhead is on frame `clock`, exactly: between two
+    /// samples at a play rate other than 1 (varispeed), what a player
+    /// that resamples reads. Whole at rate 1 from a sample.
+    pub fn exact_at(&self, clock: u64) -> f64 {
+        if let Some(landed) = self.landed(clock) {
+            return landed.exact_at(clock);
+        }
+        let anchor = self.anchor.0 as f64 + self.anchor_fraction;
+        if !self.playing {
+            return anchor;
+        }
+        if self.on_samples() {
+            return self.position_at(clock).0 as f64;
+        }
+        let ran = anchor + clock.saturating_sub(self.anchor_clock) as f64 * self.play_rate;
+        match self.active_loop() {
+            Some(range) if ran >= range.end.0 as f64 => {
+                let past = ran - range.end.0 as f64;
+                let length = range.length() as f64;
+                range.start.0 as f64 + (past - floor(past / length) as f64 * length)
+            }
+            _ => ran,
         }
     }
 
@@ -281,10 +326,14 @@ impl TransportState {
     /// screen asks it whether a button is enabled.
     pub fn apply(&self, action: TransportAction, clock: u64) -> Result<Self, TransportError> {
         let here = self.position_at(clock);
+        // Between two samples (varispeed), the playhead carries on from
+        // exactly where it is; a stop or a seek puts it on one.
+        let fraction = (self.exact_at(clock) - here.0 as f64).clamp(0.0, 1.0 - f64::EPSILON);
         // A locate still under way stays under way; one landed is done.
         let pending = self.locating.filter(|locate| clock < locate.at);
         let moved = Self {
             anchor: here,
+            anchor_fraction: fraction,
             anchor_clock: clock,
             locating: pending,
             ..*self
@@ -297,6 +346,7 @@ impl TransportState {
             TransportAction::Stop => Ok(Self {
                 playing: false,
                 anchor: pending.map_or(here, |locate| Samples(locate.to.0 - self.ran(DECLICK_FRAMES))),
+                anchor_fraction: 0.0,
                 locating: None,
                 ..moved
             }),
@@ -324,6 +374,7 @@ impl TransportState {
             TransportAction::CancelSeek => Ok(Self { locating: None, ..moved }),
             TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => Ok(Self {
                 anchor: self.timeline(seconds)?,
+                anchor_fraction: 0.0,
                 locating: None,
                 ..moved
             }),

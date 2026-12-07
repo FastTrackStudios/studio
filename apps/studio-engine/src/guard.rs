@@ -234,6 +234,8 @@ impl Ahead for EngineAhead {
                         playing: true,
                         bpm: state.bpm,
                         metronome: state.metronome,
+                        rate: 1.0,
+                        fraction: 0.0,
                     });
                 }
             });
