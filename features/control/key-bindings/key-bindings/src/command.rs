@@ -21,6 +21,9 @@ use serde::{Deserialize, Serialize};
 /// The name a command's call starts with: `command.play_stop`.
 pub const PREFIX: &str = "command.";
 
+/// The mixer's kind of panel, as the window's dock names it.
+pub const MIXER: &str = "mixer";
+
 /// What a key asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -101,6 +104,9 @@ pub enum Command {
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
     RecallScreenset { slot: u8 },
+    /// The mixer shown in the window it was pressed in, or hidden: the
+    /// arrangement takes its room (40078).
+    ToggleMixer,
 }
 
 impl Command {
@@ -144,6 +150,7 @@ impl Command {
             Command::ZoomForward => "command.zoom_forward",
             Command::ToggleSnap => "command.toggle_snap",
             Command::RecallScreenset { .. } => "command.recall_screenset",
+            Command::ToggleMixer => "command.toggle_mixer",
         }
     }
 
@@ -186,7 +193,8 @@ impl Command {
             | Command::ZoomItems
             | Command::ZoomBack
             | Command::ZoomForward
-            | Command::ToggleSnap => call,
+            | Command::ToggleSnap
+            | Command::ToggleMixer => call,
         }
     }
 
@@ -208,6 +216,17 @@ impl Command {
             Command::ZoomForward => Zoom::Forward,
             _ => return None,
         })
+    }
+
+    /// The kind of panel a command shows or hides in the window it was
+    /// pressed in (`"mixer"`); `None` for any other command. The window's
+    /// layout is the window's own, so the window toggles it, as the dock's
+    /// `toggle_panel_kind`.
+    pub fn panel(&self) -> Option<&'static str> {
+        match self {
+            Command::ToggleMixer => Some(MIXER),
+            _ => None,
+        }
     }
 
     /// The command a call names, with its arguments; `None` when it names

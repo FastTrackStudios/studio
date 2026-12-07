@@ -132,6 +132,9 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ZoomForward => Vec::new(),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
+        // The window's layout is the window's: it shows or hides the panel
+        // itself (`Command::panel`), and asks nothing here.
+        Command::ToggleMixer => Vec::new(),
     }
 }
 
