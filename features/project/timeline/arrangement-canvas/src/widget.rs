@@ -373,7 +373,10 @@ pub fn Canvas(
         // element changed) repaints this alone, over the page Blitz kept;
         // the items drawn into it instanced, after vello's drawing.
         move || {
+            // Made once a rasteriser, on the device of the window it paints
+            // in: nothing made on another device is kept.
             let passes: fts_audio_ui::widget::PostPasses = Rc::new(move || {
+                instanced.borrow_mut().on_new_device();
                 let instanced = instanced.clone();
                 Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))
             });

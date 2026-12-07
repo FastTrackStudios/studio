@@ -123,6 +123,117 @@ fn the_stage_desks_right_window_shows_ignition_for_a_lit_song() {
     assert_eq!(shown(&harness).as_deref(), Some(studio::studio::STAGE_RIGHT), "back to the mixer");
 }
 
+/// Whether this machine has a GPU vello can render on (it needs indirect
+/// execution): a test that renders frames is skipped without one (CI's
+/// hosted runners have none).
+fn a_gpu_here() -> bool {
+    use anyrender_vello::wgpu;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("a runtime to wait on the adapter");
+    runtime
+        .block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .is_ok_and(|adapter| adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION))
+}
+
+/// Edit and scroll in `name`'s window: the item on Reference dragged on,
+/// the wheel turned over the arrangement, and a scroll by action.
+fn edit_and_scroll(harness: &mut studio::harness::Harness, name: &str, base: &Path) {
+    harness.drag(name, (10.0, "Reference"), (14.0, "Reference"), 6).expect("the item dragged");
+    harness.point(name, 20.0, "Reference").expect("over the arrangement");
+    harness.wheel(name, 3.0, blitz_traits::events::Modifiers::empty()).expect("the wheel turned");
+    studio::harness::script(harness, &format!(r#"{name}: do {{"action": "timeline.scroll_to", "at": 6.0}}"#), base).expect("scrolled");
+    harness.frames(10);
+}
+
+/// Every frame of `name` since `from` rendered on its GPU, and its
+/// rasterised widgets (the arrangement's lanes and moving layer, drawn in
+/// textures of their own) rendered in more than one.
+fn painted_on_its_gpu(harness: &studio::harness::Harness, name: &str, from: usize) {
+    let frames: Vec<&studio::harness::Frame> = harness.frames.iter().skip(from).filter(|(_, who, _)| who == name).map(|(_, _, frame)| frame).collect();
+    assert!(!frames.is_empty(), "{name}: frames drawn");
+    assert!(frames.iter().all(|frame| frame.gpu > 0.0), "{name}: every frame rendered on its GPU");
+    let rendered = frames.iter().filter(|frame| frame.raster > 0.0).count();
+    assert!(rendered > 1, "{name}: its rasterised widgets rendered, frame after frame (in {rendered} of {} frames)", frames.len());
+}
+
+/// Three windows in one process, each with an arrangement, each rendering
+/// on a GPU device of its own (a desktop window makes its own wgpu
+/// instance), edited and scrolled in turn: every window's rasterised
+/// widgets render on its own window's device. They used to share one vello
+/// renderer, made on the device of the window that drew first, and the
+/// second window's first frame panicked in wgpu ("Cannot get non-existent
+/// resource BufferId(0,1)", then a SIGSEGV): `studio --stage-desk` on the
+/// owner's desk. A wgpu error panics, so the test fails on one.
+#[test]
+fn three_windows_each_with_an_arrangement_paint_on_their_own_gpus() {
+    if !a_gpu_here() {
+        eprintln!("no GPU vello can render on here: skipped");
+        return;
+    }
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/three-windows");
+    let (songs, _) = two_songs(&base);
+    let options = studio::harness::Options { size: (1280, 720), gpu: true, ..studio::harness::Options::default() };
+    let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
+    let windows = [("Middle", "Session"), ("Left", studio::studio::SCORE), ("Right", studio::studio::COLLABORATE)];
+    for (name, screenset) in windows {
+        harness.join_on(name, screenset).expect("a window on its own GPU");
+    }
+    // Played, so every window's moving layer renders again each frame.
+    studio::harness::script(&mut harness, "Middle: play", &base).expect("playing");
+    harness.frames(20);
+    for (name, _) in windows {
+        let from = harness.frames.len();
+        edit_and_scroll(&mut harness, name, &base);
+        harness.frames(10);
+        for (each, _) in windows {
+            painted_on_its_gpu(&harness, each, from);
+        }
+    }
+}
+
+/// One window, two arrangement panes side by side, edited and scrolled:
+/// both paint, every frame, on the window's GPU (twice the arrangement's
+/// paints of one pane), with no wgpu error.
+#[test]
+fn one_window_with_two_arrangement_panes_paints_both() {
+    if !a_gpu_here() {
+        eprintln!("no GPU vello can render on here: skipped");
+        return;
+    }
+    // The windows' spans counted (the arrangement's paints): for the whole
+    // test binary (a subscriber set for one thread races the callsites'
+    // cached interest with the tests on other threads); it counts only on
+    // the threads that watch (the harness's).
+    {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let _ = tracing::subscriber::set_global_default(tracing_subscriber::registry().with(studio::counts::Counting));
+    }
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/two-panes");
+    let (songs, _) = two_songs(&base);
+    let options = studio::harness::Options { size: (1600, 900), gpu: true, ..studio::harness::Options::default() };
+    let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
+    harness.join_on("Cody", "Session").expect("a window");
+    studio::harness::script(&mut harness, "Cody: play", &base).expect("playing");
+    harness.frames(20);
+    // The arrangement's paints (lanes and moving layer, each pane's) over 20 frames.
+    let paints = |harness: &mut studio::harness::Harness| {
+        let total = |harness: &mut studio::harness::Harness| harness.counted().get("arrangement.paint").copied().unwrap_or(0);
+        let before = total(harness);
+        harness.frames(20);
+        total(harness) - before
+    };
+    let one = paints(&mut harness);
+    assert!(one > 0, "one pane paints");
+    harness.split_arrangement("Cody").expect("a second arrangement pane");
+    harness.frames(20);
+    assert_eq!(harness.arrangements("Cody"), Ok(2), "two arrangement panes");
+    let from = harness.frames.len();
+    edit_and_scroll(&mut harness, "Cody", &base);
+    painted_on_its_gpu(&harness, "Cody", from);
+    let two = paints(&mut harness);
+    assert!(two * 10 >= one * 18, "both panes paint: {two} paints in 20 frames, one pane alone {one}");
+}
+
 /// Two made-up songs (`One` with an item, `Two` with an item) and a setlist
 /// of them, under `base`: (the songs' folder, the setlists' folder).
 fn two_songs(base: &Path) -> (std::path::PathBuf, std::path::PathBuf) {

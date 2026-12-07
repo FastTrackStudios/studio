@@ -76,7 +76,8 @@ pub struct Options {
     pub hz: f64,
     pub mode: Mode,
     /// Each frame rendered on the GPU (as a window's is), or laid out and
-    /// painted into a scene only.
+    /// painted into a scene only. Each window renders on a GPU device of its
+    /// own, as each desktop window does (its own wgpu instance).
     pub gpu: bool,
     /// The screenset each window opens on.
     pub screenset: String,
@@ -109,6 +110,10 @@ pub struct Frame {
     pub resolve: f64,
     pub encode: f64,
     pub gpu: f64,
+    /// Of `encode`: what the rasterised widgets spent painting and
+    /// rendering into their own textures on the window's GPU (none
+    /// without a GPU, where they paint into the page).
+    pub raster: f64,
 }
 
 impl Frame {
@@ -128,6 +133,10 @@ pub struct Person {
     /// Where the pointer is in the window, and whether the main button is down.
     pointer: (f32, f32),
     down: bool,
+    /// The window's own GPU and its pixels, when frames are rendered: a
+    /// device of its own, as a desktop window has, so its widgets'
+    /// rasterisers are made on it.
+    renderer: Option<(anyrender_vello::VelloImageRenderer, Vec<u8>)>,
 }
 
 /// The engine's end of the network, and the network.
@@ -182,10 +191,6 @@ pub struct Harness {
     pub log: Vec<String>,
     /// What the windows' thread did since the counts were last reset.
     counted: std::collections::BTreeMap<String, u64>,
-    /// The GPU every window renders on, when frames are rendered (one: a
-    /// window's widgets keep their textures on the device that drew them),
-    /// and its pixels.
-    renderer: Option<(anyrender_vello::VelloImageRenderer, Vec<u8>)>,
 }
 
 impl Harness {
@@ -214,13 +219,19 @@ impl Harness {
         if options.mode == Mode::Live {
             hub.borrow_mut().receive_apart(wall_ms);
         }
-        let renderer = options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(options.size.0, options.size.1), Vec::new()));
-        Ok(Harness { engine, hub, network, people: Vec::new(), options, frame: 0, frames: Vec::new(), log: Vec::new(), counted: std::collections::BTreeMap::new(), renderer })
+        Ok(Harness { engine, hub, network, people: Vec::new(), options, frame: 0, frames: Vec::new(), log: Vec::new(), counted: std::collections::BTreeMap::new() })
     }
 
     /// `name` joins, with a copy and a window of their own, and the session
     /// arrives in it over the network.
     pub fn join(&mut self, name: &str) -> Result<(), String> {
+        let screenset = self.options.screenset.clone();
+        self.join_on(name, &screenset)
+    }
+
+    /// `name` joins, as [`Harness::join`], their window on `screenset`
+    /// (the stage desk's windows: each its own).
+    pub fn join_on(&mut self, name: &str, screenset: &str) -> Result<(), String> {
         let n = self.people.len() as u64 + 1;
         let author = Author { person: PersonId(n), device: DeviceId(100 + n) };
         let copy = match self.options.mode {
@@ -243,7 +254,7 @@ impl Harness {
             now_ms,
             next_frame: never,
             screen: Rc::new(RefCell::new(None)),
-            screenset: self.options.screenset.clone(),
+            screenset: screenset.to_owned(),
             presents: false,
             themes: None,
             control: None,
@@ -263,7 +274,8 @@ impl Harness {
         }
         let window = Headless::new(vdom, self.options.size, now_ms());
         let screen = slot.borrow().clone().ok_or("the window didn't build its screen")?;
-        self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false });
+        let renderer = self.options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(self.options.size.0, self.options.size.1), Vec::new()));
+        self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false, renderer });
         self.log.push(format!("{name} joined"));
         // Until the session has arrived and the window has drawn it.
         for _ in 0..20_000 {
@@ -353,7 +365,7 @@ impl Harness {
             self.network.settle();
             for (person, tick) in self.people.iter_mut().zip(ticks) {
                 let _span = tracing::info_span!("harness.draw", person = person.name.as_str()).entered();
-                let frame = draw(person, self.renderer.as_mut(), now, tick);
+                let frame = draw(person, now, tick);
                 self.frames.push((self.frame, person.name.clone(), frame));
             }
             if self.options.mode == Mode::Live
@@ -449,6 +461,31 @@ impl Harness {
         person.window.key(key, now_ms());
         person.window.hold(blitz_traits::events::Modifiers::empty());
         Ok(())
+    }
+
+    /// A second arrangement pane in `name`'s window: a panel of the first
+    /// one's kind split off to its right, half each (a window's own
+    /// arranging, which the app's screensets don't offer). Its id.
+    pub fn split_arrangement(&mut self, name: &str) -> Result<dock_model::dockspace::InstanceId, String> {
+        use dock_model::dockspace::{Panel, Place, Share, Side, Zone};
+        let person = self.person(name)?;
+        let dock = person.screen.dock().ok_or("the window's dock isn't built yet")?;
+        person.window.in_runtime(|| {
+            dock.edit(|space| {
+                let first = space.of_kind("arrangement").next().map(|panel| panel.id).ok_or("no arrangement in the window")?;
+                let (_, stack) = space.locate(first).ok_or("the arrangement isn't placed")?;
+                space
+                    .add(Panel::new("arrangement"), Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5))))
+                    .map_err(|why| format!("a second arrangement: {why:?}"))
+            })
+        })
+    }
+
+    /// How many arrangement panes `name`'s window shows.
+    pub fn arrangements(&mut self, name: &str) -> Result<usize, String> {
+        let person = self.person(name)?;
+        let dock = person.screen.dock().ok_or("the window's dock isn't built yet")?;
+        Ok(person.window.in_runtime(|| dock.space().of_kind("arrangement").count()))
     }
 
     // ── as the command line, HTTP and MCP do ─────────────────────────────
@@ -633,17 +670,19 @@ impl Drop for Harness {
 }
 
 /// `person`'s window drawn for a frame, its tick having taken `tick` ms.
-fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageRenderer, Vec<u8>)>, now: f64, tick: f64) -> Frame {
+fn draw(person: &mut Person, now: f64, tick: f64) -> Frame {
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
     let (work, resolve) = person.window.prepare(now);
-    let Some((renderer, pixels)) = renderer else {
+    let Some((renderer, pixels)) = person.renderer.as_mut() else {
         // The scene painted, not rendered.
         let started = Instant::now();
         let mut scene = anyrender::NullScenePainter;
         person.window.paint_into(&mut scene);
-        return Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(started.elapsed()), gpu: 0.0 };
+        return Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(started.elapsed()), gpu: 0.0, raster: 0.0 };
     };
     let mut encode = std::time::Duration::ZERO;
+    // What another window's widgets rendered isn't this one's.
+    let _ = fts_audio_ui::widget::take_widget_nanos();
     let started = Instant::now();
     anyrender::ImageRenderer::render_to_vec(
         renderer,
@@ -655,7 +694,8 @@ fn draw(person: &mut Person, renderer: Option<&mut (anyrender_vello::VelloImageR
         pixels,
     );
     let gpu = started.elapsed().saturating_sub(encode);
-    Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(encode), gpu: ms(gpu) }
+    let raster = fts_audio_ui::widget::take_widget_nanos() as f64 / 1e6;
+    Frame { tick, work: ms(work), resolve: ms(resolve), encode: ms(encode), gpu: ms(gpu), raster }
 }
 
 /// A run's steps as text, one a line (`#` starts a comment), each for the

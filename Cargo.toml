@@ -665,7 +665,7 @@ blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42
 blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
 anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
 # Vendor branch fts/shared-encodings: each shared recording encoded once.
-anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "a1c8c15a5e8776ee14cf054a52b3d4731cea9199" }
+anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "555cd81ec67e2ab18bcade1701a2b9ab0bc9726c" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }

@@ -1309,6 +1309,14 @@ impl Instanced {
         glyph
     }
 
+    /// A new device to draw on (a rasteriser made for a window's device):
+    /// what was made on the last one (pipeline, buffers, textures) is
+    /// dropped, and made again on this one by the next [`Instanced::render`].
+    /// A wgpu object is only good on the device that made it.
+    pub fn on_new_device(&mut self) {
+        self.gpu = None;
+    }
+
     /// Whether it has drawn on a GPU: until it has (a renderer with no GPU,
     /// a pass not yet run), the painter draws items into its scene instead.
     #[must_use]
