@@ -1,0 +1,56 @@
+// The lighting surface: the show's desk fired by hand, its masters, and
+// what the lights are doing now as the music plays.
+//
+// Every element is placed on a 24 x 16 grid; the pane stretches it. A
+// press is a line as `studio do` takes it; ${path} reads Studio's state
+// (screen-surface's readings::PATHS); a colour is a theme token, #rrggbb
+// or ${path}.
+
+name Lighting
+grid {columns 24, rows 16}
+ground surface.deep
+
+variables (
+    {name intensity, initial 1}
+    {name speed, initial 1}
+    {name fade, initial 0}
+)
+
+elements (
+    // ── the header: the song, the section, the bar, the beat, the time ──
+    {id header, at {x 0, y 0, w 24, h 2}, kind @panel, style {background surface.bar}}
+    {id song, at {x 0, y 0, w 8, h 2}, kind @label{text "${song.title}"}, style {size 20, ink text.bright}}
+    {id section, at {x 8, y 0, w 6, h 2}, kind @label{text "${section.name}  ›  ${section.next_name}"}, style {size 14, ink text.dim}}
+    {id measure, at {x 14, y 0, w 3, h 2}, kind @current_measure, style {size 18}}
+    {id beat, at {x 17, y 0, w 4, h 2}, kind @metronome}
+    {id clock, at {x 21, y 0, w 3, h 2}, kind @clock, style {size 14, ink text.dim}}
+    {id song-progress, at {x 0, y 2, w 16, h 1}, kind @song_progress}
+    {id section-progress, at {x 16, y 2, w 8, h 1}, kind @section_progress}
+
+    // ── the desk, fired by hand ──
+    {id looks, at {x 0, y 3, w 16, h 9}, kind @looks{families ()}}
+
+    // ── what's lit now: a swatch per group ──
+    {id groups, at {x 0, y 12, w 16, h 4}, kind @groups}
+
+    // ── the cue, the rig, the music ──
+    {id cue-panel, at {x 16, y 3, w 8, h 3}, kind @panel, style {background surface.raised}}
+    {id cue-word, at {x 16, y 3, w 8, h 1}, kind @label{text "CUE"}, style {size 10, ink text.faint}}
+    {id cue, at {x 16, y 4, w 6, h 2}, kind @label{text "${lighting.cue}"}, style {size 16, ink text.bright}}
+    {id rig-colour, at {x 22, y 4, w 2, h 2}, kind @panel, style {background "${lighting.colour}"}}
+    {id hand, at {x 16, y 3, w 8, h 3}, kind @panel, visible "lighting.hand", style {background "#00000000", accent accent}}
+    {id rig-level, at {x 16, y 6, w 4, h 1}, kind @meter{label "Rig", value lighting.level}}
+    {id music-level, at {x 20, y 6, w 4, h 1}, kind @meter{label "Music", value level.master}}
+
+    // ── masters: every column of the desk at once ──
+    {id intensity, at {x 16, y 7, w 2, h 7}, kind @fader{label "Intensity", value var.intensity, min 0, max 1, each lighting.columns, moves "playback.set_column_param column=${each.column} param=level value=${value}"}}
+    {id speed, at {x 18, y 7, w 2, h 7}, kind @fader{label "Speed", value var.speed, min 0.25, max 4, each lighting.columns, moves "playback.set_column_param column=${each.column} param=rate value=${value}"}}
+    {id fade, at {x 20, y 7, w 2, h 7}, kind @fader{label "Fade", value var.fade, min 0, max 10, each lighting.columns, moves "playback.set_column_param column=${each.column} param=fade value=${value}"}}
+    {id play, at {x 22, y 7, w 2, h 3}, kind @button{label "▶", press transport.play, lit transport.playing}}
+    {id stop, at {x 22, y 10, w 2, h 4}, kind @button{label "■", press transport.stop}}
+
+    // ── the cue list by hand ──
+    {id back, at {x 16, y 14, w 2, h 2}, kind @button{label "Back", press hand.back}}
+    {id release, at {x 18, y 14, w 2, h 2}, kind @button{label "Release", press "playback.release_all"}}
+    {id go, at {x 20, y 14, w 4, h 2}, kind @button{label "GO", press hand.go}, style {background accent, ink surface.deep, size 20}}
+)

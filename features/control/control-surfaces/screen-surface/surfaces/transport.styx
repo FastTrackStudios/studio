@@ -1,0 +1,26 @@
+// Transport and navigation: AbleSet's presets on one surface. Play, stop,
+// the previous and next song, the song and section now and next, the
+// meter, the time left in the song and the set, and the set itself.
+
+name Transport
+grid {columns 12, rows 8}
+ground surface.deep
+
+elements (
+    {id song, at {x 0, y 0, w 6, h 1}, kind @label{text "${song.title}"}, style {size 18, ink text.bright}}
+    {id next-song, at {x 6, y 0, w 6, h 1}, kind @label{text "Next: ${song.next_title}"}, style {size 12, ink text.dim}}
+    {id section, at {x 0, y 1, w 6, h 1}, kind @label{text "${section.name}"}, style {size 14}}
+    {id next-section, at {x 6, y 1, w 6, h 1}, kind @label{text "Then: ${section.next_name}"}, style {size 12, ink text.dim}}
+    {id song-progress, at {x 0, y 2, w 12, h 1}, kind @song_progress}
+    {id section-progress, at {x 0, y 3, w 12, h 1}, kind @section_progress}
+    {id measure, at {x 0, y 4, w 3, h 1}, kind @current_measure}
+    {id signature, at {x 3, y 4, w 2, h 1}, kind @label{text "${transport.signature}  ${transport.tempo | whole} bpm"}, style {ink text.dim}}
+    {id song-left, at {x 5, y 4, w 3, h 1}, kind @label{text "Song −${song.remaining | time}"}}
+    {id set-left, at {x 8, y 4, w 4, h 1}, kind @label{text "Set −${setlist.remaining | time}"}}
+    {id previous, at {x 0, y 5, w 2, h 2}, kind @button{label "◀◀", press perform.previous_song}}
+    {id play, at {x 2, y 5, w 3, h 2}, kind @button{label "▶", press transport.play, lit transport.playing}}
+    {id stop, at {x 5, y 5, w 2, h 2}, kind @button{label "■", press transport.stop}}
+    {id next, at {x 7, y 5, w 2, h 2}, kind @button{label "▶▶", press perform.next_song}}
+    {id beat, at {x 9, y 5, w 3, h 2}, kind @metronome}
+    {id set, at {x 0, y 7, w 12, h 1}, kind @setlist}
+)
