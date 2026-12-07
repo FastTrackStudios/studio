@@ -585,11 +585,11 @@ fn a_jump_between_songs_loads_the_song_s_session_at_its_place() {
     assert_ne!(lights(&first), lights(&by_hand), "the two songs' frames there differ (so the check means something)");
 }
 
-/// Between two songs (song 1's note ended, a place in no song): the
-/// transport stops and holds, the setlist stays on the song it was on,
-/// and the lights hold that song's frame where it stopped.
+/// Between two songs (song 1's note ended, a place in no song) with the
+/// outside player playing on: Studio plays on through the gap as it does,
+/// never stopped there, and the setlist stays on the song it was on.
 #[test]
-fn a_place_between_two_songs_holds_on_the_last_song() {
+fn a_place_between_two_songs_plays_on_with_the_outside_player() {
     let (_root, engine, table) = two_sessions();
     let mut rig = Rig::on(engine, "midi_clock", "gap");
     run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -598,7 +598,6 @@ fn a_place_between_two_songs_holds_on_the_last_song() {
     rig.send(20, &[0xfb]);
     rig.tick(20);
     rig.render(4_800);
-    let lit = rig.engine.lights().expect("lit").universe(1).expect("universe 1").to_vec();
     // Song 1 ends, playing on into the gap: its note off, the clock on.
     rig.send(30_000, &[0x80, 60, 0]);
     rig.send(30_010, &[0xfc]);
@@ -606,11 +605,8 @@ fn a_place_between_two_songs_holds_on_the_last_song() {
     rig.send(30_030, &[0xfb]);
     let following = rig.tick(30_030);
     assert_eq!(following.place, Some(Place::Between), "beat 60: no song's");
-    assert!(!rig.playing(), "held");
+    assert!(rig.playing(), "the outside player plays on through the gap: so does Studio");
     assert_eq!(current(&rig.engine), 1, "the setlist stays on song 1");
-    rig.render(4_800);
-    let held = rig.engine.lights().expect("lit").universe(1).expect("universe 1").to_vec();
-    assert_eq!(held, lit, "the lights hold song 1's frame where it stopped");
 }
 
 /// The recital itself, on a copy of its data (never the owner's folder:
@@ -1295,11 +1291,22 @@ impl Remote {
             self.expected.message(self.at, sent);
             let want = self.expected.heard(self.at);
             let at = self.at;
-            until("Live heard", || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let mut resent = std::time::Instant::now();
+            loop {
+                // The listener may not have its port yet: sent again till heard.
+                if resent.elapsed() > std::time::Duration::from_millis(50) {
+                    self.live.to.send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port)).unwrap();
+                    resent = std::time::Instant::now();
+                }
                 self.engine.link_tick(at);
                 let following = self.engine.following();
-                following.position == want.position && following.playing == want.playing
-            });
+                if following.position == want.position && following.playing == want.playing {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "Live heard at {at} us: {following:?}, want {want:?}");
+                std::thread::yield_now();
+            }
             let frames = self.at * 48 / 1_000 - before * 48 / 1_000;
             self.engine.render_into(frames, &mut Vec::new()).unwrap();
             self.engine.link_tick(self.at);
@@ -1393,4 +1400,53 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     assert!(rig.engine.transport.sent().playing);
     assert!((heading(&rig.engine) - live_seconds(&rig.live)).abs() < 0.003, "with Live again: {} for {}", heading(&rig.engine), live_seconds(&rig.live));
     assert_eq!(rig.engine.following().health(), transport_link::Health::Good);
+}
+
+/// Studio a remote, Live playing on its own from one song straight into
+/// the next (the recital's intro into Drive To LA: one timeline, no gap,
+/// the next song starting on the beat the one before ends): Studio goes to
+/// the next song and plays on at Live's place, and sends Live nothing.
+#[test]
+fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
+    let (_root, engine, mut table) = two_sessions();
+    // Song 1 at beats 0 to 16, song 2 straight after, 16 to 32 (8 s each at 120 bpm).
+    table.songs[0].end_beats = 16.0;
+    (table.songs[1].start_beats, table.songs[1].end_beats) = (16.0, 32.0);
+    for song in &mut table.songs {
+        song.note = None;
+    }
+    let clock = Clock::manual(0);
+    engine.open_midi(Arc::new(MidiPorts::new("studio remote across", clock.clone()).unwrap()));
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let live = Live::new(port);
+    run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}})).unwrap();
+    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    // Live playing in song 1, two seconds before its end.
+    (rig.live.beats, rig.live.playing) = (12.0, true);
+    rig.run(500);
+    assert_eq!(current(&rig.engine), 1);
+    assert!(rig.engine.transport.sent().playing, "playing with Live in song 1");
+    // On past beat 16 into song 2, a step at a time, never stopping.
+    let mut stopped_at = None;
+    for _ in 0..300 {
+        rig.run(10);
+        if stopped_at.is_none() && !rig.engine.transport.sent().playing {
+            stopped_at = Some(rig.live.beats);
+        }
+    }
+    assert_eq!(stopped_at, None, "Studio stopped on its own at Live's beat {stopped_at:?}");
+    assert!(rig.live.nothing_sent(), "following Live from song to song sent Live nothing");
+    assert!(rig.live.playing, "Live plays on");
+    assert_eq!(current(&rig.engine), 2, "Studio went to song 2 with Live");
+    assert!(rig.engine.session_folder().unwrap().ends_with("Song 2"));
+    let live_seconds = (rig.live.beats - 16.0) / 2.0;
+    let error_ms = (heading(&rig.engine) - live_seconds) * 1_000.0;
+    assert!(error_ms.abs() < 1_000.0 * transport_link_tolerance(), "at Live's place in song 2: {error_ms:.2} ms");
+}
+
+/// Following OSC, the playhead is put right past this (the engine's 30 ms).
+fn transport_link_tolerance() -> f64 {
+    0.030
 }

@@ -239,7 +239,12 @@ impl Engine {
             (_, true) => OSC_TOLERANCE_SECONDS,
             _ => 60.0 / 120.0 / f64::from(midi_sync::PPQN),
         };
-        for action in midi_sync::follow(&heard, target, ours, tolerance) {
+        // Between two songs while the outside player plays on (the gaps of
+        // a set's timeline): Studio plays on as it does, never stopped
+        // there; the next song is gone to where the player reaches it.
+        let playing_between = heard.playing && matches!(place, Some(Place::Between)) && link.arrangement.is_some();
+        let actions = if playing_between { Vec::new() } else { midi_sync::follow(&heard, target, ours, tolerance) };
+        for action in actions {
             // A move refused (the queue full) is asked again next tick.
             let _ = match action {
                 // The outside player stopped: in place, where it says. The
