@@ -19454,6 +19454,7 @@ dependencies = [
  "peniko 0.6.1",
  "playback",
  "png 0.17.16",
+ "pollster",
  "progress-view",
  "progress-view-model",
  "project",

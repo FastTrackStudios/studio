@@ -235,6 +235,8 @@ session-text.workspace = true
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# A GPU device for the 3D pane's paint path (tests/layout.rs, ignored).
+pollster.workspace = true
 # Who a lane plays on (`palette::Target`), in the setlist show's test.
 palette.workspace = true
 # The song progress bar's model, read in a test of a show's part on it.

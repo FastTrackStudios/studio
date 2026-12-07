@@ -105,18 +105,39 @@ fn reaper() {
 }
 
 /// The 3D stage pane, `instance` the dock's id for it.
+///
+/// A song switch gives the window a new copy of the project, empty until
+/// it has synced: for a moment no venue is paired. The pane keeps the last
+/// venue it showed through that (the viewer, its picture and the widget's
+/// element stay as they are), so a switch changes the lights and nothing
+/// else; only a session that has never shown a venue says none is paired.
 #[component]
 pub fn StagePane(instance: String) -> Element {
     let screen: Screen = use_context();
     let project = screen.project.read().clone();
-    let Some((venue, universes)) = wanted(&project) else {
-        return rsx! {
+    let last = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(PathBuf, Vec<u16>)>)));
+    let now = wanted(&project);
+    if now.is_some() && *last.borrow() != now {
+        last.borrow_mut().clone_from(&now);
+    }
+    let shown = last.borrow().clone();
+    match shown {
+        Some((venue, universes)) => rsx! { StageLive { instance, venue, universes } },
+        None => rsx! {
             div { "data-stage-3d": "unpaired", style: "width:100%; height:100%; display:flex; flex-direction:column;",
                 div { style: "padding:6px 10px; font-size:12px; opacity:0.75;", "No venue paired with this session: the 3D stage shows a venue (pair one with patch_import.import_venue)." }
                 div { style: "flex:1; min-height:0;", crate::screen::StagePanel {} }
             }
-        };
-    };
+        },
+    }
+}
+
+/// The pane on `venue`: every hook called on every render, and the
+/// widget's element always in the same place (its attribute hands the
+/// widget over once: an element made again would be blank).
+#[component]
+fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>) -> Element {
+    let screen: Screen = use_context();
     let port = sacn_port();
     let session = host::session(KEY, &program(&venue, &universes, port));
     if let Some(hub) = &screen.platform.hub {
@@ -245,8 +266,32 @@ fn mods(modifiers: &Modifiers) -> Vec<&'static str> {
 /// The pane's frames: each imported on the device of the window painting
 /// it, registered with that window's renderer once per texture, drawn
 /// filling the pane.
+/// The viewer's frames on this (the UI) thread: one importer per viewer,
+/// shared by every widget that shows it, in any window, for as long as the
+/// viewer lives. A pane rebuilt (a song switch, a relayout, a move) gets a
+/// new widget but paints through the same importer: no new hello, no
+/// frames left with a widget that's gone, no slot it held never given
+/// back. Its imports are per device (the importer's own), so two windows
+/// each draw textures of their own device.
+pub fn shared_importer(session: &Arc<Session>) -> std::rc::Rc<std::cell::RefCell<Importer>> {
+    thread_local! {
+        static SHARED: std::cell::RefCell<Option<(Arc<Session>, std::rc::Rc<std::cell::RefCell<Importer>>)>> = const { std::cell::RefCell::new(None) };
+    }
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        match &*shared {
+            Some((was, importer)) if Arc::ptr_eq(was, session) => importer.clone(),
+            _ => {
+                let importer = std::rc::Rc::new(std::cell::RefCell::new(Importer::new(session.clone())));
+                *shared = Some((session.clone(), importer.clone()));
+                importer
+            }
+        }
+    })
+}
+
 struct PaneWidget {
-    importer: Importer,
+    importer: std::rc::Rc<std::cell::RefCell<Importer>>,
     /// The window's device, queue and adapter, from its renderer.
     gpu: Option<(wgpu::Device, wgpu::Queue, architect_process_view::wire::Adapter)>,
     /// Each texture the renderer holds for us, and its id.
@@ -255,7 +300,7 @@ struct PaneWidget {
 
 impl PaneWidget {
     fn new(session: Arc<Session>) -> PaneWidget {
-        PaneWidget { importer: Importer::new(session), gpu: None, registered: Vec::new() }
+        PaneWidget { importer: shared_importer(&session), gpu: None, registered: Vec::new() }
     }
 }
 
@@ -269,19 +314,20 @@ impl blitz_dom::Widget for PaneWidget {
         }
     }
 
+    // The device's imports stay with the shared importer: a widget made
+    // again on the same window (a rebuilt pane) paints from them as they
+    // are.
     fn destroy_surfaces(&mut self) {
-        if let Some((device, _, _)) = self.gpu.take() {
-            self.importer.forget_device(&device);
-        }
+        self.gpu = None;
         self.registered.clear();
     }
 
     fn requires_redraw(&self) -> bool {
-        self.importer.wants_paint()
+        self.importer.try_borrow().is_ok_and(|importer| importer.wants_paint())
     }
 
     fn needs_redraw(&self) -> bool {
-        self.importer.wants_paint()
+        self.requires_redraw()
     }
 
     fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
@@ -294,7 +340,7 @@ impl blitz_dom::Widget for PaneWidget {
         }
         let Some((device, queue, adapter)) = &self.gpu else { return scene };
         #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
-        let Some(frame) = self.importer.paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
+        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
             Some((_, id)) => *id,
             None => {
