@@ -243,6 +243,9 @@ impl Hub {
                 tracing::warn!(error = %why, "the song wasn't put back where it was left");
             }
         }
+        // The song it opened, as an open makes it: its venue paired, its
+        // drums' markers moved to hit items.
+        self.engine.song_opened();
         self.following.revision += 1;
         self.follow(now_ms);
         tracing::info!(action = ?action, ms = started.elapsed().as_secs_f64() * 1e3, "setlist: performed and followed");

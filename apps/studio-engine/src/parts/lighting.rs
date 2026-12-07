@@ -290,6 +290,14 @@ impl Engine {
         *self.paired.lock().unwrap_or_else(PoisonError::into_inner) = Some(migrated);
     }
 
+    /// A song the setlist opened (a switch loads its session without
+    /// [`open`](Self::open)): what opening one does to it, its venue paired
+    /// and its drums' markers moved to hit items, as `open` does.
+    pub fn song_opened(&self) {
+        self.pair_opened();
+        self.drums_opened();
+    }
+
     /// A session just opened whose drums' onsets are markers (an older
     /// import's): each moved to a hit item on its drum's track in the
     /// Ignition folder, as one step, the band's markers kept; what moved
