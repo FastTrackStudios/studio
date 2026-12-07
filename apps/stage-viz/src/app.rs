@@ -124,6 +124,9 @@ pub struct VizConfig {
     /// `VizSettings::body_glow`. Off by default: the real fixtures are
     /// black.
     pub body_glow: bool,
+    /// The venue's folder: where a view saved by hand is written
+    /// (`cameras.json`). `None`: nowhere.
+    pub venue_dir: Option<PathBuf>,
 }
 
 /// The viewer's own assets (the fixture meshes it draws when a type has
@@ -165,6 +168,7 @@ impl VizConfig {
             canvas_focus: std::collections::HashMap::default(),
             assets_dir: default_assets_dir(),
             body_glow: false,
+            venue_dir: None,
         }
     }
 }
@@ -1071,9 +1075,14 @@ impl Plugin for VizPlugin {
             .init_resource::<crate::camera::CameraSources>()
             .init_resource::<crate::camera::CanvasSwitches>()
             .add_systems(Startup, allocate_programme_target.before(spawn_venue))
+            .init_resource::<crate::controls::CameraInputs>()
+            .init_resource::<crate::controls::WindowPointer>()
+            .insert_resource(crate::controls::VenueDir(self.config.venue_dir.clone()))
             .add_systems(
                 Update,
                 (
+                    crate::controls::window_camera_input,
+                    crate::controls::apply_camera_input,
                     crate::camera::camera_keys,
                     crate::camera::apply_canvas_switches,
                     crate::camera::manage_camera_views,

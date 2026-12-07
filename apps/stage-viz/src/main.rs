@@ -290,6 +290,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         canvas_focus: std::collections::HashMap::default(),
         assets_dir: args.assets_dir.clone(),
         body_glow: args.body_glow,
+        venue_dir: Some(args.venue_dir.clone()),
     };
     match embed {
         Some(socket) => stage_viz::embed::serve(config, &socket, args.venue_dir.clone(), gdtf, args.max_universe),

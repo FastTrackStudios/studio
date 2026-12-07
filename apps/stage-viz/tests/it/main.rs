@@ -5,6 +5,7 @@
 //! one that draws, is ignored by default (`-- --ignored embed`).
 
 mod colour;
+mod controls;
 mod embed;
 mod frame;
 mod orbit;

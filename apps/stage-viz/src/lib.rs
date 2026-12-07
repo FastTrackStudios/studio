@@ -28,6 +28,7 @@ pub mod budget;
 pub mod camera;
 pub mod canvas;
 pub mod channel_map;
+pub mod controls;
 pub mod dmx;
 pub mod embed;
 pub mod environment;
