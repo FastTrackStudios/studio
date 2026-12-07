@@ -14,7 +14,11 @@
 //! [`OscFollower`] maps the sender's clock onto ours by the smallest
 //! arrival-minus-stamp of the last [`OFFSET_WINDOW_US`] (the packet that
 //! waited least on the way), so network jitter drops out, and carries the
-//! position on from the last message at its tempo. Lock as the MIDI
+//! position on at its tempo. The beats come as 32-bit floats, a step of
+//! 0.48 ms past beat 8,192 at 122 bpm: while the tempo holds, the place is
+//! the line at that tempo through the messages of the last
+//! [`LINE_WINDOW_US`] (their mean distance from it), so the steps average
+//! out. Lock as the MIDI
 //! followers: quiet for [`crate::RIDE_AFTER_US`] is riding, for
 //! [`transport_link::LOST_AFTER_MS`] lost (stopped where it was).
 
@@ -33,6 +37,51 @@ pub const OFFSET_WINDOW_US: u64 = 2_000_000;
 /// A message whose delay is this far from the offset is a sender started
 /// again (its clock reset): the offset is worked out afresh, µs.
 const RESTARTED_US: f64 = 1_000_000.0;
+
+/// The place is the line through the messages of this long, µs (of the
+/// sender's clock).
+pub const LINE_WINDOW_US: f64 = 500_000.0;
+/// A message this far off the line, seconds, is the player moved (a
+/// seek, a jump): the line starts again from it.
+const OFF_THE_LINE_SECONDS: f64 = 0.002;
+
+/// The line at one tempo through the messages since it last changed:
+/// where each message is against it, in beats.
+#[derive(Debug, Clone, Default)]
+struct Line {
+    /// The tempo, and the sender's time (µs) its beats are counted from.
+    bpm: f64,
+    from_us: f64,
+    /// (stamp µs, beats less the line's), of the window.
+    off: VecDeque<(f64, f64)>,
+    sum: f64,
+}
+
+impl Line {
+    fn new(bpm: f64, from_us: f64) -> Line {
+        Line { bpm, from_us, ..Line::default() }
+    }
+
+    /// The line's beats at `stamp_us`, before its offset.
+    fn along(&self, stamp_us: f64) -> f64 {
+        (stamp_us - self.from_us) / 1e6 * self.bpm / 60.0
+    }
+
+    /// Where it is at `stamp_us`: the line, by the mean of the window.
+    fn at(&self, stamp_us: f64) -> Option<f64> {
+        (!self.off.is_empty()).then(|| self.along(stamp_us) + self.sum / self.off.len() as f64)
+    }
+
+    fn push(&mut self, stamp_us: f64, beats: f64) {
+        let off = beats - self.along(stamp_us);
+        self.off.push_back((stamp_us, off));
+        self.sum += off;
+        while self.off.front().is_some_and(|(at, _)| stamp_us - at > LINE_WINDOW_US) {
+            let (_, gone) = self.off.pop_front().expect("one there");
+            self.sum -= gone;
+        }
+    }
+}
 
 /// What one message says.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,6 +270,8 @@ pub struct OscFollower {
     /// Recent (arrival, arrival minus stamp), µs.
     delays: VecDeque<(u64, f64)>,
     heard_us: Option<u64>,
+    /// Playing at one tempo: the line its place is read from.
+    line: Option<Line>,
 }
 
 impl OscFollower {
@@ -259,6 +310,20 @@ impl OscFollower {
         {
             self.delays.pop_front();
         }
+        // The line goes on while it plays at one tempo and on it; else
+        // it starts again from this message (stopped, none).
+        let on = self.line.as_ref().is_some_and(|line| {
+            line.bpm == transport.bpm
+                && line.at(stamp_us).is_some_and(|at| (transport.beats - at).abs() * 60.0 / transport.bpm <= OFF_THE_LINE_SECONDS)
+        });
+        if !transport.playing {
+            self.line = None;
+        } else if !on {
+            self.line = Some(Line::new(transport.bpm, stamp_us));
+        }
+        if let Some(line) = &mut self.line {
+            line.push(stamp_us, transport.beats);
+        }
         self.last = Some((transport, stamp_us));
         self.heard_us = Some(at_us);
     }
@@ -280,7 +345,10 @@ impl OscFollower {
         let lock = lock(self.heard_us, now_us, self.last.is_some(), RIDE_AFTER_US);
         let playing = self.last.is_some_and(|(transport, _)| transport.playing) && matches!(lock, Lock::Locked | Lock::Riding);
         let position = self.last.map(|(transport, stamp_us)| match (playing, self.offset_us()) {
-            (true, Some(offset)) => transport.beats + ((now_us as f64 - offset - stamp_us) / 1e6).max(0.0) * transport.bpm / 60.0,
+            (true, Some(offset)) => {
+                let stamp_now = (now_us as f64 - offset).max(stamp_us);
+                self.line.as_ref().and_then(|line| line.at(stamp_now)).unwrap_or(transport.beats + (stamp_now - stamp_us) / 1e6 * transport.bpm / 60.0)
+            }
             _ => transport.beats,
         });
         Heard {
