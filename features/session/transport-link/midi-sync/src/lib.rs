@@ -445,14 +445,17 @@ impl ByRate {
         let mut actions = follow_by_rate(outside, target, ours, &mut self.drift, now_us);
         self.seeks += actions.iter().filter(|action| matches!(action, TransportAction::Seek { .. })).count() as u32;
         let (sent, at) = self.sent;
+        // Due every RATE_EVERY_US, or at once for a step past what's
+        // held (a large gap being pulled in).
+        let rate = self.drift.rate();
+        let due = now_us - at >= RATE_EVERY_US || (rate - sent).abs() > 0.001;
         actions.retain(|action| match action {
-            TransportAction::SetPlayRate { .. } => now_us - at >= RATE_EVERY_US,
+            TransportAction::SetPlayRate { .. } => due,
             _ => true,
         });
         // What the controller holds now, when due, even if it asked for it
         // a few ticks ago.
-        let rate = self.drift.rate();
-        if now_us - at >= RATE_EVERY_US && rate != sent && !actions.iter().any(|action| matches!(action, TransportAction::SetPlayRate { .. })) {
+        if due && rate != sent && !actions.iter().any(|action| matches!(action, TransportAction::SetPlayRate { .. })) {
             actions.push(TransportAction::SetPlayRate { rate });
         }
         if let Some(TransportAction::SetPlayRate { rate }) = actions.iter().find(|action| matches!(action, TransportAction::SetPlayRate { .. })) {

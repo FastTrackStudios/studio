@@ -249,7 +249,18 @@ impl Engine {
         // rate, a seek only on a jump (old Studio's daw-sync). Timecode
         // and clock, a frame or a tick at 120 bpm off is a locate.
         let actions = if osc {
-            self.link.lock().unwrap_or_else(PoisonError::into_inner).by_rate.follow(&heard, target, ours, now_us as f64)
+            let actions = self.link.lock().unwrap_or_else(PoisonError::into_inner).by_rate.follow(&heard, target, ours, now_us as f64);
+            // A seek with the source playing lands at the next block's
+            // start, the engine's clock, `since` before now: met where the
+            // source was then, so the two run together from that block.
+            let lands = if heard.playing { since } else { 0.0 };
+            actions
+                .into_iter()
+                .map(|action| match action {
+                    transport::TransportAction::Seek { seconds } => transport::TransportAction::Seek { seconds: seconds - lands },
+                    other => other,
+                })
+                .collect()
         } else {
             let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
             midi_sync::follow(&heard, target, ours, tolerance)

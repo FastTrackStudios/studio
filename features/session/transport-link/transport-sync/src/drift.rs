@@ -63,6 +63,12 @@ pub struct DriftConfig {
     /// The most the rate moves in a second (a rate fraction): a change of
     /// rate glides, never steps.
     pub rate_slew_per_second: f64,
+    /// How long a gap past [`pull_from_seconds`](Self::pull_from_seconds)
+    /// takes to close (seconds): pulled in quickly, then held gently.
+    pub pull_convergence_seconds: f64,
+    /// The most the rate moves in a second while pulling in a large gap
+    /// (or coming back from one).
+    pub pull_slew_per_second: f64,
     /// Gaps averaged before judging one (an interquartile mean of this
     /// many): the reading's jitter left out of the rate.
     pub smoothing: usize,
@@ -81,6 +87,8 @@ impl Default for DriftConfig {
             pull_rate_deviation: 0.01,
             pull_from_seconds: f64::INFINITY,
             rate_slew_per_second: f64::INFINITY,
+            pull_convergence_seconds: 1.0,
+            pull_slew_per_second: f64::INFINITY,
             smoothing: 1,
         }
     }
@@ -89,26 +97,31 @@ impl Default for DriftConfig {
 impl DriftConfig {
     /// Following an outside player (Ableton Live over OSC, its place read
     /// every few ms with a couple of ms of jitter; two audio clocks tens
-    /// of ppm apart). ±0.1 % held (under 2 cents), up to ±0.3 % while a
-    /// gap past 10 ms is pulled in, gliding at most 0.1 % a second; a gap
-    /// past 50 ms is a seek. The proportional part closes a gap in about
-    /// 4 s; the integral (16 s, critically damped) learns the clocks'
-    /// mismatch, so none is left standing. Old Studio's daw-sync allowed
-    /// ±15 % at a gain of 1.5: heard as pitch on the monitoring.
+    /// of ppm apart). ±0.1 % held (under 2 cents), gliding at most 0.5 %
+    /// a second, the proportional part closing a gap in 0.5 s. A gap past
+    /// 1.5 ms (the clock map refining after a dropout, a start a block
+    /// out) is pulled in at up to ±3 % for the few tens of ms it takes
+    /// (its convergence 0.1 s), so it's inside the 3 ms tolerance within
+    /// a couple of hundred ms; a gap past 50 ms is a seek. The integral
+    /// (2 s) learns the clocks' mismatch, so none is left standing. Old
+    /// Studio's daw-sync allowed ±15 % at a gain of 1.5: heard as pitch
+    /// on the monitoring.
     #[must_use]
     pub const fn following() -> Self {
         Self {
             deadband_seconds: 0.000_1,
-            convergence_seconds: 4.0,
+            convergence_seconds: 0.5,
             max_rate_deviation: 0.001,
             integral_seconds: 4.0,
             locate_threshold_seconds: 0.050,
             locate_lead_micros: 0.0,
             max_position_age_micros: 2_000_000.0,
-            pull_rate_deviation: 0.003,
-            pull_from_seconds: 0.010,
-            rate_slew_per_second: 0.001,
-            smoothing: 32,
+            pull_rate_deviation: 0.03,
+            pull_from_seconds: 0.001_5,
+            rate_slew_per_second: 0.005,
+            pull_convergence_seconds: 0.1,
+            pull_slew_per_second: 0.5,
+            smoothing: 8,
         }
     }
 }
@@ -313,16 +326,21 @@ impl DriftController {
         // The integral learns from every measurement (a new snapshot
         // only), deadband or not: the mismatch is there either way.
         let since = self.measured_at.map_or(0.0, |at| ((at_micros - at) * 1e-6).max(0.0));
-        if since > 0.0 && c.integral_seconds > 0.0 {
+        if since > 0.0 && c.integral_seconds > 0.0 && drift.abs() <= c.pull_from_seconds {
             let learn = -drift / (c.convergence_seconds * c.integral_seconds) * since;
             self.integral = (self.integral + learn).clamp(-c.max_rate_deviation, c.max_rate_deviation);
         }
         self.measured_at = Some(at_micros);
-        let proportional = if drift.abs() < c.deadband_seconds { 0.0 } else { -drift / c.convergence_seconds };
-        let limit = if drift.abs() > c.pull_from_seconds { c.pull_rate_deviation.max(c.max_rate_deviation) } else { c.max_rate_deviation };
+        let pulling = drift.abs() > c.pull_from_seconds;
+        let convergence = if pulling { c.pull_convergence_seconds.min(c.convergence_seconds) } else { c.convergence_seconds };
+        let proportional = if drift.abs() < c.deadband_seconds { 0.0 } else { -drift / convergence };
+        let limit = if pulling { c.pull_rate_deviation.max(c.max_rate_deviation) } else { c.max_rate_deviation };
         let wanted = leader_playrate * (1.0 + (proportional + self.integral).clamp(-limit, limit));
-        let step = c.rate_slew_per_second * since;
-        let rate = if c.rate_slew_per_second.is_finite() { self.rate + (wanted - self.rate).clamp(-step, step) } else { wanted };
+        // Pulling, or back from beyond what's held: glides fast; held, slow.
+        let fast = pulling || (self.rate - leader_playrate).abs() > c.max_rate_deviation * leader_playrate * 1.000_001;
+        let slew = if fast { c.pull_slew_per_second.max(c.rate_slew_per_second) } else { c.rate_slew_per_second };
+        let step = slew * since;
+        let rate = if slew.is_finite() { self.rate + (wanted - self.rate).clamp(-step, step) } else { wanted };
         self.back_to(rate)
     }
 
