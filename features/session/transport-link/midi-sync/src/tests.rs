@@ -396,3 +396,43 @@ fn a_rehearsal_timecode_is_followed_and_stops() {
     follower.message(*end, full);
     assert!(!follower.heard(*end).playing);
 }
+
+/// Following OSC by rate (old Studio's daw-sync, retuned): a small gap is
+/// pulled in by a play rate within the steady ±0.1 %, never a seek; a gap
+/// past 50 ms is a seek; a jump of the source is followed at once.
+#[test]
+fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
+    let heard = crate::Heard {
+        lock: Lock::Locked,
+        playing: true,
+        position: Some(0.0),
+        rate: Some(120.0),
+        wrapped: false,
+        note: None,
+        quiet_us: Some(0),
+        late_us: None,
+    };
+    let mut by_rate = crate::ByRate::default();
+    let mut rates = vec![];
+    // Studio 3 ms ahead, ticked every 4 ms for 2 s.
+    for tick in 0..500u64 {
+        let ours = crate::Ours { playing: true, seconds: 10.003 };
+        for action in by_rate.follow(&heard, Some(10.0), ours, (tick * 4_000) as f64) {
+            match action {
+                TransportAction::SetPlayRate { rate } => rates.push(rate),
+                other => panic!("only a rate, not {other:?}"),
+            }
+        }
+    }
+    let slowest = rates.iter().copied().fold(1.0, f64::min);
+    assert!(slowest < 1.0 && slowest >= 0.999, "slowed, within 0.1 %: {slowest}");
+    assert!(rates.len() <= 41, "sent at most every 50 ms: {}", rates.len());
+    assert_eq!(by_rate.seeks(), 0);
+    // A jump of the source (a second away): at once.
+    let jumped = by_rate.follow(&heard, Some(11.0), crate::Ours { playing: true, seconds: 10.0 }, 2_000_000.0);
+    assert_eq!(jumped, [TransportAction::Seek { seconds: 11.0 }]);
+    // 80 ms off: a seek, at the first tick that reads it.
+    let actions = by_rate.follow(&heard, Some(20.0), crate::Ours { playing: true, seconds: 20.08 }, 2_004_000.0);
+    assert_eq!(actions, [TransportAction::Seek { seconds: 20.0 }]);
+    assert_eq!(by_rate.seeks(), 2);
+}

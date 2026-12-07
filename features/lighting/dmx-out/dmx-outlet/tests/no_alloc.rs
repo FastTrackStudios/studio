@@ -69,6 +69,8 @@ fn dimming_on_a_stop_allocates_nothing() {
                 playing,
                 bpm: 120.0,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             });
             rig.input::<Dmx>(0).unwrap().push(DmxEvent {
                 offset: 0,

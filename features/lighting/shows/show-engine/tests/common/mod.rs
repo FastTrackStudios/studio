@@ -207,6 +207,8 @@ impl Desk {
             playing: self.playing,
             bpm: 120.0,
             metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
         }));
         self.rig.run(&mut self.processor, &self.block);
         let out: Vec<DmxEvent> = self.rig.output::<dmx::Dmx>(0).expect("a DMX output").iter().copied().collect();

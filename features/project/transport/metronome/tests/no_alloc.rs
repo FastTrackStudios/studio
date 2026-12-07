@@ -44,6 +44,8 @@ fn timeline(n: i64) -> [Option<TimelineEvent>; 2] {
         playing: true,
         bpm: 400.0,
         metronome: true,
+        rate: 1.0,
+        fraction: 0.0,
     };
     let position = (n / 300) * 1_000_003 % 2_000_000 - 50_000 + (n % 300) * i64::from(FRAMES);
     let round = (n % 97 == 0).then(|| event(FRAMES / 3, position - 40_000));

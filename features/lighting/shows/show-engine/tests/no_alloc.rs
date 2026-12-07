@@ -143,6 +143,8 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
                     playing: lap < 1_700,
                     bpm: 173.0,
                     metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
                 });
             }
             rig.run(&mut processor, &block);

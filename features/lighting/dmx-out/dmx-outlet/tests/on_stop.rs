@@ -52,6 +52,8 @@ impl Outlet {
             playing,
             bpm: 120.0,
             metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
         }));
         if let Some(level) = level {
             let dmx = self.rig.input::<Dmx>(0).unwrap();

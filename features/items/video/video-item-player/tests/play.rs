@@ -91,6 +91,8 @@ impl Player {
             playing: true,
             bpm: 120.0,
             metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
         };
         assert!(self.rig.input::<Timeline>(0).expect("a timeline").push(event));
         self.rig.run(&mut self.processor, &self.block);
@@ -211,6 +213,8 @@ fn the_graph_thread_allocates_nothing_while_the_reader_decodes() {
                 playing: true,
                 bpm: 120.0,
                 metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
             };
             player.rig.input::<Timeline>(0).unwrap().push(event);
             player.rig.run(&mut player.processor, &player.block);

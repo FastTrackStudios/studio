@@ -307,7 +307,8 @@ impl Processor for MidiItemPlayerProcessor {
         let schedule: &Schedule = self.schedule.read();
         let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
         self.follow.block(timeline, block.frames, |run| {
-            let position = run.position.0;
+            // The first sample the run reaches (its position, at rate 1).
+            let position = run.reach(0);
             let jumped = !run.playing || *next != Some(position);
             if jumped || *owed {
                 // Stopped, sought, gone round a loop: everything ends here…
@@ -328,11 +329,13 @@ impl Processor for MidiItemPlayerProcessor {
                 *next = None;
                 return;
             }
-            let until = position + i64::from(run.frames);
+            // Every sample the run passes, at any rate (varispeed
+            // reaches some samples a frame early or late, never twice).
+            let until = run.reach(run.frames);
             let from = schedule.events.partition_point(|event| event.frame < position);
             for event in schedule.events[from..].iter().take_while(|event| event.frame < until) {
                 let midi = MidiEvent {
-                    offset: run.offset + (event.frame - position) as u32,
+                    offset: run.offset + run.frame_reaching(event.frame),
                     bytes: event.bytes,
                 };
                 let (status, channel, pitch) = (event.bytes[0] & 0xf0, event.bytes[0] & 0x0f, event.bytes[1]);

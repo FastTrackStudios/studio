@@ -16,3 +16,5 @@ transport-link.workspace = true
 timecode.workspace = true
 # What following does to the transport.
 transport.workspace = true
+# Following by rate: old Studio's drift controller (smoothed, PI, slewed).
+transport-sync.workspace = true

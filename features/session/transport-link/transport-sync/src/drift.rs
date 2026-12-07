@@ -24,8 +24,15 @@
 //! After a locate, the controller waits for a snapshot taken after it
 //! landed before judging again — the engine's report of where it is lags
 //! the command by a buffer or two.
+//!
+//! **Following an outside player** ([`DriftController::pull`],
+//! [`DriftConfig::following`]): the gap is measured often and noisily (a
+//! few ms of jitter on each reading), so it's smoothed first (an
+//! interquartile mean, daw-sync's `RollingAverage`); the rate is held
+//! within ±0.1 %, may go a little further only while a large gap is
+//! pulled in, and glides (a slew limit) so no change is heard as pumping.
 
-use crate::{AudioSnapshot, Position};
+use crate::{AudioSnapshot, Position, RollingWindow};
 
 /// The controller's tuning.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,6 +53,19 @@ pub struct DriftConfig {
     pub locate_lead_micros: f64,
     /// A leader position older than this is not followed (microseconds).
     pub max_position_age_micros: f64,
+    /// The furthest the rate moves while pulling in a gap past
+    /// [`pull_from_seconds`](Self::pull_from_seconds): more than it holds,
+    /// for as long as the gap takes to close.
+    pub pull_rate_deviation: f64,
+    /// A gap past this is pulled in up to
+    /// [`pull_rate_deviation`](Self::pull_rate_deviation) (seconds).
+    pub pull_from_seconds: f64,
+    /// The most the rate moves in a second (a rate fraction): a change of
+    /// rate glides, never steps.
+    pub rate_slew_per_second: f64,
+    /// Gaps averaged before judging one (an interquartile mean of this
+    /// many): the reading's jitter left out of the rate.
+    pub smoothing: usize,
 }
 
 impl Default for DriftConfig {
@@ -58,8 +78,50 @@ impl Default for DriftConfig {
             locate_threshold_seconds: 0.020,
             locate_lead_micros: 60_000.0,
             max_position_age_micros: 2_000_000.0,
+            pull_rate_deviation: 0.01,
+            pull_from_seconds: f64::INFINITY,
+            rate_slew_per_second: f64::INFINITY,
+            smoothing: 1,
         }
     }
+}
+
+impl DriftConfig {
+    /// Following an outside player (Ableton Live over OSC, its place read
+    /// every few ms with a couple of ms of jitter; two audio clocks tens
+    /// of ppm apart). ±0.1 % held (under 2 cents), up to ±0.3 % while a
+    /// gap past 10 ms is pulled in, gliding at most 0.1 % a second; a gap
+    /// past 50 ms is a seek. The proportional part closes a gap in about
+    /// 4 s; the integral (16 s, critically damped) learns the clocks'
+    /// mismatch, so none is left standing. Old Studio's daw-sync allowed
+    /// ±15 % at a gain of 1.5: heard as pitch on the monitoring.
+    #[must_use]
+    pub const fn following() -> Self {
+        Self {
+            deadband_seconds: 0.000_1,
+            convergence_seconds: 4.0,
+            max_rate_deviation: 0.001,
+            integral_seconds: 4.0,
+            locate_threshold_seconds: 0.050,
+            locate_lead_micros: 0.0,
+            max_position_age_micros: 2_000_000.0,
+            pull_rate_deviation: 0.003,
+            pull_from_seconds: 0.010,
+            rate_slew_per_second: 0.001,
+            smoothing: 32,
+        }
+    }
+}
+
+/// What following does about a gap ([`DriftController::pull`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pull {
+    /// Nothing: the rate is as it was.
+    Hold,
+    /// Play at this rate.
+    Rate(f64),
+    /// Too far out: move to the leader's place.
+    Seek,
 }
 
 /// What this engine should do now.
@@ -96,6 +158,8 @@ pub struct DriftController {
     integral: f64,
     /// When the last gap was measured (the snapshot's time), µs.
     measured_at: Option<f64>,
+    /// The latest gaps, for their interquartile mean.
+    gaps: RollingWindow,
 }
 
 impl Default for DriftController {
@@ -106,7 +170,7 @@ impl Default for DriftController {
 
 impl DriftController {
     #[must_use]
-    pub const fn new(config: DriftConfig) -> Self {
+    pub fn new(config: DriftConfig) -> Self {
         Self {
             config,
             settling_until: f64::NEG_INFINITY,
@@ -114,6 +178,7 @@ impl DriftController {
             last_drift: None,
             integral: 0.0,
             measured_at: None,
+            gaps: RollingWindow::new(config.smoothing),
         }
     }
 
@@ -143,6 +208,42 @@ impl DriftController {
         self.last_drift = None;
         self.integral = 0.0;
         self.measured_at = None;
+        self.gaps = RollingWindow::new(self.config.smoothing);
+    }
+
+    /// A seek landing or play starting: the gaps smoothed so far were of
+    /// the old place. What was learned (the two clocks' mismatch) and the
+    /// rate in force hold.
+    pub fn landed(&mut self) {
+        self.last_drift = None;
+        self.measured_at = None;
+        self.gaps = RollingWindow::new(self.config.smoothing);
+    }
+
+    /// Following: the gap `gap_seconds` (this engine minus the leader)
+    /// measured at `at_micros`, both playing, the leader at
+    /// `leader_playrate`. A smoothed gap past the locate threshold is a
+    /// seek; any other is pulled in by rate.
+    ///
+    /// A single gap ten times past the threshold is the leader jumping
+    /// (a seek of its own): followed at once, not once the smoothing
+    /// believes it.
+    pub fn pull(&mut self, gap_seconds: f64, at_micros: f64, leader_playrate: f64) -> Pull {
+        if gap_seconds.abs() > self.config.locate_threshold_seconds * 10.0 {
+            self.landed();
+            return Pull::Seek;
+        }
+        self.gaps.push(gap_seconds);
+        let drift = self.gaps.average();
+        self.last_drift = Some(drift);
+        if drift.abs() > self.config.locate_threshold_seconds {
+            self.landed();
+            return Pull::Seek;
+        }
+        match self.by_rate(drift, at_micros, leader_playrate) {
+            Correction::Rate(rate) => Pull::Rate(rate),
+            _ => Pull::Hold,
+        }
     }
 
     /// The learned standing correction — this device against the
@@ -193,33 +294,36 @@ impl DriftController {
                 self.locate(leader, now_micros, true)
             }
             (true, true) => {
-                let drift = local.playhead_seconds - leader.at(local.host_micros);
+                self.gaps.push(local.playhead_seconds - leader.at(local.host_micros));
+                let drift = self.gaps.average();
                 self.last_drift = Some(drift);
                 if drift.abs() > c.locate_threshold_seconds {
                     return self.locate(leader, now_micros, true);
                 }
-                // The integral learns from every measurement (a new
-                // snapshot only), deadband or not: the mismatch is there
-                // either way.
-                let since = self
-                    .measured_at
-                    .map_or(0.0, |at| ((local.host_micros - at) * 1e-6).max(0.0));
-                if since > 0.0 && c.integral_seconds > 0.0 {
-                    let learn = -drift / (c.convergence_seconds * c.integral_seconds) * since;
-                    self.integral =
-                        (self.integral + learn).clamp(-c.max_rate_deviation, c.max_rate_deviation);
-                }
-                self.measured_at = Some(local.host_micros);
-                let proportional = if drift.abs() < c.deadband_seconds {
-                    0.0
-                } else {
-                    -drift / c.convergence_seconds
-                };
-                let nudge = (proportional + self.integral)
-                    .clamp(-c.max_rate_deviation, c.max_rate_deviation);
-                self.back_to(leader.playrate * (1.0 + nudge))
+                self.by_rate(drift, local.host_micros, leader.playrate)
             }
         }
+    }
+
+    /// The rate for a gap `drift` measured at `at_micros`: proportional
+    /// and integral, clamped (further while pulling in a large gap), and
+    /// moved from the rate in force no faster than the slew allows.
+    fn by_rate(&mut self, drift: f64, at_micros: f64, leader_playrate: f64) -> Correction {
+        let c = self.config;
+        // The integral learns from every measurement (a new snapshot
+        // only), deadband or not: the mismatch is there either way.
+        let since = self.measured_at.map_or(0.0, |at| ((at_micros - at) * 1e-6).max(0.0));
+        if since > 0.0 && c.integral_seconds > 0.0 {
+            let learn = -drift / (c.convergence_seconds * c.integral_seconds) * since;
+            self.integral = (self.integral + learn).clamp(-c.max_rate_deviation, c.max_rate_deviation);
+        }
+        self.measured_at = Some(at_micros);
+        let proportional = if drift.abs() < c.deadband_seconds { 0.0 } else { -drift / c.convergence_seconds };
+        let limit = if drift.abs() > c.pull_from_seconds { c.pull_rate_deviation.max(c.max_rate_deviation) } else { c.max_rate_deviation };
+        let wanted = leader_playrate * (1.0 + (proportional + self.integral).clamp(-limit, limit));
+        let step = c.rate_slew_per_second * since;
+        let rate = if c.rate_slew_per_second.is_finite() { self.rate + (wanted - self.rate).clamp(-step, step) } else { wanted };
+        self.back_to(rate)
     }
 
     fn back_to(&mut self, rate: f64) -> Correction {

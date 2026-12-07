@@ -152,32 +152,34 @@ fn snapshot_seconds_and_musical_track_playhead() {
 /// transport will do (`sent`) until the processor applies it, on the next
 /// block, and then once: the block after moves on from it. Playing, it is
 /// a locate under way: the old place plays on [`transport::DECLICK_FRAMES`]
-/// (128) and the playhead lands as far past the target (old Studio's
-/// declick).
+/// (old Studio's 128, 256 since following asked for 5 to 10 ms) and the
+/// playhead lands as far past the target (old Studio's declick).
 #[test]
 fn armed_locate_is_seen_until_consumed() {
+    let fade = transport::DECLICK_FRAMES as i64;
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
-    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut rig = Rig::new(&processor, &Format { max_frames: 512, ..FORMAT });
     controller.execute(Seek { seconds: 1.0 }).unwrap();
-    assert_eq!(controller.sent().locating.map(|locate| locate.to), Some(Samples(48_128)), "seen as sent");
+    assert_eq!(controller.sent().locating.map(|locate| locate.to), Some(Samples(48_000 + fade)), "seen as sent");
     assert_eq!(controller.state().locating, None, "not yet applied");
-    let block = Block::new(0, 256, RATE);
+    let block = Block::new(0, 512, RATE);
     rig.run(&mut processor, &block);
-    assert_eq!(timeline(&rig), [(0, 0, true), (128, 48_128, true)], "the old place, then the jump");
+    assert_eq!(timeline(&rig), [(0, 0, true), (fade as u32, 48_000 + fade, true)], "the old place, then the jump");
     rig.run(&mut processor, &block.next());
-    assert_eq!(timeline(&rig), [(0, 48_256, true)], "and consumed: not applied again");
+    assert_eq!(timeline(&rig), [(0, 48_512, true)], "and consumed: not applied again");
 }
 
 /// Old `a_newer_arm_survives_consuming_the_older`: two locates sent before
 /// a block: the newer is where it lands.
 #[test]
 fn a_newer_arm_survives_consuming_the_older() {
+    let fade = transport::DECLICK_FRAMES as i64;
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
-    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut rig = Rig::new(&processor, &Format { max_frames: 512, ..FORMAT });
     controller.execute(Seek { seconds: 5.0 / 48.0 }).unwrap();
     controller.execute(Seek { seconds: 9.0 / 48.0 }).unwrap();
-    rig.run(&mut processor, &Block::new(0, 256, RATE));
-    assert_eq!(timeline(&rig), [(0, 0, true), (128, 9_128, true)]);
+    rig.run(&mut processor, &Block::new(0, 512, RATE));
+    assert_eq!(timeline(&rig), [(0, 0, true), (fade as u32, 9_000 + fade, true)]);
 }
 
 /// Old `cancel_disarms`: a locate armed, then cancelled, never happens:

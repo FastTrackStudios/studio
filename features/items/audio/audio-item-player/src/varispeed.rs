@@ -1,0 +1,323 @@
+//! The timeline played at a rate other than 1 (varispeed: following an
+//! outside player pulls Studio's a fraction of a percent either way, old
+//! Studio's `clock_run.rate`).
+//!
+//! The clips are rendered as they always are, a sample a frame, into a
+//! [`History`]: contiguous, so a vocoder voice never reseeks, and a little
+//! ahead of the playhead. Each output frame is then read from it at the
+//! playhead's exact place ([`transport::Run::exact`]) by a windowed-sinc
+//! interpolator ([`Kernel`]): 32 taps under a Kaiser window, 1,024
+//! phases, so the steps a rate change makes are a fraction of a sample
+//! wide and nothing zips. Old Studio read every item by linear
+//! interpolation, which dulls the top octave a little more or less as the
+//! place between two samples moves: at a varispeed that would be a slow
+//! wobble of the highs.
+//!
+//! What a block played at rate 1 is kept too, so the switch into
+//! varispeed carries on from samples already heard. Real-time safe: the
+//! history and the scratch block are made with the player.
+
+use std::sync::LazyLock;
+
+use audio::AudioBuffer;
+use time::Samples;
+use transport::Run;
+
+/// Taps each side of the place read.
+pub const HALF: usize = 16;
+const TAPS: usize = 2 * HALF;
+/// Steps between two samples the kernel is tabled at (read between them
+/// by linear interpolation).
+const PHASES: usize = 1_024;
+/// The Kaiser window's shape: a place between samples read within
+/// -90 dB to 16 kHz at 48 kHz (-70 dB at 20 kHz).
+const BETA: f64 = 8.6;
+/// Samples rendered at a time into the history.
+pub const CHUNK: u32 = 256;
+/// The history's length: a chunk and the taps, with room.
+const RING: usize = 1_024;
+
+/// The interpolator's taps at every phase.
+pub struct Kernel {
+    /// `PHASES + 1` rows of `TAPS`: row `p` reads the place `p / PHASES`
+    /// past sample `HALF - 1` of the taps.
+    rows: Vec<[f32; TAPS]>,
+}
+
+/// The zeroth modified Bessel function (the Kaiser window's).
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
+    while term > sum * 1e-17 {
+        term *= (x / (2.0 * k)) * (x / (2.0 * k));
+        sum += term;
+        k += 1.0;
+    }
+    sum
+}
+
+impl Kernel {
+    fn new() -> Kernel {
+        let rows = (0..=PHASES)
+            .map(|p| {
+                let fraction = p as f64 / PHASES as f64;
+                let mut row = [0.0f64; TAPS];
+                for (k, tap) in row.iter_mut().enumerate() {
+                    // How far tap `k`'s sample is from the place read.
+                    let t = k as f64 - (HALF as f64 - 1.0) - fraction;
+                    let sinc = if t == 0.0 { 1.0 } else { (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t) };
+                    let w = t / HALF as f64;
+                    *tap = if w.abs() < 1.0 { sinc * bessel_i0(BETA * (1.0 - w * w).sqrt()) / bessel_i0(BETA) } else { 0.0 };
+                }
+                // On a sample, that sample (exactly); between, normalised
+                // so a constant stays itself.
+                if p == 0 || p == PHASES {
+                    row = [0.0; TAPS];
+                    row[if p == 0 { HALF - 1 } else { HALF }] = 1.0;
+                }
+                let sum: f64 = row.iter().sum();
+                row.map(|tap| (tap / sum) as f32)
+            })
+            .collect();
+        Kernel { rows }
+    }
+
+    /// The one kernel, tabled once.
+    pub fn get() -> &'static Kernel {
+        // layout:allow(static) the interpolator's table, computed once and never changed
+        static KERNEL: LazyLock<Kernel> = LazyLock::new(Kernel::new);
+        &KERNEL
+    }
+
+    /// `samples` (the `TAPS` around the place, the place `fraction` past
+    /// the `HALF - 1`th) read at the place.
+    fn read(&self, fraction: f64, samples: impl Fn(usize) -> f32) -> f32 {
+        let at = fraction.clamp(0.0, 1.0) * PHASES as f64;
+        let p = (at as usize).min(PHASES - 1);
+        let between = (at - p as f64) as f32;
+        let (a, b) = (&self.rows[p], &self.rows[p + 1]);
+        let mut sum = 0.0f32;
+        for k in 0..TAPS {
+            sum += samples(k) * (a[k] + (b[k] - a[k]) * between);
+        }
+        sum
+    }
+}
+
+/// What the player has rendered at rate 1, just behind and ahead of the
+/// playhead: samples `until - filled..until` of the timeline.
+pub struct History {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    until: Option<i64>,
+    filled: usize,
+    scratch: AudioBuffer,
+}
+
+impl Default for History {
+    fn default() -> History {
+        History::new()
+    }
+}
+
+impl History {
+    pub fn new() -> History {
+        History {
+            left: vec![0.0; RING],
+            right: vec![0.0; RING],
+            until: None,
+            filled: 0,
+            scratch: AudioBuffer::new(2, CHUNK),
+        }
+    }
+
+    /// Forget it all (stopped, or the playhead jumped).
+    pub fn clear(&mut self) {
+        self.until = None;
+        self.filled = 0;
+    }
+
+    /// Whether `run` reads samples kept here: a run at rate 1 that
+    /// carries on from them must be read through them, as what's been
+    /// rendered ahead can't be rendered again.
+    pub fn holds(&self, run: &Run) -> bool {
+        self.until.is_some_and(|until| run.position.0 < until && run.position.0 >= until - self.filled as i64)
+    }
+
+    /// Keep what a run played at rate 1 wrote into `out`, if it carries
+    /// on from what's kept (else start again from it).
+    /// Only the taps' worth at its end is kept: all a switch into
+    /// varispeed reads from before.
+    pub fn keep(&mut self, run: &Run, out: &AudioBuffer) {
+        let kept = (run.frames as usize).min(TAPS);
+        let first = run.position.0 + i64::from(run.frames) - kept as i64;
+        if self.until != Some(first) {
+            self.until = Some(first);
+            self.filled = 0;
+        }
+        let from = (run.offset + run.frames) as usize - kept;
+        for k in from..from + kept {
+            let (l, r) = (sample(out, 0, k), sample(out, 1, k));
+            self.push(l, r);
+        }
+    }
+
+    fn push(&mut self, left: f32, right: f32) {
+        let Some(until) = self.until.as_mut() else { return };
+        let slot = until.rem_euclid(RING as i64) as usize;
+        self.left[slot] = left;
+        self.right[slot] = right;
+        *until += 1;
+        self.filled = (self.filled + 1).min(RING);
+    }
+
+    /// Play `run` (any rate, from any place between two samples) into
+    /// `out`: `render` adds the clips' samples of a run at rate 1 into a
+    /// buffer, as the player does; it's asked for a chunk at a time, ahead.
+    pub fn play(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl FnMut(&Run, &mut AudioBuffer)) {
+        let kernel = Kernel::get();
+        for n in 0..run.frames {
+            let place = run.exact(n);
+            let below = floor(place);
+            let first = below - (HALF as i64 - 1);
+            let last = below + HALF as i64;
+            // Jumped (or nothing kept): start again from the taps.
+            let kept_from = self.until.map(|until| until - self.filled as i64);
+            if !matches!((kept_from, self.until), (Some(from), Some(until)) if first >= from && first <= until) {
+                self.until = Some(first);
+                self.filled = 0;
+            }
+            while self.until.is_some_and(|until| until <= last) {
+                self.render_chunk(run, &mut render);
+            }
+            let (left, right) = (&self.left, &self.right);
+            let at = |k: usize| (first + k as i64).rem_euclid(RING as i64) as usize;
+            let fraction = place - below as f64;
+            let l = kernel.read(fraction, |k| left[at(k)]);
+            let r = kernel.read(fraction, |k| right[at(k)]);
+            let frame = (run.offset + n) as usize;
+            if let Some(out) = out.channel_mut(0).get_mut(frame) {
+                *out += l;
+            }
+            if let Some(out) = out.channel_mut(1).get_mut(frame) {
+                *out += r;
+            }
+        }
+    }
+
+    /// The next chunk, rendered at rate 1 from where the history ends.
+    fn render_chunk(&mut self, run: &Run, render: &mut impl FnMut(&Run, &mut AudioBuffer)) {
+        let Some(until) = self.until else { return };
+        for channel in self.scratch.channels_mut() {
+            channel.fill(0.0);
+        }
+        let ahead = Run {
+            offset: 0,
+            frames: CHUNK,
+            position: Samples(until),
+            playing: true,
+            rate: 1.0,
+            fraction: 0.0,
+            ..*run
+        };
+        render(&ahead, &mut self.scratch);
+        for k in 0..CHUNK as usize {
+            let (l, r) = (sample(&self.scratch, 0, k), sample(&self.scratch, 1, k));
+            self.push(l, r);
+        }
+    }
+}
+
+/// Frame `k` of channel `n` (the first, for a mono buffer's second).
+fn sample(buffer: &AudioBuffer, n: usize, k: usize) -> f32 {
+    let n = n.min(buffer.channels().saturating_sub(1));
+    buffer.channel(n).get(k).copied().unwrap_or(0.0)
+}
+
+fn floor(x: f64) -> i64 {
+    x.floor() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sine at `hz` of 48 kHz, read at places between samples by the
+    /// kernel, against the sine there: the worst error, dB.
+    fn worst_error_db(hz: f64) -> f64 {
+        let kernel = Kernel::get();
+        let sine = |t: f64| (std::f64::consts::TAU * hz / 48_000.0 * t).sin();
+        let mut worst = 0.0f64;
+        for step in 0..97 {
+            let fraction = step as f64 / 97.0;
+            for base in [1_000i64, 1_777, 2_345] {
+                let read = kernel.read(fraction, |k| sine((base - (HALF as i64 - 1) + k as i64) as f64) as f32);
+                worst = worst.max((f64::from(read) - sine(base as f64 + fraction)).abs());
+            }
+        }
+        20.0 * worst.max(1e-12).log10()
+    }
+
+    #[test]
+    fn the_kernel_reads_between_samples_cleanly_across_the_band() {
+        // Measured: -114 dB at 100 Hz, -92 to -95 dB to 16 kHz (the
+        // window's ripple; more phases change nothing), -70 dB at 20 kHz.
+        for (hz, under) in [(100.0, -105.0), (1_000.0, -90.0), (8_000.0, -90.0), (16_000.0, -90.0), (20_000.0, -65.0)] {
+            let error = worst_error_db(hz);
+            assert!(error < under, "{hz} Hz read between samples is off by {error:.1} dB (wanted under {under})");
+        }
+    }
+
+    #[test]
+    fn on_a_sample_the_kernel_reads_that_sample_exactly() {
+        let kernel = Kernel::get();
+        let read = kernel.read(0.0, |k| k as f32 * 0.37 - 2.0);
+        assert_eq!(read, (HALF - 1) as f32 * 0.37 - 2.0);
+    }
+
+    fn ramp(run: &Run, out: &mut AudioBuffer) {
+        // Each sample its own place: what's read back is where it was read.
+        for k in 0..run.frames as usize {
+            let value = (run.position.0 + k as i64) as f32 * 1e-4;
+            out.channel_mut(0)[run.offset as usize + k] += value;
+            out.channel_mut(1)[run.offset as usize + k] -= value;
+        }
+    }
+
+    #[test]
+    fn a_run_at_a_varispeed_reads_its_exact_places_and_carries_on_across_blocks() {
+        let mut history = History::new();
+        let mut out = AudioBuffer::new(2, 128);
+        let mut place = 4_000.0;
+        for _ in 0..20 {
+            out.channels_mut().for_each(|channel| channel.fill(0.0));
+            let whole = place as i64;
+            let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate: 1.003, fraction: place - whole as f64 };
+            history.play(&run, &mut out, ramp);
+            for n in 0..128 {
+                let wanted = run.exact(n) as f32 * 1e-4;
+                assert!((out.channel(0)[n as usize] - wanted).abs() < 2e-5, "frame {n}: {} not {wanted}", out.channel(0)[n as usize]);
+                assert!((out.channel(1)[n as usize] + wanted).abs() < 2e-5);
+            }
+            place = run.exact(128);
+        }
+    }
+
+    #[test]
+    fn rendering_is_contiguous_from_where_rate_one_left_off() {
+        // Rate 1 first (kept), then varispeed: the renders carry on from
+        // the sample after the last played, never again from before it.
+        let mut history = History::new();
+        let mut out = AudioBuffer::new(2, 64);
+        let run = Run { offset: 0, frames: 64, position: Samples(1_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
+        ramp(&run, &mut out);
+        history.keep(&run, &out);
+        let mut asked = vec![];
+        let varispeed = Run { position: Samples(1_064), rate: 0.999, ..run };
+        history.play(&varispeed, &mut AudioBuffer::new(2, 64), |run, out| {
+            asked.push(run.position.0);
+            ramp(run, out);
+        });
+        assert_eq!(asked, [1_064], "one chunk, from the next sample");
+        assert!(history.holds(&Run { position: Samples(1_128), ..run }), "rate 1 again reads through what's rendered ahead");
+    }
+}

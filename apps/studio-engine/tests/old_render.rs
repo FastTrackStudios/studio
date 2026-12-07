@@ -310,6 +310,8 @@ fn input_heard(reader: &device_input::InputReader, channel: u32, frames: u32) ->
         playing: true,
         bpm: 120.0,
         metronome: false,
+        rate: 1.0,
+        fraction: 0.0,
     });
     rig.run(&mut node, &Block::new(0, frames, SampleRate::constant(RATE)));
     rig.output::<Audio>(0).unwrap().channel(0)[..frames as usize].to_vec()

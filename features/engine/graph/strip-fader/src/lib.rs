@@ -347,16 +347,20 @@ impl Processor for StripFaderProcessor {
 impl StripFaderProcessor {
     /// The declick over what [`mix`](Self::mix) wrote: a fade started by an
     /// event on `declick` (or one under way from a block before).
+    /// An event with `playing` (a locate) fades out, then in; one without
+    /// (play starting: nothing before it) fades in only.
     fn declick(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let starts = inputs.get::<Timeline>(2).and_then(|events| events.iter().map(|event| event.offset).last());
+        let starts = inputs.get::<Timeline>(2).and_then(|events| events.iter().map(|event| (event.offset, event.playing)).last());
         if self.declick.is_none() && starts.is_none() {
             return;
         }
         let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         let frames = (block.frames as usize).min(out.frames());
         for k in 0..frames {
-            if starts == Some(k as u32) {
-                self.declick = Some(0);
+            if let Some((at, out_first)) = starts
+                && at == k as u32
+            {
+                self.declick = Some(if out_first { 0 } else { transport::DECLICK_FRAMES });
             }
             let Some(into) = self.declick else { continue };
             match declick_gain(into) {

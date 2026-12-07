@@ -54,8 +54,14 @@
 //! Studio played a pitch envelope as a rate (its timing moved with it): a
 //! fault, not copied.
 //!
+//! **At a play rate other than 1** (varispeed, following an outside
+//! player): the clips are rendered a sample a frame as above, a little
+//! ahead, and read between their samples by a windowed sinc
+//! ([`varispeed`]).
+//!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
+pub mod varispeed;
 pub mod voice;
 pub mod warp;
 
@@ -73,7 +79,7 @@ use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate, Seconds};
 use transport::{Follow, Run, Timeline};
 
-use crate::{voice::Voice, warp::Warp};
+use crate::{varispeed::History, voice::Voice, warp::Warp};
 
 /// An item's envelopes as one clip of it plays them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -485,6 +491,10 @@ pub struct AudioItemPlayer {
     /// Passes over the clips so far: what their windows' offers are of.
     #[init(0)]
     passes: u64,
+    /// What was rendered at rate 1 round the playhead: a varispeed reads
+    /// between its samples.
+    #[init(History::new())]
+    history: History,
     /// How many items sounded in the last block.
     #[measure]
     pub sounding: u32,
@@ -509,12 +519,25 @@ impl Processor for AudioItemPlayerProcessor {
         let clips: &[Clip] = self.schedule.read();
         let mut sounding = 0;
         let passes = &mut self.passes;
+        let history = &mut self.history;
         self.follow.block(timeline, block.frames, |run| {
             *passes = passes.wrapping_add(1);
             let pass = *passes;
             clips.iter().for_each(|clip| clip.want(&run, pass));
-            if run.playing {
+            if !run.playing {
+                history.clear();
+                return;
+            }
+            // A sample a frame: as it is, its end kept for a varispeed
+            // after it. Any other rate, or carrying on from samples
+            // rendered ahead: read from the history ([`varispeed`]).
+            if run.on_samples() && !history.holds(&run) {
                 sounding += clips.iter().filter(|clip| clip.play(&run, out)).count() as u32;
+                history.keep(&run, out);
+            } else {
+                let mut most = 0;
+                history.play(&run, out, |ahead, chunk| most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32));
+                sounding += most;
             }
         });
         self.sounding.set(sounding);
