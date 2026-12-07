@@ -53,7 +53,7 @@ use chord_chart::sections::SectionType;
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
 use chord_chart::Chart;
 use keyflow_lang::text::chart::parse_chart;
-use marker::Region;
+use marker::{Marker, Region};
 use song_chart::{ChartBar, ChartPlace, ChartSection, ChartSource, ChartSummary, SongChart, place_at};
 use tempo_map::{BarPosition, TempoMap, TimeSignature};
 use time::Seconds;
@@ -98,12 +98,64 @@ pub struct Song<'a> {
 /// The chart the song shows: its own when it has one that reads, else the
 /// one generated from its sections, tempo map, key and notes.
 pub fn shown(chart: &SongChart, song: &Song<'_>) -> Read {
+    shown_marked(chart, song, &[])
+}
+
+/// [`shown`], a generated chart's bars cued by the song's `markers` that
+/// are cues (a hit, a cut, a stop: [`cue`]).
+pub fn shown_marked(chart: &SongChart, song: &Song<'_>, markers: &[Marker]) -> Read {
     chart
         .text
         .as_deref()
         .and_then(|text| written(song.title, text).ok())
         .filter(|read| !read.summary.sections.is_empty())
-        .unwrap_or_else(|| generated(song))
+        .unwrap_or_else(|| generated_marked(song, markers))
+}
+
+/// What a marker says on a chart, when it's a cue for the band: `>` is a
+/// hit, anything else as named. None for what isn't one: a drum hit found
+/// in the audio (`kick`, `snare 53%`), the song's own bookmarks
+/// (`SONGSTART`, `=END`, `COUNT-IN`), or nothing.
+pub fn cue(name: &str) -> Option<String> {
+    let name = name.trim();
+    // A found hit's confidence (`snare 53%`).
+    let bare = match name.rsplit_once(' ') {
+        Some((word, sure)) if sure.ends_with('%') && sure[..sure.len() - 1].chars().all(|c| c.is_ascii_digit()) => word.trim(),
+        _ => name,
+    };
+    let lower = bare.to_ascii_lowercase();
+    const FOUND: [&str; 12] = ["kick", "snare", "crash", "tom", "hat", "hihat", "hi-hat", "ride", "clap", "cymbal", "perc", "rim"];
+    const BOOKMARKS: [&str; 8] = ["songstart", "songend", "count-in", "countin", "count in", "start", "end", "end of song"];
+    if bare.is_empty() || bare.starts_with('=') || FOUND.contains(&lower.as_str()) || BOOKMARKS.contains(&lower.as_str()) {
+        return None;
+    }
+    let shown: String = if bare == ">" { "Hit".to_owned() } else { bare.chars().filter(|c| !matches!(c, '"' | ';' | '\\')).collect() };
+    // Capitalised as a cue is (`stop` is "Stop").
+    let mut letters = shown.chars();
+    let shown: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
+    Some(shown).filter(|shown| !shown.trim().is_empty())
+}
+
+/// The cues of `markers` in the bar from `start` to `end` seconds, as one
+/// text cue: each name once, with the beats it falls on unless only the
+/// first (`Hit 2, 4&`). None when the bar has none.
+fn cues_in(markers: &[Marker], tempo: &TempoMap, start: f64, end: f64) -> Option<String> {
+    let mut named: Vec<(String, Vec<String>)> = Vec::new();
+    let mut here: Vec<&Marker> = markers.iter().filter(|m| m.at >= start - NEAR && m.at < end - NEAR).collect();
+    here.sort_by(|a, b| a.at.total_cmp(&b.at));
+    for marker in here {
+        let Some(name) = cue(&marker.name) else { continue };
+        let at = tempo.bar_at(Seconds(marker.at + NEAR));
+        let half = at.fraction >= 0.25 && at.fraction < 0.75;
+        let beat = format!("{}{}", at.beat + i32::from(at.fraction >= 0.75), if half { "&" } else { "" });
+        match named.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, beats)) if !beats.contains(&beat) => beats.push(beat),
+            Some(_) => {}
+            None => named.push((name, vec![beat])),
+        }
+    }
+    let said: Vec<String> = named.into_iter().map(|(name, beats)| if beats == ["1"] { name } else { format!("{name} {}", beats.join(", ")) }).collect();
+    (!said.is_empty()).then(|| said.join(" · "))
 }
 
 /// The chart a chart item's MIDI holds, read back as written: `None` when
@@ -261,7 +313,9 @@ fn header(name: &str, bars: u32) -> String {
         .filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit()))
         .map_or(name, |(base, _)| base)
         .trim();
-    let word = !base.is_empty() && base.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '-');
+    // One word: a name of several (`Bridge Instrumental`, `Breakdown -
+    // Dropped`) is no section word, written as it is named.
+    let word = !base.is_empty() && base.chars().all(char::is_alphanumeric);
     if word && matches!(SectionType::parse(base), Ok(kind) if !matches!(kind, SectionType::Custom(_))) {
         return format!("{} {bars}", base.to_uppercase());
     }
@@ -279,6 +333,13 @@ fn empty_bar(meter: TimeSignature) -> String {
 
 /// The chart generated from the song's sections and its tempo map.
 pub fn generated(song: &Song<'_>) -> Read {
+    generated_marked(song, &[])
+}
+
+/// [`generated`], each bar cued by the cues among `markers` ([`cue`]) that
+/// fall in it: a structure chart (sections, bar numbers, tempo, meter and
+/// the band's hits and stops) for a song with no chords written.
+pub fn generated_marked(song: &Song<'_>, markers: &[Marker]) -> Read {
     let (title, regions, tempo) = (song.title, song.regions, song.tempo);
     let chords = chords(song);
     let lane = sections_lane(regions);
@@ -332,6 +393,9 @@ pub fn generated(song: &Song<'_>) -> Read {
             }
             let beats = |at: f64| tempo.beats_at(Seconds(at)).0;
             let sounding = bar_chords(&chords, beats(start), beats(bar_start(tempo, bar + 1)));
+            if let Some(cues) = cues_in(markers, tempo, start, bar_start(tempo, bar + 1)) {
+                let _ = write!(line, "\"{cues}\" ");
+            }
             if sounding.is_empty() {
                 line.push_str(&empty_bar(meter));
             } else if sounding.len() == 1 {

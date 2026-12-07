@@ -272,3 +272,25 @@ fn the_text_mode_gets_back_what_was_typed_until_the_chart_is_changed_another_way
     assert!(source.contains("Am7"), "the edit is in the text:\n{source}");
     assert_eq!(source, chart_editing::chart_text(&edited, "x").expect("a chart"), "the MIDI's text, until #946 patches the source in place");
 }
+
+/// A song with no chart item and no written chart, only its regions and
+/// markers (a recital song played to a click), still has its chart: the
+/// structure chart of its sections, under its own title, its cues in it,
+/// and the page reads it (the chart view's stage desk draws it).
+#[test]
+fn a_song_with_only_regions_and_markers_has_a_structure_chart() {
+    use marker::{MarkId, Marker, MarkerAction, Region};
+    let regions = [(1, 0.0, 8.0, "Intro"), (2, 8.0, 24.0, "Verse 1"), (3, 24.0, 32.0, "Breakdown - Dropped")];
+    let mut actions: Vec<ProjectAction> =
+        regions.iter().map(|(id, start, end, name)| ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(*id), *start, *end, *name) })).collect();
+    actions.push(ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker::new(MarkId(10), 9.0, "stop") }));
+    actions.push(ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker::new(MarkId(11), 9.0, "kick") }));
+    let project = ProjectState::default().apply_all(&actions).expect("a song of regions");
+    let text = chart_editing::chart_text(&project, "Out Of The Black").expect("a chart from its regions");
+    assert!(text.contains("Out Of The Black"), "its title: {text}");
+    assert!(text.contains("\"Stop 3\""), "its stop: {text}");
+    assert!(!text.contains("kick"), "a drum hit found is no cue: {text}");
+    let page = page(&project, "Out Of The Black");
+    assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Intro", "Verse", "Breakdown - Dropped"]);
+    assert_eq!(page.bars().count(), 16, "4 + 8 + 4 bars");
+}

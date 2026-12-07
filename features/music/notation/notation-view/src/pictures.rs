@@ -40,6 +40,9 @@ pub enum Fit {
 /// look.
 #[derive(Clone)]
 pub struct Ask {
+    /// The song it is: what's drawn says which, so a view on another song
+    /// by now never shows it.
+    pub song: Arc<str>,
     pub text: Arc<str>,
     pub revision: u64,
     pub fit: Fit,
@@ -50,8 +53,9 @@ pub struct Ask {
 /// page's picture.
 #[derive(Clone)]
 pub struct Drawn {
-    /// Which ask it answers (the view's count).
+    /// Which ask it answers (the view's count), and the song asked.
     pub asked: u64,
+    pub song: Arc<str>,
     pub engraved: Result<Arc<Engraved>, String>,
     pub pictures: Arc<[Picture]>,
 }
@@ -74,7 +78,7 @@ pub fn draw(asked: u64, ask: &Ask, room: Result<Room, String>) -> Drawn {
         Ok(engraved) => engraved.pages.iter().map(|sheet| picture(&ask.look, sheet, engraved.painted.as_deref())).collect(),
         Err(_) => Arc::from([]),
     };
-    Drawn { asked, engraved, pictures }
+    Drawn { asked, song: ask.song.clone(), engraved, pictures }
 }
 
 /// The room `ask` is engraved for: a stand's page zoomed to fill its height
@@ -282,7 +286,7 @@ fn work(shared: &Shared) {
         };
         let room = room(&ask, &mut full);
         let drawn = match &last {
-            Some((text, revision, was, look, drawn)) if *revision == ask.revision && *was == room && *text == ask.text && (Arc::ptr_eq(look, &ask.look) || **look == *ask.look) => Drawn { asked, ..drawn.clone() },
+            Some((text, revision, was, look, drawn)) if *revision == ask.revision && *was == room && *text == ask.text && (Arc::ptr_eq(look, &ask.look) || **look == *ask.look) => Drawn { asked, song: ask.song.clone(), ..drawn.clone() },
             _ => draw(asked, &ask, room.clone()),
         };
         last = Some((ask.text, ask.revision, room, ask.look, drawn.clone()));

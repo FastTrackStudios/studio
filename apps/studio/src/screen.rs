@@ -2618,10 +2618,15 @@ fn ChartPanel() -> Element {
     let stage = screen.screenset().is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
     let height = if stage { "100%".to_owned() } else { format!("{height}px") };
     let reading = screen.clone();
+    let naming = screen.clone();
+    // The song by its title: the setlist's song open, as its bar names it.
+    let song = use_memo(move || song_title(&naming.set.read()));
     // Read again only when the song changes, not each frame it plays.
     let read = use_memo(move || {
         let project = reading.project.read();
-        (chart_editing::page(&project, chart_editing::UNTITLED), chart_editing::chart_source(&project, chart_editing::UNTITLED).unwrap_or_default())
+        let song = song();
+        let named = if song.is_empty() { chart_editing::UNTITLED } else { song.as_str() };
+        (chart_editing::page(&project, named), chart_editing::chart_source(&project, named).map(|text| titled(&text, &song)).unwrap_or_default())
     });
     let playhead = f64::from((screen.playhead)());
     let running = screen.clone();
@@ -2632,6 +2637,7 @@ fn ChartPanel() -> Element {
         div { style: "width:{width}px; height:{height}; display:flex;",
             notation_view::EngravedPage {
                 stand: stage,
+                song: song(),
                 text,
                 page,
                 execute,
@@ -2641,6 +2647,32 @@ fn ChartPanel() -> Element {
             }
         }
     }
+}
+
+/// The title of the setlist's song open, as the setlist bar names it; empty
+/// with no setlist open.
+pub fn song_title(set: &setlist_bar::model::Set) -> String {
+    let current = set.current.as_ref();
+    set.songs.iter().find(|song| Some(&song.entry) == current).map(|song| song.title.trim().to_owned()).unwrap_or_default()
+}
+
+/// A chart's text titled `song` where it names no song of its own: a chart
+/// read back from its MIDI without a title says "Chart", a generated one
+/// "Song". A chart its author titled keeps its title.
+pub fn titled(text: &str, song: &str) -> String {
+    if song.trim().is_empty() {
+        return text.to_owned();
+    }
+    let placeholder = |line: &str| matches!(line.trim(), "Chart" | "Song" | "\\title \"Chart\"" | "\\title \"Song\"");
+    let title = format!("\\title \"{}\"", song.trim().replace('"', "'").replace(';', ","));
+    let mut out = String::with_capacity(text.len() + title.len());
+    for (n, line) in text.lines().enumerate() {
+        // The plain title is the first line; `\title` is a header directive.
+        let named = (n == 0 || line.trim_start().starts_with("\\title")) && placeholder(line);
+        out.push_str(if named { &title } else { line });
+        out.push('\n');
+    }
+    out
 }
 
 /// The window's body as it is now, logical px: a native window's as it's
@@ -2793,6 +2825,20 @@ fn DeskPanel() -> Element {
     let running = screen.clone();
     let press = use_callback(move |action: playback::PlaybackAction| running.run_playback(action));
     rsx! { desk_view::DeskView { board, look, press } }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::titled;
+
+    #[test]
+    fn a_chart_without_a_title_of_its_own_is_titled_by_its_song() {
+        assert_eq!(titled("Chart\n120bpm 4/4\nVS 4\n", "Out Of The Black"), "\\title \"Out Of The Black\"\n120bpm 4/4\nVS 4\n");
+        assert_eq!(titled("\\title \"Song\"\n120bpm 4/4\n", "Fire"), "\\title \"Fire\"\n120bpm 4/4\n");
+        // Its author's title stays; no song, nothing changes.
+        assert_eq!(titled("Fire - JT\n120bpm 4/4\n", "Fire (Live)"), "Fire - JT\n120bpm 4/4\n");
+        assert_eq!(titled("Chart\n", ""), "Chart\n");
+    }
 }
 
 #[cfg(test)]
