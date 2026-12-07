@@ -197,7 +197,29 @@ fn crop_item(item: &item::Item, start: f64, end: f64) -> Option<item::Item> {
     }
     out.length = item.length - head - tail;
     out.position = from.max(start) - start;
+    out.stretch_markers = cropped_markers(&item.stretch_markers, head * rate, out.length * rate);
     Some(out)
+}
+
+/// Stretch markers for an item whose head lost `cut` played seconds and
+/// which now plays `played` seconds: each moved earlier by `cut`, and only
+/// those inside it kept, with the nearest one outside at each end, which
+/// still shape the content it plays.
+fn cropped_markers(markers: &[item::StretchMarker], cut: f64, played: f64) -> Vec<item::StretchMarker> {
+    let first = markers.iter().rposition(|marker| marker.position - cut <= 0.0).unwrap_or(0);
+    let last = markers
+        .iter()
+        .position(|marker| marker.position - cut >= played)
+        .unwrap_or(markers.len().saturating_sub(1));
+    markers
+        .get(first..=last)
+        .unwrap_or_default()
+        .iter()
+        .map(|marker| item::StretchMarker {
+            position: marker.position - cut,
+            ..*marker
+        })
+        .collect()
 }
 
 /// One song of the show, its own session from its own zero, as old Studio

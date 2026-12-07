@@ -899,6 +899,22 @@ fn a_song_cut_from_the_show_is_as_long_as_its_stretch() {
     assert_eq!(one.items.all().iter().filter(|i| i.kind == "audio").count(), 2, "One's recording, and Two's from 9 s (it sounds before 10)");
 }
 
+/// She's American's drums: one item following the show's tempo by stretch
+/// markers. Cut from the show, every marker moves with the cut, so each
+/// second of its audio still plays where it did; those far outside go.
+#[test]
+fn a_cut_item_keeps_its_stretch_markers_where_they_were() {
+    let mut parts = project::Parts::from(two_songs());
+    let recording = parts.items.iter_mut().find(|i| i.kind == "audio" && (i.position - 9.0).abs() < 1e-9).expect("Two's recording");
+    let pin = item::StretchMarker::new;
+    recording.stretch_markers = vec![pin(0.0, 0.0), pin(1.0, 0.8), pin(2.0, 1.6), pin(3.0, 2.6)];
+    let show = project::ProjectState::from(parts);
+    let two = crate::show::cut(&show, setlist::Part { start: 10.5, end: 30.0 }, "Two");
+    let audio = two.items.all().iter().find(|i| i.kind == "audio").expect("Two's recording");
+    let kept: Vec<(f64, f64)> = audio.stretch_markers.iter().map(|m| (m.position, m.source)).collect();
+    assert_eq!(kept, [(-0.5, 0.8), (0.5, 1.6), (1.5, 2.6)], "moved 1.5 s earlier, the one before 0 that still shapes it kept");
+}
+
 #[test]
 fn a_songs_chart_sits_at_the_top_under_the_guide() {
     let t = |id: u64, name: &str, parent: Option<u64>| track::Track { parent: parent.map(track::TrackId), ..track::Track::new(track::TrackId(id), name) };
