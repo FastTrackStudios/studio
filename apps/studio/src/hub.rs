@@ -131,17 +131,15 @@ impl Hub {
     /// engine's DMX output to its viewer's port, and nothing else of the
     /// viewers' left there (`stage_link::route`).
     pub fn route_stage(&mut self, pane: &str, shows: Option<(u16, Vec<u16>)>) {
+        // Reconciled with the outputs as they are every time, not only when
+        // what's asked changed: opening another song may set the outputs
+        // afresh, and a route taken away there must come back.
         match shows {
             Some(shows) => {
-                if self.stages.get(pane) == Some(&shows) {
-                    return;
-                }
                 self.stages.insert(pane.to_owned(), shows);
             }
             None => {
-                if self.stages.remove(pane).is_none() {
-                    return;
-                }
+                self.stages.remove(pane);
             }
         }
         let Some(out) = self.engine.dmx_out() else { return };

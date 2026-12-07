@@ -166,7 +166,7 @@ fn ignition_shows_the_3d_stage_with_the_cue_list_beside_it_and_no_arrangement() 
     assert!(html.contains("data-cue-editor"), "the cue list");
     assert!(html.find("data-stage-3d") < html.find("data-cue-editor"), "the stage left, the cue list right");
     assert!(!html.contains("data-lanes"), "no arrangement");
-    assert!(architect_process_view::host::keys().is_empty(), "no venue: no viewer started");
+    assert!(html.contains("data-stage-3d=\"unpaired\""), "no venue: it says so, and starts no viewer");
     let holds = screen::holds(studio::studio::IGNITION).expect("Ignition");
     assert_eq!((holds.centre, holds.under, holds.beside.map(|(kind, _)| kind)), ("3d stage", None, Some("cue editor")));
 }
@@ -485,3 +485,97 @@ fn sessions_profile(profile: signal_performance::Profile) -> std::rc::Rc<dyn sig
 }
 
 signal_performance_conformance::suite!(document, sessions_profile);
+
+/// The session paired with `venue` ("" for none), and `window`'s copy
+/// brought up to date.
+fn pair(room: &mut Room, window: &mut Window, venue: &str) {
+    room.engine
+        .execute(studio_engine::EngineAction::Project(show::ShowAction::SetShowVenue { venue: venue.into() }.into()))
+        .expect("pairing is the engine's to do");
+    for _ in 0..4 {
+        room.pump();
+        window.tick();
+    }
+    window.settle();
+}
+
+/// The window's copy has the venue the engine has.
+fn synced(window: &mut Window, venue: &str) -> bool {
+    window.does(|screen| screen.project.peek().show.venue == venue)
+}
+
+/// A song switch gives the window a new copy, empty until it syncs: for a
+/// moment no venue is paired, then the same one again. The 3D stage keeps
+/// its viewer (the same session, never started again) and its live view
+/// through it; it never falls back to "no venue".
+#[test]
+fn a_song_switch_keeps_the_3d_stages_viewer_and_its_view() {
+    use architect_process_view::host;
+    let (mut room, cody) = person();
+    let mut window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::IGNITION);
+    pair(&mut room, &mut window, "room138-cbu");
+    assert!(synced(&mut window, "room138-cbu"));
+    assert!(!window.html().contains("data-stage-3d=\"unpaired\""), "paired: the live view");
+    let viewer = host::find(studio::stage_pane::KEY).expect("a viewer for the pane");
+    let started = viewer.snapshot().generation;
+    for _ in 0..3 {
+        // The switch: the copy with no venue a moment, then the song's.
+        pair(&mut room, &mut window, "");
+        assert!(synced(&mut window, ""));
+        let html = window.html();
+        assert!(html.contains("data-stage-3d") && !html.contains("data-stage-3d=\"unpaired\""), "the live view stays while the copy syncs");
+        pair(&mut room, &mut window, "room138-cbu");
+        let after = host::find(studio::stage_pane::KEY).expect("the viewer");
+        assert!(std::sync::Arc::ptr_eq(&viewer, &after), "the same viewer");
+        assert_eq!(after.snapshot().generation, started, "never started again");
+    }
+}
+
+/// The pane's own paint path (the shared importer, a real wgpu device) on
+/// the real viewer (`target/debug/stage-viz`: `cargo build -p stage-viz`)
+/// through four song switches, each with the pane's widget made again:
+/// every time a newer frame, from the same process. It draws on the GPU:
+/// `cargo test -p studio --test layout -- --ignored song_switches`.
+#[test]
+#[ignore = "draws on the GPU and needs target/debug/stage-viz"]
+fn song_switches_keep_new_frames_coming_to_the_pane() {
+    use architect_process_view::host;
+    use std::time::{Duration, Instant};
+    let viewer_program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/stage-viz");
+    assert!(viewer_program.is_file(), "build it first: cargo build -p stage-viz");
+    // SAFETY: an ignored test, run alone; nothing else reads it meanwhile.
+    unsafe { std::env::set_var(studio::stage_pane::PROGRAM_ENV, &viewer_program) };
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    let adapter = architect_process_view::gpu::adapter_info(&adapter);
+    let (mut room, cody) = person();
+    let mut window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::IGNITION);
+    pair(&mut room, &mut window, "room138-cbu");
+    let viewer = host::find(studio::stage_pane::KEY).expect("a viewer for the pane");
+    let pid = viewer.snapshot().pid;
+    let mut last = 0;
+    for switch in 0..4 {
+        // The pane's widget made again, as a rebuilt pane's is.
+        let importer = studio::stage_pane::shared_importer(&viewer);
+        let until = Instant::now() + Duration::from_secs(180);
+        let seq = loop {
+            assert!(Instant::now() < until, "no new frame after switch {switch}: {:?}", viewer.snapshot());
+            if let Some(frame) = importer.borrow_mut().paint(&device, &queue, &adapter, (320, 200, 1.0))
+                && frame.seq > last
+            {
+                break frame.seq;
+            }
+            let _ = device.poll(wgpu::PollType::Poll);
+            std::thread::yield_now();
+        };
+        eprintln!("switch {switch}: frame {seq}");
+        last = seq;
+        pair(&mut room, &mut window, "");
+        pair(&mut room, &mut window, "room138-cbu");
+        let after = host::find(studio::stage_pane::KEY).expect("the viewer");
+        assert!(std::sync::Arc::ptr_eq(&viewer, &after));
+        assert_eq!(after.snapshot().pid, pid, "the same process");
+    }
+    host::end(studio::stage_pane::KEY);
+}
