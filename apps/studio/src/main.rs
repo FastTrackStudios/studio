@@ -123,6 +123,8 @@ struct Options {
     /// The stage desk (`--stage-desk`): three windows of one person on the
     /// one engine (`studio::stage`), each full-screen on its monitor.
     stage_desk: bool,
+    /// Stage-desk windows left out, by name (`--stage-without Chart`).
+    stage_without: Vec<String>,
 }
 
 impl Options {
@@ -141,6 +143,7 @@ impl Options {
             dmx_usb: None,
             setlists: Vec::new(),
             stage_desk: false,
+            stage_without: Vec::new(),
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -164,6 +167,9 @@ impl Options {
                 }
                 "--headless" => options.headless = true,
                 "--stage-desk" => options.stage_desk = true,
+                "--stage-without" => {
+                    options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
+                }
                 "--keep" => options.keep = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
@@ -390,7 +396,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The stage desk: three windows, all me, for the setlist shown; else a window a person.
     let stage = options.stage_desk.then(|| {
         let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| (folder.as_deref().and_then(Path::file_name).map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()), setlist::Kind::Show));
-        studio::stage::desk(&set, kind)
+        let left_out = |window: &studio::stage::StageWindow| options.stage_without.iter().any(|name| window.title.split(" — ").next() == Some(name.as_str()));
+        studio::stage::desk(&set, kind).into_iter().filter(|window| !left_out(window)).collect::<Vec<_>>()
     });
     let windows = stage.as_ref().map_or(options.people, |desk| desk.len());
     // Requests from outside (an agent's tools) wait here for the windows.
