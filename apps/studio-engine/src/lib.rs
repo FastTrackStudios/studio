@@ -693,7 +693,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     }
     Ok(Engine {
         clock,
-        transport: Arc::new(Traced(transport)),
+        // Every play, stop and seek told (`transport.moved`).
+        transport: Arc::new(Traced(parts::transport::Heard { inner: transport, session: session.clone(), mix: Arc::clone(&mix) })),
         project: Arc::new(Traced(session.clone())),
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),

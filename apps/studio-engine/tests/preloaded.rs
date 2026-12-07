@@ -242,3 +242,124 @@ fn recital_plays_only_the_song_open() {
     eprintln!("  the residual's own level {difference_level:.1} dBFS");
     assert!(residual < -60.0 && residual_5 < -60.0, "only the song open sounds");
 }
+
+/// The `transport.moved` spans made on this thread, each its fields as
+/// text: a subscriber of its own (for the whole test binary; it keeps only
+/// the spans of the threads that ask, so other tests are untouched).
+mod moved {
+    use std::collections::BTreeMap;
+    use std::sync::{Mutex, OnceLock};
+
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+
+    type Fields = BTreeMap<String, String>;
+
+    static SPANS: Mutex<Vec<(std::thread::ThreadId, u64, Fields)>> = Mutex::new(Vec::new());
+
+    struct Text<'a>(&'a mut Fields);
+
+    impl Visit for Text<'_> {
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.0.insert(field.name().to_owned(), value.to_owned());
+        }
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0.insert(field.name().to_owned(), format!("{value:?}"));
+        }
+    }
+
+    struct Keeping;
+
+    impl tracing::Subscriber for Keeping {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, span: &Attributes<'_>) -> Id {
+            let mut spans = SPANS.lock().unwrap();
+            let id = spans.len() as u64 + 1;
+            let mut fields = Fields::new();
+            if span.metadata().name() == "transport.moved" {
+                span.record(&mut Text(&mut fields));
+                fields.insert("name".into(), span.metadata().name().into());
+            }
+            spans.push((std::thread::current().id(), id, fields));
+            Id::from_u64(id)
+        }
+        fn record(&self, span: &Id, values: &Record<'_>) {
+            let mut spans = SPANS.lock().unwrap();
+            if let Some((_, _, fields)) = spans.get_mut(span.into_u64() as usize - 1)
+                && fields.contains_key("name")
+            {
+                values.record(&mut Text(fields));
+            }
+        }
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, _: &tracing::Event<'_>) {}
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    /// From now on, every span kept.
+    pub fn keep() {
+        static SET: OnceLock<()> = OnceLock::new();
+        SET.get_or_init(|| {
+            let _ = tracing::subscriber::set_global_default(Keeping);
+        });
+    }
+
+    /// The `transport.moved` spans this thread made since `from` (a count
+    /// of every span kept).
+    pub fn since(from: usize) -> Vec<Fields> {
+        let me = std::thread::current().id();
+        SPANS.lock().unwrap().iter().skip(from).filter(|(thread, _, fields)| *thread == me && fields.contains_key("name")).map(|(_, _, fields)| fields.clone()).collect()
+    }
+
+    pub fn count() -> usize {
+        SPANS.lock().unwrap().len()
+    }
+}
+
+/// Every play, stop and seek is a wide event (`transport.moved`): which
+/// song is open, its session's document, the players sounding and the
+/// songs parked ready. With three songs made ready, play tells song 1's
+/// one player on one track (the two others parked), and after going to
+/// song 3, its own, under another document. Two songs heard at once (the
+/// owner's) would show as players on more tracks than the song has.
+#[test]
+fn every_play_stop_and_seek_tells_the_song_and_what_sounds() {
+    moved::keep();
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = offline();
+    for (n, ramp) in [(0.1_f32, 1_u64), (0.3, 1), (0.5, 7)].iter().enumerate() {
+        make_song(&engine, &folders.songs, n as u32 + 1, Some(*ramp), None);
+    }
+    let performer = open_setlist(&engine, folders, 3);
+    let from = moved::count();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render(&engine, CHUNK * 4);
+    engine.execute(EngineAction::Transport(TransportAction::Seek { seconds: 2.0 })).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Stop)).unwrap();
+    let told = moved::since(from);
+    let field = |n: usize, name: &str| told[n].get(name).cloned().unwrap_or_default();
+    assert_eq!(told.iter().map(|fields| fields["transport.action"].clone()).collect::<Vec<_>>(), ["play", "seek", "stop", "seek"], "the stop's own seek back where play started too: {told:#?}");
+    for n in 0..3 {
+        assert_eq!(field(n, "song.folder"), "Song 1", "{told:#?}");
+        assert_eq!((field(n, "mix.players"), field(n, "mix.player_tracks"), field(n, "mix.songs_ready")), ("1".into(), "1".into(), "2".into()), "{told:#?}");
+        assert_eq!(field(n, "outcome"), "applied");
+    }
+    assert_eq!(field(1, "transport.seconds"), "2.0");
+    assert_eq!(field(1, "transport.was_playing"), "true");
+    let first = field(0, "song.document");
+    assert!(!first.is_empty() && told.iter().all(|fields| fields["song.document"] == first), "one document for song 1: {told:#?}");
+
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    render(&engine, CHUNK);
+    let from = moved::count();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    let told = moved::since(from);
+    let play = told.iter().find(|fields| fields["transport.action"] == "play").expect("play told");
+    assert_eq!(play["song.folder"], "Song 3");
+    assert_ne!(play["song.document"], first, "another song, another document");
+    assert_eq!((play["mix.players"].as_str(), play["mix.player_tracks"].as_str(), play["mix.songs_ready"].as_str()), ("1", "1", "2"), "{play:#?}");
+}
