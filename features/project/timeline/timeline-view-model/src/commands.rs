@@ -26,6 +26,10 @@ pub struct Now<'a> {
     pub playing: bool,
     pub looping: bool,
     pub metronome: bool,
+    /// Where the playhead is heard, seconds: where a pause stops.
+    pub playhead: f64,
+    /// The transport's loop, seconds from the start.
+    pub loop_range: Option<(f64, f64)>,
 }
 
 /// One thing a command asks for, in order.
@@ -64,7 +68,18 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::PlayStop if now.playing => edit(TransportAction::Stop.into()),
         Command::PlayStop | Command::Play => edit(TransportAction::Play.into()),
         Command::Stop => edit(TransportAction::Stop.into()),
+        // Stopped where it's heard: the seek after the stop wins over the
+        // one a stop makes back to where play started.
+        Command::PlayPause if now.playing => vec![
+            Asked::Edit(TransportAction::Stop.into()),
+            Asked::Edit(TransportAction::Seek { seconds: now.playhead.max(0.0) }.into()),
+        ],
+        Command::PlayPause => edit(TransportAction::Play.into()),
         Command::GoToStart => edit(TransportAction::Seek { seconds: 0.0 }.into()),
+        Command::GoToEnd => edit(TransportAction::Seek { seconds: song_end(now.project) }.into()),
+        Command::GoToLoopStart => now.loop_range.map_or_else(Vec::new, |(start, _)| edit(TransportAction::Seek { seconds: start }.into())),
+        Command::GoToLoopEnd => now.loop_range.map_or_else(Vec::new, |(_, end)| edit(TransportAction::Seek { seconds: end }.into())),
+        Command::ToggleFollow => edit(TimelineAction::SetFollow { on: !now.timeline.view.follow }.into()),
         Command::ToggleRecording => vec![Asked::Recorder(RecorderAction::ToggleRecording)],
         // Turned on over a time selection, the loop is the selection
         // (REAPER's loop points linked to the time selection).
@@ -95,6 +110,22 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             }
             .into(),
         ),
+        Command::SelectItemsOnSelectedTracks => edit(
+            TimelineAction::SelectItems {
+                items: now.project.items.all().iter().filter(|item| presence.tracks.contains(&item.track)).map(|item| item.id).collect(),
+                how: Pick::Only,
+            }
+            .into(),
+        ),
+        Command::SelectItemsInTimeSelection => presence.time_selection.map_or_else(Vec::new, |range| {
+            let items = now.project.items.all().iter().filter(|item| item.position < range.end && item.end() > range.start).map(|item| item.id).collect();
+            edit(TimelineAction::SelectItems { items, how: Pick::Only }.into())
+        }),
+        Command::TimeSelectionToItems => {
+            let selected = presence.items.iter().filter_map(|id| now.project.items.get(*id));
+            let span = selected.map(|item| (item.position, item.end())).reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
+            span.map_or_else(Vec::new, |(start, end)| edit(TimelineAction::SetTimeSelection { range: Some(timeline::Range { start, end }) }.into()))
+        }
         Command::ClearSelection => vec![
             Asked::Edit(TimelineAction::ClearSelection.into()),
             Asked::Edit(TimelineAction::SetTimeSelection { range: None }.into()),
@@ -136,6 +167,15 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         // itself (`Command::panel`), and asks nothing here.
         Command::ToggleMixer => Vec::new(),
     }
+}
+
+/// Where the song ends: its last item, region or marker, a second at least.
+#[must_use]
+pub fn song_end(project: &ProjectState) -> f64 {
+    let items = project.items.all().iter().map(item::Item::end);
+    let regions = project.marks.regions().iter().map(|region| region.end);
+    let markers = project.marks.markers().iter().map(|marker| marker.at);
+    items.chain(regions).chain(markers).fold(1.0, f64::max)
 }
 
 /// The tracks drawn `factor` times as tall, kept inside the contract's range.
@@ -236,7 +276,7 @@ mod tests {
     }
 
     fn asked(command: Command, project: &ProjectState, timeline: &Timeline) -> Vec<Asked> {
-        resolve(command, &Now { project, timeline, playing: false, looping: false, metronome: false })
+        resolve(command, &Now { project, timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None })
     }
 
     fn edit(edit: impl Into<Edit>) -> Vec<Asked> {
@@ -276,7 +316,7 @@ mod tests {
     #[test]
     fn play_stop_depends_on_whether_it_plays_and_repeat_loops_the_time_selection() {
         let (project, none) = (project(), Timeline::default());
-        let now = |playing, looping| Now { project: &project, timeline: &none, playing, looping, metronome: true };
+        let now = |playing, looping| Now { project: &project, timeline: &none, playing, looping, metronome: true, playhead: 0.0, loop_range: None };
         assert_eq!(resolve(Command::PlayStop, &now(false, false)), edit(TransportAction::Play));
         assert_eq!(resolve(Command::PlayStop, &now(true, false)), edit(TransportAction::Stop));
         assert_eq!(resolve(Command::ToggleRepeat, &now(false, true)), edit(TransportAction::SetLooping { on: false }));
@@ -362,5 +402,35 @@ mod tests {
         for frame in [Command::ZoomAll, Command::ZoomFitTracks, Command::ZoomSong, Command::ZoomBack] {
             assert!(asked(frame, &project, &none).is_empty(), "{frame:?}: framed by the window");
         }
+    }
+
+    #[test]
+    fn play_pause_stops_where_it_is_heard_and_plays_from_there() {
+        let (project, none) = (project(), Timeline::default());
+        let now = |playing| Now { project: &project, timeline: &none, playing, looping: false, metronome: false, playhead: 3.5, loop_range: Some((1.0, 2.0)) };
+        assert_eq!(
+            resolve(Command::PlayPause, &now(true)),
+            vec![Asked::Edit(TransportAction::Stop.into()), Asked::Edit(TransportAction::Seek { seconds: 3.5 }.into())],
+            "stopped, then back where it was heard (not where play started)"
+        );
+        assert_eq!(resolve(Command::PlayPause, &now(false)), edit(TransportAction::Play));
+        assert_eq!(resolve(Command::GoToEnd, &now(false)), edit(TransportAction::Seek { seconds: 6.0 }), "the bass ends last, at 6 s");
+        assert_eq!(resolve(Command::GoToLoopStart, &now(false)), edit(TransportAction::Seek { seconds: 1.0 }));
+        assert_eq!(resolve(Command::GoToLoopEnd, &now(false)), edit(TransportAction::Seek { seconds: 2.0 }));
+        assert_eq!(resolve(Command::GoToLoopEnd, &Now { loop_range: None, ..now(false) }), Vec::new(), "no loop: nowhere to go");
+        assert_eq!(resolve(Command::ToggleFollow, &now(false)), edit(TimelineAction::SetFollow { on: true }));
+    }
+
+    #[test]
+    fn items_are_selected_by_track_or_time_and_the_time_selection_set_over_them() {
+        let project = project();
+        let at = |timeline: Timeline, action: TimelineAction| timeline.apply(&action).expect("applies");
+        let timeline = at(Timeline::default(), TimelineAction::SelectTracks { tracks: vec![BASS], how: Pick::Only });
+        let timeline = at(timeline, TimelineAction::SetTimeSelection { range: Some(Range { start: 4.5, end: 5.0 }) });
+        assert_eq!(asked(Command::SelectItemsOnSelectedTracks, &project, &timeline), edit(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }));
+        assert_eq!(asked(Command::SelectItemsInTimeSelection, &project, &timeline), edit(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }), "only the bass reaches past 4 s");
+        assert_eq!(asked(Command::TimeSelectionToItems, &project, &timeline), Vec::new(), "no items selected");
+        let timeline = at(timeline, TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only });
+        assert_eq!(asked(Command::TimeSelectionToItems, &project, &timeline), edit(TimelineAction::SetTimeSelection { range: Some(Range { start: 0.0, end: 6.0 }) }));
     }
 }

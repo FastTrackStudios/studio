@@ -946,12 +946,15 @@ impl Screen {
             let project = studio.project();
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
+            let state = studio.transport().state();
             let now = timeline_view_model::commands::Now {
                 project: &project,
                 timeline: &timeline,
                 playing: shown.playing,
                 looping: shown.looping,
-                metronome: studio.transport().state().metronome,
+                metronome: state.metronome,
+                playhead: f64::from(*self.playhead.peek()),
+                loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
             crate::keys::command_actions(&run, &now)
         };

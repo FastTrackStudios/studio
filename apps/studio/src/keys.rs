@@ -156,7 +156,7 @@ mod tests {
     fn a_command_runs_as_the_actions_it_asks_for() {
         let project = project::ProjectState::default();
         let timeline = timeline::Timeline::default();
-        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false };
+        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false, playhead: 0.0, loop_range: None };
         assert_eq!(command_actions(&Command::PlayStop.call(), &now), Some(vec![transport::TransportAction::Stop.into()]));
         assert_eq!(command_actions(&Command::Undo.call(), &now), Some(vec![project::HistoryAction::Undo.into()]));
         assert_eq!(command_actions(&Command::ToggleRecording.call(), &now), Some(vec![recording::RecorderAction::ToggleRecording.into()]));

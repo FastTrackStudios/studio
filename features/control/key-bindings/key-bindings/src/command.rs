@@ -32,8 +32,17 @@ pub enum Command {
     PlayStop,
     Play,
     Stop,
+    /// Play, or when playing stop where it's heard: a pause (40073, 1008).
+    PlayPause,
     /// The playhead to the start (40042).
     GoToStart,
+    /// The playhead to the song's end: its last item, region or marker (40043).
+    GoToEnd,
+    /// The playhead to the loop's start, or its end (40632, 40633).
+    GoToLoopStart,
+    GoToLoopEnd,
+    /// The arrangement following the playhead, or not (40036).
+    ToggleFollow,
     /// Start recording, or stop with the takes in (1013).
     ToggleRecording,
     /// Repeat (loop) on or off, over the time selection when there is one (1068).
@@ -61,6 +70,12 @@ pub enum Command {
     },
     /// Every item (40035, 40182).
     SelectAllItems,
+    /// Every item on the selected tracks (40528).
+    SelectItemsOnSelectedTracks,
+    /// Every item that overlaps the time selection (40717).
+    SelectItemsInTimeSelection,
+    /// The time selection over the selected items (40290).
+    TimeSelectionToItems,
     /// Nothing selected: no time selection, items, tracks or marks (40020, 40289).
     ClearSelection,
     /// The selected items gone, as one step (40006, 40697).
@@ -116,7 +131,12 @@ impl Command {
             Command::PlayStop => "command.play_stop",
             Command::Play => "command.play",
             Command::Stop => "command.stop",
+            Command::PlayPause => "command.play_pause",
             Command::GoToStart => "command.go_to_start",
+            Command::GoToEnd => "command.go_to_end",
+            Command::GoToLoopStart => "command.go_to_loop_start",
+            Command::GoToLoopEnd => "command.go_to_loop_end",
+            Command::ToggleFollow => "command.toggle_follow",
             Command::ToggleRecording => "command.toggle_recording",
             Command::ToggleRepeat => "command.toggle_repeat",
             Command::ToggleMetronome => "command.toggle_metronome",
@@ -129,6 +149,9 @@ impl Command {
             Command::Redo => "command.redo",
             Command::StepTrack { .. } => "command.step_track",
             Command::SelectAllItems => "command.select_all_items",
+            Command::SelectItemsOnSelectedTracks => "command.select_items_on_selected_tracks",
+            Command::SelectItemsInTimeSelection => "command.select_items_in_time_selection",
+            Command::TimeSelectionToItems => "command.time_selection_to_items",
             Command::ClearSelection => "command.clear_selection",
             Command::DeleteSelectedItems => "command.delete_selected_items",
             Command::SplitAtCursor => "command.split_at_cursor",
@@ -166,7 +189,12 @@ impl Command {
             Command::PlayStop
             | Command::Play
             | Command::Stop
+            | Command::PlayPause
             | Command::GoToStart
+            | Command::GoToEnd
+            | Command::GoToLoopStart
+            | Command::GoToLoopEnd
+            | Command::ToggleFollow
             | Command::ToggleRecording
             | Command::ToggleRepeat
             | Command::ToggleMetronome
@@ -174,6 +202,9 @@ impl Command {
             | Command::Undo
             | Command::Redo
             | Command::SelectAllItems
+            | Command::SelectItemsOnSelectedTracks
+            | Command::SelectItemsInTimeSelection
+            | Command::TimeSelectionToItems
             | Command::ClearSelection
             | Command::DeleteSelectedItems
             | Command::SplitAtCursor

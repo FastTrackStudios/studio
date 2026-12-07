@@ -160,13 +160,7 @@ pub fn fit(now: Framed, lanes: &Lanes, time: Option<(f64, f64)>, rows: Option<(f
     to
 }
 
-/// Where the song ends: its last item, region or marker, a second at least.
-pub fn song_end(project: &project::ProjectState) -> f64 {
-    let items = project.items.all().iter().map(item::Item::end);
-    let regions = project.marks.regions().iter().map(|region| region.end);
-    let markers = project.marks.markers().iter().map(|marker| marker.at);
-    items.chain(regions).chain(markers).fold(1.0, f64::max)
-}
+pub use timeline_view_model::commands::song_end;
 
 /// The least start and the most end of `spans`.
 fn span(spans: impl Iterator<Item = (f64, f64)>) -> Option<(f64, f64)> {
