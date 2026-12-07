@@ -2,8 +2,8 @@
 # errors, every test, and the crate layout check. One job in one target dir,
 # so the graph is built (or restored by kache) once and every step reuses it.
 #
-# Runs only on the rewrite's branches, never on main: today's Studio has its
-# own workflows there.
+# Runs on main only (from the swap on); rewrite and rw/* pushes are
+# development and run nothing.
 name: Rewrite CI
 # CI is for main only: pushes to rewrite and rw/* branches are development
 # and don't run it (owner, 2026-12-07).
