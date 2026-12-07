@@ -63,12 +63,21 @@ pub struct ProjectDocument {
 /// state (reading 25,000 items after a change from elsewhere is 10 to 15
 /// ms, which a window's frame can't wait for).
 struct Reader {
-    feed: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+    feed: Option<std::sync::mpsc::Sender<Fed>>,
     /// The reader's last read, and the state it was read at.
     read: Read,
     /// What the reader has been sent (this copy's version then).
     sent: Mutex<Vec<u8>>,
     thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// What the reader is sent.
+enum Fed {
+    /// What the copy has that the reader lacks.
+    Changes(Vec<u8>),
+    /// The copy itself, folded (a shallow song the reader hasn't reached:
+    /// changes would carry none of it): the reader starts again from it.
+    Whole(Vec<u8>),
 }
 
 impl Drop for Reader {
@@ -82,18 +91,30 @@ impl Drop for Reader {
 
 impl Reader {
     /// A reader starting from `snapshot` (the copy as it is).
-    fn start(peer: u64, snapshot: Vec<u8>, version: Vec<u8>) -> Reader {
-        let (feed, changes) = std::sync::mpsc::channel::<Vec<u8>>();
+    /// `None` for a copy with nothing in it.
+    fn start(peer: u64, snapshot: Option<Vec<u8>>, version: Vec<u8>) -> Reader {
+        let (feed, fed) = std::sync::mpsc::channel::<Fed>();
         let read: Read = Arc::default();
         let out = read.clone();
         let thread = std::thread::Builder::new()
             .name("project-reader".into())
             .spawn(move || {
                 let mut copy = LoroProject::new(peer);
-                let _ = copy.import_all(&[snapshot]);
-                while let Ok(first) = changes.recv() {
-                    let mut batch = vec![first];
-                    batch.extend(changes.try_iter());
+                if let Some(snapshot) = snapshot {
+                    let _ = copy.import_all(&[snapshot]);
+                }
+                while let Ok(first) = fed.recv() {
+                    let mut batch: Vec<Vec<u8>> = Vec::new();
+                    for next in std::iter::once(first).chain(fed.try_iter()) {
+                        match next {
+                            Fed::Changes(changes) => batch.push(changes),
+                            Fed::Whole(whole) => {
+                                copy = LoroProject::new(peer);
+                                let _ = copy.import_all(&[whole]);
+                                batch.clear();
+                            }
+                        }
+                    }
                     let _ = copy.receive(&batch);
                     let project = {
                         let _span = tracing::info_span!("project.read.apart", changes = batch.len()).entered();
@@ -106,13 +127,14 @@ impl Reader {
         Reader { feed: Some(feed), read, sent: Mutex::new(version), thread }
     }
 
-    /// Send the reader what `copy` has that it hasn't been sent.
+    /// Send the reader what `copy` has that it hasn't been sent: the copy
+    /// whole when it's a shallow song the reader hasn't reached.
     fn feed(&self, copy: &LoroProject) {
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
-        let missing = copy.missing_from(&sent);
+        let fed = if copy.is_folded_past(&sent) { Fed::Whole(copy.shallow_snapshot()) } else { Fed::Changes(copy.missing_from(&sent)) };
         *sent = copy.version();
         if let Some(feed) = &self.feed {
-            let _ = feed.send(missing);
+            let _ = feed.send(fed);
         }
     }
 
@@ -144,7 +166,10 @@ impl ProjectDocument {
     /// a copy of all of it).
     pub fn read_apart(&self, peer: u64) {
         let copy = self.copy();
-        let _ = self.reader.set(Arc::new(Reader::start(peer, copy.snapshot(), copy.version())));
+        // An empty copy isn't exported: Loro then takes a shallow song (one
+        // folded when its history was compacted) as nothing, without error.
+        let snapshot = (!copy.is_empty()).then(|| copy.snapshot());
+        let _ = self.reader.set(Arc::new(Reader::start(peer, snapshot, copy.version())));
     }
 
     /// The project as last read, at once ([`project::Project::latest`]).
