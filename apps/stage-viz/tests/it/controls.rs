@@ -181,3 +181,69 @@ fn cmd_s_saves_the_view_as_a_venue_preset_in_cameras_json() {
     assert_eq!(saved.slot(3, None), Some("View 1"), "on the first free key");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The pane's input (`stage-viz --process-view`): what Studio sends becomes
+/// the window's camera inputs, and moves the camera as they do.
+mod pane {
+    use super::*;
+    use architect_process_view::{Button, ViewInput};
+    use stage_viz::controls::CameraInput;
+    use stage_viz::process_view::PanePointer;
+    use std::time::{Duration, Instant};
+
+    fn down(x: f32, y: f32, button: Button) -> ViewInput {
+        ViewInput::PointerDown { x, y, button, mods: Vec::new() }
+    }
+
+    fn to(x: f32, y: f32) -> ViewInput {
+        ViewInput::PointerMove { x, y, mods: Vec::new() }
+    }
+
+    fn wheel(dx: f32, dy: f32, mods: Vec<&'static str>) -> ViewInput {
+        ViewInput::Wheel { dx, dy, x: 0.0, y: 0.0, mods }
+    }
+
+    #[test]
+    fn a_drag_in_the_pane_orbits_pans_and_its_wheel_dollies() {
+        let now = Instant::now();
+        let mut pointer = PanePointer::default();
+        assert!(pointer.input(&down(10.0, 10.0, Button::Primary), now).is_empty());
+        assert_eq!(pointer.input(&to(130.0, -20.0), now), [CameraInput::Orbit { dx: 120.0, dy: -30.0 }]);
+        pointer.input(&ViewInput::PointerUp { x: 0.0, y: 0.0, button: Button::Primary, mods: Vec::new() }, now);
+        assert!(pointer.input(&to(5.0, 5.0), now).is_empty(), "no button held: nothing");
+        pointer.input(&down(0.0, 0.0, Button::Secondary), now + Duration::from_secs(1));
+        assert_eq!(pointer.input(&to(80.0, 0.0), now), [CameraInput::Pan { dx: 80.0, dy: 0.0 }], "right-drag pans");
+        pointer.input(&down(0.0, 0.0, Button::Middle), now + Duration::from_secs(2));
+        assert_eq!(pointer.input(&to(0.0, 40.0), now), [CameraInput::Pan { dx: 0.0, dy: 40.0 }], "middle-drag pans");
+        assert_eq!(pointer.input(&wheel(0.0, -100.0, Vec::new()), now), [CameraInput::Dolly { dy: -100.0 }], "a mouse wheel's notch dollies");
+        assert_eq!(pointer.input(&wheel(3.5, -7.25, Vec::new()), now), [CameraInput::Pan { dx: -3.5, dy: 7.25 }], "two fingers pan");
+        assert_eq!(pointer.input(&wheel(0.0, -6.0, vec!["Ctrl"]), now), [CameraInput::Dolly { dy: -6.0 }], "a pinch dollies");
+    }
+
+    #[test]
+    fn a_double_click_focuses_and_the_keys_pick_go_back_and_save() {
+        let now = Instant::now();
+        let mut pointer = PanePointer::default();
+        pointer.input(&down(50.0, 60.0, Button::Primary), now);
+        assert_eq!(pointer.input(&down(51.0, 60.0, Button::Primary), now + Duration::from_millis(200)), [CameraInput::FocusAt { x: 51.0, y: 60.0 }]);
+        let key = |key: &str, modifiers: Vec<&'static str>| ViewInput::Key { key: key.into(), down: true, modifiers };
+        assert_eq!(pointer.input(&key("2", Vec::new()), now), [CameraInput::Preset { slot: 2 }]);
+        assert_eq!(pointer.input(&key("Escape", Vec::new()), now), [CameraInput::Back]);
+        assert_eq!(pointer.input(&key("s", vec!["Mod"]), now), [CameraInput::Save { slot: None }]);
+        assert_eq!(pointer.input(&key("4", vec!["Alt"]), now), [CameraInput::Save { slot: Some(4) }]);
+    }
+
+    #[test]
+    fn the_panes_drag_moves_the_camera_as_the_windows_does() {
+        let mut app = viewer(None);
+        let now = Instant::now();
+        let mut pointer = PanePointer::default();
+        pointer.input(&down(0.0, 0.0, Button::Primary), now);
+        let inputs = pointer.input(&to(120.0, -30.0), now);
+        app.world_mut().resource_mut::<CameraInputs>().0.extend(inputs);
+        app.update();
+        let mut expected = Orbit::from_state(&wide().state());
+        expected.turn(120.0, -30.0);
+        assert!(close(transform(&mut app).translation, expected.state().transform().translation));
+    }
+}

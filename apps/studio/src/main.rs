@@ -300,10 +300,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(
         if joining.is_some() { Output::Offline } else { options.output },
-        // Always the sender, hosting: the 3D stage's viewer hears the
-        // lights from it (`stage_pane`); it binds nothing until an output
-        // is added.
-        joining.is_none() || options.dmx_to.is_some() || options.dmx_usb.is_some(),
+        // Always the sender (a joined window too): the 3D stage's viewer
+        // hears the lights from this process's engine (`stage_pane`); it
+        // binds nothing until an output is added.
+        true,
         interface.as_ref().filter(|_| joining.is_none()),
     )?);
     if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
