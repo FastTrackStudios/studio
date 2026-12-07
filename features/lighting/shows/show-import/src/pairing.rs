@@ -665,3 +665,189 @@ fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_
     let text = serde_json::to_string_pretty(&beams).map_err(|why| fail(why.to_string()))?;
     std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
+
+/// The venue files a rig edit writes ([`write_patch`]): what undo puts back.
+pub const RIG_FILES: [&str; 3] = ["fixtures.json", "groups.json", "palettes.json"];
+
+/// Venue `venue`'s rig files as they are now (each [`RIG_FILES`]' text, or
+/// `None` where it has none): taken before an edit, so undo can put them
+/// back with [`restore`].
+///
+/// # Errors
+/// The venue isn't there.
+pub fn snapshot(venue: &str) -> Result<(PathBuf, Vec<(&'static str, Option<String>)>), PairError> {
+    let dir = find(venue)?;
+    let files = RIG_FILES.iter().map(|name| (*name, std::fs::read_to_string(dir.join(name)).ok())).collect();
+    Ok((dir, files))
+}
+
+/// A [`snapshot`]'s files written back (one it had none of, taken out).
+///
+/// # Errors
+/// A file doesn't write.
+pub fn restore(dir: &Path, files: &[(&'static str, Option<String>)]) -> Result<(), PairError> {
+    let fail = |why: String| PairError::Unreadable { venue: dir.display().to_string(), why };
+    for (name, text) in files {
+        let path = dir.join(name);
+        match text {
+            Some(text) => std::fs::write(&path, text).map_err(|why| fail(format!("{}: {why}", path.display())))?,
+            None if path.is_file() => std::fs::remove_file(&path).map_err(|why| fail(format!("{}: {why}", path.display())))?,
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Venue `venue`'s files made to hold `after` where it differs from
+/// `before` (both its patch, `after` with a `patch.*` action applied): each
+/// fixture's record in `fixtures.json` edited in place (its address,
+/// mirrors, place, type and mode, name, label, gel, tags, cell; a new one
+/// added, a removed one taken out, every key the patch doesn't hold kept),
+/// `groups.json` written when the groups changed, the focus points in
+/// `palettes.json`. The venue edited, never a session.
+///
+/// # Errors
+/// The venue isn't there, or its files don't read or write.
+pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), PairError> {
+    let dir = find(venue)?;
+    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let read = |name: &str| -> Result<serde_json::Value, PairError> {
+        match std::fs::read_to_string(dir.join(name)) {
+            Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{name}: {why}"))),
+            Err(_) => Ok(serde_json::json!([])),
+        }
+    };
+    let write = |name: &str, value: &serde_json::Value| -> Result<(), PairError> {
+        let text = serde_json::to_string_pretty(value).map_err(|why| fail(why.to_string()))?;
+        std::fs::write(dir.join(name), format!("{text}\n")).map_err(|why| fail(format!("{name}: {why}")))
+    };
+    let changed: Vec<&patch::Patched> = after.fixtures().filter(|p| before.get(p.fixture.chan) != Some(*p)).collect();
+    let removed: Vec<ChanId> = before.fixtures().map(|p| p.fixture.chan).filter(|chan| after.get(*chan).is_none()).collect();
+    if !changed.is_empty() || !removed.is_empty() {
+        let mut records = read("fixtures.json")?;
+        let list = records.as_array_mut().ok_or_else(|| fail("fixtures.json isn't a list".into()))?;
+        let at = |list: &[serde_json::Value], chan: ChanId| list.iter().position(|r| r["chan"].as_u64() == Some(u64::from(chan)));
+        // A fixture renumbered: its one record moves to the new number.
+        let added: Vec<ChanId> = changed.iter().map(|p| p.fixture.chan).filter(|chan| before.get(*chan).is_none()).collect();
+        if let ([from], [to]) = (removed.as_slice(), added.as_slice())
+            && let Some(i) = at(list, *from)
+        {
+            list[i]["chan"] = serde_json::json!(to);
+        } else {
+            list.retain(|r| !r["chan"].as_u64().is_some_and(|chan| removed.iter().any(|gone| u64::from(*gone) == chan)));
+        }
+        for patched in changed {
+            let i = match at(list, patched.fixture.chan) {
+                Some(i) => i,
+                None => {
+                    list.push(serde_json::json!({ "chan": patched.fixture.chan }));
+                    list.len() - 1
+                }
+            };
+            let record = list[i].as_object_mut().ok_or_else(|| fail("a fixtures.json record isn't an object".into()))?;
+            fill_record(record, patched, before.get(patched.fixture.chan));
+        }
+        write("fixtures.json", &records)?;
+    }
+    if before.groups() != after.groups() {
+        let old = read("groups.json")?;
+        let groups: Vec<serde_json::Value> = after
+            .groups()
+            .iter()
+            .map(|group| {
+                let mut record = old.as_array().and_then(|list| list.iter().find(|r| r["label"] == group.name.as_str())).cloned().unwrap_or_else(|| serde_json::json!({}));
+                record["label"] = serde_json::json!(group.name);
+                record["channels"] = serde_json::json!(group.chans.iter().map(ToString::to_string).collect::<Vec<_>>());
+                record
+            })
+            .collect();
+        write("groups.json", &serde_json::Value::Array(groups))?;
+    }
+    for point in after.focus_points().iter().filter(|p| !before.focus_points().contains(p)) {
+        set_focus_point(venue, &point.name, point.at)?;
+    }
+    for point in before.focus_points().iter().filter(|p| !after.focus_points().iter().any(|a| a.name == p.name)) {
+        remove_focus_point(venue, &point.name)?;
+    }
+    Ok(())
+}
+
+/// `record` (a `fixtures.json` record) made to say what `patched` does,
+/// where it differs from `was` (all of it for a new one).
+fn fill_record(record: &mut serde_json::Map<String, serde_json::Value>, patched: &patch::Patched, was: Option<&patch::Patched>) {
+    use serde_json::json;
+    let differs = |pick: &dyn Fn(&patch::Patched) -> serde_json::Value| was.is_none_or(|was| pick(was) != pick(patched));
+    let text = |record: &mut serde_json::Map<String, serde_json::Value>, key: &str, value: &str| {
+        if value.is_empty() {
+            record.remove(key);
+        } else {
+            record.insert(key.into(), json!(value));
+        }
+    };
+    if differs(&|p| json!(p.addresses)) {
+        match patched.addresses.split_first() {
+            Some((first, mirrors)) => {
+                record.insert("universe".into(), json!(first.universe));
+                record.insert("address".into(), json!(first.start_channel));
+                record.insert("global_address".into(), json!((u32::from(first.universe).saturating_sub(1)) * 512 + u32::from(first.start_channel)));
+                record.insert("patched".into(), json!(true));
+                if mirrors.is_empty() {
+                    record.remove("mirrors");
+                } else {
+                    record.insert("mirrors".into(), json!(mirrors));
+                }
+            }
+            None => {
+                for key in ["universe", "address", "global_address", "mirrors"] {
+                    record.remove(key);
+                }
+                record.insert("patched".into(), json!(false));
+            }
+        }
+    }
+    if differs(&|p| json!(p.placement)) {
+        match &patched.placement {
+            Some(placement) => {
+                let q = placement.orientation;
+                record.insert("position".into(), json!(placement.position));
+                record.insert("quat".into(), json!(q));
+                // The hang is stored twice: the angles kept with the
+                // quaternion (ZYX, degrees), never one without the other.
+                let x = (2.0 * (q.w * q.x + q.y * q.z)).atan2(1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+                let y = (2.0 * (q.w * q.y - q.z * q.x)).clamp(-1.0, 1.0).asin();
+                let z = (2.0 * (q.w * q.z + q.x * q.y)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+                record.insert("eulers".into(), json!({ "x": x.to_degrees(), "y": y.to_degrees(), "z": z.to_degrees() }));
+            }
+            None => {
+                for key in ["position", "quat", "eulers"] {
+                    record.remove(key);
+                }
+            }
+        }
+    }
+    if differs(&|p| json!([p.fixture.fixture_type, p.fixture.mode])) {
+        record.insert("wired_as".into(), json!(patched.fixture.fixture_type));
+        record.insert("mode".into(), json!(patched.fixture.mode));
+        if !record.contains_key("model") {
+            record.insert("model".into(), json!(patched.fixture.fixture_type));
+        }
+    }
+    if differs(&|p| json!(p.fixture.name)) {
+        text(record, "name", &patched.fixture.name);
+    }
+    if differs(&|p| json!(p.label)) {
+        text(record, "label", &patched.label);
+    }
+    if differs(&|p| json!(p.gel)) {
+        text(record, "gel", &patched.gel);
+    }
+    if differs(&|p| json!(p.tags)) {
+        record.insert("tags".into(), json!(patched.tags));
+    }
+    if differs(&|p| json!(p.cell)) {
+        match patched.cell {
+            Some(cell) => record.insert("cell".into(), json!(cell)),
+            None => record.remove("cell"),
+        };
+    }
+}

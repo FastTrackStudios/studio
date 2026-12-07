@@ -342,6 +342,11 @@ pub struct Engine {
     /// items (`show_import::drum_markers`; read with
     /// `lighting_item_read.drum_hits`'s `opened`).
     drums_moved: Mutex<Option<show_import::drum_markers::Migration>>,
+    /// The steps taken through `run`, in order, that undo takes back: a
+    /// paired session's rig edits are the venue's files, outside the
+    /// document's history, so undo reaches them here
+    /// (`parts::lighting::VenueSteps`).
+    venue_steps: Mutex<parts::lighting::VenueSteps>,
     /// The session's opens the on-open steps have run for
     /// ([`Engine::song_opened_if_new`]).
     songs_seen: Mutex<u64>,
@@ -772,6 +777,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         recorder,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
+        venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
     })
@@ -801,6 +807,13 @@ impl Engine {
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let asked = Asked { by: request.by };
+        // A paired session's rig edit, or the undo of one: the venue's.
+        if let Some(ran) = self.run_venue_rig(&action) {
+            if ran.is_ok() {
+                self.record(request.by, vec![action.name().to_string()], None);
+            }
+            return ran;
+        }
         let ran = match &action {
             Action::Track(_)
             | Action::Item(_)
@@ -894,6 +907,7 @@ impl Engine {
         };
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);
+            self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
         }
         // A song switched to by whatever ran (a setlist's perform, a file
         // opened): its on-open steps, once.

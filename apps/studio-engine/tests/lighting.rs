@@ -1060,7 +1060,6 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     let moved = press(&engine, serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 1.0, "y": -7.5, "z": 1.65 }));
     assert_eq!(moved["at"]["y"], -7.5);
     assert!(show_import::pairing::rig(&engine.project.state()).patch.focus_points().iter().any(|p| p.name == "Back Row" && (p.at.y + 7.5).abs() < 1e-9));
-    // A patch edit on the paired session: refused, typed.
     let fixture = show_import::pairing::rig(&state).patch.fixtures().next().unwrap().fixture.clone();
     // The rig read compactly: the venue's, with each fixture's layout.
     let rig = press(&engine, serde_json::json!({ "action": "patch_import.rig" }));
@@ -1068,8 +1067,26 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     let first = rig["fixtures"].as_array().unwrap().iter().find(|f| f["chan"] == fixture.chan).expect("the venue's fixture");
     assert!(first["channels"].as_array().is_some_and(|c| !c.is_empty()) && !first["addresses"].as_array().unwrap().is_empty(), "{first}");
     assert!(!rig["groups"].as_array().unwrap().is_empty());
-    let refused = call(serde_json::json!({ "action": "patch.set_name", "chan": fixture.chan, "name": "Mine" })).expect_err("the venue's");
-    assert!(refused.to_string().contains("paired with the venue"), "{refused}");
+    // A patch edit on the paired session: the venue's, played at once, one
+    // undo step.
+    let fixtures = |engine: &studio_engine::Engine| show_import::pairing::rig(&engine.project.state()).patch.get(fixture.chan).cloned();
+    press(&engine, serde_json::json!({ "action": "patch.set_name", "chan": fixture.chan, "name": "Mine" }));
+    assert_eq!(fixtures(&engine).unwrap().fixture.name, "Mine", "played from the venue");
+    assert!(engine.project.state().patch.get(fixture.chan).is_none(), "not in the session");
+    let place = serde_json::json!({ "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "orientation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 } });
+    press(&engine, serde_json::json!({ "action": "patch.set_placement", "chan": fixture.chan, "placement": place }));
+    press(&engine, serde_json::json!({ "action": "patch.set_addresses", "chan": fixture.chan, "addresses": [{ "universe": 2, "start_channel": 101 }], "force": true }));
+    let moved = fixtures(&engine).unwrap();
+    assert_eq!((moved.placement.unwrap().position.z, moved.addresses.clone()), (3.0, vec![DmxAddress { universe: 2, start_channel: 101 }]));
+    press(&engine, serde_json::json!({ "action": "patch.add_fixture_group", "group": { "name": "Mine", "chans": [fixture.chan] } }));
+    assert!(show_import::pairing::rig(&engine.project.state()).patch.groups().iter().any(|g| g.name == "Mine"), "a group in the venue's groups.json");
+    for _ in 0..3 {
+        press(&engine, serde_json::json!({ "action": "history.undo" }));
+    }
+    let back = fixtures(&engine).unwrap();
+    assert_eq!((back.fixture.name.as_str(), back.addresses.first().map(|a| a.universe)), ("Mine", Some(1)), "three steps back, one at a time");
+    press(&engine, serde_json::json!({ "action": "history.redo" }));
+    assert_eq!(fixtures(&engine).unwrap().placement.unwrap().position.z, 3.0, "redone");
     press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }));
     assert!(!std::fs::read_to_string(dir.join("palettes.json")).unwrap().contains("Back Row"));
     // A beam preset: into the venue's beams.json, played from the venue.
