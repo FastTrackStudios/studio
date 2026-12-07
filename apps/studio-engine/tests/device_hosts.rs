@@ -50,6 +50,7 @@ fn sample(name: &str) -> Option<Value> {
         "transport_link.lead_clock" => json!({"outputs": [{"kind": "midi_clock", "port": "out:Synth"}]}),
         "transport_link.free_clock" => json!({}),
         "transport_link.set_clock_offset" => json!({"seconds": -3600.0}),
+        "transport_link.set_follow_offset" => json!({"ms": 11.6}),
         "transport_link.set_frame_rate" => json!({"rate": "ebu25"}),
         "transport_link.set_arrangement" => json!({"arrangement": {"tempo": [{"beats": 0.0, "seconds": 0.0, "bpm": 120.0}], "songs": []}}),
         _ => return None,

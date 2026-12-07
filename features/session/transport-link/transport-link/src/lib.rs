@@ -211,7 +211,17 @@ pub struct Link {
     /// remote kept, so attaching again is at once.
     #[serde(default)]
     pub detached: bool,
+    /// How late the outside player's sound is after the place it sends,
+    /// ms: its output latency, when its messages don't count it (Ableton
+    /// Live's Studio Follow stamps the buffer its audio thread works on).
+    /// Following lines up what's heard from both: Studio's playhead runs
+    /// ahead of the place heard by its own output latency less this.
+    #[serde(default)]
+    pub follow_offset_ms: f64,
 }
+
+/// The most a follow offset may be, ms: past a second it isn't a latency.
+pub const FOLLOW_OFFSET_MAX_MS: f64 = 1_000.0;
 
 /// Where an outside player takes commands: a host and a UDP port (Ableton
 /// Live's Studio Follow device, `/studio/command`).
@@ -466,12 +476,26 @@ impl Link {
                 }
                 next.offset = *seconds;
             }
+            LinkAction::SetFollowOffset { ms } => {
+                if !ms.is_finite() || ms.abs() > FOLLOW_OFFSET_MAX_MS {
+                    return Err(LinkError::NotALatency { ms: *ms });
+                }
+                next.follow_offset_ms = *ms;
+                // Saved with the setlist's follow table, when there is one.
+                if let Some(arrangement) = &mut next.arrangement {
+                    arrangement.follow_offset_ms = *ms;
+                }
+            }
             LinkAction::SetFrameRate { rate } => next.frame_rate = *rate,
             LinkAction::SetArrangement { arrangement } => {
                 if let Some(arrangement) = arrangement {
                     arrangement.check().map_err(|why| LinkError::Arrangement { why })?;
                 }
                 next.arrangement = arrangement.clone();
+                // A table brings its follow offset with it.
+                if let Some(arrangement) = arrangement {
+                    next.follow_offset_ms = arrangement.follow_offset_ms;
+                }
             }
         }
         Ok(next)
@@ -491,6 +515,10 @@ pub enum LinkAction {
     FreeClock,
     /// The song's time minus the outside clock's, in seconds.
     SetClockOffset { seconds: f64 },
+    /// How late the outside player's sound is after the place it sends,
+    /// ms (its output latency): what's heard from Studio is lined up with
+    /// what's heard from it.
+    SetFollowOffset { ms: f64 },
     /// The rate timecode is read and written at.
     SetFrameRate { rate: FrameRate },
     /// The outside player's arrangement (read from its file), or none.
@@ -527,6 +555,8 @@ pub enum LinkError {
     OutputTwice { output: Output },
     #[error("{seconds} isn't a time")]
     NotATime { seconds: f64 },
+    #[error("{ms} ms isn't an output latency (within a second either way)")]
+    NotALatency { ms: f64 },
     #[error("the arrangement can't be followed: {why}")]
     Arrangement { why: ArrangementError },
     #[error("only an outside player followed over OSC takes commands")]
@@ -623,6 +653,25 @@ mod tests {
             Link::default().apply(&LinkAction::SetClockOffset { seconds: f64::INFINITY }),
             Err(LinkError::NotATime { .. })
         ));
+    }
+
+    #[test]
+    fn the_follow_offset_is_kept_and_saved_with_the_table() {
+        let link = after(&Link::default(), LinkAction::SetFollowOffset { ms: 12.5 });
+        assert_eq!((link.follow_offset_ms, link.arrangement), (12.5, None));
+        for ms in [f64::NAN, f64::INFINITY, 1_000.5, -1_000.5] {
+            assert!(matches!(Link::default().apply(&LinkAction::SetFollowOffset { ms }), Err(LinkError::NotALatency { .. })), "{ms}");
+        }
+        // With a table: written into it (the setlist's follow settings),
+        // and a table given brings its own.
+        let table = Arrangement { tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }], ..Arrangement::default() };
+        let tabled = after(&Link::default(), LinkAction::SetArrangement { arrangement: Some(table.clone()) });
+        let set = after(&tabled, LinkAction::SetFollowOffset { ms: -4.0 });
+        assert_eq!(set.arrangement.as_ref().map(|table| table.follow_offset_ms), Some(-4.0));
+        let saved = Arrangement { follow_offset_ms: 9.0, ..table };
+        assert_eq!(after(&set, LinkAction::SetArrangement { arrangement: Some(saved) }).follow_offset_ms, 9.0);
+        let action: LinkAction = serde_json::from_str(r#"{"action": "set_follow_offset", "ms": 11.6}"#).unwrap();
+        assert_eq!(action, LinkAction::SetFollowOffset { ms: 11.6 });
     }
 
     #[test]
