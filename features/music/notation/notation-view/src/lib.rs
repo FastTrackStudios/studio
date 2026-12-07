@@ -35,6 +35,7 @@ pub mod tools;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ::theme::look::Look;
 use ::theme::pages::Values;
@@ -154,6 +155,7 @@ pub fn EngravedPage(
     // The last engraving that worked: a text that doesn't read yet keeps it
     // on screen (the page never vanishes mid-thought).
     let last = use_hook(|| Rc::new(RefCell::new(None::<Rc<Engraved>>)));
+    let drawings = use_hook(|| Rc::new(RefCell::new(None::<Drawn>)));
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
     let full = use_memo(use_reactive((&text, &revision, &stand), move |(text, revision, stand)| {
@@ -187,7 +189,21 @@ pub fn EngravedPage(
             div { "data-engraved-page": "none", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
         };
     };
-    let geometry = Rc::new(shown.geometry.clone());
+    // Each page's picture, the geometry and the anchors scripts find, made
+    // once an engraving and look: a render for the playhead (every frame
+    // while playing) draws none of it again.
+    let drawn = {
+        let mut cache = drawings.borrow_mut();
+        match &*cache {
+            Some(drawn) if Rc::ptr_eq(&drawn.engraved, &shown) && (Arc::ptr_eq(&drawn.look, &look) || *drawn.look == *look) => drawn.clone(),
+            _ => {
+                let fresh = Drawn::of(&shown, &look, &page);
+                *cache = Some(fresh.clone());
+                fresh
+            }
+        }
+    };
+    let geometry = drawn.geometry.clone();
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
@@ -312,30 +328,15 @@ pub fn EngravedPage(
                 onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
                 div {
                     style: "position:relative; margin:{MARGIN}px auto; width:{shown.geometry.size.0}px; height:{shown.geometry.size.1}px;",
-                    for (n, sheet) in shown.pages.iter().enumerate() {
-                        div {
-                            key: "{n}",
-                            style: "position:absolute; left:0; top:{sheet.top}px; width:{sheet.width}px; height:{sheet.height}px; line-height:0; pointer-events:none;",
-                            dangerous_inner_html: paper(&look, sheet, shown.painted.as_deref()),
-                        }
+                    for (n, (sheet, picture)) in shown.pages.iter().zip(drawn.pictures.iter()).enumerate() {
+                        Sheet { key: "{n}", top: sheet.top, width: sheet.width, height: sheet.height, picture: picture.clone() }
                     }
                     if let Some(rect) = playing {
                         {overlay(&look, "notation.playing", rect, &Values::new(), "playing")}
                     }
                     tool_host::Marks { marks }
                     // What scripts find a thing by; the pointer passes through.
-                    for anchor in pressable(&geometry) {
-                        div {
-                            key: "{anchor.id}",
-                            "data-anchor": "{anchor.id}",
-                            "data-kind": "{anchor.kind}",
-                            "data-bar": named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }),
-                            "data-beat": named_number(&anchor, "beat"),
-                            "data-section": named_number(&anchor, "section"),
-                            "data-name": if anchor.kind == "section" { page.sections.get((anchor.num("section") as usize).wrapping_sub(1)).map_or(String::new(), |s| s.name.clone()) } else { String::new() },
-                            style: "position:absolute; left:{anchor.rect.x}px; top:{anchor.rect.y}px; width:{anchor.rect.w}px; height:{anchor.rect.h}px; pointer-events:none;",
-                        }
-                    }
+                    Anchors { anchors: drawn.anchors.clone() }
                     // One layer over the page takes every press and release
                     // and hands them to the tool host, which asks the
                     // published geometry what is under them.
@@ -445,6 +446,105 @@ fn pressable(geometry: &Geometry) -> Vec<Anchor> {
     PRESSABLE.iter().flat_map(|kind| geometry.of_kind(kind).cloned()).collect()
 }
 
+thread_local! {
+    // layout:allow(static) a count of page pictures drawn on this thread, what a test reads to see a render drew none again
+    static PICTURES_DRAWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many page pictures the chart view has drawn on this thread (the
+/// window's): a render for the playhead draws none.
+pub fn pictures_drawn() -> u64 {
+    PICTURES_DRAWN.with(std::cell::Cell::get)
+}
+
+/// What an engraving draws, made once an engraving and look: each page's
+/// picture, its geometry, and the anchors scripts find.
+#[derive(Clone)]
+struct Drawn {
+    engraved: Rc<Engraved>,
+    look: Arc<Look>,
+    pictures: Rc<[Rc<str>]>,
+    geometry: Rc<Geometry>,
+    anchors: Same<[Found]>,
+}
+
+/// A shared value compared by identity: the same one, nothing to do.
+struct Same<T: ?Sized>(Rc<T>);
+
+impl<T: ?Sized> Clone for Same<T> {
+    fn clone(&self) -> Self {
+        Same(self.0.clone())
+    }
+}
+
+impl<T: ?Sized> PartialEq for Same<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Drawn {
+    fn of(engraved: &Rc<Engraved>, look: &Arc<Look>, page: &ChartPage) -> Drawn {
+        let pictures = engraved.pages.iter().map(|sheet| Rc::from(paper(look, sheet, engraved.painted.as_deref()))).collect();
+        let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
+        Drawn { engraved: engraved.clone(), look: look.clone(), pictures, geometry: Rc::new(engraved.geometry.clone()), anchors }
+    }
+}
+
+/// An anchor as scripts find it: its data attributes.
+#[derive(Debug, Clone, PartialEq)]
+struct Found {
+    anchor: Anchor,
+    bar: String,
+    beat: String,
+    section: String,
+    name: String,
+}
+
+impl Found {
+    fn of(anchor: Anchor, page: &ChartPage) -> Found {
+        let name = if anchor.kind == "section" { page.sections.get((anchor.num("section") as usize).wrapping_sub(1)).map_or(String::new(), |s| s.name.clone()) } else { String::new() };
+        Found {
+            bar: named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }),
+            beat: named_number(&anchor, "beat"),
+            section: named_number(&anchor, "section"),
+            name,
+            anchor,
+        }
+    }
+}
+
+/// One page's picture, placed: drawn again only when the picture is
+/// another (a render for the playhead leaves it).
+#[component]
+fn Sheet(top: f64, width: f64, height: f64, picture: Rc<str>) -> Element {
+    rsx! {
+        div {
+            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none;",
+            dangerous_inner_html: "{picture}",
+        }
+    }
+}
+
+/// The anchors scripts find things by, placed: the same list, nothing done.
+#[component]
+fn Anchors(anchors: Same<[Found]>) -> Element {
+    rsx! {
+        for found in anchors.0.iter() {
+            div {
+                key: "{found.anchor.id}",
+                "data-anchor": "{found.anchor.id}",
+                "data-kind": "{found.anchor.kind}",
+                "data-bar": "{found.bar}",
+                "data-beat": "{found.beat}",
+                "data-section": "{found.section}",
+                "data-name": "{found.name}",
+                style: "position:absolute; left:{found.anchor.rect.x}px; top:{found.anchor.rect.y}px; width:{found.anchor.rect.w}px; height:{found.anchor.rect.h}px; pointer-events:none;",
+            }
+        }
+    }
+}
+
 /// The button a press was, as the tool interface has it.
 fn button_of(event: &MouseEvent) -> tool::Button {
     use dioxus::html::input_data::MouseButton;
@@ -477,6 +577,7 @@ fn named_number(anchor: &Anchor, name: &str) -> String {
 /// slot is painted; a white sheet with the page's SVG when no pack draws
 /// the paper.
 fn paper(look: &Look, sheet: &engraving::Page, painted: Option<&engraving_canvas::Painted>) -> String {
+    PICTURES_DRAWN.with(|drawn| drawn.set(drawn.get() + 1));
     let (x, y, w, h) = sheet.area;
     let area = kurbo::Rect::new(x, y, x + w, y + h);
     let mut filled = false;

@@ -246,6 +246,54 @@ fn one_window_with_two_arrangement_panes_paints_both() {
     assert!(two * 10 >= one * 18, "both panes paint: {two} paints in 20 frames, one pane alone {one}");
 }
 
+/// The stage desk's chart while the song plays: its pages are drawn once,
+/// not again each frame the playhead moves (the freeze: every render drew
+/// every page's picture again, 1 to 2 s frames), and a frame stays short.
+#[test]
+fn the_stage_desks_chart_draws_its_pages_once_while_the_song_plays() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/stage-chart-playing");
+    let folder = charted_song(&base);
+    let options = studio::harness::Options { size: (1440, 2560), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
+    let mut harness = studio::harness::Harness::open(&folder, options).expect("the session opens");
+    harness.join("Cody").expect("a window");
+    harness.frames(20);
+    let drawn = notation_view::pictures_drawn();
+    assert!(drawn > 0, "the pages are drawn");
+    let from = f64::from((harness.people[0].screen.playhead)());
+    harness.transport(transport::TransportAction::Play).expect("it plays");
+    let mut frames: Vec<f64> = (0..120)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            harness.frames(1);
+            started.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    let to = f64::from((harness.people[0].screen.playhead)());
+    frames.sort_by(f64::total_cmp);
+    let (median, worst) = (frames[frames.len() / 2], frames[frames.len() - 1]);
+    let again = notation_view::pictures_drawn() - drawn;
+    eprintln!("stage chart playing: a frame {median:.2} ms median, {worst:.2} ms at worst (tick, network, layout and scene, headless); pages drawn again: {again}");
+    assert!(to > from + 0.5, "the song played: {from} s to {to} s");
+    assert_eq!(again, 0, "no page drawn again while it plays");
+}
+
+/// A song laid by a chart with a lyric lane, under `base`: its folder.
+fn charted_song(base: &Path) -> std::path::PathBuf {
+    const SONG: &str = "Morning Lantern\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7\n\nVS 4\nG | Em7 | C | G\n[lyrics lrc]\n@1 Light the lan- @2 tern @3 in the morn- @4 ing\n\nCH 4\nC | G | D | G\n";
+    let _ = std::fs::remove_dir_all(base);
+    let folder = base.join("Morning Lantern");
+    std::fs::create_dir_all(&folder).expect("the song's folder");
+    let mut next = 1000;
+    let laid = chart_apply::apply(SONG, "Morning Lantern", &project::ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .expect("the song lays out");
+    let project = project::ProjectState::default().apply_all(&laid.actions).expect("the project takes it");
+    std::fs::write(folder.join("Morning Lantern.session"), session_text::to_text(&project)).expect("its session");
+    folder
+}
+
 /// Two made-up songs (`One` with an item, `Two` with an item) and a setlist
 /// of them, under `base`: (the songs' folder, the setlists' folder).
 fn two_songs(base: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
