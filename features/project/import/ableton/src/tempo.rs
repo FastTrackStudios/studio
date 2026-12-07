@@ -178,6 +178,41 @@ pub fn sample_seconds(markers: &[WarpMarker], beat: f64) -> Option<f64> {
     Some(a.sec_time + (b.sec_time - a.sec_time) * (beat - a.beat_time) / beats)
 }
 
+/// Where a warped clip's audio is pinned to the arrangement, as
+/// `(seconds from where it starts, seconds into its audio)`: at its start,
+/// at every change of tempo and every warp marker inside it, every beat of
+/// a ramp, and at its end. The clip spans `beats` from arrangement beat
+/// `at`, where it plays its own beat `content`. Between two pins both are
+/// straight lines in beats, so a player that goes straight from pin to pin
+/// keeps the clip's beats on the arrangement's through every tempo change
+/// (Live plays a warped clip so). `None` with fewer than two warp markers.
+#[must_use]
+pub fn warp_pins(map: &TempoMap, markers: &[WarpMarker], at: f64, content: f64, beats: f64) -> Option<Vec<(f64, f64)>> {
+    let end = at + beats;
+    let inside = |beat: f64| beat > at + 1e-9 && beat < end - 1e-9;
+    let mut places: Vec<f64> = vec![at, end];
+    places.extend(map.points.iter().map(|p| p.0).filter(|&beat| inside(beat)));
+    places.extend(markers.iter().map(|m| m.beat_time - content + at).filter(|&beat| inside(beat)));
+    // A ramp is a curve in seconds: a pin every beat keeps it close.
+    for pair in map.points.windows(2) {
+        let ((from, bpm), (to, bpm_to)) = (pair[0], pair[1]);
+        if to - from > 1e-12 && (bpm_to - bpm).abs() > 1e-9 {
+            places.extend(
+                (from.ceil() as i64..=to.floor() as i64)
+                    .map(|beat| beat as f64)
+                    .filter(|&beat| inside(beat)),
+            );
+        }
+    }
+    places.sort_by(f64::total_cmp);
+    places.dedup_by(|later, earlier| (*later - *earlier).abs() < 1e-9);
+    let start = map.seconds_at(at);
+    places
+        .into_iter()
+        .map(|beat| Some((map.seconds_at(beat) - start, sample_seconds(markers, content + beat - at)?)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

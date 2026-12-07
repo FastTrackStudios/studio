@@ -301,21 +301,12 @@ fn build_audio_item(item: ItemBuilder, clip: &ableton::AudioClip, map: &ableton:
     let lead = (clip.common.current_start - clip.common.time).max(0.0);
     let beats = clip.common.current_end - clip.common.current_start;
     let loops = clip.common.loop_settings.as_ref();
-    let warped = clip.is_warped.then(|| {
-        let at = loops.map_or(0.0, |l| l.loop_start + if l.loop_on { l.start_relative } else { 0.0 }) + lead;
-        Some((
-            ableton::tempo::sample_seconds(&clip.warp_markers, at)?,
-            ableton::tempo::sample_seconds(&clip.warp_markers, at + beats)?,
-        ))
+    let pins = clip.is_warped.then(|| {
+        let content = loops.map_or(0.0, |l| l.loop_start + if l.loop_on { l.start_relative } else { 0.0 }) + lead;
+        ableton::tempo::warp_pins(map, &clip.warp_markers, clip.common.time, content, beats)
     });
-    match warped.flatten() {
-        Some((from, to)) if length > 0.0 && to > from => {
-            item = item.slip_offset(from.max(0.0));
-            let rate = (to - from) / length;
-            if (rate - 1.0).abs() > 1e-6 {
-                item = item.playrate(rate);
-            }
-        }
+    match pins.flatten() {
+        Some(pins) if length > 0.0 && pins.len() >= 2 => item = warped_item(item, &pins),
         _ => {
             let content = loops.map_or(0.0, |l| l.loop_start);
             let offset = content + lead * 60.0 / map.bpm_at(clip.common.time);
@@ -343,6 +334,27 @@ fn build_audio_item(item: ItemBuilder, clip: &ableton::AudioClip, map: &ableton:
     }
 
     item
+}
+
+/// A warped clip's item, from its pins (`ableton::tempo::warp_pins`):
+/// one rate when its audio runs at one speed against the timeline
+/// throughout, else a rate of 1 and a stretch marker at every pin, so it
+/// follows every tempo change instead of their average. It plays as Live's
+/// Re-Pitch does, its pitch with its speed.
+#[cfg(feature = "ableton")]
+fn warped_item(item: ItemBuilder, pins: &[(f64, f64)]) -> ItemBuilder {
+    let rates: Vec<f64> = pins.windows(2).map(|w| (w[1].1 - w[0].1) / (w[1].0 - w[0].0)).collect();
+    let item = item.slip_offset(pins[0].1.max(0.0));
+    let steady = rates.iter().all(|rate| (rate - rates[0]).abs() < 1e-9);
+    if steady {
+        return if (rates[0] - 1.0).abs() > 1e-6 {
+            item.playrate(rates[0])
+        } else {
+            item
+        };
+    }
+    pins.iter()
+        .fold(item.playrate(1.0), |item, &(at, source)| item.stretch_marker(at, source))
 }
 
 #[cfg(feature = "ableton")]
