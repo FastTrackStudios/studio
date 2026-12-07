@@ -30,8 +30,14 @@ pub fn command(id: &str, context: &Context) -> Option<Command> {
         "40044" => Command::PlayStop,
         "1007" => Command::Play,
         "1016" => Command::Stop,
+        "40073" | "1008" => Command::PlayPause,
         "40042" => Command::GoToStart,
-        "1013" => Command::ToggleRecording,
+        "40043" => Command::GoToEnd,
+        "40632" => Command::GoToLoopStart,
+        "40633" => Command::GoToLoopEnd,
+        "40036" => Command::ToggleFollow,
+        // "Record", "Toggle record": the same toggle here.
+        "1013" | "40046" => Command::ToggleRecording,
         "1068" => Command::ToggleRepeat,
         "40364" => Command::ToggleMetronome,
         // To the next bar, and to the current or previous one.
@@ -50,6 +56,9 @@ pub fn command(id: &str, context: &Context) -> Option<Command> {
         "40421" => Command::StepTrack { by: 1, extend: true },
         "40420" => Command::StepTrack { by: -1, extend: true },
         "40035" | "40182" => Command::SelectAllItems,
+        "40528" => Command::SelectItemsOnSelectedTracks,
+        "40717" => Command::SelectItemsInTimeSelection,
+        "40290" => Command::TimeSelectionToItems,
         // "Remove time selection and loop points", "Unselect all items":
         // Escape, nothing selected (old Studio's ClearSelection).
         "40020" | "40289" => Command::ClearSelection,
@@ -69,7 +78,8 @@ pub fn command(id: &str, context: &Context) -> Option<Command> {
         "_SWS_VZOOMFITMIN" => Command::ZoomFitTracks,
         "_SWS_TOGZOOMTTMIN" => Command::ZoomToggleTracks,
         "_SWS_TOGZOOMHORIZ" => Command::ZoomToggleHorizontal,
-        "_SWS_ZOOMSITMIN" => Command::ZoomSelection,
+        // "Zoom time selection": the time selection, else the selected items.
+        "_SWS_ZOOMSITMIN" | "40031" => Command::ZoomSelection,
         "_SWS_ITEMZOOMMIN" => Command::ZoomItems,
         "40848" => Command::ZoomBack,
         "40762" => Command::ZoomForward,

@@ -257,6 +257,14 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         Command::RecallScreenset { slot: 4 },
         Command::ToggleSnap,
         Command::ToggleMixer,
+        Command::PlayPause,
+        Command::GoToEnd,
+        Command::GoToLoopStart,
+        Command::GoToLoopEnd,
+        Command::ToggleFollow,
+        Command::SelectItemsOnSelectedTracks,
+        Command::SelectItemsInTimeSelection,
+        Command::TimeSelectionToItems,
     ] {
         let call = command.call();
         assert!(call.name.starts_with(command::PREFIX), "{}", call.name);
