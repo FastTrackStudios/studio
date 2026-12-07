@@ -863,7 +863,9 @@ pub struct Performance {
     /// The song entry loaded as the project.
     pub current: EntryId,
     /// Roll-on (old `SESSION_LIVE`): when the song playing ends, the next
-    /// plays from the same frame.
+    /// plays from the same frame. On when a setlist is first opened (a set
+    /// plays through, gapless, unless someone turns it off); kept across
+    /// reopening.
     pub live: bool,
     pub hearing: Hearing,
     /// The song entries that can be played here, in order: what next and
@@ -987,7 +989,7 @@ impl Stage {
                 Some(Performance {
                     setlist: setlist.clone(),
                     current,
-                    live: was.is_some_and(|was| was.live),
+                    live: was.is_none_or(|was| was.live),
                     hearing: was.map(|was| was.hearing).unwrap_or_default(),
                     playable,
                 })

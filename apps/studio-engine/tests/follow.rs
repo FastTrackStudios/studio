@@ -445,7 +445,7 @@ fn rehearse(rig: &mut Rig, table: &Arrangement, stream: &[(u64, Vec<u8>)], start
             }
             Some(Place::Between) => {
                 assert!(beats > 4_270.0 - 0.05 && beats < 4_282.0 + 0.05, "between only in the gap: beat {beats}");
-                assert!(!rig.playing(), "between songs: held");
+                assert_eq!(rig.playing(), following.playing, "between songs: playing on as the outside player does");
                 seen.insert(None);
             }
             // Nothing placed before a position is heard (the chased note first).

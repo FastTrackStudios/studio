@@ -154,6 +154,7 @@ impl Engine {
     /// song's. `now_us` is the MIDI ports' clock.
     pub fn link_tick(&self, now_us: u64) {
         use transport_link::{Following, Mode, Place, Source};
+        self.roll_on();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let Mode::Follow { source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }) } = host.link.mode.clone() else {
@@ -263,6 +264,31 @@ impl Engine {
         if let (Some(to), true, true) = (target, heard.playing, self.transport.sent().playing) {
             self.link.lock().unwrap_or_else(PoisonError::into_inner).following.error_ms = Some((self.heading() - to) * 1_000.0);
         }
+    }
+
+    /// Studio alone, playing a setlist that rolls on: as the playhead nears
+    /// the song's end, the next song is gone to, landing on the frame after
+    /// the song's last, playing (on a real-time output; an offline render
+    /// hands over through `Performer::render`). Following or a remote, the
+    /// outside player says where to be, and nothing is done here.
+    fn roll_on(&self) {
+        use transport::Transport as _;
+        if self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows() || matches!(self.config.output, Output::Offline) {
+            return;
+        }
+        let Some(set) = self.set() else { return };
+        let state = self.transport.sent();
+        let Some((next, end)) = set.performer.rolls_into().filter(|_| state.playing) else { return };
+        let left = end - self.heading();
+        if !(end > 0.0 && left <= ROLL_ON_AHEAD_SECONDS) {
+            return;
+        }
+        let frame = self.transport.now() + (left.max(0.0) * f64::from(self.config.rate.hz())).round() as u64;
+        *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
+        if let Err(why) = self.perform(setlist::PerformAction::GoToSong { entry: next }) {
+            tracing::warn!(%why, "the setlist couldn't roll on into the next song");
+        }
+        self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
     /// Hear OSC on UDP `port` (all addresses of this machine), or nothing:
@@ -432,6 +458,10 @@ impl Engine {
 /// 50 ppm between two audio clocks builds up in a minute, or a place taken
 /// while the clock mapping was still young (after a dropout), put right.
 pub(crate) const OSC_TOLERANCE_SECONDS: f64 = 0.030;
+
+/// How long before a song's end the next is gone to when the set rolls on:
+/// time to swap its session in (made ready ahead) before its first frame.
+const ROLL_ON_AHEAD_SECONDS: f64 = 0.75;
 
 /// Leading over MIDI from the graph.
 #[derive(Default)]

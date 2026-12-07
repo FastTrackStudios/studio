@@ -317,6 +317,16 @@ impl<E: Engine> Performer<E> {
         self.queue_after(&mut inner, &performance, span.end)
     }
 
+    /// The song after the current one and where the current one ends in
+    /// its session (seconds), when the set rolls on into it: what a
+    /// real-time engine hands over at as its playhead reaches that end.
+    pub fn rolls_into(&self) -> Option<(EntryId, f64)> {
+        let inner = self.lock();
+        let performance = inner.stage.performance.clone()?;
+        let next = performance.next()?;
+        Self::rolls_on(&inner, &performance, performance.current).then(|| (next, self.span_of(&inner, performance.current).end))
+    }
+
     /// The next frame something happens on (a queued hand-over), if any.
     pub fn next_boundary(&self) -> Option<u64> {
         let inner = self.lock();

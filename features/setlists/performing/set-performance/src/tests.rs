@@ -226,6 +226,8 @@ fn with_roll_on_the_next_song_takes_over_on_the_frame_the_first_ends() {
 fn without_roll_on_the_song_ends_and_nothing_follows() {
     let (performer, _) = sunday();
     open(&performer);
+    // On by default: turned off.
+    performer.perform(PerformAction::SetLive { on: false }).unwrap();
     performer.perform(PerformAction::PlaySetlist).unwrap();
     assert_eq!(performer.next_boundary(), None);
     performer.render(0, 2 * u64::from(RATE), |_| Ok::<(), ()>(())).unwrap();

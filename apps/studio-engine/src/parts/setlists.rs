@@ -86,6 +86,7 @@ impl Engine {
             lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default() },
             mix: self.mix.clone(),
             switch_to: self.switch_to.clone(),
+            land_on: self.land_on.clone(),
             lead: if matches!(self.config.output, Output::Offline) { 0 } else { 2 * u64::from(self.config.block_frames) },
             session: self.session.clone(),
             project: self.project.clone(),
@@ -447,6 +448,10 @@ pub(crate) struct SetStage {
     /// Where to land a song gone to by an outside player (the place it
     /// says), in place of the song's start.
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
+    /// The frame a song rolled into on a real-time output starts on (the
+    /// one after the last of the song before), in place of a couple of
+    /// blocks on.
+    pub(crate) land_on: Arc<Mutex<Option<u64>>>,
     /// How far ahead of the clock a song's landing is put, frames: two
     /// blocks on a real-time output (the audio thread may start a block
     /// while the landing is being sent), none offline (nothing renders
@@ -495,7 +500,17 @@ impl set_performance::Engine for SetStage {
         use transport::Transport as _;
         // Where an outside player says, when it's what went to the song.
         let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let land_on = self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // Rolled into while playing: the song starts on the frame after the
+        // last of the one before (or as soon after as it can).
+        if let (Some(frame), true) = (land_on, self.transport.sent().playing) {
+            let from = frame.max(self.transport.now() + self.lead);
+            self.transport.execute(TransportAction::LocateOnBlock { seconds, from }).map_err(|why| why.to_string())?;
+            let at = if mix.graph.is_holding() { from } else { 0 };
+            mix.graph.release_at(at);
+            return Ok(());
+        }
         // A song came in while playing: the playhead lands on the block its
         // graph is taken on, a couple of blocks on, both at once, no fade.
         if mix.graph.is_holding() && self.transport.sent().playing {
