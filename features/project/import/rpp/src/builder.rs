@@ -687,6 +687,21 @@ impl ItemBuilder {
         self
     }
 
+    /// Whether a rate other than 1 (or stretch markers) keeps the pitch
+    /// (`true`, time-stretched) or moves it with the speed (`false`, varispeed).
+    pub fn preserve_pitch(mut self, preserve: bool) -> Self {
+        let pr = self.item.playrate.get_or_insert(PlayRateSettings {
+            rate: 1.0,
+            preserve_pitch: false,
+            pitch_adjust: 0.0,
+            pitch_mode: PitchMode::ProjectDefault,
+            unknown_field_5: 0,
+            unknown_field_6: 0.0,
+        });
+        pr.preserve_pitch = preserve;
+        self
+    }
+
     /// Set pitch adjustment in semitones (enables preserve-pitch).
     pub fn pitch(mut self, semitones: f64) -> Self {
         let pr = self.item.playrate.get_or_insert(PlayRateSettings {
