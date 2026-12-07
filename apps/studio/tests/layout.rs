@@ -579,3 +579,62 @@ fn song_switches_keep_new_frames_coming_to_the_pane() {
     }
     host::end(studio::stage_pane::KEY);
 }
+
+// ── X: the mixer shown or hidden, in the window it was pressed in ──
+
+/// X, as the window reports it.
+fn x(window: &mut Window) -> bool {
+    let chord = studio::keys::chord("x", false, false, false, false).expect("a key");
+    let taken = window.does(|screen| screen.key(chord, false, false));
+    window.does(|screen| screen.key_up("x", false));
+    window.settle();
+    taken
+}
+
+/// The kinds the shown layout's centre holds, left to right, and its split.
+fn centre(window: &mut Window) -> (Vec<String>, Option<(dock_model::dockspace::Axis, Share)>) {
+    window.does(|screen| {
+        let dock = screen.dock().expect("the dock is built");
+        let space = dock.space();
+        let Some(node) = &space.center else { return (Vec::new(), None) };
+        let kinds = node
+            .stacks()
+            .iter()
+            .flat_map(|stack| stack.tabs.iter())
+            .filter_map(|id| space.panel(*id).map(|panel| panel.kind.as_str().to_owned()))
+            .collect();
+        let split = match node {
+            Node::Split { axis, share, .. } => Some((*axis, *share)),
+            Node::Stack(_) => None,
+        };
+        (kinds, split)
+    })
+}
+
+#[test]
+fn x_hides_the_mixer_beside_the_arrangement_and_brings_it_back() {
+    use dock_model::dockspace::Axis;
+    let (_room, cody) = person();
+    let mut window = Window::open_sized(cody, None, "Session", Some((5120, 1440)));
+    let beside = (vec!["arrangement".to_owned(), "mixer".to_owned()], Some((Axis::Row, Share::Second(screen::MIXER_BESIDE))));
+    assert_eq!(centre(&mut window), beside, "the stage window opens with the mixer beside");
+    assert!(x(&mut window), "X is the profile's");
+    assert_eq!(refused(&mut window), None, "served");
+    assert_eq!(centre(&mut window), (vec!["arrangement".to_owned()], None), "the arrangement takes the width");
+    assert!(x(&mut window));
+    assert_eq!(centre(&mut window), beside, "back where it was, as wide as it was");
+    assert_eq!(shown(&mut window).as_deref(), Some("Session"), "still the Session screenset");
+}
+
+#[test]
+fn x_on_a_desk_hides_the_mixer_under_the_arrangement_and_brings_it_back() {
+    use dock_model::dockspace::Axis;
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody, None, "Session");
+    let under = centre(&mut window);
+    assert_eq!(under.1.map(|(axis, _)| axis), Some(Axis::Column), "the mixer under the arrangement");
+    x(&mut window);
+    assert_eq!(centre(&mut window), (vec!["arrangement".to_owned()], None));
+    x(&mut window);
+    assert_eq!(centre(&mut window), under);
+}

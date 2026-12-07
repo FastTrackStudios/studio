@@ -37,7 +37,6 @@ pub const ARRANGEMENT: &[(&str, &str)] = &[
     ("40070", "Move Envelope Points with Items"),
     ("40072", "Show undo history window"),
     ("40073", "Play / Pause"),
-    ("40078", "Toggle mixer"),
     ("40082", "Write current values to automation"),
     ("40084", "Rewind a little"),
     ("40085", "Fast forward a little"),

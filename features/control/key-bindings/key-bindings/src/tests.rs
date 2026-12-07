@@ -256,6 +256,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         Command::GoToMarker { number: 3 },
         Command::RecallScreenset { slot: 4 },
         Command::ToggleSnap,
+        Command::ToggleMixer,
     ] {
         let call = command.call();
         assert!(call.name.starts_with(command::PREFIX), "{}", call.name);
@@ -267,6 +268,9 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
     });
     let by_default: Call = serde_json::from_str(r#"{"action": "command.step_track", "by": 1}"#).unwrap();
     assert_eq!(Command::of_call(&by_default), Some(Command::StepTrack { by: 1, extend: false }), "extend left out");
+    assert_eq!(Command::ToggleMixer.call().name, "command.toggle_mixer");
+    assert_eq!(Command::ToggleMixer.panel(), Some("mixer"), "the mixer is the window's to show or hide");
+    assert_eq!(Command::ToggleSnap.panel(), None);
     assert_eq!(Command::of_call(&Call::new("transport.play")), None, "an action is no command");
     assert_eq!(Command::of_call(&Call::new("command.fly")), None);
     assert_eq!(Command::of_call(&Call::new("command.step_track")), None, "missing its step");

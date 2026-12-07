@@ -74,6 +74,7 @@ pub fn command(id: &str, context: &Context) -> Option<Command> {
         "40848" => Command::ZoomBack,
         "40762" => Command::ZoomForward,
         "1157" => Command::ToggleSnap,
+        "40078" => Command::ToggleMixer,
         _ => return numbered(id),
     })
 }
@@ -178,6 +179,7 @@ mod tests {
         assert_eq!(command("40458", &Context::Global), Some(Command::RecallScreenset { slot: 5 }));
         assert_eq!(command("40170", &Context::Global), Some(Command::GoToMarker { number: 10 }));
         assert_eq!(command("40044", &Context::Midi), None, "the MIDI editor's ids are its own");
+        assert_eq!(command("40078", &Context::Global), Some(Command::ToggleMixer), "X: the mixer shown or hidden");
     }
 
     #[test]

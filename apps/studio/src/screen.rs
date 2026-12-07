@@ -34,7 +34,7 @@ use dioxus::prelude::*;
 use dock::host::{Catalog, Dock, DockHost, Kind, use_dock, use_dock_provider, use_panel};
 use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Share, Side, Zone};
 use dock_model::intent::DockIntent;
-use dock_model::screenset::{FormClass, Screenset, Screensets};
+use dock_model::screenset::{FormClass, Screenset, ScreensetId, Screensets};
 use mixer_view::MixerPanel;
 use progress_view::ProgressBar;
 use project::ProjectState;
@@ -128,6 +128,17 @@ impl Renders {
         ];
         window.into_iter().chain(self.progress.all()).collect()
     }
+}
+
+/// A panel its key hid, and the layout on show when it did: the
+/// screenset and form class it was hidden in, and the layout to put back
+/// there, the panel where it was and the room it had.
+#[derive(Debug, Clone)]
+struct Hidden {
+    kind: String,
+    set: Option<ScreensetId>,
+    class: FormClass,
+    layout: Dockspace,
 }
 
 /// What the transport bar shows.
@@ -227,6 +238,9 @@ pub struct Screen {
     /// The window's dock, once it's built: what a screenset recalled
     /// changes.
     dock: Rc<Cell<Option<Dock>>>,
+    /// Panels hidden by their key (X: the mixer), each with the layout it
+    /// was hidden from: what the next press puts back.
+    hidden: Rc<RefCell<Vec<Hidden>>>,
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
@@ -358,6 +372,7 @@ impl Screen {
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
+            hidden: Rc::default(),
             peaks: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
             picture: Signal::new(None),
@@ -671,6 +686,12 @@ impl Screen {
         if let Action::Perform(perform) = action {
             return self.try_perform(perform).map(|()| None);
         }
+        // A panel shown or hidden: this window's layout, not the workspace's.
+        if let Action::Dock(workspace::DockAction::TogglePanelKind { kind }) = &action {
+            return self.toggle_panel(kind).map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+            });
+        }
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
@@ -681,6 +702,32 @@ impl Screen {
         }
         self.redraw();
         done
+    }
+
+    /// A panel of `kind` shown in this window, or hidden. Hidden, the
+    /// panels beside it take its room; shown again in the same screenset
+    /// (and form class), the layout it was hidden from comes back, the
+    /// panel where it was. Anywhere else it opens where its kind lives.
+    fn toggle_panel(&self, kind: &str) -> Result<(), String> {
+        let Some(dock) = self.dock.get() else {
+            return Err("the window's panels aren't built yet".to_owned());
+        };
+        let (set, class) = (dock.sets.peek().active, *dock.class.peek());
+        let mut hidden = self.hidden.borrow_mut();
+        if dock.shows(kind) {
+            let layout = dock.space();
+            dock.toggle_kind(kind);
+            hidden.retain(|each| each.kind != kind);
+            hidden.push(Hidden { kind: kind.to_owned(), set, class, layout });
+        } else if let Some(at) = hidden.iter().position(|each| each.kind == kind && each.set == set && each.class == class) {
+            let back = hidden.remove(at).layout;
+            dock.edit(|space| *space = back);
+        } else if !dock.toggle_kind(kind) {
+            return Err(format!("this window has no {kind} to show"));
+        }
+        drop(hidden);
+        self.redraw();
+        Ok(())
     }
 
     /// Why `action` can't be done in this window: a screenset it has no
@@ -880,6 +927,9 @@ impl Screen {
         }
         if let Some(zoom) = key_bindings::Command::of_call(&run).and_then(|command| command.zoom()) {
             return self.frame(zoom);
+        }
+        if let Some(kind) = key_bindings::Command::of_call(&run).and_then(|command| command.panel()) {
+            return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
         if actions::is_action(&run.name) {
             match Action::from_call(run) {
