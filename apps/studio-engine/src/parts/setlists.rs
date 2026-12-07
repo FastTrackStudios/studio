@@ -173,6 +173,12 @@ impl Engine {
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
         let done = performer.perform(action);
         self.song_opened_if_new();
+        // The song Studio shows is the one its positions are in: a click
+        // sent to an outside player is placed in it before that player has
+        // said where it is.
+        if let Some(performance) = performer.performance() {
+            self.link.lock().unwrap_or_else(PoisonError::into_inner).entry = Some(performance.current.0);
+        }
         done
     }
 
