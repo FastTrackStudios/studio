@@ -359,6 +359,7 @@ pub struct Engine {
     play_started: Mutex<Option<f64>>,
     /// Where to land a setlist's song an outside player went to.
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
+    pub(crate) land_on: Arc<Mutex<Option<u64>>>,
     /// The computer's MIDI ports once opened, and the settings asked for
     /// before they were.
     midi: Mutex<MidiHost>,
@@ -756,6 +757,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
         switch_to: Arc::new(Mutex::new(None)),
+        land_on: Arc::new(Mutex::new(None)),
         midi: Mutex::new(MidiHost::default()),
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),

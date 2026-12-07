@@ -1,5 +1,5 @@
 //! A setlist played through the assembly, offline: three tiny session
-//! folders made here, song 1 rendered into song 2 with roll-on on, the
+//! folders made here, song 1 rendered into song 2 (roll-on on by default), the
 //! hand-over on exactly the frame song 1 ends; then go to song 3; the
 //! engine says which song is current throughout.
 
@@ -107,7 +107,8 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
     assert_eq!(performer.performance().unwrap().current, EntryId(1));
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
-    performer.perform(PerformAction::SetLive { on: true }).unwrap();
+    // Roll-on is on from the start: nothing in the setlist says stop.
+    assert!(performer.performance().unwrap().live, "a setlist opened rolls on");
     performer.perform(PerformAction::PlaySetlist).unwrap();
 
     // Three quarters of a second, in blocks that don't land on 24,000.
