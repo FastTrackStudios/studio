@@ -51,4 +51,5 @@ pub mod signal_live;
 pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
+pub mod surface_pane;
 pub mod studio;

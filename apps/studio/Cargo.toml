@@ -159,6 +159,10 @@ stage-view.workspace = true
 lighting-item-view.workspace = true
 # The desk screen: a show's desk live, each press `playback.*`.
 desk-view.workspace = true
+# The surface panel: a screen surface's document and its drawing.
+screen-surface.workspace = true
+screen-surface-view.workspace = true
+patch.workspace = true
 playback.workspace = true
 lighting-item.workspace = true
 show.workspace = true
