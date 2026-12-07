@@ -21,6 +21,7 @@ struct Shipped {
 }
 
 fn shipped() -> &'static Shipped {
+    // layout:allow(static) the shipped files are in the binary and never change: read once, like an include_str!
     static SHIPPED: OnceLock<Shipped> = OnceLock::new();
     SHIPPED.get_or_init(|| {
         let library = Library::shipped();
