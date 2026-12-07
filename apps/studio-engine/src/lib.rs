@@ -332,6 +332,10 @@ pub struct Engine {
     /// (`patch_import.pairing`): a session that copied a venue in, opened,
     /// is paired and its copy dropped (features/lighting/WIRING.md).
     paired: Mutex<Option<Result<show_import::pairing::Migration, show_import::pairing::PairError>>>,
+    /// What the session just opened had of its drums' markers moved to hit
+    /// items (`show_import::drum_markers`; read with
+    /// `lighting_item_read.drum_hits`'s `opened`).
+    drums_moved: Mutex<Option<show_import::drum_markers::Migration>>,
     /// Each person's timeline presence (edit cursor, time selection, loop
     /// range, selection, razor areas) asked of the engine by a front end
     /// with no window of its own (an agent, the command line), by author:
@@ -744,6 +748,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         golden: golden_template::golden(),
         recorder,
         paired: Mutex::new(None),
+        drums_moved: Mutex::new(None),
         midi_clock: midi_ports::Clock::monotonic(),
     })
 }

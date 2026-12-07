@@ -6651,10 +6651,14 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 name = "drum-hits"
 version = "0.1.0"
 dependencies = [
+ "item",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "serde",
  "tempo-map",
  "time 0.1.0",
+ "track",
 ]
 
 [[package]]
@@ -18263,6 +18267,8 @@ dependencies = [
  "lighting-item",
  "loro-project",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "palette 0.1.0",
  "patch",
  "playback",

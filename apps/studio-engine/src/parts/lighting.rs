@@ -88,10 +88,13 @@ impl Engine {
             Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
                 Ok(answer(Ok(self.import_venue(request.by, venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
             }
-            // Where the drums hit, from the session's markers.
+            // Where the drums hit: the session's hit items (and markers an
+            // older import left), and what its open moved of them.
             Action::LightingItemRead(lighting_item::LightingItemRead::DrumHits) => {
                 let project = self.project.state();
-                Ok(answer(serde_json::to_value(drum_hits::hits(&project.marks, &project.tempo))))
+                let mut hits = serde_json::to_value(drum_hits::hits_with(&project.marks, project.items.all(), &project.tempo)).expect("our own values serialize");
+                hits["opened"] = serde_json::to_value(self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner).clone()).expect("our own values serialize");
+                Ok(Some(hits))
             }
             // What a lighting item plays that no press of the desk could.
             Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
@@ -285,6 +288,31 @@ impl Engine {
             }
         }
         *self.paired.lock().unwrap_or_else(PoisonError::into_inner) = Some(migrated);
+    }
+
+    /// A session just opened whose drums' onsets are markers (an older
+    /// import's): each moved to a hit item on its drum's track in the
+    /// Ignition folder, as one step, the band's markers kept; what moved
+    /// kept for `lighting_item_read.drum_hits`'s `opened`. One with none,
+    /// nothing.
+    pub(crate) fn drums_opened(&self) {
+        let span = tracing::info_span!("engine.drums_opened", lighting.drum_hits.moved = tracing::field::Empty, error.reason = tracing::field::Empty);
+        let _entered = span.enter();
+        let migration = show_import::drum_markers::migration(&self.project.state());
+        if migration.actions.is_empty() {
+            *self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            return;
+        }
+        span.record("lighting.drum_hits.moved", migration.total());
+        match self.project.execute_all(migration.actions.clone()) {
+            Ok(()) => {
+                self.record(session::Author::LOCAL, vec!["marker.remove_marker".to_string(), "item.add_item".to_string()], Some(format!("Drum hits off the markers ({})", migration.total())));
+                *self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner) = Some(migration);
+            }
+            Err(why) => {
+                span.record("error.reason", why.to_string());
+            }
+        }
     }
 
     /// A focus point of the paired venue set at `at` (or taken out, `None`):

@@ -1225,7 +1225,7 @@ const PER_BAR: usize = 2;
 /// `lighting.hits`: where the drums hit ([`drum_hits::hits`]), and per
 /// section the onsets a hit suits.
 fn hits(project: &ProjectState) -> Value {
-    let found = drum_hits::hits(&project.marks, &project.tempo);
+    let found = drum_hits::hits_with(&project.marks, project.items.all(), &project.tempo);
     let tracked = track_hits(project);
     let picked: Vec<Value> = found
         .sections
@@ -1299,7 +1299,7 @@ fn hit_clips(project: &ProjectState, shown: &Value) -> Vec<f64> {
 /// onsets), and its findings. Hits land on an onset or a marker; a
 /// section with cymbals gets one; no section has more than two a bar.
 fn hits_follow_the_drums(project: &ProjectState, shown: &Value, busy_ok: &[i64]) -> (bool, Vec<Value>) {
-    let mut found = drum_hits::hits(&project.marks, &project.tempo);
+    let mut found = drum_hits::hits_with(&project.marks, project.items.all(), &project.tempo);
     // A session's Hits track counts as the drums do: each of its notes an
     // onset (kind `track`), placed, covered and counted the same way.
     for hit in track_hits(project) {

@@ -29,8 +29,12 @@ fn the_show_is_an_ignition_folder_of_tracks_with_its_scenes_as_items() {
     let project = &imported.project;
     let tracks = project.tracks.all();
     assert_eq!((tracks[0].id, tracks[0].name.as_str(), tracks[0].parent), (show_import::project::IGNITION, "Ignition", None));
-    assert!(tracks[1..].iter().all(|t| t.parent == Some(show_import::project::IGNITION)));
-    let names: Vec<&str> = tracks[1..].iter().map(|t| t.name.as_str()).collect();
+    // The lighting layers, then the drums' hit tracks in their folder.
+    let drums = tracks.iter().find(|t| t.name == show_import::drum_markers::DRUM_HITS).expect("the Drum hits folder");
+    assert_eq!(drums.parent, Some(show_import::project::IGNITION));
+    let layers: Vec<&track::Track> = tracks[1..].iter().filter(|t| t.id != drums.id && t.parent != Some(drums.id)).collect();
+    assert!(layers.iter().all(|t| t.parent == Some(show_import::project::IGNITION)));
+    let names: Vec<&str> = layers.iter().map(|t| t.name.as_str()).collect();
     // A track per target the show aims at: a role, roles together (the
     // trees as one colour layer), or a part of one (a mover by where it is).
     assert_eq!(&names[..8], ["Looks", "Movers", "Key + Fill", "Wash", "Back", "Floor", "Bars", "Audience"]);
@@ -38,13 +42,13 @@ fn the_show_is_an_ignition_folder_of_tracks_with_its_scenes_as_items() {
     // The hits' tracks last.
     let first_hits = names.iter().position(|n| n.starts_with("Hits ")).expect("hits tracks");
     assert!(names[first_hits..].iter().all(|n| n.starts_with("Hits ")), "{names:?}");
-    // On the ruler, the sections and the drums' onsets; the cues are the
-    // scenes, not markers.
+    // On the ruler, the sections and the band's notes; the drums' onsets
+    // are hit items (#1149) and the cues the scenes, not markers.
     assert!(project.marks.markers().iter().all(|m| !m.name.is_empty()));
-    assert_eq!(project.marks.markers().len(), 882);
+    assert_eq!(project.marks.markers().len(), 5);
     assert_eq!(project.marks.regions().len(), 21);
     // Every scene is an item on its track, none overlapping another there.
-    for track in &tracks[1..] {
+    for track in &layers {
         let mut on: Vec<&item::Item> = project.items.all().iter().filter(|i| i.track == track.id).collect();
         assert!(!on.is_empty(), "{} holds no scene", track.name);
         on.sort_by(|a, b| a.position.total_cmp(&b.position));
@@ -60,7 +64,7 @@ fn every_set_names_a_library_scene_and_a_repeated_one_is_shared() {
     let imported = imported();
     let library = &imported.project.show.library.scenes;
     let mut sets = 0;
-    for item in imported.project.items.all() {
+    for item in imported.project.items.all().iter().filter(|i| i.kind == lighting_item::KIND) {
         let read = LightingItem::from_data(&item.data).unwrap();
         for clip in read.clips.values() {
             if let ClipContent::Preset { kind: PresetKind::Set, name, palettes } = &clip.content {

@@ -21,6 +21,7 @@
 //! - [`project`]: the project around it.
 
 pub mod clock;
+pub mod drum_markers;
 pub mod pairing;
 pub mod project;
 pub mod scenes;
