@@ -336,6 +336,7 @@ fn across_the_pointer() -> transport_link::Arrangement {
     Arrangement {
         tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 116.0 }, TempoPoint { beats: 4_200.0, seconds: at_4200, bpm: 95.0 }],
         songs: vec![song(18, 3_762.0, 4_270.0, 70), song(17, 4_282.0, 4_694.0, 71)],
+        ..Arrangement::default()
     }
 }
 

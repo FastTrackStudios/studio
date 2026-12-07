@@ -154,7 +154,7 @@ pub fn derive(set: &AbletonLiveSet, setlist: &Setlist, note_track: Option<&str>)
             note,
         });
     }
-    let arrangement = Arrangement { tempo, songs };
+    let arrangement = Arrangement { tempo, songs, follow_offset_ms: 0.0 };
     arrangement.check()?;
     Ok(Derived {
         arrangement,
