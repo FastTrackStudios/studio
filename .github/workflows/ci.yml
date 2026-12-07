@@ -5,14 +5,15 @@
 # Runs only on the rewrite's branches, never on main: today's Studio has its
 # own workflows there.
 name: Rewrite CI
+# CI is for main only: pushes to rewrite and rw/* branches are development
+# and don't run it (owner, 2026-12-07).
 on:
   push:
     branches:
-      - rewrite
-      - rw/**
+      - main
   pull_request:
     branches:
-      - rewrite
+      - main
 
 concurrency:
   group: rewrite-ci-${{ github.event.pull_request.number || github.ref }}
