@@ -167,6 +167,9 @@ pub const MIXER_ALONE: &str = "Mixer";
 /// desk's left-hand window (`crate::stage`).
 pub const CHART_AND_LYRICS: &str = "Chart and Lyrics";
 
+/// The screensets a window beside the arrangement shows: no song tabs there.
+pub const BESIDE_THE_ARRANGEMENT: [&str; 4] = [CHART_AND_LYRICS, IGNITION, MUSIC_STAND, MIXER_ALONE];
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";

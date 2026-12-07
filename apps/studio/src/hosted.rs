@@ -39,10 +39,14 @@ pub fn Hosted(props: HostedProps) -> Element {
         screen.in_title_bar.set(true);
         screen
     });
+    // The song tabs belong to the window that plays the arrangement; a
+    // stage window beside it (the chart, the lights, the mixer alone) shows
+    // the song it's on without them.
+    let shows_songs = !crate::studio::BESIDE_THE_ARRANGEMENT.contains(&props.platform.screenset.as_str());
     rsx! {
         div { style: "position:absolute; inset:0; display:flex;",
             AppShell { title: props.title.clone(), window: props.window.clone(),
-                SetlistInTitleBar { screen: crate::screen::ScreenHandle(screen) }
+                if shows_songs { SetlistInTitleBar { screen: crate::screen::ScreenHandle(screen) } }
                 div { style: "position:relative; flex:1; width:100%; height:100%;", App {} }
             }
         }
