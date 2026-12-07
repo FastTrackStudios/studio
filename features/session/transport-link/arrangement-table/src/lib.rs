@@ -320,6 +320,7 @@ pub fn derive_with(
     let timing = Arrangement {
         tempo: tempo.clone(),
         songs: Vec::new(),
+        follow_offset_ms: 0.0,
     };
     let mut starts = Vec::new();
     let notes = note_track.map(|track| notes(set, track)).unwrap_or_default();
@@ -368,7 +369,7 @@ pub fn derive_with(
             note,
         });
     }
-    let arrangement = Arrangement { tempo, songs };
+    let arrangement = Arrangement { tempo, songs, follow_offset_ms: 0.0 };
     arrangement.check()?;
     Ok(Derived {
         arrangement,
