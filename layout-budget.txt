@@ -177,7 +177,7 @@
   10 loro-project
    1 lyric-alignment
   25 lyrics
-   0 lyrics-view
+   1 lyrics-view
    4 mackie-control
   10 macro-modulation
   82 marker
