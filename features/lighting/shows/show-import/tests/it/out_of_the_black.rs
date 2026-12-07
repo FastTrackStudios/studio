@@ -58,12 +58,15 @@ fn every_cue_effect_and_hit_comes_across_or_is_listed() {
     assert_eq!(per_class, 7, "{left:?}");
     assert!(left.contains(&"cue \"· riser\": the order of Movers's steps and effects"), "{left:?}");
     assert_eq!(left.len(), 8, "{left:?}");
-    // The drums' onsets and the band's notes are the session's markers now
-    // (what hits are placed on), each at its bar and beat.
+    // The band's notes are the session's markers; the drums' onsets are
+    // hit items in the Ignition folder, never markers (#1149), each at its
+    // bar and beat, its strength its velocity.
     let markers = imported.project.marks.markers();
-    assert_eq!(markers.len(), 882);
-    assert_eq!(markers.iter().filter(|m| m.name.starts_with("kick")).count(), 509);
-    assert!(markers.iter().any(|m| m.name == "snare 53%"), "a strength under full, said");
+    assert_eq!(markers.len(), 5, "the band's stops: {markers:?}");
+    let hits = drum_hits::item_onsets(imported.project.items.all(), &imported.tempo);
+    assert_eq!(hits.len(), 877);
+    assert_eq!(hits.iter().filter(|(_, kind, _)| kind == "kick").count(), 509);
+    assert!(hits.iter().any(|(_, kind, strength)| kind == "snare" && (*strength - 67.0 / 127.0).abs() < 1e-6), "a strength under full (53%), its velocity 67");
 }
 
 #[test]
@@ -147,13 +150,13 @@ fn the_shows_palettes_are_typed_and_play_as_the_library_did() {
     }
 }
 
-/// Where its drums hit, read from the session's markers (#1149): every
+/// Where its drums hit, read from the session's hit items (#1149): every
 /// onset in a section with its bar and beat, the kinds as the old show
-/// had them, the band's notes apart.
+/// had them, the band's notes apart (its markers).
 #[test]
-fn its_drum_hits_read_per_section_from_the_sessions_markers() {
+fn its_drum_hits_read_per_section_from_the_sessions_hit_items() {
     let imported = imported();
-    let hits = drum_hits::hits(&imported.project.marks, &imported.tempo);
+    let hits = drum_hits::hits_with(&imported.project.marks, imported.project.items.all(), &imported.tempo);
     assert_eq!((hits.counts.get("kick"), hits.counts.get("snare"), hits.counts.get("crash"), hits.counts.get("tom")), (Some(&509), Some(&285), Some(&42), Some(&41)));
     assert_eq!(hits.sections.len(), 21);
     let placed: usize = hits.sections.iter().map(|s| s.onsets.len()).sum();

@@ -8,4 +8,5 @@ mod rig;
 mod presses;
 mod pilot;
 mod pairing;
+mod drum_markers;
 mod session_stage;

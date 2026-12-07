@@ -34,11 +34,17 @@ lighting-data.workspace = true
 playback.workspace = true
 # A venue's safety fixtures (`safety.json`), laid over the show's rules.
 light-safety.workspace = true
+# The drums' hits as hit items in the lighting folder (`drum_markers`).
+drum-hits.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
 
 [dev-dependencies]
 # Out of the Black as presses of a desk.
 desk-items.workspace = true
-# Where its drums hit, read from its markers.
+# The hit items, read (tests: their notes, their role).
+midi-item.workspace = true
+midi-conventions.workspace = true
 drum-hits.workspace = true
 # What the rig shows, read as the stage reads it.
 stage-picture.workspace = true

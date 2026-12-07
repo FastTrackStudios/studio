@@ -306,6 +306,17 @@ impl Studio {
         self.host.set_presence(self.presence(), now_ms);
     }
 
+    /// This window's copy is of `document` (the engine's song, as the hub
+    /// says): frames of another document are dropped, never merged.
+    pub fn set_document(&self, document: Option<u64>) {
+        self.host.set_document(document);
+    }
+
+    /// Frames of another document (another song) this window dropped.
+    pub fn foreign(&self) -> u64 {
+        self.host.foreign()
+    }
+
     pub fn who(&self) -> &Who {
         &self.who
     }

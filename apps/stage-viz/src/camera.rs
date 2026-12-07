@@ -646,6 +646,15 @@ pub struct ActiveCamera {
     /// shows the main view): held instead of the wide preset until a
     /// preset is picked for it again ([`Self::set_wide`]).
     wide_free: Option<CameraState>,
+    /// The camera was put somewhere by hand (a drag, the wheel, a
+    /// double-click): a show's cut leaves it there unless
+    /// [`Self::follow_cuts`] is on, until a preset key or Esc.
+    held: bool,
+    /// The preset it was on when the hand took it: where Esc goes back to.
+    before_hold: Option<String>,
+    /// Whether a show's cut moves a camera held by hand (off: the hand
+    /// wins until a preset is picked).
+    pub follow_cuts: bool,
 }
 
 impl ActiveCamera {
@@ -678,6 +687,62 @@ impl ActiveCamera {
             ceiling_hidden: false,
             wide: None,
             wide_free: None,
+            held: false,
+            before_hold: None,
+            follow_cuts: false,
+        }
+    }
+
+    /// Whether the camera is held where a hand put it.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
+    /// What the screen shows at `now`: the wide view while a separate
+    /// programme camera takes the cuts, else the programme itself.
+    #[must_use]
+    pub fn shown(&self, now: f32, separate: bool) -> CameraState {
+        if separate {
+            self.wide_state().unwrap_or_else(|| self.state_at(now))
+        } else {
+            self.state_at(now)
+        }
+    }
+
+    /// The view on screen put at `state` by hand, and held there.
+    pub fn put_by_hand(&mut self, state: CameraState, separate: bool) {
+        if !self.held {
+            self.before_hold = self.preset.clone().or_else(|| self.wide_name());
+        }
+        self.held = true;
+        if separate {
+            self.set_wide_free(state);
+        } else {
+            self.set_free(state);
+        }
+    }
+
+    /// A preset picked by hand (a number key): the hand lets go.
+    pub fn pick(&mut self, target: &CameraTarget, beats: f32, now: f32, bpm: f32) -> bool {
+        self.held = false;
+        self.before_hold = None;
+        self.cut_to(target, beats, now, bpm)
+    }
+
+    /// Esc: back, exactly, to the preset the camera was on before the hand
+    /// took it (else the wide preset).
+    pub fn back_to_preset(&mut self, now: f32, separate: bool) -> bool {
+        let Some(name) = self.before_hold.clone().or_else(|| self.wide_name()) else { return false };
+        self.held = false;
+        self.before_hold = None;
+        if separate {
+            self.wide_free = None;
+            self.wide = Some(name);
+            self.dirty = true;
+            true
+        } else {
+            self.cut_to(&CameraTarget::Preset(name), 0.0, now, 120.0)
         }
     }
 
@@ -797,6 +862,15 @@ impl ActiveCamera {
     }
 
     fn fire(&mut self, pending: &Pending, now: f32, bpm: f32) {
+        // A hand holds the camera: the show's cut waits for a preset key,
+        // unless the operator asked to follow the cuts.
+        if self.held && !self.follow_cuts {
+            return;
+        }
+        if self.held {
+            self.held = false;
+            self.before_hold = None;
+        }
         // A punch-in remembers where it left from — the preset, so the
         // return lands on it even if the camera was mid-dissolve.
         let leaving = self.preset.clone().map(CameraTarget::Preset);
@@ -834,6 +908,7 @@ impl ActiveCamera {
         }
         if let Some((back, at)) = self.punch_return.clone()
             && now >= at
+            && (!self.held || self.follow_cuts)
         {
             self.punch_return = None;
             self.cut_to(&back, 0.0, now, bpm);
@@ -907,7 +982,7 @@ fn clock(time: &Time) -> (f32, f32) {
 /// The number keys, in a window: `1`..`9` and `0` cut to the slots.
 // r[impl viz.camera-favourites] - 1..0 on the keyboard
 /// The number keys `1`..`9`, `0`, paired with the slot each cuts to.
-const DIGIT_SLOTS: [(KeyCode, u8); 10] = [
+pub const DIGIT_SLOTS: [(KeyCode, u8); 10] = [
     (KeyCode::Digit1, 1),
     (KeyCode::Digit2, 2),
     (KeyCode::Digit3, 3),
@@ -933,6 +1008,10 @@ pub fn camera_keys(
     if !active.keys {
         return;
     }
+    // With Alt, Ctrl or Cmd a number saves the view there (`controls`).
+    if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight, KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]) {
+        return;
+    }
     let Some((_, slot)) = DIGIT_SLOTS.iter().find(|(k, _)| keys.just_pressed(*k)) else {
         return;
     };
@@ -944,7 +1023,7 @@ pub fn camera_keys(
         0.0
     };
     active.clear_queue();
-    if active.cut_to(&CameraTarget::Slot(*slot), beats, now, bpm) {
+    if active.pick(&CameraTarget::Slot(*slot), beats, now, bpm) {
         info!("camera -> {}", active.preset.as_deref().unwrap_or("?"));
     }
 }

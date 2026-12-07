@@ -5,7 +5,14 @@
 //! stage-viz --venue <dir> --snapshot out.png [--view house] [--wait <s>]
 //! stage-viz ... --sacn-port 15568 --artnet-port 16454      # beside another viewer
 //! stage-viz --venue <dir> --frame frame.json --snapshot out.png   # one frame, offline
+//! stage-viz --venue <dir> --process-view --sacn-port <port>   # Studio's pane
 //! ```
+//!
+//! `--process-view` is how Studio starts it, for a pane in its own window
+//! (an architect process view): no window here, its socket in
+//! `ARCHITECT_VIEW_FD`, the frames handed to the pane, the lights as sACN
+//! on `127.0.0.1:<--sacn-port>` (`stage_viz::process_view`). It ends when
+//! the pane's socket closes.
 //!
 //! `--frame` takes one frame as Studio answers it (`lights_read.frame`
 //! with bytes, or the lighting lens's `lighting.frame`): the stage lit by
@@ -60,6 +67,8 @@ struct Args {
     wait: std::time::Duration,
     // One frame from a file instead of the wire.
     frame: Option<PathBuf>,
+    // Studio's pane: an architect process view.
+    process_view: bool,
     // Every flag given, so the venue's own look fills only the rest.
     given: Vec<String>,
 }
@@ -96,6 +105,7 @@ impl Args {
             env_lights: Vec::new(),
             wait: std::time::Duration::from_secs(10),
             frame: None,
+            process_view: false,
             given: Vec::new(),
         }
     }
@@ -157,6 +167,7 @@ impl Args {
                 }
                 "--snapshot" => cfg.snapshot = Some(PathBuf::from(next("a path")?)),
                 "--frame" => cfg.frame = Some(PathBuf::from(next("a frame's JSON file")?)),
+                "--process-view" => cfg.process_view = true,
                 "--wait" => cfg.wait = std::time::Duration::from_secs_f64(next("seconds")?.parse()?),
                 other => anyhow::bail!("unknown argument {other}"),
             }
@@ -246,6 +257,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     );
     let input = input(&args, &venue)?;
     let gdtf = load_gdtf(args.gdtf_dir.as_deref())?;
+    let process_view = args.process_view;
     // A still keeps the quality every old snapshot was made at; a window
     // gets the live dials. `IGNITION_QUALITY` overrides both.
     let quality = if args.snapshot.is_some() && std::env::var("IGNITION_QUALITY").is_err() {
@@ -278,7 +290,11 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         canvas_focus: std::collections::HashMap::default(),
         assets_dir: args.assets_dir.clone(),
         body_glow: args.body_glow,
+        venue_dir: Some(args.venue_dir.clone()),
     };
+    if process_view {
+        return stage_viz::process_view::serve(config, gdtf, args.sacn_port, args.max_universe);
+    }
     run(config, &input, gdtf);
     Ok(())
 }

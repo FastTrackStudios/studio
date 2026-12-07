@@ -738,7 +738,7 @@ dependencies = [
 [[package]]
 name = "anyrender_vello"
 version = "0.15.0"
-source = "git+https://github.com/FastTrackStudios/vendor?rev=a1c8c15a5e8776ee14cf054a52b3d4731cea9199#a1c8c15a5e8776ee14cf054a52b3d4731cea9199"
+source = "git+https://github.com/FastTrackStudios/vendor?rev=349367d99160c8b1daf10d7e47a55bf1886b51f6#349367d99160c8b1daf10d7e47a55bf1886b51f6"
 dependencies = [
  "anyrender",
  "debug_timer 0.1.3 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -804,7 +804,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=46a0d04a9bde95deac00745fa996313c874e9be8#46a0d04a9bde95deac00745fa996313c874e9be8"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=b6b6b07f72d4db0a58af63df512db37fe1b8d92e#b6b6b07f72d4db0a58af63df512db37fe1b8d92e"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -819,9 +819,10 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=46a0d04a9bde95deac00745fa996313c874e9be8#46a0d04a9bde95deac00745fa996313c874e9be8"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=b6b6b07f72d4db0a58af63df512db37fe1b8d92e#b6b6b07f72d4db0a58af63df512db37fe1b8d92e"
 dependencies = [
  "anyrender",
+ "anyrender_vello",
  "anyrender_vello_cpu",
  "app-shell",
  "blitz-dom",
@@ -1147,6 +1148,22 @@ source = "git+https://github.com/FastTrackStudios/architect?rev=8067eba49a3e4dc1
 dependencies = [
  "architect-surface",
  "serde_json",
+]
+
+[[package]]
+name = "architect-process-view"
+version = "0.1.0"
+source = "git+https://github.com/FastTrackStudios/architect?rev=e492e667384cbb901a15ed4ece6ca786816c3e64#e492e667384cbb901a15ed4ece6ca786816c3e64"
+dependencies = [
+ "ash",
+ "mach2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "wgpu 30.0.2",
 ]
 
 [[package]]
@@ -6651,10 +6668,14 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 name = "drum-hits"
 version = "0.1.0"
 dependencies = [
+ "item",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "serde",
  "tempo-map",
  "time 0.1.0",
+ "track",
 ]
 
 [[package]]
@@ -13728,6 +13749,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -13766,6 +13788,7 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
 ]
 
 [[package]]
@@ -18264,6 +18287,8 @@ dependencies = [
  "lighting-item",
  "loro-project",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "palette 0.1.0",
  "patch",
  "playback",
@@ -19093,6 +19118,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stage-link"
+version = "0.1.0"
+dependencies = [
+ "dmx-out",
+]
+
+[[package]]
 name = "stage-picture"
 version = "0.1.0"
 dependencies = [
@@ -19117,6 +19149,7 @@ name = "stage-viz"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "architect-process-view",
  "artnet_protocol",
  "bevy",
  "fixture",
@@ -19363,6 +19396,7 @@ dependencies = [
  "anyrender_vello",
  "app-shell",
  "app-shell-native",
+ "architect-process-view",
  "architect-surface",
  "arrangement-canvas",
  "arrangement-table",
@@ -19370,6 +19404,7 @@ dependencies = [
  "audio-files",
  "audio-item",
  "base64 0.22.1",
+ "blitz-dom",
  "blitz-shell",
  "blitz-traits",
  "carrier",
@@ -19381,6 +19416,7 @@ dependencies = [
  "desk-view",
  "dioxus",
  "dioxus-native",
+ "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
  "dmx-out",
@@ -19403,6 +19439,7 @@ dependencies = [
  "key-profiles",
  "key-sequence",
  "keyboard-focus",
+ "kurbo 0.13.1",
  "libc",
  "light-fixture",
  "lighting-item",
@@ -19423,6 +19460,7 @@ dependencies = [
  "mixer-view-model",
  "notation-view",
  "palette 0.1.0",
+ "peniko 0.6.1",
  "playback",
  "png 0.17.16",
  "progress-view",
@@ -19451,6 +19489,7 @@ dependencies = [
  "signal-view",
  "signal-view-model",
  "song",
+ "stage-link",
  "stage-picture",
  "stage-view",
  "studio-assembly",
@@ -19478,6 +19517,8 @@ dependencies = [
  "transport-link",
  "video-view",
  "view-fixtures",
+ "wgpu 30.0.2",
+ "wgpu_context",
  "which-key",
  "workspace",
 ]

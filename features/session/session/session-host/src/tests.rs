@@ -167,3 +167,61 @@ fn a_step_announced_since_its_own_before_sends_the_step_alone() {
     pump(&devices, 0.0);
     assert_eq!(devices[2].document.state().len(), 1, "the step alone: {:?}", devices[2].document.state());
 }
+
+/// The engine opened another song (its document is another): a window
+/// still holding the last song neither sends it into the new one nor is
+/// sent the new one, however many heartbeats; a window given the new
+/// song's document fills from the engine. Before, the window's version
+/// was answered and its edits taken in: two songs merged, and play
+/// sounded both.
+#[test]
+fn a_copy_of_the_last_song_never_merges_into_the_next() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let network = FakeNetwork::new();
+    let song = Arc::new(AtomicU64::new(1));
+    let engine_document = Arc::new(FakeDocument::new(9));
+    let engine = {
+        let song = song.clone();
+        host(&engine_document, 9, None).with_document(move || Some(song.load(Ordering::Relaxed)))
+    };
+    engine.attach(Arc::new(network.join(PeerId(9))), Connection::Joined { invite: Invite::loopback(4100) });
+    let stale = on(&network, 1);
+    stale.host.set_document(Some(1));
+    stale.document.edit(1);
+    stale.host.announce();
+    let pump_all = |devices: &[&Host], now_ms: f64| {
+        for _ in 0..64 {
+            if devices.iter().map(|host| host.receive(now_ms).frames).sum::<usize>() == 0 {
+                return;
+            }
+        }
+    };
+    pump_all(&[&engine, &stale.host], 0.0);
+    assert_eq!(engine_document.state().len(), 1, "the same song: taken in");
+    // Another song: a fresh document on the engine's side.
+    song.store(2, Ordering::Relaxed);
+    let next = Arc::new(FakeDocument::new(9));
+    let engine = {
+        let song = song.clone();
+        host(&next, 19, None).with_document(move || Some(song.load(Ordering::Relaxed)))
+    };
+    engine.attach(Arc::new(network.join(PeerId(19))), Connection::Joined { invite: Invite::loopback(4100) });
+    next.edit(2);
+    next.edit(3);
+    engine.announce();
+    stale.document.edit(4);
+    stale.host.announce();
+    let fresh = on(&network, 2);
+    fresh.host.set_document(engine.document());
+    for beat in 1..=4 {
+        let now_ms = f64::from(beat) * 2_000.0;
+        for host in [&engine, &stale.host, &fresh.host] {
+            host.heartbeat(now_ms);
+        }
+        pump_all(&[&engine, &stale.host, &fresh.host], now_ms);
+    }
+    assert_eq!(next.state().len(), 2, "the new song alone: nothing of the last one");
+    assert_eq!(stale.document.state().len(), 2, "the stale window keeps its song, unmerged");
+    assert_eq!(fresh.document.state(), next.state(), "the window that followed has the new song");
+    assert!(engine.foreign() > 0 && stale.host.foreign() > 0, "both dropped the other's frames");
+}

@@ -10,7 +10,14 @@ description = "Where a song's drums hit, from the markers its session already ho
 kind = "library"
 
 [dependencies]
+# Hit items: a MIDI item a drum's hits are notes of (role `drum-hits`).
+item.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+track.workspace = true

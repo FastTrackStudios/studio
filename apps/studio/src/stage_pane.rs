@@ -1,0 +1,269 @@
+//! The 3D stage as a pane of Studio's window: `stage-viz` in a process of
+//! its own, an architect process view (`architect-process-view`;
+//! `features/lighting/WIRING.md`, "The 3D stage in Studio's window").
+//!
+//! The pane is a panel kind like any other (`3d stage`), so screensets
+//! and the window rules place it, and undocking it is popping it out. Its
+//! program is started for the pane (one session per pane, by its id), on
+//! the session's paired venue; another venue restarts it on that one. Its
+//! frames are drawn by a Blitz widget that imports each one on the device
+//! of the window painting it (`host::Importer`, per device: a pane in a
+//! second window never draws a texture of the first's device). Its
+//! pointer, wheel and keys go to the program, which moves its camera.
+//!
+//! The lights reach it as sACN on a loopback port picked free for this
+//! Studio, every patched universe of the venue routed there from the
+//! engine's DMX output while a pane shows the stage (`Hub::route_stage`).
+//!
+//! Until its first frame, and once it has stopped, the pane draws the 2D
+//! stage under a line saying why, with Restart.
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use architect_process_view::host::{self, Importer, Program, Session, Status};
+use architect_process_view::{Button, ViewInput};
+use dioxus::prelude::*;
+use dioxus_native_dom::CustomWidgetAttr;
+
+use crate::screen::Screen;
+
+/// The environment variable naming the viewer's program, over the
+/// `stage-viz` beside Studio's own.
+pub const PROGRAM_ENV: &str = "STUDIO_STAGE_VIZ";
+
+/// The viewer's program: `$STUDIO_STAGE_VIZ`, else `stage-viz` beside this
+/// program (where `cargo build` and the packages put it).
+#[must_use]
+pub fn program_path() -> PathBuf {
+    std::env::var_os(PROGRAM_ENV).map(PathBuf::from).unwrap_or_else(|| {
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("stage-viz"))).unwrap_or_else(|| PathBuf::from("stage-viz"))
+    })
+}
+
+/// The loopback port this Studio's viewers hear sACN on: picked free once
+/// (bound to port 0, the port the system gave read and let go).
+#[must_use]
+pub fn sacn_port() -> u16 {
+    // layout:allow(static) one port a Studio process picks for its viewers' sACN
+    static PORT: OnceLock<u16> = OnceLock::new();
+    *PORT.get_or_init(|| std::net::UdpSocket::bind(("127.0.0.1", 0)).and_then(|socket| socket.local_addr()).map_or(15_568, |addr| addr.port()))
+}
+
+/// What a session's stage shows: its paired venue's folder and the
+/// universes its patch uses, resolved as the engine resolves it.
+#[must_use]
+pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
+    let venue = show_import::pairing::venue(project)?;
+    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
+    universes.sort_unstable();
+    universes.dedup();
+    Some((venue.dir.clone(), universes))
+}
+
+/// The viewer's program for `venue`, lit on `port`.
+#[must_use]
+pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program {
+    let most = universes.iter().max().copied().unwrap_or(1).max(1);
+    Program::new(program_path())
+        .args(["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()])
+        // Another venue is another program: the session starts it again.
+        .stamp(venue.display().to_string())
+}
+
+/// The pane's session key: one program per pane.
+#[must_use]
+pub fn key(instance: &str) -> String {
+    format!("stage 3d#{instance}")
+}
+
+/// The 3D stage pane, `instance` the dock's id for it.
+#[component]
+pub fn StagePane(instance: String) -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let Some((venue, universes)) = wanted(&project) else {
+        return rsx! {
+            div { "data-stage-3d": "unpaired", style: "width:100%; height:100%; display:flex; flex-direction:column;",
+                div { style: "padding:6px 10px; font-size:12px; opacity:0.75;", "No venue paired with this session: the 3D stage shows a venue (pair one with patch_import.import_venue)." }
+                div { style: "flex:1; min-height:0;", crate::screen::StagePanel {} }
+            }
+        };
+    };
+    let port = sacn_port();
+    let key = key(&instance);
+    let session = host::session(&key, &program(&venue, &universes, port));
+    if let Some(hub) = &screen.platform.hub {
+        hub.borrow_mut().route_stage(&key, Some((port, universes.clone())));
+    }
+    let dropped = (screen.platform.hub.clone(), key.clone());
+    use_drop(move || {
+        if let Some(hub) = &dropped.0 {
+            hub.borrow_mut().route_stage(&dropped.1, None);
+        }
+        host::end(&dropped.1);
+    });
+    let widget = use_hook({
+        let session = session.clone();
+        move || CustomWidgetAttr::new(PaneWidget::new(session))
+    });
+    let snapshot = session.snapshot();
+    let showing = matches!(snapshot.status, Status::Running) && snapshot.frames > 0;
+    let said = match &snapshot.status {
+        Status::Starting => format!("Starting the 3D stage on {}…", name_of(&venue)),
+        Status::Running if snapshot.frames == 0 => format!("Starting the 3D stage on {}…", name_of(&venue)),
+        Status::Running => String::new(),
+        Status::Stopped(why) => format!("The 3D stage stopped: {why}"),
+    };
+    let stopped = matches!(snapshot.status, Status::Stopped(_));
+    let input = session.clone();
+    let send = move |what: ViewInput| input.input(what);
+    let (down, moved, up, wheel, keys) = (send.clone(), send.clone(), send.clone(), send.clone(), send);
+    let restart = session.clone();
+    rsx! {
+        div {
+            "data-stage-3d": if showing { "frames" } else { "waiting" },
+            tabindex: "0",
+            style: "width:100%; height:100%; position:relative; outline:none;",
+            onmousedown: move |event: MouseEvent| {
+                let at = event.element_coordinates();
+                down(ViewInput::PointerDown { x: at.x as f32, y: at.y as f32, button: button(&event), mods: mods(&event.modifiers()) });
+            },
+            onmousemove: move |event: MouseEvent| {
+                let at = event.element_coordinates();
+                moved(ViewInput::PointerMove { x: at.x as f32, y: at.y as f32, mods: mods(&event.modifiers()) });
+            },
+            onmouseup: move |event: MouseEvent| {
+                let at = event.element_coordinates();
+                up(ViewInput::PointerUp { x: at.x as f32, y: at.y as f32, button: button(&event), mods: mods(&event.modifiers()) });
+            },
+            onwheel: move |event: WheelEvent| {
+                let delta = event.delta().strip_units();
+                let at = event.element_coordinates();
+                wheel(ViewInput::Wheel { dx: delta.x as f32, dy: delta.y as f32, x: at.x as f32, y: at.y as f32, mods: mods(&event.modifiers()) });
+            },
+            onkeydown: move |event: KeyboardEvent| {
+                keys(ViewInput::Key { key: event.key().to_string(), down: true, modifiers: mods(&event.modifiers()) });
+            },
+            object { "data": widget.clone(), style: "position:absolute; inset:0; width:100%; height:100%; display:block;" }
+            if !showing {
+                div { style: "position:absolute; inset:0; display:flex; flex-direction:column;",
+                    div { style: "padding:6px 10px; font-size:12px; display:flex; gap:10px; align-items:center;",
+                        span { "data-stage-3d-status": "{said}", "{said}" }
+                        if stopped {
+                            button { onclick: move |_| restart.restart(), "Restart" }
+                        }
+                    }
+                    div { style: "flex:1; min-height:0;", crate::screen::StagePanel {} }
+                }
+            }
+        }
+    }
+}
+
+fn name_of(venue: &std::path::Path) -> String {
+    venue.file_name().map_or_else(|| venue.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+fn button(event: &MouseEvent) -> Button {
+    use dioxus::html::input_data::MouseButton;
+    match event.trigger_button() {
+        Some(MouseButton::Secondary) => Button::Secondary,
+        Some(MouseButton::Auxiliary) => Button::Middle,
+        _ => Button::Primary,
+    }
+}
+
+fn mods(modifiers: &Modifiers) -> Vec<&'static str> {
+    let mut held = Vec::new();
+    if modifiers.contains(Modifiers::SHIFT) {
+        held.push("Shift");
+    }
+    if modifiers.contains(Modifiers::ALT) {
+        held.push("Alt");
+    }
+    if modifiers.contains(Modifiers::CONTROL) {
+        held.push("Ctrl");
+    }
+    if modifiers.contains(Modifiers::META) {
+        held.push("Mod");
+    }
+    held
+}
+
+/// The pane's frames: each imported on the device of the window painting
+/// it, registered with that window's renderer once per texture, drawn
+/// filling the pane.
+struct PaneWidget {
+    importer: Importer,
+    /// The window's device, queue and adapter, from its renderer.
+    gpu: Option<(wgpu::Device, wgpu::Queue, architect_process_view::wire::Adapter)>,
+    /// Each texture the renderer holds for us, and its id.
+    registered: Vec<(wgpu::Texture, anyrender::ResourceId)>,
+}
+
+impl PaneWidget {
+    fn new(session: Arc<Session>) -> PaneWidget {
+        PaneWidget { importer: Importer::new(session), gpu: None, registered: Vec::new() }
+    }
+}
+
+impl blitz_dom::Widget for PaneWidget {
+    fn can_create_surfaces(&mut self, render_ctx: &mut dyn anyrender::RenderContext) {
+        if let Some(ctx) = render_ctx.renderer_specific_context()
+            && let Ok(handle) = ctx.downcast::<wgpu_context::DeviceHandle>()
+        {
+            let adapter = architect_process_view::gpu::adapter_info(&handle.adapter);
+            self.gpu = Some((handle.device.clone(), handle.queue.clone(), adapter));
+        }
+    }
+
+    fn destroy_surfaces(&mut self) {
+        if let Some((device, _, _)) = self.gpu.take() {
+            self.importer.forget_device(&device);
+        }
+        self.registered.clear();
+    }
+
+    fn requires_redraw(&self) -> bool {
+        self.importer.wants_paint()
+    }
+
+    fn needs_redraw(&self) -> bool {
+        self.importer.wants_paint()
+    }
+
+    fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+        use anyrender::PaintScene as _;
+        let mut scene = anyrender::Scene::new();
+        let Some((device, queue, adapter)) = &self.gpu else { return scene };
+        #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
+        let Some(frame) = self.importer.paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
+        let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
+            Some((_, id)) => *id,
+            None => {
+                // A new set of buffers: what the renderer held for the old
+                // ones goes back.
+                if self.registered.len() >= 8 {
+                    for (_, id) in self.registered.drain(..) {
+                        ctx.unregister_resource(id);
+                    }
+                }
+                let Ok(id) = ctx.try_register_custom_resource(Box::new(frame.texture.clone())) else { return scene };
+                self.registered.push((frame.texture.clone(), id));
+                id
+            }
+        };
+        // The frame at its own size (physical pixels), in the scene's CSS
+        // pixels: while a resize is under way the old frame stays sharp.
+        let (w, h) = (f64::from(frame.width) / scale, f64::from(frame.height) / scale);
+        scene.fill(
+            peniko::Fill::NonZero,
+            kurbo::Affine::IDENTITY,
+            anyrender::Paint::Resource(peniko::ImageBrush { image: id, sampler: peniko::ImageSampler::default() }),
+            Some(kurbo::Affine::scale(1.0 / scale)),
+            &kurbo::Rect::new(0.0, 0.0, w, h),
+        );
+        scene
+    }
+}

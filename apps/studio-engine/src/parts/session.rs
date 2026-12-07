@@ -102,6 +102,8 @@ impl Engine {
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
             // Its venue: a copy it holds dropped for the paired venue.
             self.pair_opened();
+            // Its drums' markers: hit items in the Ignition folder.
+            self.drums_opened();
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();

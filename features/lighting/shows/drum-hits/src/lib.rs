@@ -1,4 +1,9 @@
-//! **Where a song's drums hit**, from the markers its session already holds
+//! **Where a song's drums hit**: from the session's hit items (a MIDI
+//! item of the role `drum-hits` on a drum's track in the lighting folder,
+//! a note a hit: its pitch the drum's, its velocity the hit's strength),
+//! and from markers named for a drum, as an older import left them (the
+//! session's open moves those to hit items: `show-import`'s
+//! `drum_markers`). Earlier, from the markers its session already holds
 //! (#1149: an agent places a light show's hits on them). No audio is read:
 //! a marker is an onset when its name is a drum's (a kick, a snare…),
 //! optionally with its strength after it as a percentage (`snare 53%`, as
@@ -20,6 +25,52 @@ use time::Seconds;
 /// The names a marker of a drum's onset starts with (lowercase, before a
 /// space).
 pub const DRUMS: &[&str] = &["kick", "snare", "crash", "tom", "hat", "hihat", "hi-hat", "ride", "cymbal", "china", "splash", "clap", "rim", "hit", "stab", "accent"];
+
+/// The drums of a kit, each with the General MIDI note its hits are on a
+/// hit item: of [`DRUMS`], those an instrument plays (not the band's
+/// `hit`, `stab` and `accent`, which stay markers).
+pub const KIT: &[(&str, u8)] = &[
+    ("kick", 36),
+    ("rim", 37),
+    ("snare", 38),
+    ("clap", 39),
+    ("hat", 42),
+    ("hihat", 42),
+    ("hi-hat", 42),
+    ("tom", 45),
+    ("crash", 49),
+    ("ride", 51),
+    ("china", 52),
+    ("splash", 55),
+    ("cymbal", 57),
+];
+
+/// The note a drum's hits are on, when `kind` is a kit's drum.
+#[must_use]
+pub fn pitch_of(kind: &str) -> Option<u8> {
+    KIT.iter().find(|(drum, _)| *drum == kind).map(|(_, pitch)| *pitch)
+}
+
+/// The drum a note is, by its pitch (the first of [`KIT`] on it: `hat`).
+#[must_use]
+pub fn drum_of(pitch: u8) -> Option<&'static str> {
+    KIT.iter().find(|(_, p)| *p == pitch).map(|(drum, _)| *drum)
+}
+
+/// A hit's velocity from its strength (0 to 1): at least 1.
+#[must_use]
+pub fn velocity_of(strength: f32) -> u8 {
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::as_conversions, reason = "0 to 127")]
+    let velocity = (f64::from(strength.clamp(0.0, 1.0)) * 127.0).round() as u8;
+    velocity.max(1)
+}
+
+/// The kit's hit a marker named `name` is, if it is one: its drum and
+/// strength. The band's `hit`, `stab` and `accent` aren't.
+#[must_use]
+pub fn kit_hit(name: &str) -> Option<(String, f32)> {
+    onset_of(name).filter(|(kind, _)| pitch_of(kind).is_some())
+}
 
 /// One onset.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -90,8 +141,57 @@ fn place(tempo: &TempoMap, seconds: f64) -> (i32, f64) {
     (at.bar, f64::from(at.beat) + at.fraction)
 }
 
-/// Where the drums hit in a session with `marks` and `tempo` (see the
-/// module).
+/// Where the drums hit in a session with `marks`, `items` and `tempo`:
+/// its hit items' notes (role `drum-hits`) and its markers named for a
+/// drum, per section (see the module).
+#[must_use]
+pub fn hits_with(marks: &Marks, items: &[item::Item], tempo: &TempoMap) -> Hits {
+    let mut found = hits(marks, tempo);
+    for (seconds, kind, strength) in item_onsets(items, tempo) {
+        let (bar, beat) = place(tempo, seconds);
+        let onset = Onset { kind, strength, seconds, bar, beat, beats: tempo.beats_at(Seconds(seconds)).0 };
+        *found.counts.entry(onset.kind.clone()).or_default() += 1;
+        match found.sections.iter_mut().find(|s| s.from <= seconds && seconds < s.to) {
+            Some(section) => {
+                *section.counts.entry(onset.kind.clone()).or_default() += 1;
+                section.onsets.push(onset);
+            }
+            None => found.outside.push(onset),
+        }
+    }
+    for section in &mut found.sections {
+        section.onsets.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    }
+    found.outside.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    found
+}
+
+/// Every hit of `items`' hit items (role `drum-hits`): its time in
+/// seconds, its drum (by its note's pitch), its strength (velocity / 127).
+#[must_use]
+pub fn item_onsets(items: &[item::Item], tempo: &TempoMap) -> Vec<(f64, String, f32)> {
+    let mut out = Vec::new();
+    for item in items.iter().filter(|item| !item.muted && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::DrumHits)) {
+        let Some(content) = midi_item::MidiItem::of(item) else { continue };
+        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
+        #[expect(clippy::cast_precision_loss, clippy::as_conversions, reason = "ticks in a song")]
+        let beats = |ticks: i64| origin + ticks as f64 / midi_item::TICKS_PER_QUARTER as f64 / rate;
+        for note in content.notes.values().filter(|note| !note.muted) {
+            let Some(drum) = drum_of(note.pitch) else { continue };
+            let seconds = tempo.seconds_at(time::Beats(beats(note.start))).0;
+            if seconds < item.position - 1e-6 || seconds > item.position + item.length + 1e-6 {
+                continue;
+            }
+            out.push((seconds, drum.to_string(), f32::from(note.velocity) / 127.0));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// Where the drums hit in a session with `marks` and `tempo`, its markers
+/// alone (see [`hits_with`] for its hit items too).
 #[must_use]
 pub fn hits(marks: &Marks, tempo: &TempoMap) -> Hits {
     let mut out = Hits {
@@ -151,5 +251,35 @@ mod tests {
         assert_eq!(hits.notes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), vec!["band in"]);
         assert_eq!(hits.outside.len(), 1, "past the last section");
         assert_eq!(hits.counts.get("kick"), Some(&2));
+    }
+
+    /// A kit's drum is a hit item's; the band's `Hit`, `stab` and a note
+    /// aren't (they stay markers).
+    #[test]
+    fn a_kits_drum_is_a_hit_and_the_bands_markers_are_not() {
+        assert_eq!(kit_hit("snare 53%"), Some(("snare".into(), 0.53)));
+        assert_eq!(kit_hit("Hit"), None);
+        assert_eq!(kit_hit("stab"), None);
+        assert_eq!(kit_hit("drums out"), None);
+        assert_eq!((pitch_of("kick"), pitch_of("snare"), drum_of(38)), (Some(36), Some(38), Some("snare")));
+        assert_eq!((velocity_of(0.53), velocity_of(1.0), velocity_of(0.0)), (67, 127, 1));
+    }
+
+    /// A hit item's notes read as onsets in their sections, with the
+    /// markers' (120 in 4/4: a bar is 2 s).
+    #[test]
+    fn a_hit_items_notes_are_onsets_beside_the_markers() {
+        let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+        let marks = Marks::from_parts(vec![Marker::new(MarkId(10), 1.0, "Hit")], vec![Region::new(MarkId(1), 0.0, 4.0, "Verse")], []);
+        let mut content = midi_item::MidiItem::new();
+        content.notes.insert(midi_item::NoteId(1), midi_item::Note::new(midi_item::TICKS_PER_QUARTER, 240, 38, 67));
+        content.notes.insert(midi_item::NoteId(2), midi_item::Note::new(0, 240, 36, 127));
+        let mut item = content.item(item::ItemId(1), track::TrackId(1), 0.0, 4.0);
+        midi_conventions::Role::DrumHits.write_into(&mut item.data);
+        let hits = hits_with(&marks, &[item], &tempo);
+        let verse = &hits.sections[0];
+        assert_eq!(verse.onsets.iter().map(|o| (o.kind.as_str(), o.seconds)).collect::<Vec<_>>(), vec![("kick", 0.0), ("snare", 0.5), ("hit", 1.0)]);
+        assert!((verse.onsets[1].strength - 67.0 / 127.0).abs() < 1e-6);
+        assert_eq!(hits.counts.get("snare"), Some(&1));
     }
 }

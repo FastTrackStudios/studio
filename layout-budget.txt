@@ -57,12 +57,12 @@
   45 color-palette
   44 comp
    3 comp-engine
- 138 comping
+ 139 comping
    4 comping-dsp
   14 components
    9 control-surface
    0 cradle-mix
- 137 curve
+ 138 curve
    0 daslight
   38 delay
   28 delay-dsp
@@ -78,13 +78,13 @@
   17 dmx
    3 dmx-artnet
   18 dmx-encode
-  12 dmx-out
+  13 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    3 dmx-outlet
    1 dock
    2 dock-model
-   6 drum-hits
+  10 drum-hits
   18 drum-trigger
    7 drum-trigger-dsp
    3 drum-trigger-engine
@@ -135,7 +135,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
- 136 item
+ 137 item
    3 job-board
   14 jobs
    2 jobs-conformance
@@ -193,14 +193,14 @@
    3 mic-modeling-engine
   10 mic-modeling-view
   24 midi
-  34 midi-conventions
+  40 midi-conventions
   11 midi-device
    2 midi-device-conformance
    0 midi-device-fake
   10 midi-editor-canvas
    9 midi-editor-view
   11 midi-editor-view-model
-  60 midi-item
+  65 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
@@ -259,7 +259,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 193 processor
+ 194 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -355,7 +355,8 @@
    3 sound-card
    1 sound-space
   14 sound-tags
- 109 spelling
+ 110 spelling
+   1 stage-link
   11 stage-picture
    2 stage-view
    0 stage-viz
@@ -388,7 +389,7 @@
   12 theme-widget
  206 time
    2 time-conformance
- 137 timebase
+ 138 timebase
    5 timecode
   37 timeline
   14 timeline-editing

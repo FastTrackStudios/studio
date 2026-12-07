@@ -1076,3 +1076,62 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_beam", "name": "raw: GoboWheel 0 20%" }));
     assert!(!std::fs::read_to_string(dir.join("beams.json")).unwrap().contains("raw: GoboWheel 0 20%"));
 }
+
+/// A session an older import left with its drums' onsets as markers opens
+/// with each moved to a hit item on its drum's track in the Ignition folder
+/// (#1149), one step: the band's markers and the sections kept,
+/// `lighting_item_read.drum_hits` reading the hits as before and saying what
+/// the open moved; undone, the markers are back; saved and opened again,
+/// nothing more moves.
+#[test]
+fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
+    use project::Project as _;
+    use studio_engine::{Config, Output};
+    let here = tempfile::tempdir().unwrap();
+    let folder = here.path().join("Song");
+    let older = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    older.new_session(&folder).unwrap();
+    let mark = |id: u64, at: f64, name: &str| project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(id), at, name) });
+    older
+        .project
+        .execute_all(vec![
+            project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Ignition") }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse") }),
+            mark(2, 0.0, "SONGSTART"),
+            mark(3, 2.0, "kick"),
+            mark(4, 2.5, "snare 53%"),
+            mark(5, 3.0, "kick 80%"),
+            mark(6, 3.5, "stop"),
+            mark(7, 4.0, "Hit"),
+        ])
+        .unwrap();
+    let before = press(&older, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
+    older.save().unwrap();
+    drop(older);
+
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    engine.open(&folder).unwrap();
+    let state = engine.project.state();
+    let names: Vec<String> = state.marks.markers().iter().map(|m| m.name.clone()).collect();
+    assert_eq!(names, ["SONGSTART", "stop", "Hit"], "the band's markers kept, the drums' moved");
+    assert_eq!(state.marks.regions().len(), 1);
+    let kick = state.tracks.all().iter().find(|t| t.name == "Kick").expect("a Kick hit track");
+    let folder_track = state.tracks.get(kick.parent.unwrap()).unwrap();
+    assert_eq!((folder_track.name.as_str(), state.tracks.get(folder_track.parent.unwrap()).unwrap().name.as_str()), ("Drum hits", "Ignition"));
+    let after = press(&engine, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
+    assert_eq!(after["counts"], before["counts"], "read as before: {after}");
+    assert_eq!(after["sections"][0]["onsets"][1]["kind"], "snare");
+    assert!((after["sections"][0]["onsets"][1]["strength"].as_f64().unwrap() - 67.0 / 127.0).abs() < 1e-6, "53% is velocity 67: {after}");
+    assert_eq!((after["opened"]["moved"]["kick"].clone(), after["opened"]["moved"]["snare"].clone(), after["opened"]["kept"].clone()), (serde_json::json!(2), serde_json::json!(1), serde_json::json!(3)), "{after}");
+    // One step: undone, the markers are back.
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
+    assert_eq!(engine.project.state().marks.markers().len(), 6, "undone");
+    press(&engine, serde_json::json!({ "action": "history.redo" }));
+    assert_eq!(engine.project.state().marks.markers().len(), 3);
+    // Saved and opened again: nothing more to move.
+    engine.save().unwrap();
+    engine.open(&folder).unwrap();
+    let again = press(&engine, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
+    assert!(again["opened"].is_null(), "{again}");
+    assert_eq!(again["counts"], before["counts"]);
+}

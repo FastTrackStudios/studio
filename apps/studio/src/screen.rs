@@ -145,7 +145,7 @@ pub struct Shown {
 /// behind them.
 #[derive(Clone)]
 pub struct Screen {
-    platform: Platform,
+    pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
     /// Everyone else's presence: what's drawn of them, not when they
@@ -1732,6 +1732,7 @@ fn catalog() -> Catalog {
         kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
         kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
+        kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
         kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
@@ -1898,15 +1899,17 @@ pub const LAYOUTS: [(&str, Holds); 15] = [
             beside: None,
         },
     ),
-    // By name: Ignition: the stage (lit as the engine sends it) with the
-    // cue editor beside it, over the lighting timeline (the arrangement).
+    // By name: Ignition (the owner, 2026-12-07): the 3D stage, the viewer
+    // in a pane of its own process, filling the left and the middle, and
+    // the cue list on the right. No arrangement. (The 2D plot is still a
+    // panel kind, `stage`, the Stage screenset's.)
     (
         crate::studio::IGNITION,
         Holds {
             transport: false,
-            centre: "stage",
-            under: Some(("arrangement", STAGE_OVER_THE_ARRANGEMENT)),
-            track_panel: Some(THIN_TRACK_PANEL),
+            centre: "3d stage",
+            under: None,
+            track_panel: None,
             beside: Some(("cue editor", CUE_EDITOR_WIDTH)),
         },
     ),
@@ -1992,9 +1995,6 @@ pub const CHART_OVER_THE_LYRICS: f32 = 0.67;
 /// The shipped screensets this window can't show yet, and what old Studio
 /// showed in each (`apps/studio/src/session.rs:102`).
 pub const NOT_HERE_YET: [(&str, &str); 2] = [("Performance", "the lighting"), ("Overview", "the set at a glance")];
-
-/// The stage's share of the height over the arrangement in Ignition.
-pub const STAGE_OVER_THE_ARRANGEMENT: f32 = 0.62;
 
 /// The cue editor's share of the width beside the stage in Ignition.
 pub const CUE_EDITOR_WIDTH: f32 = 0.32;
@@ -2727,10 +2727,10 @@ pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
 /// The stage: every fixture lit as the engine is sending it now. Sized by
 /// the window and the screenset it's in.
 #[component]
-fn StagePanel() -> Element {
+pub(crate) fn StagePanel() -> Element {
     let screen: Screen = use_context();
     let WindowSize(w, h) = try_use_context().unwrap_or_default();
-    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage");
+    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage" || holds.centre == "3d stage");
     let tall = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
     let wide = holds.and_then(|holds| holds.beside).map_or(1.0, |(_, share)| 1.0 - share);
     let (width, height) = (((w as f32 - screen.navigator_width()) * wide).max(120.0), ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0));

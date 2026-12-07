@@ -426,6 +426,7 @@ impl SessionHistory {
                 let version = doc.version();
                 *self.inner() = Inner {
                     doc,
+                    id: crate::fresh_document(),
                     folder: None,
                     kept: Kept::untitled(&title, version),
                 };

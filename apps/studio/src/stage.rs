@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn the_lighting_window_is_ignition() {
         let holds = shown(IGNITION);
-        assert_eq!(holds.centre, "stage", "Ignition's visualizer");
+        assert!(holds.centre.ends_with("stage"), "Ignition's visualizer: {}", holds.centre);
         assert!(holds.beside.is_some_and(|(kind, _)| kind == "cue editor"), "the cues on its right");
     }
 

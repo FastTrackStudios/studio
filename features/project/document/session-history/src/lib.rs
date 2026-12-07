@@ -103,6 +103,9 @@ fn stamp(file: &Path) -> Option<(u64, std::time::SystemTime)> {
 
 struct Inner {
     doc: LoroProject,
+    /// Which document this is ([`SessionHistory::document`]): made with it,
+    /// kept with it while it's ready elsewhere.
+    id: u64,
     folder: Option<Folder>,
     /// The history's steps and marks, and the song's versions (`kept`).
     kept: kept::Kept,
@@ -200,6 +203,20 @@ pub fn fresh_peer() -> u64 {
     hasher.finish() >> 1
 }
 
+/// A document's id, different from every other this process makes and,
+/// with its random start, from another process's: what a session's frames
+/// are tagged with, so two songs' documents are never merged.
+pub(crate) fn fresh_document() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // layout:allow(static) one count per process: every document opened gets the next
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(std::process::id().into());
+    hasher.write_u64(MADE.fetch_add(1, Ordering::Relaxed));
+    hasher.finish()
+}
+
 /// A folder's name: what its text file is called.
 fn name_of(folder: &Path) -> String {
     folder
@@ -221,6 +238,7 @@ impl SessionHistory {
                     let version = doc.version();
                     Inner {
                         doc,
+                        id: fresh_document(),
                         folder: None,
                         kept: kept::Kept::untitled("Untitled", version),
                     }
@@ -407,7 +425,7 @@ impl SessionHistory {
             (false, None) => Opened::New,
         };
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
-        Ok((Inner { doc, folder: Some(folder), kept }, opened))
+        Ok((Inner { doc, id: fresh_document(), folder: Some(folder), kept }, opened))
     }
 
     /// The project as it is now.
@@ -418,6 +436,21 @@ impl SessionHistory {
     /// The folder open, if one is.
     pub fn folder(&self) -> Option<PathBuf> {
         self.inner().folder.as_ref().map(|folder| folder.path.clone())
+    }
+
+    /// Which document is open: another for every song or session opened
+    /// (the same again for one made ready and gone back to, edits and all).
+    /// The session tags its frames with it: a copy of one song never takes
+    /// in another's (`session_link::link::Link`).
+    pub fn document(&self) -> u64 {
+        self.inner().id
+    }
+
+    /// [`SessionHistory::document`] when the session is a folder's (a song
+    /// opened): a blank one, or one joining another's, is anyone's.
+    pub fn document_of_folder(&self) -> Option<u64> {
+        let inner = self.inner();
+        inner.folder.as_ref().map(|_| inner.id)
     }
 
     /// The text file the open folder saves to.

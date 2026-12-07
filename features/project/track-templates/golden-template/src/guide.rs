@@ -43,7 +43,7 @@ fn track_name(role: Role) -> Option<&'static str> {
         Role::Click => Some("Click"),
         Role::Count => Some("Count"),
         Role::Guide => Some("Guide"),
-        Role::Chart | Role::Lyrics | Role::ChartPart => None,
+        Role::Chart | Role::Lyrics | Role::ChartPart | Role::DrumHits => None,
     }
 }
 

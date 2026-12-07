@@ -153,14 +153,22 @@ fn each_screenset_holds_its_panels_and_leaves_no_empty_place() {
     }
 }
 
+/// Ignition (the owner, 2026-12-07): the 3D stage filling the left and
+/// the middle, the cue list on the right, no arrangement. This session
+/// has no venue paired, so the pane says so over the 2D plot and starts
+/// no viewer.
 #[test]
-fn ignition_shows_the_stage_with_the_cue_editor_beside_it_over_the_lighting_timeline() {
+fn ignition_shows_the_3d_stage_with_the_cue_list_beside_it_and_no_arrangement() {
     let (room, cody) = person();
     let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::IGNITION);
     let html = window.html();
-    assert!(html.contains("data-stage"), "the stage");
-    assert!(html.contains("data-cue-editor"), "the cue editor");
-    assert!(html.find("data-stage") < html.find("data-lanes"), "over the arrangement");
+    assert!(html.contains("data-stage-3d"), "the 3D stage");
+    assert!(html.contains("data-cue-editor"), "the cue list");
+    assert!(html.find("data-stage-3d") < html.find("data-cue-editor"), "the stage left, the cue list right");
+    assert!(!html.contains("data-lanes"), "no arrangement");
+    assert!(architect_process_view::host::keys().is_empty(), "no venue: no viewer started");
+    let holds = screen::holds(studio::studio::IGNITION).expect("Ignition");
+    assert_eq!((holds.centre, holds.under, holds.beside.map(|(kind, _)| kind)), ("3d stage", None, Some("cue editor")));
 }
 
 #[test]

@@ -46,6 +46,9 @@ light-beams.workspace = true
 gdtf.workspace = true
 # Where the fixture types and venues live in this tree.
 lighting-data.workspace = true
+# Studio's pane: an architect process view (`--process-view`), the guest's
+# ring of frames.
+architect-process-view = { workspace = true, features = ["guest-frames"] }
 
 # The renderer: old Studio's Bevy revision and features (the visualizer's
 # set plus what its beam pass needed).
@@ -94,4 +97,6 @@ sacn = "0.11.1"
 artnet_protocol = "0.4.4"
 
 [dev-dependencies]
+# The real viewer started as Studio's pane starts it (tests/it/process_view.rs).
+architect-process-view = { workspace = true, features = ["host", "guest-frames"] }
 light-frames.workspace = true

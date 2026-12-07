@@ -43,7 +43,7 @@ default = ["window"]
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:anyrender", "dep:tracing-subscriber"]
+showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
 [dependencies]
 # Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
@@ -68,7 +68,7 @@ showcase-kit = { workspace = true, optional = true }
 headless-window.workspace = true
 # The golden bench paints its frames on the GPU, offscreen, as the window does.
 anyrender_vello = { workspace = true, optional = true }
-anyrender = { workspace = true, optional = true }
+anyrender.workspace = true
 # The golden bench's trace: every span, written for Perfetto.
 tracing-subscriber = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.
@@ -185,6 +185,18 @@ progress-view.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
 dock = { workspace = true, features = ["host"] }
+# The 3D stage's pane (`stage_pane.rs`): an architect process view, its
+# frames imported on each window's device and drawn by a Blitz widget.
+architect-process-view = { workspace = true, features = ["host"] }
+wgpu.workspace = true
+wgpu_context.workspace = true
+blitz-dom.workspace = true
+dioxus-native-dom.workspace = true
+peniko.workspace = true
+kurbo.workspace = true
+# The viewer's loopback port added to each universe's output, and taken
+# out again (`Hub::route_stage`).
+stage-link.workspace = true
 dock-model.workspace = true
 dioxus.workspace = true
 serde = { workspace = true, features = ["std"] }

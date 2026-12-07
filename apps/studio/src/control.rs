@@ -13,24 +13,25 @@
 //! **A look** ([`Host::look`]) is what a window shows, whatever the desktop
 //! does with it (covered, minimised, on another workspace or monitor, the
 //! screen locked): Studio's own drawing, never a screen capture.
-//! - The main window on screen: its **live document**, painted again by the
-//!   CPU rasteriser at the window's real pixel size and scale, between two
-//!   frames, by app-shell's shot (old Studio's `APP_SHOT`, the same code):
-//!   what the person sees, open menus and popups, hover, scroll and all.
-//! - A pop-out, or a headless window: the window **drawn again from the
-//!   same state** (its person's Studio, its screenset, view, selection,
-//!   playhead) at its size. A menu open in it isn't in that drawing.
+//! - A window on screen (the main one or a pop-out): its **presented
+//!   frame**, read back from its GPU by app-shell's shot (`shot <path.png>
+//!   window <id>`): what the person sees, GPU widgets (the arrangement
+//!   canvas, the mixer's) included, open menus and popups, hover, scroll and
+//!   all. `source` says so ("presented frame"); where app-shell can't read
+//!   the frame back (no GPU, a hidden window) it paints the window's
+//!   document again on the CPU and says that instead ("repainted without
+//!   GPU widgets", with `why`).
+//! - A headless window: the window **drawn again from the same state** (its
+//!   person's Studio, its screenset, view, selection, playhead) at its size.
 //! - Either way, the anchor tree (each element and anchor on screen: its
 //!   attributes, text and box) comes from the same-state drawing, laid out
 //!   at the window's size, so a crop to an anchor lands where it is.
 //!
-//! Not in a picture: anything a panel draws only into a GPU texture of its
-//! own (the effect views' glow shaders; the arrangement's instanced items
-//! draw a recorded fallback the CPU paints), a video frame (the picture
-//! panel shows the frame the engine last handed over, which a CPU paint
-//! has no texture for), and the stage viewer, a program of its own
-//! (`stage-viz`: it would need a control socket of its own that renders its
-//! scene offscreen to a PNG on request).
+//! Not in a repainted or drawn picture: anything a panel draws only into a
+//! GPU texture of its own (the effect views' glow shaders, the arrangement
+//! canvas's GPU items) and a video frame. Never in a picture: the stage
+//! viewer, a program of its own (`stage-viz`: it would need a control
+//! socket of its own that renders its scene offscreen to a PNG on request).
 
 use std::{
     cell::RefCell,
@@ -136,7 +137,7 @@ fn describe(window: usize, screen: &Screen) -> Value {
     let timeline = studio.timeline();
     json!({
         "window": window,
-        "id": if window == 0 { "main".to_owned() } else { format!("person-{window}") },
+        "id": window_id(window),
         "title": format!("Studio — {}", studio.who().name),
         "name": studio.who().name,
         "author": studio.who().author,
@@ -147,6 +148,12 @@ fn describe(window: usize, screen: &Screen) -> Value {
         "time_selection": timeline.presence.time_selection,
         "refused": screen.refused.peek().clone(),
     })
+}
+
+/// Window `window`'s id: app-shell's `main`, or the pop-out `person-<n>`
+/// (`native.rs`).
+fn window_id(window: usize) -> String {
+    if window == 0 { "main".to_owned() } else { format!("person-{window}") }
 }
 
 /// How long a window may take to answer before it's said not to.
@@ -161,8 +168,8 @@ pub struct Host {
     pub inbox: Inbox,
     pub windows: usize,
     pub engine: Arc<Engine>,
-    /// The main window's shot socket (app-shell's, `shot <path.png>`), when
-    /// a window is on screen.
+    /// The windows' shot socket (app-shell's, `shot <path.png> window
+    /// <id>`), when a window is on screen.
     pub shots: Option<PathBuf>,
 }
 
@@ -217,13 +224,13 @@ impl agent_socket::Host for Host {
         }
         let window = window.unwrap_or(0).min(self.windows - 1);
         let began = Instant::now();
-        // The live window's own picture, where there is one.
-        let live = match (&self.shots, window, look.picture) {
-            (Some(socket), 0, true) => Some(shot(socket)?),
+        // The window's own presented frame, where it's on screen.
+        let live = match (&self.shots, look.picture) {
+            (Some(socket), true) => Some(shot(socket, &window_id(window))?),
             _ => None,
         };
         let (scale, size) = match &live {
-            Some((picture, scale)) => (*scale, ((f64::from(picture.width) / scale).round() as u32, (f64::from(picture.height) / scale).round() as u32)),
+            Some(Shot { picture, scale, .. }) => (*scale, ((f64::from(picture.width) / scale).round() as u32, (f64::from(picture.height) / scale).round() as u32)),
             None => (1.0, (look.width.unwrap_or(HEADLESS_SIZE.0), look.height.unwrap_or(HEADLESS_SIZE.1))),
         };
         let shot_took = began.elapsed();
@@ -240,12 +247,16 @@ impl agent_socket::Host for Host {
         {
             return Err(format!("nothing on screen matches {anchor} (studio.look with elements: true lists what is)"));
         }
-        let source = if live.is_some() { "live window" } else { "drawn from its state" };
+        // Where the pixels came from, as app-shell says.
+        let (source, why) = match &live {
+            Some(shot) => (shot.source.clone(), shot.why.clone()),
+            None => ("drawn from its state".to_owned(), None),
+        };
         let described = match self.ask(window, Ask::Describe) {
             Some(Answer::Described(described)) => described,
             _ => Value::Null,
         };
-        let picture = live.map(|(picture, _)| picture).or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
+        let picture = live.map(|shot| shot.picture).or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
         let crop = look.crop.or_else(|| drawn.as_ref().and_then(|drawn| drawn.anchor));
         let mut seen = json!({
             "window": window,
@@ -255,6 +266,7 @@ impl agent_socket::Host for Host {
             "scale": scale,
             "screenset": described["screenset"].as_str().map(str::to_owned).or_else(|| drawn.as_ref().and_then(|drawn| drawn.screenset.clone())),
             "source": source,
+            "why": why,
             "crop": crop,
         });
         if let Some(picture) = picture {
@@ -289,14 +301,24 @@ fn ms(took: Duration) -> f64 {
     (took.as_secs_f64() * 10_000.0).round() / 10.0
 }
 
-/// The main window painted by app-shell's shot, to a file of this
-/// process's own, read back: its pixels and scale.
-fn shot(socket: &std::path::Path) -> Result<(Picture, f64), String> {
+/// A window's picture from app-shell's shot: its pixels, its scale, and
+/// where they came from (`source`: "presented frame", or "repainted without
+/// GPU widgets" with `why`).
+struct Shot {
+    picture: Picture,
+    scale: f64,
+    source: String,
+    why: Option<String>,
+}
+
+/// The window `id` (app-shell's) shot by app-shell, to a file of this
+/// process's own, read back.
+fn shot(socket: &std::path::Path, id: &str) -> Result<Shot, String> {
     use std::io::{BufRead, BufReader, Write};
     let file = std::env::temp_dir().join(format!("studio-look-{}-{}.png", std::process::id(), nanos()));
     let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(|why| format!("the window's shot socket {}: {why}", socket.display()))?;
     stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(|why| why.to_string())?;
-    writeln!(stream, "shot {}", file.display()).map_err(|why| why.to_string())?;
+    writeln!(stream, "shot {} window {id}", file.display()).map_err(|why| why.to_string())?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line).map_err(|why| format!("the window's shot: {why}"))?;
     let answer: Value = serde_json::from_str(&line).map_err(|why| format!("the window's shot answered {line:?}: {why}"))?;
@@ -307,7 +329,13 @@ fn shot(socket: &std::path::Path) -> Result<(Picture, f64), String> {
     // Ours, named for this process and this moment.
     let _ = std::fs::remove_file(&file);
     let picture = decode(&bytes?)?;
-    Ok((picture, answer["scale"].as_f64().unwrap_or(1.0)))
+    Ok(Shot {
+        picture,
+        scale: answer["scale"].as_f64().unwrap_or(1.0),
+        // An app-shell before b6b6b07 says nothing: it only ever repainted.
+        source: answer["source"].as_str().unwrap_or("repainted without GPU widgets").to_owned(),
+        why: answer["why"].as_str().map(str::to_owned),
+    })
 }
 
 fn nanos() -> u128 {

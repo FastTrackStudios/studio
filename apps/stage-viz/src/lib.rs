@@ -9,9 +9,13 @@
 //! fixture's personality. `spawn` is the one place that turns any of that
 //! into entities, and `app` the one place that owns a `bevy::App`.
 //!
+//! `process_view` is the viewer as a pane in Studio's window, a process of
+//! its own (an architect process view); `controls` are the free camera's,
+//! the window's and the pane's alike.
+//!
 //! Left behind (not a viewer's job): show playback and cue evaluation, the
 //! programmer and picking, patch and overlay editing, DMX output, video
-//! export and screen video, the Studio pane embedding, the browser build.
+//! export and screen video, the browser build.
 
 // A Bevy system *is* a long argument list of `Query`s, and a `Query` with
 // a filter is what clippy calls a complex type.
@@ -24,6 +28,7 @@ pub mod budget;
 pub mod camera;
 pub mod canvas;
 pub mod channel_map;
+pub mod controls;
 pub mod dmx;
 pub mod environment;
 pub mod fixture_library;
@@ -36,6 +41,8 @@ pub mod haze;
 pub mod haze_texture;
 pub(crate) mod num;
 pub mod obj_mesh;
+pub mod orbit;
+pub mod process_view;
 pub mod paths;
 pub mod props;
 pub mod spawn;
