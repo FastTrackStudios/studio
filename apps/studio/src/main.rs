@@ -225,6 +225,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(("mcp", rest)) => return studio::agent::mcp(rest),
         Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
+        Some(("script", rest)) => std::process::exit(studio::agent::script(rest)),
         Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
         _ => {}
     }

@@ -25,6 +25,7 @@ pub mod harness;
 #[cfg(feature = "showcase")]
 pub mod trace;
 pub mod agent;
+pub mod scripting;
 pub mod benchrun;
 pub mod control;
 pub mod crowd;

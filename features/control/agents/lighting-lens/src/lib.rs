@@ -130,6 +130,30 @@ impl Lens {
             ),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
             Op::new(
+                "lighting.show_of_song",
+                Effect::Reads,
+                "The song's light show in one compact read, for changing it live: per section (name, its number among sections of that name, seconds and bars), what each lighting track plays: the item, lane and clip ids, the target, and what the clip plays resolved (a library scene's colour, level, position, beam and effects; a look; an effect and its params; a press), with intensity, priority and mutes. Runs of the same thing are one row. Narrow with `section` (+ `nth`), `track` (a track, lane or target name, e.g. Movers). Hits tracks are only counted unless `hits: true`.",
+                object(json!({ "section": { "type": "string" }, "nth": { "type": "integer", "minimum": 1 }, "track": { "type": "string" }, "hits": { "type": "boolean" } }), &[]),
+            ),
+            Op::new(
+                "lighting.change",
+                Effect::Changes,
+                "Change what plays over a span, as said: `at` (a section, bars or seconds, as lighting.place takes; or `section` + `nth`; none: the whole song), narrowed by `track` (a track, lane or target name: Movers, Wash, group:Pars), `item`, `lane`, `clips` (ids), `kind` (scene, look, effect, press), `hits: false` to leave the Hits tracks alone. Each clip there that plays a scene or palettes gets palettes of its own (the scene's, so the library and other sections are untouched) with `colour`, `position`, `beam`, `level` (0-1), `effects` (replace: names or {effect, params, bars}), `add_effects`, `remove_effects` (a name, names or \"all\": a part of the name matches, e.g. \"strobe\"; an effect clip of that name is muted) and `params` ({name: value}, on every effect, or those named by `effect`) laid over. `intensity` (0-1), `muted` (the clips), `lane_muted` (their lanes, in each item). Answers each clip changed with what it was, and what was skipped and why. One undo step (history.undo).",
+                object(
+                    json!({
+                        "at": span_schema(), "section": { "type": "string" }, "nth": { "type": "integer", "minimum": 1 },
+                        "track": { "type": "string" }, "group": { "type": "string" }, "item": { "type": "integer" }, "lane": { "type": "integer" },
+                        "clips": { "type": "array", "items": { "type": "integer" } }, "kind": { "type": "string" }, "hits": { "type": "boolean" },
+                        "colour": { "type": "string" }, "color": { "type": "string" }, "position": { "type": "string" }, "beam": { "type": "string" },
+                        "level": { "type": "number", "minimum": 0, "maximum": 1 },
+                        "effects": { "type": "array" }, "add_effects": { "type": "array" }, "remove_effects": {},
+                        "params": { "type": "object", "additionalProperties": { "type": "number" } }, "effect": { "type": "string" },
+                        "intensity": { "type": "number", "minimum": 0, "maximum": 1 }, "muted": { "type": "boolean" }, "lane_muted": { "type": "boolean" },
+                    }),
+                    &[],
+                ),
+            ),
+            Op::new(
                 "lighting.start_show",
                 Effect::Changes,
                 "Make a lighting track and an item over the whole song, with one lane for each target asked for (e.g. [{\"name\": \"Pars\", \"target\": {\"group\": \"Pars\"}}, {\"name\": \"Movers\", \"target\": {\"group\": \"Heads\"}}]), or for each desk column it presses ({\"name\": \"Front colour\", \"column\": 1}: its clips are presses of that column's entries). Answers the track, the item and the lanes' ids. One undo step.",
@@ -338,6 +362,8 @@ impl Surface for Lens {
                 Ok(palettes(&self.project()?, live, &args))
             }
             "lighting.shows" => Ok(shows(&self.project()?)),
+            "lighting.show_of_song" => live::show_of_song(&self.project()?, &args),
+            "lighting.change" => self.grouped("Lighting: change", |lens| lens.change(&args)),
             "lighting.start_show" => self.grouped("Lighting: start a show", |lens| lens.start_show(&args)),
             "lighting.place" => self.grouped("Lighting: place a clip", |lens| lens.place(&args)),
             "lighting.clear" => self.grouped("Lighting: clear clips", |lens| lens.clear(&args)),
@@ -2746,6 +2772,8 @@ fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
         "_images": [{ "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png" }],
     }))
 }
+
+mod live;
 
 #[cfg(test)]
 mod tests;

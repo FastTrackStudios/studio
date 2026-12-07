@@ -6,6 +6,8 @@
 //! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio mcp --offline [--session <folder>]   a headless engine of its own, no window
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
+//! studio do read.describe_action name=<action>   an action's argument schema
+//! studio script <file.luau | -> [--args '{…}']    Luau, one undo step
 //! studio look [--out picture.png] [--window <n>] [--width 1440] [--height 900]
 //! ```
 //!
@@ -165,7 +167,7 @@ pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(client.clone(), session::Author::LOCAL));
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
-    Arc::new(Joined::new(vec![actions, windows, lighting]))
+    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting])))
 }
 
 /// What `studio mcp --help` prints.
@@ -206,7 +208,8 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         eprintln!("studio mcp: attached to Studio, process {} ({} windows)", client.hello()["pid"], client.hello()["windows"].as_array().map_or(0, Vec::len));
         surface(client)
     };
-    let server = studio_mcp::server(surface, None);
+    let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
+    let server = studio_mcp::server(surface, Some(runtime));
     if let Some(address) = flag(args, "--http") {
         return http(&server, &address);
     }
@@ -235,7 +238,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     }
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
-    Ok(Arc::new(Joined::new(vec![actions, lighting])))
+    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting]))))
 }
 
 /// `--start`: a headless Studio of its own started (on `session`, if
@@ -373,6 +376,44 @@ pub fn act(args: &[String]) -> i32 {
             if fault.message.contains("didn't answer") { exit::NO_STUDIO } else { exit::REFUSED }
         }
     }
+}
+
+/// `studio script <file.luau | -> [--args '{…}'] [--socket <path>]`: the
+/// script run against the running Studio as one undo step (`script.run`);
+/// its answer as JSON, exit codes as `studio do`'s.
+pub fn script(args: &[String]) -> i32 {
+    let Some(file) = args.first().filter(|name| !name.starts_with("--")) else {
+        eprintln!("studio script <file.luau | -> [--args '{{…}}'] [--socket <path>]   (- reads stdin)");
+        return exit::REFUSED;
+    };
+    let source = if file == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map(|_| text)
+    } else {
+        std::fs::read_to_string(file)
+    };
+    let source = match source {
+        Ok(source) => source,
+        Err(why) => {
+            eprintln!("studio script: {file}: {why}");
+            return exit::REFUSED;
+        }
+    };
+    let given = match flag(args, "--args").map(|json| serde_json::from_str::<Value>(&json)) {
+        None => json!({}),
+        Some(Ok(value)) => value,
+        Some(Err(why)) => {
+            eprintln!("studio script: --args isn't JSON: {why}");
+            return exit::REFUSED;
+        }
+    };
+    let mut rest = vec!["script.run".to_owned(), "--json".to_owned(), json!({ "source": source, "args": given, "name": file }).to_string()];
+    for name in ["--socket", "--session", "--window"] {
+        if let Some(value) = flag(args, name) {
+            rest.extend([name.to_owned(), value]);
+        }
+    }
+    act(&rest)
 }
 
 fn answer_without_pictures(mut answer: Value) -> Value {

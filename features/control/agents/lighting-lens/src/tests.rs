@@ -1666,3 +1666,73 @@ fn a_show_paired_with_another_venue_is_checked_for_what_doesnt_map() {
     assert_eq!(bars["fallback"], "role Bars", "{bars}");
     assert!(check["ok"] == false);
 }
+
+/// The song lit as a recital show is: the Pars' Verse and Chorus each a
+/// scene of the library by name (a set clip with no palettes of its own),
+/// and a strobe effect over the Chorus on a lane of its own.
+fn lit_with_scenes() -> (Arc<dyn Surface>, Lens, u64) {
+    let (surface, lens) = song();
+    let scenes = json!({ "Verse look": "{\"colour\":\"Blue\",\"level\":1.0}", "Chorus look": "{\"colour\":\"Blue\",\"level\":1.0}" });
+    surface.call("show.set_library", json!({ "library": { "name": "Test", "scenes": scenes } })).expect("the library");
+    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "FX", "target": { "group": "Pars" } }] })).unwrap();
+    let item = show["item"].as_u64().unwrap();
+    for (section, scene) in [("Verse", "Verse look"), ("Chorus", "Chorus look")] {
+        lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": section }, "content": { "content": "preset", "kind": "set", "name": scene } })).unwrap();
+    }
+    // A strobe the library doesn't name (as an imported show's can be): added as the contract takes it.
+    let strobe = lighting_item::Clip::new(lighting_item::ClipId(99), lighting_item::LaneId(2), 48.0, 32.0, lighting_item::ClipContent::effect("Strobe", None));
+    let mut edit = serde_json::to_value(lighting_item::LightingItemAction::EditLighting { id: item::ItemId(item), edit: lighting_item::Edit::AddClip { clip: strobe } }).unwrap();
+    edit.as_object_mut().unwrap().remove("action");
+    surface.call("lighting_item.edit_lighting", edit).expect("the strobe");
+    (surface, lens, item)
+}
+
+fn red_pars(lens: &Lens, bar: u32) -> usize {
+    let picture = lens.call("lighting.picture", json!({ "bar": bar })).unwrap();
+    picture["fixtures"].as_array().unwrap().iter().filter(|f| f["colour"].as_str().unwrap_or_default().starts_with("red")).count()
+}
+
+#[test]
+fn the_show_of_a_song_reads_per_section_with_scenes_resolved() {
+    let (_, lens, item) = lit_with_scenes();
+    let show = lens.call("lighting.show_of_song", json!({})).unwrap();
+    let chorus = show["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap();
+    assert_eq!(chorus["at"]["bars"], json!([13, 20]));
+    let pars = chorus["plays"].as_array().unwrap().iter().find(|row| row["lane"] == 1).unwrap();
+    assert_eq!((pars["item"].as_u64(), pars["plays"]["kind"].clone(), pars["plays"]["colour"].clone(), pars["target"].clone()), (Some(item), json!("scene"), json!("Blue"), json!("group:Pars")), "{pars}");
+    let narrowed = lens.call("lighting.show_of_song", json!({ "section": "Verse" })).unwrap();
+    assert_eq!(narrowed["sections"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_chorus_made_red_is_red_there_only_and_one_undo_takes_it_back() {
+    let (surface, lens, _) = lit_with_scenes();
+    assert_eq!(red_pars(&lens, 15), 0);
+    let changed = lens.call("lighting.change", json!({ "section": "Chorus", "track": "Pars", "colour": "Red" })).unwrap();
+    assert_eq!(changed["changed"], 1, "{changed}");
+    assert_eq!(red_pars(&lens, 15), 8, "the Chorus is red");
+    assert_eq!(red_pars(&lens, 7), 0, "the Verse isn't");
+    let show = lens.call("lighting.show_of_song", json!({ "section": "Chorus" })).unwrap();
+    assert_eq!(show["sections"][0]["plays"][0]["plays"]["own"], true, "{show}");
+    surface.call("history.undo", json!({})).unwrap();
+    assert_eq!(red_pars(&lens, 15), 0, "undone whole");
+}
+
+#[test]
+fn a_strobe_is_killed_by_name_and_a_lane_muted() {
+    let (_, lens, item) = lit_with_scenes();
+    let killed = lens.call("lighting.change", json!({ "section": "Chorus", "remove_effects": "strobe" })).unwrap();
+    assert_eq!(killed["clips"][0]["changed"], json!(["muted (its effect removed)"]), "{killed}");
+    let muted = lens.call("lighting.change", json!({ "item": item, "lane": 1, "lane_muted": true })).unwrap();
+    assert!(muted["changed"].as_u64().unwrap() >= 1);
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["lanes"][0]["muted"], true);
+}
+
+#[test]
+fn a_change_nothing_takes_is_refused_pointing_at_the_read() {
+    let (_, lens, _) = lit_with_scenes();
+    let fault = lens.call("lighting.change", json!({ "section": "Intro", "colour": "Red" })).unwrap_err();
+    assert_eq!(fault.class, Class::NotFound);
+    assert_eq!(fault.see, ["lighting.show_of_song"]);
+}
