@@ -1,4 +1,29 @@
-# Studio Follow: Ableton Live's transport to Studio
+# Studio Link and Studio Follow: Ableton Live's transport to Studio
+
+Two ways to send Live's transport to Studio (and take Studio's commands),
+on the same wire, so Studio can't tell them apart:
+
+- **Studio Link** (`Studio Link/`), a Control Surface: installed once on
+  the Ableton computer, picked once in a Control Surface slot, it works in
+  every set without being added to one. The always-on base.
+- **Studio Follow** (`Studio Follow.amxd`), a Max for Live device on a set's
+  Main track: reads the transport on the audio thread, so its place is the
+  most exact. The precision add-on.
+
+Only one is Studio's source at a time: whoever holds the command port
+(9001). With the device in the set, Studio Link stays quiet; without it,
+Studio Link sends.
+
+## Install Studio Link (once)
+
+```sh
+sh install-studio-link.sh            # to battleship (192.168.1.128:9000)
+```
+
+Then restart Live, and in **Settings → Link, Tempo & MIDI**, pick
+**Studio Link** in a free **Control Surface** slot, Input and Output
+**None**. Live's log (`Log.txt`) says `Studio Link: to …` when it starts.
+
 
 `Studio Follow.amxd` is a Max for Live audio effect. On Live's master track it
 sends Live's transport to Studio over the network as OSC, so Studio follows the
@@ -6,7 +31,7 @@ set: which song, the exact position, play and stop, seeks, tempo and time
 signature. No AbleSet, no MIDI: Live's MIDI song position stops at beat 4,096,
 and this set runs to 10,317.
 
-## Install (once per set)
+## Install Studio Follow (once per set)
 
 1. Copy `Studio Follow.amxd` to the Mac (any folder; the User Library's
    `Presets/Audio Effects/Max Audio Effect` keeps it in Live's browser).

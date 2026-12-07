@@ -1,0 +1,157 @@
+"""Studio Link: Live's transport to Studio and Studio's commands to Live, as a
+Control Surface, so it works in every set without being added to one.
+
+- Every 10 ms (a `Live.Base.Timer` on Live's main thread, where the Live API
+  may be called; Live's own ~100 ms `update_display` if there's no timer),
+  and at once on play, stop, a tempo or signature change: the transport as
+  `/studio/follow`, stamped by this machine's monotonic clock when read.
+- Studio's `/studio/command` on UDP `COMMANDS`, done as Studio Follow does
+  them: a seek sets the start marker then the song time; `play_at` seeks
+  so, then starts; `play` continues; `stop` stops.
+- One sender at a time: whoever holds the command port is Studio's source.
+  With the Studio Follow device in the set (it holds the port), this stays
+  quiet, and takes over within a second once the device is gone.
+"""
+
+import socket
+import time
+
+import Live
+from _Framework.ControlSurface import ControlSurface
+
+from . import osc
+from .config import COMMANDS, HOST, MEASURE, PORT
+
+#: How often the transport is read and sent, ms.
+EVERY_MS = 10
+#: How often a quiet script tries for the command port again, s.
+RETRY_S = 1.0
+
+
+class StudioLink(ControlSurface):
+    def __init__(self, c_instance):
+        super(StudioLink, self).__init__(c_instance)
+        self._out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._out.setblocking(False)
+        self._commands = None
+        self._tried = 0.0
+        self._origin = time.perf_counter()
+        self._sent = 0
+        self._song = self.song()
+        for name in ("is_playing", "tempo", "signature_numerator", "signature_denominator"):
+            getattr(self._song, "add_%s_listener" % name)(self._send)
+        self._song.add_current_song_time_listener(self._moved)
+        self._timer = None
+        try:
+            self._timer = Live.Base.Timer(callback=self._tick, interval=EVERY_MS, repeat=True)
+            self._timer.start()
+        except Exception as why:  # an older Live: the display tick only
+            self._timer = None
+            self.log_message("Studio Link: no timer (%s), sending every display tick" % why)
+        self._claim()
+        self.log_message("Studio Link: to %s:%d, commands on %d%s" % (HOST, PORT, COMMANDS, ", measuring" if MEASURE else ""))
+
+    # ── the command port, and with it being Studio's source ─────────────
+
+    def _claim(self):
+        """Take the command port if it's free (the device not in the set)."""
+        self._tried = time.perf_counter()
+        if self._commands is not None:
+            return
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.bind(("0.0.0.0", COMMANDS))
+        except OSError:
+            probe.close()
+            return
+        probe.setblocking(False)
+        self._commands = probe
+        self.log_message("Studio Link: Studio's source (command port %d is ours)" % COMMANDS)
+
+    def _active(self):
+        return self._commands is not None
+
+    # ── out ─────────────────────────────────────────────────────────────
+
+    def _message(self):
+        song = self._song
+        stamp_ms = (time.perf_counter() - self._origin) * 1000.0
+        return osc.follow(stamp_ms, song.current_song_time, song.is_playing, song.tempo, song.signature_numerator, song.signature_denominator)
+
+    def _send(self):
+        packet = self._message()
+        if self._active():
+            self._post(packet, (HOST, PORT))
+        if MEASURE:
+            self._post(packet, MEASURE)
+
+    def _post(self, packet, to):
+        try:
+            self._out.sendto(packet, to)
+            self._sent += 1
+        except OSError:
+            pass  # unreachable for now: the next tick tries again
+
+    def _moved(self):
+        # A seek while stopped is told at once; playing, the timer tells it.
+        if not self._song.is_playing:
+            self._send()
+
+    # ── in ──────────────────────────────────────────────────────────────
+
+    def _hear(self):
+        if self._commands is None:
+            return
+        while True:
+            try:
+                packet = self._commands.recv(512)
+            except (BlockingIOError, OSError):
+                return
+            heard = osc.command(packet)
+            if heard is not None:
+                self._do(*heard)
+
+    def _do(self, verb, beats):
+        song = self._song
+        if verb == "stop":
+            song.stop_playing()
+        elif verb == "play":
+            song.continue_playing()
+        else:
+            # The start marker first: play starts from it.
+            try:
+                song.start_time = beats
+            except Exception:
+                pass
+            song.current_song_time = beats
+            if verb == "play_at":
+                song.start_playing()
+        self._send()
+
+    # ── the clock ───────────────────────────────────────────────────────
+
+    def _tick(self):
+        self._hear()
+        self._send()
+        if self._commands is None and time.perf_counter() - self._tried > RETRY_S:
+            self._claim()
+
+    def update_display(self):
+        super(StudioLink, self).update_display()
+        if self._timer is None:
+            self._tick()
+
+    def disconnect(self):
+        if self._timer is not None:
+            self._timer.stop()
+        for name in ("is_playing", "tempo", "signature_numerator", "signature_denominator"):
+            remove = getattr(self._song, "remove_%s_listener" % name)
+            if getattr(self._song, "%s_has_listener" % name)(self._send):
+                remove(self._send)
+        if self._song.current_song_time_has_listener(self._moved):
+            self._song.remove_current_song_time_listener(self._moved)
+        for held in (self._commands, self._out):
+            if held is not None:
+                held.close()
+        self.log_message("Studio Link: off (%d messages sent)" % self._sent)
+        super(StudioLink, self).disconnect()
