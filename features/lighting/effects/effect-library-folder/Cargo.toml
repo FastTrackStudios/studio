@@ -1,0 +1,17 @@
+[package]
+name = "effect-library-folder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The effect library's actions over the shipped library and a user folder of Luau files, hot reloaded"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+effect-library.workspace = true
+light-effect-library.workspace = true
+
+[dev-dependencies]
+effect-library-conformance.workspace = true

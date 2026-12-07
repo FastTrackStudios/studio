@@ -7023,6 +7023,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-library"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "effect-library-conformance"
+version = "0.1.0"
+dependencies = [
+ "effect-library",
+]
+
+[[package]]
+name = "effect-library-folder"
+version = "0.1.0"
+dependencies = [
+ "effect-library",
+ "effect-library-conformance",
+ "light-effect-library",
+]
+
+[[package]]
 name = "effect-slot"
 version = "0.1.0"
 dependencies = [
