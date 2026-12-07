@@ -1,8 +1,8 @@
 //! Where the viewer finds what is not in this crate: the GDTF profiles.
 //!
-//! Old Studio kept them in `crates/studio-engine/lighting/data/gdtf`
-//! (8.8 MB, so not in this tree: `lighting-data` carries only its
-//! `aliases.json`). The viewer looks, in order, at `--gdtf-dir`
+//! Old Studio kept them in `crates/studio-engine/lighting/data/gdtf`;
+//! `lighting-data` carries them, unchanged, in its `data/gdtf` (and
+//! `data/gdtf/generated`). The viewer looks, in order, at `--gdtf-dir`
 //! (`set_gdtf_dir`), `$STAGE_VIZ_GDTF`, `data/gdtf` under the working
 //! directory, and `lighting-data`'s `data/gdtf`. Without profiles every
 //! fixture still draws, from its category's mesh.

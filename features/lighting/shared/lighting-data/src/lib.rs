@@ -15,9 +15,13 @@
 //! (`data/library/jt-recital.json`) and what old Studio put on the wire for
 //! it (`data/goldens/`, see its README).
 //!
-//! Left out (each over 1 MB, or only used by the 3D stage): `data/gdtf`
-//! (8.8 MB, except `aliases.json`), the rest of `data/songs/jt-recital`,
-//! `data/venues/room138-cbu/{daslight,model}` (22 MB) and `data/looks`.
+//! `data/gdtf` holds old Studio's GDTF profiles, unchanged (31 files, 8.7
+//! MB, none over 1 MB): the 3D stage draws each fixture from the one
+//! `aliases.json` or its name finds (`stage_viz::paths`).
+//!
+//! Left out (each over 1 MB, or read by nothing here): the rest of
+//! `data/songs/jt-recital`, `data/venues/room138-cbu/daslight` (21 MB) and
+//! `data/looks`.
 
 use std::path::Path;
 

@@ -19099,6 +19099,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "stage-link"
+version = "0.1.0"
+dependencies = [
+ "dmx-out",
+ "dmx-out-fake",
+ "libc",
+ "memmap2",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "stage-picture"
 version = "0.1.0"
 dependencies = [
@@ -19140,6 +19153,7 @@ dependencies = [
  "sacn",
  "serde",
  "serde_json",
+ "stage-link",
  "telemetry",
  "thiserror 2.0.21",
  "tracing",
