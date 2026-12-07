@@ -15,7 +15,7 @@ light-colour.workspace = true
 light-patch.workspace = true
 light-show.workspace = true
 song-map.workspace = true
-light-effects.workspace = true
+light-effect-library.workspace = true
 light-playback.workspace = true
 # The LRC reader the lyrics are placed from (was keyflow-proto's lrc).
 chord-chart.workspace = true

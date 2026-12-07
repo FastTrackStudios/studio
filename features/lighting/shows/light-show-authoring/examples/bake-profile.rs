@@ -52,9 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(&path)?;
     let mut doc: serde_json::Value = serde_json::from_str(&text)?;
 
-    let library = light_effects::effects::library();
-    let notes = light_effects::effects::notes();
-    let bundles = light_effects::effects::bundles();
+    let library = light_effect_library::shipped::recipes();
+    let notes = light_effect_library::shipped::notes();
+    let bundles = light_effect_library::shipped::bundles();
     let busking = light_playback::macros::shipped();
     let (effect_count, bundle_count) = (library.len(), bundles.len());
     let (looks, macros, pages) = (busking.looks.len(), busking.macros.len(), busking.pages.len());

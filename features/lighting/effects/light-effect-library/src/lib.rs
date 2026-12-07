@@ -49,7 +49,7 @@ use std::time::Duration;
 
 pub use frame::{Audio, Fixture, Frame, FrameValue};
 use light_show::Recipe;
-use light_show::profile::EffectNote;
+use light_show::profile::{Bundle, EffectNote};
 use serde::{Deserialize, Serialize};
 
 /// What one effect file may use.
@@ -186,11 +186,11 @@ impl Library {
     pub fn load_all<'a>(&mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<EffectError> {
         let (modules, effects): (Vec<_>, Vec<_>) = files.into_iter().partition(|(file, _)| is_module(file));
         for (file, text) in modules {
-            self.set_module(stem(file), text);
+            self.set_module(&stem(file), text);
         }
         effects
             .into_iter()
-            .filter_map(|(file, text)| match self.load(stem(file), text) {
+            .filter_map(|(file, text)| match self.load(&stem(file), text) {
                 Loaded::Ok => None,
                 Loaded::Kept(error) => Some(error),
             })
@@ -309,6 +309,44 @@ impl Library {
             .collect()
     }
 
+    /// The bundles, from the `bundles` module (`_bundles.luau`): several
+    /// library effects under one name, filed under a song moment.
+    ///
+    /// # Errors
+    /// The module is missing or doesn't read as bundles.
+    pub fn bundles(&self) -> Result<BTreeMap<String, Bundle>, EffectError> {
+        #[derive(Deserialize)]
+        struct Entry {
+            family: String,
+            #[serde(default)]
+            about: String,
+            recipes: Vec<String>,
+        }
+        if !self.modules.contains_key("bundles") {
+            return Ok(BTreeMap::new());
+        }
+        let entries: BTreeMap<String, Entry> = lua::module_value("bundles", &self.modules, self.limits)?;
+        Ok(entries
+            .into_iter()
+            .map(|(name, e)| {
+                let bundle = Bundle {
+                    name: name.clone(),
+                    family: e.family,
+                    about: e.about,
+                    recipes: e.recipes,
+                };
+                (name, bundle)
+            })
+            .collect())
+    }
+
+    /// The families the effects are filed under, each once: what a
+    /// picker groups by.
+    #[must_use]
+    pub fn families(&self) -> std::collections::BTreeSet<String> {
+        self.effects().map(|e| e.family.clone()).collect()
+    }
+
     /// The recipe of `name` built with `params` over its defaults.
     ///
     /// # Errors
@@ -377,13 +415,19 @@ pub fn is_module(file: &str) -> bool {
     file.starts_with('_')
 }
 
-/// The name a file stands for: `chase.luau` is `chase`, `_prelude.luau`
-/// is `prelude`.
+/// The name a file stands for: `dark-chase.luau` is `dark chase` (the
+/// name a programmer types), `_prelude.luau` is `prelude`.
 #[must_use]
-pub fn stem(file: &str) -> &str {
+pub fn stem(file: &str) -> String {
     let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let file = file.strip_suffix(".luau").unwrap_or(file);
-    file.strip_prefix('_').unwrap_or(file)
+    file.strip_prefix('_').unwrap_or(file).replace('-', " ")
+}
+
+/// The file an effect's name is kept in: [`stem`] backwards.
+#[must_use]
+pub fn file_of(name: &str) -> String {
+    format!("{}.luau", name.replace(' ', "-"))
 }
 
 #[cfg(test)]

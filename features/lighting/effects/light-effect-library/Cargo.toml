@@ -18,7 +18,8 @@ serde_json.workspace = true
 mlua = { version = "0.12", features = ["luau", "serde", "send"] }
 
 [dev-dependencies]
-light-effects.workspace = true
 light-colour.workspace = true
 light-patch.workspace = true
 lighting-data.workspace = true
+light-fixture.workspace = true
+show-cook.workspace = true

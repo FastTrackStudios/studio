@@ -17,7 +17,7 @@ patch.workspace = true
 light-colour.workspace = true
 light-patch.workspace = true
 light-show.workspace = true
-light-effects.workspace = true
+light-effect-library.workspace = true
 song-map.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true

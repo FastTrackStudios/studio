@@ -218,6 +218,32 @@ fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Lim
     Ok(lua)
 }
 
+/// The value a module returns, read as `T`: data kept as a module (the
+/// bundles) rather than an effect.
+pub(crate) fn module_value<T: serde::de::DeserializeOwned>(
+    name: &str,
+    modules: &BTreeMap<String, String>,
+    limits: Limits,
+) -> Result<T, EffectError> {
+    let budget = Arc::new(Budget {
+        epoch: Instant::now(),
+        deadline: AtomicU64::new(u64::MAX),
+        tripped: AtomicBool::new(false),
+    });
+    let file = format!("_{name}");
+    let read = sandbox(modules, &budget, limits).and_then(|lua| {
+        budget.arm(limits.load);
+        let value = lua
+            .load("return use(...)")
+            .set_name("=library")
+            .call::<Value>(name)
+            .and_then(|v| lua.from_value::<T>(v));
+        budget.disarm();
+        value
+    });
+    read.map_err(|e| fault(&file, &e, &budget))
+}
+
 type Declared = (Effect, Option<Function>, Option<Function>);
 
 /// Runs the file and reads the table it returns.
