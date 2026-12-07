@@ -11,6 +11,8 @@ kind = "impl"
 
 [dependencies]
 fixture.workspace = true
+# The rig's patch, kept with the show (a paired session holds none).
+patch.workspace = true
 item.workspace = true
 project.workspace = true
 lighting-item.workspace = true

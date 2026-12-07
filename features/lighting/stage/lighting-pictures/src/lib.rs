@@ -62,6 +62,10 @@ pub struct Tile {
 pub struct Show {
     lights: ItemLights,
     project: Arc<ProjectState>,
+    /// The rig the show plays on: the paired venue's patch and fixture
+    /// types (a paired session holds none of its own), else the session's.
+    patch: patch::Patch,
+    fixtures: fixture::FixtureLibrary,
     stage: Arc<Stage>,
     /// Every patched fixture, in the order [`Show::column`] lists them.
     chans: Vec<ChanId>,
@@ -89,10 +93,14 @@ impl Show {
             hz: HZ,
             hand: None,
         });
-        let placed = stage_picture::picture(&project.patch, &project.fixtures, |_| None).fixtures;
+        // Where each fixture is and what it shows, from the same rig: the
+        // session's own patch is empty once it's paired, and every column
+        // was black (the arrangement's lighting items drew dark strips).
+        let (patch, fixtures) = (rig.patch.into_owned(), rig.fixtures.into_owned());
+        let placed = stage_picture::picture(&patch, &fixtures, |_| None).fixtures;
         let chans = placed.iter().map(|f| f.chan).collect();
         let places = placed.iter().map(|f| (f.x, f.y)).collect();
-        Show { lights, project, stage, chans, places, frames: 0 }
+        Show { lights, project, patch, fixtures, stage, chans, places, frames: 0 }
     }
 
     /// Every fixture's colour at `at` seconds on the timeline, at its level
@@ -101,7 +109,7 @@ impl Show {
         out.clear();
         self.frames += 1;
         let frame = self.lights.evaluate_at(self.frames, Seconds(at), 0.0);
-        let picture = stage_picture::picture(&self.project.patch, &self.project.fixtures, |n| frame.universe(n));
+        let picture = stage_picture::picture(&self.patch, &self.fixtures, |n| frame.universe(n));
         out.extend(picture.fixtures.iter().map(|f| {
             let level = f.intensity.clamp(0.0, 1.0);
             f.colour.map(|c| (f32::from(c) * level).round() as u8)
@@ -129,7 +137,7 @@ pub fn rows(show: &Show, item: &item::Item) -> Vec<usize> {
             None => chans.extend(show.chans.iter().copied()),
         }
     }
-    let places = stage_picture::picture(&show.project.patch, &show.project.fixtures, |_| None);
+    let places = stage_picture::picture(&show.patch, &show.fixtures, |_| None);
     let mut rows: Vec<(f64, f64, ChanId)> = places.fixtures.iter().filter(|f| chans.contains(&f.chan)).map(|f| (f.x, f.y, f.chan)).collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
     rows.into_iter().filter_map(|(_, _, chan)| show.index(chan)).collect()

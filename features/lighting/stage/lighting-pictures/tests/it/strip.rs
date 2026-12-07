@@ -212,3 +212,42 @@ fn an_items_stage_frames_are_made_ahead_and_the_last_shown_meanwhile() {
     assert!(!current, "90 isn't made yet");
     assert_eq!(shown.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 32).rgba.as_slice(), "the newest made before 90: 32");
 }
+
+/// Out of the Black as a session holds it now: paired with Room 138, its
+/// patch and fixture types the venue's alone (show-import's migration).
+fn ootb_paired() -> Arc<ProjectState> {
+    let project = ootb();
+    let migration = show_import::pairing::migration(&project, "room138-cbu").unwrap();
+    let paired = project.apply_all(&migration.actions).unwrap();
+    assert!(paired.patch.fixtures().next().is_none(), "the session holds no patch of its own");
+    Arc::new(paired)
+}
+
+/// The arrangement's lighting items on a paired session: their strips
+/// are the venue's fixtures lit (they were black: read from the session's
+/// own patch, empty once paired), and two frames asking for a tile get the
+/// same picture, the trees' colours in it.
+#[test]
+fn a_paired_sessions_strips_are_lit_and_the_same_from_frame_to_frame() {
+    let project = ootb_paired();
+    let id = item_at(&project, "Key + Fill", 53.0);
+    let item = project.items.get(id).unwrap().clone();
+    let mut show = Show::of(project.clone());
+    let rows = rows(&show, &item);
+    assert_eq!(rows.len(), 8, "the eight tree pars, from the venue's patch");
+    let mut column = Vec::new();
+    show.column(53.0, &mut column);
+    assert!(rows.iter().all(|r| column[*r].iter().any(|v| *v > 0)), "every par lit at 53 s");
+    let pictures = Pictures::new();
+    let picture = pictures.picture(project.clone(), id, (1, 2)).expect("a lighting item's picture");
+    let level = 0;
+    let n = ((53.0 - item.position) / (TILE as f64)).floor() as usize;
+    let _ = picture.tile(level, n);
+    settled(&pictures);
+    let (first, made) = picture.tile(level, n).expect("made");
+    assert!(made);
+    let (second, _) = picture.tile(level, n).expect("still there the next frame");
+    assert_eq!(first.data.id(), second.data.id(), "the same picture, frame after frame");
+    let lit = first.data.data().chunks_exact(4).filter(|px| px[..3].iter().any(|v| *v > 16)).count();
+    assert!(lit * 4 > first.data.data().len() / 4 / 4, "a quarter of it lit, not dark: {lit} of {} pixels", first.data.data().len() / 4);
+}
