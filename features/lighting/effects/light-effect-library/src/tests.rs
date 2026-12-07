@@ -24,7 +24,6 @@ fn fixtures<'a>(groups: &'a [&'a str], can: &'a [Attribute]) -> Vec<Fixture<'a>>
             index,
             count: 4,
             place: [0.0; 3],
-            grid: [0.0; 3],
             groups,
             can,
         })
@@ -73,7 +72,7 @@ fn a_frame_effect_reads_the_clock_hits_and_params() {
     let mut out = Vec::new();
     let params = BTreeMap::from([("size".to_string(), 2.0)]);
     library
-        .frame("wave", &frame, &fixtures, &params, &mut out)
+        .frame("wave", &frame, &fixtures, None, &params, &mut out)
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(out.len(), 8);
     // size clamps to 1; fixture 0 sits at a quarter bar: the sine's top.
@@ -102,7 +101,7 @@ fn a_broken_reload_keeps_the_last_good_version() {
     let can = [Attribute::Dimmer];
     let mut out = Vec::new();
     library
-        .frame("wave", &Frame::default(), &fixtures(&[], &can), &BTreeMap::new(), &mut out)
+        .frame("wave", &Frame::default(), &fixtures(&[], &can), None, &BTreeMap::new(), &mut out)
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(out.len(), 8);
     // A good load clears the error.
@@ -126,14 +125,14 @@ fn a_runaway_frame_stops_at_its_budget_and_gives_the_last_good_frame() {
     let fixtures = fixtures(&[], &can);
     let mut out = Vec::new();
     library
-        .frame("runaway", &Frame::default(), &fixtures, &BTreeMap::new(), &mut out)
+        .frame("runaway", &Frame::default(), &fixtures, None, &BTreeMap::new(), &mut out)
         .unwrap_or_else(|e| panic!("{e}"));
     let good = out.clone();
     let late = Frame {
         secs: 2.0,
         ..Frame::default()
     };
-    let Err(error) = library.frame("runaway", &late, &fixtures, &BTreeMap::new(), &mut out) else {
+    let Err(error) = library.frame("runaway", &late, &fixtures, None, &BTreeMap::new(), &mut out) else {
         panic!("an endless loop finished")
     };
     assert!(error.over_budget, "{error:?}");

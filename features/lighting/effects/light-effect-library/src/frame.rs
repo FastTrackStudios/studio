@@ -42,8 +42,6 @@ pub struct Fixture<'a> {
     pub count: usize,
     /// Where it hangs in the room, metres.
     pub place: [f32; 3],
-    /// Its place on the selection's grid (MAtricks), each 0 to 1.
-    pub grid: [f32; 3],
     /// The groups it is in.
     pub groups: &'a [&'a str],
     /// What it can do.
@@ -56,6 +54,8 @@ pub struct FrameValue {
     pub chan: u32,
     pub attr: Attribute,
     pub value: f32,
+    /// Added to what is set, rather than setting it.
+    pub relative: bool,
 }
 
 /// An attribute by the name an effect writes: `Dimmer`, `Pan`,

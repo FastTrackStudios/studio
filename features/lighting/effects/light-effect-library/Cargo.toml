@@ -12,6 +12,7 @@ kind = "library"
 [dependencies]
 fixture.workspace = true
 light-show.workspace = true
+light-patch.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true
 # Luau, built from source; the same features architect-luau builds it with.
@@ -19,7 +20,6 @@ mlua = { version = "0.12", features = ["luau", "serde", "send"] }
 
 [dev-dependencies]
 light-colour.workspace = true
-light-patch.workspace = true
 lighting-data.workspace = true
 light-fixture.workspace = true
 show-cook.workspace = true
