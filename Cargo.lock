@@ -11053,6 +11053,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-effect-library"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "light-colour",
+ "light-effects",
+ "light-patch",
+ "light-show",
+ "lighting-data",
+ "mlua",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "light-effects"
 version = "0.1.0"
 dependencies = [

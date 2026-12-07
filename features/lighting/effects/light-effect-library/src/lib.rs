@@ -1,0 +1,390 @@
+//! The lighting effect library, as files.
+//!
+//! No effect is written in Rust. An effect is a Luau file in a library
+//! folder that users and agents write and extend without rebuilding
+//! Studio; this crate is only the runtime that loads, checks and
+//! evaluates them.
+//!
+//! A file returns one table:
+//!
+//! ```lua
+//! return {
+//!   family = "intensity",
+//!   about  = "one point of light travelling across the wash once a bar",
+//!   -- What a programmer can turn, with its range and its default.
+//!   params = { size = { default = 0.8, min = 0, max = 1 } },
+//!   -- Phaser data the show's own evaluator plays (declarative): a table,
+//!   -- or a function of the params that returns one.
+//!   recipe = function(p) return { ... } end,
+//!   -- Or, for what a step table can't say, a function the runtime calls
+//!   -- every frame for every fixture, with the clock, the music, the
+//!   -- audio and drum hits, and the fixture's place, groups and
+//!   -- capabilities, returning attribute values.
+//!   frame = function(ctx, fixture, p) return { Dimmer = 1 } end,
+//! }
+//! ```
+//!
+//! Files whose name starts with `_` are modules, not effects: an effect
+//! reaches one with `use("name")` (for `_name.luau`). `_prelude.luau`
+//! holds the helpers the shipped effects are written with.
+//!
+//! Each file runs in its own sandboxed Luau state (globals read-only; no
+//! `require`, `load`, files, network or processes), within a memory limit
+//! and a time budget, checked at every call and loop turn. A file that
+//! fails to load leaves the last good version in place
+//! ([`Library::load`]); a frame that fails or runs over its budget gives
+//! that effect's last good frame ([`Library::frame`]).
+//!
+//! [`folder::Watch`] hot reloads a user folder over the shipped library
+//! ([`shipped`]): a user file with a shipped effect's name replaces it,
+//! and deleting it brings the shipped one back.
+
+pub mod folder;
+mod frame;
+mod lua;
+pub mod shipped;
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+pub use frame::{Audio, Fixture, Frame, FrameValue};
+use light_show::Recipe;
+use light_show::profile::EffectNote;
+use serde::{Deserialize, Serialize};
+
+/// What one effect file may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Loading a file: running its chunk and building its recipe.
+    pub load: Duration,
+    /// One frame of one effect, every fixture included.
+    pub frame: Duration,
+    /// Bytes one effect's Luau state may hold.
+    pub memory: usize,
+}
+
+impl Default for Limits {
+    /// A frame is a 40 Hz tick shared by every running effect, so one
+    /// effect gets 2 ms of it.
+    fn default() -> Self {
+        Self {
+            load: Duration::from_millis(250),
+            frame: Duration::from_millis(2),
+            memory: 8 * 1024 * 1024,
+        }
+    }
+}
+
+/// A parameter a programmer turns, declared by the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct Param {
+    pub default: f32,
+    #[serde(default)]
+    pub min: Option<f32>,
+    #[serde(default)]
+    pub max: Option<f32>,
+    #[serde(default)]
+    pub about: String,
+}
+
+impl Param {
+    /// `value` within the declared range.
+    #[must_use]
+    pub fn clamp(&self, value: f32) -> f32 {
+        let low = self.min.unwrap_or(f32::NEG_INFINITY);
+        let high = self.max.unwrap_or(f32::INFINITY);
+        value.clamp(low, high.max(low))
+    }
+}
+
+/// What a loaded effect file declares.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Effect {
+    pub name: String,
+    pub family: String,
+    pub about: String,
+    pub params: BTreeMap<String, Param>,
+    /// The phaser data, built with the params' defaults.
+    pub recipe: Option<Recipe>,
+    /// Whether it has a per-frame `frame` function.
+    pub per_frame: bool,
+}
+
+/// Why a file didn't load or a frame didn't run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EffectError {
+    pub effect: String,
+    pub line: Option<u32>,
+    pub message: String,
+    /// It ran out of time or memory, rather than failing.
+    pub over_budget: bool,
+}
+
+impl std::fmt::Display for EffectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "{}:{line}: {}", self.effect, self.message),
+            None => write!(f, "{}: {}", self.effect, self.message),
+        }
+    }
+}
+
+impl std::error::Error for EffectError {}
+
+/// One name in the library: the version playing, and the last failure.
+struct Slot {
+    source: String,
+    good: Option<lua::Loaded>,
+    error: Option<EffectError>,
+    /// The last frame that ran well, given while a frame fails.
+    last_frame: Vec<FrameValue>,
+}
+
+/// Every effect and module, by name.
+pub struct Library {
+    limits: Limits,
+    /// `_name.luau` sources, by `name`.
+    modules: BTreeMap<String, String>,
+    slots: BTreeMap<String, Slot>,
+}
+
+impl Default for Library {
+    fn default() -> Self {
+        Self::new(Limits::default())
+    }
+}
+
+/// How a load went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loaded {
+    /// The new version plays.
+    Ok,
+    /// It failed; the last good version (if any) still plays.
+    Kept(EffectError),
+}
+
+impl Library {
+    #[must_use]
+    pub const fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            modules: BTreeMap::new(),
+            slots: BTreeMap::new(),
+        }
+    }
+
+    /// The shipped library, every file in [`shipped::FILES`].
+    #[must_use]
+    pub fn shipped() -> Self {
+        let mut library = Self::default();
+        library.load_all(shipped::FILES.iter().map(|(file, text)| (*file, *text)));
+        library
+    }
+
+    /// Loads files given as `(file name, text)`: modules first, so every
+    /// effect sees them. Returns what failed.
+    pub fn load_all<'a>(&mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<EffectError> {
+        let (modules, effects): (Vec<_>, Vec<_>) = files.into_iter().partition(|(file, _)| is_module(file));
+        for (file, text) in modules {
+            self.set_module(stem(file), text);
+        }
+        effects
+            .into_iter()
+            .filter_map(|(file, text)| match self.load(stem(file), text) {
+                Loaded::Ok => None,
+                Loaded::Kept(error) => Some(error),
+            })
+            .collect()
+    }
+
+    /// Sets a module's source. Effects already loaded keep what they
+    /// were built with until they are loaded again ([`Library::reload_all`]).
+    pub fn set_module(&mut self, name: &str, text: &str) {
+        self.modules.insert(name.to_string(), text.to_string());
+    }
+
+    /// Loads (or reloads) the effect `name` from `text`. On failure the
+    /// last good version keeps playing and the error is kept beside it.
+    pub fn load(&mut self, name: &str, text: &str) -> Loaded {
+        let result = lua::Loaded::compile(name, text, &self.modules, self.limits);
+        let slot = self.slots.entry(name.to_string()).or_insert_with(|| Slot {
+            source: String::new(),
+            good: None,
+            error: None,
+            last_frame: Vec::new(),
+        });
+        match result {
+            Ok(loaded) => {
+                slot.source = text.to_string();
+                slot.good = Some(loaded);
+                slot.error = None;
+                slot.last_frame.clear();
+                Loaded::Ok
+            }
+            Err(error) => {
+                slot.error = Some(error.clone());
+                Loaded::Kept(error)
+            }
+        }
+    }
+
+    /// Loads every effect again from its last good source, as after a
+    /// module changed.
+    pub fn reload_all(&mut self) -> Vec<EffectError> {
+        let sources: Vec<(String, String)> = self
+            .slots
+            .iter()
+            .filter(|(_, slot)| slot.good.is_some())
+            .map(|(name, slot)| (name.clone(), slot.source.clone()))
+            .collect();
+        sources
+            .into_iter()
+            .filter_map(|(name, text)| match self.load(&name, &text) {
+                Loaded::Ok => None,
+                Loaded::Kept(error) => Some(error),
+            })
+            .collect()
+    }
+
+    /// Takes an effect out of the library.
+    pub fn remove(&mut self, name: &str) -> bool {
+        self.slots.remove(name).is_some()
+    }
+
+    /// Every effect that plays, by name.
+    pub fn effects(&self) -> impl Iterator<Item = &Effect> {
+        self.slots.values().filter_map(|slot| slot.good.as_ref().map(lua::Loaded::effect))
+    }
+
+    /// One effect, if a good version of it loaded.
+    #[must_use]
+    pub fn effect(&self, name: &str) -> Option<&Effect> {
+        self.slots.get(name)?.good.as_ref().map(lua::Loaded::effect)
+    }
+
+    /// The source of the version playing.
+    #[must_use]
+    pub fn source(&self, name: &str) -> Option<&str> {
+        let slot = self.slots.get(name)?;
+        slot.good.as_ref().map(|_| slot.source.as_str())
+    }
+
+    /// The source of a module.
+    #[must_use]
+    pub fn module(&self, name: &str) -> Option<&str> {
+        self.modules.get(name).map(String::as_str)
+    }
+
+    /// Every module's name.
+    pub fn modules(&self) -> impl Iterator<Item = &str> {
+        self.modules.keys().map(String::as_str)
+    }
+
+    /// The last failure of each effect that has one.
+    pub fn errors(&self) -> impl Iterator<Item = &EffectError> {
+        self.slots.values().filter_map(|slot| slot.error.as_ref())
+    }
+
+    /// The phaser recipes, by name: what the show's `library` holds.
+    #[must_use]
+    pub fn recipes(&self) -> BTreeMap<String, Recipe> {
+        self.effects()
+            .filter_map(|e| e.recipe.clone().map(|r| (e.name.clone(), r)))
+            .collect()
+    }
+
+    /// The family and note of every effect, by name.
+    #[must_use]
+    pub fn notes(&self) -> BTreeMap<String, EffectNote> {
+        self.effects()
+            .map(|e| {
+                (
+                    e.name.clone(),
+                    EffectNote {
+                        family: e.family.clone(),
+                        about: e.about.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// The recipe of `name` built with `params` over its defaults.
+    ///
+    /// # Errors
+    /// The effect isn't loaded, has no recipe, or building it failed.
+    pub fn recipe_with(&self, name: &str, params: &BTreeMap<String, f32>) -> Result<Recipe, EffectError> {
+        let loaded = self.playing(name)?;
+        loaded.recipe_with(params, self.limits)
+    }
+
+    /// Evaluates one frame of a per-frame effect over `fixtures`, writing
+    /// each fixture's attribute values to `out`. On failure or over
+    /// budget, `out` holds the effect's last good frame and the error is
+    /// returned (and kept for [`Library::errors`]).
+    ///
+    /// # Errors
+    /// The effect isn't loaded, has no `frame`, failed or ran over budget.
+    pub fn frame(
+        &mut self,
+        name: &str,
+        frame: &Frame<'_>,
+        fixtures: &[Fixture<'_>],
+        params: &BTreeMap<String, f32>,
+        out: &mut Vec<FrameValue>,
+    ) -> Result<(), EffectError> {
+        out.clear();
+        let limits = self.limits;
+        let Some(slot) = self.slots.get_mut(name) else {
+            return Err(missing(name));
+        };
+        let Some(loaded) = slot.good.as_mut() else {
+            return Err(slot.error.clone().unwrap_or_else(|| missing(name)));
+        };
+        match loaded.frame(frame, fixtures, params, limits, out) {
+            Ok(()) => {
+                slot.last_frame.clone_from(out);
+                Ok(())
+            }
+            Err(error) => {
+                out.clone_from(&slot.last_frame);
+                slot.error = Some(error.clone());
+                Err(error)
+            }
+        }
+    }
+
+    fn playing(&self, name: &str) -> Result<&lua::Loaded, EffectError> {
+        let slot = self.slots.get(name).ok_or_else(|| missing(name))?;
+        slot.good
+            .as_ref()
+            .ok_or_else(|| slot.error.clone().unwrap_or_else(|| missing(name)))
+    }
+}
+
+fn missing(name: &str) -> EffectError {
+    EffectError {
+        effect: name.to_string(),
+        line: None,
+        message: "no such effect in the library".into(),
+        over_budget: false,
+    }
+}
+
+/// A module file: `_name.luau`.
+#[must_use]
+pub fn is_module(file: &str) -> bool {
+    file.starts_with('_')
+}
+
+/// The name a file stands for: `chase.luau` is `chase`, `_prelude.luau`
+/// is `prelude`.
+#[must_use]
+pub fn stem(file: &str) -> &str {
+    let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let file = file.strip_suffix(".luau").unwrap_or(file);
+    file.strip_prefix('_').unwrap_or(file)
+}
+
+#[cfg(test)]
+mod tests;
