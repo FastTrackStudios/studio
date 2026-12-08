@@ -25,7 +25,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
@@ -91,8 +91,9 @@ pub struct SoundCard {
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
     measured: Arc<Measured>,
-    /// The input device's name and how many channels it has, once open.
-    input: Option<(String, u16)>,
+    /// The input device's name and how many channels it has, once open
+    /// (after the output: see [`SoundCard::open`]).
+    input: Arc<Mutex<Option<(String, u16)>>>,
     /// Dropping it ends the thread that holds the stream, which closes it.
     close: Option<mpsc::Sender<()>>,
 }
@@ -140,6 +141,7 @@ impl AudioDevice for SoundCard {
         let input_xruns = self.xruns.clone();
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
+        let input_opened = self.input.clone();
         thread::Builder::new()
             .name("sound card".into())
             .spawn(move || {
@@ -178,19 +180,26 @@ impl AudioDevice for SoundCard {
                             _ => DeviceError::Driver(why.to_string()),
                         })?;
                     stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
-                    // No input device, or one that can't run at the output's
-                    // rate, leaves the inputs silent (no names): the output
-                    // still plays.
-                    let input = match config.inputs {
-                        0 => None,
-                        _ => open_input(config, &choice, into_ring, measured, input_xruns).ok(),
-                    };
-                    Ok((stream, input))
+                    Ok(stream)
                 });
                 match stream {
-                    Ok((stream, input)) => {
+                    Ok(stream) => {
                         // The opener waits for this answer, so it's still listening.
-                        let _ = opened.send(Ok(input.as_ref().map(|(_, name, channels)| (name.clone(), *channels))));
+                        let _ = opened.send(Ok(()));
+                        // The input after the output has answered: on macOS,
+                        // opening it waits for the person to allow the
+                        // microphone (a first launch from Finder), and the
+                        // engine, the window and playback don't wait with it.
+                        // Until it opens, inputs are silent (counted as
+                        // dropped). No input device, or one that can't run at
+                        // the output's rate, leaves them silent (no names).
+                        let input = match config.inputs {
+                            0 => None,
+                            _ => open_input(config, &choice, into_ring, measured, input_xruns).ok(),
+                        };
+                        if let Some((_, name, channels)) = &input {
+                            *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
+                        }
                         // Hold the streams until the sound card is dropped (its
                         // sender going away ends the wait, as an error).
                         let _ = closed.recv();
@@ -204,7 +213,7 @@ impl AudioDevice for SoundCard {
                 }
             })
             .map_err(|why| DeviceError::Driver(why.to_string()))?;
-        self.input = result
+        result
             .recv()
             .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
         self.config = Some(config);
@@ -226,7 +235,8 @@ impl AudioDevice for SoundCard {
     }
 
     fn input_names(&self) -> Vec<String> {
-        let Some((name, channels)) = &self.input else { return Vec::new() };
+        let input = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((name, channels)) = &*input else { return Vec::new() };
         let opened = self.config.map_or(0, |config| config.inputs).min(*channels);
         (1..=opened).map(|n| format!("{name} {n}")).collect()
     }
