@@ -5,15 +5,16 @@ Control Surface, so it works in every set without being added to one.
   may be called; Live's own ~100 ms `update_display` if there's no timer),
   and at once on play, stop, a tempo or signature change: the transport as
   `/studio/follow`, stamped by this machine's monotonic clock when read.
-- Studio's `/studio/command` on UDP `COMMANDS`, done as Studio Follow does
+- Studio's `/studio/command` on UDP `COMMANDS` (the first port of the list
+  free here, and any earlier one that frees later), done as Studio Follow does
   them: a seek sets the start marker then the song time; `play_at` seeks
   so, then starts; `play` continues; `stop` stops.
 - Where it sends: nowhere until a Studio says hello (`/studio/hello <host>
   <port>` on `COMMANDS`, `studio connect-ableton <this computer>`), then
   there, kept in settings.json beside this script across Live restarts. A
   `/studio/ping` (a Studio looking for Lives, by broadcast) and a hello are
-  answered (`/studio/pong`) with this computer's name, Live's version and
-  where it sends.
+  answered (`/studio/pong`, from the port it came in on) with this
+  computer's name, Live's version, where it sends and that port.
 - One sender at a time: with the Studio Follow device on the Main track
   (it reads the transport on the audio thread, a buffer sooner), this sends
   nothing; without it, this is Studio's source, within a second. Commands
@@ -31,6 +32,9 @@ from _Framework.ControlSurface import ControlSurface
 from . import osc, settings
 from .config import COMMANDS, MEASURE
 
+#: The command ports, in the order they're wanted (a lone port still works).
+PORTS = tuple(COMMANDS) if isinstance(COMMANDS, (tuple, list)) else (COMMANDS,)
+
 #: How often the transport is read and sent, ms.
 EVERY_MS = 10
 #: How often the set is looked at again (the device, the command port), s.
@@ -44,7 +48,8 @@ class StudioLink(ControlSurface):
         super(StudioLink, self).__init__(c_instance)
         self._out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._out.setblocking(False)
-        self._commands = None
+        #: (port, socket) held, in PORTS order.
+        self._commands = []
         self._tried = 0.0
         self._device = False
         self._origin = time.perf_counter()
@@ -63,7 +68,8 @@ class StudioLink(ControlSurface):
             self.log_message("Studio Link: no timer (%s), sending every display tick" % why)
         self._look()
         to = "%s:%d" % self._target.to if self._target.to else "nowhere until a Studio says hello"
-        self.log_message("Studio Link: to %s, commands on %d%s" % (to, COMMANDS, ", measuring" if MEASURE else ""))
+        held = ", ".join(str(port) for port, _ in self._commands) or "none yet (trying %s)" % ", ".join(str(port) for port in PORTS)
+        self.log_message("Studio Link: to %s, commands on %s%s" % (to, held, ", measuring" if MEASURE else ""))
 
     # ── the command port, and with it being Studio's source ─────────────
 
@@ -80,18 +86,24 @@ class StudioLink(ControlSurface):
         self._claim()
 
     def _claim(self):
-        """Take the command port if it's free."""
-        if self._commands is not None:
+        """Take the first command port that's free; holding a later one,
+        try the earlier ones again (and keep the later one too, so a Studio
+        already on it isn't cut off)."""
+        best = PORTS.index(self._commands[0][0]) if self._commands else len(PORTS)
+        for index, port in enumerate(PORTS[:best]):
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.bind(("0.0.0.0", port))
+            except (OSError, socket.error):
+                probe.close()
+                continue
+            probe.setblocking(False)
+            self._commands.insert(0, (port, probe))
+            taken = [p for p, _ in self._commands]
+            if index > 0:
+                self.log_message("Studio Link: port %s taken by something else, commands on %d" % (", ".join(str(p) for p in PORTS[:index]), port))
+            self.log_message("Studio Link: Studio's commands are ours (port %s)" % ", ".join(str(p) for p in taken))
             return
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            probe.bind(("0.0.0.0", COMMANDS))
-        except OSError:
-            probe.close()
-            return
-        probe.setblocking(False)
-        self._commands = probe
-        self.log_message("Studio Link: Studio's commands are ours (port %d)" % COMMANDS)
 
     def _active(self):
         return not self._device
@@ -125,12 +137,14 @@ class StudioLink(ControlSurface):
     # ── in ──────────────────────────────────────────────────────────────
 
     def _hear(self):
-        if self._commands is None:
-            return
+        for port, held in self._commands:
+            self._hear_on(port, held)
+
+    def _hear_on(self, port, held):
         while True:
             try:
-                packet, sender = self._commands.recvfrom(512)
-            except (BlockingIOError, OSError):
+                packet, sender = held.recvfrom(512)
+            except (BlockingIOError, OSError, socket.error):
                 return
             heard = osc.command(packet)
             if heard is not None:
@@ -144,7 +158,13 @@ class StudioLink(ControlSurface):
             # A hello is answered too: the Studio knows Live heard it, even
             # when the transport can't get back (its firewall).
             if to is not None or osc.is_ping(packet):
-                self._post(osc.pong(socket.gethostname(), self._version(), self._target.to), sender)
+                # From the port it came in on, saying it: the Studio
+                # controls Live there.
+                try:
+                    held.sendto(osc.pong(socket.gethostname(), self._version(), self._target.to, port), sender)
+                    self._sent += 1
+                except (OSError, socket.error):
+                    pass
 
     def _version(self):
         try:
@@ -192,7 +212,7 @@ class StudioLink(ControlSurface):
                 remove(self._send)
         if self._song.current_song_time_has_listener(self._moved):
             self._song.remove_current_song_time_listener(self._moved)
-        for held in (self._commands, self._out):
+        for held in [held for _, held in self._commands] + [self._out]:
             if held is not None:
                 held.close()
         self.log_message("Studio Link: off (%d messages sent)" % self._sent)

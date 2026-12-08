@@ -45,7 +45,7 @@ impl FakeLive {
                     }
                     if hello.is_some() || osc::is_ping(&packet[..size]) {
                         let sends_to = told_there.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                        let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to };
+                        let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to, commands: None };
                         let _ = socket.send_to(&osc::encode_pong(&pong), from);
                     }
                 }
@@ -95,7 +95,7 @@ fn a_connect_says_hello_with_studios_own_address_and_is_done_once_live_is_heard(
     let live = FakeLive::start(false);
     let (follow, listen) = listening();
     let started = Instant::now();
-    let connected = connect("localhost", live.address, listen, Duration::from_secs(3), hears(&follow)).expect("heard");
+    let connected = connect("localhost", &[live.address], listen, Duration::from_secs(3), hears(&follow)).expect("heard");
     assert_eq!(live.told(), Some(("127.0.0.1".to_string(), listen)), "Studio's address on the way to Live: loopback here");
     assert_eq!(connected.live, Remote { host: "localhost".into(), port: live.address.port() });
     assert_eq!(connected.studio, Remote { host: "127.0.0.1".into(), port: listen });
@@ -107,7 +107,7 @@ fn nothing_on_lives_port_is_said() {
     // A port just let go of: nothing takes it.
     let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port").local_addr().expect("bound");
     let (follow, listen) = listening();
-    let Err(LinkError::NotHeard { host, port, seconds, hint, .. }) = connect("127.0.0.1", free, listen, Duration::from_millis(600), hears(&follow)) else {
+    let Err(LinkError::NotHeard { host, port, seconds, hint, .. }) = connect("127.0.0.1", &[free], listen, Duration::from_millis(600), hears(&follow)) else {
         panic!("nothing to hear")
     };
     assert_eq!((host.as_str(), port, seconds), ("127.0.0.1", free.port(), 0.6));
@@ -118,7 +118,7 @@ fn nothing_on_lives_port_is_said() {
 fn live_answering_with_its_transport_blocked_points_at_this_firewall() {
     let live = FakeLive::start(true);
     let (follow, listen) = listening();
-    let Err(LinkError::NotHeard { hint, .. }) = connect("127.0.0.1", live.address, listen, Duration::from_millis(600), hears(&follow)) else {
+    let Err(LinkError::NotHeard { hint, .. }) = connect("127.0.0.1", &[live.address], listen, Duration::from_millis(600), hears(&follow)) else {
         panic!("the transport never arrives")
     };
     assert!(hint.contains("answered the hello") && hint.contains(&format!("UDP {listen}")), "{hint}");
@@ -135,7 +135,7 @@ fn find_lists_each_live_that_answers_once() {
     let (voyager, other) = (FakeLive::start(false), FakeLive::start(false));
     // Told already: it says where it sends.
     let (_follow, listen) = listening();
-    let _ = connect("127.0.0.1", other.address, listen, Duration::from_millis(100), || other.told().is_some());
+    let _ = connect("127.0.0.1", &[other.address], listen, Duration::from_millis(100), || other.told().is_some());
     let found = find(&[voyager.address, other.address, voyager.address], Duration::from_millis(300)).expect("a socket");
     assert_eq!(found.len(), 2, "{found:?}");
     let first = found.iter().find(|live| live.live.port == voyager.address.port()).expect("voyager");
@@ -147,7 +147,8 @@ fn find_lists_each_live_that_answers_once() {
 
 #[test]
 fn a_ping_goes_to_everyone_here() {
-    let to = broadcasts(9001);
+    let to = broadcasts(&[9001, 47201]);
     assert_eq!(to[0], SocketAddr::from((Ipv4Addr::BROADCAST, 9001)));
-    assert!(to.iter().all(|address| address.port() == 9001 && address.to_string().ends_with(".255:9001")));
+    assert!(to.contains(&SocketAddr::from((Ipv4Addr::BROADCAST, 47201))), "every port");
+    assert!(to.iter().all(|address| [9001, 47201].contains(&address.port())));
 }

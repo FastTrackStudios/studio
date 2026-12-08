@@ -13,7 +13,9 @@ on the same wire, so Studio can't tell them apart:
 Only one is Studio's source at a time: with Studio Follow on the Main
 track, Studio Link sends nothing; without it, Studio Link sends (it looks
 every second). Commands are done by whichever holds the command port
-(9001); both do them alike.
+(9001); both do them alike. If something else holds 9001, Studio Link takes
+the first free of 47201, 47202, 47203 (`config.py` `COMMANDS`, the same list
+as `transport_link::COMMAND_PORTS`) and logs which.
 
 Measured on voyager (Live 12.4.16, 48 kHz, one recording of both, Studio's
 follower run on each against the device):
@@ -46,18 +48,21 @@ Then restart Live, and in **Settings → Link, Tempo & MIDI**, pick
 No address is baked in: Studio Link sends nowhere until a Studio says hello.
 
 ```sh
-studio connect-ableton <Live's IP or name> [port]   # = studio do transport_link.connect_ableton host=… [port=9001]
+studio connect-ableton <Live's IP or name> [port]   # = studio do transport_link.connect_ableton host=… [port]
 studio find-ableton                                 # = studio do transport_link.find_ableton
 ```
 
 `connect_ableton` sends `/studio/hello <studio's address> 9000` to Live's
-9001, using Studio's own address on the interface that reaches Live. It
+9001, 47201, 47202 and 47203 (just `port` when given) and controls Live on
+the one that answers, using Studio's own address on the interface that reaches Live. It
 follows Live over OSC on 9000 and controls it, and answers only once Live's
 transport is heard (role remote, locked). Otherwise it is refused with what
 came back, and the link is left as it was. Studio Link keeps the address in
 `settings.json` beside the script, so a Live restart keeps sending there.
 It answers a `/studio/ping` broadcast (and each hello) with `/studio/pong
-<name> <Live version> <sends to>`, which `find_ableton` lists. Live's log
+<name> <Live version> <sends to> <its command port>`, which `find_ableton`
+lists; `find_ableton` pings every command port on 255.255.255.255 and on
+each local network's broadcast, not only the default route's. Live's log
 (`Log.txt`) says `Studio Link: to …` when it starts and on each new hello.
 
 `Studio Follow.amxd` is a Max for Live audio effect. On Live's master track it

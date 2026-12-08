@@ -50,7 +50,8 @@ impl Engine {
             }
             Action::TransportLink(change @ transport_link::LinkAction::FindAbleton { port, seconds }) => {
                 transport_link::Link::default().apply(change).map_err(Refusal::TransportLink)?;
-                let found = ableton_remote::find(&ableton_remote::broadcasts(*port), std::time::Duration::from_secs_f64(*seconds));
+                let ports = transport_link::command_ports(*port);
+                let found = ableton_remote::find(&ableton_remote::broadcasts(&ports), std::time::Duration::from_secs_f64(*seconds));
                 found.map(|found| answer(serde_json::to_value(found))).map_err(Refusal::TransportLink)
             }
             // Keeping time with the outside over MIDI.
@@ -127,35 +128,48 @@ impl Engine {
     /// follow it over OSC on `listen` and control it, and tell its Studio
     /// Link where Studio is until its transport is heard here (role remote,
     /// locked; the link ticked from a control loop, as following always
-    /// is). Not heard within `seconds`, the link is as it was. Waits, so
-    /// never call it from the loop that ticks the link.
-    pub(crate) fn connect_ableton(&self, host: &str, port: u16, listen: u16, seconds: f64) -> Result<transport_link::Connected, actions::Refusal> {
+    /// is). No `port`: the hello goes to every one of
+    /// [`COMMAND_PORTS`](transport_link::COMMAND_PORTS), and Live is
+    /// controlled on the one it answers on. Not heard within `seconds`, the
+    /// link is as it was. Waits, so never call it from the loop that ticks
+    /// the link.
+    pub(crate) fn connect_ableton(&self, host: &str, port: Option<u16>, listen: u16, seconds: f64) -> Result<transport_link::Connected, actions::Refusal> {
         use transport_link::{LinkAction, Lock, Role};
         let change = LinkAction::ConnectAbleton { host: host.to_string(), port, listen, seconds };
         let before = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
         // The rule, then Live's address, before anything changes.
         before.apply(&change).map_err(actions::Refusal::TransportLink)?;
         let host = host.trim();
-        let live = ableton_remote::live_address(host, port).map_err(actions::Refusal::TransportLink)?;
+        let ports = transport_link::command_ports(port);
+        let live = ableton_remote::live_address(host, ports[0]).map_err(actions::Refusal::TransportLink)?;
+        let lives: Vec<std::net::SocketAddr> = ports.iter().map(|port| std::net::SocketAddr::new(live.ip(), *port)).collect();
         self.transport_link(&change)?;
         let heard = || {
             let following = self.following();
             following.role == Role::Remote && following.lock == Some(Lock::Locked)
         };
-        let connected = ableton_remote::connect(host, live, listen, std::time::Duration::from_secs_f64(seconds), heard);
+        let connected = ableton_remote::connect(host, &lives, listen, std::time::Duration::from_secs_f64(seconds), heard);
         // One wide event a connect: where, from where, and how it went.
         tracing::info!(
-            link.live = %live,
+            link.live = %live.ip(),
+            link.port = connected.as_ref().ok().map(|done| done.live.port),
             link.listen = listen,
             link.studio = connected.as_ref().ok().map(|done| done.studio.host.clone()),
             link.heard_after_ms = connected.as_ref().ok().map(|done| done.heard_after_ms),
             link.refused = connected.as_ref().err().map(ToString::to_string),
             "connect ableton"
         );
+        // Live answered on another of the ports: controlled there.
+        let connected = connected.map_err(actions::Refusal::TransportLink).and_then(|done| {
+            if done.live.port != ports[0] {
+                self.transport_link(&LinkAction::ControlRemote { remote: Some(done.live.clone()) })?;
+            }
+            Ok(done)
+        });
         connected.map_err(|why| {
             self.link.lock().unwrap_or_else(PoisonError::into_inner).link = before;
             self.relink();
-            actions::Refusal::TransportLink(why)
+            why
         })
     }
 

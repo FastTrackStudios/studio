@@ -57,8 +57,9 @@ That's all. They connect from their side; you'll see Live start and stop
 when they press play in Studio.
 
 If your firewall asks whether Live may accept incoming network
-connections, click **Allow**. Studio Link listens on UDP port 9001 and sends
-to Studio's port 9000.
+connections, click **Allow**. Studio Link listens on UDP port 9001 (or,
+if something else has it, the first free of 47201-47203; Live's Log.txt says
+which) and sends to Studio's port 9000.
 
 ## To remove it
 
@@ -74,7 +75,7 @@ studio find-ableton                   # the Lives with Studio Link on this netwo
 ```
 
 `studio connect-ableton` is `studio do transport_link.connect_ableton
-host=<address> [port=9001]`. It tells Live where Studio is, follows Live
+host=<address> [port]`; with no port it tries 9001 and 47201-47203. It tells Live where Studio is, follows Live
 over OSC on port 9000, and makes Studio its remote. It reports success only
 once Live's transport is heard. If Live isn't heard, the error says what came
 back: nothing on Live's port (Live closed, or Studio Link not picked), or
