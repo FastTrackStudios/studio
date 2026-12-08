@@ -127,6 +127,7 @@ pub enum Command {
     ToggleMixer,
     /// The 3D stage shown in the window it was pressed in, or hidden: the
     /// arrangement takes its room (Alt+V).
+    #[serde(rename = "toggle_stage_3d")]
     ToggleStage3d,
 }
 
