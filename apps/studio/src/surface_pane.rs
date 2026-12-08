@@ -304,7 +304,7 @@ fn clock() -> String {
         tm_yday: 0,
         tm_isdst: 0,
         tm_gmtoff: 0,
-        tm_zone: std::ptr::null(),
+        tm_zone: std::ptr::null_mut::<libc::c_char>(),
     };
     // SAFETY: localtime_r writes only into `tm`, which outlives the call.
     let local = unsafe { !libc::localtime_r(&raw const seconds, &raw mut tm).is_null() };

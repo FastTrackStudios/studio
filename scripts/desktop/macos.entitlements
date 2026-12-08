@@ -8,7 +8,7 @@
        on purpose: the app reads and writes ~/.config/signal, opens projects
        from anywhere, loads plugins and talks to local engines.
 
-       allow-jit and allow-unsigned-executable-memory: the DSP JIT copies its
+       allow-jit and allow-unsigned-executable-memory: phon-jit copies its DSP
        stencils into executable memory at run time; the hardened runtime
        kills the process on the first serialize without them.
        disable-library-validation: the app loads libraries and plugins that

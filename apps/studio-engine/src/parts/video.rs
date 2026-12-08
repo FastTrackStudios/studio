@@ -47,7 +47,6 @@ impl Engine {
     /// here (the document isn't changed); one the decoder can't read (no
     /// decoder on this platform, a file that's gone) is left out, and said.
     pub fn edit_list(&self, title: &str, rate: video::FrameRate) -> video_edit_list::EditList {
-        use video_decoder::VideoDecoder as _;
         let state = self.project.state();
         let items: Vec<item::Item> = state
             .items
@@ -57,7 +56,7 @@ impl Engine {
                 let Some(mut video) = video_item::VideoItem::of(item).filter(|video| video.info.is_none()) else {
                     return item.clone();
                 };
-                video.info = self.video.decoder.probe(&video.source).ok();
+                video.info = video_decoder::VideoDecoder::probe(&*self.video.decoder, &video.source).ok();
                 item::Item {
                     data: video.to_data(),
                     ..item.clone()

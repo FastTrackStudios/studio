@@ -267,7 +267,10 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
 /// `--start`: a headless Studio of its own started (on `session`, if
 /// given), and attached to once its control socket answers.
 fn start(session: Option<PathBuf>) -> Result<Arc<Client>, String> {
-    let me = std::env::current_exe().map_err(|why| why.to_string())?;
+    // The program itself, not the `studio-mcp` link it may have been called by.
+    let me = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|why| why.to_string())?;
     let mut command = std::process::Command::new(me);
     command.args(["--headless", "--keep", "--offline"]);
     if let Some(session) = &session {

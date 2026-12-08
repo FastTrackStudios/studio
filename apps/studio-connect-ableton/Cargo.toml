@@ -1,0 +1,26 @@
+[package]
+name = "studio-connect-ableton"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The one download a friend runs on the Ableton computer: Studio Link put into every Live User Library there, so Studio can connect to Live by its address"
+
+[package.metadata.style]
+kind = "app"
+
+[lib]
+name = "studio_connect_ableton"
+path = "src/lib.rs"
+
+[[bin]]
+name = "studio-connect-ableton"
+path = "src/main.rs"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+
+[dev-dependencies]
+# A home of the test's own.
+tempfile = "3.8"

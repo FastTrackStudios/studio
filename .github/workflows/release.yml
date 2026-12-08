@@ -116,11 +116,16 @@ jobs:
       - name: Build, sign, notarize, staple
         env:
           KEYCHAIN: fts-build.keychain
+          # Required: without it macos.sh doesn't unlock the keychain and
+          # codesign waits on a password dialog nobody sees (the job hangs to
+          # its timeout; the mac worker hit it, 2026-12-07).
           KEYCHAIN_PW: fts-build
           VERSION: ${{ needs.publish.outputs.version }}
-          # The release is Studio (the script's default, "Studio Rewrite", was
-          # for installing beside old Studio before the swap).
-          TITLE: Studio
+          # "Studio Rewrite" (app.fasttrackstudio.studio.rewrite), not "Studio":
+          # legacy's Studio.app (app.fasttrackstudio.studio.mac) stays installed
+          # as the fallback, and a Studio.app would overwrite it (voyager,
+          # 2026-12-07). Rename once legacy is retired.
+          TITLE: Studio Rewrite
         run: |
           set -euo pipefail
           export PATH="/nix/var/nix/profiles/default/bin:$PATH"
@@ -171,8 +176,8 @@ jobs:
           set -euo pipefail
           cd installers
           ls -l
-          test -f "Studio-$VERSION-macos-arm64.dmg"
-          test -f "Studio-$VERSION-macos-arm64.zip"
+          test -f "Studio-Rewrite-$VERSION-macos-arm64.dmg"
+          test -f "Studio-Rewrite-$VERSION-macos-arm64.zip"
           test -f studio-connect-ableton-macos.zip
           test -f studio-connect-ableton-windows.zip
           sha256sum -- * > SHA256SUMS

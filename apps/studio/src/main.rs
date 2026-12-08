@@ -224,7 +224,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Called as `studio-mcp` (a link to this program, beside it in the
+    // installed app, where old Studio's own `studio-mcp` was): `studio mcp`.
+    if std::env::args_os()
+        .next()
+        .is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp"))
+    {
+        args.insert(0, "mcp".to_owned());
+    }
     match run(&args, &|name| std::env::var(name).ok()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -244,6 +252,30 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         Some(("mcp", rest)) => return studio::agent::mcp(rest),
         Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
+        // `studio connect-ableton <host> [port] [--socket …]`: Studio Ableton
+        // Live's remote, by Live's address (transport_link.connect_ableton).
+        Some(("connect-ableton", rest)) => {
+            let Some((host, rest)) = rest.split_first().filter(|(host, _)| !host.starts_with("--")) else {
+                return Err("studio connect-ableton <Live's address or name> [port] [--socket <path>]".into());
+            };
+            let mut call = vec!["transport_link.connect_ableton".to_string(), format!("host={host}")];
+            let rest = match rest.split_first() {
+                Some((port, rest)) if !port.starts_with("--") => {
+                    call.push(format!("port={port}"));
+                    rest
+                }
+                _ => rest,
+            };
+            call.extend(rest.iter().cloned());
+            std::process::exit(studio::agent::act(&call))
+        }
+        // `studio find-ableton`: the Lives with Studio Link on this network.
+        Some(("find-ableton", rest)) => {
+            let call: Vec<String> = std::iter::once("transport_link.find_ableton".to_string())
+                .chain(rest.iter().cloned())
+                .collect();
+            std::process::exit(studio::agent::act(&call))
+        }
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
         Some(("script", rest)) => std::process::exit(studio::agent::script(rest)),
         Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
