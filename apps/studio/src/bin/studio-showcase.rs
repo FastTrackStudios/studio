@@ -3,6 +3,7 @@
 //! ```text
 //! studio-showcase run <script.styx> [--out <dir>] [--fps 10] [--shrink 2] [--above] [--steps] [--apng] [--stills] [--png-at 3.5,7]
 //! studio-showcase shot <name> [--theme <t>] [--out <file.png>]      a gallery shot taken from a script
+//! studio-showcase loading <session folder> [--out <dir>] [--offline]  a big session opened as the app opens one: the splash, then the window
 //! ```
 //!
 //! Everything goes under `target/showcase/` unless told. The fast path
@@ -25,6 +26,7 @@ fn main() {
     let result = match args.first().map(String::as_str) {
         Some("run") => run(&args[1..]),
         Some("shot") => shot(&args[1..]),
+        Some("loading") => loading(&args[1..]),
         _ => Err("usage: showcase run <script.styx> [--out <dir>] [--fps N] [--shrink N] [--above] [--steps] [--apng] [--stills]\n       showcase shot <name> [--theme <t>] [--out <file.png>]".into()),
     };
     if let Err(why) = result {
@@ -125,6 +127,37 @@ fn run(args: &[String]) -> Result<(), String> {
         made.via_action(),
         stem.with_extension("md").display()
     );
+    Ok(())
+}
+
+/// `loading <session folder>`: the session opened as the app opens one,
+/// filmed (`studio::loading_film`): a clip, the splash mid-load and the
+/// window's first frame as stills, when each happened and the bar on the way.
+fn loading(args: &[String]) -> Result<(), String> {
+    let folder = PathBuf::from(args.first().ok_or("which session folder?")?);
+    let out = PathBuf::from(value(args, "--out").unwrap_or("target/showcase"));
+    let output = if flag(args, "--offline") { studio_engine::Output::Offline } else { studio_engine::Output::Null };
+    let made = studio::loading_film::film(&folder, output)?;
+    let write = |name: &str, bytes: &[u8]| -> Result<PathBuf, String> {
+        let path = out.join(name);
+        film::write(&path, bytes).map_err(|why| why.to_string())?;
+        Ok(path)
+    };
+    let clip = write("loading.gif", &film::gif(&made.frames, 10))?;
+    println!("{}: {} frames", clip.display(), made.frames.len());
+    if let Some(still) = &made.mid_load {
+        println!("{}", write("loading-mid-load.png", &film::png(still))?.display());
+    }
+    if let Some(still) = &made.window {
+        println!("{}", write("loading-window.png", &film::png(still))?.display());
+    }
+    println!("{}", made.line());
+    for (ms, fraction, stage) in &made.timeline {
+        println!("  {ms:>6.0} ms  {:>3.0}%  {}", fraction * 100.0, stage.label());
+    }
+    if let Some(progress) = &made.progress {
+        println!("{}", serde_json::to_string_pretty(progress).map_err(|why| why.to_string())?);
+    }
     Ok(())
 }
 

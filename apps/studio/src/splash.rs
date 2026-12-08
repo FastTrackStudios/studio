@@ -25,10 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use loading::{Opening, Progress, Report, Stage};
+use loading::{Opening, Progress};
 use serde::{Deserialize, Serialize};
 use studio::{hub::Hub, screen::Platform};
-use project::Project as _;
 use studio_engine::{Engine, load_feed::Feed};
 
 /// One line the splash reads.
@@ -48,20 +47,33 @@ pub enum Line {
 /// taken longer than the threshold, then the window, then every change.
 pub fn next_line(progress: &Progress, showing: bool, since_start_ms: f64) -> Option<Line> {
     if showing {
-        return Some(Line::Progress { progress: progress.clone() });
+        return Some(Line::Progress {
+            progress: progress.clone(),
+        });
     }
-    (!progress.finished() && since_start_ms >= loading::SPLASH_AFTER_MS).then(|| Line::Show { progress: progress.clone() })
+    (!progress.finished() && since_start_ms >= loading::SPLASH_AFTER_MS).then(|| Line::Show {
+        progress: progress.clone(),
+    })
 }
 
 /// Whether Studio started this way opens a session big enough to load:
 /// a folder or file that's there, hosted here, on a screen. A new
 /// session (a folder not made yet) opens at once: no splash.
-pub fn wanted(path: Option<&Path>, setlists: &[String], headless: bool, joining: bool, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+pub fn wanted(
+    path: Option<&Path>,
+    setlists: &[String],
+    headless: bool,
+    joining: bool,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
     if headless || joining || env("STUDIO_SPLASH").as_deref() == Some("0") {
         return None;
     }
     match path {
-        Some(path) if path.exists() => Some(path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())),
+        Some(path) if path.exists() => Some(
+            path.file_stem()
+                .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned()),
+        ),
         Some(_) => None,
         None => setlists.last().cloned(),
     }
@@ -78,7 +90,12 @@ impl Splash {
     /// only when told ([`Line::Show`]). `None` (and said why) if it can't start.
     pub fn spawn(name: &str) -> Option<Splash> {
         let me = std::env::current_exe().ok()?;
-        let spawned = Command::new(me).arg("splash").arg(name).stdin(Stdio::piped()).stdout(Stdio::null()).spawn();
+        let spawned = Command::new(me)
+            .arg("splash")
+            .arg(name)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn();
         match spawned {
             Ok(mut child) => {
                 let stdin = child.stdin.take()?;
@@ -109,7 +126,10 @@ impl Splash {
                 while !stopping.load(Ordering::Acquire) {
                     let version = feed.version();
                     if version != told || !showing {
-                        if let Some(line) = feed.progress().and_then(|progress| next_line(&progress, showing, started.elapsed().as_secs_f64() * 1_000.0)) {
+                        if let Some(line) = feed
+                            .progress()
+                            .and_then(|progress| next_line(&progress, showing, started.elapsed().as_secs_f64() * 1_000.0))
+                        {
                             showing |= matches!(line, Line::Show { .. });
                             if !splash.say(&line) {
                                 break;
@@ -146,32 +166,10 @@ impl Following {
     }
 }
 
-/// Every window given the project the engine opened, before any is shown:
-/// each reported to the load as it has it. Gives up after `within`
-/// (the windows then open as they are, and take the rest in as they run).
+/// Every window given the project before any is shown (`studio::opening`).
 pub fn catch_up(platforms: &[Platform], hub: &Rc<RefCell<Hub>>, engine: &Engine, now_ms: fn() -> f64, within: Duration) {
-    let _span = tracing::info_span!("windows.catch_up", windows = platforms.len()).entered();
-    let want = engine.project.state();
-    let (tracks, items) = (want.tracks.len(), want.items.all().len());
-    drop(want);
-    engine.loading.report(Report::Stage { stage: Stage::Windows, total: platforms.len() as u64 });
-    let deadline = Instant::now() + within;
-    let mut ready = vec![false; platforms.len()];
-    while ready.iter().any(|ready| !ready) && Instant::now() < deadline {
-        hub.borrow_mut().receive(now_ms());
-        for (platform, ready) in platforms.iter().zip(ready.iter_mut()).filter(|(_, ready)| !**ready) {
-            platform.studio.borrow_mut().receive(now_ms());
-            let has = platform.studio.borrow().project();
-            if has.tracks.len() == tracks && has.items.all().len() == items {
-                *ready = true;
-                engine.loading.item_once(Stage::Windows, &platform.studio.borrow().who().name, 0);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    if ready.iter().any(|ready| !ready) {
-        tracing::warn!(within_s = within.as_secs(), "the windows open before they had the whole project: they take the rest in as they run");
-    }
+    let studios: Vec<_> = platforms.iter().map(|platform| platform.studio.clone()).collect();
+    studio::opening::catch_up(&studios, hub, engine, now_ms, within, || {});
 }
 
 /// The load of `name` begun on `engine`, when the app opens one at start.
@@ -292,6 +290,7 @@ fn splash_window() -> dioxus::prelude::Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loading::Report;
 
     fn progress() -> Progress {
         Progress::began("Song", Opening::Session, 0.0)
@@ -300,7 +299,10 @@ mod tests {
     #[test]
     fn nothing_shows_before_the_threshold_then_the_window_then_every_change() {
         assert_eq!(next_line(&progress(), false, loading::SPLASH_AFTER_MS - 1.0), None);
-        assert!(matches!(next_line(&progress(), false, loading::SPLASH_AFTER_MS), Some(Line::Show { .. })));
+        assert!(matches!(
+            next_line(&progress(), false, loading::SPLASH_AFTER_MS),
+            Some(Line::Show { .. })
+        ));
         assert!(matches!(next_line(&progress(), true, 5_000.0), Some(Line::Progress { .. })));
     }
 
@@ -317,17 +319,34 @@ mod tests {
         let there = root.path().join("Song");
         std::fs::create_dir(&there).unwrap();
         assert_eq!(wanted(Some(&there), &[], false, false, &none), Some("Song".into()));
-        assert_eq!(wanted(Some(&root.path().join("New Song")), &[], false, false, &none), None, "a New project is instant");
+        assert_eq!(
+            wanted(Some(&root.path().join("New Song")), &[], false, false, &none),
+            None,
+            "a New project is instant"
+        );
         assert_eq!(wanted(Some(&there), &[], true, false, &none), None, "headless");
         assert_eq!(wanted(Some(&there), &[], false, true, &none), None, "joining: the host loaded it");
-        assert_eq!(wanted(None, &["recital".into()], false, false, &none), Some("recital".into()), "a setlist's first song");
+        assert_eq!(
+            wanted(None, &["recital".into()], false, false, &none),
+            Some("recital".into()),
+            "a setlist's first song"
+        );
         assert_eq!(wanted(None, &[], false, false, &none), None);
-        assert_eq!(wanted(Some(&there), &[], false, false, &|name| (name == "STUDIO_SPLASH").then(|| "0".into())), None, "turned off");
+        assert_eq!(
+            wanted(Some(&there), &[], false, false, &|name| (name == "STUDIO_SPLASH")
+                .then(|| "0".into())),
+            None,
+            "turned off"
+        );
     }
 
     #[test]
     fn lines_read_back_as_written() {
-        for line in [Line::Show { progress: progress() }, Line::Progress { progress: progress() }, Line::Close] {
+        for line in [
+            Line::Show { progress: progress() },
+            Line::Progress { progress: progress() },
+            Line::Close,
+        ] {
             let text = serde_json::to_string(&line).unwrap();
             assert_eq!(serde_json::from_str::<Line>(&text).unwrap(), line);
         }
