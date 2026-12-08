@@ -1304,3 +1304,63 @@ fn a_hand_edit_to_an_effect_file_plays_within_a_tenth_of_a_second() {
     assert!((210..=225).contains(&after), "par 1 glows at 0.85 after the edit ({after})");
     assert!(took < std::time::Duration::from_millis(150), "seen in {took:?}");
 }
+
+/// A setlist's songs built ahead are built again when the effect library
+/// changes an effect they play: song 2, cooked with a user glow at 0.4
+/// while song 1 is open, comes in at 0.85 after the file is updated.
+#[test]
+fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    use studio_engine::{Config, EngineAction, Output};
+    let root = tempfile::tempdir().unwrap();
+    let library = root.path().join("effects");
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::write(library.join("test-glow.luau"), glow("0.4")).unwrap();
+    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.open_effect_library(&library);
+    let left = LaneId(1);
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(left, "Left")
+        }],
+        clips: BTreeMap::new(),
+    }
+    .apply(&Edit::AddClip {
+        clip: Clip::new(ClipId(1), left, 0.0, 64.0, ClipContent::effect("test glow", None)),
+    })
+    .unwrap();
+    for n in 1..=2 {
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).unwrap();
+        let description = folder.join("song.json");
+        std::fs::write(&description, serde_json::to_string(&project_of(&item)).unwrap()).unwrap();
+        engine.open(&description).unwrap();
+        engine.save().unwrap();
+        std::fs::remove_file(description).unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    for n in 1..=2 {
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !engine.setlist_ready().unwrap().done {
+        assert!(std::time::Instant::now() < deadline, "made ready within ten seconds");
+        std::thread::yield_now();
+    }
+
+    // Updated through the action (it plays from the next frame), while
+    // song 1 is open: song 2's lights, built ahead, are built again.
+    press(&engine, serde_json::json!({ "action": "effect_library.update_effect_file", "name": "test glow", "source": glow("0.85") }));
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 1.5);
+    let level = universe_one(&engine)[0];
+    assert!((210..=225).contains(&level), "song 2's par 1 glows at 0.85, not the 0.4 it was built with ({level})");
+}

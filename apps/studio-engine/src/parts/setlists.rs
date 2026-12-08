@@ -82,8 +82,10 @@ impl Engine {
             let plays = mix.kinds.players().find(|part| part.kind() == lighting_item::KIND).map(|part| project_graph::Plays { kind: part.kind(), outputs: part.outputs() });
             (mix.lighting.clone(), plays)
         };
+        let cooking = Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default(), mix: Arc::downgrade(&self.mix) };
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).cooked_ahead = Some(cooking.clone());
         let stage = SetStage {
-            lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default(), mix: self.mix.clone() },
+            lighting: cooking.clone(),
             mix: self.mix.clone(),
             switch_to: self.switch_to.clone(),
             land_on: self.land_on.clone(),
@@ -291,12 +293,24 @@ pub(crate) struct Cooking {
     /// Each song's lights, and a copy ready to offer (taken whole, so a
     /// switch copies nothing; another copy made after, off the switch).
     pub(crate) cooked: Arc<Mutex<Kept>>,
-    /// The engine's mix, for the effect library its stage lays in.
-    pub(crate) mix: Arc<Mutex<Mix>>,
+    /// The engine's mix, for the effect library its stage lays in (weak:
+    /// the mix keeps this, to build songs again when the library changes).
+    pub(crate) mix: std::sync::Weak<Mutex<Mix>>,
 }
 
-/// Each song's lights by folder, and its copy ready to offer.
-type Kept = std::collections::HashMap<std::path::PathBuf, (lighting_item_player::Cooked, Option<lighting_item_player::Cooked>)>;
+/// Each song's lights by folder, its copy ready to offer, and what they
+/// were built from.
+type Kept = std::collections::HashMap<std::path::PathBuf, Song>;
+
+/// A song's lights built ahead.
+pub(crate) struct Song {
+    cooked: lighting_item_player::Cooked,
+    spare: Option<lighting_item_player::Cooked>,
+    /// Its project, to build it again from.
+    project: Arc<ProjectState>,
+    /// The library's files it plays, as they were ([`library_stamp`]).
+    stamp: u64,
+}
 
 impl Cooking {
     fn key(folder: &Path) -> std::path::PathBuf {
@@ -306,17 +320,24 @@ impl Cooking {
     /// `project`'s lights (the song in `folder`) built now, kept for when
     /// it comes in. Nothing for a song with no lighting items.
     fn cook(&self, folder: &Path, project: &ProjectState) {
+        self.cook_shared(Self::key(folder), Arc::new(project.clone()));
+    }
+
+    fn cook_shared(&self, key: std::path::PathBuf, project: Arc<ProjectState>) {
         let Some(plays) = &self.plays else { return };
-        let timeline = lighting_timeline(project, plays);
+        let timeline = lighting_timeline(&project, plays);
         if timeline.is_empty() {
             return;
         }
-        let rig = show_import::pairing::rig(project);
+        let rig = show_import::pairing::rig(&project);
         let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
-        let library = self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
-        if let Some(library) = library {
-            library.0.with(|library| super::mix::lay_library(&mut stage, library));
-        }
+        let stamp = match self.library() {
+            Some(library) => library.0.with(|library| {
+                super::mix::lay_library(&mut stage, library);
+                library_stamp(library, &timeline, &project)
+            }),
+            None => 0,
+        };
         let song = lighting_item_player::Cook {
             stage,
             show: &project.show.lists,
@@ -327,8 +348,27 @@ impl Cooking {
             palettes: &project.show.palettes,
         };
         let cooked = self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ);
-        let spare = cooked.clone();
-        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(Self::key(folder), (cooked, Some(spare)));
+        let spare = Some(cooked.clone());
+        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Song { cooked, spare, project, stamp });
+    }
+
+    fn library(&self) -> Option<Arc<Traced<effect_library_folder::FolderLibrary>>> {
+        self.mix.upgrade()?.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone()
+    }
+
+    /// Every song built ahead whose library files changed since (an
+    /// effect, a MAtricks preset or a module it plays) built again, now.
+    pub(crate) fn cook_again(&self) {
+        let Some(plays) = &self.plays else { return };
+        let Some(library) = self.library() else { return };
+        let songs: Vec<(std::path::PathBuf, Arc<ProjectState>, u64)> =
+            self.cooked.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(key, song)| (key.clone(), song.project.clone(), song.stamp)).collect();
+        for (key, project, stamp) in songs {
+            let now = library.0.with(|library| library_stamp(library, &lighting_timeline(&project, plays), &project));
+            if now != stamp {
+                self.cook_shared(key, project);
+            }
+        }
     }
 
     /// The song's lights built ahead, a copy, taken whole: the one kept
@@ -337,13 +377,13 @@ impl Cooking {
     fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
         let key = Self::key(folder);
         let mut cooked = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
-        let (kept, spare) = cooked.get_mut(&key)?;
+        let Song { cooked: kept, spare, .. } = cooked.get_mut(&key)?;
         let taken = spare.take().unwrap_or_else(|| kept.clone());
         drop(cooked);
         let again = self.cooked.clone();
         let spawned = std::thread::Builder::new().name("setlist lights copy".into()).spawn(move || {
             let mut cooked = again.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((kept, spare @ None)) = cooked.get_mut(&key) {
+            if let Some(Song { cooked: kept, spare: spare @ None, .. }) = cooked.get_mut(&key) {
                 *spare = Some(kept.clone());
             }
         });
@@ -356,6 +396,31 @@ impl Cooking {
     fn forget(&self) {
         self.cooked.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
+}
+
+/// A stamp of the library's files `timeline` and `project`'s show name (as
+/// a quoted string anywhere in them): each one's source, and the modules
+/// when it names any. The same stamp, the same lights.
+fn library_stamp(library: &light_effect_library::Library, timeline: &[item::Item], project: &ProjectState) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let text = serde_json::to_string(&(timeline, &project.show)).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut named = false;
+    for entry in library.entries() {
+        let quoted = serde_json::to_string(&entry.name).unwrap_or_default();
+        if text.contains(&quoted) {
+            named = true;
+            entry.name.hash(&mut hasher);
+            library.source(&entry.name).hash(&mut hasher);
+        }
+    }
+    if named {
+        for module in library.modules() {
+            module.hash(&mut hasher);
+            library.module(module).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 /// Every lighting track's items, in track order, as the players follow
