@@ -187,6 +187,10 @@ impl Mixdown for EngineMixdown {
         }
     }
 
+    fn keeps_analysis(&self) -> bool {
+        self.session.folder().is_some()
+    }
+
     fn content_key(&self) -> u64 {
         crate::song_analysis::content_key(&self.project.state())
     }
