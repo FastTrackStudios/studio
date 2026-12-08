@@ -197,6 +197,8 @@ pub struct Screen {
     pub hearing: Signal<setlist::Hearing>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
+    /// The link's follow offset, ms (`transport_link.set_follow_offset`).
+    pub link_offset: Signal<f64>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -372,6 +374,7 @@ impl Screen {
             hearing: Signal::new(setlist::Hearing::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
+            link_offset: Signal::new(0.0),
             transport: Signal::new(Shown {
                 playing: false,
                 looping: false,
@@ -1548,18 +1551,22 @@ impl Screen {
     /// and the song Ableton is in: the mode selector's, told when changed.
     fn follow_link(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let (following, hearing, song) = {
+        let (following, hearing, song, offset) = {
             let hub = hub.borrow();
             let engine = hub.engine();
             let following = engine.following();
+            let offset = engine.follow_offset_ms();
             let hearing = engine.hearing();
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
             };
-            (following, hearing, song)
+            (following, hearing, song, offset)
         };
-        let (mut link, mut heard, mut link_song) = (self.link, self.hearing, self.link_song);
+        let (mut link, mut heard, mut link_song, mut link_offset) = (self.link, self.hearing, self.link_song, self.link_offset);
+        if *link_offset.peek() != offset {
+            link_offset.set(offset);
+        }
         if *link.peek() != following {
             link.set(following);
         }
@@ -1575,7 +1582,7 @@ impl Screen {
     /// then how songs are heard (reference mode).
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
         let Some(hub) = &self.platform.hub else { return };
-        let (changes, hearing) = crate::link_mode::actions(choice);
+        let (changes, hearing) = crate::link_mode::actions(choice, *self.link_offset.peek());
         let by = self.platform.studio.borrow().who().author;
         let mut refused = self.refused;
         for change in changes {
@@ -1767,6 +1774,7 @@ pub fn App() -> Element {
                 hearing: screen.hearing,
                 song: screen.link_song,
                 open: screen.link_menu,
+                offset: screen.link_offset,
                 on_choose: {
                     let screen = screen.clone();
                     move |choice| screen.choose_link_mode(choice)

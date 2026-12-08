@@ -153,6 +153,10 @@ pub enum Choice {
     Detached,
     /// Reference mode on or off.
     Reference(bool),
+    /// The follow offset a step later (`true`) or earlier.
+    Offset {
+        later: bool,
+    },
 }
 
 /// One line of the menu.
@@ -180,10 +184,31 @@ pub fn items(following: &Following, hearing: Hearing) -> Vec<Item> {
     ]
 }
 
+/// How far one press of the follow offset's buttons moves it, ms.
+pub const OFFSET_STEP_MS: f64 = 5.0;
+
+/// The follow offset a step from `now`, on the step's grid (60 → 65, 11.6
+/// → 15), within what the link takes.
+pub fn offset_after(now: f64, later: bool) -> f64 {
+    let step = if later { OFFSET_STEP_MS } else { -OFFSET_STEP_MS };
+    let on_grid = (now / OFFSET_STEP_MS).round() * OFFSET_STEP_MS;
+    (on_grid + step).clamp(-transport_link::FOLLOW_OFFSET_MAX_MS, transport_link::FOLLOW_OFFSET_MAX_MS)
+}
+
+/// The follow offset, in words: how much later Ableton's sound is than
+/// the place it sends.
+pub fn offset_words(ms: f64) -> String {
+    if ms.abs() < 0.05 {
+        "none".to_owned()
+    } else {
+        format!("{ms:+.0} ms (Ableton heard later)")
+    }
+}
+
 /// What a choice does: link actions for the engine, and how songs are
 /// heard. The modes keep their settings (the port, the remote), so each
-/// is the mode alone.
-pub fn actions(choice: Choice) -> (Vec<transport_link::LinkAction>, Option<Hearing>) {
+/// is the mode alone; the offset moves a step from `offset_ms`.
+pub fn actions(choice: Choice, offset_ms: f64) -> (Vec<transport_link::LinkAction>, Option<Hearing>) {
     use transport_link::LinkAction;
     let set = |mode| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None }];
     match choice {
@@ -191,6 +216,12 @@ pub fn actions(choice: Choice) -> (Vec<transport_link::LinkAction>, Option<Heari
         Choice::Remote => (set(LinkMode::Remote), None),
         Choice::Detached => (set(LinkMode::Detached), None),
         Choice::Reference(on) => (Vec::new(), Some(if on { Hearing::Reference } else { Hearing::Stems })),
+        Choice::Offset { later } => (
+            vec![LinkAction::SetFollowOffset {
+                ms: offset_after(offset_ms, later),
+            }],
+            None,
+        ),
     }
 }
 
@@ -240,6 +271,7 @@ pub fn Menu(
     hearing: ReadSignal<Hearing>,
     song: ReadSignal<Option<String>>,
     open: Signal<bool>,
+    offset: ReadSignal<f64>,
     on_choose: EventHandler<Choice>,
 ) -> Element {
     let mut open = open;
@@ -269,6 +301,33 @@ pub fn Menu(
                     div { style: "width:8px; height:8px; border-radius:4px; background:{colour};" }
                     "{health_words(following.health())}"
                 }
+                // The follow offset, nudged a step at a time (the menu stays
+                // open while it's tuned by ear).
+                if linked(&following) {
+                    div {
+                        style: "display:flex; align-items:center; gap:6px; font-size:11px; line-height:15px; margin-top:4px;",
+                        span { style: "flex:none; width:82px; color:{DIM}; font-weight:600;", "Follow offset" }
+                        button {
+                            style: "{STEP_STYLE}",
+                            title: "Ableton heard {OFFSET_STEP_MS} ms sooner",
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                on_choose.call(Choice::Offset { later: false });
+                            },
+                            "−"
+                        }
+                        span { style: "flex:1 1 0; min-width:0; color:{TEXT}; text-align:center;", "{offset_words(offset())}" }
+                        button {
+                            style: "{STEP_STYLE}",
+                            title: "Ableton heard {OFFSET_STEP_MS} ms later",
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                on_choose.call(Choice::Offset { later: true });
+                            },
+                            "+"
+                        }
+                    }
+                }
             }
             for item in menu {
                 button {
@@ -286,6 +345,10 @@ pub fn Menu(
         }
     }
 }
+
+/// A follow offset button.
+const STEP_STYLE: &str = "flex:none; width:26px; height:22px; border:1px solid #2a2c31; border-radius:6px; background:#26292f; color:#e5e7eb; \
+                          font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; padding:0;";
 
 fn health_words(health: Health) -> &'static str {
     match health {
@@ -395,10 +458,41 @@ mod tests {
     #[test]
     fn each_choice_s_actions() {
         let set = |mode| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None }];
-        assert_eq!(actions(Choice::Follow), (set(LinkMode::Follow), None));
-        assert_eq!(actions(Choice::Remote), (set(LinkMode::Remote), None));
-        assert_eq!(actions(Choice::Detached), (set(LinkMode::Detached), None));
-        assert_eq!(actions(Choice::Reference(true)), (vec![], Some(Hearing::Reference)));
-        assert_eq!(actions(Choice::Reference(false)), (vec![], Some(Hearing::Stems)));
+        assert_eq!(actions(Choice::Follow, 0.0), (set(LinkMode::Follow), None));
+        assert_eq!(actions(Choice::Remote, 0.0), (set(LinkMode::Remote), None));
+        assert_eq!(actions(Choice::Detached, 0.0), (set(LinkMode::Detached), None));
+        assert_eq!(actions(Choice::Reference(true), 0.0), (vec![], Some(Hearing::Reference)));
+        assert_eq!(actions(Choice::Reference(false), 0.0), (vec![], Some(Hearing::Stems)));
+        assert_eq!(
+            actions(Choice::Offset { later: true }, 60.0),
+            (vec![LinkAction::SetFollowOffset { ms: 65.0 }], None)
+        );
+        assert_eq!(
+            actions(Choice::Offset { later: false }, 60.0),
+            (vec![LinkAction::SetFollowOffset { ms: 55.0 }], None)
+        );
+    }
+
+    /// The recital's 60 ms was set by an agent (`transport_link.set_follow_offset`)
+    /// and the setlist file; the menu nudges it by ear, a step at a time.
+    #[test]
+    fn the_follow_offset_moves_a_step_on_its_grid_within_a_second() {
+        assert_eq!(offset_after(60.0, true), 65.0);
+        assert_eq!(offset_after(11.6, true), 15.0, "onto the grid");
+        assert_eq!(offset_after(0.0, false), -5.0, "earlier than the place sent is allowed");
+        assert_eq!(
+            offset_after(998.0, true),
+            transport_link::FOLLOW_OFFSET_MAX_MS,
+            "never past what the link takes"
+        );
+        assert!(
+            transport_link::Link::default()
+                .apply(&LinkAction::SetFollowOffset {
+                    ms: offset_after(-1_000.0, false)
+                })
+                .is_ok()
+        );
+        assert_eq!(offset_words(60.0), "+60 ms (Ableton heard later)");
+        assert_eq!(offset_words(0.0), "none");
     }
 }
