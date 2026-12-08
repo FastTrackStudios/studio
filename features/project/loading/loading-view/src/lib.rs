@@ -27,7 +27,7 @@ pub const STAGE_HEIGHT: f64 = 24.0;
 pub const PROBLEM: &str = "loading.problem";
 pub const PROBLEM_HEIGHT: f64 = 34.0;
 /// The splash window's size, px: the card, every stage, and room for a few problems.
-pub const WINDOW: (f64, f64) = (560.0, SPLASH_HEIGHT + 7.0 * STAGE_HEIGHT + 16.0 + 4.0 * PROBLEM_HEIGHT + 16.0);
+pub const WINDOW: (f64, f64) = (560.0, SPLASH_HEIGHT + 8.0 * STAGE_HEIGHT + 16.0 + 4.0 * PROBLEM_HEIGHT + 16.0);
 
 /// `bytes` as a person reads a size: `210 MB`, `1.4 GB`.
 pub fn size(bytes: u64) -> String {
@@ -55,6 +55,7 @@ fn things(stage: Stage) -> (&'static str, &'static str) {
         Stage::Instruments => ("instrument", "instruments"),
         Stage::Lighting => ("light show", "light shows"),
         Stage::Charts => ("chart", "charts"),
+        Stage::Windows => ("window", "windows"),
     }
 }
 
@@ -90,7 +91,7 @@ pub fn splash_values(progress: &Progress) -> Values {
     let stage = progress.stage(progress.current_stage());
     let item = progress.now.as_ref().map_or("", |(_, item)| item.as_str());
     let problems = progress.problem_count();
-    let label = if progress.finished() { "Opening the windows" } else { stage.stage.label() };
+    let label = if progress.finished() { "Ready" } else { stage.stage.label() };
     Values::new()
         .text("load.name", &progress.name)
         .text("load.stage", label)

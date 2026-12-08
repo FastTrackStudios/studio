@@ -66,9 +66,10 @@ fn opening_a_session_reports_each_file_and_effect_and_its_problems_to_the_end() 
     assert_eq!(progress.name, "My Song");
     assert!(progress.finished(), "the engine finished a load it began");
     assert_eq!(progress.fraction(), 1.0);
-    for stage in Stage::ALL {
+    for stage in Stage::ALL.into_iter().filter(|stage| *stage != Stage::Windows) {
         assert_eq!(progress.stage(stage).state, StageState::Done, "{stage:?}");
     }
+    assert_eq!(progress.stage(Stage::Windows).state, StageState::Waiting, "the windows are an app's");
     let reading = progress.stage(Stage::Reading);
     assert!(reading.done == 1 && reading.bytes > 0, "the history read: {reading:?}");
     let media = progress.stage(Stage::Media);

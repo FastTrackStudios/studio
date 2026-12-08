@@ -47,11 +47,14 @@ pub enum Stage {
     Lighting,
     /// The charts read.
     Charts,
+    /// The app's windows given the project, and their first frame drawn:
+    /// the app's to report (the engine's part is over by then).
+    Windows,
 }
 
 impl Stage {
     /// Every stage, in load order.
-    pub const ALL: [Stage; 7] = [Stage::Reading, Stage::Building, Stage::Media, Stage::Effects, Stage::Instruments, Stage::Lighting, Stage::Charts];
+    pub const ALL: [Stage; 8] = [Stage::Reading, Stage::Building, Stage::Media, Stage::Effects, Stage::Instruments, Stage::Lighting, Stage::Charts, Stage::Windows];
 
     /// What a person reads while it runs.
     pub fn label(self) -> &'static str {
@@ -63,20 +66,23 @@ impl Stage {
             Stage::Instruments => "Loading instruments",
             Stage::Lighting => "Preparing lighting",
             Stage::Charts => "Reading charts",
+            Stage::Windows => "Opening the windows",
         }
     }
 
     /// Its share of the bar, roughly its share of a big session's load
-    /// (the golden session: reading and the media and effects dominate).
+    /// (the golden session: reading, media and effects dominate; then the
+    /// windows taking the project in).
     fn weight(self) -> u64 {
         match self {
-            Stage::Reading => 40,
+            Stage::Reading => 35,
             Stage::Building => 10,
-            Stage::Media => 25,
+            Stage::Media => 20,
             Stage::Effects => 15,
             Stage::Instruments => 5,
             Stage::Lighting => 3,
             Stage::Charts => 2,
+            Stage::Windows => 10,
         }
     }
 }
@@ -427,6 +433,7 @@ mod tests {
             Report::Stage { stage: Stage::Instruments, total: 0 },
             Report::Stage { stage: Stage::Lighting, total: 0 },
             Report::Stage { stage: Stage::Charts, total: 0 },
+            Report::Stage { stage: Stage::Windows, total: 1 },
             Report::Stage { stage: Stage::Media, total: 4 },
             Report::Stage { stage: Stage::Effects, total: 2 },
             item(Stage::Media, "1.wav", 1),
@@ -435,6 +442,7 @@ mod tests {
             item(Stage::Media, "3.wav", 1),
             item(Stage::Media, "4.wav", 1),
             item(Stage::Effects, "Comp on Bass", 0),
+            item(Stage::Windows, "You", 0),
             Report::Finished,
         ];
         for (n, report) in reports.iter().enumerate() {
@@ -449,8 +457,8 @@ mod tests {
     #[test]
     fn the_bar_is_halfway_through_media_when_half_the_files_are_in() {
         let progress = run(&[Report::StageDone { stage: Stage::Reading }, Report::StageDone { stage: Stage::Building }, Report::Stage { stage: Stage::Media, total: 2 }, item(Stage::Media, "1.wav", 1)]);
-        // Reading 40 + building 10 + half of media's 25, of every stage's 100.
-        assert_eq!(progress.shown, 625);
+        // Reading 35 + building 10 + half of media's 20, of every stage's 100.
+        assert_eq!(progress.shown, 550);
     }
 
     #[test]
