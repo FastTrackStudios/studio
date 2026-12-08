@@ -208,6 +208,9 @@ dock-model.workspace = true
 dioxus.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
+# What opening a session is doing (`splash.rs`), and the splash drawn from it.
+loading.workspace = true
+loading-view.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 app-shell = { workspace = true, optional = true }

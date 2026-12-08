@@ -24,6 +24,8 @@ pub mod counts;
 pub mod harness;
 #[cfg(feature = "showcase")]
 pub mod trace;
+#[cfg(feature = "showcase")]
+pub mod loading_film;
 pub mod agent;
 pub mod scripting;
 pub mod benchrun;
@@ -42,6 +44,7 @@ pub mod library;
 pub mod link_mode;
 pub mod live;
 pub mod meter;
+pub mod opening;
 pub mod presses;
 pub mod rehearse;
 pub mod screen;

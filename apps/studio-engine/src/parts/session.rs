@@ -95,9 +95,27 @@ impl Engine {
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         refuse_old(path)?;
+        // A load of its own, unless the caller began one (and finishes it).
+        let name = path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let opening = if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) { loading::Opening::Session } else { loading::Opening::Import };
+        let own = self.loading.begin_unless_loading(&name, opening);
+        let opened = self.open_reported(path);
+        if let Err(why) = &opened {
+            self.loading.problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
+        }
+        self.loading.engine_done();
+        if own {
+            self.loading.finish();
+        }
+        opened
+    }
+
+    /// [`open`](Self::open)'s work, reported into the load going on.
+    fn open_reported(&self, path: &Path) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
+            self.report_reading(folder);
             self.media_in(folder);
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
             // Its on-open steps: the venue paired, the drums' markers made
@@ -106,6 +124,7 @@ impl Engine {
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
+        self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(shown.clone())), std::fs::metadata(path).map_or(0, |found| found.len()));
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
         let (building, not_carried) = if is("rpp") {
             let file = rpp::parse_project_text(&text).map_err(|why| OpenError::NotAReaperProject {
@@ -123,6 +142,14 @@ impl Engine {
         actions.extend(building);
         self.project.execute_all(actions)?;
         Ok(Open::Imported(not_carried))
+    }
+
+    /// What reading `folder`'s session takes in: its history, else its text.
+    fn report_reading(&self, folder: &Path) {
+        let history = folder.join(session_history::HISTORY);
+        let read = if history.exists() { history } else { folder.join(format!("{}.{}", folder.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), session_history::EXTENSION)) };
+        let bytes = std::fs::metadata(&read).map_or(0, |found| found.len());
+        self.loading.reading(&crate::load_feed::file_name(&media::MediaId(read.display().to_string())), bytes);
     }
 
     /// Make a new, empty session in `folder` and open it. Refused if the

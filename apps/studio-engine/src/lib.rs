@@ -33,6 +33,7 @@ use std::{
 mod automate;
 pub mod colours;
 mod effects;
+pub mod load_feed;
 mod guard;
 pub use guard::BufferGuard;
 use chart_heard as heard;
@@ -279,6 +280,9 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// What opening a session is doing right now (`loading`'s progress):
+    /// what the splash, a window's in-place view and an agent read.
+    pub loading: load_feed::Feed,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
     /// The video kind's player part: its decoder, reader and frame pool.
@@ -619,7 +623,13 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     };
     let store = Arc::new(Traced(store));
     let streamed = store.clone();
-    let media: MediaStoreRef = store;
+    // Each file loaded is reported to the load going on, by name.
+    let feed = load_feed::Feed::default();
+    let media: MediaStoreRef = Arc::new(load_feed::Reporting {
+        inner: store,
+        feed: feed.clone(),
+        folder: Mutex::new(PathBuf::from(".")),
+    });
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
@@ -687,9 +697,16 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
         made_effects: 0,
+        loading: feed.clone(),
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
+    // First of the followers: a load's counts, once the project is read,
+    // before the mix makes anything from it.
+    {
+        let feed = feed.clone();
+        session.on_change(move |project| feed.plan(project));
+    }
     let following = mix.clone();
     session.on_change(move |project| {
         let mut mix = following.lock().unwrap_or_else(PoisonError::into_inner);
@@ -785,6 +802,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         song_listening: Mutex::default(),
         media_folder,
         media,
+        loading: feed,
         streamed,
         video: video.clone(),
         capture: Mutex::new(Capture {
@@ -936,6 +954,7 @@ impl Engine {
             | Action::Room(_)
             | Action::Read(
                 ReadAction::GetSetlists
+                | ReadAction::GetEventReport { .. }
                 | ReadAction::GetSetlist { .. }
                 | ReadAction::GetLibrary { .. }
                 | ReadAction::GetSetlistProblems

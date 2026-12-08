@@ -15,8 +15,10 @@ someone saves the song.)
 
 | Crate | Kind | What it is |
 |---|---|---|
+| `people/people` | contract | People (a name in a file), the seat vocabulary (Vocals, Guitar, Acoustic, Sax, FOH, Lights…; each seat's family is the team it's shown in: Vocals, Band, Tech), teams (rosters) |
+| `events/event-report` | library | An event's views as data and printable text: show order, tech sheet, teams, one person's schedule |
 | `songs/song` | contract | A song (id, title, artist, writers, CCLI, session folder and arrangements by relative path, key, tempo, length, tags, energy, colour, notes, chart) and the library: put, remove |
-| `setlists/setlist` | contract | Setlists (details, entries: songs with this set's key/arrangement/tempo, sections, items; notes, colour, stop or segue), series, every setlist action; playing one (`Stage`, `PerformAction`); the `SetlistStore` and `SetPerformer` services |
+| `setlists/setlist` | contract | Setlists (details, lineup, entries: songs with this set's key/arrangement/tempo, sections, items; notes, colour, stop or segue), events (show order, crew, recurring events), every setlist action; playing one (`Stage`, `PerformAction`); the `SetlistStore` and `SetPerformer` services |
 | `setlists/setlist-files` | impl | The files (Styx, like `.session`) and `FolderStore`; old Studio's `.setlist` files mapped |
 | `setlists/setlist-fake` | fake | A store in memory |
 | `setlists/setlist-conformance` | conformance | What every store and every performer promises |
@@ -61,7 +63,7 @@ by place, so it opens wherever the songs' folder is:
 
 ```text
 // A setlist: Studio reads and writes it. Songs are named by their id.
-version 1
+version 2
 id main_2026-12-06
 name "Sunday Morning"
 date 2026-12-06
@@ -70,7 +72,7 @@ call 08:00
 venue "Main Hall"
 size 4
 colour #3366ff
-series main
+event main
 notes "Communion Sunday"
 entries (
     {id 1, section "Top Set"}
@@ -81,7 +83,7 @@ entries (
 )
 ```
 
-A **series** is `<id>.series` in the setlists' folder (`days (sunday wednesday)`).
+Events, people and teams are files there too (below).
 
 Every file: a `version` line, one field a line in a fixed order, defaults left
 out, ids written in the text; read back exactly (round-trip and property
@@ -99,6 +101,109 @@ in this form only when it's changed, its old text kept once beside it as
 `<name>.setlist.v0`, so nothing the owner has is lost. (Until the swap, old
 Studio can't read a setlist the rewrite has changed: change shared setlists
 from one Studio at a time.)
+
+## Events, lineups and people
+
+An **event** is a dated occasion holding several setlists: a recital of
+eight bands, a Sunday with a pre-service set and a main set. It is
+`<name>.event` anywhere under the setlists' folder:
+
+```text
+// An event: Studio reads and writes it. Setlists are named by their id.
+version 2
+id spring-recital
+name "Spring Recital"
+date 2027-05-01
+call 17:00
+starts 18:30
+ends 20:30
+venue "Hall B"
+monitors ("IEM 1" "IEM 2" "IEM 3" "IEM 4" "AUX 1" "Drums" "Wedge")
+tech "Spare DI at stage left"
+crew (
+    {seat foh, person tess-vale}
+    {seat lights, person ollie-sand}
+)
+order (
+    {starts 18:30, ends 19:00, items ({set band-1a} {item changeover, title "Switch over"} {set band-1b})}
+    {starts 19:00, ends 19:30, items ({set band-2a} {item changeover, title "Switch over"} {open "Band 2b"})}
+)
+```
+
+- **The show order** is a list of slots; each slot has a time range and,
+  in order, setlists (`set`), sets still to come with no setlist (`open`:
+  a slot can hold one band, or a placeholder filled in later) and items
+  that aren't sets (`item`: a switch over, an intermission).
+- **Links both ways.** A setlist in a show order says so (`event
+  spring-recital` in its file); the event names it. `Setlists::apply`
+  keeps the two true: placing a setlist moves it out of any other show
+  order, dropping it unlinks it, deleting it takes it out, a copy isn't
+  placed. A setlist made in an event gets a slot of its own at the end.
+- **The crew** (Tech for that night: FOH, monitors, lights, video, stage)
+  is the event's lineup, with no songs.
+- **Recurring events** replace series. `recurs (sunday)` makes an event
+  recurring (it has no show order of its own). A one-set service (a weekly
+  youth night) has setlists as its meetings, `<event>_<date>`, exactly as
+  a series did. A night of several sets has occurrences that are events
+  (`create_occurrence`: `<event>_<date>`, `of <event>`, with the recurring
+  one's name, times, venue, notes, monitors and crew), each with its own
+  show order. Old `.series` files are read as recurring events; the first
+  change writes `<id>.event` and keeps the old text as `<id>.series.v0`.
+  A setlist's `series` key (version 1) reads as `event`.
+
+A setlist's **lineup** is who's on it: its band and vocalists.
+
+```text
+lineup (
+    {seat vocals, person amy-north}
+    {seat guitar, number 1, person jo-park}
+    {seat guitar, number 2, person lee-cho, notes "DI 4"}
+    {seat acoustic-guitar, person lee-cho, songs (2)}
+    {seat keys, person gus-fair, then ({person kim-ode, at 3})}
+    {seat bgv, person rae-lund, songs (1 3)}
+)
+players (
+    {person lee-cho, monitor "IEM 3"}
+    {person rae-lund, monitor "AUX 1", notes "Wedge"}
+)
+```
+
+- A **position** is a seat of the vocabulary, numbered when a band has
+  more than one (Guitar 1, Guitar 2: the number is the band's label for
+  that line), with its own notes (input, DI).
+- **One person, several positions**: Lee holds Guitar 2 and Acoustic; a
+  position with `songs` is played on those songs only (acoustic on song
+  2, BGV on songs 1 and 3, a lead vocal). Their **monitor** is theirs,
+  once, in `players`; with the event's `monitors` list it must be one of
+  those.
+- **A seat changing hands mid-set**: a position's holders in running
+  order; `then ({person kim-ode, at 3})` hands keys over at entry 3, and
+  turns (A, B, A) are more holders. `at later` is a hand-over whose song
+  isn't decided yet: shown to tech, and until it's set the one before keeps
+  the seat. A song moved so that hand-overs would run backwards is refused;
+  a song removed makes its hand-over `later` again.
+- Teams follow the seats' families: Vocals (vocals, lead vocal, BGV,
+  choir), Band (every instrument, direction) and Tech (the crew).
+
+**People** are `People/<key>.person` (key, name, the seats they can do,
+contact, colour, notes) and **teams** are rosters, `Teams/<id>.team`, both
+in the setlists' folder. A lineup names people by key; a person still in
+a lineup, a crew or a team can't be removed.
+
+**Reports** (`event-report`, served as `read.get_event_report {event,
+report}`; answers `{report, text}`): `show_order` (times, sets, who plays
+what, songs with their song-only parts and hand-overs), `tech_sheet` (per
+band: Name · Plays · Assignment · Notes, then each hand-over with both
+monitors; the crew; open sets), `teams` (Tech, then each set's Vocals and
+Band) and `schedule {person}` (one person's night: every set, what they
+play, their monitor, their songs). The text prints; a screen draws the
+data. From a folder: `cargo run -p setlist-files --example event_report --
+<setlists folder> <event> tech-sheet`.
+
+Why not "a setlist is the plan for one date" alone (#984's first answer):
+a night with several bands is several plans (each band its lineup,
+songs and rehearsals) that share a date, a crew and an order, so the
+event holds them and each stays a setlist that plays as one today.
 
 ## Where the old model was changed, and why
 
@@ -123,7 +228,7 @@ from one Studio at a time.)
   across moves; the next is one past the highest.
 - **Move is "to a place".** Old Studio had `move_by` (±n) and `move_before`;
   `MoveEntry { to }` covers both and old `SESSION_SONG_SET`'s `to`.
-- **Not carried here:** a set's band and seats, rehearsals, the calendar,
+- **Not carried here:** rehearsals, the calendar,
   sharing a set with another org, and a song's sharing (all were Drive
   documents and Drive projects; they belong with organisations and the
   calendar, not in a setlist file); the per-org "use" of a song (its org
@@ -160,7 +265,7 @@ song 1's last sample on frame 23,999 and song 2's first on 24,000.
 - **Transpose audio.** An entry's key moves the song's key, its chart and its
   items' pitch values; whether audio is heard pitched depends on the items'
   pitch being played (the pitch engine), which is the charting/key side's.
-- Share a setlist with another organisation, seat a band, plan rehearsals, put
+- Share a setlist with another organisation, plan rehearsals, put
   a setlist on the calendar (see "not carried").
 - See or edit any of it on a screen (screens weren't this task).
 - Drive it by name from the CLI, MCP or HTTP: the actions table

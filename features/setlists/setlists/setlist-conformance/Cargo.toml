@@ -13,5 +13,6 @@ kind = "conformance"
 
 [dependencies]
 setlist.workspace = true
+people.workspace = true
 song.workspace = true
 song-key.workspace = true

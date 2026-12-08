@@ -20,6 +20,8 @@ thread_local! {
     static PLATFORMS: RefCell<Vec<Platform>> = const { RefCell::new(Vec::new()) };
     // layout:allow(static) each window's title, handed from `main` with the platforms
     static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    // layout:allow(static) what happens at the main window's first frame (the splash closes), handed from `main`
+    static FIRST_FRAME: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
 }
 
 /// A pop-out's id for the `n`th person (from 0).
@@ -29,9 +31,10 @@ fn window_of(n: usize) -> WindowId {
 
 /// Open a window for each platform, titled as `titles` says (the OS
 /// window's title: what the desktop places it by), and run until they're
-/// closed.
-pub fn run(platforms: Vec<Platform>, titles: Vec<String>) {
+/// closed. `first_frame` runs as the main window draws its first frame.
+pub fn run(platforms: Vec<Platform>, titles: Vec<String>, first_frame: Box<dyn FnOnce()>) {
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
+    FIRST_FRAME.with(|first| *first.borrow_mut() = Some(first_frame));
     let first = titles.first().cloned().unwrap_or_else(|| "Studio".into());
     TITLES.with(|all| *all.borrow_mut() = titles);
     let config = app_shell_native::Config {
@@ -71,7 +74,12 @@ fn main_window() -> Element {
     // so a pop-out counts its ticks.)
     platform.presents = true;
     let screen = platform.screen.clone();
+    let (studio, now_ms) = (platform.studio.clone(), platform.now_ms);
+    let mut first = FirstFrames::default();
     dioxus_native::use_window_event(move |event, _| {
+        if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested) {
+            first.drawn(now_ms(), || studio.borrow().project().tracks.len());
+        }
         if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested)
             && let Some(screen) = screen.borrow().as_ref()
         {
@@ -92,6 +100,36 @@ fn main_window() -> Element {
         }
     });
     rsx! { Hosted { platform, title } }
+}
+
+/// When the main window first drew, and first drew the project: said
+/// once each (`studio: first frame …`, and the span event), what the
+/// loading's before and after are measured by.
+#[derive(Default)]
+struct FirstFrames {
+    drawn: bool,
+    with_project: bool,
+}
+
+impl FirstFrames {
+    fn drawn(&mut self, at_ms: f64, tracks: impl FnOnce() -> usize) {
+        if !self.drawn {
+            self.drawn = true;
+            tracing::info!(ui.first_frame_ms = at_ms, "ui.first_frame");
+            eprintln!("studio: first frame at {at_ms:.0} ms");
+            if let Some(first_frame) = FIRST_FRAME.with(|first| first.borrow_mut().take()) {
+                first_frame();
+            }
+        }
+        if !self.with_project {
+            let tracks = tracks();
+            if tracks > 0 {
+                self.with_project = true;
+                tracing::info!(ui.first_content_ms = at_ms, tracks, "ui.first_content");
+                eprintln!("studio: first frame with the project ({tracks} tracks) at {at_ms:.0} ms");
+            }
+        }
+    }
 }
 
 /// The `n`th window's title.

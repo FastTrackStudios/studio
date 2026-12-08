@@ -13,7 +13,10 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use setlist::{Availability, FileProblem, NotHere, Piece, Resolved, SeriesId, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists};
+use setlist::{
+    Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
+};
+use people::{Person, PersonKey, Team, TeamId};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
@@ -25,8 +28,20 @@ use crate::{
 pub const SONG: &str = "song";
 /// A setlist's file: `<name>.setlist`.
 pub const SETLIST: &str = "setlist";
-/// A series' file: `<id>.series`.
+/// An old series' file: `<id>.series`, read as a recurring event and
+/// written back as `<id>.event` (its text kept as `<id>.series.v0`).
 pub const SERIES: &str = "series";
+/// What an old series' file is kept as once it's written as an event.
+pub const SERIES_KEPT: &str = "series.v0";
+/// An event's file: `<name>.event`.
+pub const EVENT: &str = "event";
+/// A person's file: `People/<key>.person`.
+pub const PERSON: &str = "person";
+/// A team's file: `Teams/<id>.team`.
+pub const TEAM: &str = "team";
+/// Where new people's and teams' files go, in the setlists' folder.
+pub const PEOPLE_FOLDER: &str = "People";
+pub const TEAMS_FOLDER: &str = "Teams";
 /// The session text a song's folder holds (`session-history`'s `EXTENSION`).
 const SESSION: &str = "session";
 /// The history a session folder holds (`session-history`'s `HISTORY`).
@@ -61,7 +76,9 @@ pub struct Loaded {
     pub song_files: BTreeMap<SongId, PathBuf>,
     pub setlists: Setlists,
     pub setlist_files: BTreeMap<SetlistId, SetlistFile>,
-    pub series_files: BTreeMap<SeriesId, PathBuf>,
+    pub event_files: BTreeMap<EventId, PathBuf>,
+    pub person_files: BTreeMap<PersonKey, PathBuf>,
+    pub team_files: BTreeMap<TeamId, PathBuf>,
     pub problems: Vec<FileProblem>,
 }
 
@@ -214,9 +231,9 @@ impl FolderStore {
             }
         }
         loaded.library = Library::from_songs(library);
-        let (mut setlists, mut series) = (Vec::new(), Vec::new());
-        self.setlists_in(&self.folders.setlists.clone(), 0, &mut setlists, &mut series, &mut loaded);
-        loaded.setlists = Setlists::from_parts(setlists, series);
+        let mut found = Found::default();
+        self.setlists_in(&self.folders.setlists.clone(), 0, &mut found, &mut loaded);
+        loaded.setlists = Setlists::from_parts(found.setlists, found.events).with_people(found.people, found.teams);
         loaded
     }
 
@@ -262,19 +279,18 @@ impl FolderStore {
         }
     }
 
-    fn setlists_in(&self, folder: &Path, depth: usize, setlists: &mut Vec<Setlist>, series: &mut Vec<setlist::Series>, loaded: &mut Loaded) {
+    fn setlists_in(&self, folder: &Path, depth: usize, found: &mut Found, loaded: &mut Loaded) {
         if depth > DEPTH {
             return;
         }
         for path in listing(folder, &mut loaded.problems) {
             if path.is_dir() {
-                self.setlists_in(&path, depth + 1, setlists, series, loaded);
+                self.setlists_in(&path, depth + 1, found, loaded);
                 continue;
             }
-            let is_setlist = has_extension(&path, SETLIST);
-            if !is_setlist && !has_extension(&path, SERIES) {
+            let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM].into_iter().find(|kind| has_extension(&path, kind)) else {
                 continue;
-            }
+            };
             let text = match fs::read_to_string(&path) {
                 Ok(text) => text,
                 Err(why) => {
@@ -282,41 +298,58 @@ impl FolderStore {
                     continue;
                 }
             };
-            if !is_setlist {
-                match text::series_from_text(&text) {
-                    Ok(one) if loaded.series_files.contains_key(&one.id) => {
-                        loaded.problems.push(problem(&path, format!("another series already has the id `{}`", one.id)));
+            let taken = |what: &str, id: &dyn std::fmt::Display| problem(&path, format!("another {what} already has the id `{id}`"));
+            match kind {
+                SERIES | EVENT => {
+                    let read = if kind == SERIES { text::series_from_text(&text) } else { text::event_from_text(&text) };
+                    match read {
+                        Ok(one) if loaded.event_files.contains_key(&one.id) => loaded.problems.push(taken("event", &one.id)),
+                        Ok(one) => {
+                            loaded.event_files.insert(one.id.clone(), path);
+                            found.events.push(one);
+                        }
+                        Err(why) => loaded.problems.push(text_problem(&path, &why)),
                     }
+                }
+                PERSON => match text::person_from_text(&text) {
+                    Ok(one) if loaded.person_files.contains_key(&one.key) => loaded.problems.push(taken("person", &one.key)),
                     Ok(one) => {
-                        loaded.series_files.insert(one.id.clone(), path);
-                        series.push(one);
+                        loaded.person_files.insert(one.key.clone(), path);
+                        found.people.push(one);
                     }
                     Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                },
+                TEAM => match text::team_from_text(&text) {
+                    Ok(one) if loaded.team_files.contains_key(&one.id) => loaded.problems.push(taken("team", &one.id)),
+                    Ok(one) => {
+                        loaded.team_files.insert(one.id.clone(), path);
+                        found.teams.push(one);
+                    }
+                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                },
+                _ => {
+                    let old = old::is_old(&text);
+                    let read = if old {
+                        Ok(self.read_old(&text, &path, &loaded.library))
+                    } else {
+                        text::setlist_from_text(&text)
+                    };
+                    match read {
+                        Ok(one) if loaded.setlist_files.contains_key(&one.id) => loaded.problems.push(taken("setlist", &one.id)),
+                        Ok(one) => {
+                            loaded.setlist_files.insert(one.id.clone(), SetlistFile { path, old });
+                            found.setlists.push(one);
+                        }
+                        Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                    }
                 }
-                continue;
-            }
-            let old = old::is_old(&text);
-            let read = if old {
-                Ok(self.from_old(&text, &path, &loaded.library))
-            } else {
-                text::setlist_from_text(&text)
-            };
-            match read {
-                Ok(one) if loaded.setlist_files.contains_key(&one.id) => {
-                    loaded.problems.push(problem(&path, format!("another setlist already has the id `{}`", one.id)));
-                }
-                Ok(one) => {
-                    loaded.setlist_files.insert(one.id.clone(), SetlistFile { path, old });
-                    setlists.push(one);
-                }
-                Err(why) => loaded.problems.push(text_problem(&path, &why)),
             }
         }
     }
 
     /// An old setlist file's setlist: path lines found by folder under the
     /// songs' root, `= Title` lines by title, id lines by id.
-    fn from_old(&self, text: &str, path: &Path, library: &Library) -> Setlist {
+    fn read_old(&self, text: &str, path: &Path, library: &Library) -> Setlist {
         let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let here = path.parent().unwrap_or(Path::new(""));
         let found = |placed: &Placed| old::Found {
@@ -380,14 +413,14 @@ impl FolderStore {
         }
     }
 
-    /// Where a new setlist named `name` is written: `<name>.setlist` in
-    /// the setlists' folder, numbered when that's taken.
-    fn new_setlist_file(&self, name: &str, taken: &[&Path]) -> PathBuf {
+    /// Where a new setlist or event named `name` is written:
+    /// `<name>.<extension>` in the setlists' folder, numbered when taken.
+    fn new_file(&self, name: &str, extension: &str, taken: &[&Path]) -> PathBuf {
         let base = folder_for(name).map_or_else(|| "Setlist".to_string(), |path| path.as_str().replace('/', " "));
         (1..)
             .map(|n| match n {
-                1 => self.folders.setlists.join(format!("{base}.{SETLIST}")),
-                n => self.folders.setlists.join(format!("{base} ({n}).{SETLIST}")),
+                1 => self.folders.setlists.join(format!("{base}.{extension}")),
+                n => self.folders.setlists.join(format!("{base} ({n}).{extension}")),
             })
             .find(|path| !path.exists() && !taken.contains(&path.as_path()))
             .expect("some number is free")
@@ -416,24 +449,51 @@ impl FolderStore {
                 Some(SetlistFile { path, old: false }) => path.clone(),
                 None => {
                     let taken: Vec<&Path> = made.iter().map(PathBuf::as_path).collect();
-                    self.new_setlist_file(&setlist.name, &taken)
+                    self.new_file(&setlist.name, SETLIST, &taken)
                 }
             };
             write_file(&path, &text::setlist_to_text(setlist))?;
             made.push(path);
         }
-        for gone in before.series().filter(|s| after.series_of(&s.id).is_none()) {
-            if let Some(path) = loaded.series_files.get(&gone.id) {
+        self.write_events(loaded, after)?;
+        let people_folder = self.folders.setlists.join(PEOPLE_FOLDER);
+        write_changed(
+            before.people().map(|p| (&p.key, p)).collect(),
+            after.people().map(|p| (&p.key, p)).collect(),
+            &loaded.person_files,
+            |key| people_folder.join(format!("{key}.{PERSON}")),
+            text::person_to_text,
+        )?;
+        let teams_folder = self.folders.setlists.join(TEAMS_FOLDER);
+        write_changed(
+            before.teams().map(|t| (&t.id, t)).collect(),
+            after.teams().map(|t| (&t.id, t)).collect(),
+            &loaded.team_files,
+            |id| teams_folder.join(format!("{id}.{TEAM}")),
+            text::team_to_text,
+        )
+    }
+
+    /// Events: an old `.series` file becomes `<id>.event` beside it the
+    /// first time it's written, its text kept as `<id>.series.v0`.
+    fn write_events(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
+        let before = &loaded.setlists;
+        for gone in before.events().filter(|e| after.event(&e.id).is_none()) {
+            if let Some(path) = loaded.event_files.get(&gone.id) {
                 remove_file(path)?;
             }
         }
-        for series in after.series().filter(|s| before.series_of(&s.id) != Some(*s)) {
-            let path = loaded
-                .series_files
-                .get(&series.id)
-                .cloned()
-                .unwrap_or_else(|| self.folders.setlists.join(format!("{}.{SERIES}", series.id)));
-            write_file(&path, &text::series_to_text(series))?;
+        for event in after.events().filter(|e| before.event(&e.id) != Some(*e)) {
+            let path = match loaded.event_files.get(&event.id) {
+                Some(path) if has_extension(path, SERIES) => {
+                    let kept = path.with_extension(SERIES_KEPT);
+                    fs::rename(path, &kept).map_err(files_error(&kept))?;
+                    path.with_extension(EVENT)
+                }
+                Some(path) => path.clone(),
+                None => self.new_file(&event.name, EVENT, &[]),
+            };
+            write_file(&path, &text::event_to_text(event))?;
         }
         Ok(())
     }
@@ -472,6 +532,36 @@ impl FolderStore {
         // Nothing is held across a panic but the turn to write.
         self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// What the setlists' folder holds, as read.
+#[derive(Default)]
+struct Found {
+    setlists: Vec<Setlist>,
+    events: Vec<Event>,
+    people: Vec<Person>,
+    teams: Vec<Team>,
+}
+
+/// Write the files of what changed between `before` and `after` (keyed the
+/// same), and remove the files of what's gone; a new one goes at `new`.
+fn write_changed<K: Ord, V: PartialEq>(
+    before: BTreeMap<&K, &V>,
+    after: BTreeMap<&K, &V>,
+    files: &BTreeMap<K, PathBuf>,
+    new: impl Fn(&K) -> PathBuf,
+    to_text: impl Fn(&V) -> String,
+) -> Result<(), SetlistError> {
+    for gone in before.keys().filter(|key| !after.contains_key(*key)) {
+        if let Some(path) = files.get(*gone) {
+            remove_file(path)?;
+        }
+    }
+    for (key, value) in after.iter().filter(|(key, value)| before.get(*key) != Some(*value)) {
+        let path = files.get(*key).cloned().unwrap_or_else(|| new(key));
+        write_file(&path, &to_text(value))?;
+    }
+    Ok(())
 }
 
 impl SetlistStore for FolderStore {
