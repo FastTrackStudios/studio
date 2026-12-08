@@ -858,3 +858,24 @@ first column is the whole processor.
 The cursor's cost hardly moves with the number of points; the search's
 grows with its logarithm and the cache misses. To be measured again on
 thebattleship with the machine quiet.
+
+## Listening and a song's analysis (2026-12-07, `rw/agent-analysis`)
+
+thebattleship, the test profile (optimized, debuginfo), other builds running.
+24 stereo 24-bit tracks of 3 minutes, one point listened to. Command:
+`cargo test -p studio-engine --test render how_fast_a_listen -- --ignored --nocapture`.
+
+| What | Before | After |
+|---|---|---|
+| `listen.listen`, one point, 10 s | 1.16x real time (8.6 s) | 14 to 16x (0.63 to 0.70 s) |
+| `listen.listen`, one point, the whole 180 s | 12.4x (14.5 s) | 28 to 32x (5.7 to 6.4 s) |
+| `listen.analyze_song`, first time (read from the files) | 7.4 s (one thread) | 0.80 s (a track a thread) |
+| `listen.analyze_song`, again or from `<song>.analysis.json` | | 0 ms, `cached: true` |
+
+The cause (`perf record --call-graph dwarf`): every listen builds a fresh
+offline copy of the song, and its players decoded **every** item's file
+whole (`FileStore::load` → hound, about 45% of the samples) though one
+track was soloed. A copy now drops the items and effects of every track
+the mixer's solo rule silences (`mixdown.rs: silent_items`), so it reads
+and hosts only what's heard. In a real session the silent tracks'
+plug-ins, made and loaded per copy, were the rest.
