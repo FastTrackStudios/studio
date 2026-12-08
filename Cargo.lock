@@ -10872,6 +10872,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-dev"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "dioxus",
+ "dioxus-native",
+ "headless-window",
+ "launcher-model",
+ "launcher-view",
+ "setlist",
+ "setlist-files",
+ "song",
+]
+
+[[package]]
 name = "launcher-model"
 version = "0.1.0"
 dependencies = [

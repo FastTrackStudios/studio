@@ -1,0 +1,26 @@
+[package]
+name = "launcher-dev"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Launcher's pages alone, without the engine, for `dx serve`: the library read from the songs' and setlists' folders"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# The pages and what they show.
+launcher-model.workspace = true
+launcher-view.workspace = true
+# The library and the setlists, read from their folders.
+setlist.workspace = true
+setlist-files.workspace = true
+song.workspace = true
+# The window: Blitz, as Studio draws it.
+dioxus.workspace = true
+dioxus-native.workspace = true
+# `shot`: the pages drawn with no screen, pressed, saved as a PNG.
+headless-window.workspace = true
+# Art as data: URLs, as Studio reads it.
+base64.workspace = true
