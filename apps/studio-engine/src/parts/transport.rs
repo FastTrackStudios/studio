@@ -266,10 +266,13 @@ impl Engine {
             return;
         }
         // Where our playhead is at `now_us`: the engine's clock moved on to
-        // its last block's end, and the playhead since.
+        // its last block's end, and the playhead since. Only OSC, followed
+        // by rate to a fraction of a ms, reads past the block; timecode and
+        // clock are a frame or a tick off before they move it, more than a
+        // block, and an offline engine's clock moves only as it renders.
         let sent = self.transport.sent();
         let since = self.link.lock().unwrap_or_else(PoisonError::into_inner).block_clock.since_block(now_us, self.transport.now(), f64::from(sent.rate.hz()));
-        let moved = if sent.playing { since * sent.play_rate } else { 0.0 };
+        let moved = if sent.playing && osc { since * sent.play_rate } else { 0.0 };
         let ours = midi_sync::Ours { playing: sent.playing, seconds: self.heading() + moved };
         // Playing, the place followed is where Studio's playhead must be
         // for both to be heard together (output latencies lined up);

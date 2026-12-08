@@ -535,6 +535,7 @@ pub enum LinkAction {
     /// Who moves the transport (the mode selector): Studio's own engine
     /// (what's followed let go of, kept), following, or following and
     /// controlling the remote kept.
+    #[serde(rename = "set_link_role")]
     SetRole { role: Role },
     /// Let go of the outside player for now: Studio's own transport again,
     /// the link kept.

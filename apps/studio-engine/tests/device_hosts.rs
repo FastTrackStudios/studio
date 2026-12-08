@@ -53,6 +53,9 @@ fn sample(name: &str) -> Option<Value> {
         "transport_link.set_follow_offset" => json!({"ms": 11.6}),
         "transport_link.set_frame_rate" => json!({"rate": "ebu25"}),
         "transport_link.set_arrangement" => json!({"arrangement": {"tempo": [{"beats": 0.0, "seconds": 0.0, "bpm": 120.0}], "songs": []}}),
+        "transport_link.control_remote" => json!({}),
+        "transport_link.set_link_role" => json!({"role": "local"}),
+        "transport_link.detach" | "transport_link.attach" => json!({}),
         _ => return None,
     })
 }
@@ -64,11 +67,13 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 18, "{names:?}");
+    assert_eq!(names.len(), 23, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
         run(&engine, "control_surface.add_surface", json!({"surface": desk()})).unwrap();
+        // Detaching and attaching need something followed.
+        run(&engine, "transport_link.follow_clock", sample("transport_link.follow_clock").unwrap()).unwrap();
         let Some(value) = sample(name) else {
             problems.push(format!("{name}: no sample: serve it and give it one"));
             continue;
