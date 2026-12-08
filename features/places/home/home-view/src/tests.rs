@@ -43,13 +43,15 @@ fn fts_draws_every_page_of_home() {
                 &RowKind::Song {
                     number: 3,
                     key: Some("G".into()),
+                    tempo: Some(72.0),
+                    length: Some(225.0),
                     folder: Some("/songs/Joy".into()),
                 },
                 "Joy",
                 false
             )
         )
-        .contains("Joy")
+        .contains("72 bpm · 3:45")
     );
     assert!(
         drawn(&pages, PLACE, (64.0, 56.0), &place_values("Home", 0, true, false)).contains("<path"),
@@ -76,6 +78,8 @@ fn a_song_not_on_this_machine_says_so_and_a_section_is_a_heading() {
         &RowKind::Song {
             number: 2,
             key: Some("D".into()),
+            tempo: None,
+            length: None,
             folder: None,
         },
         "Gone",
@@ -105,7 +109,7 @@ fn fts_draws_the_places_tabs_and_a_songs_head() {
         &pages,
         HERO,
         (600.0, 128.0),
-        &hero_values("sunday Morning", "2026-12-14 · Service", "Chapel", "3 songs", 2),
+        &hero_values("sunday Morning", "2026-12-14 · Service", "Chapel", "3 songs", 2, false),
     );
     assert!(hero.contains("sunday Morning") && hero.contains("Chapel"), "{hero}");
     let head = song_head_values(&SongSheet {
@@ -126,7 +130,7 @@ fn fts_draws_the_places_tabs_and_a_songs_head() {
 
 #[test]
 fn a_heros_tile_has_the_first_letter_and_a_colour_that_stays() {
-    let svg = drawn(&Pages::fts(), HERO, (600.0, 128.0), &hero_values("sunday", "", "", "", 0));
+    let svg = drawn(&Pages::fts(), HERO, (600.0, 128.0), &hero_values("sunday", "", "", "", 0, false));
     assert!(svg.contains(">S<"), "{svg}");
     assert_eq!(colour_of("Sunday Morning"), colour_of("Sunday Morning"));
     assert!(colour_of("anything") < 6);
@@ -137,4 +141,12 @@ fn a_chart_is_as_wide_as_a_phone_or_the_page_beside_the_sidebar() {
     assert_eq!(page_width(390.0), 366.0);
     assert!(page_width(PHONE_WIDTH + 1.0) < PHONE_WIDTH);
     assert_eq!(page_width(4000.0), 1000.0, "never wider than a page reads");
+}
+
+#[test]
+fn on_a_phone_a_long_title_wraps_to_two_lines_and_isnt_cut() {
+    let values = hero_values("Sunday Morning Worship", "Service", "Chapel", "3 songs", 1, true);
+    let svg = drawn(&Pages::fts(), HERO, (366.0, 136.0), &values);
+    assert!(!svg.contains('…'), "not cut: {svg}");
+    assert!(svg.contains("Sunday") && svg.contains("Worship"), "{svg}");
 }

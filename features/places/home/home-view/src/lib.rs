@@ -94,6 +94,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the place {name}", "[data-home-place={name}]"),
     ("the tab {name}", "[data-home-tab={name}]"),
     ("the More item {name}", "[data-home-more={name}]"),
+    ("next up", "[data-home-next]"),
+    ("the library's {name}", "[data-home-library={name}]"),
     ("Play the set", "[data-home-press=primary]"),
     ("the primary button", "[data-home-press=primary]"),
     ("Back", "[data-home-press=back]"),
@@ -179,6 +181,7 @@ enum Over {
     Tab(Tab),
     More(More),
     Project,
+    Library(Place),
     Primary,
     /// The phone's round New project.
     NewRound,
@@ -208,6 +211,7 @@ impl Over {
             | Over::Place(_)
             | Over::Tab(_)
             | Over::More(_)
+            | Over::Library(_)
             | Over::Project => "",
         }
     }
@@ -275,26 +279,59 @@ pub fn say_values(title: &str, text: &str, more: &str) -> Values {
         .text("empty.more", more)
 }
 
+/// A key's colour: its place round the circle of fifths as a hue (the
+/// prototype's `hue`), so neighbouring keys look alike.
+pub fn key_colour(key: &str) -> theme::Color {
+    let Some(place) = home_model::key_place(key) else {
+        return theme::Color::rgb(128, 134, 145);
+    };
+    let hue = (f64::from(place) * 30.0 + 20.0) % 360.0;
+    // HSL (s 0.62, l 0.56) to RGB.
+    let (saturation, lightness) = (0.62, 0.56);
+    let chroma = (1.0 - (2.0f64.mul_add(lightness, -1.0)).abs()) * saturation;
+    let side = chroma * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+    let (r, g, b) = match (hue / 60.0) as u8 {
+        0 => (chroma, side, 0.0),
+        1 => (side, chroma, 0.0),
+        2 => (0.0, chroma, side),
+        3 => (0.0, side, chroma),
+        4 => (side, 0.0, chroma),
+        _ => (chroma, 0.0, side),
+    };
+    let base = lightness - chroma / 2.0;
+    let byte = |value: f64| ((value + base) * 255.0).round().clamp(0.0, 255.0) as u8;
+    theme::Color::rgb(byte(r), byte(g), byte(b))
+}
+
 /// What a running order's row binds.
 pub fn row_values(kind: &RowKind, title: &str, hover: bool) -> Values {
-    let (number, detail, here, section) = match kind {
-        RowKind::Song { number, key, folder } => (
+    let (number, detail, key, here, section) = match kind {
+        RowKind::Song {
+            number,
+            key,
+            tempo,
+            length,
+            folder,
+        } => (
             number.to_string(),
             if folder.is_some() {
-                key.clone().unwrap_or_default()
+                home_model::tempo_and_length(*tempo, *length)
             } else {
                 "not here".to_owned()
             },
+            key.clone().unwrap_or_default(),
             folder.is_some(),
             false,
         ),
-        RowKind::Section => (String::new(), String::new(), true, true),
-        RowKind::Item => (String::new(), String::new(), false, false),
+        RowKind::Section => (String::new(), String::new(), String::new(), true, true),
+        RowKind::Item => (String::new(), String::new(), String::new(), false, false),
     };
     Values::new()
         .text("row.number", &number)
         .text("row.title", title)
         .text("row.detail", &detail)
+        .text("row.key", &key)
+        .color("row.keycolour", key_colour(&key))
         .flag("row.here", here)
         .flag("row.section", section)
         .flag("button.hover", hover)
@@ -306,6 +343,8 @@ pub fn line_values(number: usize, title: &str, detail: &str) -> Values {
         .text("row.number", &number.to_string())
         .text("row.title", title)
         .text("row.detail", detail)
+        .text("row.key", "")
+        .color("row.keycolour", key_colour(""))
         .flag("row.here", true)
         .flag("row.section", false)
         .flag("button.hover", false)
@@ -330,8 +369,8 @@ pub fn round_values(primary: bool, hover: bool) -> Values {
     Values::new().flag("button.primary", primary).flag("button.hover", hover)
 }
 
-/// What a detail page's head binds: `colour` 0 to 5.
-pub fn hero_values(title: &str, kicker: &str, sub: &str, count: &str, colour: u8) -> Values {
+/// What a detail page's head binds: `colour` 0 to 5; `compact` a phone's.
+pub fn hero_values(title: &str, kicker: &str, sub: &str, count: &str, colour: u8, compact: bool) -> Values {
     let initial: String = title.trim().chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
     Values::new()
         .text("hero.initial", &initial)
@@ -340,6 +379,7 @@ pub fn hero_values(title: &str, kicker: &str, sub: &str, count: &str, colour: u8
         .text("hero.sub", sub)
         .text("hero.count", count)
         .num("hero.colour", f64::from(colour))
+        .flag("hero.compact", compact)
 }
 
 /// A name's colour, 0 to 5, the same every time.
@@ -483,6 +523,11 @@ struct Parts<'a> {
 }
 
 impl Parts<'_> {
+    /// A detail page's head: taller on a phone, its sub lines under the tile.
+    fn hero_height(&self) -> f64 {
+        if self.phone { HERO_HEIGHT + 8.0 } else { HERO_HEIGHT }
+    }
+
     fn over(&self, what: Over) -> bool {
         (self.hover)() == Some(what)
     }
@@ -560,8 +605,9 @@ impl Parts<'_> {
         }
     }
 
-    /// Home: New project, and the recent projects and setlists side by
-    /// side, or how to start.
+    /// Home: today, New project, the setlist next up, the projects to
+    /// jump back into, and what's in the library (each a place); or how to
+    /// start.
     fn home(&self, home: &Home, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         let mut hover = self.hover;
         let new_project = rsx! {
@@ -575,53 +621,99 @@ impl Parts<'_> {
                 {(self.draw)(BUTTON, button_values("New project", NEW_PROJECT_KEY, true, self.over(Over::New)))}
             }
         };
-        let lists = if home.is_empty() {
+        let today = home
+            .today
+            .map_or_else(|| format!("Songs in {}", home.songs_folder), home_model::day_words);
+        let next = home.next_up().map(|next| {
+            let at = next.at;
+            rsx! {
+                {self.heading("Next up")}
+                div {
+                    "data-home-next": "{next.name}",
+                    style: "position:relative; flex:none; height:{self.hero_height()}px; max-width:760px; cursor:pointer;",
+                    onclick: move |_| pressed(Press::Setlist(at)),
+                    {(self.draw)(HERO, hero_values(&next.name, &next.when, &next.detail, &songs_words(next.songs), colour_of(&next.name), self.phone))}
+                }
+            }
+        });
+        let start = if home.is_empty() {
             rsx! {
                 div { "data-home-empty": "", style: "position:relative; flex:none; height:{EMPTY_HEIGHT}px; max-width:720px;", {(self.draw)(EMPTY, empty_values(home))} }
             }
         } else {
             rsx! {
+                {self.heading("Jump back in")}
                 div {
-                    style: "display:flex; gap:32px; flex-wrap:wrap; align-items:flex-start;",
-                    div {
-                        "data-home-list": "recent",
-                        style: "flex:1 1 300px; min-width:260px; display:flex; flex-direction:column; gap:4px;",
-                        {self.heading("Recent projects")}
-                        if home.recent.is_empty() {
-                            {self.card_none("Projects you open or make show here")}
-                        }
-                        for (n, recent) in home.recent.iter().enumerate() {
-                            div {
-                                key: "{recent.path}",
-                                "data-home-recent": "{recent.title}",
-                                title: "{recent.path}",
-                                style: "position:relative; flex:none; height:{CARD_HEIGHT}px; cursor:pointer;",
-                                onmouseenter: move |_| hover.set(Some(Over::Recent(n))),
-                                onmouseleave: move |_| hover.set(None),
-                                onclick: move |_| pressed(Press::Recent(n)),
-                                {(self.draw)(CARD, card_values(&recent.title, &recent.path, "", self.over(Over::Recent(n))))}
-                            }
-                        }
+                    "data-home-list": "recent",
+                    style: "display:flex; flex-wrap:wrap; gap:8px;",
+                    if home.recent.is_empty() {
+                        div { style: "flex:1 1 280px; display:flex;", {self.card_none("Projects you open or make show here")} }
                     }
-                    div {
-                        "data-home-list": "setlists",
-                        style: "flex:1 1 300px; min-width:260px; display:flex; flex-direction:column; gap:4px;",
-                        {self.heading("Setlists")}
-                        {self.setlist_cards(home, pressed)}
+                    for (n, recent) in home.recent.iter().enumerate().take(6) {
+                        div {
+                            key: "{recent.path}",
+                            "data-home-recent": "{recent.title}",
+                            title: "{recent.path}",
+                            style: "position:relative; flex:1 1 280px; max-width:420px; height:{CARD_HEIGHT}px; cursor:pointer;",
+                            onmouseenter: move |_| hover.set(Some(Over::Recent(n))),
+                            onmouseleave: move |_| hover.set(None),
+                            onclick: move |_| pressed(Press::Recent(n)),
+                            {(self.draw)(CARD, card_values(&recent.title, &recent.path, "", self.over(Over::Recent(n))))}
+                        }
                     }
                 }
             }
         };
+        let signal = &home.signal;
+        let library = [
+            (
+                Place::Sessions,
+                count_words(home.sessions.len(), "session", "sessions"),
+                home.songs_folder.clone(),
+            ),
+            (
+                Place::Setlists,
+                count_words(home.setlists.len(), "setlist", "setlists"),
+                home.setlists_folder.clone(),
+            ),
+            (
+                Place::Signal,
+                format!(
+                    "{} · {}",
+                    count_words(signal.rigs.len(), "rig", "rigs"),
+                    count_words(signal.presets.len(), "preset", "presets")
+                ),
+                signal.folder.clone(),
+            ),
+        ];
         rsx! {
-            {self.title("Home", &format!("Songs in {}", home.songs_folder), pressed)}
+            {self.title("Home", &today, pressed)}
             div { style: "display:flex; gap:12px; flex-wrap:wrap;", {new_project} }
-            {lists}
+            {next}
+            {start}
+            {self.heading("In your library")}
+            div {
+                "data-home-list": "library",
+                style: "display:flex; flex-wrap:wrap; gap:8px;",
+                for (place, count, folder) in library {
+                    div {
+                        key: "{place.name()}",
+                        "data-home-library": place.name(),
+                        title: "{folder}",
+                        style: "position:relative; flex:1 1 200px; max-width:320px; height:{CARD_HEIGHT}px; cursor:pointer;",
+                        onmouseenter: move |_| hover.set(Some(Over::Library(place))),
+                        onmouseleave: move |_| hover.set(None),
+                        onclick: move |_| pressed(Press::Place(place)),
+                        {(self.draw)(CARD, card_values(place.name(), &count, "", self.over(Over::Library(place))))}
+                    }
+                }
+            }
         }
     }
 
     fn card_none(&self, text: &str) -> Element {
         rsx! {
-            div { style: "position:relative; flex:none; height:{CARD_HEIGHT}px;", {(self.draw)(CARD, card_values("Nothing yet", text, "", false))} }
+            div { style: "position:relative; flex:none; width:100%; height:{CARD_HEIGHT}px;", {(self.draw)(CARD, card_values("Nothing yet", text, "", false))} }
         }
     }
 
@@ -722,8 +814,8 @@ impl Parts<'_> {
         let rows = order.rows.clone();
         rsx! {
             {self.back(pressed)}
-            div { style: "position:relative; flex:none; height:{HERO_HEIGHT}px;",
-                {(self.draw)(HERO, hero_values(&order.name, &order.detail, &order.venue, &songs_words(order.songs().len()), colour_of(&order.name)))}
+            div { style: "position:relative; flex:none; height:{self.hero_height()}px;",
+                {(self.draw)(HERO, hero_values(&order.name, &order.detail, &order.venue, &songs_words(order.songs().len()), colour_of(&order.name), self.phone))}
             }
             div {
                 "data-home-list": "running-order",
@@ -792,8 +884,8 @@ impl Parts<'_> {
         let tracks = facts.tracks.clone();
         rsx! {
             {self.back(pressed)}
-            div { style: "position:relative; flex:none; height:{HERO_HEIGHT}px;",
-                {(self.draw)(HERO, hero_values(&facts.title, "Session", &sub, &count_words(facts.tracks.len(), "track", "tracks"), colour_of(&facts.title)))}
+            div { style: "position:relative; flex:none; height:{self.hero_height()}px;",
+                {(self.draw)(HERO, hero_values(&facts.title, "Session", &sub, &count_words(facts.tracks.len(), "track", "tracks"), colour_of(&facts.title), self.phone))}
             }
             if let Some(why) = &facts.unread {
                 {self.say("Its session didn't read", why, &facts.path)}

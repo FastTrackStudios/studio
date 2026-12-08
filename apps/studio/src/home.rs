@@ -35,8 +35,72 @@ pub const PROJECT: &str = "Session";
 /// The recent projects' file's name, in Studio's data folder.
 pub const RECENT_FILE: &str = "recent.json";
 
+/// The lock on the session folder Home opened last (`.lock`, as a
+/// start-up open takes it): naming this Studio's relay, so another Studio
+/// started on the folder joins this one instead of opening it twice.
+#[derive(Default)]
+pub struct FolderLocks {
+    /// The relay this Studio shares its session on: what a lock names.
+    /// None: nothing shared, nothing locked (a test's hub).
+    socket: std::cell::RefCell<Option<PathBuf>>,
+    held: std::cell::RefCell<Option<(PathBuf, studio_assembly::FolderLock)>>,
+}
+
+impl std::fmt::Debug for FolderLocks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let held = self.held.borrow().as_ref().map(|(folder, _)| folder.clone());
+        f.debug_struct("FolderLocks")
+            .field("socket", &self.socket.borrow())
+            .field("held", &held)
+            .finish()
+    }
+}
+
+impl FolderLocks {
+    /// Locks from now on name `socket`, the relay the session is shared on.
+    pub fn share_on(&self, socket: PathBuf) {
+        *self.socket.borrow_mut() = Some(socket);
+    }
+
+    /// The folder Home holds the lock on, if one.
+    pub fn held(&self) -> Option<PathBuf> {
+        self.held.borrow().as_ref().map(|(folder, _)| folder.clone())
+    }
+
+    /// Lock `folder` before it's opened: the folder held before is let go.
+    ///
+    /// # Errors
+    ///
+    /// Another Studio on this machine has it open (the words, its process),
+    /// or the lock can't be written.
+    pub fn take(&self, folder: &Path) -> Result<(), String> {
+        let Some(socket) = self.socket.borrow().clone() else {
+            return Ok(());
+        };
+        if self.held().as_deref() == Some(folder) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
+            studio_assembly::FolderClaim::Host(lock) => {
+                if let Some(dead) = &lock.took_over {
+                    tracing::info!(folder = %folder.display(), pid = dead.pid, "took the folder over from a Studio that had stopped");
+                }
+                // The folder held before goes with its lock, here.
+                *self.held.borrow_mut() = Some((folder.to_path_buf(), lock));
+                Ok(())
+            }
+            studio_assembly::FolderClaim::Join(holder) => Err(format!(
+                "{} is open in another Studio (process {}): open it there, or start Studio on it to join",
+                folder.display(),
+                holder.pid
+            )),
+        }
+    }
+}
+
 /// Where Home finds and puts things on this machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Places {
     /// Where new projects are made (the config's songs' folder).
     pub songs: PathBuf,
@@ -46,6 +110,8 @@ pub struct Places {
     pub recent_file: Option<PathBuf>,
     /// Where the presets are kept (said on Signal).
     pub presets: PathBuf,
+    /// The folder Home opened, locked.
+    pub locks: FolderLocks,
 }
 
 impl Places {
@@ -61,6 +127,7 @@ impl Places {
             setlists: config.setlists.clone(),
             recent_file,
             presets: config.presets.clone(),
+            locks: FolderLocks::default(),
         }
     }
 
@@ -100,6 +167,12 @@ pub fn unix_ms() -> i64 {
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
+/// Today's date, as Home says it (UTC: a day's last hours west of
+/// Greenwich read as the next day; no time zone is read yet).
+pub fn today() -> setlist::Date {
+    home_model::date_of(unix_ms().div_euclid(86_400_000))
+}
+
 /// What Home lists now: `project` the project open in the window, by name.
 pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Home {
     use setlist::SetlistStore as _;
@@ -114,6 +187,7 @@ pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Home {
         songs_folder: places.songs.display().to_string(),
         setlists_folder: places.setlists.display().to_string(),
         project,
+        today: Some(today()),
     }
 }
 
@@ -281,11 +355,44 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
     })
 }
 
-/// Setlist `id`'s running order, if it reads.
+/// Setlist `id`'s running order, if it reads, each song here given the
+/// key, tempo and length its chart says where the set doesn't.
 pub fn running_order(engine: &Engine, id: &SetlistId) -> Option<RunningOrder> {
     use setlist::SetlistStore as _;
+    let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
+    let started = std::time::Instant::now();
     let resolved = engine.setlist_store()?.resolve(id.clone()).ok()?;
-    Some(home_model::running_order(&resolved))
+    let mut order = home_model::running_order(&resolved);
+    for row in &mut order.rows {
+        if let RowKind::Song {
+            key,
+            tempo,
+            length,
+            folder: Some(folder),
+            ..
+        } = &mut row.what
+            && (key.is_none() || tempo.is_none() || length.is_none())
+            && let Ok(project) = read_session(Path::new(folder))
+        {
+            let page = chart_editing::page(&project, &row.title);
+            *key = key.take().or_else(|| page.key.clone());
+            *tempo = tempo.or(page.tempo);
+            *length = length.or_else(|| song_length(&page));
+        }
+    }
+    span.record("songs", order.songs().len());
+    span.record("ms", started.elapsed().as_secs_f64() * 1e3);
+    Some(order)
+}
+
+/// How long a chart plays: where its last bar ends, seconds.
+fn song_length(page: &chart::ChartPage) -> Option<f64> {
+    page.sections
+        .iter()
+        .flat_map(|section| &section.bars)
+        .flat_map(|bar| bar.plays.iter().map(|(_, end)| *end))
+        .reduce(f64::max)
+        .filter(|end| *end > 0.0)
 }
 
 /// The folder a new project called `wanted` (else "Untitled") takes in
@@ -307,6 +414,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
     let started = std::time::Instant::now();
     std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
     let folder = new_project_folder(&places.songs, None);
+    tracing::info_span!("home.lock").in_scope(|| places.locks.take(&folder))?;
     leave_setlist(hub, now_ms);
     tracing::info_span!("home.new_session").in_scope(|| hub.engine().new_session(&folder).map_err(|why| why.to_string()))?;
     tracing::info_span!("home.follow").in_scope(|| hub.follow(now_ms));
@@ -327,6 +435,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
 /// The engine couldn't open it (the words).
 pub fn open_project(hub: &mut Hub, places: &Places, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
+    places.locks.take(path)?;
     leave_setlist(hub, now_ms);
     hub.engine().open(path).map_err(|why| why.to_string())?;
     hub.follow(now_ms);
@@ -513,6 +622,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element 
                         page: read.page.clone(),
                         execute: Callback::new(|_: chart::ChartAction| Err("Home shows the chart; open the song to change it".to_owned())),
                         width: Some(width),
+                        reading: true,
                     }
                 }
             },

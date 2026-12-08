@@ -6,8 +6,9 @@ use song::SongId;
 
 use crate::navigation::{More, Opened, Place, Tab, Where};
 use crate::{
-    Does, Home, MAX_RECENT, Press, Recent, Recents, RowKind, SongSheet, next_free_name, press, running_order, section_colour,
-    section_short, session_cards, setlist_cards,
+    Does, Home, MAX_RECENT, Press, Recent, Recents, RowKind, SongSheet, date_of, day_words, days_of, key_place, length_words,
+    next_free_name, press, running_order, section_colour, section_short, session_cards, setlist_cards, tempo_and_length, weekday,
+    when_words,
 };
 
 fn entry(id: u64, piece: Piece) -> Entry {
@@ -124,12 +125,22 @@ fn resolved() -> Resolved {
                 length: None,
             },
         ),
-        entry(4, Piece::song(SongId("gone".into()), "Gone")),
+        entry(
+            4,
+            Piece::Song {
+                song: SongId("gone".into()),
+                title: "Gone".into(),
+                arrangement: None,
+                key: None,
+                tempo: Some(72.0),
+                part: None,
+            },
+        ),
     ];
     let here = Availability::Here {
         folder: "/songs/one".into(),
         chart: None,
-        length: None,
+        length: Some(200.0),
         key: Some(song_key::Key::minor(9)),
     };
     Resolved {
@@ -157,12 +168,16 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
             RowKind::Song {
                 number: 1,
                 key: Some("Am".into()),
+                tempo: None,
+                length: Some(200.0),
                 folder: Some("/songs/one".into()),
             },
             RowKind::Item,
             RowKind::Song {
                 number: 2,
                 key: None,
+                tempo: Some(72.0),
+                length: None,
                 folder: None,
             },
         ]
@@ -363,4 +378,71 @@ fn a_songs_key_and_tempo_in_words() {
 fn home_with_nothing_says_how_to_start() {
     assert!(Home::default().is_empty());
     assert!(!home().is_empty());
+}
+
+#[test]
+fn lengths_tempos_and_keys_in_words() {
+    assert_eq!(length_words(225.4), "3:45");
+    assert_eq!(length_words(3723.0), "1:02:03");
+    assert_eq!(tempo_and_length(Some(71.6), Some(200.0)), "72 bpm · 3:20");
+    assert_eq!(tempo_and_length(None, Some(59.0)), "0:59");
+    assert_eq!(tempo_and_length(None, None), "");
+    assert_eq!(key_place("C"), Some(0));
+    assert_eq!(key_place("Ab"), Some(8));
+    assert_eq!(key_place("G#m"), key_place("Ab"), "the same key spelt two ways");
+    assert_eq!(key_place("H"), None);
+}
+
+fn date(year: u16, month: u8, day: u8) -> Date {
+    Date { year, month, day }
+}
+
+#[test]
+fn days_and_dates_round_trip_and_weekdays_are_right() {
+    assert_eq!(days_of(date(1970, 1, 1)), 0);
+    assert_eq!(days_of(date(2026, 10, 15)), 20_741);
+    for days in [-1000, 0, 59, 60, 20_741, 30_000] {
+        assert_eq!(days_of(date_of(days)), days);
+    }
+    assert_eq!(weekday(date(2026, 12, 8)), "Tuesday");
+    assert_eq!(day_words(date(2026, 12, 8)), "Tuesday, December 8");
+}
+
+#[test]
+fn when_a_setlist_is_in_words() {
+    let today = date(2026, 12, 8);
+    assert_eq!(when_words(today, today), "Today");
+    assert_eq!(when_words(date(2026, 12, 9), today), "Tomorrow");
+    assert_eq!(when_words(date(2026, 12, 13), today), "Sunday");
+    assert_eq!(when_words(date(2026, 12, 21), today), "Mon Dec 21");
+    assert_eq!(when_words(date(2026, 12, 7), today), "Yesterday");
+}
+
+#[test]
+fn next_up_is_the_nearest_dated_setlist_from_today_on() {
+    let mut late = set("late", "Late", Kind::Service, Some((2026, 12, 20)), 3);
+    late.details.starts = Some(TimeOfDay { hour: 19, minute: 30 });
+    let setlists = Setlists::from_parts(
+        [
+            set("past", "Past", Kind::Service, Some((2026, 12, 1)), 2),
+            late,
+            set("soon", "Soon", Kind::Service, Some((2026, 12, 13)), 5),
+            set("undated", "Undated", Kind::Show, None, 1),
+        ],
+        [],
+    );
+    let mut home = Home {
+        setlists: setlist_cards(&setlists),
+        today: Some(date(2026, 12, 8)),
+        ..Home::default()
+    };
+    let next = home.next_up().expect("one to come");
+    assert_eq!((next.name.as_str(), next.when.as_str(), next.songs), ("Soon", "Sunday", 5));
+    assert_eq!(home.setlists[next.at].name, "Soon");
+    home.today = Some(date(2026, 12, 14));
+    assert_eq!(home.next_up().map(|next| next.when), Some("Sunday · 19:30".to_owned()));
+    home.today = Some(date(2027, 1, 1));
+    assert_eq!(home.next_up(), None, "nothing to come");
+    home.today = None;
+    assert_eq!(home.next_up(), None, "no today, no next up");
 }

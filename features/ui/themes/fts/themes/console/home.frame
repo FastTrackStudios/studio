@@ -54,13 +54,16 @@
   </Page>
   <Page name="home.row">
     <!-- One line of a setlist's running order: a song numbered, with its
-         key, dim when its session isn't on this machine; a section as a
+         tempo and length and its key in a chip coloured round the circle
+         of fifths (row.keycolour), dim when its session isn't here; a section as a
          heading; an item (a prayer, a break) in faint ink. -->
     <Frame name="Row" w=600 h=40>
       <Rectangle name="Ground" w=600 h=40 radius=4 bind:w="w" bind:h="h - 2" bind:visible="!row.section" bind:fill="button.hover ? (row.here ? $surface.raised : $surface) : $surface" />
       <Text name="Number" x=12 y=11 w=28 h=16 size=13 text-align="right" bind:visible="!row.section" bind:text="row.number" bind:fill="$text.faint">1</Text>
-      <Text name="Title" x=52 y=10 w=400 h=18 size=14 weight=600 truncate="end" bind:w="w - 140" bind:visible="!row.section" bind:text="row.title" bind:fill="row.here ? $text.bright : $text.faint">Song</Text>
-      <Text name="Detail" x=500 y=11 w=88 h=16 size=12 text-align="right" bind:x="w - 100" bind:visible="!row.section" bind:text="row.detail" bind:fill="$text.dim">G</Text>
+      <Text name="Title" x=52 y=10 w=400 h=18 size=14 weight=600 truncate="end" bind:w="w - 76 - text_width(row.detail, 12) - (len(row.key) > 0 ? text_width(row.key, 12) + 30 : 0)" bind:visible="!row.section" bind:text="row.title" bind:fill="row.here ? $text.bright : $text.faint">Song</Text>
+      <Text name="Detail" x=420 y=12 w=100 h=16 size=12 text-align="right" bind:x="w - 12 - text_width(row.detail, 12) - (len(row.key) > 0 ? text_width(row.key, 12) + 26 : 0)" bind:w="text_width(row.detail, 12)" bind:visible="!row.section" bind:text="row.detail" bind:fill="$text.dim">72 bpm · 3:45</Text>
+      <Rectangle name="Key" x=548 y=9 w=40 h=22 radius=6 bind:x="w - 12 - text_width(row.key, 12) - 16" bind:w="text_width(row.key, 12) + 16" bind:y="h / 2 - 12" bind:visible="row.section ? false : len(row.key) > 0" bind:fill="alpha(row.keycolour, row.here ? 0.32 : 0.14)" />
+      <Text name="Key name" x=556 y=12 w=24 h=16 size=12 weight=700 text-align="center" bind:x="w - 12 - text_width(row.key, 12) - 8" bind:w="text_width(row.key, 12)" bind:y="h / 2 - 9" bind:visible="row.section ? false : len(row.key) > 0" bind:text="row.key" bind:fill="row.here ? mix(row.keycolour, #ffffff, 0.55) : $text.faint">Ab</Text>
       <Text name="Section" x=4 y=16 w=600 h=16 size=12 weight=700 truncate="end" bind:w="w - 8" bind:visible="row.section" bind:text="row.title" bind:fill="$accent">Section</Text>
     </Frame>
   </Page>
@@ -137,14 +140,17 @@
   <Page name="home.hero">
     <!-- A detail page's head: a square tile with the thing's first letter
          in its colour (hero.colour, 0 to 5), a line over the title (its
-         date, its kind), the title, and two lines under it. -->
+         date, its kind), the title, and two lines under it. On a phone
+         (hero.compact) the tile is smaller and the title wraps to two
+         lines, as the prototype's hero does. -->
     <Frame name="Hero" w=600 h=128>
-      <Rectangle name="Tile" w=112 h=112 radius=14 bind:fill="hero.colour == 0 ? #2b3a67 : (hero.colour == 1 ? #11504a : (hero.colour == 2 ? #5a1d4a : (hero.colour == 3 ? #5a3b0d : (hero.colour == 4 ? #3b2a6b : #2d3540))))" />
-      <Text name="Initial" w=112 y=34 h=44 size=40 weight=800 text-align="center" bind:text="hero.initial" bind:fill="#ffffff">S</Text>
-      <Text name="Kicker" x=132 y=8 w=440 h=16 size=12 weight=700 truncate="end" bind:w="w - 132" bind:text="upper(hero.kicker)" bind:fill="$accent">DEC 14 · SERVICE</Text>
-      <Text name="Title" x=132 y=28 w=440 h=36 size=30 weight=800 truncate="end" bind:w="w - 132" bind:text="hero.title" bind:fill="$text.bright">Sunday Morning</Text>
-      <Text name="Sub" x=132 y=70 w=440 h=18 size=14 weight=600 truncate="end" bind:w="w - 132" bind:text="hero.sub" bind:fill="$text.dim">Chapel · Call 6:15</Text>
-      <Text name="Count" x=132 y=92 w=440 h=16 size=13 truncate="end" bind:w="w - 132" bind:text="hero.count" bind:fill="$text.faint">3 songs</Text>
+      <Rectangle name="Tile" w=112 h=112 radius=14 bind:w="hero.compact ? 84 : 112" bind:h="hero.compact ? 84 : 112" bind:fill="hero.colour == 0 ? #2b3a67 : (hero.colour == 1 ? #11504a : (hero.colour == 2 ? #5a1d4a : (hero.colour == 3 ? #5a3b0d : (hero.colour == 4 ? #3b2a6b : #2d3540))))" />
+      <Text name="Initial" w=112 y=34 h=44 size=40 weight=800 text-align="center" bind:w="hero.compact ? 84 : 112" bind:y="hero.compact ? 22 : 34" bind:size="hero.compact ? 32 : 40" bind:text="hero.initial" bind:fill="#ffffff">S</Text>
+      <Text name="Kicker" x=132 y=8 w=440 h=16 size=12 weight=700 truncate="end" bind:x="hero.compact ? 100 : 132" bind:w="w - (hero.compact ? 100 : 132)" bind:text="upper(hero.kicker)" bind:fill="$accent">DEC 14 · SERVICE</Text>
+      <Text name="Title" x=132 y=28 w=440 h=36 size=30 weight=800 truncate="end" bind:w="w - 132" bind:visible="!hero.compact" bind:text="hero.title" bind:fill="$text.bright">Sunday Morning</Text>
+      <Text name="Title in two lines" x=100 y=26 w=260 h=52 size=21 weight=800 line-height=1.2 bind:w="w - 100" bind:visible="hero.compact" bind:text="hero.title" bind:fill="$text.bright">Sunday Morning</Text>
+      <Text name="Sub" x=132 y=70 w=440 h=18 size=14 weight=600 truncate="end" bind:x="hero.compact ? 0 : 132" bind:y="hero.compact ? 96 : 70" bind:w="hero.compact ? w : w - 132" bind:text="hero.sub" bind:fill="$text.dim">Chapel · Call 6:15</Text>
+      <Text name="Count" x=132 y=92 w=440 h=16 size=13 truncate="end" bind:x="hero.compact ? 0 : 132" bind:y="hero.compact ? 116 : 92" bind:w="hero.compact ? w : w - 132" bind:text="hero.count" bind:fill="$text.faint">3 songs</Text>
     </Frame>
   </Page>
   <Page name="home.pill">

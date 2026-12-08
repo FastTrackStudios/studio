@@ -19,7 +19,7 @@ mod tests;
 use navigation::{More, Opened, Place, Tab, Where};
 
 use serde::{Deserialize, Serialize};
-use setlist::{Availability, EntryId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, TimeOfDay};
+use setlist::{Availability, Date, EntryId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
 pub const MAX_RECENT: usize = 12;
@@ -110,6 +110,83 @@ pub struct SetlistCard {
     pub detail: String,
     /// How many songs it plays.
     pub songs: usize,
+    /// Its date, when it has one.
+    pub date: Option<Date>,
+    /// When it starts, in words ("7:30"), when it says.
+    pub starts: Option<String>,
+}
+
+/// Days since 1970-01-01 of `date` (Howard Hinnant's `days_from_civil`).
+pub fn days_of(date: Date) -> i64 {
+    let (month, day) = (i64::from(date.month), i64::from(date.day));
+    let year = i64::from(date.year) - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let of_cycle = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    era * 146_097 + of_cycle - 719_468
+}
+
+/// The date `days` after 1970-01-01 (`civil_from_days`).
+pub fn date_of(days: i64) -> Date {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let of_era = z - era * 146_097;
+    let of_cycle = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * of_cycle + of_cycle / 4 - of_cycle / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let year = of_cycle + era * 400 + i64::from(month <= 2);
+    let narrow = |n: i64| u8::try_from(n).expect("a month or a day fits a byte");
+    Date {
+        year: u16::try_from(year).unwrap_or(u16::MAX),
+        month: narrow(month),
+        day: narrow(day),
+    }
+}
+
+const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// Its day of the week's name.
+pub fn weekday(date: Date) -> &'static str {
+    // 1970-01-01 was a Thursday.
+    WEEKDAYS[usize::try_from((days_of(date) + 4).rem_euclid(7)).expect("0 to 6")]
+}
+
+fn month_name(date: Date) -> &'static str {
+    MONTHS[usize::from(date.month.clamp(1, 12) - 1)]
+}
+
+/// Today, as Home's title says it: "Tuesday, December 8".
+pub fn day_words(date: Date) -> String {
+    format!("{}, {} {}", weekday(date), month_name(date), date.day)
+}
+
+/// When `date` is, from `today`: "Today", "Tomorrow", its weekday within
+/// the week, else "Mon Dec 14"; "Yesterday" and the short form behind.
+pub fn when_words(date: Date, today: Date) -> String {
+    match days_of(date) - days_of(today) {
+        0 => "Today".to_owned(),
+        1 => "Tomorrow".to_owned(),
+        -1 => "Yesterday".to_owned(),
+        2..=6 => weekday(date).to_owned(),
+        _ => format!("{} {} {}", &weekday(date)[..3], &month_name(date)[..3], date.day),
+    }
 }
 
 /// A kind of setlist in words.
@@ -154,32 +231,74 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             name: set.name.clone(),
             detail: detail_of(set),
             songs: set.entries.iter().filter(|entry| matches!(entry.piece, Piece::Song { .. })).count(),
+            date: set.details.date,
+            starts: time_words(set.details.starts),
         })
         .collect()
 }
 
 /// One line of a setlist's running order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub entry: EntryId,
     pub what: RowKind,
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RowKind {
     /// A song: its number in the set, its key when the set or the song
-    /// names one, and its session folder when it's on this machine (only
-    /// those load, and only those have a chart to show).
+    /// names one, its tempo (bpm) and length (seconds) when known, and its
+    /// session folder when it's on this machine (only those load, and only
+    /// those have a chart to show).
     Song {
         number: usize,
         key: Option<String>,
+        tempo: Option<f64>,
+        length: Option<f64>,
         folder: Option<String>,
     },
     /// A named run of the set (an act, an encore).
     Section,
     /// A break, a reading: not played.
     Item,
+}
+
+/// A length in seconds as m:ss (h:mm:ss from an hour).
+pub fn length_words(seconds: f64) -> String {
+    let whole = seconds.max(0.0).round() as u64;
+    let (hours, minutes, seconds) = (whole / 3600, whole % 3600 / 60, whole % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// A song's tempo and length in words ("72 bpm · 3:45"), each when known.
+pub fn tempo_and_length(tempo: Option<f64>, length: Option<f64>) -> String {
+    let tempo = tempo.map(|bpm| format!("{} bpm", bpm.round()));
+    [tempo, length.map(length_words)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// A key's colour, round the circle of fifths: its root's place on it, 0
+/// to 11 (C 0, G 1, D 2… F 11). None for a key that doesn't read.
+pub fn key_place(key: &str) -> Option<u8> {
+    const FIFTHS: [&str; 12] = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"];
+    let root = key.trim().trim_end_matches('m');
+    let root = match root {
+        "Gb" => "F#",
+        "C#" => "Db",
+        "G#" => "Ab",
+        "D#" => "Eb",
+        "A#" => "Bb",
+        root => root,
+    };
+    FIFTHS.iter().position(|each| *each == root).and_then(|at| u8::try_from(at).ok())
 }
 
 impl RowKind {
@@ -191,7 +310,7 @@ impl RowKind {
 
 /// A setlist's running order, as the store resolved it, and what's said
 /// about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RunningOrder {
     pub id: SetlistId,
     pub name: String,
@@ -224,16 +343,23 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
         .zip(&resolved.availability)
         .map(|(entry, available)| {
             let (what, title) = match &entry.piece {
-                Piece::Song { title, key, .. } => {
+                Piece::Song { title, key, tempo, .. } => {
                     number += 1;
-                    let (folder, found) = match available {
-                        Availability::Here { folder, key, .. } => (Some(folder.clone()), *key),
-                        Availability::NotHere(_) | Availability::NotASong => (None, None),
+                    let (folder, found, length) = match available {
+                        Availability::Here { folder, key, length, .. } => (Some(folder.clone()), *key, *length),
+                        Availability::NotHere(_) | Availability::NotASong => (None, None, None),
                     };
                     let key = (*key)
                         .or(found)
                         .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }));
-                    (RowKind::Song { number, key, folder }, title.clone())
+                    let what = RowKind::Song {
+                        number,
+                        key,
+                        tempo: *tempo,
+                        length,
+                        folder,
+                    };
+                    (what, title.clone())
                 }
                 Piece::Section { name } => (RowKind::Section, name.clone()),
                 Piece::Item { title, .. } => (RowKind::Item, title.clone()),
@@ -391,12 +517,47 @@ pub struct Home {
     /// The project open in the window, by name, when there is one: the
     /// sidebar offers to go back into it.
     pub project: Option<String>,
+    /// Today, for what's next up and the title's date.
+    pub today: Option<Date>,
+}
+
+/// The setlist coming up next, as Home's first card shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextUp {
+    /// Its place in [`Home::setlists`].
+    pub at: usize,
+    pub name: String,
+    /// When, in words: "Today · 7:30", "Sunday", "Mon Dec 14".
+    pub when: String,
+    pub detail: String,
+    pub songs: usize,
 }
 
 impl Home {
     /// Nothing opened lately and no setlists: Home says how to start.
     pub fn is_empty(&self) -> bool {
         self.recent.is_empty() && self.setlists.is_empty()
+    }
+
+    /// The dated setlist nearest from today on (templates aside); none
+    /// without a date for today or one to come.
+    pub fn next_up(&self) -> Option<NextUp> {
+        let today = self.today?;
+        let (at, card, date) = self
+            .setlists
+            .iter()
+            .enumerate()
+            .filter_map(|(at, card)| card.date.map(|date| (at, card, date)))
+            .filter(|(_, _, date)| days_of(*date) >= days_of(today))
+            .min_by_key(|(_, _, date)| days_of(*date))?;
+        let when = when_words(date, today);
+        Some(NextUp {
+            at,
+            name: card.name.clone(),
+            when: card.starts.as_ref().map_or(when.clone(), |starts| format!("{when} · {starts}")),
+            detail: card.detail.clone(),
+            songs: card.songs,
+        })
     }
 
     /// How many a place lists, as the sidebar counts it (Home, none).

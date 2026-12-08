@@ -21,6 +21,7 @@ fn places(root: &std::path::Path) -> Places {
         setlists: root.join("Setlists"),
         recent_file: Some(root.join("recent.json")),
         presets: root.join("Presets"),
+        locks: home::FolderLocks::default(),
     }
 }
 
@@ -137,6 +138,8 @@ fn order(folder: Option<String>) -> home_model::RunningOrder {
         what: home_model::RowKind::Song {
             number: entry as usize,
             key: None,
+            tempo: None,
+            length: None,
             folder,
         },
         title: title.into(),
@@ -187,4 +190,34 @@ fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
     let read = home::read_song(&order(Some(broken.display().to_string())), 0).expect("the first song");
     assert!(read.none.is_some(), "a session that doesn't read says so");
     assert!(home::read_song(&order(None), 5).is_none(), "no such song");
+}
+
+#[test]
+fn a_folder_opened_from_home_is_locked_and_another_studio_is_refused_it() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (song, other) = (root.path().join("Songs/One"), root.path().join("Songs/Two"));
+    // Two Studios' relays, each answering on its socket.
+    let (ours, theirs) = (root.path().join("ours.sock"), root.path().join("theirs.sock"));
+    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
+    let _theirs = std::os::unix::net::UnixListener::bind(&theirs).expect("their relay");
+    let (mine, another) = (home::FolderLocks::default(), home::FolderLocks::default());
+    mine.share_on(ours);
+    another.share_on(theirs);
+    mine.take(&song).expect("ours to take");
+    assert!(song.join(".session-host").exists(), "the lock a start-up open takes");
+    mine.take(&song).expect("taking it again is nothing");
+    let refused = another.take(&song).expect_err("open here already");
+    assert!(refused.contains("open in another Studio"), "{refused}");
+    // Opening another project lets the first go.
+    mine.take(&other).expect("the next");
+    assert_eq!(mine.held(), Some(other));
+    another.take(&song).expect("free again");
+}
+
+#[test]
+fn with_nothing_shared_nothing_is_locked() {
+    let root = tempfile::tempdir().expect("a folder");
+    let locks = home::FolderLocks::default();
+    locks.take(&root.path().join("One")).expect("nothing to name, nothing taken");
+    assert_eq!(locks.held(), None);
 }

@@ -142,6 +142,10 @@ pub fn EngravedPage(
     /// Told the time a pressed bar plays at: the song goes there.
     #[props(default)]
     onseek: Option<EventHandler<f64>>,
+    /// Only read, never edited (Home's chart of a song not open): no
+    /// status line, which only says the editing state.
+    #[props(default)]
+    reading: bool,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -288,7 +292,9 @@ pub fn EngravedPage(
                 }
                 apply(commit);
             },
-            StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
+            if !reading {
+                StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
+            }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
                 onresize: move |event: ResizeEvent| {
