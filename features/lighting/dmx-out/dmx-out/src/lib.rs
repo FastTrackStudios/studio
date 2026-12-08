@@ -448,6 +448,8 @@ pub enum OutputError {
     BadUsbTiming { break_us: u32, mark_us: u32 },
     #[error("a USB frame doesn't fit {hz} Hz with that break and mark: at most {most:.1} Hz")]
     UsbTooFast { hz: f32, most: f32 },
+    #[error("slots {from} for {count} are outside a universe's 1 to 512")]
+    BadSlots { from: u16, count: u16 },
 }
 
 /// One frame offered: the levels of some universes, at a time of the
@@ -537,8 +539,15 @@ pub struct UsbStatus {
     pub path: Option<String>,
     /// Frames written to the port since the output appeared.
     pub written: u64,
-    /// Frame slots of the steady rate missed because a write stalled.
+    /// Frame slots of the steady rate missed because a write stalled a
+    /// whole period past its slot (a frame only a little late moves the
+    /// clock instead).
     pub dropped: u64,
+    /// What the last frame took, from its break to its last slot gone, in
+    /// microseconds: 22,764 on the line at the default break and mark, the
+    /// rest the driver's. Past `1 / hz`, the port runs slower than `hz`.
+    #[serde(default)]
+    pub frame_us: u32,
     /// Times the port came back after it went.
     pub reconnects: u64,
 }
@@ -587,6 +596,49 @@ pub enum OutputRead {
     ListOutputs,
     /// What each universe last did on the wire ([`DmxOut::status`]).
     OutputStatus,
+    /// The bytes `universe` last sent ([`DmxOut::last_sent`]): what's on
+    /// the wire after parks, encoding and the rate rule, so what a fixture
+    /// receives. Slots `from` (1 to 512, 1 by default) for `count` (to the
+    /// universe's end by default).
+    Frame {
+        universe: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u16>,
+    },
+}
+
+/// [`OutputRead::Frame`]'s answer: `levels[i]` is slot `from + i`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SentFrame {
+    pub universe: u16,
+    /// The first slot read, 1-based as a patch numbers it.
+    pub from: u16,
+    /// The levels last sent, or none when the universe hasn't sent a frame.
+    pub levels: Option<Vec<u8>>,
+}
+
+/// The slots `from` for `count` of the frame `universe` last sent (`last`),
+/// or why they're outside the universe.
+///
+/// # Errors
+/// [`OutputError::BadSlots`]: `from` isn't 1 to 512, or `count` is 0 or
+/// runs past slot 512.
+pub fn sent_frame(universe: u16, from: Option<u16>, count: Option<u16>, last: Option<&Levels>) -> Result<SentFrame, OutputError> {
+    let first = from.unwrap_or(1);
+    let end = u16::try_from(CHANNELS).unwrap_or(u16::MAX);
+    let count = count.unwrap_or_else(|| end.saturating_sub(first).saturating_add(1));
+    let fits = (1..=end).contains(&first) && count > 0 && u32::from(first) + u32::from(count) - 1 <= u32::from(end);
+    if !fits {
+        return Err(OutputError::BadSlots { from: first, count });
+    }
+    let start = usize::from(first) - 1;
+    Ok(SentFrame {
+        universe,
+        from: first,
+        levels: last.map(|levels| levels[start..start + usize::from(count)].to_vec()),
+    })
 }
 
 /// The JSON Schema of [`OutputRead`].
