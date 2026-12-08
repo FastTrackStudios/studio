@@ -599,8 +599,9 @@ pub enum OutputRead {
     /// The bytes `universe` last sent ([`DmxOut::last_sent`]): what's on
     /// the wire after parks, encoding and the rate rule, so what a fixture
     /// receives. Slots `from` (1 to 512, 1 by default) for `count` (to the
-    /// universe's end by default).
-    Frame {
+    /// universe's end by default). Named `sent_frame`, not `frame`:
+    /// `lights_read.frame` is the levels the show wants, before output.
+    SentFrame {
         universe: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<u16>,
@@ -609,7 +610,7 @@ pub enum OutputRead {
     },
 }
 
-/// [`OutputRead::Frame`]'s answer: `levels[i]` is slot `from + i`.
+/// [`OutputRead::SentFrame`]'s answer: `levels[i]` is slot `from + i`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SentFrame {
     pub universe: u16,

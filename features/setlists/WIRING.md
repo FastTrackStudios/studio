@@ -43,6 +43,7 @@ Setlist("setlist", setlist::SetlistAction, setlist::SetlistAction) {
     RemovePerson "remove_person" Destroys,
     PutTeam "put_team" Changes,
     RemoveTeam "remove_team" Destroys,
+    PublishSetlist "publish_setlist" Changes,
 }
 Library("library", song::LibraryAction, song::LibraryAction) {
     PutSong "put_song" Changes,
@@ -74,6 +75,7 @@ the table's owner prefers), each answered from the service named:
 |---|---|---|
 | `get_setlists` | `setlist::Setlists` (every setlist, event, person and team) | `SetlistStore::setlists` |
 | `get_event_report { event, report }` | `{report: event_report::Report, text}` (show order, tech sheet, teams, a person's schedule) | `event_report::report` over `SetlistStore::setlists` |
+| `get_setlist_changes { setlist, from?, to? }` | `{changes: event_report::Changes, text}` (from the last publish, or between two revisions) | `event_report::changes` over `SetlistStore::setlists` |
 | `get_setlist { setlist }` | `setlist::Resolved` (its entries, each song here or `NotHere`) | `SetlistStore::resolve` |
 | `get_library { query? }` | `song::Library` (or `Library::search(query)`) | `SetlistStore::library` |
 | `get_setlist_problems` | `Vec<setlist::FileProblem>` | `SetlistStore::problems` |

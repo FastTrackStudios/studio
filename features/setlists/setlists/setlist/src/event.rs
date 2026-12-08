@@ -20,6 +20,52 @@ impl core::fmt::Display for EventId {
     }
 }
 
+/// A venue's id: the name of its folder where venues are kept (its rig,
+/// its patch, its rooms: `room138-cbu`). The venue owns those; an event
+/// only names it. Letters, digits, `-` and `_`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct VenueId(pub String);
+
+impl core::fmt::Display for VenueId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Where an event is: the venue it names, when it's a known one, and
+/// the name as it was written (shown where the venue's folder isn't).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct VenueRef {
+    #[serde(default)]
+    pub id: Option<VenueId>,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl VenueRef {
+    /// A venue known only by its name.
+    pub fn named(name: &str) -> VenueRef {
+        VenueRef {
+            id: None,
+            name: name.into(),
+        }
+    }
+
+    /// Nothing set: no id and no name.
+    pub fn is_empty(&self) -> bool {
+        self.id.is_none() && self.name.trim().is_empty()
+    }
+
+    /// What to show: its name, else its id.
+    pub fn shown(&self) -> String {
+        match (&self.id, self.name.trim().is_empty()) {
+            (Some(id), true) => id.0.clone(),
+            _ => self.name.clone(),
+        }
+    }
+}
+
 /// How an event recurs (old `Series`): the weekdays it meets.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Recurrence {
@@ -76,8 +122,9 @@ pub struct Event {
     pub starts: Option<TimeOfDay>,
     #[serde(default)]
     pub ends: Option<TimeOfDay>,
+    /// The venue it's at: the venue owns its rig and rooms; this names it.
     #[serde(default)]
-    pub venue: String,
+    pub venue: VenueRef,
     #[serde(default)]
     pub notes: String,
     /// For the crew: patching, changeovers, what to watch for.
@@ -115,7 +162,7 @@ impl Event {
             call: None,
             starts: None,
             ends: None,
-            venue: String::new(),
+            venue: VenueRef::default(),
             notes: String::new(),
             tech: String::new(),
             monitors: Vec::new(),
@@ -181,6 +228,11 @@ impl Event {
         }
         check_times([self.doors, self.call, self.starts, self.ends])?;
         check_colour(self.colour)?;
+        if let Some(VenueId(venue)) = &self.venue.id
+            && !song::is_id(venue)
+        {
+            return Err(SetlistError::NotAnId { id: venue.clone() });
+        }
         if let Some(recurs) = &self.recurs {
             if let Some(day) = recurs.days.iter().find(|day| **day > 6) {
                 return Err(SetlistError::NotAWeekday { day: *day });

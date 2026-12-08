@@ -117,7 +117,7 @@ date 2027-05-01
 call 17:00
 starts 18:30
 ends 20:30
-venue "Hall B"
+venue {id hall-b, name "Hall B"}
 monitors ("IEM 1" "IEM 2" "IEM 3" "IEM 4" "AUX 1" "Drums" "Wedge")
 tech "Spare DI at stage left"
 crew (
@@ -139,6 +139,12 @@ order (
   keeps the two true: placing a setlist moves it out of any other show
   order, dropping it unlinks it, deleting it takes it out, a copy isn't
   placed. A setlist made in an event gets a slot of its own at the end.
+- **The venue** is named, not copied: the venue owns its rig and rooms
+  (its folder, `hall-b`), and an event says which one with `venue {id
+  hall-b, name "Hall B"}`, or only `venue "Hall B"` for a place Studio
+  has no folder for. A setlist's own `venue` stays plain text. The
+  event's `monitors` list stays on the event for now, until the venue
+  has one.
 - **The crew** (Tech for that night: FOH, monitors, lights, video, stage)
   is the event's lineup, with no songs.
 - **Recurring events** replace series. `recurs (sunday)` makes an event

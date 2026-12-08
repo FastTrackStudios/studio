@@ -62,7 +62,7 @@ impl Engine {
                     Ok(answer(serde_json::to_value(out.status())))
                 }
                 // The bytes on the wire, so what a fixture receives.
-                (Some(out), dmx_out::OutputRead::Frame { universe, from, count }) => {
+                (Some(out), dmx_out::OutputRead::SentFrame { universe, from, count }) => {
                     use dmx_out::DmxOut as _;
                     let last = out.last_sent(*universe);
                     let frame = dmx_out::sent_frame(*universe, *from, *count, last.as_ref()).map_err(Refusal::from)?;

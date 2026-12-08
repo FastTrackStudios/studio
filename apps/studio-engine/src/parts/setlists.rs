@@ -56,6 +56,13 @@ impl Engine {
                 let text = made.text();
                 Ok(answer(serde_json::to_value(&made).map(|report| serde_json::json!({ "report": report, "text": text }))))
             }
+            // What a band is told when a setlist is published again.
+            Action::Read(ReadAction::GetSetlistChanges { setlist, from, to }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let made = event_report::changes(&store.setlists(), setlist, *from, *to).map_err(Refusal::Setlist)?;
+                let text = made.text();
+                Ok(answer(serde_json::to_value(&made).map(|changes| serde_json::json!({ "changes": changes, "text": text }))))
+            }
             Action::Read(ReadAction::GetSetlist { setlist }) => self
                 .setlist_store()
                 .ok_or_else(not_served)

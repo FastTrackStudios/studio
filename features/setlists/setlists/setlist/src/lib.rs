@@ -72,7 +72,7 @@ shown!(SetlistId, EntryId);
 
 mod event;
 mod lineup;
-pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem};
+pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
 
 /// A day.
@@ -165,6 +165,23 @@ pub struct Details {
     /// loaded), saved with the setlist so it opens that way.
     #[serde(default)]
     pub hear: Hearing,
+    /// Its last publish: what the band was sent. Set only by
+    /// [`SetlistAction::PublishSetlist`]; any change after it is unpublished.
+    #[serde(default)]
+    pub published: Option<Published>,
+}
+
+/// A publish of a setlist: its revision (1, 2, …), when and by whom, and
+/// what the note sent with it says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Published {
+    pub revision: u32,
+    #[serde(default)]
+    pub date: Option<Date>,
+    #[serde(default)]
+    pub by: Option<PersonKey>,
+    #[serde(default)]
+    pub note: String,
 }
 
 /// A stretch of a session, seconds: where an entry starts and ends when
@@ -395,6 +412,11 @@ pub struct Setlists {
     people: BTreeMap<PersonKey, Person>,
     #[serde(default)]
     teams: BTreeMap<TeamId, Team>,
+    /// Each setlist's published revisions, oldest first: the setlist as
+    /// it was sent, its `published` the publish that sent it. Not served
+    /// with the setlists; read one with [`Setlists::revision`].
+    #[serde(skip)]
+    published: BTreeMap<SetlistId, Vec<Setlist>>,
 }
 
 /// Everything a person does to setlists. As JSON
@@ -498,6 +520,18 @@ pub enum SetlistAction {
     UnplaceSetlist { setlist: SetlistId },
     /// The event's crew: a lineup with no songs.
     SetCrew { event: EventId, crew: Lineup },
+    /// Send the setlist as it is now: its next revision, kept as sent.
+    /// `date` and `by` (a person) are when and who, when known; `note`
+    /// goes with it ("Swapped the closer").
+    PublishSetlist {
+        setlist: SetlistId,
+        #[serde(default)]
+        note: String,
+        #[serde(default)]
+        by: Option<PersonKey>,
+        #[serde(default)]
+        date: Option<Date>,
+    },
     /// Make person `person.key`, or change every field of them.
     PutPerson { person: Person },
     /// Refused while they're in a lineup or a team.
@@ -594,6 +628,12 @@ pub enum SetlistError {
     PersonInUse { person: PersonKey, by: String },
     #[error("there's no team `{team}`")]
     NoSuchTeam { team: TeamId },
+    #[error("setlist `{setlist}` hasn't changed since it was last published")]
+    NothingToPublish { setlist: SetlistId },
+    #[error("setlist `{setlist}` has never been published")]
+    NotPublished { setlist: SetlistId },
+    #[error("setlist `{setlist}` has no revision {revision}")]
+    NoSuchRevision { setlist: SetlistId, revision: u32 },
     #[error(transparent)]
     People(#[from] people::PeopleError),
     #[error(transparent)]
@@ -613,7 +653,48 @@ impl Setlists {
             events: events.into_iter().map(|event| (event.id.clone(), event)).collect(),
             people: BTreeMap::new(),
             teams: BTreeMap::new(),
+            published: BTreeMap::new(),
         }
+    }
+
+    /// The same, with these published revisions (each with its
+    /// `published`; one whose setlist isn't here, or without a
+    /// `published`, is left out), in revision order.
+    pub fn with_revisions(mut self, revisions: impl IntoIterator<Item = Setlist>) -> Setlists {
+        for revision in revisions {
+            if revision.details.published.is_some() && self.setlists.contains_key(&revision.id) {
+                self.published.entry(revision.id.clone()).or_default().push(revision);
+            }
+        }
+        for kept in self.published.values_mut() {
+            kept.sort_by_key(|one| one.details.published.as_ref().map(|p| p.revision));
+            kept.dedup_by_key(|one| one.details.published.as_ref().map(|p| p.revision));
+        }
+        self
+    }
+
+    /// Setlist `id`'s published revisions, oldest first.
+    pub fn revisions(&self, id: &SetlistId) -> &[Setlist] {
+        self.published.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Setlist `id` as it was sent in `revision`; the last one when `None`.
+    pub fn revision(&self, id: &SetlistId, revision: Option<u32>) -> Result<&Setlist, SetlistError> {
+        self.setlist(id)?;
+        let kept = self.revisions(id);
+        match revision {
+            None => kept.last().ok_or_else(|| SetlistError::NotPublished { setlist: id.clone() }),
+            Some(n) => kept
+                .iter()
+                .find(|one| one.details.published.as_ref().is_some_and(|p| p.revision == n))
+                .ok_or_else(|| SetlistError::NoSuchRevision { setlist: id.clone(), revision: n }),
+        }
+    }
+
+    /// Whether setlist `id` has changed since it was last published (or
+    /// was never published).
+    pub fn unpublished(&self, id: &SetlistId) -> bool {
+        self.revisions(id).last() != self.setlists.get(id)
     }
 
     /// The same, with these people and teams.
@@ -685,7 +766,11 @@ impl Setlists {
                 let mut made = Setlist {
                     id: id.clone(),
                     name: name.clone(),
-                    details: Details { event: None, ..details.clone() },
+                    details: Details {
+                        event: None,
+                        published: None,
+                        ..details.clone()
+                    },
                     entries: Vec::new(),
                 };
                 if let Some(event) = &details.event {
@@ -713,7 +798,12 @@ impl Setlists {
                 if let Some(event) = &details.event {
                     self.event_of(event)?;
                 }
-                changed.details = Details { event: was.clone(), ..details.clone() };
+                let published = changed.details.published.clone();
+                changed.details = Details {
+                    event: was.clone(),
+                    published,
+                    ..details.clone()
+                };
                 next.put(changed)?;
                 if details.event != was {
                     next.move_to_event(setlist, details.event.as_ref())?;
@@ -723,6 +813,7 @@ impl Setlists {
                 self.setlist(setlist)?;
                 next.move_to_event(setlist, None)?;
                 next.setlists.remove(setlist);
+                next.published.remove(setlist);
             }
             SetlistAction::DuplicateSetlist { setlist, id, name } => {
                 let mut copy = self.setlist(setlist)?.clone();
@@ -732,6 +823,7 @@ impl Setlists {
                 copy.id = id.clone();
                 copy.name = name.clone();
                 copy.details.from = Some(setlist.clone());
+                copy.details.published = None;
                 // A meeting's copy is still a meeting; a set's isn't placed.
                 let recurring = copy.details.event.as_ref().and_then(|event| self.events.get(event)).is_some_and(Event::is_recurring);
                 if !recurring {
@@ -895,6 +987,29 @@ impl Setlists {
                 let mut changed = self.event_of(event)?.clone();
                 changed.crew = crew.clone();
                 next.put_event(changed)?;
+            }
+            SetlistAction::PublishSetlist { setlist, note, by, date } => {
+                let current = self.setlist(setlist)?;
+                if let Some(by) = by.as_ref().filter(|by| !self.people.contains_key(*by)) {
+                    return Err(people::PeopleError::NoSuchPerson { person: by.clone() }.into());
+                }
+                if let Some(date) = date.filter(|date| !date.is_valid()) {
+                    return Err(SetlistError::NotADate { date });
+                }
+                let kept = self.revisions(setlist);
+                if kept.last() == Some(current) {
+                    return Err(SetlistError::NothingToPublish { setlist: setlist.clone() });
+                }
+                let revision = kept.last().and_then(|last| last.details.published.as_ref()).map_or(1, |last| last.revision + 1);
+                let mut sent = current.clone();
+                sent.details.published = Some(Published {
+                    revision,
+                    date: *date,
+                    by: by.clone(),
+                    note: note.clone(),
+                });
+                next.setlists.insert(setlist.clone(), sent.clone());
+                next.published.entry(setlist.clone()).or_default().push(sent);
             }
             SetlistAction::PutPerson { person } => {
                 person.check()?;
@@ -1060,7 +1175,7 @@ fn meeting(event: &Event, date: Date, made: Setlist) -> Setlist {
         details: Details {
             starts: details.starts.or(event.starts),
             call: details.call.or(event.call),
-            venue: or(details.venue, &event.venue),
+            venue: or(details.venue, &event.venue.shown()),
             size: if details.size == 0 { size } else { details.size },
             colour: details.colour.or(event.colour),
             ..details

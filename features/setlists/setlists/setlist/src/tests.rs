@@ -117,7 +117,7 @@ fn a_leap_day_is_a_day() {
 
 fn main_service() -> Event {
     Event {
-        venue: "Sanctuary".into(),
+        venue: VenueRef::named("Sanctuary"),
         starts: Some(TimeOfDay { hour: 10, minute: 30 }),
         call: Some(TimeOfDay { hour: 8, minute: 0 }),
         colour: Some(0x3366ff),
@@ -392,6 +392,7 @@ fn putting_and_removing_a_recurring_event() {
 }
 
 mod events;
+mod publish;
 
 // ── performing ──────────────────────────────────────────────────────────
 
@@ -570,6 +571,7 @@ fn every_action_is_in_the_schemas() {
         "remove_person",
         "put_team",
         "remove_team",
+        "publish_setlist",
     ] {
         assert!(schema.contains(name), "{name}");
     }

@@ -220,8 +220,11 @@ impl Lineup {
     }
 
     /// Entry `entry` is gone: song lists forget it, a hand-over at it is
-    /// undecided again.
+    /// undecided again. A position played only on that song goes with it
+    /// (it isn't played at all now, not on every song), and so does a
+    /// player left with no position.
     pub fn forget_entry(&mut self, entry: EntryId) {
+        self.positions.retain(|position| position.songs != [entry]);
         for position in &mut self.positions {
             position.songs.retain(|song| *song != entry);
             for holder in &mut position.holders {
@@ -230,6 +233,8 @@ impl Lineup {
                 }
             }
         }
+        let positions = &self.positions;
+        self.players.retain(|player| positions.iter().any(|position| position.has(&player.person)));
     }
 
     /// Whether it holds what it may, or the first thing that doesn't.

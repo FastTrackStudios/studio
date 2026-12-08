@@ -336,7 +336,10 @@ fn removing_an_event_keeps_its_setlists() {
 #[test]
 fn a_recurring_event_has_occurrences_that_are_events() {
     let series = Event {
-        venue: "Main Hall".into(),
+        venue: VenueRef {
+            id: Some(VenueId("main-hall".into())),
+            name: "Main Hall".into(),
+        },
         tech: "Two wireless packs".into(),
         recurs: Some(Recurrence { days: vec![5], size: 0 }),
         crew: Lineup {
@@ -360,8 +363,13 @@ fn a_recurring_event_has_occurrences_that_are_events() {
     );
     let made = state.event(&event_id("friday_2027-01-08")).expect("the occurrence's id");
     assert_eq!(
-        (made.name.as_str(), made.venue.as_str(), made.tech.as_str()),
+        (made.name.as_str(), made.venue.shown().as_str(), made.tech.as_str()),
         ("Friday Showcase", "Main Hall", "Two wireless packs")
+    );
+    assert_eq!(
+        made.venue.id,
+        Some(VenueId("main-hall".into())),
+        "an occurrence keeps the venue it names"
     );
     assert_eq!(
         (made.of.clone(), made.recurs.clone(), made.date),
@@ -812,4 +820,49 @@ fn people_and_teams_are_put_and_removed() {
         ),
         people::PeopleError::NoName.into()
     );
+}
+
+#[test]
+fn an_event_names_its_venue_by_the_venue_folder_id() {
+    let mut event = Event::named("gig", "Gig");
+    event.venue = VenueRef {
+        id: Some(VenueId("hall-b".into())),
+        name: String::new(),
+    };
+    assert_eq!(event.check(), Ok(()));
+    assert_eq!(event.venue.shown(), "hall-b", "shown by its id when it has no name");
+    event.venue.id = Some(VenueId("Hall B".into()));
+    assert_eq!(event.check(), Err(SetlistError::NotAnId { id: "Hall B".into() }));
+}
+
+#[test]
+fn a_position_played_only_on_a_removed_song_goes_with_it() {
+    let only = |seat: &str, person: &str, songs: &[u64]| Position {
+        songs: songs.iter().map(|id| EntryId(*id)).collect(),
+        ..Position::held(seat, person)
+    };
+    let mut lineup = Lineup {
+        positions: vec![
+            Position::held("guitar", "lee-cho"),
+            only("acoustic-guitar", "lee-cho", &[2]),
+            only("sax", "jo-park", &[2]),
+        ],
+        players: vec![
+            Player {
+                person: key("lee-cho"),
+                monitor: "IEM 3".into(),
+                notes: String::new(),
+            },
+            Player {
+                person: key("jo-park"),
+                monitor: "IEM 4".into(),
+                notes: String::new(),
+            },
+        ],
+    };
+    lineup.forget_entry(EntryId(2));
+    let seats: Vec<&str> = lineup.positions.iter().map(|p| p.seat.0.as_str()).collect();
+    assert_eq!(seats, ["guitar"], "not played at all now, not played on every song");
+    let players: Vec<&str> = lineup.players.iter().map(|p| p.person.0.as_str()).collect();
+    assert_eq!(players, ["lee-cho"], "a player with no position left goes too");
 }

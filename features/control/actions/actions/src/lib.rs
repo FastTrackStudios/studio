@@ -109,6 +109,17 @@ pub mod read {
             event: setlist::EventId,
             report: setlist::EventReport,
         },
+        /// What changed in a setlist from revision `from` (the last
+        /// published when none) to revision `to` (as it is now when none),
+        /// as data and as printable text
+        /// (`{"changes": event_report::Changes, "text": "…"}`).
+        GetSetlistChanges {
+            setlist: setlist::SetlistId,
+            #[serde(default)]
+            from: Option<u32>,
+            #[serde(default)]
+            to: Option<u32>,
+        },
         /// One setlist with each entry's song here or not (`setlist::Resolved`).
         GetSetlist { setlist: setlist::SetlistId },
         /// The song library (`song::Library`), or the songs whose title or
@@ -1564,6 +1575,7 @@ actions! {
         RemovePerson "remove_person" Destroys,
         PutTeam "put_team" Changes,
         RemoveTeam "remove_team" Destroys,
+        PublishSetlist "publish_setlist" Changes,
     }
     Library("library", song::LibraryAction, song::LibraryAction) {
         PutSong "put_song" Changes,
@@ -1921,7 +1933,7 @@ actions! {
     DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
         ListOutputs "list_outputs" Reads,
         OutputStatus "output_status" Reads,
-        Frame "frame" Reads,
+        SentFrame "sent_frame" Reads,
     }
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
@@ -1980,6 +1992,7 @@ actions! {
         ResolveSpan "resolve_span" Reads,
         GetSetlists "get_setlists" Reads,
         GetEventReport "get_event_report" Reads,
+        GetSetlistChanges "get_setlist_changes" Reads,
         GetSetlist "get_setlist" Reads,
         GetLibrary "get_library" Reads,
         GetSetlistProblems "get_setlist_problems" Reads,

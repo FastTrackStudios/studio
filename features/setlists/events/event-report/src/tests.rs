@@ -7,7 +7,7 @@
 use people::{Person, PersonKey};
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, EventReport, Holder, ItemKind, Lineup, Piece, Player, Position, Setlist, SetlistId,
-    Setlists, Slot, SlotItem, Takes, TimeOfDay, Transition,
+    SetlistAction, Setlists, Slot, SlotItem, Takes, TimeOfDay, Transition,
 };
 
 use super::*;
@@ -137,7 +137,7 @@ fn recital() -> Setlists {
         }),
         call: at(17, 0),
         starts: at(18, 30),
-        venue: "Hall B".into(),
+        venue: setlist::VenueRef::named("Hall B"),
         tech: "Spare DI at stage left".into(),
         crew: Lineup {
             positions: vec![
@@ -273,4 +273,46 @@ fn a_report_is_data_a_screen_can_draw() {
     assert_eq!(sheet.open, ["Band 2b"]);
     let json = serde_json::to_value(Report::TechSheet(sheet)).unwrap();
     assert_eq!(json["report"], "tech_sheet");
+}
+
+#[test]
+fn the_changes_since_a_publish_are_what_the_band_is_told() {
+    let library = song::Library::default();
+    let band = SetlistId("band-1a".into());
+    let run = |state: Setlists, action: SetlistAction| state.apply(&action, &library).unwrap_or_else(|why| panic!("{action:?}: {why}"));
+    let publish = |note: &str| SetlistAction::PublishSetlist { setlist: band.clone(), note: note.into(), by: Some(key("tess-vale")), date: None };
+    let state = run(recital(), publish("First draft"));
+    assert_eq!(changes(&state, &band, None, None).unwrap().changes, [], "nothing since");
+
+    let mut lineup = state.get(&band).unwrap().details.lineup.clone();
+    lineup.positions.retain(|p| p.seat.0 != "keys");
+    lineup.positions.push(handed("keys", "gus-fair", "kim-ode", Takes::At { entry: EntryId(2) }));
+    lineup.players.iter_mut().find(|p| p.person == key("lee-cho")).unwrap().monitor = "IEM 5".into();
+    let state = run(state, SetlistAction::SetLineup { setlist: band.clone(), lineup });
+    let state = run(state, SetlistAction::MoveEntry { setlist: band.clone(), entry: EntryId(3), to: 0 });
+    let state = run(state, SetlistAction::SetEntryNotes { setlist: band.clone(), entry: EntryId(1), notes: "Count in".into() });
+    let state = run(state, SetlistAction::RemoveEntry { setlist: band.clone(), entry: EntryId(2) });
+
+    let since = changes(&state, &band, None, None).unwrap();
+    let said: Vec<&str> = since.changes.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "Removed song 2, Slow River",
+            "Moved song 1, Neon Hills",
+            "Paper Boats: notes not set → “Count in”",
+            "Acoustic: taken out (was Lee Cho)",
+            "Keys: Gus Fair, then Kim Ode at song 3 → Gus Fair, then Kim Ode (song not set)",
+            "Lee Cho's monitor: IEM 3 → IEM 5",
+        ],
+        "{}",
+        since.text()
+    );
+
+    let state = run(state, publish("Shorter set"));
+    let sent = changes(&state, &band, Some(1), Some(2)).unwrap();
+    assert_eq!((sent.from, sent.to, sent.note.as_str()), (1, Some(2), "Shorter set"));
+    assert_eq!(sent.changes, since.changes);
+    assert!(sent.text().starts_with("Band 1a: revision 1 to revision 2\n  “Shorter set”\n  - Removed"), "{}", sent.text());
+    assert_eq!(changes(&state, &band, Some(5), None), Err(SetlistError::NoSuchRevision { setlist: band.clone(), revision: 5 }));
 }

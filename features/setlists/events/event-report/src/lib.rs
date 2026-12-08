@@ -8,6 +8,9 @@
 
 use std::fmt::Write as _;
 
+mod changes;
+pub use changes::{Change, ChangeKind, Changes, between, changes};
+
 use people::{PeopleError, PersonKey, TeamKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -526,7 +529,7 @@ fn heading(event: &Event) -> Heading {
             .map(|d| format!("{:04}-{:02}-{:02}", d.year, d.month, d.day))
             .unwrap_or_default(),
         times: times.join(" · "),
-        venue: event.venue.clone(),
+        venue: event.venue.shown(),
         notes: event.notes.clone(),
         tech: event.tech.clone(),
     }

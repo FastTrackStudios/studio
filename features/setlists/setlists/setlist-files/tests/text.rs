@@ -4,7 +4,7 @@
 use proptest::prelude::*;
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
-    SlotItem, Takes, TimeOfDay, Transition,
+    Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
 use people::{Person, PersonKey, SeatId, Team, TeamId};
 use setlist_files::text::{
@@ -81,6 +81,12 @@ fn sunday() -> Setlist {
             from: None,
             hear: Hearing::Reference,
             lineup: Lineup::default(),
+            published: Some(Published {
+                revision: 3,
+                date: Some(Date { year: 2026, month: 12, day: 4 }),
+                by: Some(PersonKey::new("tess-vale")),
+                note: "Swapped the closer".into(),
+            }),
         },
         entries: vec![
             entry(1, Piece::Section { name: "Top Set".into() }),
@@ -122,6 +128,7 @@ colour #3366ff
 event main
 hear reference
 notes "Communion Sunday"
+published {revision 3, date 2026-12-04, by tess-vale, note "Swapped the closer"}
 entries (
     {id 1, section "Top Set"}
     {id 2, song know-me, title "Know Me", arrangement "Live", key D, transition segue, colour #ff0000, notes "Pad in from the welcome"}
@@ -254,7 +261,7 @@ doors 18:00
 call 17:00
 starts 18:30
 ends 20:30
-venue "Hall B"
+venue {id hall-b, name "Hall B"}
 monitors ("IEM 1" "IEM 2" "AUX 1" "Drums" "Wedge")
 notes "Parents in the front rows"
 tech "Spare DI at stage left"
@@ -277,7 +284,7 @@ fn recital() -> Event {
         call: at(17, 0),
         starts: at(18, 30),
         ends: at(20, 30),
-        venue: "Hall B".into(),
+        venue: VenueRef { id: Some(VenueId("hall-b".into())), name: "Hall B".into() },
         notes: "Parents in the front rows".into(),
         tech: "Spare DI at stage left".into(),
         monitors: ["IEM 1", "IEM 2", "AUX 1", "Drums", "Wedge"].map(String::from).to_vec(),
@@ -312,7 +319,7 @@ fn an_event_is_written_as_this_text_and_read_back() {
 #[test]
 fn a_recurring_event_and_its_occurrence_round_trip() {
     let weekly = Event {
-        venue: "Sanctuary".into(),
+        venue: VenueRef::named("Sanctuary"),
         recurs: Some(Recurrence { days: vec![0, 3], size: 5 }),
         ..Event::named("main", "Main Service")
     };
@@ -328,11 +335,21 @@ fn a_recurring_event_and_its_occurrence_round_trip() {
 }
 
 #[test]
+fn an_event_names_its_venue_by_name_by_id_or_both() {
+    let read = |venue: &str| event_from_text(&format!("version 2\nid gig\nname Gig\nvenue {venue}\n")).map(|event| event.venue);
+    assert_eq!(read(r#""Hall B""#).unwrap(), VenueRef::named("Hall B"));
+    assert_eq!(read("{id hall-b}").unwrap(), VenueRef { id: Some(VenueId("hall-b".into())), name: String::new() });
+    assert_eq!(read(r#"{id hall-b, name "Hall B"}"#).unwrap().shown(), "Hall B");
+    let bare = event_from_text("version 2\nid gig\nname Gig\nvenue {id hall-b}\n").unwrap();
+    assert_eq!(event_from_text(&event_to_text(&bare)).unwrap(), bare);
+}
+
+#[test]
 fn an_old_series_file_reads_as_a_recurring_event() {
     let old = "// A recurring event: its meetings are setlists.\nversion 1\nid main\nname \"Main Service\"\ndays (sunday wednesday)\nsize 5\nroom Sanctuary\nstarts 10:30\ncall 08:00\ncolour #3366ff\n";
     let event = series_from_text(old).unwrap();
     assert_eq!(event.recurs, Some(Recurrence { days: vec![0, 3], size: 5 }));
-    assert_eq!((event.venue.as_str(), event.starts, event.call, event.colour), ("Sanctuary", Some(TimeOfDay { hour: 10, minute: 30 }), Some(TimeOfDay { hour: 8, minute: 0 }), Some(0x3366ff)));
+    assert_eq!((event.venue.shown().as_str(), event.starts, event.call, event.colour), ("Sanctuary", Some(TimeOfDay { hour: 10, minute: 30 }), Some(TimeOfDay { hour: 8, minute: 0 }), Some(0x3366ff)));
     assert_eq!(event_from_text(&event_to_text(&event)).unwrap(), event, "and is written back as an event");
 }
 
@@ -502,14 +519,21 @@ fn setlists() -> impl Strategy<Value = Setlist> {
             date,
             starts,
             call,
-            venue,
+            venue: venue.clone(),
             notes,
             size,
             colour,
             event: series.map(EventId),
-            from: from.map(SetlistId),
+            from: from.clone().map(SetlistId),
             hear: if reference { Hearing::Reference } else { Hearing::Stems },
             lineup: Lineup::default(),
+            // Some published, their note the venue's words, by whoever `from` names.
+            published: (size % 2 == 1).then(|| Published {
+                revision: size,
+                date,
+                by: from.as_ref().map(|from| PersonKey(from.clone())),
+                note: venue.clone(),
+            }),
         });
     let entries = proptest::collection::vec(
         (pieces(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(0u32..=0xff_ffff), any::<bool>()),
