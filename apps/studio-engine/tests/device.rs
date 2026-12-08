@@ -44,6 +44,7 @@ fn engine(dir: &Path) -> Engine {
         person: None,
         plugin_folders: Vec::new(),
         file: None,
+        reference: false,
     });
     engine
 }

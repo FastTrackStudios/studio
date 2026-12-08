@@ -207,6 +207,31 @@ return {
 }
 ```
 
+## Rehearsal: reference mode and Ableton
+
+At rehearsal Studio plays each song's **reference** alone (the stems aren't loaded) while Ableton runs on another computer, and the owner switches between following Ableton, controlling it, and their own session.
+
+```sh
+studio --setlist <id> --reference                 # start in reference mode; `reference true` in studio.styx (or STUDIO_REFERENCE=1) always does
+studio do perform.hear by=reference --socket $S    # reference mode on: each song's reference alone, saved with the setlist
+studio do perform.hear by=stems --socket $S        # off: every song as its session says (no session was changed)
+studio do read.get_set_performance --socket $S     # "hearing": "reference" | "stems"
+```
+
+The reference is a track named `Reference`, a track tagged `+G:REFERENCE`, or anything in a `Reference` folder; it plays even where the session mutes it. It's a playback session: no effect or plug-in is loaded on any track, input, item or the master (the saved chains are untouched and come back when it's off), and everything else that sounds (stems, guide, click, MIDI) is left out; the session's own mutes are never changed; lights, video, markers, sections and analysis read the session as it is. A song with no reference plays as its session says. Songs still roll into each other on the sample.
+
+Follow, Remote and Detached are one switch (the mode selector, top right). Give the ports once; after that every switch is the mode alone:
+
+```sh
+studio do transport_link.set_link_mode mode=remote port=<osc port> host=<ableton host> remote_port=<its command port> --socket $S   # first time
+studio do transport_link.set_link_mode mode=follow --socket $S     # follow Ableton (Studio doesn't drive it)
+studio do transport_link.set_link_mode mode=remote --socket $S     # follow and control it: play, stop and seek go to Ableton
+studio do transport_link.set_link_mode mode=detached --socket $S   # Studio's own transport; Ableton left alone, the link kept
+studio do read.get_following --socket $S                           # role, detached, lock, where Ableton is
+```
+
+Going back to follow or remote from detached jumps to where Ableton is. Refusals: `nothing_followed` (no port given yet: pass `port=`), `no_remote` (pass `host=` and `remote_port=`).
+
 ## Undo and panic
 
 ```sh
