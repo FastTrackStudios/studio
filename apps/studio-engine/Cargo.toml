@@ -72,6 +72,8 @@ system-video-writer.workspace = true
 video-decoder.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
+# What opening a session is doing, as every front end reads it (`load_feed`).
+loading.workspace = true
 # The project's effects read as signal chains.
 effect-chains.workspace = true
 # Whoever follows the document: the engine's change log, and batches.

@@ -1,0 +1,317 @@
+//! The engine's load feed: what opening a session is doing right now, as
+//! the `loading` contract counts it. The open reports into it as it works
+//! (the history read, each media file, each effect made, each failure),
+//! and anyone reads it: the splash window, a window over which the load
+//! shows in place, an agent (`Engine::loading`).
+//!
+//! The feed is a channel of its own, not the logs: its reports are counted
+//! by the contract's rules, and the spans around the work time it.
+
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Instant,
+};
+
+use loading::{Opening, Problem, ProblemKind, Progress, Report, Stage};
+use media::{MediaError, MediaId, MediaInfo, MediaStore, MediaStoreRef};
+use project::ProjectState;
+
+/// The load going on, or the last one, and how many times it changed.
+#[derive(Clone)]
+pub struct Feed {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    progress: Mutex<Loaded>,
+    /// Bumped on every change: a reader redraws when it moves.
+    version: AtomicU64,
+    clock: Instant,
+}
+
+#[derive(Default)]
+struct Loaded {
+    progress: Option<Progress>,
+    /// What was reported once in this load: a file followed again isn't
+    /// counted again.
+    seen: HashSet<(Stage, String)>,
+}
+
+impl Default for Feed {
+    fn default() -> Feed {
+        Feed {
+            shared: Arc::new(Shared {
+                progress: Mutex::new(Loaded::default()),
+                version: AtomicU64::new(0),
+                clock: Instant::now(),
+            }),
+        }
+    }
+}
+
+impl Feed {
+    /// The feed's clock: milliseconds since it was made. Every `Progress`'s
+    /// times are on it.
+    pub fn now_ms(&self) -> f64 {
+        self.shared.clock.elapsed().as_secs_f64() * 1_000.0
+    }
+
+    fn loaded(&self) -> std::sync::MutexGuard<'_, Loaded> {
+        self.shared.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A load of `name` begins (the one before it, finished or not, is let go).
+    pub fn begin(&self, name: &str, opening: Opening) {
+        let now = self.now_ms();
+        let mut loaded = self.loaded();
+        loaded.progress = Some(Progress::began(name, opening, now));
+        loaded.seen.clear();
+        drop(loaded);
+        self.shared.version.fetch_add(1, Ordering::Release);
+        tracing::info!(load.name = name, ?opening, "load.began");
+    }
+
+    /// A load of `name` begins unless one is going on already (whoever began
+    /// that one finishes it). Whether this one began.
+    pub fn begin_unless_loading(&self, name: &str, opening: Opening) -> bool {
+        if self.loading() {
+            return false;
+        }
+        self.begin(name, opening);
+        true
+    }
+
+    /// Whether a load is going on.
+    pub fn loading(&self) -> bool {
+        self.loaded().progress.as_ref().is_some_and(|progress| !progress.finished())
+    }
+
+    /// `report`, counted if a load is going on (refused reports are dropped:
+    /// a late file once the load is over isn't part of it).
+    pub fn report(&self, report: Report) {
+        let now = self.now_ms();
+        let mut loaded = self.loaded();
+        let Some(progress) = loaded.progress.as_ref().filter(|progress| !progress.finished()) else { return };
+        match progress.apply(&report, now) {
+            Ok(next) => {
+                if next.finished() {
+                    tracing::info!(
+                        load.name = %next.name,
+                        load.ms = now - next.started_ms,
+                        load.problems = next.problem_count(),
+                        load.media = next.stage(Stage::Media).done,
+                        load.media_bytes = next.stage(Stage::Media).bytes,
+                        load.effects = next.stage(Stage::Effects).done,
+                        load.instruments = next.stage(Stage::Instruments).done,
+                        "load.finished"
+                    );
+                }
+                loaded.progress = Some(next);
+            }
+            Err(why) => {
+                tracing::debug!(%why, ?report, "load report refused");
+                return;
+            }
+        }
+        drop(loaded);
+        self.shared.version.fetch_add(1, Ordering::Release);
+    }
+
+    /// `name` in `stage` done, counted once in this load however often
+    /// it's followed.
+    pub fn item_once(&self, stage: Stage, name: &str, bytes: u64) {
+        if !self.loading() || !self.loaded().seen.insert((stage, name.to_owned())) {
+            return;
+        }
+        self.report(Report::Item { stage, name: name.to_owned(), bytes });
+    }
+
+    /// `item` in `stage` didn't load, `kind` of problem: reported once.
+    pub fn problem_once(&self, stage: Stage, item: &str, kind: ProblemKind, why: String) {
+        if !self.loading() || !self.loaded().seen.insert((stage, format!("problem:{item}"))) {
+            return;
+        }
+        self.report(Report::Problem { stage, problem: Problem { item: item.to_owned(), kind, why } });
+    }
+
+    /// The load is over.
+    pub fn finish(&self) {
+        self.report(Report::Finished);
+    }
+
+    /// The load going on, or the last one.
+    pub fn progress(&self) -> Option<Progress> {
+        self.loaded().progress.clone()
+    }
+
+    /// Changed when the progress does.
+    pub fn version(&self) -> u64 {
+        self.shared.version.load(Ordering::Acquire)
+    }
+
+    /// Whether `stage` of the load going on hasn't been reached yet.
+    fn waiting(&self, stage: Stage) -> bool {
+        self.loaded()
+            .progress
+            .as_ref()
+            .is_some_and(|progress| !progress.finished() && progress.stage(stage).state == loading::StageState::Waiting)
+    }
+
+    /// The project is read and worked out: say so, and how much of each
+    /// later stage `project` has, once in a load. Effects and instruments
+    /// are counted by the mix as it makes them ([`Feed::plan_effects`]).
+    pub(crate) fn plan(&self, project: &ProjectState) {
+        if !self.waiting(Stage::Media) {
+            return;
+        }
+        self.report(Report::StageDone { stage: Stage::Reading });
+        self.report(Report::StageDone { stage: Stage::Building });
+        let (media, lit) = counts(project);
+        self.report(Report::Stage { stage: Stage::Media, total: media });
+        self.report(Report::Stage { stage: Stage::Lighting, total: lit });
+        // The engine reads no charts when a song opens: the chart view does.
+        self.report(Report::Stage { stage: Stage::Charts, total: 0 });
+    }
+
+    /// The mix is about to make `effects` effects and `instruments`
+    /// instruments: their stages' totals, the first time in a load once the
+    /// project is read (the mix follows the song it's leaving first).
+    pub(crate) fn plan_effects(&self, effects: u64, instruments: u64) {
+        if self.waiting(Stage::Media) {
+            return;
+        }
+        if self.waiting(Stage::Effects) {
+            self.report(Report::Stage { stage: Stage::Effects, total: effects });
+        }
+        if self.waiting(Stage::Instruments) {
+            self.report(Report::Stage { stage: Stage::Instruments, total: instruments });
+        }
+    }
+
+    /// The engine's part of the load is over: every stage it reports done
+    /// (what the app still does, its windows, is the app's to report).
+    pub(crate) fn engine_done(&self) {
+        for stage in [Stage::Reading, Stage::Building, Stage::Media, Stage::Effects, Stage::Instruments, Stage::Lighting, Stage::Charts] {
+            self.report(Report::StageDone { stage });
+        }
+    }
+}
+
+/// The distinct audio files `project`'s items play, and the tracks with lighting on them.
+fn counts(project: &ProjectState) -> (u64, u64) {
+    let mut sources = HashSet::new();
+    let mut lit = HashSet::new();
+    for item in project.items.all() {
+        if item.kind == audio_item::KIND {
+            if let Some(audio) = audio_item::AudioItem::from_data(&item.data) {
+                sources.insert(audio.source);
+            }
+        } else if item.kind == lighting_item::KIND {
+            lit.insert(item.track);
+        }
+    }
+    (sources.len() as u64, lit.len() as u64)
+}
+
+/// What a person calls a media file: its name, without its folders.
+pub(crate) fn file_name(id: &MediaId) -> String {
+    Path::new(&id.0).file_name().map_or_else(|| id.0.clone(), |name| name.to_string_lossy().into_owned())
+}
+
+/// A media store that reports each file it loads into the feed: its name
+/// and size, or why it couldn't be read. Everything else passes through.
+pub(crate) struct Reporting {
+    pub(crate) inner: MediaStoreRef,
+    pub(crate) feed: Feed,
+    pub(crate) folder: Mutex<PathBuf>,
+}
+
+impl MediaStore for Reporting {
+    fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
+        let loaded = self.inner.load(id.clone());
+        if self.feed.loading() {
+            let name = file_name(&id);
+            match &loaded {
+                Ok(_) => {
+                    let path = self.folder.lock().unwrap_or_else(PoisonError::into_inner).join(&id.0);
+                    let bytes = std::fs::metadata(path).map_or(0, |found| found.len());
+                    self.feed.item_once(Stage::Media, &name, bytes);
+                }
+                Err(why) => {
+                    let kind = match why {
+                        MediaError::NotFound { .. } => ProblemKind::Missing,
+                        MediaError::Unreadable { .. } => ProblemKind::Unreadable,
+                    };
+                    self.feed.problem_once(Stage::Media, &name, kind, why.to_string());
+                    // Counted as reached, so the bar still gets there.
+                    self.feed.item_once(Stage::Media, &name, 0);
+                }
+            }
+        }
+        loaded
+    }
+
+    fn audio(&self, id: MediaId) -> Option<Arc<media::Decoded>> {
+        self.inner.audio(id)
+    }
+
+    fn set_folder(&self, folder: String) {
+        *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = PathBuf::from(&folder);
+        self.inner.set_folder(folder);
+    }
+
+    fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<media::Window>> {
+        self.inner.stream(id, from, way)
+    }
+
+    fn underruns(&self) -> u64 {
+        self.inner.underruns()
+    }
+
+    fn read(&self, id: MediaId) -> Result<Box<dyn media::Frames>, MediaError> {
+        self.inner.read(id)
+    }
+
+    fn availability(&self, id: MediaId) -> media::Availability {
+        self.inner.availability(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_load_counts_each_file_once_and_keeps_its_problems_going_on() {
+        let feed = Feed::default();
+        feed.begin("Song", Opening::Session);
+        feed.report(Report::Stage { stage: Stage::Media, total: 2 });
+        feed.item_once(Stage::Media, "Kick.wav", 10);
+        feed.item_once(Stage::Media, "Kick.wav", 10);
+        feed.problem_once(Stage::Media, "Gone.wav", ProblemKind::Missing, "no file".into());
+        feed.item_once(Stage::Media, "Gone.wav", 0);
+        let progress = feed.progress().expect("a load");
+        assert_eq!((progress.stage(Stage::Media).done, progress.stage(Stage::Media).bytes), (2, 10));
+        assert_eq!(progress.problems.len(), 1);
+        assert!(feed.loading());
+        let before = feed.version();
+        feed.finish();
+        assert!(!feed.loading() && feed.version() > before);
+        // Nothing after the load counts in it.
+        feed.item_once(Stage::Media, "Late.wav", 1);
+        assert_eq!(feed.progress().unwrap().stage(Stage::Media).done, 2);
+    }
+
+    #[test]
+    fn a_load_begun_by_someone_else_is_theirs_to_finish() {
+        let feed = Feed::default();
+        assert!(feed.begin_unless_loading("Song", Opening::Session));
+        assert!(!feed.begin_unless_loading("Other", Opening::Session));
+        assert_eq!(feed.progress().unwrap().name, "Song");
+    }
+}

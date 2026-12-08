@@ -133,6 +133,8 @@ pub(crate) struct Mix {
     /// changed, a chain run as one changed) counts again; a value moved
     /// live doesn't.
     pub(crate) made_effects: u64,
+    /// The load going on: each effect and instrument made, or not, is told it.
+    pub(crate) loading: crate::load_feed::Feed,
     /// Buffer Guard's shared state, when the engine has it: whether it's
     /// on, and the print of the tracks ahead.
     pub(crate) guard: Option<Arc<crate::guard::Shared>>,
@@ -545,6 +547,9 @@ impl Mix {
             self.uncommitted = true;
         }
         let changes = self.applied.diff(&next);
+        if self.loading.loading() {
+            self.plan_effects(&changes.add, project);
+        }
         if !changes.is_empty() {
             // The graph grows to fit (it is never full); anything else
             // refused is a fault in what the engine was asked to build:
@@ -1073,6 +1078,10 @@ impl Mix {
                 Ok(node)
             }
             Role::Player { track, kind } => {
+                if kind == lighting_item::KIND {
+                    let name = project.tracks.get(track).map_or_else(|| "a track".to_owned(), |track| track.name.clone());
+                    self.loading.item_once(loading::Stage::Lighting, &format!("Lighting on {name}"), 0);
+                }
                 let part = self
                     .kinds
                     .players()
@@ -1119,6 +1128,14 @@ impl Mix {
                 } else {
                     effects::make_caught(&block, hosting, making)
                 };
+                let (stage, shown) = loaded_as(&block, hosting, run.owner, project);
+                match &made {
+                    Ok(_) => self.loading.item_once(stage, &shown, 0),
+                    Err(why) => {
+                        self.loading.problem_once(stage, &shown, loading::ProblemKind::Unavailable, why.to_string());
+                        self.loading.item_once(stage, &shown, 0);
+                    }
+                }
                 let (processor, node) = match made {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
@@ -1179,6 +1196,21 @@ impl Mix {
 }
 
 impl Mix {
+    /// How many effects and instruments `adding` makes: the load's totals.
+    fn plan_effects(&self, adding: &[Role], project: &ProjectState) {
+        let hosting = self.hosting.as_deref();
+        let (mut effects, mut instruments) = (0, 0);
+        for role in adding {
+            let Role::Effect(id) = role else { continue };
+            let Some(run) = project_graph::effects::find(&project.effects, *id) else { continue };
+            match loaded_as(&run.block, hosting, run.owner, project).0 {
+                loading::Stage::Instruments => instruments += 1,
+                _ => effects += 1,
+            }
+        }
+        self.loading.plan_effects(effects, instruments);
+    }
+
     /// What the song's per-frame effects hear, when it `plays` any: its
     /// hits, sections and levels ([`crate::song_analysis::music`]), with
     /// the analysis kept beside it.
@@ -1192,6 +1224,25 @@ impl Mix {
         };
         Some(Arc::new(crate::song_analysis::music(project, analysed.as_deref())))
     }
+}
+
+/// The stage making `block` is part of (an instrument: it takes MIDI
+/// alone) and what a person calls it: `Pro-Q 4 on Vocals`.
+fn loaded_as(block: &signal::Block, hosting: Option<&effects::Hosting>, owner: effect_chains::Owner, project: &ProjectState) -> (loading::Stage, String) {
+    let stage = match effects::takes(block, hosting) {
+        project_graph::Takes::Midi => loading::Stage::Instruments,
+        project_graph::Takes::Audio | project_graph::Takes::AudioAndMidi => loading::Stage::Effects,
+    };
+    let name = if block.name.is_empty() { block.kind.processor().id.clone() } else { block.name.clone() };
+    let track = |id| project.tracks.get(id).map_or_else(|| "a track".to_owned(), |track| track.name.clone());
+    let on = match owner {
+        effect_chains::Owner::Track(id) => track(id),
+        effect_chains::Owner::Input(id) => format!("{}'s input", track(id)),
+        effect_chains::Owner::Item(id) => project.items.get(id).map_or_else(|| "an item".to_owned(), |item| format!("an item on {}", track(item.track))),
+        effect_chains::Owner::Master => "the master".to_owned(),
+        effect_chains::Owner::Monitoring => "the monitoring".to_owned(),
+    };
+    (stage, format!("{name} on {on}"))
 }
 
 /// The effect library's recipes, bundles and MAtricks presets laid over
