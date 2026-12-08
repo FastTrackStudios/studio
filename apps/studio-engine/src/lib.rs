@@ -39,6 +39,7 @@ use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod song_analysis;
+mod song_transport;
 mod peaks;
 pub mod rig;
 use golden_prepare as prepare;
@@ -685,6 +686,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let session = SessionHistory::new(session_history::fresh_peer());
     let following = mix.clone();
     session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
+    // The song's tempo is the transport's; its own click silences the metronome.
+    let song_transport = song_transport::SongTransport::new(transport.clone());
+    session.on_change(move |project| song_transport.follow(project));
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
